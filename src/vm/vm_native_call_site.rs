@@ -80,7 +80,7 @@ impl Interpreter {
         // declares. A Junction (in a container, or as a named argument's
         // value) is left to the general path's autothreading, which the
         // fallback below does not repeat.
-        let args = self.plain_call_args(name_sym, &self.stack[start..]);
+        let args = self.plain_call_args(code, name_sym, self.stack[start..].to_vec());
         if args.iter().any(|arg| {
             let junction = match arg.view() {
                 ValueView::Pair(_, value) => {
