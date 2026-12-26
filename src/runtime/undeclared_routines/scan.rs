@@ -475,6 +475,13 @@ impl<'ast> Visit<'ast> for Scan<'_> {
                 is_our: false,
                 is_export: false,
                 ..
+            }
+            | Stmt::RuleDecl {
+                name,
+                is_my: false,
+                is_our: false,
+                is_export: false,
+                ..
             } => Some(*name),
             _ => None,
         };

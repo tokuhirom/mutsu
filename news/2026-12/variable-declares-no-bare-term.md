@@ -8,3 +8,6 @@ Did you mean '$c'?`, raised before any of the program runs.
 
 The same goes for a `constant $c`, and for the name of a method or token of a
 class, which is no routine outside it.
+
+`foo = 6` beside a `$foo` assigned to the variable; it is now refused with
+rakudo's "Preceding context expects a term, but found infix = instead."
