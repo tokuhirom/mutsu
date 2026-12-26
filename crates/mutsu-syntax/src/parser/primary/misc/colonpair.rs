@@ -130,10 +130,7 @@ pub fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
                 }
                 // `:($x = 1 X 5)`
                 if !param_defs.is_empty() && !r3.is_empty() {
-                    return Err(PError::fatal_at(
-                        "X::Syntax::Malformed: Malformed parameter".to_string(),
-                        r3,
-                    ));
+                    return Err(PError::malformed("parameter", r3));
                 }
             }
             Err(err) if err.is_fatal() => return Err(err),

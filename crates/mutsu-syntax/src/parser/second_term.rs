@@ -36,7 +36,7 @@ fn trailing_comment(line: &str) -> Option<usize> {
 /// The end of the text before byte `at` of `source`, without the white space
 /// and the comments that end it.
 // Cost: O(g), g = the text left out, plus the last line of the text.
-pub(super) fn end_of_text_before(source: &str, at: usize) -> usize {
+pub fn end_of_text_before(source: &str, at: usize) -> usize {
     let mut end = source[..at].trim_end().len();
     loop {
         let line = source[..end].rfind('\n').map_or(0, |i| i + 1);
