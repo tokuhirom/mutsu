@@ -96,9 +96,12 @@ impl Interpreter {
         // (role, attr) and skip the per-instance attribute registration, so
         // no per-instance accessor shadows the class-level fallback.
         if decl.is_my || decl.is_our {
-            self.types.registry_mut().role_class_level_attrs.insert(
+            let mut registry = self.types.registry_mut();
+            let position = registry.role_class_level_attrs.len();
+            registry.role_class_level_attrs.insert(
                 (cx.name.to_string(), attr_name_str.clone()),
                 super::decl_types::RoleClassLevelAttr {
+                    position,
                     sigil: decl.sigil,
                     scalar: super::class_scoped_accessor::ClassLevelScalar {
                         type_constraint: decl.type_constraint.clone(),

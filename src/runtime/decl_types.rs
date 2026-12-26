@@ -12,7 +12,6 @@
 use super::ClassAttributeDef;
 use crate::ast::{Expr, FunctionDef, ParamDef, Stmt};
 use crate::value::Value;
-use crate::value::ValueMap;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -36,7 +35,7 @@ pub(crate) struct ClassDef {
     pub(crate) wildcard_handles: Vec<String>,
     /// Class-level attributes declared with `our $.x` or `my $.x` (shared across instances).
     /// Maps attribute name to its current value.
-    pub(crate) class_level_attrs: ValueMap,
+    pub(crate) class_level_attrs: super::declared_map::DeclaredMap<Value>,
 }
 
 #[derive(Debug, Clone)]
@@ -412,6 +411,9 @@ thread_local! {
 /// A class-level attribute a role declares, kept until a class composes it.
 #[derive(Clone)]
 pub(crate) struct RoleClassLevelAttr {
+    /// Its place among the class-level attributes registered so far: a class
+    /// that composes the role lists the accessors in that order.
+    pub(crate) position: usize,
     pub(crate) sigil: char,
     pub(crate) scalar: super::class_scoped_accessor::ClassLevelScalar,
     /// The written initializer.

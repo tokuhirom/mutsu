@@ -590,13 +590,14 @@ impl Interpreter {
         // onto the consuming class as a class-level attribute, so the accessor
         // works on the class type object (`C.x`), matching raku. The default
         // expr is evaluated now (role param bindings, if any, are in scope).
-        let role_class_level: Vec<(String, super::decl_types::RoleClassLevelAttr)> = self
+        let mut role_class_level: Vec<(String, super::decl_types::RoleClassLevelAttr)> = self
             .types.registry()
             .role_class_level_attrs
             .iter()
             .filter(|((r, _), _)| r == base_role_name)
             .map(|((_, attr), decl)| (attr.clone(), decl.clone()))
             .collect();
+        role_class_level.sort_by_key(|(_, decl)| decl.position);
         for (attr, decl) in role_class_level {
             let value = self.role_class_level_value(&attr, &decl, cx.name)?;
             self.types.registry_mut()

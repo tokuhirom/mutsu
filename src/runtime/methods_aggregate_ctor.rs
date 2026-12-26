@@ -771,7 +771,7 @@ impl crate::runtime::type_state::TypeState {
                 native_methods: super::HashSet::new(),
                 mro: mro.into(),
                 wildcard_handles: vec![],
-                class_level_attrs: ValueMap::default(),
+                class_level_attrs: Default::default(),
             }
             .into(),
         );
