@@ -40,6 +40,11 @@ pub enum AttrStoreKind {
     /// interpreter's type check, so [`Self::accepts`] says no, but a caller
     /// that made that check may store a plain object as is.
     Nominal,
+    /// A nominal type with a `:D` smiley (`has UInt:D $.d`), with no `where`
+    /// or `is Type`. As for [`Self::Nominal`], [`Self::accepts`] says no, but
+    /// a caller that checked the type and that the value is defined may store
+    /// a plain object as is.
+    Definite,
     /// An untyped `@` attribute with no `where`, smiley, `is Type`, shape or
     /// `is default`: a whole-container assignment (`@!x = ...`) stores the new
     /// contents into the container the slot holds
@@ -73,6 +78,17 @@ impl AttrStoreKind {
         }
     }
 
+    /// The kind of an attribute of this kind once its type carries a `:D`.
+    // Cost: O(1).
+    pub fn with_definite_smiley(self) -> Self {
+        match self {
+            Self::CoreInt | Self::CoreStr | Self::CoreNum | Self::CoreBool | Self::Nominal => {
+                Self::Definite
+            }
+            _ => Self::Decline,
+        }
+    }
+
     /// Whether a constraint is declared at all, so that a user `subset` may
     /// have redirected its name.
     // Cost: O(1).
@@ -88,7 +104,9 @@ impl AttrStoreKind {
     // Cost: O(1).
     pub fn accepts(self, value: &Value) -> bool {
         match self {
-            Self::Decline | Self::PlainArray | Self::PlainHash | Self::Nominal => false,
+            Self::Decline | Self::PlainArray | Self::PlainHash | Self::Nominal | Self::Definite => {
+                false
+            }
             Self::Untyped => true,
             Self::NativeInt => matches!(value.view(), ValueView::Int(_)),
             Self::NativeStr | Self::CoreStr => value.is_str_value(),

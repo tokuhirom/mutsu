@@ -20,8 +20,8 @@ pub(super) struct TypeDefault<'a> {
 }
 
 /// The type name `def`'s parameter `idx` defaults to, with the chunk that
-/// resolves it: an untyped, trait-free named scalar whose default is one
-/// unqualified capitalized bare word that names no parameter.
+/// resolves it: an untyped, trait-free named scalar (`:$x`, `:$!x`) whose
+/// default is one unqualified capitalized bare word that names no parameter.
 // Cost: O(p), p = parameters.
 pub(super) fn type_default_site(def: &MethodDef, idx: usize) -> Option<TypeDefault<'_>> {
     let pd = def.param_defs.get(idx)?;
@@ -30,8 +30,15 @@ pub(super) fn type_default_site(def: &MethodDef, idx: usize) -> Option<TypeDefau
         || pd.type_constraint.is_some()
         || !pd.traits.is_empty()
         || pd.sub_signature.is_some()
-        || !def.default_prologue(idx)
     {
+        return None;
+    }
+    // The prologue never runs an attributive parameter's default, so its scan
+    // answers no for one. A bare type name reads no variable, so nothing else
+    // the scan looks for applies.
+    let scalar_attributive = crate::value::attr_twigil_base(&pd.name).is_some()
+        && crate::value::attr_twigil_sigil(&pd.name).is_none_or(|sigil| sigil == '$');
+    if !scalar_attributive && !def.default_prologue(idx) {
         return None;
     }
     let chunk = pd.code.chunks()?.default_chunk.as_ref()?;
