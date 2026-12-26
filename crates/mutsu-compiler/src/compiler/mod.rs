@@ -1250,6 +1250,7 @@ pub use method_sub_forms::is_method_sub_form_mark;
 pub use module_variable::{resolve_module_variable, undeclared_scope_variable};
 pub use package_runtime_body::CLASS_LEXICAL;
 pub(crate) mod late_writes;
+mod own_list_routines;
 mod param_chunks;
 mod readonly_scalar_binds;
 mod rebound_scalars;
@@ -1429,6 +1430,10 @@ pub struct Compiler {
     /// The routines the type body whose methods are being compiled declares
     /// (`body_routine_names`).
     type_body_routine_names: Vec<Symbol>,
+    /// The routines the scopes around this method body or declaration chunk
+    /// declare (`own_list_routines.rs`). They only tell what a name means:
+    /// calls reach them by name or through `enclosing_lexsubs`.
+    outer_routine_names: Vec<Symbol>,
     /// The lexical types (`my class`/`my role`) each active block scope of
     /// this compilation declares, as `(local_scopes depth, name)`; see
     /// `block_lexical_types.rs` (#17711).
@@ -2733,6 +2738,7 @@ impl Compiler {
             enclosing_lexsubs: Vec::new(),
             registered_lexsubs: Vec::new(),
             type_body_routine_names: Vec::new(),
+            outer_routine_names: Vec::new(),
             block_lexical_type_decls: Vec::new(),
             block_lexical_subset_decls: Vec::new(),
             enclosing_lexical_types: Vec::new(),
@@ -3572,6 +3578,7 @@ impl Compiler {
         compiled.enclosing_import_chain = self.lexical_import_chain.iter().rev().copied().collect();
         compiled.enclosing_import_regions =
             self.import_region_chain.iter().rev().copied().collect();
+        compiled.own_rewritten_routines = self.own_rewritten_routines();
         if !self.lexical_import_chain.is_empty() {
             compiled.enclosing_routine_decls = self
                 .inherited_scope_routine_decls
@@ -4134,6 +4141,7 @@ impl Compiler {
             .chain(self.scope_routine_decls.iter())
             .copied()
             .collect();
+        sub.outer_routine_names = self.outer_routine_names.clone();
         sub.lexical_type_shadows
             .extend(self.lexical_type_shadows.iter().cloned());
         sub.use_declared_names

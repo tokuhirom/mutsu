@@ -9091,6 +9091,10 @@ pub struct CompiledCode {
     /// declared after a set's `use` (a block's own `multi infix:<+>`) winning
     /// over that set's imports of the name, as the original compile did.
     pub enclosing_routine_decls: Vec<Symbol>,
+    /// The routines declared around this closure body that have the name of a
+    /// core routine the compiler rewrites a call of (`sort`, `slip`, `WHAT`):
+    /// a recompile of the body from its AST keeps calling them.
+    pub own_rewritten_routines: Vec<Symbol>,
     /// See [`Self::enclosing_routine_decls`].
     pub enclosing_set_decl_marks: Vec<(Symbol, u32)>,
     /// The lexical import chains of this code's `EVAL` calls (one per distinct
@@ -11015,6 +11019,7 @@ impl CompiledCode {
             enclosing_import_chain: Vec::new(),
             enclosing_import_regions: Vec::new(),
             enclosing_routine_decls: Vec::new(),
+            own_rewritten_routines: Vec::new(),
             enclosing_set_decl_marks: Vec::new(),
             eval_site_chains: Vec::new(),
             free_var_parent_slots: Vec::new(),

@@ -1391,7 +1391,7 @@ impl Compiler {
         }
         let cells = resolved
             .contains("fix:<")
-            .then(|| super::list_item_cells::containers_source(target))
+            .then(|| self.core_list_cells(target, super::list_item_cells::containers_source))
             .flatten();
         let target = cells.as_ref().unwrap_or(target);
         // `$s<a b>».push(1)` creates the elements that do not exist.
