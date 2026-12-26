@@ -39,7 +39,7 @@ impl Interpreter {
         self.reconcile_caller_after_internal_dispatch(caller_code);
         Some(elems.and_then(|elems| match method {
             "end" => Ok(crate::builtins::arith::arith_sub(elems, Value::int(1))),
-            _ => self.call_method_with_values(elems, method, vec![]),
+            _ => self.try_compiled_method_or_interpret(elems, method, vec![]),
         }))
     }
 
