@@ -3,7 +3,7 @@ use Test;
 
 # What ends a sequence, and how the kinds of its seeds make it step (#24475).
 
-plan 48;
+plan 51;
 
 # -Inf is an end like any other number: the sequence counts down towards it.
 is (1 ... -Inf)[^3].join(' '), '1 0 -1', '-Inf counts down';
@@ -71,6 +71,11 @@ is (1, 2 ... 4+0i).join(' '), '1 2 3 4', 'real seeds and a complex end';
 is (3+0i, 1+0i ... *)[^4].join(' '), '3+0i 1+0i 0+0i -1+0i', 'without an end the seeds give the direction';
 is (1i, 1i ... *)[^3].join(' '), '0+1i 0+1i 0+1i', 'two equal seeds repeat';
 is (1+0i ...^ 4).join(' '), '1+0i 2+0i 3+0i', 'and ^ leaves the end out';
+
+# Other values step with their own .succ or .pred, or not at all.
+is (v1.2 ... v1.2).join(' '), '1.2', 'a Version that is the end';
+throws-like { (v1.4 ... v1.2).elems }, X::Method::NotFound, method => 'pred', 'a Version has no .pred';
+throws-like { (1, (2, 3) ... 5).elems }, X::Method::NotFound, method => 'succ', 'a List has no .succ';
 
 # One and the same lazy array is eqv itself without a look inside.
 my @endless = 1..*;

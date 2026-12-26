@@ -188,7 +188,8 @@ impl Interpreter {
                 {
                     (fa - fb).abs() < 1e-12
                 } else {
-                    false
+                    matches!((a.view(), b.view()), (ValueView::Version { .. }, ValueView::Version { .. }))
+                        && a == b
                 }
             }
         }

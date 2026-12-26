@@ -232,6 +232,11 @@ impl Interpreter {
                                 };
                                 self.env = saved;
                                 v
+                            } else if super::sequence::steps_by_method(last) {
+                                // A `Version`, a `List`, a `Range`: no number
+                                // to add to, so its own method or none.
+                                let method = if *step >= 0.0 { "succ" } else { "pred" };
+                                self.call_method_with_values(last.clone(), method, vec![])?
                             } else if let Some((sn, sd)) = g.rat_step {
                                 Self::seq_add_rat(last, sn, sd)
                             } else {

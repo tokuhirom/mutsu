@@ -1,4 +1,5 @@
 use super::*;
+use super::methods_collection_ops::sort::dispatched_cmp_ordering;
 use super::sequence_exact::{ExactStart, exact_sequence_start};
 use crate::value::seq_gen::{EndpointKind, SeqGen, SeqMode};
 
@@ -461,6 +462,14 @@ impl Interpreter {
         } else if let Some(ExactStart::Runs(terms, mode)) = exact {
             seeds = terms;
             mode
+        } else if let Some(last) = seeds.last().filter(|v| steps_by_method(v)) {
+            let after = match &endpoint_kind {
+                Some(EndpointKind::Value(end)) => {
+                    dispatched_cmp_ordering(self, last, end)? == std::cmp::Ordering::Greater
+                }
+                _ => false,
+            };
+            SeqMode::Arithmetic(if after { -1.0 } else { 1.0 })
         } else if has_complex_seed(&seeds) {
             SeqMode::Arithmetic(complex_step(&seeds, endpoint.as_ref()))
         } else if seeds.len() >= 2 {
@@ -856,6 +865,8 @@ impl Interpreter {
                 None,
             )
             | (SeqMode::Undeducible(_), _) => 0,
+            // A missing `.succ` is the error of the reader that needs it.
+            (SeqMode::Arithmetic(_), _) if seeds.last().is_some_and(steps_by_method) => 0,
             (SeqMode::Arithmetic(step), Some(_)) if longer_string_seed && *step < 0.0 => 32,
             (_, Some(_)) => 10000,
             // Generated on demand only: a step may be an error (`"a".pred`)
@@ -1161,6 +1172,17 @@ fn has_complex_seed(seeds: &[Value]) -> bool {
         && seeds
             .iter()
             .all(|v| is_complex(v) || Interpreter::seq_value_to_f64(v).is_some())
+}
+
+/// Whether `v` is a built-in value that is no number and no string (a
+/// `Version`, a `List`, a `Range`): only its own `.succ` or `.pred`, if it has
+/// one, says what follows it.
+// Cost: O(1).
+pub(super) fn steps_by_method(v: &Value) -> bool {
+    !matches!(
+        v.view(),
+        ValueView::Str(_) | ValueView::Instance { .. } | ValueView::Package(_)
+    ) && complex_parts(v).is_none()
 }
 
 /// The step of a sequence with a `Complex` seed: towards `end` as `cmp` orders
