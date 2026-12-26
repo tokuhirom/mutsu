@@ -990,7 +990,8 @@ impl Interpreter {
                     names_itself.then(|| (*sym, value.clone()))
                 })
                 .collect();
-            // In an `EVAL`'d unit, also a variable of the code that called it.
+            // In an `EVAL`'d unit, also a variable of the code that called it,
+            // and in a routine one that the routine captured.
             let caller_vars: Vec<(Symbol, Value)> = capture_syms
                 .iter()
                 .filter(|sym| {
@@ -998,7 +999,12 @@ impl Interpreter {
                         && !captured_lexical_types.iter().any(|(ty, _)| ty == *sym)
                         && !outer_lexical_slots.iter().any(|(outer, _)| outer == *sym)
                 })
-                .filter_map(|sym| Some((*sym, self.eval_caller_capture(code, *sym, Some(owner))?)))
+                .filter_map(|sym| {
+                    let cell = self
+                        .eval_caller_capture(code, *sym, Some(owner))
+                        .or_else(|| self.captured_variable_of_owner(*sym, owner))?;
+                    Some((*sym, cell))
+                })
                 .collect();
             capture_syms.retain(|sym| {
                 captured_type_aliases.contains(sym)

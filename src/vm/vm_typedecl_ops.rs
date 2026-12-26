@@ -56,6 +56,21 @@ impl Interpreter {
         idx: u32,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
+        let hidden = self.bind_captured_variables(code);
+        let registered = self.register_decl(code, idx, compiled_fns);
+        self.restore_hidden_types(hidden);
+        registered
+    }
+
+    /// [`Self::exec_register_decl_op`] with the captures of the running
+    /// routine bound under their names.
+    // Cost: O(d), d = the size of the declaration.
+    fn register_decl(
+        &mut self,
+        code: &CompiledCode,
+        idx: u32,
+        compiled_fns: &CompiledFns,
+    ) -> Result<(), RuntimeError> {
         match code.decl_plans.get(idx as usize).copied() {
             Some(crate::opcode::CompiledDeclPlanRef::Sub(plan_idx)) => {
                 self.exec_register_sub_op(code, plan_idx, compiled_fns)
