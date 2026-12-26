@@ -34,7 +34,8 @@ fn is_its_own_container(held: &Value) -> bool {
     match held.view() {
         ValueView::Array(_, kind) => !kind.is_itemized(),
         ValueView::Hash(_) => !held.hash_is_itemized(),
-        ValueView::Mixin(..) => true,
+        // `$!id = "a" but R`: a scalar with a role sits in the Scalar too.
+        ValueView::Mixin(inner, _) => is_its_own_container(inner),
         _ => false,
     }
 }

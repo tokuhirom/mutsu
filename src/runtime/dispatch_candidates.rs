@@ -252,6 +252,10 @@ impl Interpreter {
         {
             return true;
         }
+        // A class that does `Blob[uint8]` does the bare `Blob` too (#23380).
+        if self.composes_parameterization_of(sub, sup) {
+            return true;
+        }
         // A composed type (`constant S = Str but R`) is what its parts are,
         // and no other type is one.
         if let Some((base, roles)) = super::multi_type_walk::composed_type_parts(sub)
@@ -271,6 +275,24 @@ impl Interpreter {
         sup.with_str(|sup| {
             self.type_hierarchy_distance(sup, &Value::package(sub)) < UNRELATED_DISTANCE
         })
+    }
+
+    /// Whether the class `sub`, or a class it inherits from, does a
+    /// parameterization of the role `sup`.
+    // Cost: O(m + r), m = MRO length of `sub`, r = the roles those classes do.
+    fn composes_parameterization_of(&self, sub: Symbol, sup: Symbol) -> bool {
+        if !self.types.has_class(sub.as_str()) {
+            return false;
+        }
+        let mro = self.types.class_mro(sub.as_str());
+        let registry = self.types.registry();
+        mro.iter()
+            .filter_map(|class| registry.class_composed_roles.get(class.as_str()))
+            .flatten()
+            .any(|role| {
+                role.split_once('[')
+                    .is_some_and(|(base, _)| base == sup.as_str())
+            })
     }
 
     /// [`prune_to_maximal`] over the candidates of one sub dispatch that

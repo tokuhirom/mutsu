@@ -280,13 +280,22 @@ impl Interpreter {
         pd: &ParamDef,
         package: Option<Symbol>,
     ) -> Result<Value, RuntimeError> {
-        // A call the predicate makes (`where .returns ~~ Numeric`) must not
-        // consume the caller's argument sources, which the winning
-        // candidate's `is rw` parameters bind through.
+        self.keeping_call_arg_sources(|this| {
+            this.with_candidate_package(package, |this| this.eval_param_where_value(pd, false))
+        })
+    }
+
+    /// Run `f`, code of a candidate being matched or of a parameter's type,
+    /// and keep the caller's argument names and their slots: a call it makes
+    /// (`where !.defined`) would drop them, and the winning candidate's `is
+    /// rw` parameters bind through them.
+    // Cost: O(1) beyond `f`.
+    pub(super) fn keeping_call_arg_sources<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
         let sources = self.dispatch.call_arg_sources.clone();
-        let result =
-            self.with_candidate_package(package, |this| this.eval_param_where_value(pd, false));
+        let slots = std::mem::take(&mut self.dispatch.call_arg_source_slots);
+        let result = f(self);
         self.dispatch.call_arg_sources = sources;
+        self.dispatch.call_arg_source_slots = slots;
         result
     }
 
@@ -303,8 +312,9 @@ impl Interpreter {
         if let Some(value) = defaults.get(pd) {
             return Ok(value);
         }
-        let value =
-            self.with_candidate_package(package, |this| this.eval_param_default(pd, default_expr))?;
+        let value = self.keeping_call_arg_sources(|this| {
+            this.with_candidate_package(package, |this| this.eval_param_default(pd, default_expr))
+        })?;
         defaults.record(pd, &value);
         Ok(value)
     }
@@ -697,11 +707,15 @@ impl Interpreter {
                     // A read-only cell is not one: a routine's plain parameter
                     // returned bare is its read-only Scalar (#17094), which an
                     // `is rw` parameter refuses (#20137).
+                    // A missing element is the container its first write makes
+                    // (`f(%h<x>) = 5`).
                     let is_container = raw_arg.is_some_and(|a| {
-                        matches!(
-                            unwrap_varref_value(a.clone()).view(),
-                            ValueView::ContainerRef(cell) if !cell.is_readonly()
-                        )
+                        let a = a.unwrap_varref();
+                        a.hash_entry_ref_denotes_container()
+                            || matches!(
+                                a.view(),
+                                ValueView::ContainerRef(cell) if !cell.is_readonly()
+                            )
                     });
                     // A `Proxy` (an `is rw` method's result) is itself a writable lvalue.
                     let is_proxy = raw_arg

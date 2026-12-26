@@ -1,3 +1,4 @@
+mod class_stub_site;
 pub mod comment_log;
 pub mod core_type_fold;
 mod dangling_prefix;
