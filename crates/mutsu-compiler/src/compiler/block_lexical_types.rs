@@ -59,7 +59,7 @@ impl Compiler {
             || (self.in_closure_body && self.lexically_in_routine)
             || self.lexically_in_method
             || self.in_role_body
-            || self.local_scopes.iter().any(|frame| frame.declared_type(name).is_some())
+            || self.local_scopes.iter().any(|frame| frame.names_type(name))
             // A type capture parameter (`::T $x`) binds the spelling too.
             || self.type_capture_locals.contains(name)
             || self.enclosing_type_captures.contains(name)
@@ -75,7 +75,8 @@ impl Compiler {
         self.enclosing_scopes
             .iter()
             .rev()
-            .find_map(|frame| frame.declared_type(name))
+            .find(|frame| frame.names_type(name))
+            .and_then(|frame| frame.declared_type(name))
             .filter(|registered| registered.contains('\u{0}'))
             .map(str::to_string)
     }
