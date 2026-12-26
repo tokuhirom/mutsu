@@ -41,6 +41,7 @@ impl Encode for CompiledCode {
             trir_call_sites,
             reduction_specs,
             locals,
+            native_method_args,
             locals_sym,
             binding_descs,
             pending_declared_constraints,
@@ -272,6 +273,7 @@ impl Encode for CompiledCode {
         trir_call_sites.encode(encoder)?;
         reduction_specs.encode(encoder)?;
         locals.encode(encoder)?;
+        native_method_args.encode(encoder)?;
         locals_sym.encode(encoder)?;
         binding_descs.encode(encoder)?;
         require_empty(
@@ -467,6 +469,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             trir_call_sites: Decode::decode(decoder)?,
             reduction_specs: Decode::decode(decoder)?,
             locals: Decode::decode(decoder)?,
+            native_method_args: Decode::decode(decoder)?,
             locals_sym: Decode::decode(decoder)?,
             binding_descs: Decode::decode(decoder)?,
             pending_declared_constraints: Default::default(),

@@ -64,6 +64,8 @@ pub(crate) struct PatternEngineCaches {
 pub(crate) struct PkgPrefilter {
     pub(crate) pkg: crate::symbol::Symbol,
     pub(crate) token_defs_gen: u64,
+    /// The registry's write generation in a program that wraps a routine, else 0.
+    pub(super) wraps: u64,
     pub(crate) prefilter: Arc<Prefilter>,
 }
 

@@ -846,7 +846,7 @@ impl Interpreter {
         };
         items
             .into_iter()
-            .map(|item| self.regex_routine_as_regex_value(item))
+            .map(|item| self.interpolated_regex_value(item))
             .collect()
     }
 }

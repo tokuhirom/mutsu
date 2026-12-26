@@ -449,6 +449,16 @@ impl<'a> TrirCompiler<'a> {
                         last = None;
                     }
                 }
+                // `x = 5` of a `\x`: the target is the parameter or term, whose
+                // container (or value) TRIR does not hold, never a `$x`.
+                Stmt::Assign {
+                    name,
+                    target_is_sigilless: true,
+                    ..
+                } => {
+                    self.note_decline(|| format!("assignment to the sigilless {name}"));
+                    return None;
+                }
                 Stmt::Assign { name, expr, op, .. } => {
                     if !matches!(op, crate::ast::AssignOp::Assign) {
                         self.note_decline(|| format!("compound assignment {op:?}"));

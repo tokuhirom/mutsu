@@ -137,7 +137,7 @@ fn thread_join(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Ans
         return None;
     }
     let attrs = attributes.as_map().clone();
-    Some(i.dispatch_thread_finish(&attrs))
+    Some(i.dispatch_thread_finish(&attrs).map(|_| t.clone()))
 }
 
 /// `Any.join($separator = '')`: an only-method, so a surplus positional is

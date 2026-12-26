@@ -375,7 +375,7 @@ impl Interpreter {
         candidates: &[Value],
         family_name: Option<&str>,
         call_args: Vec<Value>,
-        arg_sources: Option<std::sync::Arc<Vec<Option<String>>>>,
+        arg_sources: Option<std::sync::Arc<crate::opcode::ArgSourceNames>>,
         picked: Option<(Value, super::MultiRemaining, bool)>,
     ) -> Result<Value, RuntimeError> {
         if let Some((candidate, remaining, key_decided)) = picked {
@@ -829,6 +829,10 @@ impl Interpreter {
             return Ok(Value::junction(kind, results));
         }
         if let ValueView::Sub(data) = func.view() {
+            // The terminal of a search below the wrappers of a regex.
+            if let Some(first) = self.run_wrapped_search_terminal(&data.env, args.first()) {
+                return first;
+            }
             // The terminal of a wrapped regex value (`$str ~~ &g`).
             if let Some(regex) = Self::wrapped_regex_of_terminal(&data.env) {
                 return Ok(self.run_wrapped_regex_terminal(&regex, args.first()));
