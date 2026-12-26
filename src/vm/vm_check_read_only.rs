@@ -255,6 +255,12 @@ impl Interpreter {
                     && !v.hash_is_itemized()
                     && !matches!(v.view(), ValueView::Array(_, kind) if kind.is_itemized())
             })
+            // A term that aliases a variable by name (`t` of `w($_)` for a
+            // topic held in the env) leaves that variable's value in its slot.
+            && !(self.lexicals.sigilless_alias_seen
+                && self.env().contains_key_sym(crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(
+                    code.locals_sym[slot as usize],
+                )))
     }
 
     /// Whether local `slot` is a slot-closed `given` topic (ADR-19613) bound
