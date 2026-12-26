@@ -520,24 +520,10 @@ impl Interpreter {
                     }
                     return Ok(assigned_value);
                 }
-                // `method at($i) is rw { @!d[$i] }` — assign into the indexed
-                // attribute element.
-                if let Some((attr, param, is_pos)) =
-                    Self::rw_method_indexed_attr_target(&method_def.body)
-                    && let Some(pos) = method_def.params.iter().position(|p| p == &param)
-                    && let Some(idx_val) = method_args.get(pos).cloned()
-                {
-                    return self.assign_rw_indexed_attr(
-                        &attributes,
-                        class_name,
-                        target_id,
-                        target_var,
-                        &attr,
-                        idx_val,
-                        is_pos,
-                        value,
-                    );
-                }
+                // `$o.C::at($k) = v`: the element that the method answers.
+                return self.store_into_method_answer(
+                    &target, method, method_args, target_var, class_name, &attributes, value,
+                );
             } else {
                 // No explicit method found — try auto-accessor for public `is rw` attributes
                 let class_attrs = self.types.collect_class_attributes(qualifier);
@@ -1667,24 +1653,6 @@ impl Interpreter {
             }
             return Ok(assigned_value);
         }
-        // `method at($i) is rw { @!d[$i] }` — assign into the indexed attribute
-        // element.
-        if let Some((attr, param, is_pos)) = Self::rw_method_indexed_attr_target(&method_def.body)
-            && let Some(pos) = method_def.params.iter().position(|p| p == &param)
-            && let Some(idx_val) = method_args.get(pos).cloned()
-        {
-            return self.assign_rw_indexed_attr(
-                &attributes,
-                class_name,
-                target_id,
-                target_var,
-                &attr,
-                idx_val,
-                is_pos,
-                value,
-            );
-        }
-
         // `method z() is rw { self[2] }` on an `is Array` subclass — assign into
         // the invocant's backing array storage element. The index is a literal
         // or a positional parameter of the method.
@@ -1757,7 +1725,25 @@ impl Interpreter {
             }
         }
 
-        // The method body doesn't directly expose an attribute — run it and check for Proxy.
+        // The method body doesn't directly expose an attribute.
+        self.store_into_method_answer(
+            &target, method, method_args, target_var, class_name, &attributes, value,
+        )
+    }
+
+    /// Run an instance's method and store `value` into the container it answers.
+    // Cost: the method's dispatch and body, plus the store.
+    #[allow(clippy::too_many_arguments)]
+    fn store_into_method_answer(
+        &mut self,
+        target: &Value,
+        method: &str,
+        method_args: Vec<Value>,
+        target_var: Option<&str>,
+        class_name: Symbol,
+        attributes: &crate::gc::Gc<crate::value::InstanceAttrs>,
+        value: Value,
+    ) -> Result<Value, RuntimeError> {
         // Set in_lvalue_assignment so the VM skips Proxy auto-fetching on method call
         // results, allowing the raw Proxy to flow back for STORE dispatch.
         let was_lvalue = self.in_lvalue_assignment;
@@ -1788,7 +1774,7 @@ impl Interpreter {
                 target_var,
                 class_name,
                 &updated_attrs,
-                &attributes,
+                attributes,
                 value,
             );
         }
@@ -1803,10 +1789,13 @@ impl Interpreter {
         if let Some(stored) = self.store_into_aggregate_lvalue(&method_result, value)? {
             return Ok(stored);
         }
+        // `@!a[-1]`: the store throws the error of the missing position.
+        if let Some(thrown) = self.element_failure_error(&method_result) {
+            return Err(thrown);
+        }
         // Any other answer has no container: the assignment names that value.
         Err(self.assignment_ro_error_for(method_result))
     }
-
 
     /// Assign through an `is raw` container-accessor method whose body is a
     /// single `EXPR.AT-KEY(...)` / `EXPR.AT-POS(...)` call: bind the method's

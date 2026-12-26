@@ -143,6 +143,14 @@ impl Interpreter {
             };
             match decision {
                 Some(FreeVarBinding::Readonly(kind, bound)) => {
+                    // A sigilless name of a bare element is the value itself.
+                    let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
+                    let kind =
+                        if kind == crate::ast::ReadonlyKind::Immutable && name.starts_with('\\') {
+                            crate::ast::ReadonlyKind::ImmutableValue
+                        } else {
+                            kind
+                        };
                     // A sigilless name bound to a mutable Array/Hash assigns
                     // into it (see `vm_sigilless_aggregate_store`).
                     if kind == crate::ast::ReadonlyKind::ImmutableValue

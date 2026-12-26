@@ -40,10 +40,11 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         match target.view() {
             ValueView::Hash(arc) => {
-                let k = Value::hash_key_encode(key);
+                let (k, key_object) = Self::hash_store_key(&arc, key);
                 // SAFETY: aliased in-place mutation of a shared hash; see
                 // `gc_contents_mut`. No live borrow into the map.
                 let hd = unsafe { crate::value::gc_contents_mut(&arc) };
+                crate::vm::vm_object_hash_path::record_key_object(hd, &k, key_object);
                 Value::hash_insert_through(&mut hd.map, k, val);
             }
             ValueView::Array(arc, _) => {

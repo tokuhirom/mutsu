@@ -71,6 +71,20 @@ impl Interpreter {
         Ok(objects)
     }
 
+    /// The key that `hash` files the entry of `key` under, and the key object to
+    /// remember with it when `hash` is an object hash.
+    // Cost: O(k), k = length of the key's text.
+    pub(super) fn hash_store_key<'k>(
+        hash: &crate::value::HashData,
+        key: &'k Value,
+    ) -> (String, Option<&'k Value>) {
+        if hash.key_type.is_some() {
+            (crate::runtime::utils::value_which_key(key), Some(key))
+        } else {
+            (Value::hash_key_encode(key), None)
+        }
+    }
+
     /// Whether a chained store steps into `held` instead of replacing it.
     // Cost: O(1).
     fn holds_a_level(held: &Value) -> bool {

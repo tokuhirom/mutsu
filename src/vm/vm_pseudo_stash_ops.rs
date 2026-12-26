@@ -514,16 +514,8 @@ impl Interpreter {
         {
             return None;
         }
-        // `OUR::<$x> = 1` with no `our $x` keeps the variable under its written
-        // name, which is where `$OUR::x` reads it.
-        let (sigil, bare) = asked.split_at(1);
-        let written = match sigil {
-            "$" => format!("OUR::{bare}"),
-            _ => format!("{sigil}OUR::{bare}"),
-        };
         self.package_stash_symbol(&self.current_package(), asked)
             .flatten()
-            .or_else(|| self.get_env_with_main_alias(&written))
     }
 
     /// Wrap a lexical-pad snapshot as a `PseudoStash`.
