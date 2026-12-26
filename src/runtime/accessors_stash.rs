@@ -556,7 +556,7 @@ impl Interpreter {
         let mut failure_attrs = HashMap::new();
         failure_attrs.insert("exception".to_string(), exception);
         failure_attrs.insert("handled".to_string(), Value::FALSE);
-        Value::make_instance(crate::sym!("Failure"), failure_attrs)
+        crate::value::failure_class::new_failure(failure_attrs)
     }
 
     /// A Failure of `X::Symbol::NotDynamic` for `symbol` (spelled with its
@@ -578,7 +578,7 @@ impl Interpreter {
         let mut failure_attrs = HashMap::new();
         failure_attrs.insert("exception".to_string(), exception);
         failure_attrs.insert("handled".to_string(), Value::FALSE);
-        Value::make_instance(crate::sym!("Failure"), failure_attrs)
+        crate::value::failure_class::new_failure(failure_attrs)
     }
 }
 

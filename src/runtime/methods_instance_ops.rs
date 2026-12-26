@@ -2324,10 +2324,7 @@ impl Interpreter {
                         let ex = Value::make_instance(crate::sym!("X::AdHoc"), ex_attrs);
                         let mut failure_attrs = std::collections::HashMap::new();
                         failure_attrs.insert("exception".to_string(), ex);
-                        return Ok(Value::make_instance(
-                            crate::sym!("Failure"),
-                            failure_attrs,
-                        ));
+                        return Ok(crate::value::failure_class::new_failure(failure_attrs));
                     }
                 }
                 Ok(Value::TRUE)

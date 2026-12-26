@@ -354,7 +354,7 @@ fn invalid_endpoints_failure(min: &Value, max: &Value) -> Value {
     let ex = Value::make_instance(crate::sym!("X::Range::Rand::InvalidEndpoints"), ex_attrs);
     let mut failure_attrs = std::collections::HashMap::new();
     failure_attrs.insert("exception".to_string(), ex);
-    Value::make_instance(crate::sym!("Failure"), failure_attrs)
+    crate::value::failure_class::new_failure(failure_attrs)
 }
 
 /// The failure `Range.rand` answers for a non-numeric end.
@@ -368,7 +368,7 @@ fn non_numeric_failure() -> Value {
     let ex = Value::make_instance(crate::sym!("X::AdHoc"), ex_attrs);
     let mut failure_attrs = std::collections::HashMap::new();
     failure_attrs.insert("exception".to_string(), ex);
-    Value::make_instance(crate::sym!("Failure"), failure_attrs)
+    crate::value::failure_class::new_failure(failure_attrs)
 }
 
 /// `Range.in-range($got)`.

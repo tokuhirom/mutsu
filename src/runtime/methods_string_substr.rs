@@ -350,7 +350,7 @@ fn substr_out_of_range_failure(what: &str, got: i64, range: &str) -> Value {
     let mut failure_attrs = std::collections::HashMap::new();
     failure_attrs.insert("exception".to_string(), substr_out_of_range(what, got, range));
     failure_attrs.insert("handled".to_string(), Value::FALSE);
-    Value::make_instance(crate::sym!("Failure"), failure_attrs)
+    crate::value::failure_class::new_failure(failure_attrs)
 }
 
 /// The `X::OutOfRange` of the argument `what` of `substr`.
