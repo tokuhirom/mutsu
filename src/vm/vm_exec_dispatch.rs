@@ -4950,49 +4950,16 @@ impl Interpreter {
                 }
                 *ip += 1;
             }
-            // Cost: O(1); O(k) when a lazy list or untouched Seq is drained here,
-            // k = elements.
+            // Cost: O(1).
             OpCode::SinkPopAssign => {
                 self.sync_source_line(code, *ip);
                 // `$x .= List;` tagged its value as `$x`; the statement is over,
                 // so the next `for` does not iterate `$x` (#24289).
                 self.topic_state.container_ref_var = None;
-                if let Some(val) = self.stack.pop() {
-                    // As in `SinkPop`: only a LazyList or a Seq needs the
-                    // payload, so anything else skips the `view()` decode.
-                    let lazy_payload = val.is_lazy_list_value() || val.is_seq_value();
-                    match lazy_payload.then(|| val.view()) {
-                        // Keep SinkPop's lazy handling: mutsu's lazy closures do
-                        // not yet track later mutations of captured outer
-                        // lexicals, so leaving `@a[$i] = gather ... for ...;`
-                        // unreified until first access would read the captures'
-                        // final values (gather.t 31-32). Reifying here matches
-                        // the pre-SinkPopAssign behavior exactly. A lazy
-                        // `@`-array is an Array, whose `sink` is a no-op, the
-                        // same exemption `SinkPop` makes: sinking `%h<f> :=
-                        // @fib` must not force an infinite sequence (#10861).
-                        Some(ValueView::LazyList(list)) if list.is_cached_no_sink() => {}
-                        Some(ValueView::LazyList(list)) => {
-                            self.force_lazy_list_vm(&list)?;
-                        }
-                        // ADR-0058: a `.map`/`.grep` Seq assigned into a
-                        // container is itemized by that store, so the
-                        // statement's sink must NOT force it — measured
-                        // against raku: `my %h; %h<f> = (1..3).map({die});
-                        // say "alive"` prints "alive" and only `%h<f>.elems`
-                        // afterwards throws. A local `$x = SEQ` gets the same
-                        // exemption through its handle's `ItemSeq` view
-                        // (ADR-21448); this value is the assigned source, not
-                        // the stored element, so recognise its kind instead.
-                        Some(ValueView::Seq(body))
-                            if body.needs_touch() && !body.is_map_grep_source() =>
-                        {
-                            let body = std::sync::Arc::clone(&body);
-                            self.sink_seq_body(&body)?;
-                        }
-                        _ => {}
-                    }
-                }
+                // The element holds a list now, so nothing sinks it: an endless
+                // one stays lazy, a `gather` or a dying `.map` runs when it is
+                // read (ADR-0058).
+                self.stack.pop();
                 *ip += 1;
             }
 

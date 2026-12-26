@@ -174,10 +174,7 @@ impl Interpreter {
             }
             multiple => Value::array(multiple.to_vec()),
         };
-        Err(RuntimeError {
-            return_value: Some(value),
-            ..RuntimeError::new("")
-        })
+        Err(RuntimeError::return_signal(value))
     }
 
 

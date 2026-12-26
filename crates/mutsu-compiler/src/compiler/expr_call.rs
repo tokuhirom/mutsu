@@ -676,6 +676,22 @@ impl Compiler {
             self.code.emit(OpCode::ReturnFromNonRoutine(false, false));
             return;
         }
+        // No routine encloses it: the refusal of `return`, once the operands ran.
+        if *name == crate::sym!("return-rw")
+            && !self.return_is_routine()
+            && (!self.return_lexically_in_routine() || self.eval_context_dead_routine)
+        {
+            for arg in args {
+                self.compile_expr(arg);
+                self.code.emit(OpCode::Pop);
+            }
+            self.code.emit(OpCode::LoadNil);
+            self.code.emit(OpCode::ReturnFromNonRoutine(
+                self.return_lexically_in_routine(),
+                self.eval_context_dead_routine,
+            ));
+            return;
+        }
         if *name == crate::sym!("return-rw") && !args.is_empty() {
             for arg in args {
                 self.compile_return_rw_arg(arg);
@@ -1512,8 +1528,10 @@ impl Compiler {
             // runtime builtin's.
             self.compile_expr(call.callable);
             self.pending_code_arg_list = true;
+            self.pending_named_arg_list = true;
             self.compile_expr(&args[1]);
             self.pending_code_arg_list = false;
+            self.pending_named_arg_list = false;
             self.emit_run_assigned_call(LvalueCallForm::AssignCallable, *name, args, call.value);
             self.compile_expr(call.value);
             self.code.emit(OpCode::AssignCallOnValue);

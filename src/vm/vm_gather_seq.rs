@@ -249,7 +249,7 @@ impl Interpreter {
         if !Self::has_builtin_seq_read(args) {
             return Ok(std::borrow::Cow::Borrowed(args));
         }
-        let args = self.read_gather_args(builtin_gather_read(name), args)?;
+        let args = self.builtin_args_read(name, args)?;
         Ok(std::borrow::Cow::Owned(if iterates_hyper_seq(name) {
             let read = function_hyper_read(name);
             for arg in args.iter().filter(|arg| is_hyper_seq(arg)) {
@@ -259,6 +259,25 @@ impl Interpreter {
         } else {
             args
         }))
+    }
+
+    /// `args` as builtin routine `name` reads them. `$obj.attr = gather {...}`
+    /// stores its value unread: an `@` or `%` attribute reads it in the store.
+    // Cost: as `read_gather_args`.
+    fn builtin_args_read(
+        &mut self,
+        name: &str,
+        args: &[Value],
+    ) -> Result<Vec<Value>, RuntimeError> {
+        use crate::lvalue_call::{ASSIGN_METHOD, ASSIGN_METHOD_VALUE_ARG_INDEX};
+        let read = builtin_gather_read(name);
+        if name != ASSIGN_METHOD || args.len() <= ASSIGN_METHOD_VALUE_ARG_INDEX {
+            return self.read_gather_args(read, args);
+        }
+        let (called, stored) = args.split_at(ASSIGN_METHOD_VALUE_ARG_INDEX);
+        let mut read_args = self.read_gather_args(read, called)?;
+        read_args.extend_from_slice(stored);
+        Ok(read_args)
     }
 
     /// The arguments of method `method` on `target` with every plain gather

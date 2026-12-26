@@ -18,6 +18,23 @@ pub fn is_call_result_name(name: &str) -> bool {
     name.starts_with(PREFIX)
 }
 
+/// The start of a name [`step_name`] makes.
+const STEP_PREFIX: &str = "__mutsu_call_result_step_";
+
+/// The temporary that holds the value `operator` (`postfix:<++>`) stepped to,
+/// while a method stores it. `n` tells the temporaries of a chunk apart.
+// Cost: O(l), l = the operator's length.
+pub fn step_name(operator: &str, n: usize) -> String {
+    format!("{STEP_PREFIX}{n}_{operator}")
+}
+
+/// The operator of a name [`step_name`] made.
+// Cost: O(l), l = the name's length.
+pub fn step_operator(name: &str) -> Option<&str> {
+    let (_, operator) = name.strip_prefix(STEP_PREFIX)?.split_once('_')?;
+    Some(operator)
+}
+
 /// Whether `expr` is a call that may return a container: a routine, a callable
 /// or a method, or a block run in place (`do { $x }`, `try { $x }`), whose last
 /// statement answers one. A `__mutsu_*` call is a lowering and an `nqp::` op is no

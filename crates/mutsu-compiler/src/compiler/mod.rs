@@ -2090,7 +2090,7 @@ pub struct Compiler {
     pending_rw_arg_list_callee: Option<String>,
     /// When true, the next `Expr::ArrayLiteral` compiled is the argument list
     /// of a parser-rewritten lvalue call (`$o.m($k, :d(0)) = v`,
-    /// `f($k, :d(0)) = v`): a fat-arrow / colonpair element is a NAMED
+    /// `f($k, :d(0)) = v`, `$code($k, :d(0)) = v`): a fat-arrow / colonpair element is a NAMED
     /// argument of the real callee, so it mints the named flavour (ADR-0021)
     /// as a call's own argument list would. Read and cleared at entry, like
     /// `pending_rw_arg_list_callee`.
