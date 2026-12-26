@@ -539,7 +539,8 @@ fn spec_resume_frame_ok(
 /// values into their slots and its value stack, then the writebacks its
 /// last call left (as the call site applies them). The op to start at: 0
 /// without a resume.
-// Cost: O(s + k), s = stack values, k = `my` scalars.
+// Cost: O(s + k), s = stack values, k = `my` scalars; O(i) more for one whose
+// name a caller marked readonly, i = the op it stopped at.
 pub(super) fn apply_spec_resume(
     vm: &mut Interpreter,
     code: &CompiledCode,
@@ -576,6 +577,19 @@ pub(super) fn apply_spec_resume(
         };
         if mirrored && let Some(name) = code.locals.get(idx) {
             vm.set_env_plain_lexical(name, code.locals_sym.get(idx).copied(), value.clone());
+        }
+        // The declaration the body ran for it is of a new variable: a
+        // readonly mark on the name is of a caller's (`for @l -> $y`). A
+        // declaration still ahead of the frame takes the mark away itself.
+        if !vm.lexicals.no_readonly_vars()
+            && let Some(&sym) = code.locals_sym.get(idx)
+            && vm.lexicals.is_readonly_sym(sym)
+            && code.ops[..resume.ip].iter().any(|op| {
+                matches!(op, OpCode::SetVarDynamic { local_slot: Some(declared), .. }
+                    if *declared == slot)
+            })
+        {
+            vm.lexicals.unmark_readonly_sym(sym);
         }
         if let Some(local) = vm.locals.get_mut(idx) {
             *local = value;

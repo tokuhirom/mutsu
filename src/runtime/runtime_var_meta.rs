@@ -290,6 +290,30 @@ impl Interpreter {
         }
     }
 
+    /// The element type `written` of an `@`/`%` parameter, spelled as the type
+    /// it names in the running package: a `T @x` of `class A::B` holds
+    /// `A::B::T` elements, and the container it binds goes on to other
+    /// routines, which cannot tell what a bare `T` was (#24432).
+    // Cost: O(1) for a built-in type; one registry probe per enclosing
+    // package otherwise.
+    fn element_type_in_current_package(&self, written: &str) -> String {
+        let (value, key) = match written.split_once('{') {
+            Some((value, _)) => (value, &written[value.len()..]),
+            None => (written, ""),
+        };
+        let (base, smiley) = crate::runtime::types::strip_type_smiley(value);
+        if crate::runtime::utils::is_known_type_constraint(base)
+            || crate::qualified::is_qualified_str(base)
+            || crate::runtime::utils::has_bracket(base)
+        {
+            return written.to_string();
+        }
+        match self.resolve_type_in_current_package(base) {
+            Some(resolved) => format!("{resolved}{}{key}", smiley.unwrap_or("")),
+            None => written.to_string(),
+        }
+    }
+
     /// Re-attach the key type of an object hash that is being bound to a `%`
     /// parameter whose own declaration says nothing about keys.
     ///
@@ -384,7 +408,8 @@ impl Interpreter {
         if name.starts_with('@') || name.starts_with('%') {
             // The `@`/`%` path may *rewrite* the constraint (folding in an
             // argument's key type), so it keeps the owned form.
-            let constraint = self.keep_object_hash_key_type(name, constraint.map(str::to_string));
+            let constraint = constraint.map(|written| self.element_type_in_current_package(written));
+            let constraint = self.keep_object_hash_key_type(name, constraint);
             self.set_var_type_constraint(name, constraint);
             return;
         }

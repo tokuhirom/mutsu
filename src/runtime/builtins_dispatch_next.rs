@@ -2021,20 +2021,21 @@ impl Interpreter {
                 let mut chain = Vec::with_capacity(rest.len());
                 for entry in rest {
                     match entry {
-                        DeferralEntry::Candidate { owner, def, .. } => {
-                            chain.push(self.nextcallee_method_callable(owner, &def, &method_name));
+                        DeferralEntry::Candidate { owner, def, unmatched, .. } => {
+                            let callable = self.nextcallee_method_callable(owner, &def, &method_name);
+                            chain.push((callable, unmatched));
                         }
-                        DeferralEntry::Wrapper(callable) => chain.push(callable),
+                        DeferralEntry::Wrapper(callable) => chain.push((callable, false)),
                         _ => break,
                     }
                 }
                 // Each later candidate is itself a continuation of the ones
                 // after it, built from the end of the chain.
                 let mut rest: Vec<Value> = Vec::new();
-                for later in chain.into_iter().rev() {
-                    rest = vec![self.nextcallee_with_chain(later, &receiver_class, rest)];
+                for (later, unmatched) in chain.into_iter().rev() {
+                    rest = vec![self.nextcallee_with_chain(later, unmatched, &receiver_class, rest)];
                 }
-                return Ok(self.nextcallee_with_chain(candidate, &receiver_class, rest));
+                return Ok(self.nextcallee_with_chain(candidate, false, &receiver_class, rest));
             }
             // Inside a candidate a `nextcallee` continuation runs, the rest of
             // its chain is continuations already (`nextcallee_chain`): the
