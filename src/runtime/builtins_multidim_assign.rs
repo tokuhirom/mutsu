@@ -1227,6 +1227,10 @@ impl Interpreter {
                 // reads `(Any)`, `:exists` is False) and trailing holes go.
                 crate::runtime::methods_subscript_protocol::delete_pos_in_array_data(data, idx as usize, shaped)
             }
+            ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..) => {
+                crate::runtime::refuse_quanthash_removal(&container)?;
+                Self::delete_from_container(&mut container.clone(), index, "Any")?
+            }
             _ => return Ok(absent_default.unwrap_or(Value::NIL)),
         };
         Ok(removed)

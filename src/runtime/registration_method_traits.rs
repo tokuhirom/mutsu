@@ -196,6 +196,14 @@ impl Interpreter {
         // composing class installs that body rather than recompiling it from
         // the AST with no enclosing scope (where an imported helper is an
         // unknown function).
+        //
+        // A value the role is mixed into asks the role itself for the proto
+        // (`run_mixin_role_proto`).
+        if let Some(def) = self.proto_method_def(role_name, stmt) {
+            self.types
+                .registry_mut()
+                .set_proto_method(role_name, name.as_str(), def);
+        }
         let key = crate::compiler::method_body_key(role_name, name.as_str(), param_defs, body);
         if let Some(cf) = compiled_fns.get(&key) {
             let compiled = (cf.code.clone(), cf.compiled_fns.clone());

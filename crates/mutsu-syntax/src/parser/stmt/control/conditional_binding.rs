@@ -12,6 +12,9 @@ pub(super) fn parse_if_binding_params(input: &str) -> PResult<'_, Option<Vec<Par
     };
     let (rest, _) = ws(rest)?;
     // Zero-parameter pointy block: `if EXPR -> { ... }`
+    if rest.is_empty() || rest.starts_with(';') {
+        return Err(super::missing_block::missing_block_error(None, rest));
+    }
     if rest.starts_with('{') {
         return Ok((rest, Some(Vec::new())));
     }
@@ -41,9 +44,12 @@ pub(super) fn parse_if_binding_params(input: &str) -> PResult<'_, Option<Vec<Par
     } else {
         (rest, ())
     };
-    // `if 1 -> $x 5 { }`; a `;` is a missing block, which the caller reports.
-    if !rest.starts_with(';') {
-        crate::parser::primary::misc::refuse_after_parameter(rest)?;
+    // `if 1 -> $x 5 { }`, `if 1 -> $x`: no block follows.
+    if !rest.starts_with('{') {
+        return Err(crate::parser::primary::misc::arrow_without_block(
+            input,
+            PError::expected_at(MISSING_BLOCK, rest),
+        ));
     }
     let params = params
         .into_iter()

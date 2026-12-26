@@ -390,6 +390,7 @@ impl Interpreter {
                 args,
                 Some(ProtoMethodCtx {
                     invocant,
+                    receiver_class: Symbol::intern(receiver_class),
                     call_arg_sources,
                 }),
                 0,
@@ -488,6 +489,7 @@ impl Interpreter {
             args.clone(),
             Some(ProtoMethodCtx {
                 invocant: invocant.clone(),
+                receiver_class: Symbol::intern(receiver_class),
                 call_arg_sources,
             }),
             0,

@@ -344,6 +344,13 @@ impl Interpreter {
         snapshot: &ClassRegSnapshot,
         is_hoisted_shell: bool,
     ) -> Result<(), RuntimeError> {
+        let from_roles = match self.types.class_parents_of_roles(name, parents) {
+            Ok(classes) => classes,
+            Err(err) => {
+                snapshot.restore(self, name);
+                return Err(err);
+            }
+        };
         // Publish the final `ClassDef` BEFORE the composition checks: they
         // walk the registry's MRO for inherited implementations, and the
         // shell published before the body lacks every `also is` parent the
@@ -359,6 +366,10 @@ impl Interpreter {
             return Err(err);
         }
         if let Err(err) = self.detect_unresolved_role_method_conflicts(name) {
+            snapshot.restore(self, name);
+            return Err(err);
+        }
+        if let Err(err) = self.types.place_role_parents(name, parents, &from_roles) {
             snapshot.restore(self, name);
             return Err(err);
         }

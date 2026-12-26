@@ -977,6 +977,15 @@ impl Compiler {
                             {
                                 continue;
                             }
+                            // `$0` is no container either: the list a repeated
+                            // group gives is not one item (`flat $0, 1`).
+                            if dollar_scalar
+                                && !is_arg_list
+                                && !code_arg_list
+                                && name.bytes().all(|b| b.is_ascii_digit())
+                            {
+                                continue;
+                            }
                             c.emit_wrap_var_ref(&name);
                             // A relayed lvalue-call argument binds the `$`
                             // variable's Scalar even when it holds an

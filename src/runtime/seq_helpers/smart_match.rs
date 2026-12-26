@@ -103,7 +103,8 @@ impl Interpreter {
         }
         if let ValueView::Instance { class_name, .. } = left.view()
             && (self.has_user_method(class_name.as_str(), "Str")
-                || Self::is_systemic_class(class_name.as_str()))
+                || Self::is_systemic_class(class_name.as_str())
+                || self.types.value_is_exception_instance(left))
             && let Ok(v) = self.call_method_with_values(left.clone(), "Str", vec![])
         {
             return v.to_string_value();
@@ -858,7 +859,7 @@ impl Interpreter {
                 let nth = a.nth.clone().unwrap_or(Value::NIL);
                 let text = self.regex_match_text(left);
                 let start = self.multi_match_scan_start(a, &text);
-                self.smart_match_nth(a, &nth, &text, start)
+                self.smart_match_nth(a, &nth, (left, &text), start)
             }
             // :c/:continue -- search from $/.to (or 0) onwards (non-anchored)
             (_, ValueView::RegexWithAdverbs(a))
@@ -875,7 +876,7 @@ impl Interpreter {
                     .unwrap_or_else(|| self.get_match_to_position());
                 if let Some(captures) = self.regex_match_with_captures_from(&pat, &text, start_pos)
                 {
-                    self.apply_single_regex_captures(&captures);
+                    self.file_single_match(captures, left, &text);
                     return true;
                 }
                 self.clear_match_state();
@@ -894,7 +895,7 @@ impl Interpreter {
                     .map(|n| crate::value::match_helpers::grapheme_to_cp_index(&text, n))
                     .unwrap_or_else(|| self.get_match_to_position());
                 if let Some(captures) = self.regex_match_with_captures_at(&pat, &text, start_pos) {
-                    self.apply_single_regex_captures(&captures);
+                    self.file_single_match(captures, left, &text);
                     return true;
                 }
                 self.clear_match_state();
@@ -2114,7 +2115,8 @@ impl Interpreter {
             // stringification, which is their name. The documented idiom for
             // picking a platform.
             (ValueView::Instance { class_name: cn, .. }, ValueView::Str(s))
-                if Self::is_systemic_class(cn.as_str()) =>
+                if Self::is_systemic_class(cn.as_str())
+                    || self.types.value_is_exception_instance(left) =>
             {
                 let s = s.clone();
                 self.call_method_with_values(left.clone(), "Str", vec![])
