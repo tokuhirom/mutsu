@@ -392,12 +392,6 @@ pub fn imported_type_constant_names() -> Vec<String> {
     stmt::simple::imported_type_constant_names()
 }
 
-/// See [`stmt::simple::names_math_constant`].
-// Cost: O(1).
-pub fn names_math_constant(name: &str) -> bool {
-    stmt::simple::names_math_constant(name)
-}
-
 pub fn imported_value_term_names() -> Vec<String> {
     stmt::simple::imported_value_term_names()
 }

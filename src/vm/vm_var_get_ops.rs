@@ -1402,9 +1402,6 @@ impl Interpreter {
                 // the GLOBAL stash (or a loaded module's merge) holds, as the
                 // longer names below find it (#21601).
                 global
-            } else if let Some(value) = Self::core_numeric_term(name) {
-                // `e` or `π` in a unit that declares the name elsewhere.
-                value
             } else {
                 Value::str(name.to_string())
             }
@@ -1516,9 +1513,6 @@ impl Interpreter {
         } else if let Some(value) = Self::builtin_enum_variant_value(name) {
             // A variant of a core enum (`Same`, `Kept`, `SIGINT`), when the
             // frame's env does not carry it (a module routine's `EVAL`).
-            value
-        } else if let Some(value) = Self::core_numeric_term(name) {
-            // `pi` in a unit that declares the name in another scope.
             value
         } else if over_scalar {
             // The bare word only spells a `$`-scalar of this scope, and `$bar`
