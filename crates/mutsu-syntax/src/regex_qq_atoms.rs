@@ -274,14 +274,25 @@ pub fn body_wants_thunk(body: &str) -> bool {
 /// The bodies of a regex pattern's double-quoted atoms that want a compiled
 /// thunk (see [`body_wants_thunk`]), deduplicated. Skips single-quoted
 /// literals, character classes, embedded code blocks and comments, where a
-/// `"` is not an atom opener. A pattern that declares regex-local lexicals
-/// (`:my`, `:let`, ...) yields none: a body naming one would need the
-/// match-time value, which the thunk cannot see.
+/// `"` is not an atom opener, and the code of a `:my ...;` clause.
 // Cost: O(n), n = the pattern's length.
 pub fn thunk_bodies(pattern: &str) -> Vec<String> {
-    if crate::regex_source_scan::mentions_regex_declaration(pattern) {
+    pattern_strings_and_clauses(pattern).0
+}
+
+/// The `:my ...;` clauses of a pattern, each as the statement it is.
+// Cost: O(n), n = the pattern's length.
+pub fn declaration_clauses(pattern: &str) -> Vec<String> {
+    if !crate::regex_source_scan::mentions_regex_declaration(pattern) {
         return Vec::new();
     }
+    pattern_strings_and_clauses(pattern).1
+}
+
+/// [`thunk_bodies`] and [`declaration_clauses`].
+// Cost: O(n), n = the pattern's length.
+fn pattern_strings_and_clauses(pattern: &str) -> (Vec<String>, Vec<String>) {
+    let mut clauses: Vec<String> = Vec::new();
     let chars: Vec<char> = pattern.chars().collect();
     let mut bodies: Vec<String> = Vec::new();
     // A body that reads the match in progress (`"$<start>"`) is thunked only
@@ -297,6 +308,11 @@ pub fn thunk_bodies(pattern: &str) -> Vec<String> {
                 while i < chars.len() && chars[i] != '\n' {
                     i += 1;
                 }
+            }
+            ':' if crate::regex_source_scan::declares_at(&chars, i) => {
+                let end = crate::regex_code_nested::decl_clause_end(&chars, i).max(i + 1);
+                clauses.push(chars[i + 1..end.min(chars.len())].iter().collect());
+                i = end;
             }
             '{' => {
                 seen_code_block = true;
@@ -327,7 +343,7 @@ pub fn thunk_bodies(pattern: &str) -> Vec<String> {
             _ => i += 1,
         }
     }
-    bodies
+    (bodies, clauses)
 }
 
 /// The index just past the `close` matching the `open` at `chars[at]`,
@@ -399,8 +415,17 @@ mod tests {
     }
 
     #[test]
-    fn regex_local_declarations_disable_thunks() {
-        assert!(thunk_bodies(r#":my $v = 1; "x $v""#).is_empty());
+    fn declarations_are_clauses_of_their_own() {
+        let pattern = r#":my $v = "a $b"; "x $v" :my sub f { 1 }; b"#;
+        assert_eq!(thunk_bodies(pattern), vec!["x $v".to_string()]);
+        assert_eq!(
+            declaration_clauses(pattern),
+            vec![
+                r#"my $v = "a $b";"#.to_string(),
+                "my sub f { 1 };".to_string()
+            ]
+        );
+        assert!(declaration_clauses(r#""x $v""#).is_empty());
     }
 
     #[test]

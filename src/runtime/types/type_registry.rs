@@ -1344,6 +1344,12 @@ impl Interpreter {
         if self.types.hides_type_name(base) {
             return self.package_type_alias(base).is_some();
         }
+        // The parser's mark on a core type a later `my` type hides (#24407).
+        if let Some(own) = base.strip_prefix("CORE::")
+            && crate::known_types::is_known_type_constraint(own)
+        {
+            return true;
+        }
         // Check built-in types
         if matches!(
             base,
