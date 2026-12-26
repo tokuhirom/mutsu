@@ -1169,12 +1169,11 @@ impl Compiler {
                 // spells by its term key): it binds the value itself, with no
                 // Scalar container. A `my $x` beside such an `x` is a variable
                 // of its own, which has one (#24385).
-                let binds_term = (declares_term
-                    || marks.sigilless_decl
-                    || spelled.starts_with('\\'))
-                    && self
-                        .sigilless_locals
-                        .contains(spelled.strip_prefix('\\').unwrap_or(spelled));
+                let binds_term =
+                    (declares_term || marks.sigilless_decl || spelled.starts_with('\\'))
+                        && self
+                            .sigilless_locals
+                            .contains(spelled.strip_prefix('\\').unwrap_or(spelled));
                 // The declaration's own `:=` bind: a mark on THIS declaration,
                 // so the RHS compiled below cannot hand it to a nested `my`
                 // (e.g. `@state` in `my @x := do { my uint8 @state = 0..255;
