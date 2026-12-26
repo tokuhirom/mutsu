@@ -209,6 +209,9 @@ pub struct LightDefParam {
     /// A trailing `|c`, bound to the Capture the call packs
     /// ([`crate::param_slurpy_shape::light_slurpy_params`]).
     capture: bool,
+    /// A plain `\a`, which the light call binds by value for a body that only
+    /// computes with it ([`light_call_params`]).
+    sigilless: bool,
 }
 
 /// The [`LightDefParam`]s of `param_defs`, or `None` when the light bind may
@@ -257,7 +260,14 @@ impl LightDefParam {
     /// it then aliases (`$x is raw`).
     // Cost: O(1).
     pub fn aliases_arg(&self) -> bool {
-        self.bind == ScalarParamBind::Keep && self.aggregate.is_none() && !self.capture
+        self.bind == ScalarParamBind::Keep
+            && self.aggregate.is_none()
+            && !self.capture
+            && !self.sigilless
+    }
+
+    pub fn sigilless(&self) -> bool {
+        self.sigilless
     }
 
     pub fn capture(&self) -> bool {
@@ -430,11 +440,12 @@ fn light_def_param(pd: &ParamDef) -> Option<LightDefParam> {
         user_type: None,
         checked: false,
         capture: false,
+        sigilless: false,
     })
 }
 
 /// The parameters of a signature with plain `@x`, `%x`, `P $x` (`P` a user
-/// type), `$x is copy` or `$x where ...` ones among those [`light_def_params`] takes, or `None` for any other signature. Only the
+/// type), `$x is copy`, `$x where ...` or `\a` ones among those [`light_def_params`] takes, or `None` for any other signature. Only the
 /// light closure *call* binds it, for arguments that are such containers.
 /// `names` is the signature of a closure that has no `ParamDef`s.
 // Cost: O(p + t), p = parameter count, t = the parameters' total trait count
@@ -461,7 +472,9 @@ pub fn light_call_params(
         .collect::<Option<_>>()?;
     params
         .iter()
-        .any(|p| p.aggregate.is_some() || p.copy || p.user_type.is_some() || p.checked)
+        .any(|p| {
+            p.aggregate.is_some() || p.copy || p.user_type.is_some() || p.checked || p.sigilless
+        })
         .then_some(params)
 }
 
@@ -472,7 +485,8 @@ pub(crate) fn light_call_param(pd: &ParamDef) -> Option<LightDefParam> {
         Some(sigil) => Some(aggregate_param(&pd.name, sigil)),
         None => light_copy_param(pd)
             .or_else(|| light_def_param(pd))
-            .or_else(|| light_user_typed_param(pd)),
+            .or_else(|| light_user_typed_param(pd))
+            .or_else(|| light_sigilless_param(pd)),
     }
 }
 
@@ -498,6 +512,22 @@ fn light_user_typed_param(pd: &ParamDef) -> Option<LightDefParam> {
         bind: ScalarParamBind::Nominal,
         implicit_any: false,
         user_type: Some(Symbol::intern(name)),
+        ..light_def_param(&plain)?
+    })
+}
+
+/// A plain `\a`, untyped or of a core type.
+// Cost: O(|pd|): the declaration is cloned without its sigillessness.
+fn light_sigilless_param(pd: &ParamDef) -> Option<LightDefParam> {
+    if !pd.sigilless || pd.has_traits() {
+        return None;
+    }
+    let mut plain = pd.clone();
+    plain.sigilless = false;
+    Some(LightDefParam {
+        sym: Symbol::intern(&pd.storage_name()),
+        bind: ScalarParamBind::Keep,
+        sigilless: true,
         ..light_def_param(&plain)?
     })
 }
@@ -550,6 +580,7 @@ fn aggregate_param(name: &str, sigil: char) -> LightDefParam {
         user_type: None,
         checked: false,
         capture: false,
+        sigilless: false,
     }
 }
 

@@ -695,19 +695,6 @@ pub(super) fn is_type_object_index(value: &Value) -> bool {
     matches!(value.view(), ValueView::Nil | ValueView::Package(_))
 }
 
-/// The error raku raises for `@a[$i]` (also `:exists`/`:delete`) when
-/// `$i` is a type object: `Unable to call postcircumfix @a[ (Any) ] with
-/// a type object` / `Indexing requires a defined object`. mutsu does not
-/// thread the subscripted variable's source name into this VM-level op
-/// (unlike `ExistsIndexNamedAdv`'s narrower delete-tracker use), so the
-/// message omits the `@a[ (Any) ]` part raku prints from that name.
-pub(super) fn type_object_index_error() -> RuntimeError {
-    RuntimeError::new(
-        "Unable to call postcircumfix:<[ ]> with a type object\n\
-         Indexing requires a defined object",
-    )
-}
-
 impl crate::runtime::lexical_state::LexicalState {
     /// Whether the active state scope is the registration clone of the
     /// enclosing named routine rather than the identity of a direct callback.

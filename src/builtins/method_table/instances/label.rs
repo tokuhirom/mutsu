@@ -38,6 +38,8 @@ pub(super) static ROWS: &[MethodRow] = &[
     row!("next", next),
     row!("last", last),
     row!("redo", redo),
+    row!("goto", goto),
+    row!("leave", leave),
 ];
 
 /// The attribute map of a `Label` instance; `None` for any other receiver.
@@ -108,6 +110,25 @@ fn next(target: &Value, _args: &[Value]) -> Answer {
 // Cost: O(1).
 fn last(target: &Value, _args: &[Value]) -> Answer {
     signal(target, Control::Last)
+}
+
+/// What rakudo answers for a method it declares and does not implement.
+// Cost: O(1).
+fn unimplemented(target: &Value, method: &str) -> Answer {
+    attrs(target)?;
+    Some(Err(RuntimeError::new(format!(
+        "Label.{method}() not yet implemented. Sorry."
+    ))))
+}
+
+// Cost: O(1).
+fn goto(target: &Value, _args: &[Value]) -> Answer {
+    unimplemented(target, "goto")
+}
+
+// Cost: O(1).
+fn leave(target: &Value, _args: &[Value]) -> Answer {
+    unimplemented(target, "leave")
 }
 
 // Cost: O(1).

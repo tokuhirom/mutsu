@@ -17,9 +17,9 @@ use super::*;
 const REPOSITORY_ROLE_PRELUDE: &str = r#"
 role GLOBAL::CompUnit::Repository {
     has $.next-repo is rw;
-    method id { ... }
     method need(|) { ... }
     method loaded { ... }
+    method id { ... }
     method resolve($spec) {
         self.next-repo ?? self.next-repo.resolve($spec) !! Nil
     }

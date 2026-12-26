@@ -166,7 +166,7 @@ impl Interpreter {
     }
 
     // Cost: O(1) amortized, as `user_subscript_candidate_possible`.
-    fn user_positional_subscript_possible(&self) -> bool {
+    pub(super) fn user_positional_subscript_possible(&self) -> bool {
         self.user_subscript_candidate_possible(
             crate::lexical_builtin_op::postcircumfix_of_subscript(true),
             true,
@@ -236,6 +236,14 @@ impl Interpreter {
     /// elements. Every other subscript passes unchanged.
     // Cost: O(n), n = elements of a list subscript, plus the `.Int` calls.
     pub(super) fn object_index_as_int(&mut self, index: Value) -> Result<Value, RuntimeError> {
+        if !matches!(
+            index.view(),
+            ValueView::Array(..) | ValueView::Instance { .. }
+        ) || self.user_positional_subscript_possible()
+        {
+            return Ok(index);
+        }
+        let index = self.undefined_indices_as_int(index)?;
         let holds_object = match index.view() {
             ValueView::Instance { .. } => is_object(&index),
             ValueView::Array(items, kind) => {
@@ -243,7 +251,7 @@ impl Interpreter {
             }
             _ => false,
         };
-        if !holds_object || self.user_positional_subscript_possible() {
+        if !holds_object {
             return Ok(index);
         }
         if let ValueView::Array(items, _) = index.view() {
@@ -276,9 +284,21 @@ impl Interpreter {
 
     /// Replaces the `[ ]` subscript on top of the stack with its
     /// [`Self::positional_index_to_store`].
+    /// A type object names no element to store to; `spelled` is the variable
+    /// the store names, else the aggregate is below the subscript.
     // Cost: as `positional_index_to_store`.
-    pub(super) fn positional_store_index_on_top(&mut self) -> Result<(), RuntimeError> {
+    pub(super) fn positional_store_index_on_top(
+        &mut self,
+        spelled: Option<&str>,
+    ) -> Result<(), RuntimeError> {
         if let Some(index) = self.stack.pop() {
+            let target = match spelled {
+                None if crate::vm::vm_var_ops::is_type_object_index(&index) => {
+                    self.stack.last().cloned()
+                }
+                _ => None,
+            };
+            self.refuse_undefined_index(&index, target.as_ref(), spelled)?;
             let index = self.positional_index_to_store(index)?;
             self.stack.push(index);
         }

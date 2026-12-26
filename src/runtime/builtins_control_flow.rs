@@ -67,6 +67,11 @@ impl Interpreter {
         } else {
             args
         };
+        if let Some(value) = args.first()
+            && let Some(outcome) = self.die_with_built_control(value)
+        {
+            return outcome;
+        }
         let err = if let Some(value) = args.first() {
             self.types.forget_earlier_throw_site(value);
             self.runtime_error_from_exception_value(value.clone(), false)

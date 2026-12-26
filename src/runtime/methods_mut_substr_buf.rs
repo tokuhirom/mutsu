@@ -2,6 +2,52 @@ use super::*;
 use crate::value::value_buf::{buf_attrs, buf_elems_or_empty, extend_buf_elems, make_buf};
 
 impl Interpreter {
+    /// The value `substr-rw` takes its window from, held by `container` (or
+    /// given bare). Rakudo's method first stores the text of a value that is no
+    /// string back (`$container = self.Str`), so a container whose type refuses
+    /// a `Str` stops the call here. A receiver without the method is refused.
+    // Cost: O(n), n = chars of the value's text; O(1) for a string.
+    pub(crate) fn settle_substr_rw_container(
+        &mut self,
+        container: &Value,
+        args: &[Value],
+    ) -> Result<Value, RuntimeError> {
+        let held = container.deref_container();
+        if held.is_proxy_value() {
+            return Ok(held);
+        }
+        if let Some(refused) = self.substr_rw_refuses_receiver(&held, args) {
+            return Err(refused);
+        }
+        if matches!(held.view(), ValueView::Str(_) | ValueView::Mixin(..)) {
+            return Ok(held);
+        }
+        let text = Value::str(held.to_string_value());
+        if container.is_container_ref()
+            && let Some(stored) = self.assign_lvalue_container(container, text.clone())
+        {
+            stored?;
+        }
+        Ok(text)
+    }
+
+    /// The error of `substr-rw` on a value that has no such method (no `Cool`)
+    /// or on a type object, which no candidate takes.
+    // Cost: O(1) for a string; otherwise a type check of the value.
+    fn substr_rw_refuses_receiver(&mut self, held: &Value, args: &[Value]) -> Option<RuntimeError> {
+        if matches!(held.view(), ValueView::Str(_)) {
+            return None;
+        }
+        if let Some(Err(refused)) = self.cool_type_object_string_method(held, "substr-rw", args) {
+            return Some(refused);
+        }
+        let has_method =
+            !matches!(held.view(), ValueView::Package(_)) && self.type_matches_value("Cool", held);
+        (!has_method).then(|| {
+            crate::runtime::methods_signature_errors::method_not_found_for_value("substr-rw", held)
+        })
+    }
+
     // Cost: O(n + r), n = chars of the target, r = chars of the replacement (the
     // whole string is rebuilt; Rakudo's strings are immutable too).
     pub(crate) fn assign_substr_rw(
@@ -24,11 +70,11 @@ impl Interpreter {
         {
             return Err(RuntimeError::requires_writeable_container("substr-rw"));
         }
-        let target = if container.is_some() {
-            target.deref_container()
-        } else {
-            target
-        };
+        let target = self.settle_substr_rw_container(&target, &method_args)?;
+        // A literal, or what a routine or a method returned.
+        if container.is_none() && target_var.is_none_or(|var| var.starts_with(['@', '%', '&'])) {
+            return Err(RuntimeError::requires_writeable_container("substr-rw"));
+        }
         // Positions and lengths count graphemes, like `.substr`.
         let s = target.to_string_value();
         let chars = crate::builtins::string_pos::grapheme_units(&s);
