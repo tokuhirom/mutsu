@@ -249,10 +249,14 @@ impl UndeclaredAttributes {
             let error = match self.package_kind {
                 Some(kind) => no_attributes_error(kind, format!("{sigil}!{bare}")),
                 // Rakudo trips over the mainline here and says so.
-                None => RuntimeError::new(
-                    "Cannot look up attributes in a RakuAST::Package type object. \
-                     Did you forget a '.new'?",
-                ),
+                None => {
+                    let message = "Cannot look up attributes in a RakuAST::Package type object. \
+                                   Did you forget a '.new'?";
+                    let mut attrs = ValueMap::default();
+                    attrs.insert("message".to_string(), Value::str(message.to_string()));
+                    attrs.insert("payload".to_string(), Value::str(message.to_string()));
+                    RuntimeError::typed("X::AdHoc", attrs)
+                }
             };
             self.report(error);
             return;
