@@ -1,5 +1,6 @@
-//! `"@(EXPR)[]"` / `"%(EXPR)<k>"` / `"&(EXPR)(ARGS)"` interpolation: a list,
-//! hash or code contextualizer interpolates in a double-quoted string only
+//! `"@(EXPR)[]"` / `"%(EXPR)<k>"` / `"&(EXPR)(ARGS)"` interpolation, and the
+//! same over a variable (`"@$x[]"`, `"%$h<k>"`, `"&$f(ARGS)"`): a list, hash
+//! or code contextualizer interpolates in a double-quoted string only
 //! when a postfix follows it, exactly as a bare `@name` / `%name` / `&name`
 //! does. Without one (`"@(1,2)"`) rakudo leaves the text literal.
 use crate::ast::Expr;
@@ -8,7 +9,7 @@ use super::helpers::literal_str;
 use super::interp_helpers::{try_parse_interp_call, try_parse_interp_method_call};
 
 /// Interpolate a contextualizer at the head of `rest`, which starts at its
-/// `@`, `%` or `&` sigil followed by `(`. The operand is parsed by the same
+/// `@`, `%` or `&` sigil followed by `(` or by a sigiled variable. The operand is parsed by the same
 /// term parsers an ordinary expression uses, so `"@(1..2)[]"` builds the
 /// `Contextualizer::List` that `@(1..2)[]` builds outside a string. Returns
 /// the input after the consumed postfix chain, or `None` to leave the text
@@ -22,13 +23,19 @@ pub(super) fn try_contextualizer_interp<'a, F>(
 where
     F: Fn(&'a str, Expr) -> (Expr, &'a str),
 {
-    use crate::parser::primary::container;
+    use crate::parser::primary::{container, var};
     let parsed = match rest.as_bytes() {
         [b'@', b'(', ..] => container::list_context_paren_expr(rest).ok(),
         [b'%', b'(', ..] => container::percent_hash_literal(rest)
             .or_else(|_| container::hash_context_paren_expr(rest))
             .ok(),
-        [b'&', b'(', ..] => crate::parser::primary::var::code_var(rest).ok(),
+        [b'&', b'(', ..] => var::code_var(rest).ok(),
+        [sigil, ..] if super::interp_item_context::starts_item_context(rest) => match sigil {
+            b'@' => var::array_var(rest).ok(),
+            b'%' => var::hash_var(rest).ok(),
+            b'&' => var::code_var(rest).ok(),
+            _ => None,
+        },
         _ => None,
     };
     let (after_term, expr) = parsed?;

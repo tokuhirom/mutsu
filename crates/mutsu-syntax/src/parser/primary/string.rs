@@ -10,6 +10,7 @@ mod helpers;
 mod heredoc;
 mod heredoc_margin;
 mod interp_args;
+mod interp_closure;
 mod interp_code_call;
 mod interp_content;
 mod interp_contextualizer;
@@ -62,8 +63,8 @@ pub use heredoc::{heredoc_delimiter_after, parse_to_heredoc_with_flags};
 pub use interp_content::parse_single_quote_qq;
 pub use interp_content::try_embedded_qw;
 pub use interp_helpers::{
-    parse_shell_words_index, try_double_sigil_interp, try_parse_interp_call,
-    try_parse_interp_method_call, try_parse_interp_self_accessor_call, unclosed_angle_index,
+    parse_shell_words_index, try_parse_interp_call, try_parse_interp_method_call,
+    try_parse_interp_self_accessor_call, unclosed_angle_index,
 };
 pub use quotewords::parse_quotewords_items;
 pub use quotewords::{QuoteWordsPart, quotewords_spelled_parts};
