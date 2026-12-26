@@ -143,26 +143,8 @@ pub(crate) fn coerce_to_set(val: &Value, originals: &mut ValueMap) -> HashSet<St
         let value = held_pair(value);
         let value = strip_quanthash_mixin_elem(&value);
         match value.view() {
-            ValueView::Set(items, _) => {
-                extend_quanthash_originals(originals, &items.original_keys);
-                elems.extend(items.iter().cloned());
-            }
-            ValueView::Bag(items, _) => {
-                extend_quanthash_originals(originals, &items.original_keys);
-                for (k, v) in items.iter() {
-                    if v.is_positive() {
-                        elems.insert(k.clone());
-                    }
-                }
-            }
-            ValueView::Mix(items, _) => {
-                extend_quanthash_originals(originals, &items.original_keys);
-                for (k, v) in items.iter() {
-                    if *v != 0.0 {
-                        elems.insert(k.clone());
-                    }
-                }
-            }
+            // A QuantHash in the list is one element (`(set(1, 2),) (|) ()` has
+            // one): it is no Iterable, so it falls through to the catch-all.
             // An itemized Hash (`%(...)`, `$%h`, a row of `[ %(...), ... ]`) is
             // one opaque element keyed by its `.WHICH`; only a bare Hash
             // flattens to its pairs.

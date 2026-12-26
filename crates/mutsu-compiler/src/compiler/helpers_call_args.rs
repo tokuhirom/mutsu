@@ -1507,7 +1507,7 @@ impl Compiler {
         escaping: bool,
     ) {
         // `f(@a.map({ $_ })[0])` hands over the Array element's container.
-        let cells = super::list_item_cells::element_of_containers(arg);
+        let cells = self.core_list_cells(arg, super::list_item_cells::element_of_containers);
         let arg = cells.as_ref().unwrap_or(arg);
         let callee = callee.filter(|callee| {
             matches!(arg, Expr::Index { .. })

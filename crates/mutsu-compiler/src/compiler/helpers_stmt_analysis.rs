@@ -491,6 +491,8 @@ impl Compiler {
             .iter()
             .map(|&decl| (0, decl))
             .collect();
+        self.outer_routine_names
+            .extend(origin.own_rewritten_routines.iter().copied());
         for &(id, mark) in &origin.enclosing_set_decl_marks {
             self.lexical_set_decl_mark.insert(id, mark as usize);
         }

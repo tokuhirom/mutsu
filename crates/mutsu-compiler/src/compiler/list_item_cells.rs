@@ -233,7 +233,8 @@ fn link_source(iterable: &Expr, link: Link) -> Option<Expr> {
             };
             Some(link_source(&call, link).unwrap_or(call))
         }
-        // A user's routine of the same name is an `Expr::UserRoutineCall`.
+        // A user's routine of the same name is an `Expr::UserRoutineCall`
+        // (`own_list_routines.rs`).
         Expr::Call { name, args, listop } => {
             let args = match (name.as_str(), args.as_slice()) {
                 ("reverse" | "sort" | "unique" | "squish", [list]) => vec![containers_arg(list)?],
