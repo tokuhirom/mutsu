@@ -425,6 +425,18 @@ impl Interpreter {
                     // plain-expr branch below.
                     let run = std::slice::from_ref(stmt);
                     self.regex_declaration_value(run, Some(name), current_caps, &mut new_caps)
+                } else if !*has_initializer && !name.starts_with(['@', '%', '&']) {
+                    // An unset scalar holds what its declaration gives it
+                    // (`Int` for `:my Int $x;`).
+                    let outer = self.env.get(name).cloned();
+                    let run = std::slice::from_ref(stmt);
+                    let v =
+                        self.regex_declaration_value(run, Some(name), current_caps, &mut new_caps);
+                    match outer {
+                        Some(outer) => self.env.insert(name.clone(), outer),
+                        None => self.env.remove(name),
+                    };
+                    v
                 } else {
                     let unset_scalar = !*has_initializer && !name.starts_with(['@', '%', '&']);
                     let run = if unset_scalar && type_constraint.is_some() {

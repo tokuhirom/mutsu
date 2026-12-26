@@ -691,6 +691,7 @@ fn lower_statement(names: &NameScope, node: &RakuAstNode) -> Result<RegexExtensi
             _ => None,
         })
         .ok_or_else(|| super::lower::unsupported(node))?;
+    super::pattern_declarations::note_clause();
     Ok(RegexExtension::Statement(Box::new(RegexCode {
         code: super::regex_code::source_of(node),
         body: vec![lower_stmt(names, statement)?],

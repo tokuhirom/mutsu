@@ -2273,6 +2273,7 @@ impl Parser {
                 self.pos += 1;
             }
         }
+        crate::rakuast::pattern_declarations::note_clause();
         Some(RegexNode::Extension(RegexExtension::Statement(Box::new(
             RegexCode { code, body },
         ))))
