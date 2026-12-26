@@ -436,10 +436,10 @@ impl Interpreter {
             // `print`/`put` stringify via `.Str`, so a `Regex` warns and
             // contributes nothing -- see `regex_str_coercion`. (`say` uses
             // `.gist` and renders the source text with no warning.)
-            _ if Self::is_regex_like_value(v) => {
+            _ if Self::is_regex_like_value(v) && !self.types.mixin_composes_method(v, "Str") => {
                 let coerced = self
                     .regex_str_coercion(v)
-                    .expect("is_regex_like_value gates this")?;
+                    .expect("the guard asks what `regex_str_coercion` asks")?;
                 out.push_str(&coerced.to_string_value());
             }
             ValueView::Junction { values, .. } => {

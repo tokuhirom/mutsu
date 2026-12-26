@@ -3716,10 +3716,10 @@ impl Compiler {
     ///
     /// Cost: O(s + r), s = scope frames, r = active routine declarations.
     pub fn amp_binding_state(&self, name: &str) -> AmpBinding {
-        if name.contains("::") {
+        let sym = Symbol::intern(name);
+        if crate::qualified::is_qualified(sym) {
             return AmpBinding::None;
         }
-        let sym = Symbol::intern(name);
         let key = crate::symbol::amp_sym(sym).as_str();
         // The innermost local scope frame binding `&name` (its depth, frame
         // index + 1); an enclosing compiler's frame is below every local one.
@@ -3976,6 +3976,24 @@ impl Compiler {
                 .into_iter()
                 .all(|n| self.names_no_activation_binding(n))
         })
+    }
+
+    /// Whether every typed parameter of the routine or closure this compiler
+    /// compiles names nothing an activation binds (ADR-22584 §2.1). A type-only
+    /// parameter (`sub f(Store)`) may name an enum value, and a signature that
+    /// binds a name per activation (`::T`, `\x`) refuses outright. Call it once
+    /// the parameters are declared.
+    // Cost: O(p·s), p = parameters, s = scopes in the enclosing chain.
+    pub(super) fn param_types_capture_free(&self, param_defs: &[crate::ast::ParamDef]) -> bool {
+        !crate::ast::ParamDef::any_binds_per_activation_name(param_defs)
+            && param_defs.iter().all(|pd| {
+                pd.type_constraint.as_deref().is_none_or(|tc| {
+                    // `Real()` reads what its target's name does.
+                    let tc = crate::opcode::inline_param_admission::identity_coercion_base(tc)
+                        .unwrap_or(tc);
+                    !pd.is_type_only() && self.return_spec_capture_free(tc)
+                })
+            })
     }
 
     /// Whether resolving return spec `spec` reads nothing but the declaring

@@ -192,7 +192,13 @@ pub(super) fn expression_no_feed(input: &str) -> PResult<'_, Expr> {
         (rest, expr)
     })
     .map_err(|err| precedence::at_expression(err, input));
-    if memoize {
+    // The expression that is the whole text is read once: no other rule
+    // starts over at a digit once it parsed to the end, and storing it would
+    // copy the unit's whole tree.
+    let whole_text = matches!(&result, Ok((rest, _)) if rest.is_empty())
+        && input.as_bytes().first().is_some_and(u8::is_ascii_digit)
+        && super::memo::starts_buffer(input);
+    if memoize && !whole_text {
         EXPR_MEMO.store(input, &result);
     }
     result

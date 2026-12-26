@@ -1256,16 +1256,13 @@ impl Compiler {
         // rname = 'rsecond'; ... method ::(rname) {...} ... }` caught this:
         // the indirect method name never resolved because the constant
         // that names it never ran). Always compute it.
-        let deferred_body_ops = self.compile_role_deferred_body(
-            body,
-            &package_name.unwrap_or_else(|| {
-                self.declared_type_name(&name.resolve(), self.decl_name_is_prequalified())
-            }),
-            &type_param_defs
-                .iter()
-                .map(|p| p.name.clone())
-                .collect::<Vec<_>>(),
-        );
+        let package_name = package_name.unwrap_or_else(|| {
+            self.declared_type_name(&name.resolve(), self.decl_name_is_prequalified())
+        });
+        let type_params: Vec<_> = type_param_defs.iter().map(|p| p.name.clone()).collect();
+        let deferred_body_ops = self.within_body_types(body, storage_name.as_deref(), |c| {
+            c.compile_role_deferred_body(body, &package_name, &type_params)
+        });
         self.fatal_pragma_active = saved_fatal_pragma_active;
         self.fatalize_calls = saved_fatalize_calls;
         let method_outer_lexical_slots = self.local_slots_by_name();

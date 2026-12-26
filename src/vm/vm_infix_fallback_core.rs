@@ -101,7 +101,7 @@ impl Interpreter {
         let right = self.fetch_proxy_for_store(
             crate::vm::vm_infix_fallback::unwrap_operand_value(right.clone()),
         )?;
-        self.eval_binary_with_junctions(left, right, operation)
+        self.eval_counting_with_junctions(left, right, operation)
             .map(Some)
     }
 

@@ -2071,6 +2071,11 @@ pub enum OpCode {
     /// other stash is built as `GetPseudoStash` builds it. The read itself is
     /// the ordinary `Index`.
     GetPseudoStashKeyed(u32),
+    /// Before an adverbed subscript of `::` or `LEXICAL::` (the operand names
+    /// which): the stack ends in the stash and the key. Adds to the stash the
+    /// names the key asks for that no pad lists, the packages of the enclosing
+    /// scopes and what the setting declares, and leaves both on the stack.
+    CompletePseudoStash(u32),
     /// Build a lexical pseudo-stash from a compiler-baked scope description.
     /// Unlike `GetPseudoStash`, this names exactly one lexical frame, so an
     /// inner `MY::` cannot accidentally expose captured outer variables.
@@ -14623,12 +14628,12 @@ impl CompiledCode {
                             || name.starts_with("prefix:<")
                             || name.starts_with("postfix:<"))))
             {
-                let key = format!("&{}", name.as_str());
-                if crate::env::is_plain_user_lexical(&key)
+                let key = crate::symbol::amp_sym(Symbol::intern(&name));
+                if key.is_plain_user_lexical()
                     && !own.contains(key.as_str())
-                    && self.outer_code_var_names.contains(&key)
+                    && self.outer_code_var_names.contains(key.as_str())
                 {
-                    free.insert(Symbol::intern(&key));
+                    free.insert(key);
                 }
             }
             // A bare call `x1(...)` records the read of `&x1` only as the call
@@ -14642,9 +14647,9 @@ impl CompiledCode {
                 && let Some(ValueView::Str(name)) =
                     self.constants.get(idx as usize).map(Value::view)
             {
-                let key = format!("&{}", name.as_str());
-                if self.outer_code_var_names.contains(&key) && !own.contains(key.as_str()) {
-                    free.insert(Symbol::intern(&key));
+                let key = crate::symbol::amp_sym(Symbol::intern(&name));
+                if self.outer_code_var_names.contains(key.as_str()) && !own.contains(key.as_str()) {
+                    free.insert(key);
                 }
             }
             // Own locals reaching a call as arguments: an `is rw` parameter can
@@ -15921,7 +15926,7 @@ impl CompiledCode {
                 && let Some(ValueView::Str(name)) =
                     self.constants.get(*name_idx as usize).map(Value::view)
             {
-                let sym = Symbol::intern(&format!("&{}", name.as_str()));
+                let sym = crate::symbol::amp_sym(Symbol::intern(&name));
                 if eligible_code.contains(&sym) {
                     let uv = *index_of.entry(sym).or_insert_with(|| {
                         let n = syms.len() as u32;
@@ -18405,13 +18410,15 @@ impl FastParamCheck {
 
     /// Is `pd` an untyped parameter whose implicit nominal type is `Any`? The
     /// general binder's rule (`bind_function_args_values`): a routine's `$x` /
-    /// `\x` / `:$x`, but not a block's (implicitly `Mu`), and not one whose
+    /// `\x` / `:$x`, but not a block's or the invocant that a method literal
+    /// did not write (both implicitly `Mu`), and not one whose
     /// `where` clause takes over the check or whose sigil has its own.
     pub fn implicitly_any(pd: &ParamDef) -> bool {
         pd.type_constraint.is_none()
             && pd.where_constraint.is_none()
             && !pd.block_param
             && !pd.slurpy
+            && !pd.is_implicit_invocant()
             && !pd.name.starts_with(['@', '%', '&'])
     }
 

@@ -495,7 +495,7 @@ impl Compiler {
             expr,
             Expr::MethodCall {
                 name, args, modifier: None, ..
-            } if name.resolve() == "self" && args.is_empty()
+            } if name.as_str() == "self" && args.is_empty()
         )
     }
 
@@ -1020,10 +1020,10 @@ impl Compiler {
     /// later assignments stay visible to `Regex.Bool` but rebinds do not
     /// (#9396); see `RegexClosure::topic`.
     pub(super) fn regex_literal_topic_capture(&self, v: &Value) -> Option<u32> {
-        if !self.escaping_position || !regex_captures_topic() {
-            return None;
-        }
-        if !matches!(v.view(), ValueView::Regex(_)) {
+        if !self.escaping_position
+            || !matches!(v.view(), ValueView::Regex(_))
+            || !regex_captures_topic()
+        {
             return None;
         }
         Some(self.regex_topic_capture_slot())

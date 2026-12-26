@@ -33,6 +33,10 @@ pub(super) fn scoped_interpolation(
     }
 }
 
+/// The start of the name a regex of an interpolated list is called by
+/// (`Interpreter::regexes_by_reference`).
+pub(super) const LISTED_REGEX: &str = "__mutsu_listed_regex_";
+
 impl Interpreter {
     /// The env a regex code interpolation (`<{ code }>`, `$( code )`,
     /// `@( code )`) runs over: the match-time env (`make_regex_eval_env`)
@@ -163,17 +167,24 @@ impl Interpreter {
     /// by the assertion `<.&name>`, and the scope that holds them under those
     /// names. `None` when it holds none.
     // Cost: O(k), k = the elements.
-    fn regexes_by_reference(
+    pub(super) fn regexes_by_reference(
         &self,
         value: &Value,
     ) -> Option<(Value, std::sync::Arc<crate::value::ValueMap>)> {
         let mut regexes = crate::value::ValueMap::default();
+        // One regex is a list of itself.
+        let one = [value.clone()];
         let items: Vec<Value> = value
-            .as_list_items()?
+            .as_list_items()
+            .unwrap_or(&one)
             .iter()
             .enumerate()
             .map(|(at, item)| {
-                let regex = item.clone().into_deref().into_descalarized();
+                let regex = item
+                    .clone()
+                    .into_deref()
+                    .into_descalarized()
+                    .without_regex_roles();
                 let regex = &regex;
                 let by_reference = match regex.view() {
                     ValueView::Routine { is_regex: true, .. } => true,
@@ -185,7 +196,7 @@ impl Interpreter {
                 if !by_reference {
                     return item.clone();
                 }
-                let name = format!("&__mutsu_listed_regex_{at}");
+                let name = format!("&{LISTED_REGEX}{at}");
                 let reference = Value::regex(format!("<.{name}>"));
                 regexes.insert(name, regex.clone());
                 reference

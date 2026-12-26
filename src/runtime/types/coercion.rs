@@ -510,6 +510,16 @@ impl Interpreter {
         if let Some(coerced) = self.coerce_into_builtin_inheriting_class(base_target, &value) {
             return coerced;
         }
+        // So is it on the pun of a role with arguments
+        // (`my ByteString['hex-string']() $o`, #24455).
+        if base_target.ends_with(']') {
+            let applied = self.type_arg_value_from_name(base_target);
+            if let Some(answer) =
+                self.coerce_by_applied_role(&applied, base_target, target, &value)
+            {
+                return answer;
+            }
+        }
         // A role target that declares `COERCE` (PDF's `role PDF::IO` with a
         // `proto method COERCE` and one `multi` per source type): Rakudo calls
         // it on the role's pun, and the result has to do the role.

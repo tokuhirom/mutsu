@@ -122,6 +122,7 @@ impl SharedPromise {
                     unhandled_reported: false,
                     thread_id: 0,
                     scheduler: None,
+                    dynamic_scope: None,
                 }),
                 Condvar::new(),
             )),
@@ -151,6 +152,7 @@ impl SharedPromise {
                     unhandled_reported: false,
                     thread_id: 0,
                     scheduler: None,
+                    dynamic_scope: None,
                 }),
                 Condvar::new(),
             )),
@@ -227,6 +229,22 @@ impl SharedPromise {
     pub fn scheduler(&self) -> Option<Value> {
         let (lock, _) = &*self.inner;
         lock.lock().unwrap().scheduler.clone()
+    }
+
+    /// Give this promise the dynamic variables of `PromiseState::dynamic_scope`.
+    // Cost: O(1).
+    pub fn set_dynamic_scope(&self, scope: Value) {
+        let (lock, _) = &*self.inner;
+        let mut state = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.dynamic_scope = Some(scope);
+    }
+
+    /// The dynamic variables this promise was given, if any.
+    // Cost: O(1).
+    pub fn dynamic_scope(&self) -> Option<Value> {
+        let (lock, _) = &*self.inner;
+        let state = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.dynamic_scope.clone()
     }
 
     pub fn class_name(&self) -> Symbol {

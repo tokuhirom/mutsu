@@ -443,12 +443,12 @@ impl Interpreter {
     /// compare equal to each other and unequal to nothing
     /// (roast S02-magicals/sub.t, `&?ROUTINE is correct inside a regex`).
     pub(crate) fn regex_str_coercion(&mut self, v: &Value) -> Option<Result<Value, RuntimeError>> {
-        if !Self::is_regex_like_value(v) {
+        if !Self::is_regex_like_value(v) || self.types.mixin_composes_method(v, "Str") {
             return None;
         }
         // Only a `Routine` carries a declared name; the two anonymous shapes
         // stringify to the empty string, as rakudo's nameless `Code.Str` does.
-        let name = match v.view() {
+        let name = match v.clone().without_regex_roles().view() {
             ValueView::Routine {
                 is_regex: true,
                 name,
@@ -457,15 +457,20 @@ impl Interpreter {
             _ => String::new(),
         };
         Some(self.raise_resumable_warning(
-            "Regex object coerced to string (please use .gist or .raku to do that)",
+            &format!(
+                "{} object coerced to string (please use .gist or .raku to do that)",
+                crate::value::types::what_type_name(v)
+            ),
             Value::str(name),
         ))
     }
 
     /// The three value shapes a `Regex` can take: an anonymous `/.../`, one
-    /// carrying adverbs, and a named `regex`/`token`/`rule` routine.
+    /// carrying adverbs, and a named `regex`/`token`/`rule` routine; roles may
+    /// be mixed into each.
     pub(crate) fn is_regex_like_value(v: &Value) -> bool {
         v.is_regex_shape()
+            || (v.is_mixin_value() && v.clone().without_regex_roles().is_regex_shape())
     }
 
     /// Raise a resumable warning from an arbitrary raise site: print-and-resume

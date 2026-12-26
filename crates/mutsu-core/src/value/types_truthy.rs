@@ -85,23 +85,7 @@ impl Value {
             // Proc is truthy when the child both exited with 0 and was
             // not killed by a signal (a signal death reports
             // `exitcode = 0`, so the exit code alone is not enough).
-            let exited_clean = match attributes
-                .as_map()
-                .get(crate::sym!("exitcode"))
-                .map(Value::view)
-            {
-                Some(ValueView::Int(code)) => code == 0,
-                _ => false,
-            };
-            let signal = match attributes
-                .as_map()
-                .get(crate::sym!("signal"))
-                .map(Value::view)
-            {
-                Some(ValueView::Int(sig)) => sig,
-                _ => 0,
-            };
-            return exited_clean && signal == 0;
+            return super::proc_status::exit_status(&attributes.as_map()) == (0, 0);
         }
         if crate::value::failure_class::is_failure_class(class_name) {
             return false;
@@ -272,6 +256,10 @@ impl Value {
             ValueView::Mixin(inner, mixins) => {
                 if let Some(bool_val) = mixins.get("Bool") {
                     bool_val.truthy()
+                } else if inner.is_regex_shape() {
+                    // The copy a role is mixed into has no topic to match
+                    // (rakudo's `Regex.Bool`); a wrapped regex is one.
+                    false
                 } else {
                     inner.truthy()
                 }

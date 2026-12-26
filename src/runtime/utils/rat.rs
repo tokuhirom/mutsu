@@ -55,9 +55,18 @@ pub(crate) fn operand_pair_failure(left: &Value, right: &Value) -> Option<Value>
     })
 }
 
+/// The `Failure` a numeric operator evaluates to when an operand is a list
+/// that `.is-lazy`, which has no `.elems` to count.
+// Cost: O(1), plus the pipe stages of a lazy list.
+pub(crate) fn lazy_operand_failure(value: &Value) -> Option<Value> {
+    crate::builtins::methods_0arg::is_lazy_count_source(value)
+        .then(|| crate::runtime::utils::cannot_lazy_failure("elems"))
+}
+
 /// The lazy `Failure` (wrapping X::Str::Numeric) an arithmetic operator
 /// evaluates to when `value` is a `Str` (or allomorph wrapping one) that
-/// cannot be parsed as a number; `None` for every other operand.
+/// cannot be parsed as a number, or the one of [`lazy_operand_failure`];
+/// `None` for every other operand.
 /// Cost: O(n), n = length of a Str operand; O(1) otherwise.
 pub(crate) fn str_numeric_operand_failure(value: &Value) -> Option<Value> {
     // A Str-valued enum numifies through its value (`Enumeration.Numeric` is
@@ -86,6 +95,7 @@ pub(crate) fn str_numeric_operand_failure(value: &Value) -> Option<Value> {
             ValueView::Str(s) => s,
             _ => return None,
         },
+        ValueView::LazyList(_) | ValueView::Array(..) => return lazy_operand_failure(value),
         _ => return None,
     };
     crate::runtime::str_numeric::str_numeric_failure(&s)?;

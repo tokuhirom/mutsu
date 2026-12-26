@@ -94,11 +94,62 @@ impl Interpreter {
         })
     }
 
+    /// [`Self::warm_light_nominal_params`] for a closure the light closure
+    /// call could take but for its user-typed parameters: in the scope the
+    /// binder just bound in, the closure's own package current.
+    // Cost: O(1) for a closure without one; else one lock on a current entry,
+    // or one resolution and memo admission per typed parameter.
+    pub(super) fn warm_light_closure_types(
+        &mut self,
+        data: &crate::value::SubData,
+        cc: &CompiledCode,
+        param_syms: &crate::value::ParamNameSyms,
+    ) {
+        let typed = |params: &[crate::vm::LightDefParam]| {
+            params.iter().any(|param| param.user_type().is_some())
+        };
+        if !cc.param_types_capture_free
+            || !(param_syms.light_call_params.as_deref().is_some_and(typed)
+                || param_syms
+                    .light_fill_params
+                    .as_ref()
+                    .is_some_and(|fill| typed(&fill.params))
+                || param_syms
+                    .light_slurpy_params
+                    .as_ref()
+                    .is_some_and(|slurpy| typed(&slurpy.params)))
+            || !type_site_cache_enabled()
+        {
+            return;
+        }
+        let _package = (!crate::qualified::is_global_package(data.package))
+            .then(|| self.enter_package_guarded_sym(data.package));
+        crate::env::with_static_links_honoured(|| {
+            self.routine_param_type_keys(cc, data.package, &data.param_defs)
+        });
+    }
+
+    /// The keys [`Self::warm_light_closure_types`] filled for the closure
+    /// `data`, when they are current.
+    // Cost: one lock.
+    pub(super) fn light_closure_type_keys(
+        &self,
+        data: &crate::value::SubData,
+        cc: &CompiledCode,
+    ) -> Option<crate::opcode::ParamTypeKeys> {
+        cc.param_type_cache
+            .get(self.types.registry_write_generation(), data.package)
+    }
+
     /// Whether `arg` is known to satisfy the parameter type `key`: by its
     /// shape, or by the instance memo.
     // Cost: O(1) expected.
     #[inline]
-    fn light_nominal_arg_admitted(&self, key: &crate::opcode::ParamTypeKey, arg: &Value) -> bool {
+    pub(super) fn light_nominal_arg_admitted(
+        &self,
+        key: &crate::opcode::ParamTypeKey,
+        arg: &Value,
+    ) -> bool {
         let val = arg_binding_value(arg);
         key.inline.is_some_and(|inline| inline.admits(&val))
             || key.memo.is_some_and(|memo| {

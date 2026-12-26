@@ -67,6 +67,12 @@ pub(crate) fn native_function(
     // Junction constructors are pure value assembly (no autothreading: the
     // constructor wraps its arguments). Route every arity here.
     if matches!(name, "any" | "all" | "one" | "none") {
+        // The one operand is a list still to run: the interpreter runs it.
+        if let [only] = args
+            && matches!(only.view(), ValueView::LazyList(_))
+        {
+            return None;
+        }
         return Some(Ok(build_junction(name, args.to_vec())));
     }
     // Always-variadic functions: route regardless of arity.

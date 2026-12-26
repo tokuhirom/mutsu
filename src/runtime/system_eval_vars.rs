@@ -231,7 +231,7 @@ pub(crate) fn place_undeclared_variable(
     let Some(symbol) = attributes.as_map().get(crate::sym!("symbol")).map(Value::to_string_value) else {
         return err;
     };
-    let from = err.line().map_or(0, |line| line_offset(source, line));
+    let from = err.line().map_or(0, |line| super::type_name_place::line_offset(source, line));
     let used = first_use(&source[from..], &symbol).map(|at| from + at);
     let Some(at) = used.or_else(|| first_use(source, &symbol)) else {
         return err;
@@ -250,16 +250,6 @@ pub(crate) fn place_undeclared_variable(
     err.set_column(Some(source[line_start..at].chars().count() + 1));
     err.set_parse_pos(pos);
     err
-}
-
-/// The byte offset at which the 1-based `line` of `source` starts.
-// Cost: O(s), s = length of `source` up to the line.
-fn line_offset(source: &str, line: usize) -> usize {
-    source
-        .split_inclusive('\n')
-        .take(line.saturating_sub(1))
-        .map(str::len)
-        .sum()
 }
 
 /// The byte offset of the first use of the variable `symbol` (`$nope`) in

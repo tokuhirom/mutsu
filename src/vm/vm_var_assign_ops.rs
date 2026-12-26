@@ -526,6 +526,22 @@ impl Interpreter {
             .then(|| self.subscripted_elems(target))
     }
 
+    /// [`Self::resolve_whatever_index_for_target`] for a store. A code object
+    /// between braces is the key itself (`%h{$block} = 1`): only `[...]`
+    /// calls it (#24405).
+    // Cost: O(k), k = the listed keys; else as `resolve_whatever_index_for_target`.
+    pub(crate) fn resolve_store_index(
+        &mut self,
+        idx: Value,
+        target: Option<&Value>,
+        is_positional: bool,
+    ) -> Value {
+        if !is_positional && index_has_code(&idx) {
+            return idx;
+        }
+        self.resolve_whatever_index_for_target(idx, target)
+    }
+
     pub(crate) fn resolve_whatever_index_for_target(
         &mut self,
         idx: Value,
@@ -1408,7 +1424,7 @@ fn array_inplace_reassign_inner(
     // A live `for` loop over this node keeps the elements it started with,
     // as rakudo's iterator keeps the storage the assignment replaced (#22125).
     // So does an unread `@a.map(...)` or `@a.kv` (#23156, #23201).
-    let loops = super::vm_for_source_detach::live_loops_running()
+    let loops = super::vm_for_source_detach::live_loop_may_read(old_gc)
         && old_gc.native_element_refusal().is_none();
     let lists = crate::value::live_lists::has_readers(old_gc);
     if loops || lists {

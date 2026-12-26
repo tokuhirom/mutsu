@@ -600,6 +600,12 @@ impl Interpreter {
                 self.exec_get_pseudo_stash_keyed_op(code, *name_idx)?;
                 *ip += 1;
             }
+            // Cost: O(k), k = the names the key asks for; with one to add also O(v), v = the
+            // entries of the stash. Rakudo: O(k).
+            OpCode::CompletePseudoStash(name_idx) => {
+                self.exec_complete_pseudo_stash_op(code, *name_idx);
+                *ip += 1;
+            }
             // Cost: O(s + v + r), s = compiler-selected lexicals, v = env overlay entries
             // (scanned for package aliases), r = registered routines at a unit/routine
             // root (a nested block reads only its own imports). Rakudo's MY:: measured
@@ -703,7 +709,11 @@ impl Interpreter {
                     } else {
                         format!("${}", name)
                     };
-                    return Err(runtime::utils::dynamic_not_found_error(&display));
+                    // One that `$*PROMISE` brings along is there: the store
+                    // that follows writes it (`exec_on_promise_dynamic`).
+                    if self.promise_dynamic(&display).is_none() {
+                        return Err(runtime::utils::dynamic_not_found_error(&display));
+                    }
                 }
                 *ip += 1;
             }
@@ -732,6 +742,12 @@ impl Interpreter {
             OpCode::SetGlobalRaw { name_idx, .. }
             | OpCode::SetGlobal(name_idx, _)
             | OpCode::SetUpvalue { name_idx, .. } => {
+                if matches!(code.ops[*ip], OpCode::SetGlobal(..))
+                    && let Some(done) =
+                        self.exec_on_promise_dynamic(code, ip, compiled_fns, *name_idx)
+                {
+                    return done;
+                }
                 // A captured scalar's store through its cell (ADR-18244 stage
                 // B); anything that lane declines is the by-name store below.
                 if let OpCode::SetUpvalue { index, .. } = code.ops[*ip]
@@ -1456,6 +1472,17 @@ impl Interpreter {
                         let old = self.env().get(&name).cloned().unwrap_or(Value::NIL);
                         let coerced = runtime::coerce_to_array(raw_val);
                         self.array_assign_nil_container_default(&name, &old, coerced)
+                    } else if let Some(elements) = {
+                        // `@!x` lives in the invocant's attribute cell.
+                        let current = self
+                            .env()
+                            .get(&name)
+                            .cloned()
+                            .or_else(|| self.read_self_attr_cell(&name))
+                            .unwrap_or(Value::NIL);
+                        self.native_array_buffer_elements(None, &name, &current, &raw_val)
+                    } {
+                        elements
                     } else if let Some(decomposed) =
                         self.array_assign_decomposed_instance(&raw_val)?
                     {
@@ -5917,7 +5944,7 @@ impl Interpreter {
         &mut self,
         code: &CompiledCode,
         ip: &mut usize,
-        _compiled_fns: &CompiledFns,
+        compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
         match &code.ops[*ip] {
             // Cost: O(e), e = elements dropped; the slot lookup is one probe of the chunk's name
@@ -5982,6 +6009,12 @@ impl Interpreter {
             // -- Postfix operators --
             // Cost: O(1).
             OpCode::PostIncrement(name_idx, slot) => {
+                if slot.is_none()
+                    && let Some(done) =
+                        self.exec_on_promise_dynamic(code, ip, compiled_fns, *name_idx)
+                {
+                    return done;
+                }
                 self.exec_scalar_incdec_op(
                     code,
                     *name_idx,
@@ -5998,6 +6031,12 @@ impl Interpreter {
             }
             // Cost: O(1).
             OpCode::PostDecrement(name_idx, slot) => {
+                if slot.is_none()
+                    && let Some(done) =
+                        self.exec_on_promise_dynamic(code, ip, compiled_fns, *name_idx)
+                {
+                    return done;
+                }
                 self.exec_scalar_incdec_op(
                     code,
                     *name_idx,
@@ -6064,6 +6103,10 @@ impl Interpreter {
                 concat_append,
                 element_share,
             } => {
+                if let Some(done) = self.exec_on_promise_dynamic(code, ip, compiled_fns, *name_idx)
+                {
+                    return done;
+                }
                 if !*concat_append
                     && !*element_share
                     && self.try_lean_captured_element_store(
@@ -6185,6 +6228,10 @@ impl Interpreter {
                 inner_positional,
                 target_slot,
             } => {
+                if let Some(done) = self.exec_on_promise_dynamic(code, ip, compiled_fns, *name_idx)
+                {
+                    return done;
+                }
                 self.vivify_typed_scalar_at_top(code, *name_idx, *target_slot, *inner_positional)?;
                 self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                 let pre = self.attr_elem_env_snapshot(code, *name_idx);
@@ -6292,6 +6339,12 @@ impl Interpreter {
             // -- Prefix increment/decrement --
             // Cost: O(1).
             OpCode::PreIncrement(name_idx, slot) => {
+                if slot.is_none()
+                    && let Some(done) =
+                        self.exec_on_promise_dynamic(code, ip, compiled_fns, *name_idx)
+                {
+                    return done;
+                }
                 self.exec_scalar_incdec_op(
                     code,
                     *name_idx,
@@ -6308,6 +6361,12 @@ impl Interpreter {
             }
             // Cost: O(1).
             OpCode::PreDecrement(name_idx, slot) => {
+                if slot.is_none()
+                    && let Some(done) =
+                        self.exec_on_promise_dynamic(code, ip, compiled_fns, *name_idx)
+                {
+                    return done;
+                }
                 self.exec_scalar_incdec_op(
                     code,
                     *name_idx,

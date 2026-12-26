@@ -2,6 +2,7 @@
 use super::*;
 use crate::core_ext::CompiledClassDeclPlanRegistrationClassSiteExt;
 use crate::meta_ns::MetaNs;
+use crate::runtime::registration_class_site::ClassBodyRun;
 use crate::runtime::registration_sub::EnumSite;
 use crate::symbol::Symbol;
 
@@ -856,8 +857,10 @@ impl Interpreter {
             let is_hoisted_shell = hoisted_shell.is_shell();
             // A nested declaration's shell already ran its traits at compile
             // time, once (#12708); the in-place registration, repeated on every
-            // entry of the enclosing code, must not repeat them.
-            let traits_ran_in_shell = !is_hoisted_shell
+            // entry of the enclosing code, must not repeat them. Neither does a
+            // block's forward pass between the two, which must keep what they
+            // mixed into the HOW.
+            let traits_ran_in_shell = hoisted_shell != crate::runtime::HoistedShell::Nested
                 && *decl_id != 0
                 && self
                     .types
@@ -1065,7 +1068,12 @@ impl Interpreter {
                     {
                         self.types.registry_mut().bump_method_generation();
                     }
-                    self.reenter_class_decl(&storage_name, modifiers)?;
+                    let body_run = if body_runs {
+                        ClassBodyRun::ComposedAtParse
+                    } else {
+                        ClassBodyRun::Reentered
+                    };
+                    self.reenter_class_decl(&storage_name, modifiers, body_run)?;
                 }
                 Vec::new()
             } else {
@@ -1087,7 +1095,7 @@ impl Interpreter {
                                 .remove(&storage_name);
                         }
                     })
-                    .map_err(|err| self.composition_error_at_compile_time(err))?;
+                    .map_err(|err| self.composition_error_at_compile_time(err, &storage_name))?;
                 if !shell_methods.is_empty() {
                     self.types
                         .registry_mut()
@@ -1309,6 +1317,12 @@ impl Interpreter {
                     .register_package_block_type(qualified_sym, Symbol::intern(&storage_name));
             }
             if qualified_name != resolved_name && !resolved_is_qualified && parent_is_class {
+                // Its methods name the type's own routines (`In::f()`) through
+                // the class they run for.
+                if qualified_name != storage_name {
+                    self.types
+                        .register_package_block_type(qualified_sym, Symbol::intern(&storage_name));
+                }
                 self.types.suppress_name(&resolved_name);
                 // ... and remember the short name permanently, so a later
                 // same-named type in an unrelated module (which clears the

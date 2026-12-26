@@ -720,7 +720,7 @@ impl Interpreter {
     /// Whether `left ~~ right`, or the exception raised while matching (see
     /// [`Interpreter::try_smart_match`]).
     // Cost: as `vm_smart_match_into`.
-    pub(super) fn vm_try_smart_match(
+    pub(crate) fn vm_try_smart_match(
         &mut self,
         left: &Value,
         right: &Value,

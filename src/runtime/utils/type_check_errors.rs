@@ -153,13 +153,14 @@ pub(crate) fn is_nominal_type_object_of(constraint: &str, val: &Value) -> bool {
 /// ("x") to attribute '$!a', it expects: Int` (rakudo 2026.11).
 pub(crate) fn attribute_default_never_assign_error(
     attr_name: &str,
+    sigil: char,
     constraint: &str,
     val: &Value,
     from_default_trait: bool,
 ) -> RuntimeError {
     let got = got_type_name(val);
     let mut attrs = ValueMap::default();
-    attrs.insert("name".to_string(), Value::str(format!("$!{}", attr_name)));
+    attrs.insert("name".to_string(), Value::str(format!("{sigil}!{attr_name}")));
     let msg = if from_default_trait {
         let repr = value_short_repr(val);
         let shown = if repr.is_empty() { got } else { format!("{got} {repr}") };
@@ -168,10 +169,10 @@ pub(crate) fn attribute_default_never_assign_error(
             crate::value::expected_type_object(constraint),
         );
         attrs.insert("got".to_string(), val.clone());
-        format!("Can never assign default value {shown} to attribute '$!{attr_name}', it expects: {constraint}")
+        format!("Can never assign default value {shown} to attribute '{sigil}!{attr_name}', it expects: {constraint}")
     } else {
         let msg = format!(
-            "Can never assign default value \"{got}\" to attribute '$!{attr_name}', it expects: \"{constraint}\""
+            "Can never assign default value \"{got}\" to attribute '{sigil}!{attr_name}', it expects: \"{constraint}\""
         );
         attrs.insert("expected".to_string(), Value::str(constraint.to_string()));
         attrs.insert("got".to_string(), Value::str(got));
