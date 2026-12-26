@@ -830,7 +830,7 @@ impl Interpreter {
         let v = self.object_endpoint_range_for_str(v)?;
         // ADR-0058: a string context renders a Seq's elements, so a
         // still-deferred `.map` must run its callback first.
-        self.reify_nested_map_grep_for_read(&v)?;
+        self.reify_nested_for_text(&v)?;
         // A string context is a READ, so a `Proxy` operand FETCHes: `"x" ~ $p`
         // is `x5`, not `xProxy`. Every other value context already FETCHed
         // (arithmetic via `eval_binary_with_junctions`, `say`/`print`/`note`,

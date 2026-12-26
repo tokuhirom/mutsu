@@ -55,7 +55,7 @@ impl Compiler {
         }
         // `@a»[0] »+=» 1`: the elements the subscripts name.
         let cells = matches!(left, Expr::HyperMethodCall { .. })
-            .then(|| super::list_item_cells::containers_source(left))
+            .then(|| self.core_list_cells(left, super::list_item_cells::containers_source))
             .flatten();
         let left = cells.as_ref().unwrap_or(left);
         let elems_only = std::mem::replace(&mut self.rw_tail_elems_only, false);

@@ -56,6 +56,7 @@ impl Compiler {
                 .clone()
                 .unwrap_or_else(|| self.current_package.clone()),
         );
+        chunk_compiler.outer_routine_names = self.routine_names_here();
         chunk_compiler.set_current_package(self.current_package.clone());
         chunk_compiler.current_distribution = self.current_distribution.clone();
         chunk_compiler.last_source_line = self.last_source_line;
