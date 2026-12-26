@@ -279,10 +279,7 @@ impl Interpreter {
     /// run outside an `EVAL` (#15869).
     // Cost: O(1).
     fn eval_blocks_lexical_shadow(&self) -> bool {
-        let flag = |key: &str| {
-            matches!(self.env.get(key).map(Value::view), Some(ValueView::Bool(true)))
-        };
-        (flag("__mutsu_in_eval") || flag("__mutsu_eval_wrapped_decls"))
+        matches!(self.env.get("__mutsu_in_eval").map(Value::view), Some(ValueView::Bool(true)))
             && self.block_scope_depth <= self.module.eval_unit_block_depth
             && self.routine_stack.len() <= self.module.eval_unit_routine_depth
             && !self.in_inlined_block_frame()

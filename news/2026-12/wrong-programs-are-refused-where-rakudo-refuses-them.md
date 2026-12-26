@@ -14,3 +14,7 @@ The message and the place shown for about a hundred more errors agree with
 rakudo's: glued words after numbers, null regexes, character escapes in
 strings, placeholders outside a block, unknown traits on parameters and
 variables, and invocant markers.
+
+`EVAL` no longer retries a failed source without its outer brackets:
+`EVAL '[$n++, die 3]'` ran its code twice, and `EVAL '[my $x = 5; $x + 1]'` gave
+`6` instead of `[5, 6]`.
