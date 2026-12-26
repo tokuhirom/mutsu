@@ -204,6 +204,20 @@ pub(crate) fn nil_dispatch_absorbs(method: &str, args: &[Value]) -> bool {
         {
             false
         }
+        "fmt" | "skip" | "combinations" | "pick" | "roll" | "flatmap" | "classify"
+        | "categorize" | "nodemap" | "deepmap" | "duckmap" | "split" | "ACCEPTS"
+            if args.len() == 1 =>
+        {
+            false
+        }
+        "unique" | "squish" | "repeated"
+            if args
+                .iter()
+                .all(|arg| matches!(arg.view(), ValueView::Pair(..))) =>
+        {
+            false
+        }
+        "collate" | "Supply" | "rand" if args.is_empty() => false,
         // `.hash` is `Any`'s Associative coercion: `Nil.hash` is
         // the empty Hash `{}` (raku: `Nil.hash.WHAT` is `(Hash)`),
         // not an absorbed Nil.
