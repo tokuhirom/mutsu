@@ -2048,6 +2048,9 @@ impl Interpreter {
                         name.resolve()
                     )));
                 }
+                if let Some(answer) = self.any_store_method(&target, method, &args) {
+                    return answer;
+                }
                 // A built-in method the receiver has, called with more
                 // positionals than any candidate takes, fails to bind, with
                 // the error rakudo's proto/candidates raise for it.
@@ -2169,7 +2172,9 @@ impl Interpreter {
                 // A user class offers its own (and its parents' and roles')
                 // method names in the "Did you mean" tip.
                 let user_methods = self.user_method_names_for_suggestions(&type_name);
-                let shown = self.composed_type_name(&target);
+                let shown = self
+                    .composed_type_name(&target)
+                    .or_else(|| crate::runtime::utils::message_container_name(&target));
                 Err(super::methods_signature_errors::make_method_not_found_error_with(
                     method,
                     shown.as_deref().unwrap_or(&type_name),
