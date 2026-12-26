@@ -378,6 +378,7 @@ impl Interpreter {
             ip,
             for_resume,
             given_from,
+            packed_args: None,
             stack: items,
             locals: run
                 .spec

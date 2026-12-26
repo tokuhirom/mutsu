@@ -422,6 +422,13 @@ impl SpecBody {
                     },
                 ) =>
                 {
+                    if matches!(s, SOp::MatchNums { .. }) {
+                        for (chain, name) in super::vm_spec_body_typed::match_nums_imports(body, i)
+                        {
+                            ops.push(SOp::NoOpImport { chain, name });
+                            src_ip.push(at);
+                        }
+                    }
                     width = w;
                     s
                 }

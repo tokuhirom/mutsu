@@ -190,7 +190,8 @@ impl Interpreter {
     /// The value a plain `@x` or `%x` parameter (`light_aggregate_sigil`)
     /// binds for `arg` on the lean frame: the caller's untyped `List`/`Array`
     /// or its Hash itself, de-itemized (`light_aggregate_param_value`).
-    /// `None` for any other parameter or argument.
+    /// A `*@x`'s is the Array packed for it. `None` for any other parameter
+    /// or argument.
     // Cost: O(p), p = parameters.
     pub(super) fn spec_aggregate_param(
         &self,
@@ -200,6 +201,10 @@ impl Interpreter {
     ) -> Option<Value> {
         let inv = usize::from(def.param_defs.iter().any(|pd| pd.is_invocant));
         let pd = def.param_defs.get(usize::from(i) + inv)?;
+        // A `*@x`: the Array made for it (`pack_method_slurpy`).
+        if pd.slurpy {
+            return arg.as_array().map(|_| arg.clone());
+        }
         let sigil = crate::opcode::FastParamCheck::light_aggregate_sigil(pd)?;
         if !super::vm_light_aggregate_params::light_aggregate_arg_admitted(sigil, arg) {
             return None;
