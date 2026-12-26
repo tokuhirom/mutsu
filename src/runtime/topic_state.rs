@@ -191,6 +191,10 @@ pub(crate) struct TopicState {
     /// `exec_given_op`'s writeback.
     pub(crate) given_pointy_captured: Vec<Option<Value>>,
     pub(crate) loop_local_vars: ScopeStack<LoopLocals>,
+    /// The `for` loop about to run iterates a value that holds no containers
+    /// of its own (a List a routine returned, a Range, a Seq): an item without
+    /// a cell is a bare value. Set and taken at the loop's entry.
+    pub(crate) loop_source_is_values: bool,
     /// Names currently bound as for-loop parameters in this frame chain, one
     /// set per active loop (ADR-0023). Bare names (no `$` sigil), matching
     /// env keys. Consulted by `block_captured_scalars` only; never persisted.

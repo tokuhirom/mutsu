@@ -161,7 +161,22 @@ impl Compiler {
         let Some(keys) = self.stash_variable_keys(stash) else {
             return false;
         };
-        let (slot, _) = self.hold_stash_key(index);
+        self.compile_choice_of_keys(keys, index, make, |_| otherwise);
+        true
+    }
+
+    /// Compile `make(key)` for the one of `keys` that `index` evaluates to,
+    /// and `otherwise(variable that holds the key)` for any other.
+    // Cost: O(n), n = `keys`, each compiling one `make`.
+    pub(super) fn compile_choice_of_keys(
+        &mut self,
+        keys: Vec<String>,
+        index: &Expr,
+        make: impl Fn(Expr) -> Expr,
+        otherwise: impl FnOnce(Expr) -> Expr,
+    ) {
+        self.code.names_enclosing_scope = true;
+        let (slot, held) = self.hold_stash_key(index);
         let mut to_end = Vec::with_capacity(keys.len());
         for key in keys {
             self.code.emit(OpCode::GetLocal(slot));
@@ -173,11 +188,10 @@ impl Compiler {
             to_end.push(self.code.emit(OpCode::Jump(0)));
             self.code.patch_jump(to_next);
         }
-        self.compile_expr(&otherwise);
+        self.compile_expr(&otherwise(held));
         for jump in to_end {
             self.code.patch_jump(jump);
         }
-        true
     }
 
     /// `STASH::{index} = value` for a key that is no literal. `true` when it
@@ -219,6 +233,15 @@ impl Compiler {
         }
         if matches!(index, Expr::Literal(_)) && !plain_dynamic {
             return false;
+        }
+        if !matches!(value, Expr::IndexBindValue(_))
+            && self.compile_dynamic_key_choice(
+                &Expr::PseudoStash(stash.to_string()),
+                index,
+                |entry| store_into(&entry, value).unwrap_or(entry),
+            )
+        {
+            return true;
         }
         // The key names a variable of the package or a dynamic, which the run
         // time finds by name.

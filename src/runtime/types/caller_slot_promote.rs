@@ -267,6 +267,7 @@ impl Interpreter {
                     .call_frames
                     .last()
                     .is_some_and(|frame| caller_mirror_in_sync(frame, source, &current));
+                let old = mirror_in_sync.then(|| current.clone());
                 let cell = current.into_container_ref();
                 // A cell minted for a caller variable that never had one tells
                 // an integer atomic that the variable was untyped (#12007).
@@ -276,11 +277,17 @@ impl Interpreter {
                 // A mirrored local's env copy becomes the same cell, so the
                 // caller's by-name readers (a bare block's exit, a closure
                 // made after the call) read what the callee writes, as a
-                // captured variable's slot and mirror do (ADR-0018).
-                if mirror_in_sync && let Some(frame) = self.call_frames.last_mut() {
-                    frame
-                        .saved_env
-                        .insert_sym(crate::symbol::Symbol::intern(source), cell.clone());
+                // captured variable's slot and mirror do (ADR-0018). So does
+                // the callee, when it closes over the variable it is passed.
+                if let Some(old) = old
+                    && let Some(frame) = self.call_frames.last_mut()
+                {
+                    self.env.box_caller_binding(
+                        crate::symbol::Symbol::intern(source),
+                        &old,
+                        &cell,
+                        &mut frame.saved_env,
+                    );
                 }
                 Some(cell)
             }

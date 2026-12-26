@@ -802,6 +802,10 @@ impl Interpreter {
             return Ok(Ok(AssignedCall::of_routine(result?, true, false)));
         }
 
+        let site = CallSite::with_static(crate::runtime::StaticCallSite {
+            bare_args: std::mem::take(&mut self.dispatch.value_call_bare_args),
+            ..Default::default()
+        });
         if let Some(def) = self.resolve_function_with_alias(name, &call_args, &CallSite::none())? {
             // ADR-0059: the routine always runs, and the assignment writes
             // through the container it hands back. That container is produced
@@ -826,7 +830,7 @@ impl Interpreter {
                 Some(&def),
                 &CallSite::none(),
             );
-            let result = self.call_routine_def(&def, call_args);
+            let result = self.call_routine_def_at(&def, call_args, &site);
             if dispatcher {
                 self.dispatch.multi_dispatch_stack.pop();
             }
@@ -963,7 +967,10 @@ impl Interpreter {
         let target_var = call
             .target_var
             .and_then(|v| v.as_str().map(str::to_string));
-        self.assign_named_sub_lvalue_hinted(&name, call_args, value, target_var)
+        let bare = self.dispatch.call_site_bare_args;
+        self.with_bare_call(bare, |vm| {
+            vm.assign_named_sub_lvalue_hinted(&name, call_args, value, target_var)
+        })
     }
 
     // Cost: O(p + c), p = call arguments, c = invoked callable and store cost.

@@ -279,6 +279,20 @@ pub fn classify<'a>(callee: &str, args: &'a [Expr]) -> Option<LvalueCall<'a>> {
     }
 }
 
+/// The arguments of the call on the left of the `=` that `callee(args)` is.
+// Cost: O(1).
+pub fn assigned_call_args<'a>(callee: &str, args: &'a [Expr]) -> Option<&'a [Expr]> {
+    let packed = match classify(callee, args)? {
+        LvalueCall::AssignMethod(call) => call.method_args,
+        LvalueCall::AssignNamedSub(call) => call.call_args,
+        LvalueCall::AssignCallable(_) => &args[1],
+    };
+    match packed {
+        Expr::ArrayLiteral(call_args) => Some(call_args),
+        _ => None,
+    }
+}
+
 /// Position of the caller variable used by a method writeback, if any.
 // Cost: O(1).
 pub fn writeback_arg_index(callee: &str, argc: usize) -> Option<usize> {

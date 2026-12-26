@@ -23,7 +23,10 @@ pub fn signature_raku(info: &SigInfo, interp: Option<&dyn SubsetBases>) -> Strin
 /// A type as a signature spells it: `Int()` is `Int(Any)`.
 // Cost: O(n), n = chars of the name.
 pub(super) fn type_spelling(name: &str) -> String {
-    user_facing_type_name(name).replace("()", "(Any)")
+    // `CORE::` is the parser's mark on a core type a later `my` type hides.
+    user_facing_type_name(name)
+        .replace("CORE::", "")
+        .replace("()", "(Any)")
 }
 
 // Cost: O(p), p = parameters, sub-signatures included.

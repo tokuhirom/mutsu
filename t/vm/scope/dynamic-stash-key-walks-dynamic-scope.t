@@ -1,8 +1,8 @@
 use Test;
 
 # `DYNAMIC::<key>` looks the key up exactly as spelled through the dynamic
-# scope, frame by frame from the running one: a caller's ordinary lexical is
-# found, a frame's own `my $*d` shadows the caller's from the frame's entry
+# scope, frame by frame from the running one (a name without `*` through the
+# scopes around the code, #24404): a frame's own `my $*d` shadows the caller's from the frame's entry
 # (unset before its declaration runs), and a process-level dynamic is in no
 # frame (#13590). Checked against rakudo.
 plan 7;

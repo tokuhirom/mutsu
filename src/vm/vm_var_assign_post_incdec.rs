@@ -640,6 +640,11 @@ impl Interpreter {
             self.object_hash_key_type_for_place(&name, name_sym, container.as_ref());
         let idx_val = if let Some(constraint) = object_hash_key_type.as_deref() {
             loan_env!(self, prepare_object_hash_key(constraint, idx_val))?
+        } else if !is_positional
+            && !quanthash_target
+            && let Some(held) = container.as_ref().map(Value::deref_container)
+        {
+            self.hash_key_through_user_str(&held, idx_val)?
         } else {
             idx_val
         };
