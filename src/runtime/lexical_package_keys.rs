@@ -172,7 +172,9 @@ impl Interpreter {
         method_class
             .into_iter()
             .flat_map(crate::qualified::package_ancestors)
-            .chain(crate::qualified::package_ancestors(self.current_package_sym()))
+            .chain(crate::qualified::package_ancestors(
+                self.current_package_sym(),
+            ))
             .filter(|pkg| !crate::qualified::is_global_package(*pkg))
             .find_map(|pkg| {
                 self.types

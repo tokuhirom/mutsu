@@ -280,9 +280,15 @@ impl Interpreter {
         );
         // `my \term:<•> = ...`: the parser takes the symbol for a term only when
         // it knows the declaration, unlike the bareword `my \x` names (#23068).
+        // A `my \pi` is one of the latter that it would read as the number.
         names.extend(
             self.env
-                .visible_user_keys_where(|name| name.starts_with("\\term:<"))
+                .visible_user_keys_where(|name| {
+                    name.starts_with("\\term:<")
+                        || name
+                            .strip_prefix('\\')
+                            .is_some_and(crate::parser::names_math_constant)
+                })
                 .into_iter()
                 .filter_map(|key| key.strip_prefix('\\').map(str::to_string)),
         );
