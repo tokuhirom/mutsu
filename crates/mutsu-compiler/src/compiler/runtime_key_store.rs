@@ -217,7 +217,13 @@ impl Compiler {
             });
             return true;
         }
-        if matches!(index, Expr::Literal(_)) && !plain_dynamic {
+        // `OUR::<@a> = v` stores to the stash entry, which is no `@a`.
+        let our_aggregate = stash == "OUR::"
+            && !matches!(value, Expr::IndexBindValue(_))
+            && matches!(index, Expr::Literal(key) if key.as_str().is_some_and(|key| {
+                key.starts_with(['@', '%']) && !key.contains("::")
+            }));
+        if matches!(index, Expr::Literal(_)) && !plain_dynamic && !our_aggregate {
             return false;
         }
         // The key names a variable of the package or a dynamic, which the run

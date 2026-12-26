@@ -3750,6 +3750,13 @@ impl Compiler {
         self.enclosing_sigilless.extend(names.iter().cloned());
     }
 
+    /// Seed which of the enclosing terms name a type, whose subscript
+    /// parameterizes it (`LV[Str]` of an imported `role LV[::T]`).
+    // Cost: O(n), n = `names`.
+    pub fn seed_enclosing_type_terms(&mut self, names: &[String]) {
+        self.enclosing_imported_terms.extend(names.iter().cloned());
+    }
+
     /// Seed the `&name` parameters (`for @l -> &middleware`, `.map(-> &f {..})`)
     /// a re-compile of a block body finds already bound in env: the fresh
     /// compiler has no slot for them, but they are lexical bindings of the

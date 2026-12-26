@@ -2,6 +2,16 @@ use super::*;
 use crate::compiler::Compiler;
 use crate::compiler::lex_scope::OuterResolution;
 
+/// Whether `value` is an Array or a Hash that no Scalar holds.
+// Cost: O(1).
+fn is_plain_aggregate(value: &Value) -> bool {
+    match value.view() {
+        ValueView::Array(_, kind) => !kind.is_itemized(),
+        ValueView::Hash(..) => !value.hash_is_itemized(),
+        _ => false,
+    }
+}
+
 impl Interpreter {
     pub(super) fn exec_get_capture_var_op(
         &mut self,
@@ -831,6 +841,15 @@ impl Interpreter {
         // list value here is a genuine `$::('x') = (1, 2)` and must be kept whole.
         let value = if sigil == "$" {
             Self::itemize_scalar_store(&name, raw_value)
+        } else if !by_symbol && name.starts_with("OUR::") && matches!(sigil.as_str(), "@" | "%") {
+            // The entry an `our @a` installs is the Array itself; any other
+            // entry of the stash is a Scalar.
+            if let Some(existing) = self.get_env_with_main_alias(&store_name)
+                && is_plain_aggregate(&existing.deref_container())
+            {
+                return Err(RuntimeError::new("Cannot assign to an immutable value"));
+            }
+            Self::itemize_scalar_store_value(raw_value)
         } else if matches!(sigil.as_str(), "@" | "%") {
             // A list assignment: into the container there is, else a new one.
             if let Some(existing) = self.get_env_with_main_alias(&store_name)
