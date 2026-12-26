@@ -76,8 +76,8 @@ pub struct ValueParams {
 // Cost: O(p + n), p = params, n = the body's ops.
 pub(crate) fn value_params(cc: &CompiledCode, params: u32) -> ValueParams {
     let mut slots = 0u64;
-    for slot in 0..params.min(64) as usize {
-        if cc.locals[slot].starts_with('\\') {
+    for (slot, name) in cc.locals.iter().take(params.min(64) as usize).enumerate() {
+        if name.starts_with('\\') {
             slots |= 1 << slot;
         }
     }
