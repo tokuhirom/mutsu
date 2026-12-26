@@ -339,7 +339,7 @@ fn statement_memo_keeps_no_copy_of_the_whole_text() {
     reset_statement_memo();
     let input = "say 42";
     let _parse = crate::parser::memo::begin_buffer_generation(input);
-    let _ = statement_pub(input).unwrap();
+    assert!(statement_pub(input).is_ok());
     let (_, _, stores) = statement_memo_stats();
     assert_eq!(stores, 0);
 }
