@@ -45,6 +45,7 @@ pub fn scope_diagnostic_error(diag: ScopeDiagnostic) -> ParseFailure {
             let decl = if routine { "sub" } else { "block" };
             non_placeholder_error(&variable, &placeholder, decl, line)
         }
+        ScopeDiagnostic::OurMulti(line) => build_our_multi_error(line),
         ScopeDiagnostic::RedeclaredMethod(name, line) => {
             let message = format!("Redeclaration of method '{name}'.");
             build_redeclaration_error(&name, "method", "", message, line)
@@ -55,6 +56,29 @@ pub fn scope_diagnostic_error(diag: ScopeDiagnostic) -> ParseFailure {
             build_redeclaration_error(&name, "routine", "", message, line)
         }
     }
+}
+
+/// The `X::Declaration::Scope::Multi` of an `our multi` without a `proto`.
+// Cost: O(1).
+fn build_our_multi_error(line: i64) -> ParseFailure {
+    use crate::ast::compile_error::{CompileError, ErrAttr};
+    let message = "Cannot use 'our' with individual multi candidates. \
+                   Please declare an our-scoped proto instead";
+    let mut err = ParseFailure::new(message.to_string());
+    err.set_code(Some(RuntimeErrorCode::ParseGeneric));
+    if line > 0 {
+        err.set_line(Some(line as usize));
+    }
+    err.exception = Some(Box::new(CompileError::make_exception(
+        "X::Declaration::Scope::Multi",
+        &[
+            ("scope", ErrAttr::str_from("our")),
+            ("declaration", ErrAttr::str_from("multi")),
+            ("message", ErrAttr::str_from(message)),
+            ("line", ErrAttr::int(line)),
+        ],
+    )));
+    err
 }
 
 /// Points `err` at unit offset `at`.
