@@ -329,6 +329,13 @@ pub(super) fn try_dot_twigil_attr<'a>(
             is_default = Some(value);
             after_name = ws(argument)?.0;
         }
+        let mut where_constraint = None;
+        if let Some(after_where) = keyword("where", after_name) {
+            let (after_where, _) = ws(after_where)?;
+            let (after_where, clause) = crate::parser::expr::expression_no_assign(after_where)?;
+            where_constraint = Some(Box::new(clause));
+            after_name = ws(after_where)?.0;
+        }
         // A class-level attribute may be BOUND as well as assigned:
         // `our @.operations := @operations` (Math::Symbolic, #7954) makes the
         // accessor hand back the very container on the right, so a later push
@@ -404,7 +411,7 @@ pub(super) fn try_dot_twigil_attr<'a>(
             is_required: None,
             required_reason: None,
             sigil: sigil as char,
-            where_constraint: None,
+            where_constraint,
             is_alias: false,
             is_embedded: false,
             is_our,

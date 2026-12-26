@@ -419,7 +419,11 @@ pub(super) fn looks_like_type_arg_expr(input: &str) -> bool {
     })
 }
 
-pub(super) fn should_treat_role_arg_as_type_expr(input: &str) -> bool {
+/// Whether the role argument `input` is spelled like a type: `P::T`,
+/// `Str:D(Numeric)`. A call (`f(3)`) or a constant (`P::K`) may be spelled the
+/// same way: [`Interpreter::role_arg_names_type`] tells them apart.
+// Cost: O(|input|).
+pub(super) fn is_spelled_like_type(input: &str) -> bool {
     let trimmed = input.trim();
     // Colonpair syntax like `:a(1)` or `:foo(42)` is a named argument, not a type.
     if trimmed.starts_with(':')
@@ -435,7 +439,9 @@ pub(super) fn should_treat_role_arg_as_type_expr(input: &str) -> bool {
     if is_site_keyed_type_name(trimmed) {
         return true;
     }
-    looks_like_type_arg_expr(trimmed)
+    // `(1,2)`, `[1,2]` and `3` begin no type.
+    trimmed.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_' || c == ':')
+        && looks_like_type_arg_expr(trimmed)
         && (trimmed.contains(':')
             || trimmed.contains('(')
             || crate::qualified::is_qualified_str(trimmed))
@@ -856,8 +862,25 @@ impl Interpreter {
             }
         }
         let mro = self.types.class_mro(type_name);
+        // What Rakudo declares on the built-in classes and roles among them
+        // (`class A is Supply`, `does Positional`).
+        let mut built_in: rustc_hash::FxHashSet<&'static str> = rustc_hash::FxHashSet::default();
+        let mut offer_built_in = |owner: &str, names: &mut Vec<String>| {
+            let base = owner.split_once('[').map_or(owner, |(base, _)| base);
+            for &name in crate::builtins::method_introspection::snapshot_declared_base(base) {
+                if !name.starts_with('!')
+                    && built_in.insert(name)
+                    && !names.iter().any(|n| n == name)
+                {
+                    names.push(name.to_string());
+                }
+            }
+        };
         for class in mro.iter() {
             let class = class.resolve();
+            if !matches!(class.as_str(), "Any" | "Mu") {
+                offer_built_in(&class, &mut names);
+            }
             for name in self.types.collect_type_method_names(&class) {
                 if !names.contains(&name) {
                     names.push(name);
@@ -870,6 +893,7 @@ impl Interpreter {
                 .cloned()
                 .unwrap_or_default();
             for role in composed {
+                offer_built_in(&role, &mut names);
                 for name in self.types.collect_type_method_names(&role) {
                     if !names.contains(&name) {
                         names.push(name);

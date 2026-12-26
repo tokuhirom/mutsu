@@ -1229,6 +1229,7 @@ mod nqp_storage_adopt;
 mod nqp_typed_lowering;
 mod numeric_operand_names;
 mod outer_ref;
+mod outer_types;
 mod outer_words;
 mod outside_scopes;
 mod own_pad_write;
@@ -2302,6 +2303,10 @@ pub struct Compiler {
     /// lexical block like `constant_vars_in_scope`, and handed to nested
     /// closure compilers by `inherit_enclosing_scopes`.
     lexical_type_shadows: std::collections::HashSet<String>,
+    /// Those of [`Self::lexical_type_shadows`] that a term of an enclosing
+    /// scope is spelled like (`constant A`): the term may still be bound where
+    /// the type is read.
+    types_over_terms: std::collections::HashSet<String>,
     /// The sigil-less bindings (`my \x`) and constants that a type or an enum
     /// key declared in an open block hides. Leaving the block brings them back.
     hidden_terms: Vec<(String, term_constants::HiddenTerm)>,
@@ -2965,6 +2970,7 @@ impl Compiler {
             enclosing_readonly_scalar_params: std::collections::HashSet::new(),
             constant_vars_in_scope: std::collections::HashSet::new(),
             lexical_type_shadows: std::collections::HashSet::new(),
+            types_over_terms: std::collections::HashSet::new(),
             hidden_terms: Vec::new(),
             use_declared_names: std::collections::HashSet::new(),
             in_eval_unit: false,
@@ -4073,18 +4079,25 @@ impl Compiler {
                 })
     }
 
-    /// Whether the bare `name` is bound by no scope around this code to
-    /// anything but a lexical type (a helper of
-    /// [`Self::return_spec_capture_free`]).
-    // Cost: O(s), s = scopes in the enclosing chain.
-    fn names_no_activation_binding(&self, name: &str) -> bool {
-        let captured = self.type_capture_locals.contains(name)
+    /// Whether the bare `name` is a type capture of this code or of a scope
+    /// around it, a role's type parameters included.
+    // Cost: O(p), p = the role's type parameters.
+    fn names_type_capture(&self, name: &str) -> bool {
+        self.type_capture_locals.contains(name)
             || self.enclosing_type_captures.contains(name)
             || self.role_type_param_names.iter().any(|p| {
                 p == name
                     || p.strip_prefix(crate::ast::TYPE_CAPTURE_PREFIX)
                         .is_some_and(|captured| captured == name)
-            });
+            })
+    }
+
+    /// Whether the bare `name` is bound by no scope around this code to
+    /// anything but a lexical type (a helper of
+    /// [`Self::return_spec_capture_free`]).
+    // Cost: O(s), s = scopes in the enclosing chain.
+    fn names_no_activation_binding(&self, name: &str) -> bool {
+        let captured = self.names_type_capture(name);
         // A name a `use` bound is the module's export, the same in every
         // activation, unless a sigilless binding of this frame shadows it.
         let imported = self.names_imported_term(name);
@@ -4250,6 +4263,8 @@ impl Compiler {
             .copied()
             .collect();
         sub.outer_routine_names = self.outer_routine_names.clone();
+        sub.types_over_terms
+            .extend(self.types_over_terms.iter().cloned());
         sub.lexical_type_shadows
             .extend(self.lexical_type_shadows.iter().cloned());
         sub.use_declared_names

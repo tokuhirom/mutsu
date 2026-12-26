@@ -18,6 +18,7 @@ use super::*;
 /// the protocol, and were measured against rakudo 2026.07.
 const ITERATOR_ROLE_PRELUDE: &str = r#"
 role GLOBAL::Iterator {
+    method pull-one() { ... }
     method push-exactly(\target, Int:D $count) {
         my $pulled;
         my int $i = 0;
@@ -58,6 +59,7 @@ role GLOBAL::Iterator {
 # `role PredictiveIterator does Iterator`: a class composing it composes the
 # Iterator defaults above through it.
 role GLOBAL::PredictiveIterator does Iterator {
+    method count-only() { ... }
     method bool-only(--> Bool:D) { so self.count-only }
 }
 "#;

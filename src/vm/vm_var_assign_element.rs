@@ -1156,6 +1156,24 @@ impl Interpreter {
         }
     }
 
+    /// `NAME[key] = value`, with the value and the one key on the stack.
+    // Cost: as one element store.
+    pub(super) fn store_named_element(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        is_positional: bool,
+        slot: Option<u32>,
+    ) -> Result<(), RuntimeError> {
+        self.exec_index_assign_expr_named_op_seeded_inner(
+            code,
+            name_idx,
+            is_positional,
+            slot,
+            false,
+        )
+    }
+
     fn exec_index_assign_expr_named_op_seeded_inner(
         &mut self,
         code: &CompiledCode,
@@ -1325,6 +1343,15 @@ impl Interpreter {
             // the dispatch" shape slice 1's itemization uses. A `:=` bind (a
             // bind marker) is deliberately excluded:
             // it is installing a container, not storing.
+            if self.try_slice_store_over_proxy(
+                code,
+                name_idx,
+                is_positional,
+                target_slot,
+                &target,
+            )? {
+                return Ok(());
+            }
             let stack_len = self.stack.len();
             if stack_len >= 2
                 && !Self::is_bind_index_value(&self.stack[stack_len - 2])

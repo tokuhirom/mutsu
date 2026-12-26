@@ -591,7 +591,7 @@ impl Compiler {
                         let idx = self.code.add_constant(ty);
                         self.code.emit(OpCode::LoadConst(idx));
                     } else {
-                        let name_idx = self.code.add_package_type_word(name, &registered);
+                        let name_idx = self.code.add_written_type_word(name, &registered);
                         self.emit_bare_word(name_idx);
                     }
                     return;
@@ -602,6 +602,9 @@ impl Compiler {
                             .code
                             .add_constant(Value::package(Symbol::intern(&registered)));
                         self.code.emit(OpCode::LoadConst(idx));
+                        return;
+                    }
+                    if self.emit_written_type(name) {
                         return;
                     }
                     let key = crate::term_names::lexical_type_key(name);
@@ -616,6 +619,9 @@ impl Compiler {
                     && !self.sigilless_locals.contains(name.as_str())
                     && !self.enclosing_sigilless.contains(name.as_str())
                 {
+                    if self.emit_written_type(name) {
+                        return;
+                    }
                     let name_idx = self.code.add_constant(Value::str(name.clone()));
                     self.emit_lexical_type_read(name_idx);
                     return;
@@ -747,12 +753,12 @@ impl Compiler {
                     // so the same-named local of an ENCLOSING frame is a
                     // `$`-sigiled variable: the bare word is not that variable
                     // (`my $bar = 3; sub f { bar }`).
-                    let name_idx = self.code.add_constant(Value::str(name.clone()));
+                    let name_idx = match self.written_type_word(name) {
+                        Some(registered) => self.code.add_written_type_word(name, &registered),
+                        None => self.code.add_constant(Value::str(name.clone())),
+                    };
                     self.emit_bare_word_over_scalar(name_idx);
-                } else if let Some(registered) = self.package_type_word(name) {
-                    let name_idx = self.code.add_package_type_word(name, &registered);
-                    self.emit_bare_word(name_idx);
-                } else {
+                } else if !self.emit_written_type(name) {
                     let name_idx = self.code.add_constant(Value::str(name.clone()));
                     // A bare `g` naming a routine a block-scoped `use` bound is
                     // a call of it (ADR-8751); the RakuAST lowering spells an
@@ -1591,6 +1597,22 @@ impl Compiler {
             } if *name == crate::sym!("VAR")
                 && args.is_empty()
                 && self.compile_var_of_choice(target) => {}
+            // A type and a compile-time variable (`::?CLASS`) have no container.
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier: None,
+                quoted: false,
+                ..
+            } if *name == crate::sym!("VAR")
+                && args.is_empty()
+                && self.is_term_without_container(target) =>
+            {
+                self.compile_expr(target);
+                self.code
+                    .emit(OpCode::MopMacro(crate::opcode::MopMacroKind::Var));
+            }
             // `@a.map({ $_ })[0].VAR` is the Array element's container.
             Expr::MethodCall {
                 target,

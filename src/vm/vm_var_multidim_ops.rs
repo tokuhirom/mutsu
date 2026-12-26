@@ -1283,6 +1283,32 @@ impl Interpreter {
         let one_element = slice_of_one_element(&dims, is_positional);
         let value = self.multi_dim_rhs(value, is_slice_assignment, one_element)?;
 
+        // `$c[0;1] = 5` on a Capture stores below the argument `$c[0]`.
+        if let [first, rest @ ..] = dims.as_slice()
+            && !rest.is_empty()
+            && let Some(mut argument) = Self::captured_element_reference(
+                &self.subscripted_variable(code, &var_name),
+                first,
+                is_positional,
+            )
+        {
+            let mut assigned = Vec::new();
+            self.multi_dim_assign(
+                &mut argument,
+                rest,
+                value.clone(),
+                is_positional,
+                &mut assigned,
+            )?;
+            self.stack.push(multi_dim_stored(
+                is_slice_assignment,
+                one_element,
+                assigned,
+                value,
+            ));
+            return Ok(());
+        }
+
         // Resolve WhateverCode indices for the bound-index check and the shaped
         // path. The non-shaped assignment uses the RAW `dims` instead, because
         // it resolves each dimension against the actual nested container as it
@@ -2020,6 +2046,12 @@ impl Interpreter {
                 let v = self.leaf_store_value(target, StoredLeaf::At(&key), v)?;
                 assigned_values.push(v);
             }
+            if rest.is_empty()
+                && let Some(v) = assigned_values.last()
+                && self.store_through_bound_proxy(target, &key, is_positional, v)?
+            {
+                continue;
+            }
             if assign_through_scalar(target, &key, is_positional)? {
                 self.multi_dim_assign_slice(
                     target,
@@ -2151,6 +2183,9 @@ impl Interpreter {
             .next()
             .unwrap_or(Value::NIL);
         let rest = &dims[1..];
+        if rest.is_empty() && self.store_through_bound_proxy(target, &key, is_positional, &value)? {
+            return Ok(());
+        }
         if assign_through_scalar(target, &key, is_positional)? {
             return self.multi_dim_assign_scalar(target, rest, value, is_positional, stored);
         }

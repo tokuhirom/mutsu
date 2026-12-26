@@ -93,6 +93,9 @@ impl Compiler {
         // An attribute's default calls the routines of the scopes around the
         // type through their bindings (`bind_attr_default_lexsubs` in the VM).
         chunk_compiler.enclosing_lexsubs = self.lexsubs_for_methods();
+        chunk_compiler
+            .class_body_types
+            .clone_from(&self.class_body_types);
         chunk_compiler.lexical_rules.clone_from(&self.lexical_rules);
         // ADR-0021 I2/I3: a bareword-keyed fat-arrow (or colonpair, same AST
         // shape) written directly as a declaration-time trait/role argument
@@ -211,6 +214,8 @@ impl Compiler {
             frame.note_predeclared(name, false);
         }
         self.declaring_scopes.push(std::rc::Rc::new(frame));
+        // What such a type is stored as depends on the type being composed: it
+        // is only known to be nearer than one of the scopes around.
         let result = self.within_body_types(body, None, f);
         self.declaring_scopes.pop();
         result
@@ -257,10 +262,11 @@ impl Compiler {
     }
 
     /// Take over what the statements of a class body reach through `OUTER::`
-    /// outside the body.
+    /// outside the body. Returns the lexicals around it that its closures read.
     // Cost: O(n), n = `ops`.
-    fn absorb_body_plan_captures(&mut self, ops: &[crate::opcode::ClassBodyOp]) {
+    fn absorb_body_plan_captures(&mut self, ops: &[crate::opcode::ClassBodyOp]) -> Vec<Symbol> {
         use crate::opcode::ClassBodyOp as Op;
+        let mut closure_reads = Vec::new();
         for op in ops {
             let (chunk, hoist_chunk) = match op {
                 Op::ClassSub {
@@ -274,8 +280,33 @@ impl Compiler {
             };
             for chunk in chunk.iter().chain(hoist_chunk) {
                 self.absorb_outer_captures(&chunk.code);
+                closure_reads.extend(self.share_reads_of_nested_closures(&chunk.code));
             }
         }
+        closure_reads
+    }
+
+    /// Box the lexicals around a type body that a closure its statement `code`
+    /// builds reads, as the attribute expressions' are
+    /// ([`Self::bubble_attr_decl_captures`]): the closure (a `my $c = { $limit
+    /// }`, the predicate of a `subset`) stays in the type and has to see the
+    /// declaring scope's later writes. Returns their names.
+    // Cost: O(c * n), c = closures of the statement, n = names each reads.
+    fn share_reads_of_nested_closures(&mut self, code: &CompiledCode) -> Vec<Symbol> {
+        let mut reads: Vec<Symbol> = Vec::new();
+        for closure in &code.closure_compiled_codes {
+            for sym in &closure.free_var_syms {
+                if sym.with_str(crate::env::is_plain_user_lexical) && !reads.contains(sym) {
+                    reads.push(*sym);
+                }
+            }
+        }
+        if !reads.is_empty() {
+            self.code
+                .named_sub_captures
+                .push((reads.clone(), Vec::new()));
+        }
+        reads
     }
 
     // Cost: O(n), n = size of `stmts`.
@@ -467,6 +498,9 @@ impl Compiler {
             is_lexical,
             decl_id,
             marks,
+            parents,
+            does_parents,
+            hidden_parents,
             ..
         } = stmt
         else {
@@ -562,12 +596,21 @@ impl Compiler {
             c.compile_class_body_plan(body, package_name.as_deref(), *is_hidden, &method_writes)
         });
         self.type_body_scope = saved_body_scope;
-        self.absorb_body_plan_captures(&body_plan);
+        let closure_reads = self.absorb_body_plan_captures(&body_plan);
         super::class_body_order::run_statements_after_attributes(&mut body_plan, body, *name);
         self.class_body_our_code_vars = saved_our_code_vars;
         self.fatalize_calls = saved_fatalize_calls;
         self.type_body_constants = saved_constants;
         let attr_reads = self.attr_decl_free_var_syms(&attr_decls);
+        let outer_types = self.outer_types_named(
+            name.as_str(),
+            parents
+                .iter()
+                .chain(does_parents)
+                .chain(hidden_parents)
+                .map(String::as_str),
+            body,
+        );
         let plan_idx = self.code.add_class_decl_plan(
             stmt,
             name_expr.is_none() && self.decl_name_is_prequalified(),
@@ -583,7 +626,9 @@ impl Compiler {
         );
         if let Some(plan) = self.code.class_decl_plans.last_mut() {
             plan.in_nested_scope = self.decl_scope_depth > 0;
+            plan.outer_types = outer_types;
             plan.box_outer_slots(&attr_reads);
+            plan.box_outer_slots(&closure_reads);
         }
         plan_idx
     }
@@ -959,6 +1004,18 @@ impl Compiler {
                     self.record_type_body_captures_uncompiled(params, param_defs, body);
                 }
                 continue;
+            }
+            if let Stmt::TokenDecl {
+                name, params, body, ..
+            }
+            | Stmt::RuleDecl {
+                name, params, body, ..
+            } = stmt
+                && !is_hoisted_shell
+                && let Some(captures) =
+                    Self::without_own_names(self.token_decl_regex_captures(body), *name, params)
+            {
+                self.note_token_reads(&captures);
             }
             let Stmt::MethodDecl {
                 name,
@@ -1352,12 +1409,22 @@ impl Compiler {
         for op in &deferred_body_ops {
             if let Some(chunk) = &op.chunk {
                 self.absorb_outer_captures(&chunk.code);
+                self.share_reads_of_nested_closures(&chunk.code);
+            } else if let Stmt::SubsetDecl {
+                predicate: Some(predicate),
+                ..
+            } = &op.raw
+            {
+                // Compiled for each composition.
+                let reads = self.decl_time_expr_free_var_syms(predicate);
+                self.code.named_sub_captures.push((reads, Vec::new()));
             }
         }
         self.fatal_pragma_active = saved_fatal_pragma_active;
         self.fatalize_calls = saved_fatalize_calls;
         let method_outer_lexical_slots = self.local_slots_by_name();
-        self.code.add_role_decl_plan(
+        let outer_types = self.outer_types_named(name.as_str(), std::iter::empty(), body);
+        let plan_idx = self.code.add_role_decl_plan(
             stmt,
             self.decl_name_is_prequalified(),
             trait_args,
@@ -1368,7 +1435,11 @@ impl Compiler {
             method_outer_lexical_slots,
             deferred_body_ops,
             pass,
-        )
+        );
+        if let Some(plan) = self.code.role_decl_plans.last_mut() {
+            plan.outer_types = outer_types;
+        }
+        plan_idx
     }
 
     /// The names a statement chunk of the package body `body` resolves as

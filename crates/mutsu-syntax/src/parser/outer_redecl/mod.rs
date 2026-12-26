@@ -56,6 +56,7 @@ mod heredoc;
 mod item_trait;
 mod literal_type;
 mod native_default;
+mod numeric_lineage;
 mod placeholder;
 mod rebind;
 mod redeclared;
