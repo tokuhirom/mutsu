@@ -22,11 +22,13 @@ pub(crate) fn written_package_name(name: &str) -> std::borrow::Cow<'_, str> {
     if !name.contains('\u{0}') {
         return name.into();
     }
-    name.split("::")
-        .map(|part| part.split_once('\u{0}').map_or(part, |(bare, _)| bare))
-        .collect::<Vec<_>>()
-        .join("::")
-        .into()
+    // An id ends where the next package separator or the name does.
+    let mut parts = name.split('\u{0}');
+    let mut written = parts.next().unwrap_or_default().to_string();
+    for part in parts {
+        written.push_str(part.find(':').map_or("", |end| &part[end..]));
+    }
+    written.into()
 }
 
 impl Interpreter {

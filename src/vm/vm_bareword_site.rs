@@ -303,8 +303,8 @@ impl Interpreter {
     // hashed probes.
     fn enum_key_of_written_word(&self, code: &CompiledCode, name_idx: u32) -> Option<Value> {
         let own = code.written_type_word(name_idx)?;
-        let (ty, key) = own
-            .rsplit_once("::")
+        let (ty, key) = crate::qualified::split_qualified(Symbol::intern(own))
+            .map(|(ty, key)| (ty.as_str(), key.as_str()))
             .filter(|(ty, _)| ty.contains('\u{0}'))?;
         // The compiler saw every nearer term of the spelling: one the env has
         // is of a scope further out, or of the caller.
