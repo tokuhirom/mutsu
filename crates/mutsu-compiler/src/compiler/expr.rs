@@ -1067,9 +1067,32 @@ impl Compiler {
                 if let Some((value, sig, min, max)) =
                     mutsu_syntax::unpack_check::check_parts(name, args) =>
             {
+                // The Signature is made only for a value the counts alone do
+                // not settle.
+                let certain = max != mutsu_syntax::unpack_check::BINDER_ONLY;
+                let settled = certain.then(|| {
+                    self.compile_expr(value);
+                    self.code.emit(OpCode::UnpackFits { min, max });
+                    let bind = self.code.emit(OpCode::JumpIfFalse(0));
+                    self.code.emit(OpCode::LoadNil);
+                    let done = self.code.emit(OpCode::Jump(0));
+                    self.code.patch_jump(bind);
+                    done
+                });
                 self.compile_expr(value);
                 self.compile_expr(sig);
                 self.code.emit(OpCode::UnpackCheck { min, max });
+                if let Some(done) = settled {
+                    self.code.patch_jump(done);
+                }
+            }
+            Expr::Call { name, args, .. }
+                if let Some((value, key, exists)) =
+                    mutsu_syntax::unpack_check::named_part_call(name, args) =>
+            {
+                self.compile_expr(value);
+                let name_idx = self.code.add_constant(Value::str(key.to_string()));
+                self.code.emit(OpCode::UnpackNamed { name_idx, exists });
             }
             Expr::Call { name, args, .. }
                 if args.len() == 2

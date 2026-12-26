@@ -2230,6 +2230,13 @@ pub enum OpCode {
     /// that take it apart. Stack: `[v, signature] → [Nil]`; `min` and `max`
     /// are the positional counts of `mutsu_syntax::unpack_check`.
     UnpackCheck { min: i32, max: i32 },
+    /// Whether [`OpCode::UnpackCheck`] would certainly pass `v`, so that its
+    /// Signature need not be made. Stack: `[v] → [Bool]`.
+    UnpackFits { min: i32, max: i32 },
+    /// The named argument `name_idx` of `v`'s Capture, as a destructuring
+    /// pattern (`-> (:$key, :$value)`) takes it: the part, `Mu` when it is
+    /// absent; with `exists`, whether it is there. Stack: `[v] → [part]`.
+    UnpackNamed { name_idx: u32, exists: bool },
     /// `[v] → [cell]`: a block's plain (read-only) scalar parameter returned
     /// as the block's value is that parameter's own read-only `Scalar`, a
     /// fresh one per call (#17134): `-> $k { $k }($a).VAR.^name` is `Scalar`,
