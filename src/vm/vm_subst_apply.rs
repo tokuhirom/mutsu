@@ -140,7 +140,7 @@ impl Interpreter {
                         DynamicRepl::Body { body, cache_id, .. } => {
                             self.eval_subst_replacement(body, *cache_id)
                         }
-                        DynamicRepl::Thunk(thunk) => self.call_subst_thunk(thunk, match_obj),
+                        DynamicRepl::Thunk(thunk) => self.call_subst_thunk(thunk, match_obj, caps),
                     }
                 }
             };

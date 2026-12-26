@@ -2,7 +2,57 @@
 //! compiled as a thunk closure the substitution op calls once per match.
 
 use super::*;
+use crate::ast_visit::{Visit, walk_regex_node, walk_regex_tree};
+use crate::regex_tree::{RegexExtension, RegexNode, RegexTree};
 use crate::symbol::Symbol;
+
+/// The variables a pattern's own `:my` clauses declare, each under the name it
+/// is stored by: routines as `&name`, sigilless variables and constants as terms.
+#[derive(Default)]
+struct PatternVariables {
+    names: Vec<String>,
+}
+
+impl PatternVariables {
+    fn add(&mut self, stmt: &Stmt) {
+        let name = match stmt {
+            Stmt::VarDecl { name, .. } => {
+                crate::term_names::stmt_decl_storage_name(stmt).unwrap_or_else(|| name.clone())
+            }
+            Stmt::SubDecl {
+                name,
+                name_expr: None,
+                ..
+            }
+            | Stmt::ProtoDecl { name, .. } => format!("&{name}"),
+            _ => return,
+        };
+        if !self.names.contains(&name) {
+            self.names.push(name);
+        }
+    }
+}
+
+impl<'ast> Visit<'ast> for PatternVariables {
+    /// Code of the pattern declares in a scope of its own.
+    fn visit_stmts(&mut self, _body: &'ast [Stmt]) {}
+
+    fn visit_expr(&mut self, _expr: &'ast Expr) {}
+
+    fn visit_regex_node(&mut self, node: &'ast RegexNode) {
+        if let RegexNode::Extension(RegexExtension::Statement(code)) = node {
+            for stmt in code.body.iter() {
+                if let crate::ast::sequence!(parts) = stmt {
+                    parts.iter().for_each(|part| self.add(part));
+                } else {
+                    self.add(stmt);
+                }
+            }
+            return;
+        }
+        walk_regex_node(self, node);
+    }
+}
 
 impl Compiler {
     /// Push the closure of an assignment-form substitution's RHS
@@ -13,7 +63,16 @@ impl Compiler {
     /// closure's only parameter is the per-match `$/` (its placeholders stay
     /// the enclosing block's free variables) and, like a pointy block, it
     /// binds no `$_` of its own and is no `return` boundary.
-    pub(super) fn compile_subst_replacement_thunk(&mut self, thunk: Option<&Expr>) {
+    ///
+    /// The variables the pattern `tree` declares (`s/ :my $x = 1; a/$x/`)
+    /// follow as parameters of their names: each match has values of its own
+    /// for them (`Interpreter::call_subst_thunk`).
+    // Cost: O(n), n = size of the pattern's tree and of the thunk.
+    pub(super) fn compile_subst_replacement_thunk(
+        &mut self,
+        thunk: Option<&Expr>,
+        tree: Option<&RegexTree>,
+    ) {
         let Some(expr) = thunk else {
             return;
         };
@@ -22,7 +81,12 @@ impl Compiler {
         // closure captures its free variables when it is built (before the
         // first match), so an enclosing `$/` read by name would be the stale
         // match that preceded the substitution.
-        let params = vec!["/".to_string()];
+        let mut params = vec!["/".to_string()];
+        let mut declared = PatternVariables::default();
+        if let Some(tree) = tree {
+            walk_regex_tree(&mut declared, tree);
+            params.append(&mut declared.names);
+        }
         let param_defs = Vec::new();
         let mut compiled = self.compile_closure_body(&params, &param_defs, &body);
         compiled.is_pointy_block = true;
