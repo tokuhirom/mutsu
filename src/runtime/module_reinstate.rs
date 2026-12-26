@@ -130,7 +130,7 @@ impl Interpreter {
                     continue;
                 }
             }
-            if let Some(def) = registry.functions.get(key) {
+            if let Some(def) = registry.functions.get_materialized(*key) {
                 missing.push((*key, def.clone()));
             }
         }

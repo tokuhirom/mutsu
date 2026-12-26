@@ -421,7 +421,8 @@ impl Compiler {
                         // value (#20847).
                         c.compile_phaser_branch(branch, PhaserBlockResult::Push)
                     } else {
-                        c.compile_block_inline(branch)
+                        let own_topic = super::body_scans::rebinds_topic(branch);
+                        c.in_topic_scope_if(own_topic, |c| c.compile_block_inline(branch))
                     }
                 })
             }

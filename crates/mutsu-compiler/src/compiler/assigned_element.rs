@@ -45,6 +45,16 @@ fn chain_root(target: &Expr) -> Option<&Expr> {
     }
 }
 
+/// Whether the call of `name` with `args` is `(TARGET) = value`.
+// Cost: O(1).
+fn is_assign_callable(name: &str, args: &[Expr]) -> bool {
+    args.len() == 3
+        && matches!(
+            crate::lvalue_call::classify(name, args),
+            Some(crate::lvalue_call::LvalueCall::AssignCallable(_))
+        )
+}
+
 /// `type` as the class name in `value.isa(type)`.
 // Cost: O(n), n = nodes of `value`.
 fn isa(value: &Expr, type_name: &str) -> Expr {
@@ -322,6 +332,67 @@ impl Compiler {
         self.outside_container_position(|c| {
             let (assign, element, _) = c.held_element_assign(expr)?;
             c.compile_expr(&assign);
+            c.code.emit(OpCode::Pop);
+            Some(element)
+        })
+    }
+
+    /// Run `(ASSIGNMENT) = value`, where ASSIGNMENT is to an element or a scalar
+    /// variable or is itself such an assignment, and answer the expression that
+    /// names the container. `None`, with nothing emitted, for any other
+    /// expression.
+    // Cost: O(n), n = nodes of `expr`.
+    // ast-walkers: allow -- compiles one chain of assignments, innermost first
+    pub(super) fn run_assign_to_assigned(&mut self, expr: &Expr) -> Option<Expr> {
+        let args = match expr.peel_parens() {
+            Expr::LvalueCall { args, form } if is_assign_callable(form.name(), args) => args,
+            Expr::Call { name, args, .. } if name.with_str(|n| is_assign_callable(n, args)) => args,
+            _ => return None,
+        };
+        let source = self
+            .run_assign_to_assigned(&args[0])
+            .or_else(|| self.run_element_assign(&args[0]))
+            .or_else(|| self.assigned_scalar_source(&args[0]))?;
+        let assign = crate::rakuast::lower_expression_assign(crate::ast::parsed::Assign::written(
+            source.clone(),
+            args[2].clone(),
+        ));
+        self.outside_container_position(|c| c.compile_expr(&assign));
+        self.code.emit(OpCode::Pop);
+        Some(source)
+    }
+
+    /// Run `@a[$i++][$j++] OP= rhs`, an operator assignment to an element of a
+    /// variable, with each subscript evaluated once, and answer the element.
+    /// `None`, with nothing emitted, for any other expression.
+    // Cost: O(n), n = nodes of `expr`.
+    pub(super) fn run_compound_on_element(&mut self, expr: &Expr) -> Option<Expr> {
+        let Expr::CompoundAssign {
+            target, op, rhs, ..
+        } = expr
+        else {
+            return None;
+        };
+        if !Self::assigns_to_variable_element(expr) {
+            return None;
+        }
+        let operator = op
+            .strip_suffix('=')
+            .and_then(crate::rakuast::compound::op::CompoundAssignOp::from_op_name)?;
+        self.outside_container_position(|c| {
+            let element = c.held_chain(target.peel_parens());
+            let expanded = crate::rakuast::compound::expansion::build_compound_assign_expr(
+                element.clone(),
+                operator,
+                (**rhs).clone(),
+            )
+            .ok()?;
+            c.compile_expr(&Expr::CompoundAssign {
+                target: Box::new(element.clone()),
+                op: op.clone(),
+                rhs: rhs.clone(),
+                expanded: Box::new(expanded),
+            });
             c.code.emit(OpCode::Pop);
             Some(element)
         })
