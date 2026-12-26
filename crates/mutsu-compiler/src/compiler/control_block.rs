@@ -60,6 +60,14 @@ pub(super) enum BlockPosition {
     },
 }
 
+/// The names a `$_ := $y` binds: a block that holds one takes them back when it
+/// ends, like the names it declares.
+const TOPIC_BINDING: [&str; 3] = [
+    "_",
+    "__mutsu_sigilless_alias::_",
+    "__mutsu_sigilless_readonly::_",
+];
+
 impl BlockPosition {
     fn is_value(self) -> bool {
         matches!(self, Self::Value { .. })
@@ -438,6 +446,10 @@ impl Compiler {
             if isolation == DoBlockIsolation::Interpolation {
                 decls.retain(|n| !n.starts_with('%') && !n.starts_with('&'));
             }
+            // `$_ := $y` binds the block's own topic, like a `my $_`.
+            else if super::body_scans::rebinds_topic(stmts) {
+                decls.extend(TOPIC_BINDING.map(String::from));
+            }
             if !decls.is_empty() {
                 let decls_idx = self.code.add_constant(Value::array(
                     decls.into_iter().map(Value::str).collect::<Vec<_>>(),
@@ -450,6 +462,30 @@ impl Compiler {
                 }
             }
         }
+        self.code.patch_body_end(idx);
+    }
+
+    /// Compile `body`, which leaves one value, as a scope whose `$_ := $y` ends
+    /// with it when `own_topic`; as it is otherwise.
+    // Cost: O(1) besides `body`.
+    pub(super) fn in_topic_scope_if(&mut self, own_topic: bool, body: impl FnOnce(&mut Self)) {
+        if !own_topic {
+            body(self);
+            return;
+        }
+        let isolate_decls_idx = self.code.add_constant(Value::array(
+            TOPIC_BINDING
+                .map(|name| Value::str(name.to_string()))
+                .to_vec(),
+        ));
+        let idx = self.code.emit(OpCode::DoBlockExpr {
+            body_end: 0,
+            label: None,
+            isolation: DoBlockIsolation::Lexical,
+            isolate_decls_idx,
+            scope_routines: false,
+        });
+        body(self);
         self.code.patch_body_end(idx);
     }
 

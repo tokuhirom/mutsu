@@ -2157,7 +2157,8 @@ impl Compiler {
             Expr::Try { body, catch } => {
                 let top = self.enter_inner_block_if(true);
                 if !self.compile_try_statement_require(body, catch) {
-                    self.compile_try(body, catch);
+                    let own_topic = super::body_scans::rebinds_topic(body);
+                    self.in_topic_scope_if(own_topic, |c| c.compile_try(body, catch));
                 }
                 self.routine_top_stmt = top;
             }
@@ -2169,7 +2170,12 @@ impl Compiler {
                 // Real braces open an inner block (#20539); a desugar does not.
                 let top =
                     self.enter_inner_block_if(*origin == crate::ast::DoBlockOrigin::SourceBlock);
-                self.compile_do_block_node(body, label, *origin);
+                // A block with a `CATCH` is compiled as a `try`.
+                let own_topic =
+                    Self::has_catch_or_control(body) && super::body_scans::rebinds_topic(body);
+                self.in_topic_scope_if(own_topic, |c| {
+                    c.compile_do_block_node(body, label, *origin)
+                });
                 self.routine_top_stmt = top;
             }
             Expr::DoStmt(stmt) if self.compile_typed_scalar_container(stmt, true) => {}
