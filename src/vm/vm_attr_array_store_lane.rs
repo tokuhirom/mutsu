@@ -78,13 +78,16 @@ impl Interpreter {
     /// [`Self::exec_set_local_attr_array_fast`] for the by-name `SetGlobal`
     /// of constant `name_idx`: a method that only assigns `@!x` has no local
     /// slot for it. The store's own cache word (`vm_attr_global_site`) names
-    /// the slot; the frame has no reference of its own to update.
+    /// the slot; the frame has no reference of its own to update. `keep`
+    /// leaves the attribute's Array on the stack, as the value of an
+    /// assignment expression (`AssignExpr`).
     // Cost: O(n), n = elements of the right-hand side, plus O(1) of flag and
     // site-cache probes.
     pub(super) fn exec_set_global_attr_array_fast(
         &mut self,
         code: &CompiledCode,
         name_idx: u32,
+        keep: bool,
     ) -> Result<bool, RuntimeError> {
         let Some((layout_id, slot)) = code
             .attr_sites
@@ -106,9 +109,30 @@ impl Interpreter {
         let Some(attributes) = Self::self_instance_attrs(&self_val) else {
             return Ok(false);
         };
-        Ok(self
-            .refill_plain_array_attr(&attributes, layout_id, slot)?
-            .is_some())
+        let Some(stored) = self.refill_plain_array_attr(&attributes, layout_id, slot)? else {
+            return Ok(false);
+        };
+        if keep {
+            self.stack.push(stored);
+        }
+        Ok(true)
+    }
+
+    /// Fill the site cache [`Self::exec_set_global_attr_array_fast`] reads
+    /// after an `AssignExpr` of `@!x` went the general way, which resolves the
+    /// attribute without it.
+    // Cost: O(1) once the site is filled, else as `read_self_attr_cell_at`.
+    pub(super) fn note_attr_array_expr_site(&mut self, code: &CompiledCode, name_idx: u32) {
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
+        let site = code.global_attr_site(name_idx);
+        if name.starts_with("@!")
+            && code
+                .attr_sites
+                .cached(code.attr_site_words(), site)
+                .is_none()
+        {
+            let _ = self.read_self_attr_cell_at(code, site, name);
+        }
     }
 
     /// Refill the untyped Array attribute at `slot` of `attributes` with the
