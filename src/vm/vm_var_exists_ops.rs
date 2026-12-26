@@ -706,10 +706,10 @@ impl Interpreter {
                             } else {
                                 Value::hash_key_encode(&idx)
                             }
-                        } else if matches!(idx.view(), ValueView::Package(_)) {
+                        } else if Self::key_runs_str(&idx) {
                             // A bare type object key coerces to "" (warning /
                             // user .Str), matching the store/read paths.
-                            self.coerce_type_object_hash_key(&idx)?
+                            self.plain_hash_key(&idx)?
                         } else {
                             idx.to_string_value()
                         };
@@ -887,8 +887,8 @@ impl Interpreter {
                     }
                     // A bare type object key coerces to "" (warning / user .Str)
                     // before lookup, matching the store/read paths.
-                    let pkg_key = if matches!(idx.view(), ValueView::Package(_)) {
-                        Some(self.coerce_type_object_hash_key(&idx)?)
+                    let pkg_key = if Self::key_runs_str(&idx) {
+                        Some(self.plain_hash_key(&idx)?)
                     } else {
                         None
                     };

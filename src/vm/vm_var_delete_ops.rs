@@ -764,7 +764,7 @@ impl Interpreter {
                 })
                 .collect();
             Value::array(converted)
-        } else if matches!(idx.view(), ValueView::Package(_))
+        } else if Self::key_runs_str(&idx)
             && !matches!(
                 self.place_env_get(place, &var_name)
                     .map(|v| v.descalarize().view()),
@@ -773,7 +773,7 @@ impl Interpreter {
         {
             // A bare type object key coerces to "" (warning / user .Str) before
             // the delete, matching the store/read/exists paths.
-            Value::str(self.coerce_type_object_hash_key(&idx)?)
+            Value::str(self.plain_hash_key(&idx)?)
         } else if let Some(held) = self
             .place_env_get(place, &var_name)
             .map(|v| v.descalarize().clone())

@@ -705,6 +705,7 @@ impl<'a> TypeArgs<'a> {
             }
             let own = self.visible.contains(base)
                 || self.plain_aliases.contains_key(base)
+                || crate::qualified::is_qualified_str(base) && self.plain_classes.contains(base)
                 || self.pending.contains(base)
                 || self.reached.contains(base);
             // rakudo names the type a constant stands for.
@@ -741,19 +742,34 @@ impl<'a> TypeArgs<'a> {
         }
     }
 
+    /// The name an `our` type declared here as `name` is known by.
+    // Cost: O(d), d = enclosing packages.
+    fn packaged_name(&self, name: Symbol) -> String {
+        self.enclosing
+            .iter()
+            .chain([&name])
+            .map(|part| part.as_str())
+            .collect::<Vec<_>>()
+            .join("::")
+    }
+
     /// Records what `stmt` declares that takes no parameters: an enum, a
-    /// subset, or a constant naming such a type.
+    /// subset, or a constant naming such a type. A role or class forgets a
+    /// type of its name that another scope declared.
     // Cost: O(1) plus a registry lookup for a constant.
     fn note_plain_declaration(&mut self, stmt: &Stmt) {
         match stmt {
+            Stmt::RoleDecl { name, .. } | Stmt::ClassDecl { name, .. } => {
+                self.plain_aliases.remove(name.as_str());
+                self.plain_classes.remove(name.as_str());
+            }
             Stmt::EnumDecl { name, is_my, .. } | Stmt::SubsetDecl { name, is_my, .. } => {
                 let bare = name.as_str().to_string();
-                let package = self.enclosing.last().filter(|_| !*is_my);
-                let Some(package) = package else {
+                if *is_my || self.enclosing.is_empty() {
                     self.plain_aliases.insert(bare.clone(), bare);
                     return;
-                };
-                let full = crate::qualified::qualified(*package, *name).as_str().to_string();
+                }
+                let full = self.packaged_name(*name);
                 // rakudo knows an enum by its short name.
                 let shown = match stmt {
                     Stmt::EnumDecl { .. } => bare.clone(),
@@ -1030,6 +1046,7 @@ impl<'a> TypeArgs<'a> {
                 body_parents,
                 body,
                 marks,
+                is_lexical,
                 ..
             } => {
                 self.check_composed(does_parents.iter().chain(hidden_parents), body);
@@ -1065,6 +1082,13 @@ impl<'a> TypeArgs<'a> {
                     };
                     own.out.classes.extend(parents.iter().cloned());
                     own.collect_declared(stmt);
+                    if own.out.classes.contains(name.as_str())
+                        && !*is_lexical
+                        && !self.enclosing.is_empty()
+                    {
+                        let full = self.packaged_name(*name);
+                        self.plain_classes.insert(full);
+                    }
                     self.plain_classes.extend(own.out.classes);
                 }
                 for parent in parents {
@@ -1173,7 +1197,9 @@ impl<'ast> Visit<'ast> for TypeArgs<'_> {
         let mark = self.packaged.len();
         self.package_depth += usize::from(package);
         let entered = match stmt {
-            Stmt::ClassDecl { name, .. } | Stmt::RoleDecl { name, .. } => Some(*name),
+            Stmt::ClassDecl { name, .. }
+            | Stmt::RoleDecl { name, .. }
+            | Stmt::Package { name, .. } => Some(*name),
             _ => None,
         };
         self.enclosing.extend(entered);
