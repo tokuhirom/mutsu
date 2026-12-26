@@ -374,6 +374,14 @@ impl Compiler {
     ) -> Option<String> {
         Some(match target.lvalue_root(peel)? {
             crate::ast::LvalueRoot::Key(key) => key,
+            // The invocant of an enclosing method, seen from a routine or
+            // block nested in it: no variable of this frame holds it, so the
+            // store goes into the container that reading `self` yields.
+            crate::ast::LvalueRoot::Sigilless("self")
+                if self.sigilless_target_is_unknown("self") =>
+            {
+                return None;
+            }
             crate::ast::LvalueRoot::Sigilless(name) if self.sigilless_target_is_unknown(name) => {
                 crate::term_names::term_key(name)
             }
