@@ -50,6 +50,8 @@ impl Interpreter {
         if constraint.trim_start().starts_with("subset ::") {
             return Ok(key);
         }
+        let coercion = self.types.coercion_of(constraint);
+        let constraint = coercion.as_deref().unwrap_or(constraint);
         if let Some((target, _)) = parse_coercion_type(constraint)
             && !self.type_matches_value(target, &key)
         {

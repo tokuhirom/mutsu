@@ -1015,6 +1015,8 @@ impl Compiler {
             topic_local = Some(slot);
         }
         let outer_bare_topic = self.bare_for_topic;
+        let item_native = self.native_item_type(iterable);
+        let outer_native_views = self.native_views.clone();
         if topic_loop || param.as_deref() == Some("_") {
             self.bare_for_topic =
                 (topic_loop && !has_rw && self.receiver_provably_yields_bare_items(iterable))
@@ -1327,6 +1329,15 @@ impl Compiler {
                 self.local_types.insert(name.clone(), tc);
             }
         }
+        if topic_loop {
+            self.enter_native_topic(item_native);
+        } else {
+            self.note_native_params(
+                param_def.iter().chain(params_def),
+                item_native.as_ref(),
+                rw_block,
+            );
+        }
         // The parameters the declarations above gave no slot stay by-name env
         // bindings for the whole body. A by-name read of the name after the
         // loop is the enclosing lexical again (`note_shadowed_outer_capture`,
@@ -1489,6 +1500,7 @@ impl Compiler {
             }
         }
         self.bare_for_topic = outer_bare_topic;
+        self.native_views = outer_native_views;
         // The loop's own topic slot ends with the body: a `$_` after the loop
         // is the enclosing topic, read by name again.
         if topic_slot_only || topic_mirror || topic_slot_alias {

@@ -121,3 +121,21 @@ impl CallSite {
         }
     }
 }
+
+/// The [`CallSite::literal_native_args`] mask of a call whose native arguments
+/// are noted with its argument sources.
+// Cost: O(n), n = native arguments of the call.
+pub(crate) fn native_sources_mask(sources: &crate::opcode::ArgSourceNames) -> u32 {
+    sources
+        .natives()
+        .iter()
+        .filter(|(at, _)| *at < super::LITERAL_MASK_SHIFT)
+        .map(|&(at, native)| {
+            if native.with_str(super::native_types::native_family) == Some("uint") {
+                crate::opcode::unsigned_native_bits(at as usize)
+            } else {
+                1 << at
+            }
+        })
+        .fold(0, |mask, bits| mask | bits)
+}
