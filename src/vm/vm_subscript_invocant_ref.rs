@@ -754,9 +754,11 @@ impl Interpreter {
         };
         let mut cells = Vec::with_capacity(keys.len());
         for key in &keys {
-            // A nested list (`@a[(0, 1), 2]`) or a `Whatever` element is a
-            // multi-level selection this producer does not flatten.
-            if matches!(key.view(), ValueView::Array(..) | ValueView::Whatever) {
+            // A nested list (`@a[(0, 1), 2]`), a range or a `Whatever` element
+            // is a multi-level selection this producer does not flatten.
+            if matches!(key.view(), ValueView::Array(..) | ValueView::Whatever)
+                || (is_positional && key.deref_container().descalarize().is_range())
+            {
                 return None;
             }
             cells.push(self.subscript_element_cell(&target, key, is_positional, true)?);
