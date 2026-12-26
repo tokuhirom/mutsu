@@ -404,7 +404,7 @@ impl Interpreter {
             | ValueView::Bool(_)
             | ValueView::Enum { .. } => Value::str(key.to_string_value()),
             // An absent entry a read may make is asked for twice.
-            _ if method == "AT-KEY" && Self::key_runs_str(&key) => {
+            _ if method == "AT-KEY" && Self::key_runs_str(&key) && !storage.is_immutable_map() => {
                 self.hash_key_through_str(storage, key)?
             }
             ValueView::Package(_) => self.stored_key_or_slice(key)?,
