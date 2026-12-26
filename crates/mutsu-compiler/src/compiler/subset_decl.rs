@@ -44,6 +44,8 @@ impl Compiler {
             self.note_block_lexical_subset(*name);
             self.shadow_constant_with_enum_or_subset(&name.resolve());
             self.record_block_lexical_type_decl(*name);
+        } else {
+            self.shadow_constant_with_lexical_type(&name.resolve());
         }
         // The last statement of a chunk comes here with `keep`, past the
         // statement compiler, which does this for the other declarations.

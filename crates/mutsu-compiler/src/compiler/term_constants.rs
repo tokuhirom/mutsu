@@ -172,7 +172,7 @@ impl Compiler {
         }
     }
 
-    /// A lexical type declaration (`my class NAME`, `my role NAME`) shadows a
+    /// A type or package declaration (`my class NAME`, `role NAME`) shadows a
     /// same-named sigil-less constant of an enclosing scope for the rest of
     /// its block (#11517): stop reading or inlining the constant, and have a
     /// bareword `NAME` read the type's lexical binding (see

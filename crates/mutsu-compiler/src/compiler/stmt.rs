@@ -4272,6 +4272,7 @@ impl Compiler {
                 // Filter out SetLine when checking, since the parser now emits
                 // line tracking statements in all block bodies.
                 let non_setline_body: Vec<_> = body.iter().filter(|s| !s.is_marker()).collect();
+                self.shadow_constant_with_lexical_type(&name.resolve());
                 let is_stub_body = non_setline_body.len() == 1
                     && matches!(non_setline_body[0], Stmt::Expr(Expr::Call { name: fn_name, .. })
                         if crate::ast::stub::is_marker(&fn_name.resolve()));
@@ -5439,6 +5440,8 @@ impl Compiler {
                     self.note_block_lexical_type(*name);
                     self.record_block_lexical_type_decl(*name);
                     self.shadow_constant_with_enum_or_subset(&name.resolve());
+                } else {
+                    self.shadow_constant_with_lexical_type(&name.resolve());
                 }
                 for (variant, _) in variants {
                     let sym = Symbol::intern(variant);
@@ -5530,8 +5533,8 @@ impl Compiler {
                 // `unit module`/`unit class` body so that the runtime
                 // registers it under the correct nested package
                 // (e.g. `class D` inside `unit module A::B` → `A::B::D`).
+                self.shadow_constant_with_lexical_type(&name.resolve());
                 if *is_lexical {
-                    self.shadow_constant_with_lexical_type(&name.resolve());
                     self.lexical_types_in_scope.insert(name.resolve());
                     self.note_block_lexical_type(*name);
                     self.record_block_lexical_type_decl(*name);
@@ -5598,8 +5601,8 @@ impl Compiler {
                 {
                     return;
                 }
+                self.shadow_constant_with_lexical_type(&name.resolve());
                 if *is_lexical {
-                    self.shadow_constant_with_lexical_type(&name.resolve());
                     self.lexical_types_in_scope.insert(name.resolve());
                     self.note_block_lexical_type(*name);
                     self.record_block_lexical_type_decl(*name);
