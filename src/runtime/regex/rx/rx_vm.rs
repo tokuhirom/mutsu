@@ -26,7 +26,9 @@ use super::super::regex_helpers::{strip_marks_keep_exact_or_all, strip_marks_pat
 use super::super::regex_match_delta::group_merge_delta;
 use super::super::regex_zero_width_iter::zero_width_iter_counts;
 use super::rx_call::{CallTarget, ResolvedCall, subject_has_no_marks};
-use super::rx_entry::{Goal, Scratch, markless_program_for, program_for};
+use super::rx_entry::{
+    Goal, Scratch, candidate_program_for, markless_program_for, program_for,
+};
 use super::rx_frame::{Choice, FMark, Frame, FrameId, MAX_FRAME_DEPTH, Mark, ProtoChoice};
 use super::rx_scope::{UNDO_ENTER, UNDO_EXIT};
 use super::{RxOp, RxProgram};
@@ -901,7 +903,7 @@ impl Interpreter {
                                                 }
                                                 let (parsed, sub_pkg, owner_pkg, _) = &cands[first];
                                                 let cand_window = cand_window!(name, cands, first, pos);
-                                                let Some(callee) = program_for(parsed) else {
+                                                let Some(callee) = candidate_program_for(parsed, chars) else {
                                                     debug_assert!(
                                                         false,
                                                         "a proto's candidates compile"
@@ -909,7 +911,7 @@ impl Interpreter {
                                                     break 'run None;
                                                 };
                                                 enter_frame!(
-                                                    Arc::clone(callee),
+                                                    callee,
                                                     (*sub_pkg, Some(*owner_pkg)),
                                                     atom,
                                                     pos,
@@ -1578,12 +1580,12 @@ impl Interpreter {
                                     }
                                     _ => None,
                                 };
-                                let Some(callee) = program_for(parsed) else {
+                                let Some(callee) = candidate_program_for(parsed, chars) else {
                                     debug_assert!(false, "a proto's candidates compile");
                                     break 'run None;
                                 };
                                 enter_frame!(
-                                    Arc::clone(callee),
+                                    callee,
                                     (*sub_pkg, Some(*owner_pkg)),
                                     atom,
                                     entry,
@@ -1614,12 +1616,12 @@ impl Interpreter {
                                 }
                                 _ => None,
                             };
-                            let Some(callee) = program_for(parsed) else {
+                            let Some(callee) = candidate_program_for(parsed, chars) else {
                                 debug_assert!(false, "a proto's candidates compile");
                                 break 'run None;
                             };
                             enter_frame!(
-                                Arc::clone(callee),
+                                callee,
                                 (*sub_pkg, Some(*owner_pkg)),
                                 atom,
                                 entry,
