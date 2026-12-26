@@ -457,13 +457,31 @@ impl Interpreter {
         let ValueView::Hash(pad, ..) = top.view() else {
             return;
         };
+        // A stash holds `A` alone: `B` is an entry of the stash of `A`. A
+        // `sub EXPORT` may hand over a name with `::` in it, though.
+        let (compound, names): (Vec<String>, Vec<String>) = names
+            .into_iter()
+            .filter(|asked| !asked.is_empty())
+            .partition(|asked| crate::qualified::is_qualified_str(asked));
+        let compound: Vec<String> = compound
+            .into_iter()
+            .filter(|asked| pad.contains_key(asked))
+            .filter(|asked| {
+                let imports = self.env_imports_here();
+                !imports.iter().any(|(_, display)| display.as_str() == asked)
+            })
+            .collect();
         let missing: Vec<(String, Value)> = names
             .into_iter()
-            .filter(|asked| !asked.is_empty() && !asked.contains("::"))
             .filter(|asked| !pad.contains_key(asked))
             .filter_map(|asked| {
                 let is_type = !asked.starts_with(['$', '@', '%', '&']);
-                let value = if is_type && self.types.is_known_package(&asked) {
+                let value = if crate::compile_shared::is_pseudo_package_name(&asked) {
+                    if matches!(asked.as_str(), "GLOBAL" | "COMPILING") {
+                        return None;
+                    }
+                    Value::package(Symbol::intern(&asked))
+                } else if is_type && self.types.is_known_package(&asked) {
                     Value::package(Symbol::intern(&asked))
                 } else {
                     self.core_stash_member("CORE", &asked)?
@@ -471,7 +489,7 @@ impl Interpreter {
                 Some((asked, value))
             })
             .collect();
-        if missing.is_empty() {
+        if missing.is_empty() && compound.is_empty() {
             return;
         }
         let mut entries: ValueMap = ValueMap::default();
@@ -479,6 +497,7 @@ impl Interpreter {
             entries.insert(name.clone(), value.clone());
         }
         entries.extend(missing);
+        entries.retain(|name, _| !compound.contains(name));
         let stash = self.pseudo_stash_hash(entries);
         if let Some(top) = self.stack.last_mut() {
             *top = stash;

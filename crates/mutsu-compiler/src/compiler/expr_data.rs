@@ -1117,8 +1117,35 @@ impl Compiler {
         };
         let target = routine_pad.as_ref().unwrap_or(target);
 
+        // `MY::<$_>`: every scope has a topic, which the plain `$_` reads.
+        if matches!(target, Expr::PseudoStash(stash) if matches!(stash.as_str(), "MY::" | "LEXICAL::"))
+            && !is_positional
+            && matches!(index, Expr::Literal(lit) if lit.as_str() == Some("$_"))
+        {
+            self.compile_expr_var("_");
+            self.bind_terminal = saved_terminal;
+            self.raw_list_elem_terminal = saved_raw_list_elem_terminal;
+            return;
+        }
+
+        // `(::<$x>, ...)`: the element is the container of the variable, which
+        // the plain `$x` in its place hands out.
+        if let Expr::PseudoStash(stash) = target
+            && matches!(stash.as_str(), "::" | "LEXICAL::")
+            && use_autovivify
+            && !is_positional
+            && let Some(name) = super::pseudo_stash_store::qualified_name(stash, index)
+            && !name.starts_with(['@', '%', '&'])
+            && self.full_scope_chain().iter().any(|scope| scope.contains_key(&name))
+        {
+            self.compile_expr(&Expr::Var(name));
+            self.bind_terminal = saved_terminal;
+            self.raw_list_elem_terminal = saved_raw_list_elem_terminal;
+            return;
+        }
+
         // `MY::<$x>` before the scope's own `my $x`.
-        if matches!(target, Expr::PseudoStash(stash) if stash == "MY::")
+        if matches!(target, Expr::PseudoStash(stash) if matches!(stash.as_str(), "MY::" | "LEXICAL::"))
             && let Some(name) = super::pseudo_stash_store::qualified_name("MY::", index)
             && self.emit_later_decl_read(&name, 0)
         {
