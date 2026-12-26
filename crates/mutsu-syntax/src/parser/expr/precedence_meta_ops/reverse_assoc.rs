@@ -16,7 +16,7 @@
 use super::meta_bracket::{BracketInfix, parse_bracket_infix_op, parse_meta_op};
 use crate::ast::Expr;
 use crate::parser::expr::operators::enrich_expected_error;
-use crate::parser::expr::precedence::{non_associative_pair_error, non_list_associative_error};
+use crate::parser::expr::precedence::non_list_associative_error;
 use crate::parser::helpers::ws;
 use crate::parser::parse_result::{PError, PResult};
 use crate::parser::stmt::assign::{parse_bracket_meta_assign_op, parse_meta_compound_assign_op};
@@ -33,16 +33,11 @@ pub enum ReverseLevel {
     Additive,
     Replication,
     Concatenation,
-    /// `(&)`, `(.)`.
-    SetAnd,
-    /// `(|)`, `(-)`, ..., with `but` and `does`.
-    SetOr,
-    Range,
-    /// `&`.
-    JunctionAnd,
-    /// `|`, `^`.
-    JunctionOr,
-    /// `cmp`, `<=>`, `leg`, ...: the non-chaining comparisons.
+    /// `&`, `(&)`, `(.)`.
+    JunctiveAnd,
+    /// `|`, `^`, `(|)`, `(-)`, ...
+    JunctiveOr,
+    /// `..`, `but`, `does`, `cmp`, `<=>`, ...: the non-associative infixes.
     Structural,
     Chaining,
     TightAnd,
@@ -88,12 +83,8 @@ impl ReverseLevel {
             "t=" => Self::Additive,
             "s=" => Self::Replication,
             "r=" => Self::Concatenation,
-            "q=" if op == "&" => Self::JunctionAnd,
-            "q=" => Self::SetAnd,
-            "p=" if matches!(op, "|" | "^") => Self::JunctionOr,
-            "p=" => Self::SetOr,
-            "n=" if op.contains("..") => Self::Range,
-            "n=" if matches!(op, "but" | "does") => Self::SetOr,
+            "q=" => Self::JunctiveAnd,
+            "p=" => Self::JunctiveOr,
             "n=" => Self::Structural,
             "m=" => Self::Chaining,
             "l=" => Self::TightAnd,
@@ -105,7 +96,7 @@ impl ReverseLevel {
     /// Whether two operators of this level need parentheses.
     // Cost: O(1).
     fn is_non_associative(self) -> bool {
-        matches!(self, Self::Range | Self::Structural)
+        self == Self::Structural
     }
 
     /// Whether a reversed operator of this level groups to the right: `**` is
@@ -122,6 +113,12 @@ struct Reversed {
     meta: String,
     op: String,
     len: usize,
+}
+
+/// The spelling of the reversed operator of `level` at the start of `r`.
+// Cost: O(k), k = length of the operator.
+pub fn reversed_spelling_at(r: &str, level: ReverseLevel) -> Option<String> {
+    reversed_op_at(r, level).map(|op| format!("{}{}", op.meta, op.op))
 }
 
 /// The reversed operator of `level` at the start of `r`. `None` for the
@@ -230,15 +227,13 @@ pub fn reversed_infix<'a>(
             after.len(),
         )
     })?;
-    if level.is_non_associative()
-        && let (after, _) = ws(rest)?
-        && !crate::parser::expr::no_tight_infix_at(after)
-        && let Some(next) = reversed_op_at(after, level)
-    {
-        return Err(non_associative_pair_error(
+    if level.is_non_associative() {
+        crate::parser::expr::precedence::reject_structural_after(
+            r,
+            rest,
+            &right,
             &format!("{}{}", op.meta, op.op),
-            &format!("{}{}", next.meta, next.op),
-        ));
+        )?;
     }
     if list {
         crate::parser::primary::sunk_spans::note_infix(r, rest);

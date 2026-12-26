@@ -499,10 +499,8 @@ pub(super) fn scalarize_range_endpoint(value: Value) -> Value {
         ValueView::Array(..)
         | ValueView::Slip(..)
         | ValueView::LazyList(..)
-        | ValueView::Hash(..)
-        | ValueView::Set(..)
-        | ValueView::Bag(..)
-        | ValueView::Mix(..) => true,
+        | ValueView::Hash(..) => true,
+        // A Set, Bag or Mix stays the endpoint it is.
         // An allomorph (IntStr/RatStr/NumStr/…) as a Range endpoint coerces
         // to its numeric value, so `0..<5>` is `0..5` (not a degenerate
         // single-element range over the un-numified Mixin).

@@ -150,12 +150,15 @@ fn parse_parenthesized_metaassign_chain_as_lvalue_expression() {
 }
 
 #[test]
-fn parse_junctive_op_all() {
-    assert_eq!(parse_junctive_op("?|"), Some((JunctiveOp::Or, 2)));
-    assert_eq!(parse_junctive_op("?&"), Some((JunctiveOp::And, 2)));
-    assert_eq!(parse_junctive_op("?^"), Some((JunctiveOp::Xor, 2)));
-    assert_eq!(parse_junctive_op("?"), None);
-    assert_eq!(parse_junctive_op("??"), None);
+fn parse_boolean_bitwise_ops_all() {
+    assert_eq!(parse_additive_op("?|"), Some((AdditiveOp::BoolBitOr, 2)));
+    assert_eq!(parse_additive_op("?^"), Some((AdditiveOp::BoolBitXor, 2)));
+    assert_eq!(
+        parse_multiplicative_op("?&"),
+        Some((MultiplicativeOp::BoolBitAnd, 2))
+    );
+    assert_eq!(parse_additive_op("?"), None);
+    assert_eq!(parse_additive_op("??"), None);
 }
 
 #[test]

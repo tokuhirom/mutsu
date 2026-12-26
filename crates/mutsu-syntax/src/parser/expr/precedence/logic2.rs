@@ -1,6 +1,7 @@
 use super::*;
 use crate::parser::expr::precedence_meta_ops::{
-    ReverseLevel, Shifted, reject_list_op_after_reversed, reversed_infix,
+    ReverseLevel, Shifted, redeclared_set_algebra, reject_list_op_after_reversed, reversed_infix,
+    set_algebra_at,
 };
 
 pub fn not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
@@ -338,52 +339,34 @@ pub fn and_and_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
     Ok((rest, shifted.finish(left)))
 }
 
-/// Boolean bitwise / junction: ?| ?& ?^ | & ^
-pub fn junctive_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
-    junctive_level(input, mode, false)
+/// The operand of the structural infixes: the junction and set operators, and
+/// what is tighter.
+// Cost: O(n), n = length of the expression.
+pub fn junctive_expr(input: &str) -> PResult<'_, Expr> {
+    junctive_level(input, false)
 }
 
-/// One level of the junction operators. Raku's junctive `&` binds TIGHTER than
-/// `|` and `^` (`1 | 2 & 3` is `any(1, all(2, 3))`), so `&` is parsed by the
-/// inner level (`and_level`) and the outer level, which handles `|`, `^` and
-/// the boolean-bitwise `?|`-style operators, takes the `&` chains as operands.
-fn junctive_level(input: &str, mode: ExprMode, and_level: bool) -> PResult<'_, Expr> {
-    // The list-infix operators (`Z`/`X`/meta/`...`/feed) are LOOSER than the
-    // comma operator and thus looser than the junctions / comparison / range
-    // chain reached here; they are handled by the `list_infix_top` layer that
-    // sits just below the loose word-logicals. So the junction operand descends
-    // straight to the range level in the general expression modes.
-    let next_fn: fn(&str) -> PResult<'_, Expr> = match mode {
-        ExprMode::Full => range_expr,
-        ExprMode::NoSequence => range_expr,
-        // An (unparenthesized) call / list-prefix argument binds the sequence
-        // operator TIGHTER than the comma that separates arguments, so
-        // `none 2 ... 5` is `none(2 ... 5)`, NOT `(none 2) ... 5`. Route the
-        // call-arg mode through `sequence_only_expr` so `...`/`...^` are consumed
-        // inside the argument; comma and the feed operators stay outside. It
-        // deliberately skips the list-infix loop (which would misparse a trailing
-        // `==> @b` feed as part of the argument).
-        ExprMode::NoSequenceNoFeed => sequence_only_expr,
-        ExprMode::ListopArg => range_expr,
-    };
-    fn operand_of<'a>(
-        s: &'a str,
-        mode: ExprMode,
-        and_level: bool,
-        next_fn: fn(&str) -> PResult<'_, Expr>,
-    ) -> PResult<'a, Expr> {
+/// One level of the junction operators (`|`, `^`, `&`) and the set operators
+/// that build a set. The junctive-and level (`&`, `(&)`,
+/// `(.)`) binds tighter than the junctive-or one (`|`, `^`, `(|)`, `(-)`,
+/// ...): `1 | 2 & 3` is `any(1, all(2, 3))`. Both are tighter than the
+/// structural infixes, so `1 .. 3 | 5` is `1 .. any(3, 5)` (#24492).
+// Cost: O(n), n = length of the expression.
+fn junctive_level(input: &str, and_level: bool) -> PResult<'_, Expr> {
+    fn operand_of(s: &str, and_level: bool) -> PResult<'_, Expr> {
         if and_level {
-            next_fn(s)
+            concat_expr(s)
         } else {
-            junctive_level(s, mode, true)
+            junctive_level(s, true)
         }
     }
-    let (mut rest, mut left) = operand_of(input, mode, and_level, next_fn)?;
-    let mut last_junction: Option<JunctionInfixOp> = None;
+    let (mut rest, mut left) = operand_of(input, and_level)?;
+    // The operator of the chain so far: this level is list-associative.
+    let mut chained: Option<&str> = None;
     let level = if and_level {
-        ReverseLevel::JunctionAnd
+        ReverseLevel::JunctiveAnd
     } else {
-        ReverseLevel::JunctionOr
+        ReverseLevel::JunctiveOr
     };
     // Whether `left` is an application this loop built (#18907).
     let mut built_here = false;
@@ -427,40 +410,39 @@ fn junctive_level(input: &str, mode: ExprMode, and_level: bool) -> PResult<'_, E
         // unaffected.
         if let Some((_, ulen)) = crate::parser::stmt::simple::match_user_declared_infix_symbol_op(r)
         {
-            let jlen = parse_junctive_op(r)
-                .map(|(_, l)| l)
-                .or_else(|| parse_junction_infix_op_after(r, glued_left).map(|(_, l)| l))
-                .unwrap_or(0);
+            let jlen = parse_junction_infix_op_after(r, glued_left).map_or(0, |(_, len)| len);
             if jlen > 0 && ulen >= jlen {
                 break;
             }
         }
         if let Some(new_rest) =
             reversed_infix(r, &mut left, built_here_before, &mut shifted, level, &|s| {
-                operand_of(s, mode, and_level, next_fn)
+                operand_of(s, and_level)
             })?
         {
             rest = new_rest;
             continue;
         }
-        if let Some((op, len)) = parse_junctive_op(r) {
+        if let Some(new_rest) =
+            redeclared_set_algebra(r, &mut left, and_level, &|s| operand_of(s, and_level))?
+        {
+            rest = new_rest;
+            continue;
+        }
+        // The set operators: `(|)`, `(-)`, `(^)`, `(+)`; `(&)`, `(.)`.
+        if let Some((op, len)) = set_algebra_at(r, and_level) {
+            reject_list_op_after_reversed(&left, built_here_before, &r[..len])?;
             let form = crate::parser::expr::operators::sequential_form(r);
-            let r = &r[len..];
-            let (r, _) = ws(r)?;
-            let (r, right) = if mode == ExprMode::Full {
-                operand_of(r, mode, and_level, next_fn).map_err(|err| {
-                    enrich_expected_error(
-                        err,
-                        "expected expression after junctive operator",
-                        r.len(),
-                    )
-                })?
-            } else {
-                operand_of(r, mode, and_level, next_fn)?
-            };
+            chain_with(&mut chained, &r[..len])?;
+            let written = r;
+            let (r, _) = ws(&r[len..])?;
+            let (r, right) = operand_of(r, and_level).map_err(|err| {
+                enrich_expected_error(err, "expected expression after set operator", r.len())
+            })?;
+            crate::parser::primary::sunk_spans::note_infix(written, r);
             left = Expr::Binary {
                 left: Box::new(left),
-                op: op.token_kind(),
+                op,
                 right: Box::new(right),
                 form,
             };
@@ -477,40 +459,13 @@ fn junctive_level(input: &str, mode: ExprMode, and_level: bool) -> PResult<'_, E
         {
             let form = crate::parser::expr::operators::sequential_form(r);
             reject_list_op_after_reversed(&left, built_here_before, &r[..len])?;
-            if let Some(prev) = last_junction
-                && matches!(
-                    (prev, op),
-                    (JunctionInfixOp::Any, JunctionInfixOp::One)
-                        | (JunctionInfixOp::One, JunctionInfixOp::Any)
-                )
-            {
-                return Err(non_list_associative_error(
-                    match prev {
-                        JunctionInfixOp::Any => "|",
-                        JunctionInfixOp::All => "&",
-                        JunctionInfixOp::One => "^",
-                    },
-                    match op {
-                        JunctionInfixOp::Any => "|",
-                        JunctionInfixOp::All => "&",
-                        JunctionInfixOp::One => "^",
-                    },
-                ));
-            }
+            chain_with(&mut chained, &r[..len])?;
             let written = r;
             let r = &r[len..];
             let (r, _) = ws(r)?;
-            let (r, right) = if mode == ExprMode::Full {
-                operand_of(r, mode, and_level, next_fn).map_err(|err| {
-                    enrich_expected_error(
-                        err,
-                        "expected expression after junction operator",
-                        r.len(),
-                    )
-                })?
-            } else {
-                operand_of(r, mode, and_level, next_fn)?
-            };
+            let (r, right) = operand_of(r, and_level).map_err(|err| {
+                enrich_expected_error(err, "expected expression after junction operator", r.len())
+            })?;
             crate::parser::primary::sunk_spans::note_infix(written, r);
             left = Expr::Binary {
                 left: Box::new(left),
@@ -518,11 +473,20 @@ fn junctive_level(input: &str, mode: ExprMode, and_level: bool) -> PResult<'_, E
                 right: Box::new(right),
                 form,
             };
-            last_junction = Some(op);
             rest = r;
             continue;
         }
         break;
     }
     Ok((rest, shifted.finish(left)))
+}
+
+/// Go on with a chain of the list-associative operator `op`; a chain of
+/// another operator needs parentheses.
+// Cost: O(k), k = length of the operators.
+fn chain_with<'a>(chained: &mut Option<&'a str>, op: &'a str) -> Result<(), PError> {
+    match chained.replace(op) {
+        Some(before) if before != op => Err(non_list_associative_error(before, op)),
+        _ => Ok(()),
+    }
 }
