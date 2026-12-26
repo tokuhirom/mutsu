@@ -12,11 +12,11 @@
 //! the check runs at CHECK time. An `is export` routine is in the scope of an
 //! `import` of its package too ([`unit_exports`]); it is taken as unit-wide when
 //! what the unit imports is not known.
-//! Types and variables stay scope-blind: a `class K` in a routine body is
+//! Types and variables stay scope-blind here: a `class K` in a routine body is
 //! `our`-scoped and reachable from outside.
 //!
-//! A *term* — a sigilless variable (`my \x`), a `constant`, an enum key — is
-//! visible from its declaration on, in the statement list that declares it and
+//! A *term* — a sigilless variable (`my \x`), a `constant`, an enum key, a type
+//! declared with `my` — is visible from its declaration on, in the statement list that declares it and
 //! the lists nested in it (ADR-15760 Amendment 1, slice 1b). Rakudo hoists
 //! routines only, so `say x; my \x = 1` is `Undeclared routine` there. A scan
 //! made in *term order* (`Scan::term_order`, over a unit still in source
@@ -95,6 +95,8 @@ pub(super) struct Scan<'u> {
     /// The keys of the enum being walked, which the visitor reports as plain
     /// `Decl`s after [`Scan::declare_term`] has taken them.
     enum_keys: Vec<String>,
+    /// The `my` type whose declaration the walk entered last, likewise.
+    lexical_type: Option<Symbol>,
     pub(super) line: i64,
     /// The walk is past a `unit module` / `unit package` header.
     unit_package: bool,
@@ -263,6 +265,45 @@ impl<'u> Scan<'u> {
         }
     }
 
+    /// Record the type `stmt` declares with `my`, if it does: its name ends with
+    /// the statement list, like a term's (#24254). An exported one is what an
+    /// `import` brings in elsewhere, so it stays a plain declaration.
+    // Cost: O(l), l = length of the name.
+    fn declare_lexical_type(&mut self, stmt: &Stmt) {
+        self.lexical_type = match stmt {
+            Stmt::ClassDecl {
+                name,
+                is_lexical: true,
+                ..
+            }
+            | Stmt::RoleDecl {
+                name,
+                is_lexical: true,
+                is_export: false,
+                ..
+            }
+            | Stmt::SubsetDecl {
+                name,
+                is_my: true,
+                is_export: false,
+                ..
+            }
+            | Stmt::EnumDecl {
+                name,
+                is_my: true,
+                is_export: false,
+                ..
+            }
+            | Stmt::Package {
+                name, is_my: true, ..
+            } if self.term_order && !crate::qualified::is_qualified(*name) => Some(*name),
+            _ => return,
+        };
+        if let Some(name) = self.lexical_type {
+            self.declare_term(name.as_str(), false);
+        }
+    }
+
     fn term_in_scope(&self, name: &str) -> bool {
         self.terms.iter().any(|open| open.contains(name))
     }
@@ -375,6 +416,7 @@ impl<'ast> Visit<'ast> for Scan<'_> {
                 self.declared.insert(parent.as_str().to_owned());
             }
         }
+        self.declare_lexical_type(stmt);
         // The `EVAL` scan keeps walking after a bail: its declarations also
         // feed the undeclared-name check (`scope_blind_declared_names`).
         if self.bail && !self.eval {
@@ -714,6 +756,9 @@ impl<'ast> Visit<'ast> for Scan<'_> {
                 self.declare_routine(name);
             }
             NameKind::Decl if self.enum_keys.iter().any(|k| k == name) => {}
+            NameKind::Decl if self.lexical_type.is_some_and(|ty| ty.as_str() == name) => {
+                self.lexical_type = None;
+            }
             NameKind::VarDecl => {
                 let plain = std::mem::take(&mut self.plain_var_decl);
                 if is_term_decl(name) && !plain {
