@@ -295,6 +295,7 @@ impl Compiler {
     // Cost: O(1).
     pub fn enter_role_body(&mut self) {
         self.in_role_body = true;
+        self.in_role_code = true;
     }
 
     /// Seed a recompile of `origin`'s body with the terms it reads from its

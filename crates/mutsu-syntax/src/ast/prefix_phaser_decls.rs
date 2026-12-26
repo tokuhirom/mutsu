@@ -63,6 +63,50 @@ pub fn hoist_enter_terms(stmts: &mut Vec<Stmt>) {
     hoist.visit_stmts_mut(stmts);
 }
 
+/// `begin` with its body's `ENTER` phasers and terms ahead of the rest, for a
+/// `BEGIN` that runs before the unit is finished ([`hoist`]); `None` when the
+/// body has none.
+// Cost: O(n), n = size of the body.
+pub fn begin_enters_first(begin: &Stmt) -> Option<Stmt> {
+    struct HasEnter(bool);
+    impl<'ast> Visit<'ast> for HasEnter {
+        fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+            self.0 |= matches!(
+                stmt,
+                Stmt::Phaser {
+                    kind: PhaserKind::Enter,
+                    ..
+                }
+            );
+            walk_stmt(self, stmt);
+        }
+        fn visit_expr(&mut self, expr: &'ast Expr) {
+            self.0 |= matches!(
+                expr,
+                Expr::PhaserExpr {
+                    kind: PhaserKind::Enter,
+                    ..
+                }
+            );
+            crate::ast_visit::walk_expr(self, expr);
+        }
+    }
+    let mut enters = HasEnter(false);
+    enters.visit_stmt(begin);
+    if !enters.0 {
+        return None;
+    }
+    let mut begin = begin.clone();
+    if let Stmt::Phaser {
+        body, bare: false, ..
+    } = &mut begin
+    {
+        hoist_enter_terms(body);
+        enter_first(body, 0);
+    }
+    Some(begin)
+}
+
 /// Whether `stmt` is a plain declaration that runs nothing, so a scope can make
 /// it before its `ENTER` phasers run.
 // Cost: O(n), n = size of its `is default` value.
@@ -725,6 +769,32 @@ impl Hoist {
             }
             return;
         }
+        self.visit_scope_stmt_parts(stmt);
+        // The body of a phaser or a package is a block of its own, which its
+        // `ENTER` phasers open.
+        if !self.enter_only
+            && let Stmt::Phaser {
+                body, bare: false, ..
+            }
+            | Stmt::Package {
+                body,
+                is_unit: false,
+                ..
+            }
+            | Stmt::ClassDecl {
+                body,
+                is_unit: false,
+                ..
+            }
+            | Stmt::RoleDecl { body, .. } = stmt
+        {
+            enter_first(body, 0);
+        }
+    }
+
+    /// Walk the parts of `stmt`, which is no binding of an `ENTER` term.
+    // Cost: O(n), n = size of `stmt`.
+    fn visit_scope_stmt_parts(&mut self, stmt: &mut Stmt) {
         match stmt {
             // No scope of its own: what its statements declare goes around it.
             crate::ast::sequence!(_) => {
@@ -842,6 +912,13 @@ impl Hoist {
             } => {
                 self.no_scope = true;
                 walk_expr_mut(self, expr);
+            }
+            Expr::PhaserExpr { body, .. } if !self.enter_only => {
+                let blockless = matches!(body.as_slice(), [Stmt::Expr(_)]);
+                walk_expr_mut(self, expr);
+                if !blockless && let Expr::PhaserExpr { body, .. } = expr {
+                    enter_first(body, 0);
+                }
             }
             _ => walk_expr_mut(self, expr),
         }

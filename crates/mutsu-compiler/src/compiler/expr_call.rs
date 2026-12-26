@@ -629,6 +629,16 @@ impl Compiler {
         // $a, $b` hands back a List of the two containers (raku: `(h())[0] = 9`
         // writes `$a`), which is only possible if each operand produced its own
         // container. `builtin_return_rw` assembles them into the List.
+        // An `ENTER` runs before the routine's code can return (#23768).
+        if *name == crate::sym!("return-rw") && self.in_routine_entry_phaser {
+            for arg in args {
+                self.compile_expr(arg);
+                self.code.emit(OpCode::Pop);
+            }
+            self.code.emit(OpCode::LoadNil);
+            self.code.emit(OpCode::ReturnFromNonRoutine(false, false));
+            return;
+        }
         if *name == crate::sym!("return-rw") && !args.is_empty() {
             for arg in args {
                 self.compile_return_rw_arg(arg);

@@ -945,7 +945,13 @@ impl Interpreter {
         packages
             .into_iter()
             .flatten()
-            .find_map(|package| self.resolve_type_in_scope_chain(package, name))
+            .find_map(|package| {
+                // A role body's code runs in its composition's scope; the
+                // types of the body belong to the role (#24437).
+                crate::runtime::registration_role_composition_scope::role_of_composition_scope(package)
+                    .and_then(|role| self.resolve_type_in_scope_chain(role, name))
+                    .or_else(|| self.resolve_type_in_scope_chain(package, name))
+            })
     }
 
     /// The declared type `name` names when looked up from `start` and each
