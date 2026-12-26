@@ -55,7 +55,8 @@ impl Interpreter {
     /// `$obj.clone` / `$obj.clone(:attr(v))` before the method op's own probes,
     /// popping the receiver and the twiddles. `None` leaves the stack untouched
     /// and the call to the generic path, which asks the built-in rows of every
-    /// ancestor first.
+    /// ancestor first. `clone` binds no argument to a container, so the call's
+    /// argument sources do not matter.
     // Cost: as `try_clone_instance_lane`; one name compare for another method.
     pub(super) fn try_clone_call_lane(
         &mut self,
@@ -63,12 +64,10 @@ impl Interpreter {
         arity: u32,
         modifier_idx: Option<u32>,
         quoted: bool,
-        arg_sources_idx: Option<u32>,
     ) -> Option<Result<Value, RuntimeError>> {
         if method_sym != crate::sym!("clone")
             || modifier_idx.is_some()
             || quoted
-            || arg_sources_idx.is_some()
             || self.accessor_ref().get()
         {
             return None;

@@ -4,7 +4,7 @@
 //! holds plays no part in a nominal check.
 
 use super::super::*;
-use crate::runtime::resolution_caches::MemoCheck;
+use crate::runtime::resolution_caches::{MemoCheck, NominalAdmission};
 
 impl Interpreter {
     /// The built-in type of a plain `List`, `Array`, `Hash` or `Seq` receiver, whose
@@ -124,12 +124,13 @@ impl Interpreter {
 
     /// The memo key for `type_matches_value(constraint, value)` when `value` is
     /// the type object of a nominal type: like an instance, it matches by its
-    /// type's registered composition alone. The type's own name must pass the
-    /// admission the constraint does, so a type capture's stand-in, a subset,
-    /// an enum and a parameterization keep the full check.
+    /// type's registered composition alone. The value carries the type's
+    /// storage name, which means the same type in every scope, so only the
+    /// registry half of the admission applies to it: a type capture's stand-in,
+    /// a subset, an enum and a parameterization keep the full check.
     // `constraint_sym`, when given, is `Symbol::intern(constraint)`.
-    // Cost: O(1) expected: one intern (none with `constraint_sym`), and an
-    // admission-table probe and a scope lookup for each of the two names.
+    // Cost: O(1) expected: one intern (none with `constraint_sym`), two
+    // admission-table probes and one scope lookup.
     pub(crate) fn type_object_matches_memo_key(
         &mut self,
         value: &Value,
@@ -140,7 +141,8 @@ impl Interpreter {
             return None;
         };
         let ty = constraint_sym.unwrap_or_else(|| Symbol::intern(constraint));
-        (self.nominal_memo_type_admitted(ty, true) && self.nominal_memo_type_admitted(name, false))
+        (self.nominal_type_admission(name, false).0 != NominalAdmission::Refused
+            && self.nominal_memo_type_admitted(ty, true))
             .then_some((name, ty, MemoCheck::TypeObjectMatches))
     }
 }

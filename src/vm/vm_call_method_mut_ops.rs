@@ -481,9 +481,7 @@ impl Interpreter {
             return Ok(());
         }
         // `Mu.clone` on a user-class instance (`vm_clone_lane`).
-        if let Some(result) =
-            self.try_clone_call_lane(name.sym, arity, modifier_idx, quoted, arg_sources_idx)
-        {
+        if let Some(result) = self.try_clone_call_lane(name.sym, arity, modifier_idx, quoted) {
             self.stack.push(result?);
             return Ok(());
         }
