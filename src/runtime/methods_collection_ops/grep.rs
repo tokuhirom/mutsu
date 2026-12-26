@@ -49,45 +49,13 @@ impl Interpreter {
             }
             _ => args,
         };
-        // Parse named adverbs (:k, :v, :kv, :p) from args
-        let mut has_k = false;
-        let mut has_kv = false;
-        let mut has_p = false;
-        let mut positional_args: Vec<Value> = Vec::new();
-        for arg in args {
-            match arg.view() {
-                ValueView::Pair(key, value) if key == "k" => has_k = value.truthy(),
-                ValueView::Pair(key, value) if key == "kv" => has_kv = value.truthy(),
-                ValueView::Pair(key, value) if key == "p" => has_p = value.truthy(),
-                ValueView::Pair(key, value) if key == "v" => {
-                    if !value.truthy() {
-                        return Err(RuntimeError::unexpected_adverb(
-                            &["v".to_string()],
-                            "grep",
-                            crate::runtime::utils::value_type_name(&target),
-                        ));
-                    }
-                    // :v is the default behavior, just ignore when truthy
-                }
-                ValueView::Pair(key, _) => {
-                    return Err(RuntimeError::unexpected_adverb(
-                        std::slice::from_ref(key),
-                        "grep",
-                        crate::runtime::utils::value_type_name(&target),
-                    ));
-                }
-                _ => positional_args.push(arg.clone()),
-            }
-        }
-        let grep_adverb = if has_k {
-            GrepAdverb::K
-        } else if has_kv {
-            GrepAdverb::Kv
-        } else if has_p {
-            GrepAdverb::P
-        } else {
-            GrepAdverb::V
-        };
+        let read = crate::runtime::element_adverbs::read_element_args(
+            "grep",
+            crate::runtime::utils::value_type_name(&target),
+            args,
+        );
+        let grep_adverb = read.form?;
+        let positional_args = read.positional;
         // Every `grep` candidate takes a matcher (`($: Bool:D $t, *%_)` and
         // `($: Mu $t, *%_)`), so a call without one resolves none of them
         // (#11630) -- adverbs or not.
