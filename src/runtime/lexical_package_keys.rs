@@ -81,14 +81,20 @@ impl Interpreter {
         let found = self.visible_lexical_package(head)?;
         // What the env shows may be the package of the scope that calls the
         // running code; the code knows the one it means (#24689).
-        match self.running_code().and_then(|code| {
-            code.written_packages
-                .iter()
-                .find(|(written, _)| *written == head)
-        }) {
-            Some((_, full)) => (*full != head).then_some(*full),
+        match self.written_package(head) {
+            Some(full) => (full != head).then_some(full),
             None => Some(found),
         }
+    }
+
+    /// The full name of the package the running code means by `head`, when the
+    /// compiler recorded it (`CompiledCode::written_packages`).
+    // Cost: O(w), w = packages the chunk records.
+    pub(crate) fn written_package(&self, head: Symbol) -> Option<Symbol> {
+        self.running_code()?
+            .written_packages
+            .iter()
+            .find_map(|&(written, full)| (written == head).then_some(full))
     }
 
     /// The storage name of the lexical package the env, the running package or
