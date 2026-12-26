@@ -665,6 +665,9 @@ pub(crate) fn invert(target: &Value, args: &[Value]) -> Option<Result<Value, Run
 // Cost: O(e + t), e = elements (walked once more for a Proxy, one container
 // level per step), t = total chars of the result.
 pub(crate) fn join(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+    if crate::runtime::builtin_method_wrap::str_is_wrapped() {
+        return None;
+    }
     let sep = args.first().map(Value::to_string_value).unwrap_or_default();
     // Every element a plain `Str` or `Int` (`.split(...).join(...)`):
     // none can be a Proxy, a zero-denominator Rational or need a user `Str`,
@@ -708,6 +711,10 @@ pub(crate) fn join_source_items(target: &Value) -> Option<std::borrow::Cow<'_, [
 /// run. The one implementation the `List.join` row and the cascade arms share.
 // Cost: O(e + t), e = elements, t = total chars of the result.
 pub(crate) fn join_items(items: &[Value], sep: &str) -> Option<Value> {
+    // A wrapped `Str` answers for the elements.
+    if crate::runtime::builtin_method_wrap::str_is_wrapped() {
+        return None;
+    }
     // All plain `Str` or `Int`: read each in place, with no per-element probe or copy.
     if let Some(joined) = crate::builtins::str_prim::join_plain_values(items, sep) {
         return Some(Value::str(joined));
