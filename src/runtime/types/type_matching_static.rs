@@ -249,6 +249,8 @@ impl Interpreter {
             && matches!(
                 value_type,
                 "Array" | "List" | "Slip" | "Range" | "Buf" | "Blob" | "array" | "IO::Path::Parts"
+                    | "buf8" | "buf16" | "buf32" | "buf64"
+                    | "blob8" | "blob16" | "blob32" | "blob64"
             )
         {
             // The bare native `array` type (and its parameterized form

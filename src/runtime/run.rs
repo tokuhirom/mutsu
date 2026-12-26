@@ -728,6 +728,11 @@ impl Interpreter {
         let unknown_traits = self.check_mainline_unknown_traits(&stmts);
         crate::runtime::begin_prologue::lift_package_var_traits(&mut stmts);
         crate::runtime::begin_prologue::lift_unit_var_traits(&mut stmts);
+        // A call rakudo's optimizer refutes ("Calling f(Str) will never
+        // work ...") is a CHECK-time error too (#18874), judged on the
+        // statements as written, whose spans index `input`, and
+        // before a package body's run-time part leaves the scope of its subs.
+        let static_refuted = self.static_refutations(&stmts, input);
         crate::runtime::begin_prologue::split_package_bodies(&mut stmts);
         // A type used before the statement that declares it: judged on the
         // statements in source order, before the phasers move (a CHECK block
@@ -739,10 +744,6 @@ impl Interpreter {
         // A term used before its declaration, judged in source order for the
         // same reason (ADR-15760 Amendment 1, 1b).
         let premature_term = crate::runtime::undeclared_routines::check_terms_in_source_order(&stmts);
-        // A call rakudo's optimizer refutes ("Calling f(Str) will never
-        // work ...") is a CHECK-time error too (#18874), judged on the
-        // statements as written, whose spans index `input`.
-        let static_refuted = self.static_refutations(&stmts, input);
         // So are the packages it leaves undefined.
         let unresolved_packages =
             crate::runtime::unresolved_packages::check_unresolved_packages(&stmts);
@@ -753,6 +754,7 @@ impl Interpreter {
         // So are the types its declarations name.
         let undeclared_types = self
             .check_mainline_undeclared_types(&stmts)
+            .map_err(|err| super::type_name_place::place_type_name(err, Some(&preprocessed)))
             .and(unknown_traits)
             .and(crate::runtime::undeclared_attributes::check_undeclared_attributes(&stmts))
             .and(crate::runtime::objectless_self::check_objectless_self(&stmts))
@@ -861,7 +863,8 @@ impl Interpreter {
         // behind the types of the prologue, which may type them.
         crate::ast::prefix_phaser_decls::enter_first(&mut body_main, prologue_len);
         self.update_raku_version_from_parser();
-        self.check_eval_param_type_constraints(&body_main)?;
+        self.check_eval_param_type_constraints(&body_main)
+            .map_err(|err| super::type_name_place::place_type_name(err, Some(&preprocessed)))?;
         self.check_type_capture_inheritance(&body_main)
             .map_err(crate::error_render::untyped_compile_error)?;
         self.preregister_top_level_subs(&body_main)?;

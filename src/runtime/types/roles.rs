@@ -160,7 +160,7 @@ impl Interpreter {
         left: Value,
         right: Value,
     ) -> Result<Value, RuntimeError> {
-        if let Some(cell) = self.declaration_cell_of(&left) {
+        if let Some(cell) = self.declaration_cell_for_mixin(&left) {
             return self.does_on_method_object(&cell, left, |this, view| {
                 this.eval_does_values(view, right)
             });
@@ -179,7 +179,7 @@ impl Interpreter {
         }
         // A routine composes in place (ADR-11827): onto its current
         // composition, which the result then becomes.
-        let earlier = crate::runtime::routine_identity::routine_cell_of(&left).and_then(|cell| cell.get());
+        let earlier = self.composition_before_mixin(&left);
         let left = Self::routine_current_view(&left).unwrap_or(left);
         let composed = self.eval_does_values(left, right)?;
         Ok(crate::runtime::routine_identity::note_routine_composition(composed, earlier.as_ref()))
@@ -191,7 +191,7 @@ impl Interpreter {
         left: Value,
         roles: &[Value],
     ) -> Result<Value, RuntimeError> {
-        if let Some(cell) = self.declaration_cell_of(&left) {
+        if let Some(cell) = self.declaration_cell_for_mixin(&left) {
             return self.does_on_method_object(&cell, left, |this, view| {
                 this.eval_does_values_list(view, roles)
             });
@@ -225,7 +225,7 @@ impl Interpreter {
         {
             return result;
         }
-        let earlier = crate::runtime::routine_identity::routine_cell_of(&left).and_then(|cell| cell.get());
+        let earlier = self.composition_before_mixin(&left);
         let left = Self::routine_current_view(&left).unwrap_or(left);
         let composed = self.eval_does_values_list(left, roles)?;
         Ok(crate::runtime::routine_identity::note_routine_composition(composed, earlier.as_ref()))
@@ -601,6 +601,7 @@ impl Interpreter {
         if role.is_none()
             && !matches!(role_name, "Cool" | "Any" | "Mu")
             && !super::type_registry::is_builtin_role_name(role_name)
+            && role_name != crate::runtime::routine_wrapped_role::WRAPPED_ROLE
         {
             return Err(RuntimeError::new(format!("Unknown role: {}", role_name)));
         }

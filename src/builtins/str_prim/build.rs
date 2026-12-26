@@ -37,23 +37,42 @@ pub(crate) fn join<S: AsRef<str>>(parts: &[S], sep: &str) -> String {
     })
 }
 
-/// [`join`] over `Str` values, read in place: no piece is copied into a
-/// `String` of its own first. `None` when a part is not a `Str` (the caller
-/// stringifies them and calls [`join`]).
-// Cost: O(t), t = bytes of the result, as `join`.
-pub(crate) fn join_str_values(parts: &[Value], sep: &str) -> Option<String> {
+/// [`join`] over `Str` and `Int` values, bare or in an element's cell, read
+/// in place: no piece is copied into a `String` of its own first. `None` when
+/// a part is anything else (the caller stringifies them and calls [`join`]).
+// Cost: O(t), t = bytes of the result, as `join`; a part of another kind
+// stops it there.
+pub(crate) fn join_plain_values(parts: &[Value], sep: &str) -> Option<String> {
+    // The bytes of the strings; an `Int` or a cell counts as a short text.
     let mut bytes = 0usize;
     for v in parts {
-        bytes += v.as_str_body()?.byte_len();
+        bytes += match v.as_str_body() {
+            Some(body) => body.byte_len(),
+            None if v.as_int().is_some() || v.is_container_ref() => 4,
+            None => return None,
+        };
     }
-    Some(join_by(parts.len(), bytes, sep, |i, out| {
-        if let Some(body) = parts[i].as_str_body() {
-            out.push_str(body.as_str());
-        }
-    }))
+    let mut plain = true;
+    let joined = join_by(parts.len(), bytes, sep, |i, out| {
+        plain = plain && parts[i].with_deref(|part| push_plain(part, out));
+    });
+    plain.then_some(joined)
 }
 
-/// The one body of [`join`] and [`join_str_values`]: `count` pieces of
+/// Appends the text of a `Str` or an `Int`; `false` for any other value.
+// Cost: O(n), n = bytes of the text.
+fn push_plain(value: &Value, out: &mut String) -> bool {
+    if let Some(body) = value.as_str_body() {
+        out.push_str(body.as_str());
+    } else if let Some(n) = value.as_int() {
+        out.push_str(super::decimal::IntDecimal::of(n).as_str());
+    } else {
+        return false;
+    }
+    true
+}
+
+/// The one body of [`join`] and [`join_plain_values`]: `count` pieces of
 /// `bytes` bytes in all, each written by `push`, `sep` between them, in NFC.
 // Cost: O(t), t = bytes of the result.
 fn join_by(

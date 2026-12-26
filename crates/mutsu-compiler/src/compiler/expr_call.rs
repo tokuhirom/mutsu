@@ -194,7 +194,7 @@ impl Compiler {
     /// through.
     fn lvalue_invocant_wants_accessor_ref(name: Symbol, args: &[Expr]) -> Option<Option<String>> {
         let Some(crate::lvalue_call::LvalueCall::AssignMethod(call)) =
-            crate::lvalue_call::classify(name.resolve().as_str(), args)
+            crate::lvalue_call::classify(name.as_str(), args)
         else {
             return None;
         };
@@ -232,7 +232,7 @@ impl Compiler {
         if i != 1 {
             return None;
         }
-        let call = match crate::lvalue_call::classify(name.resolve().as_str(), args)? {
+        let call = match crate::lvalue_call::classify(name.as_str(), args)? {
             crate::lvalue_call::LvalueCall::AssignNamedSub(call) => call,
             _ => return None,
         };
@@ -292,7 +292,7 @@ impl Compiler {
         if !matches!(args.get(i), Some(Expr::ArrayLiteral(_))) {
             return false;
         }
-        let carrier = match crate::lvalue_call::classify(name.resolve().as_str(), args) {
+        let carrier = match crate::lvalue_call::classify(name.as_str(), args) {
             Some(crate::lvalue_call::LvalueCall::AssignMethod(call)) => call.method_args,
             Some(crate::lvalue_call::LvalueCall::AssignNamedSub(call)) => call.call_args,
             _ => return false,
@@ -419,6 +419,15 @@ impl Compiler {
 
     pub(super) fn compile_expr_call(&mut self, name: &Symbol, args: &[Expr]) {
         self.fold_lexical_sub_free_vars(name);
+        // `Str(1)` beside a `my enum Str`: the call converts to the type the
+        // scope declares, not to the core one the name is built in for.
+        if name
+            .with_str(|name| self.shadowed_core_type_constraint(name))
+            .is_some()
+        {
+            self.compile_expr_call_on(&Expr::BareWord(name.resolve().to_string()), args);
+            return;
+        }
         if let [operand] = args
             && *name == crate::sym!(super::reduction_named_args::SLIP_POSITIONALS)
         {
@@ -506,7 +515,7 @@ impl Compiler {
     // Cost: O(a), a = the call's arguments (copied once at compile time).
     fn named_sub_lvalue_with_target_var(&self, name: &Symbol, args: &[Expr]) -> Option<Vec<Expr>> {
         let Some(crate::lvalue_call::LvalueCall::AssignNamedSub(call)) =
-            crate::lvalue_call::classify(name.resolve().as_str(), args)
+            crate::lvalue_call::classify(name.as_str(), args)
         else {
             return None;
         };
@@ -761,7 +770,7 @@ impl Compiler {
             return;
         }
         let suppress_listop_rewrite =
-            suppress_listop_rewrite || self.user_listop_shadows.contains(&name.resolve());
+            suppress_listop_rewrite || self.user_listop_shadows.contains(name.as_str());
         // `callframe`/`caller` inside N enclosing `for` blocks must report the
         // frames those blocks introduce. The block nesting is a compile-time
         // property of the call site, so capture it as a hidden `__callframe_blocks`
@@ -1640,10 +1649,7 @@ impl Compiler {
         // even one that `|%h` or `|$pair` brings; the METHOD form they become
         // below ignores it, so the operand is looked at first.
         if !suppress_listop_rewrite
-            && matches!(
-                name.resolve().as_str(),
-                "push" | "unshift" | "append" | "prepend"
-            )
+            && matches!(name.as_str(), "push" | "unshift" | "append" | "prepend")
         {
             for operand in args
                 .iter()
@@ -1823,7 +1829,7 @@ impl Compiler {
                     name: inner_name,
                     args: inner_args,
                     ..
-                } if inner_name.resolve() == "temp" && inner_args.len() == 1 => {
+                } if inner_name.as_str() == "temp" && inner_args.len() == 1 => {
                     inner_args[0].container_var_key()
                 }
                 _ => None,
@@ -1931,7 +1937,7 @@ impl Compiler {
         // with an `is rw` `h` replaces the handles). The method form already
         // binds a list literal's elements as containers; one implementation
         // serves both forms.
-        else if matches!(name.resolve().as_str(), "map" | "grep")
+        else if matches!(name.as_str(), "map" | "grep")
             && args.len() >= 3
             && !suppress_listop_rewrite
             // A junction of Callables does not bind the sub's `&code`, so the
@@ -1995,7 +2001,7 @@ impl Compiler {
             });
         }
         // Rewrite shift(@arr)/pop(@arr) -> @arr.shift()/@arr.pop() for mutability
-        else if matches!(name.resolve().as_str(), "shift" | "pop")
+        else if matches!(name.as_str(), "shift" | "pop")
             && args.len() == 1
             && matches!(args[0], Expr::ArrayVar(_) | Expr::Var(_))
             && !suppress_listop_rewrite
@@ -2015,10 +2021,8 @@ impl Compiler {
         // push(Array:D, :a(Int))"), whereas the METHOD form that every rewrite
         // below produces ignores one through its implicit `*%_`. Die here
         // rather than let the rewrite drop the argument silently.
-        else if matches!(
-            name.resolve().as_str(),
-            "push" | "unshift" | "append" | "prepend"
-        ) && !suppress_listop_rewrite
+        else if matches!(name.as_str(), "push" | "unshift" | "append" | "prepend")
+            && !suppress_listop_rewrite
             && args.iter().skip(1).any(|arg| {
                 matches!(
                     arg,
@@ -2047,10 +2051,7 @@ impl Compiler {
         // Compile as __mutsu_push_through_accessor($obj, "attr", "push", vals...) so the
         // mutation propagates to all instances sharing the same array container.
         else if args.len() >= 2
-            && matches!(
-                name.resolve().as_str(),
-                "push" | "unshift" | "append" | "prepend"
-            )
+            && matches!(name.as_str(), "push" | "unshift" | "append" | "prepend")
             && matches!(&args[0], Expr::MethodCall { args: mc_args, .. } if mc_args.is_empty())
             && !suppress_listop_rewrite
         {
@@ -2083,10 +2084,7 @@ impl Compiler {
         // which pushes into a throwaway copy of the fresh array and never writes
         // back, leaving `@arr` empty (`push my @u, 10; say @u` gave `[]`).
         else if args.len() >= 2
-            && matches!(
-                name.resolve().as_str(),
-                "push" | "unshift" | "append" | "prepend"
-            )
+            && matches!(name.as_str(), "push" | "unshift" | "append" | "prepend")
             && matches!(&args[0], Expr::DoStmt(s)
                 if matches!(s.as_ref(), Stmt::VarDecl { name: vn, .. } if vn.starts_with('@')))
             && !suppress_listop_rewrite
@@ -2118,10 +2116,7 @@ impl Compiler {
         // `Str $x` can match) is passed through untouched.
         else if suppress_listop_rewrite
             && args.len() >= 2
-            && matches!(
-                name.resolve().as_str(),
-                "push" | "unshift" | "append" | "prepend"
-            )
+            && matches!(name.as_str(), "push" | "unshift" | "append" | "prepend")
             && let Expr::Index {
                 target,
                 index,
@@ -2154,13 +2149,10 @@ impl Compiler {
                 args[0],
                 Expr::ArrayVar(_) | Expr::Var(_) | Expr::Index { .. }
             ) && matches!(
-                name.resolve().as_str(),
+                name.as_str(),
                 "push" | "unshift" | "append" | "prepend" | "splice"
             ) || matches!(&args[0], Expr::BareWord(ty) if crate::known_types::is_known_type_constraint(ty))
-                && matches!(
-                    name.resolve().as_str(),
-                    "push" | "unshift" | "append" | "prepend"
-                ))
+                && matches!(name.as_str(), "push" | "unshift" | "append" | "prepend"))
             && !suppress_listop_rewrite
         {
             // `push %h<key>, ...` / `push @a[2], ...` is the method call on the
@@ -2730,14 +2722,14 @@ impl Compiler {
                 // `ContainerRef` cells. See `is_closure_literal_arg` for why only
                 // the literal, and not the whole argument list, is marked (this
                 // replaces the old `start`-only allowlist).
-                let is_start = name.resolve() == "start";
+                let is_start = name.as_str() == "start";
                 // See `suppress_multidim_bind_ref_arg`: this synthetic helper
                 // (the parser's wrapper for a plain `my (...) = EXPR`
                 // list-assignment RHS) must receive a plain decontainerized
                 // read, never an `is rw`-style aliasing bind, so a
                 // `MultiDimIndex` argument does not promote the source
                 // container's leaves to shared cells as a read side effect.
-                let is_list_assign_rhs_helper = name.resolve() == "__mutsu_list_assign_rhs";
+                let is_list_assign_rhs_helper = name.as_str() == "__mutsu_list_assign_rhs";
                 // Literal named args (`:key(val)` / `key => val` with a
                 // compile-time-known key) travel out-of-band: only the VALUE
                 // is compiled, and (position, key) goes into a NamedArgsSpec,
@@ -2761,7 +2753,7 @@ impl Compiler {
                 // implicit topic to a bare item, which raku refuses to assign
                 // to. See `CompiledCode::immutable_topic`.
                 let immutable_topic_cb = args.len() >= 2
-                    && matches!(name.resolve().as_str(), "map" | "grep")
+                    && matches!(name.as_str(), "map" | "grep")
                     && Self::is_bare_block_arg(&args[0])
                     && args[1..].iter().all(Self::for_iterable_yields_bare_items);
                 let positional_indices = Self::arg_positional_indices(args);
@@ -2776,7 +2768,21 @@ impl Compiler {
                 if assigned_call.is_none() {
                     self.expect_late_writes_in(args);
                 }
+                let adverb_stash = (*name
+                    == crate::sym!(crate::ast::subscript_adverb::SUBSCRIPT_ADVERB_FN))
+                .then(|| args.first())
+                .flatten()
+                .filter(|target| matches!(target, Expr::PseudoStash(_)));
                 for (i, arg) in args.iter().enumerate() {
+                    if let Some(stash) = adverb_stash {
+                        if i == 0 {
+                            self.compile_adverb_target(stash);
+                            continue;
+                        }
+                        if i == 2 {
+                            self.complete_adverb_target(stash);
+                        }
+                    }
                     if let Some((form, value)) = assigned_call
                         && i == value
                     {

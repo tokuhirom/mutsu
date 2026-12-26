@@ -345,6 +345,8 @@ impl Interpreter {
         let typed_vars = typed_vars(&survey);
         let mut errors: Vec<RuntimeError> = Vec::new();
         let mut conditions: Vec<Vec<(String, Vec<crate::ast::ParamDef>)>> = Vec::new();
+        // What each name reaches outside the unit, resolved once per name.
+        let mut outers: Vec<(&str, Option<outer::Outer>)> = Vec::new();
         for (index, site) in survey.sites.iter().enumerate() {
             if survey.code_vars.contains(site.name) {
                 continue;
@@ -367,14 +369,22 @@ impl Interpreter {
                 continue;
             }
             let unit_proto = survey.unit_proto(site);
-            let outer = (nested
+            let outer = if nested
                 && unit_proto.is_none()
                 && !survey.imports
-                && survey.only_adds_candidates(site.name))
-            .then(|| self.outer_callee(site.name))
-            .flatten();
+                && survey.only_adds_candidates(site.name)
+            {
+                let known = outers.iter().position(|(name, _)| *name == site.name);
+                let at = known.unwrap_or_else(|| {
+                    outers.push((site.name, self.outer_callee(site.name)));
+                    outers.len() - 1
+                });
+                outers[at].1.as_ref()
+            } else {
+                None
+            };
             let by_proto: callees::Callee<'_>;
-            let inner;
+            let inner: callees::Callee<'_>;
             let core: callees::Callee<'_>;
             let (rules, candidates, traited) = match survey.inner_callee(site) {
                 _ if let Some(proto) = &unit_proto
@@ -390,7 +400,7 @@ impl Interpreter {
                 }
                 // A proto with a body takes every call its signature does.
                 _ if unit_proto.as_ref().is_some_and(|proto| !proto.only_star) => continue,
-                _ if let Some(outer) = &outer => match outer {
+                _ if let Some(outer) = outer => match outer {
                     // The unit's own candidates join the family, which is
                     // more than either lists.
                     outer::Outer::Judged(outer)
@@ -405,8 +415,12 @@ impl Interpreter {
                     _ => continue,
                 },
                 Some(None) => continue,
-                Some(Some(declared)) => {
-                    inner = (Rules::Only, vec![declared], vec![false]);
+                // Candidates around the unit join a nested family.
+                Some(Some((Rules::Multi, ..))) if !self.nothing_outside_declares(site.name) => {
+                    continue;
+                }
+                Some(Some(callee)) => {
+                    inner = callee;
                     (&inner.0, &inner.1, &inner.2)
                 }
                 None => match callees.get(site.name) {
@@ -470,8 +484,7 @@ impl Interpreter {
                 let mixed = self
                     .eval_does_values(*exception.clone(), comp)
                     .unwrap_or_else(|_| *exception.clone());
-                report::stamp_comp_position(&exception, &mixed, file.as_ref());
-                self.set_comp_role_position(&exception, &mixed, file.as_ref())?;
+                self.stamp_comp_exception(&exception, &mixed, file.as_ref())?;
                 error.exception = Some(Box::new(mixed));
             }
         }

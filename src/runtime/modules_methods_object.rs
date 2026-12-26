@@ -47,6 +47,7 @@ mod methods_string_encoding;
 mod methods_string_index;
 mod methods_string_search;
 mod methods_string_literal_subst;
+pub(crate) mod methods_string_subst_overlap;
 mod methods_string_subst_repl;
 mod methods_string_substr;
 mod methods_string_wordcase;

@@ -39,8 +39,17 @@ impl OuterCallee {
 impl Outer {
     /// Whether the two judge a call alike: the same rules over signatures
     /// written the same.
-    // Cost: O(c * p), c = signatures, p = parameters of one.
+    // Cost: O(c) for two code objects of one declaration, else O(c * p),
+    // c = signatures, p = parameters of one.
     fn same_as(&self, other: &Outer) -> bool {
+        // Two code objects of one declaration share its parameter list.
+        let shared = |a: &OuterCallee, b: &OuterCallee| {
+            a.signatures.len() == b.signatures.len()
+                && a.signatures
+                    .iter()
+                    .zip(&b.signatures)
+                    .all(|((a, a_of), (b, b_of))| Arc::ptr_eq(a, b) && a_of == b_of)
+        };
         let written = |callee: &OuterCallee| -> Vec<String> {
             callee
                 .declared()
@@ -50,7 +59,7 @@ impl Outer {
         };
         match (self, other) {
             (Outer::Judged(a), Outer::Judged(b)) => {
-                a.rules == b.rules && written(a) == written(b)
+                a.rules == b.rules && (shared(a, b) || written(a) == written(b))
             }
             _ => false,
         }

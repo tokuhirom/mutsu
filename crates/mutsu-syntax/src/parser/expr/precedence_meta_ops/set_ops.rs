@@ -44,6 +44,15 @@ fn parse_set_op_plain(input: &str) -> Option<(TokenKind, usize)> {
     {
         return None;
     }
+    // Only 6.c has the "precedes" and "succeeds" operators; from 6.d on they
+    // are routines that refuse (`runtime::removed_operators`).
+    if let Some(removed) = ["(<+)", "≼", "(>+)", "≽"]
+        .into_iter()
+        .find(|name| input.starts_with(name))
+        && !crate::parser::current_language_version_starts_with("6.c")
+    {
+        return Some((TokenKind::Ident(removed.to_string()), removed.len()));
+    }
     if input.starts_with("(==)") {
         Some((TokenKind::Ident("(==)".to_string()), 4))
     } else if input.starts_with('≡') {
@@ -78,8 +87,8 @@ fn parse_set_op_plain(input: &str) -> Option<(TokenKind, usize)> {
         Some((TokenKind::SetSubset, 4))
     } else if input.starts_with('⊆') {
         Some((TokenKind::SetSubset, '⊆'.len_utf8()))
-    // 6.c "precedes" (baggy subset) operators `(<+)` / `≼`: deprecated aliases
-    // of `(<=)` / `⊆`, removed in 6.d. mutsu's `SetSubset` already compares
+    // The 6.c "precedes" (baggy subset) operators `(<+)` / `≼` are deprecated
+    // aliases of `(<=)` / `⊆`. mutsu's `SetSubset` already compares
     // Bag/Mix multiplicities, so they map to the same TokenKind.
     } else if input.starts_with("(<+)") {
         Some((TokenKind::SetSubset, 4))
@@ -451,7 +460,8 @@ pub fn set_relation_tail<'a>(
     if !is_iffy_set_op(&tok) {
         return Ok(None);
     }
-    let spelling = crate::parser::expr::precedence::undeclared_spelling(r, len);
+    let spelling = crate::parser::expr::precedence::undeclared_spelling(r, len)
+        .or_else(|| crate::parser::expr::precedence::declared_membership_glyph(r, len));
     let r = &r[len..];
     let (r, _) = ws(r)?;
     let (r, right) = rhs(r).map_err(|err| {
@@ -459,6 +469,7 @@ pub fn set_relation_tail<'a>(
     })?;
     let l = left.take().expect("left operand");
     // `3 ∈ $s` with an `infix:<(elem)>` declared: the core operator, by name.
+    // With an `infix:<∈>` declared, that one: its opcode is `(elem)`'s.
     if let Some(name) = spelling {
         *left = Some(Expr::InfixFunc {
             name: name.to_string(),

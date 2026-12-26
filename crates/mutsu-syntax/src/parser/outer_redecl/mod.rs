@@ -60,7 +60,8 @@ mod redeclared_type;
 mod visit;
 
 pub use errors::{
-    NO_BIND_TARGET, non_placeholder_error, scope_diagnostic_error, term_rebind_error,
+    NO_BIND_TARGET, core_term_rebind, non_placeholder_error, scope_diagnostic_error,
+    term_rebind_error,
 };
 pub(in crate::parser) use redeclared::RedeclarationWorry;
 
@@ -84,7 +85,7 @@ struct Scope {
     /// routine: a declaration that follows in this scope refuses it.
     code_binds: std::collections::HashMap<String, i64>,
     /// What this scope declares, by symbol.
-    symbols: std::collections::HashMap<String, redeclared::Declared>,
+    symbols: rustc_hash::FxHashMap<std::borrow::Cow<'static, str>, redeclared::Declared>,
     /// The types it declares, by the name as written.
     types: std::collections::HashMap<String, redeclared_type::DeclaredType>,
     /// The packages it declares with `my`.
@@ -117,7 +118,7 @@ impl Scope {
             ref_outer: HashSet::new(),
             rebinds: std::collections::HashMap::new(),
             code_binds: std::collections::HashMap::new(),
-            symbols: std::collections::HashMap::new(),
+            symbols: rustc_hash::FxHashMap::default(),
             types: std::collections::HashMap::new(),
             own_packages: HashSet::new(),
             numeric_types: std::collections::HashMap::new(),
@@ -135,6 +136,9 @@ pub enum ScopeDiagnostic {
     SelfInitializer(String, i64),
     /// `X::Bind::Rebind` for `(sigil+name, why, line)`.
     Rebind(String, rebind::Rebind, i64),
+    /// `X::Syntax::InfixInTermPosition` on `line`: `:=` after the bare name of
+    /// a routine.
+    BindAfterRoutine(i64),
     /// `X::Bind` on `line`: the left side of `:=` is no variable.
     NoBindTarget(i64),
     /// `X::Syntax::Heredoc::HiddenName` for `(sigil+name, line)`.

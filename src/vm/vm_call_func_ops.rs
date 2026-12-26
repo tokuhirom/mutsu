@@ -2156,13 +2156,26 @@ impl Interpreter {
         if crate::vm::vm_value_helpers::const_str(code, name_idx).starts_with('!') {
             self.refuse_type_object_attribute(code.const_sym(name_idx))?;
         }
+        // The enclosing scope's routine an `EVAL`'s unit finds in its env,
+        // looked up once for every question below.
+        let name_sym = code.const_sym(name_idx);
+        // (A binding that arrives `Bound` is an import's, not that routine.)
+        let is_import = matches!(binding, CodeVarBinding::Bound(_));
+        let binding = match binding {
+            CodeVarBinding::ByName
+                if let Some(sub) = self.enclosing_lexsub_binding(code, name_sym) =>
+            {
+                CodeVarBinding::Bound(sub)
+            }
+            other => other,
+        };
         // A block's `multi` called through the closure's binding while its
         // family is the live by-name one: the `CallFunc` path, with its
         // call-site caches, dispatches exactly that candidate set.
         // So does a routine of the program scope that its name still reaches.
         if matches!(binding, CodeVarBinding::Upvalue(index)
             if self.family_dispatcher_is_current(code, name_idx, index))
-            || self.lexsub_binding_is_the_named_routine(code, name_idx, &binding)
+            || (!is_import && self.lexsub_binding_is_the_named_routine(code, name_idx, &binding))
         {
             let static_arg_types = call
                 .static_arg_types
@@ -2193,7 +2206,7 @@ impl Interpreter {
             code,
             &binding,
             (name_idx, arg_sources_idx),
-            arity,
+            (arity, call.static_arg_types),
             compiled_fns,
         ) {
             return done;
@@ -2211,12 +2224,6 @@ impl Interpreter {
         // `&cas(...)`, `&atomic-fetch(...)`: a setting routine's compiled `Sub`
         // (ADR-20164), unless the program declares the name itself.
         let binding = match binding {
-            CodeVarBinding::ByName
-                if let Some(sub) =
-                    self.enclosing_lexsub_binding(code, code.const_sym(name_idx)) =>
-            {
-                CodeVarBinding::Bound(sub)
-            }
             CodeVarBinding::ByName => {
                 match self
                     .setting_sub_code_var(crate::vm::vm_value_helpers::const_str(code, name_idx))?
@@ -2254,11 +2261,9 @@ impl Interpreter {
         {
             return Ok(());
         }
-        // The callsite name as a string constant AND as its pre-interned
-        // `const_syms` entry: the dispatch below wants the symbol, and
-        // re-interning the same constant per call is exactly what #7766 is
-        // about.
-        let name_sym = code.const_sym(name_idx);
+        // The callsite name as a string constant, beside its pre-interned
+        // `const_syms` entry above: the dispatch below wants both, and
+        // re-interning the same constant per call is what #7766 is about.
         let name = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
         let arity = arity as usize;
         if self.stack.len() < arity {

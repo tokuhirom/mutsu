@@ -198,6 +198,15 @@ impl Compiler {
                     }
                 }
             }
+            // A `constant @L = 1, 2` binds the List itself, which is the value
+            // here as well.
+            Stmt::VarDecl {
+                name,
+                constant: Some(_),
+                ..
+            } if name.starts_with(['@', '%']) => {
+                self.compile_let_stmt_as_value(stmt, name);
+            }
             Stmt::If {
                 cond,
                 then_branch,
@@ -964,6 +973,9 @@ impl Compiler {
                         });
                     }
                     if let Some(slot) = decl_slot {
+                        if Self::declares_quant_hash(name, custom_traits) {
+                            self.code.emit(OpCode::MarkBindContext);
+                        }
                         self.code.emit(OpCode::SetLocal(slot));
                     } else {
                         self.emit_slotless_declaration_store(name_idx);
@@ -1039,23 +1051,8 @@ impl Compiler {
                     // statement-position VarDecl emits the same `SetVarType`; without
                     // it the expr path left `@c.of`/`%i.of` = Mu and a missing typed-
                     // hash key returned `Any` instead of the value-type default.
-                    // Restrictions:
-                    //   - boxed element types only (native `int`/`num`/`str` change
-                    //     the storage and would panic in the auto-vivify here);
-                    //   - a *named* object hash (`my Int %j{Cool}`, encoded as the
-                    //     `"Int{Cool}"` constraint) tags only the VALUE-type half:
-                    //     re-applying the key-type half (`{Cool}`) marks the value
-                    //     `.WHICH`-keyed, while a subsequent raw-binding mutation
-                    //     (`gen my Int %j{Cool}` → `sub gen(\h){ h{$_}=... }`) still
-                    //     stores plain string keys, so adverbs (`%j<b>:k`) would miss.
-                    //     Anonymous object hashes (`my Int %{Int}`) are never the
-                    //     target of such a raw-binding mutation, so they DO keep the
-                    //     key-type half — see the `__ANON_HASH__` branch below — which
-                    //     lets `$(my Int %{Int})` round-trip through `.raku.EVAL`.
-                    //   (Anonymous typed containers used to be left untagged to keep
-                    //    `Positional[T]`/`Associative[T]` type-capture binding working;
-                    //    that role-matching gap is now fixed in `resolved_type_capture_name`,
-                    //    so a genuinely-typed `Hash[Int]`/`Array[Int]` binds correctly.)
+                    // Boxed element types only: native `int`/`num`/`str` change the
+                    // storage and would panic in the auto-vivify here.
                     if let Some(post_tc) = self.expr_decl_settable_constraint(name, type_constraint)
                     {
                         let tc_idx = self.code.add_constant(Value::str(post_tc));
@@ -1986,11 +1983,13 @@ impl Compiler {
             // ADR-0067's argument producer: `&g($c.v)` has no callee on the
             // stack, but the code variable's NAME is a compile-time constant,
             // so the VM resolves it exactly as `CallOnCodeVar` does.
-            let code_var_idx = self.code.add_constant(Value::str(name.clone()));
+            let name_sym = Symbol::intern(name);
+            let amp = crate::symbol::amp_sym(name_sym);
+            let name_idx = self.code.add_constant(Value::str(name.clone()));
             let code_var_callee = crate::opcode::RwArgCallee::CodeVar {
-                name_idx: code_var_idx,
+                name_idx,
                 upvalue: None,
-                local_slot: self.local_map.get(format!("&{name}").as_str()).copied(),
+                local_slot: self.local_map.get(amp.as_str()).copied(),
             };
             let positional_indices = Self::arg_positional_indices(args);
             // A slip flattens once the arguments after it ran (#19135).
@@ -2076,13 +2075,12 @@ impl Compiler {
             }
             self.reread_late_written_args(None, args, &deferred_slips);
             self.emit_deferred_slip_args(&deferred_slips, args, |_| code_var_callee.clone());
-            let name_idx = self.code.add_constant(Value::str(name.clone()));
             // A `&name` local in scope here is the callee's home, read through
             // ITS slot (see `OpCode::CallOnCodeVar::local_slot`).
-            let local_slot = self.local_map.get(format!("&{name}").as_str()).copied();
+            let local_slot = self.local_map.get(amp.as_str()).copied();
             self.note_unscoped_amp_read(name);
             self.note_lexsub_code_var(name);
-            if let Some(chain_idx) = self.lexical_import_chain_idx(Symbol::intern(name)) {
+            if let Some(chain_idx) = self.lexical_import_chain_idx(name_sym) {
                 self.code.emit(OpCode::LexImportCall { chain_idx });
             }
             self.code.emit(OpCode::CallOnCodeVar {

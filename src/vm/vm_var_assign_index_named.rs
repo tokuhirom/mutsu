@@ -1023,7 +1023,7 @@ impl Interpreter {
         let idx = if into_one_item {
             idx
         } else {
-            self.resolve_whatever_index_for_target(idx, index_target.as_ref())
+            self.resolve_store_index(idx, index_target.as_ref(), is_positional)
         };
         // Normalize Seq/Slip/Range index to Array for uniform handling in assignment.
         // For hash variables, expand Range indices into individual keys so that
@@ -2191,9 +2191,10 @@ impl Interpreter {
                     let empty_slice = keys.is_empty();
                     if is_shaped {
                         let depth = crate::vm::vm_var_multidim_helpers::array_depth(container);
-                        if depth <= 1 && keys.len() > 1 {
-                            // 1D shaped array with multiple indices: slice
-                            // assignment, padded like the flat one below.
+                        if depth <= 1 {
+                            // A list of indices into a 1D shaped array, one
+                            // index long or more: slice assignment, padded
+                            // like the flat one below (#24422).
                             for (i, key) in keys.iter().enumerate() {
                                 let v = crate::vm::vm_var_assign_coerce::slice_rhs_value(
                                     &vals, i, &pad,
@@ -4405,11 +4406,12 @@ impl Interpreter {
                 {
                     // A `*-1`-style subscript resolves against the container it
                     // indexes, which is only known now the step produced it.
-                    let outer_idx = if matches!(outer_idx.view(), ValueView::Sub(_)) {
-                        self.resolve_whatever_index_for_target(outer_idx, Some(&container))
-                    } else {
-                        outer_idx
-                    };
+                    let outer_idx =
+                        if outer_positional && matches!(outer_idx.view(), ValueView::Sub(_)) {
+                            self.resolve_whatever_index_for_target(outer_idx, Some(&container))
+                        } else {
+                            outer_idx
+                        };
                     assign_into_nested_container_keyed(
                         &mut container,
                         &outer_idx.to_string_value(),
@@ -4428,7 +4430,7 @@ impl Interpreter {
         // write landed in a garbage slot and a later read of the real one
         // returned Any. (The outer subscript already had this resolution, just
         // below; only the inner one was missing.)
-        let inner_idx = if matches!(inner_idx.view(), ValueView::Sub(_)) {
+        let inner_idx = if inner_positional && matches!(inner_idx.view(), ValueView::Sub(_)) {
             let root = self.place_env_get_sym(place, var_sym).cloned();
             self.resolve_whatever_index_for_target(inner_idx, root.as_ref())
         } else {
@@ -4452,7 +4454,7 @@ impl Interpreter {
         // (`to_string_value` on the unresolved WhateverCode yields a non-numeric
         // key, so the assignment was silently dropped.) `outer_idx` is the trailing
         // `[...]` subscript; `inner_key` is the container it indexes into.
-        let outer_idx = if matches!(outer_idx.view(), ValueView::Sub(_)) {
+        let outer_idx = if outer_positional && matches!(outer_idx.view(), ValueView::Sub(_)) {
             // (A variable a closure captured is read through its cell.)
             let root = self.place_env_get_sym(place, var_sym).map(|root| {
                 let root = root.deref_container();
@@ -6005,7 +6007,8 @@ impl Interpreter {
         {
             let mut cur = self.place_env_get_sym(place, var_sym).cloned();
             for level in 0..depth {
-                if matches!(indices_val[level].view(), ValueView::Sub(_)) {
+                if positional_flags[level] && matches!(indices_val[level].view(), ValueView::Sub(_))
+                {
                     indices_val[level] = self.resolve_whatever_index_for_target(
                         indices_val[level].clone(),
                         cur.as_ref(),

@@ -350,6 +350,19 @@ impl Interpreter {
                 self.stack.push(Value::NIL);
                 Ok(())
             }
+            // `$x.item` is the container `$x`, whose default is Nil.
+            Ok(())
+                if receiver_is_nil
+                    && name.raw == "item"
+                    && self
+                        .var_default(code.const_sym(target_name_idx).as_str())
+                        .is_some_and(Value::is_nil) =>
+            {
+                if let Some(answer) = self.stack.last_mut() {
+                    *answer = Value::NIL;
+                }
+                Ok(())
+            }
             other => other,
         };
         // The pending arg-source names/slots are scoped to THIS dispatch: a
@@ -1197,11 +1210,20 @@ impl Interpreter {
                 None if (ll.lazy_pipe.is_some() && !ll.pipe_bottoms_out_finite())
                     || ll.is_infinite_spec() =>
                 {
-                    return Err(crate::builtins::method_table::lazy_refusal::for_method(
-                        method, &target,
-                    ));
+                    return Err(
+                        crate::builtins::method_table::lazy_refusal_error(method, &target)
+                            .unwrap_or_else(|| {
+                                crate::builtins::method_table::lazy_refusal::for_method(
+                                    method, &target,
+                                )
+                            }),
+                    );
                 }
-                None => self.force_lazy_list_vm(&ll)?,
+                // A list that ends, but is still `.is-lazy`, is refused too.
+                None => match crate::builtins::method_table::lazy_refusal_error(method, &target) {
+                    Some(err) => return Err(err),
+                    None => self.force_lazy_list_vm(&ll)?,
+                },
             };
             // A lazy map/grep pipeline runs its callback via `vm_call_on_value`
             // in this Interpreter, so its side effects on enclosing variables are

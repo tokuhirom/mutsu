@@ -12,11 +12,15 @@
 //!
 //! The callable is one compiled template, `sub (|c) { ... }`, copied with the
 //! chain in its env (under a [`crate::meta_ns::MetaNs::NextcalleeChain`] key
-//! no code can name): the receiver class, the candidate, then the
+//! no code can name): the receiver class, whether the candidate is a parent's
+//! `multi` nobody has matched with the arguments yet, the candidate, then the
 //! continuations after it. The template hands itself (`&?ROUTINE`) to the
 //! builtin, which pushes a method deferral frame over the rest of the chain
 //! and runs the candidate under it. Each later candidate is a continuation of
-//! its own, so a `callsame` in the candidate runs it the same way.
+//! its own, so a `callsame` in the candidate runs it the same way. Unmatched
+//! `multi`s are candidates of the frame instead, for the deferral to choose
+//! among by the arguments the candidate defers with (#24428: Red's
+//! `prepare(Str)` and `prepare(Red::AST)` behind two mixed-in roles).
 
 use super::*;
 
@@ -33,14 +37,28 @@ fn chain_key() -> crate::symbol::Symbol {
     crate::meta_ns::MetaNs::NextcalleeChain.key(crate::sym!("chain"))
 }
 
+/// The chain the continuation `callee` carries (see
+/// [`Interpreter::nextcallee_with_chain`]), or `None` for any other value.
+// Cost: O(r), r = the entries.
+fn continuation_chain(callee: &Value) -> Option<Vec<Value>> {
+    let ValueView::Sub(data) = callee.view() else {
+        return None;
+    };
+    match data.env.get_sym(chain_key()).map(Value::view) {
+        Some(ValueView::Array(items, _)) => Some(items.as_slice().to_vec()),
+        _ => None,
+    }
+}
+
 impl Interpreter {
     /// The callable for the method candidate `candidate` that continues with
     /// `rest` (each a callable taking the invocant first), dispatched for
-    /// `receiver_class`.
+    /// `receiver_class`. `unmatched` is the deferral entry's own flag.
     // Cost: O(r), r = candidates left in the chain (copied into the callable).
     pub(crate) fn nextcallee_with_chain(
         &mut self,
         candidate: Value,
+        unmatched: bool,
         receiver_class: &str,
         rest: Vec<Value>,
     ) -> Value {
@@ -50,8 +68,9 @@ impl Interpreter {
         let ValueView::Sub(data) = template.view() else {
             return candidate;
         };
-        let mut chain = Vec::with_capacity(rest.len() + 2);
+        let mut chain = Vec::with_capacity(rest.len() + 3);
         chain.push(Value::str(receiver_class.to_string()));
+        chain.push(Value::truth(unmatched));
         chain.push(candidate);
         chain.extend(rest);
         let mut bound = crate::value::SubData::clone(&data);
@@ -108,16 +127,12 @@ impl Interpreter {
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
         let mut args = args.into_iter();
-        let chain = match args.next().as_ref().map(Value::view) {
-            Some(ValueView::Sub(data)) => match data.env.get_sym(chain_key()).map(Value::view) {
-                Some(ValueView::Array(items, _)) => items.as_slice().to_vec(),
-                _ => Vec::new(),
-            },
-            _ => Vec::new(),
-        };
+        let chain = args.next().as_ref().and_then(continuation_chain).unwrap_or_default();
         let call_args: Vec<Value> = args.collect();
         let mut chain = chain.into_iter();
-        let (Some(receiver_class), Some(candidate)) = (chain.next(), chain.next()) else {
+        let (Some(receiver_class), Some(_), Some(candidate)) =
+            (chain.next(), chain.next(), chain.next())
+        else {
             return Err(RuntimeError::new("__mutsu_nextcallee_continue: bad chain"));
         };
         let invocant = call_args.first().cloned().unwrap_or(Value::NIL);
@@ -125,8 +140,7 @@ impl Interpreter {
             receiver_class: receiver_class.to_string_value(),
             invocant,
             args: call_args.iter().skip(1).cloned().collect(),
-            // Each continuation takes the invocant first, as a wrapper does.
-            remaining: chain.map(DeferralEntry::Wrapper).collect(),
+            remaining: self.continuation_entries(chain.collect()),
             rw_params: Vec::new(),
             dispatch_token: self.dispatch.next_dispatch_token(),
             arg_sources: None,
@@ -143,6 +157,51 @@ impl Interpreter {
         };
         self.dispatch.method_dispatch_stack.truncate(depth);
         result
+    }
+
+    /// The deferral entries for the continuations `rest`: the unmatched `multi`s
+    /// in front as the candidates they are, the first other continuation as a
+    /// wrapper, since each takes the invocant first, as a wrapper does.
+    // Cost: O(r), r = continuations and the unmatched ones they lead to.
+    fn continuation_entries(&self, rest: Vec<Value>) -> Vec<DeferralEntry> {
+        let mut entries = Vec::with_capacity(rest.len());
+        let mut rest = rest;
+        while let [next] = rest.as_slice()
+            && let Some(chain) = continuation_chain(next)
+            && let [_, unmatched, candidate, after @ ..] = chain.as_slice()
+            && unmatched.truthy()
+            && let Some((owner, def)) = self.nextcallee_candidate_def(candidate)
+        {
+            entries.push(DeferralEntry::Candidate {
+                owner,
+                def,
+                wraps_spliced: false,
+                unmatched: true,
+            });
+            rest = after.to_vec();
+        }
+        entries.extend(rest.into_iter().map(DeferralEntry::Wrapper));
+        entries
+    }
+
+    /// The method behind a callable [`Self::note_nextcallee_candidate`]
+    /// recorded, with its owner.
+    // Cost: O(1).
+    fn nextcallee_candidate_def(
+        &self,
+        candidate: &Value,
+    ) -> Option<(Symbol, std::sync::Arc<MethodDef>)> {
+        let ValueView::Sub(data) = candidate.view() else {
+            return None;
+        };
+        let code = data.compiled_code.as_ref()?;
+        if self.caches.nextcallee_candidates_generation != self.types.registry_write_generation() {
+            return None;
+        }
+        self.caches
+            .nextcallee_candidates
+            .get(&(std::sync::Arc::as_ptr(code) as usize, data.package))
+            .map(|def| (data.package, std::sync::Arc::clone(def)))
     }
 
     /// Record that `nextcallee` handed out a callable for `def` (owned by
@@ -182,18 +241,7 @@ impl Interpreter {
         let ValueView::Sub(data) = candidate.view() else {
             return Err(call_args);
         };
-        let Some(code) = &data.compiled_code else {
-            return Err(call_args);
-        };
-        if self.caches.nextcallee_candidates_generation != self.types.registry_write_generation() {
-            return Err(call_args);
-        }
-        let Some(def) = self
-            .caches
-            .nextcallee_candidates
-            .get(&(std::sync::Arc::as_ptr(code) as usize, data.package))
-            .cloned()
-        else {
+        let Some((_, def)) = self.nextcallee_candidate_def(candidate) else {
             return Err(call_args);
         };
         let Some(invocant) = call_args.first().cloned() else {
