@@ -21,7 +21,8 @@ use crate::compiled_operator::{InfixRef, InfixShape, MetaLayer};
 fn answers_or_compares_operands(op: &str) -> bool {
     matches!(
         op,
-        "=:="
+        "!=:="
+            | "=:="
             | "=>"
             | ","
             | "="
