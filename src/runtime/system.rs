@@ -155,13 +155,15 @@ impl Interpreter {
         super::static_default_check::check_static_defaults(stmts)?;
         self.check_eval_undeclared_vars(stmts)?;
         self.check_eval_outer_binds(stmts)?;
+        // Before the undeclared calls: `PDG.new; my class PDG { }` names a type
+        // that is declared too late, not a routine that is missing.
+        crate::rakuast::post_declared::check(stmts, &crate::scope::NameScope::default())?;
         if !imports_unseen {
             self.check_eval_undeclared_names(stmts)?;
             self.check_eval_undeclared_routines(stmts)?;
             self.check_eval_terms_in_source_order(stmts)?;
         }
         crate::runtime::eval_routine_magicals::check_eval_routine_magicals(stmts)?;
-        crate::rakuast::post_declared::check(stmts, &crate::scope::NameScope::default())?;
         self.check_eval_param_type_constraints(stmts)
     }
 

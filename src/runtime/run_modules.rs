@@ -711,10 +711,12 @@ impl Interpreter {
         let saved_no_import = std::mem::replace(&mut self.module.loading_without_import, true);
         let func_keys_before: HashSet<Symbol> = self.types.routines().functions.keys_materialized().copied().collect();
         let proto_keys_before = std::sync::Arc::clone(&self.types.routines().proto_functions);
-        // The module its exports belong to, as for a `need` statement.
+        self.module.repository_need = true;
+        // What the unit exports is recorded as its own, as for a `use`.
         self.module.module_load_stack.push(module.to_string());
         let result = self.load_module_inner(module, Some((source_path, None, repo_root)));
         self.module.module_load_stack.pop();
+        self.module.repository_need = false;
         self.settle_infix_decls();
         self.module.suppress_exports = saved_suppress;
         self.module.loading_without_import = saved_no_import;
@@ -773,6 +775,7 @@ impl Interpreter {
         // load's own module. See `Interpreter::executing_unit_sym_for_module_load`
         // for why plain `executing_unit_sym` alone is not enough here.
         let importer_unit = self.executing_unit_sym_for_module_load();
+        let repository_need = std::mem::take(&mut self.module.repository_need);
         // Snapshot the `use` args (set by `exec_use_module_op`) before running
         // the module body: a transitive `use` inside the body would otherwise
         // overwrite the field. Handed to the module's `sub EXPORT`, if any.
@@ -2138,7 +2141,11 @@ impl Interpreter {
         // (`Log` for `class Log::Timeline`) and lazily-registered core types.
         let own_names = own_scope_names;
         self.module.record_module_provenance(module, module_unit, own_names);
-        self.merge_module_into_importer(importer_unit, module, &grant);
+        if repository_need {
+            self.merge_needed_module(importer_unit, module_unit, module, &grant);
+        } else {
+            self.merge_module_into_importer(importer_unit, module, &grant);
+        }
         // Remember the grant so a LATER importer of this same module gets it
         // too. Its `use` will be an already-loaded no-op that never reaches
         // this code, and the packages a module declares are not derivable

@@ -455,8 +455,11 @@ impl Interpreter {
                 target_is_coerced_scalar = true;
                 // A slice reads every place it names, unlike a lone index.
                 let mode = args[2].to_string_value();
-                if !mode.contains("exists")
-                    && !mode.contains("delete")
+                let reads = !mode.contains("exists") && !mode.contains("delete");
+                if reads && index.is_range() {
+                    crate::vm::vm_var_index_ops::one_element_range_is_empty(&index)?;
+                }
+                if reads
                     && let ValueView::Array(places, kind) = index.view()
                     && !kind.is_itemized()
                     && let Some(at) = places.iter().find_map(|place| match place.view() {

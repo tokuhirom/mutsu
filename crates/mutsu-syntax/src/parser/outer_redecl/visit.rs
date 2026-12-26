@@ -762,6 +762,7 @@ impl VisitMut for Ctx {
     }
 
     fn visit_param_mut(&mut self, param: &mut ParamDef) {
+        self.check_item_trait(param);
         // A code parameter's signature (`&c:(Int $ = $y)`) is a type
         // constraint that is never run, so its defaults read nothing
         // (rakudo accepts `sub f(&c:(Int $ = $y)) { my $y }`).

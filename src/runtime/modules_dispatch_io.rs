@@ -23,6 +23,7 @@ mod multi_rank_tiers;
 mod declared_index;
 mod multi_type_walk;
 pub(crate) mod dispatch_key;
+mod dispatch_item_traits;
 mod dispatch_narrow;
 mod dispatch_proto;
 mod dispatch_proto_call;

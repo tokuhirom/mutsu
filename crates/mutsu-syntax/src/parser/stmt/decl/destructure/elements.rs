@@ -65,6 +65,16 @@ pub(super) fn parse_element_traits<'a>(
             "raw" => ParamTrait::Raw,
             "copy" => ParamTrait::Copy,
             "readonly" => ParamTrait::Readonly,
+            // It only tells multi candidates apart.
+            "item" if name.starts_with(['@', '%']) => {
+                r = ws(after_name)?.0;
+                continue;
+            }
+            "item" => {
+                return Err(PError::from_typed(
+                    crate::ast::compile_error::CompileError::item_trait_on_scalar(name),
+                ));
+            }
             other => {
                 return Err(PError::from_typed(
                     crate::ast::compile_error::CompileError::unknown_variable_trait(other),

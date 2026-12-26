@@ -16,6 +16,7 @@ mod has_trait_argument;
 pub use has_decl::{attribute_type_seed, refuse_anon_variable};
 mod helpers;
 pub use helpers::{is_supported_variable_trait, normalize_language_version};
+pub(super) mod malformed_declarator;
 mod my_decl;
 mod my_decl_assign;
 mod my_decl_dispatch;

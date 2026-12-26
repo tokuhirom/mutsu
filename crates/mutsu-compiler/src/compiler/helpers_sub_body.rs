@@ -1111,9 +1111,16 @@ impl Compiler {
     // Cost: O(s), s = scopes in the chain for an `OUTER::` name, else O(1).
     pub(super) fn emit_assigned_by_name(&mut self, name: &str) {
         let bare = name.trim_start_matches(['@', '%']);
-        if ["OUTER::", "OUTERS::", "UNIT::", "CALLER::", "CALLERS::"]
-            .iter()
-            .any(|stash| bare.starts_with(stash))
+        if [
+            "OUTER::",
+            "OUTERS::",
+            "UNIT::",
+            "CALLER::",
+            "CALLERS::",
+            "LEXICAL::",
+        ]
+        .iter()
+        .any(|stash| bare.starts_with(stash))
         {
             // The scope is a compile-time question; no variable is stored
             // under the written name.

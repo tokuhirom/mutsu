@@ -316,6 +316,7 @@ fn grammar_decl_inner(input: &str, is_lexical: bool) -> PResult<'_, Stmt> {
     // role must appear in both — otherwise the grammar composes nothing at all.
     parents.extend(does_parents.iter().cloned());
     super::package_syntax::require_definition(name_start, r, "grammar")?;
+    super::package_syntax::require_block(r, "grammar")?;
     let (rest, mut body) = {
         let _pkg = super::super::simple::push_package_path(&name);
         package_body_block(r)?

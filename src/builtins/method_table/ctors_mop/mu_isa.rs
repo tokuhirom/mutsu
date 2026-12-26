@@ -45,6 +45,11 @@ fn isa(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
         _ => {}
     }
     let arg = args.first()?;
+    // A composed type (`Sub+{is-pure}`) is the interpreter's to read.
+    if matches!(arg.view(), ValueView::Mixin(inner, _) if matches!(inner.view(), ValueView::Package(_)))
+    {
+        return None;
+    }
     let type_name = match arg.view() {
         ValueView::Package(name) => name.resolve(),
         ValueView::Str(name) => name.to_string(),

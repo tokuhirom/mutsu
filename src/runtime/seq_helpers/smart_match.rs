@@ -1590,6 +1590,9 @@ impl Interpreter {
             (_, ValueView::Mixin(base, mixins))
                 if Self::is_mixin_type_object(base.as_ref(), mixins) =>
             {
+                if let Some(is_of) = self.code_is_of_type(left, right) {
+                    return is_of;
+                }
                 // The base type first: a value that is not one (an `Array`
                 // asked `~~ CArray[num64]`) fails before the role list is
                 // built. A parameterized role is matched with its arguments:

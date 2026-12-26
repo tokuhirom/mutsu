@@ -362,6 +362,21 @@ impl Interpreter {
         Ok(())
     }
 
+    /// A set operator over three or more operands ([`runtime::set_op_chain`]).
+    /// `(-)` and `(^)` drop the element type of the first operand.
+    // Cost: O(n), n = elements of all operands.
+    pub(crate) fn set_op_chain(
+        &mut self,
+        op: runtime::SetOp,
+        operands: &[Value],
+    ) -> Result<Value, RuntimeError> {
+        let result = runtime::set_op_chain(op, operands)?;
+        if matches!(op, runtime::SetOp::Diff | runtime::SetOp::SymDiff) {
+            return Ok(result);
+        }
+        self.keep_set_element_type(op, &operands[0], result)
+    }
+
     /// Give a set operator's result the left operand's element type
     /// (`Set[Int] (|) set(2)` is a `Set[Int]`) when it is of the same base
     /// type; an element that does not fit is refused. `(+)` on a mutable Bag

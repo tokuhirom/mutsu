@@ -138,6 +138,33 @@ impl CompileError {
         CompileError::typed("X::Comp::Trait::Unknown", attrs, msg)
     }
 
+    /// The message and the attributes of the `X::Comp::Trait::Invalid` for
+    /// `is item` on `param`, a parameter without an `@` or `%`.
+    // Cost: O(n), n = length of the name.
+    pub fn item_trait_attrs(param: &str) -> (String, ErrAttrs) {
+        let reason = "only '@' or '%' sigiled parameters can be constrained to itemized arguments";
+        let message = format!("Cannot use 'is item' on parameter '{param}' because:\n    {reason}");
+        let mut attrs = ErrAttrs::new();
+        for (key, value) in [
+            ("message", message.as_str()),
+            ("type", "is"),
+            ("subtype", "item"),
+            ("declaring", "parameter"),
+            ("name", param),
+            ("reason", reason),
+        ] {
+            attrs.insert(key, ErrAttr::str(value.to_string()));
+        }
+        (message, attrs)
+    }
+
+    /// The same error, for an element of a declarator's list.
+    // Cost: O(n), n = length of the name.
+    pub fn item_trait_on_scalar(param: &str) -> Self {
+        let (message, attrs) = Self::item_trait_attrs(param);
+        CompileError::typed("X::Comp::Trait::Invalid", attrs, message)
+    }
+
     /// `X::Syntax::WithoutElse`: `without` followed by an `else`-family keyword.
     // Cost: O(1).
     pub fn without_else(keyword: &str) -> Self {

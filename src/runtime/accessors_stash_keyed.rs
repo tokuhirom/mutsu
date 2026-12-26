@@ -54,6 +54,13 @@ impl Interpreter {
         if self.types.is_my_scoped_package_item(key_s) || self.types.is_my_scoped_type_name(key_s) {
             return None;
         }
+        // The program's `my subset` is a lexical of its file, not a member.
+        if is_global {
+            let registry = self.types.registry();
+            if registry.subsets.contains_key(key_s) && registry.has_lexical_type_key_for(key_s) {
+                return None;
+            }
+        }
         // GLOBAL's env scan sees the self-qualified mirror of a root
         // `our` (`GLOBAL::o` alongside bare `o`, see the `our_vars` loop
         // in `package_stash_value`) -- strip it so it is recognized as the
