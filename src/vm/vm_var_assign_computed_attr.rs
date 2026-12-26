@@ -762,7 +762,9 @@ impl Interpreter {
     /// the very same string. Under the attribute map's write lock the cell's
     /// reference is dropped, so `lhs` is the buffer's only holder and the
     /// append grows it (amortized O(m)) instead of copying it (#9209); the
-    /// result is stored back into the cell and returned for the slot. Gives
+    /// result is stored back into the cell and returned for the slot. An
+    /// undefined `lhs` (the attribute has no value yet) appends to `''`, when
+    /// the cell is undefined as well. Gives
     /// `lhs` back untouched when the cell holds anything else (a promoted
     /// `ContainerRef`, a different value) -- the caller then takes the general
     /// path. Resolves the attribute exactly as [`Self::write_attr_cell_by_key`]
@@ -794,10 +796,16 @@ impl Interpreter {
         let appended = attributes
             .with_attr_mut(key, |slot| {
                 let lhs = held.take()?;
-                if !matches!(slot.view(), ValueView::Str(_)) || !slot.same_binding(&lhs) {
+                let undefined =
+                    |v: &Value| matches!(v.view(), ValueView::Package(_) | ValueView::Nil);
+                let lhs = if matches!(slot.view(), ValueView::Str(_)) && slot.same_binding(&lhs) {
+                    lhs
+                } else if undefined(slot) && undefined(&lhs) {
+                    Value::str(String::new())
+                } else {
                     held = Some(lhs);
                     return None;
-                }
+                };
                 *slot = Value::NIL;
                 let new_val = lhs.str_appended_nfc(plan);
                 *slot = new_val.clone();

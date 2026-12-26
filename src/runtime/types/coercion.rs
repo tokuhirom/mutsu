@@ -718,7 +718,13 @@ impl Interpreter {
         // `Symbol::lookup` (a thread-local `HashMap<String, _>` probe, ~159
         // instructions) plus an `Env::get_sym` (~115) on every typed
         // assignment in the program.
-        if self.types.registry().subsets.is_empty() {
+        //
+        // A core scalar type's own name is settled too, unless a subset was
+        // declared under one: nothing redirects it.
+        if self.types.registry().subsets.is_empty()
+            || (self.types.subsets_keep_core_names()
+                && crate::runtime::types::is_core_scalar_check_name(constraint))
+        {
             return Ok(value);
         }
         let resolved_constraint = self.resolve_constraint_alias(constraint);

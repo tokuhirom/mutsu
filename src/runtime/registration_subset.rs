@@ -254,7 +254,9 @@ impl Interpreter {
         } else {
             self.types.registry_mut().subsets.insert(name.to_string(), def);
         }
-        if crate::runtime::types::is_core_scalar_check_name(name) {
+        if crate::runtime::types::is_core_scalar_check_name(
+            crate::qualified::last_segment(Symbol::intern(name)).as_str(),
+        ) {
             self.types.core_scalar_name_subset = true;
         }
         let canonical = Symbol::intern(&canonical);
