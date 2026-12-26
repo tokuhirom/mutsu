@@ -195,11 +195,14 @@ pub struct RuntimeErrorCold {
     /// matched. That region recognises its own token while unwinding and applies
     /// the verdict instead of running the handler a second time.
     pub catch_inline_verdict: Option<(u64, CatchInlineVerdict)>,
-    /// The token of the `CATCH` region whose handler raised this `return`
+    /// The token of the `CATCH` region whose handler raised this control
     /// signal. That region's own `CONTROL` block must let it pass: a handler
     /// runs outside the protected body's scope (rakudo: a `return` in a CATCH
     /// is not offered to the same routine's CONTROL).
     pub raised_by_catch: Option<u64>,
+    /// The token of the `CONTROL` handler that raised this error or signal.
+    /// Neither the `CATCH` nor the `CONTROL` of the handler's own block sees it.
+    pub raised_by_control: Option<u64>,
     /// For a `return` raised by an inline `CATCH`: the `routine_stack` depth
     /// of the routine that installed the handler. A routine frame at or
     /// above that depth sits between the handler's routine and the throw, so
@@ -559,6 +562,15 @@ impl RuntimeError {
     }
     pub fn set_raised_by_catch(&mut self, v: Option<u64>) {
         self.cold_mut().raised_by_catch = v;
+    }
+    /// See `RuntimeErrorCold::raised_by_control`.
+    // Cost: O(1).
+    pub fn raised_by_control(&self) -> Option<u64> {
+        self.cold.as_ref().and_then(|c| c.raised_by_control)
+    }
+    // Cost: O(1).
+    pub fn set_raised_by_control(&mut self, v: Option<u64>) {
+        self.cold_mut().raised_by_control = v;
     }
     /// See `RuntimeErrorCold::catch_return_depth`.
     pub fn catch_return_depth(&self) -> Option<usize> {

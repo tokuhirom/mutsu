@@ -5,12 +5,13 @@
 
 use super::registration_class::{
     ResolvedRoleCandidate, parse_role_type_args, resolve_role_pseudo_types_in_method,
-    should_treat_role_arg_as_type_expr, substitute_type_params_in_method, type_value_name,
+    substitute_type_params_in_method, type_value_name,
 };
 use super::registration_class_decl::BUILTIN_PARENT_TYPES;
 use super::registration_role_arguments::{
     RoleArguments, fill_role_arguments, first_composed_attribute, role_arguments,
 };
+use super::role_candidate_errors::composed_into;
 use super::*;
 use crate::symbol::Symbol;
 use crate::value::ValueMap;
@@ -137,7 +138,7 @@ impl Interpreter {
             // A coercion-type argument (`R[Str:D(Numeric)]`) parses cleanly
             // as an `Expr` (D4-1) — `Str:D(Numeric)` is syntactically a call
             // — but it must NOT be evaluated as one: `eval_role_arg_values`'s
-            // `should_treat_role_arg_as_type_expr` heuristic exists
+            // `role_arg_names_type` check exists
             // precisely to turn this shape into a `Package` marker instead
             // of calling it, and the value path has no equivalent. Reuse
             // that same classification here as a bail-out: if any raw
@@ -157,17 +158,8 @@ impl Interpreter {
                         .iter()
                         .all(|c| matches!(c, crate::opcode::DeclTraitArg::Literal(_)))
                 });
-            let has_type_expr_arg = !pre_evaluated
-                && resolved_parent_name
-                    .find('[')
-                    .map(|start| {
-                        let args_str =
-                            &resolved_parent_name[start + 1..resolved_parent_name.len() - 1];
-                        parse_role_type_args(args_str)
-                            .iter()
-                            .any(|a| should_treat_role_arg_as_type_expr(a))
-                    })
-                    .unwrap_or(false);
+            let has_type_expr_arg =
+                !pre_evaluated && self.role_has_type_argument(&resolved_parent_name);
             let pre_args = if has_type_expr_arg {
                 None
             } else {
@@ -216,13 +208,14 @@ impl Interpreter {
                     || crate::runtime::role_plain_pun::plain_role_pun_source(cx.name) == Some(parent.as_str())
                 {
                     // A pun composes exactly its role (#18233).
-                    self.resolve_role_candidate_named(&resolved_parent_name, pre_args.as_deref())?
+                    self.resolve_role_candidate_named(&resolved_parent_name, pre_args.as_deref())
                 } else {
                     self.resolve_role_candidate_with_args(
                         &resolved_parent_name,
                         pre_args.as_deref(),
-                    )?
+                    )
                 }
+                .map_err(|err| composed_into(err, cx.name))?
             };
             if let Some(resolved) = resolved_role {
                 // Check if this role was specified via `is` (punning) vs `does` (composition)
@@ -297,7 +290,7 @@ impl Interpreter {
 
 
     /// Record the shown name of the role application `registered` (`R[4]`,
-    /// shown as `R[Int]`). `values` are what the candidate's parameters are
+    /// shown as `R[Int]`) and its arguments, for `composer`'s `.^roles`. `values` are what the candidate's parameters are
     /// bound to: the positional arguments the header wrote name the role, its
     /// defaults and named arguments do not, and a slurpy parameter holds
     /// several.
@@ -305,6 +298,7 @@ impl Interpreter {
     // arguments.
     fn note_composed_role_name(
         &self,
+        composer: &str,
         registered: &str,
         base: &str,
         role_id: u64,
@@ -340,7 +334,9 @@ impl Interpreter {
             }
         }
         args.truncate(written);
+        drop(registry);
         crate::value::value_arg_role_display::note_value_arg_role(registered, base, &args);
+        self.types.note_composed_role_values(composer, registered, &args);
     }
 
     /// Compose one resolved role candidate (attributes, methods, deferred
@@ -388,7 +384,7 @@ impl Interpreter {
                     .insert(base_role_name.to_string());
             }
         }
-        self.note_composed_role_name(resolved_parent_name, base_role_name, role.role_id, &role_arg_values);
+        self.note_composed_role_name(cx.name, resolved_parent_name, base_role_name, role.role_id, &role_arg_values);
         self.types.queue_role_how_specialize(cx.name, base_role_name, role.role_id);
         cx.out
             .composed_roles_list
@@ -923,7 +919,14 @@ impl Interpreter {
             self.apply_pending_role_attribute_traits(Some(cx), base_role_name)?;
             self.types.copy_role_attribute_trait_objects(cx, base_role_name, &role);
         }
-        self.propagate_composed_role_parent_specs(cx, base_role_name, &role, &role_param_values);
+        let ancestors = role.arguments_of_ancestors(&role_param_names, &role_arg_values);
+        self.propagate_composed_role_parent_specs(
+            cx,
+            base_role_name,
+            &role,
+            &role_param_values,
+            &ancestors,
+        );
         Ok(())
     }
 }

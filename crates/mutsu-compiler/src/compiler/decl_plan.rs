@@ -262,10 +262,11 @@ impl Compiler {
     }
 
     /// Take over what the statements of a class body reach through `OUTER::`
-    /// outside the body.
+    /// outside the body. Returns the lexicals around it that its closures read.
     // Cost: O(n), n = `ops`.
-    fn absorb_body_plan_captures(&mut self, ops: &[crate::opcode::ClassBodyOp]) {
+    fn absorb_body_plan_captures(&mut self, ops: &[crate::opcode::ClassBodyOp]) -> Vec<Symbol> {
         use crate::opcode::ClassBodyOp as Op;
+        let mut closure_reads = Vec::new();
         for op in ops {
             let (chunk, hoist_chunk) = match op {
                 Op::ClassSub {
@@ -279,8 +280,33 @@ impl Compiler {
             };
             for chunk in chunk.iter().chain(hoist_chunk) {
                 self.absorb_outer_captures(&chunk.code);
+                closure_reads.extend(self.share_reads_of_nested_closures(&chunk.code));
             }
         }
+        closure_reads
+    }
+
+    /// Box the lexicals around a type body that a closure its statement `code`
+    /// builds reads, as the attribute expressions' are
+    /// ([`Self::bubble_attr_decl_captures`]): the closure (a `my $c = { $limit
+    /// }`, the predicate of a `subset`) stays in the type and has to see the
+    /// declaring scope's later writes. Returns their names.
+    // Cost: O(c * n), c = closures of the statement, n = names each reads.
+    fn share_reads_of_nested_closures(&mut self, code: &CompiledCode) -> Vec<Symbol> {
+        let mut reads: Vec<Symbol> = Vec::new();
+        for closure in &code.closure_compiled_codes {
+            for sym in &closure.free_var_syms {
+                if sym.with_str(crate::env::is_plain_user_lexical) && !reads.contains(sym) {
+                    reads.push(*sym);
+                }
+            }
+        }
+        if !reads.is_empty() {
+            self.code
+                .named_sub_captures
+                .push((reads.clone(), Vec::new()));
+        }
+        reads
     }
 
     // Cost: O(n), n = size of `stmts`.
@@ -570,7 +596,7 @@ impl Compiler {
             c.compile_class_body_plan(body, package_name.as_deref(), *is_hidden, &method_writes)
         });
         self.type_body_scope = saved_body_scope;
-        self.absorb_body_plan_captures(&body_plan);
+        let closure_reads = self.absorb_body_plan_captures(&body_plan);
         super::class_body_order::run_statements_after_attributes(&mut body_plan, body, *name);
         self.class_body_our_code_vars = saved_our_code_vars;
         self.fatalize_calls = saved_fatalize_calls;
@@ -602,6 +628,7 @@ impl Compiler {
             plan.in_nested_scope = self.decl_scope_depth > 0;
             plan.outer_types = outer_types;
             plan.box_outer_slots(&attr_reads);
+            plan.box_outer_slots(&closure_reads);
         }
         plan_idx
     }
@@ -1382,6 +1409,15 @@ impl Compiler {
         for op in &deferred_body_ops {
             if let Some(chunk) = &op.chunk {
                 self.absorb_outer_captures(&chunk.code);
+                self.share_reads_of_nested_closures(&chunk.code);
+            } else if let Stmt::SubsetDecl {
+                predicate: Some(predicate),
+                ..
+            } = &op.raw
+            {
+                // Compiled for each composition.
+                let reads = self.decl_time_expr_free_var_syms(predicate);
+                self.code.named_sub_captures.push((reads, Vec::new()));
             }
         }
         self.fatal_pragma_active = saved_fatal_pragma_active;

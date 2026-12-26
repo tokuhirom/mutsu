@@ -751,6 +751,9 @@ pub fn parse_slang_shim_production<'a>(
         // `<routine-def=.key-origin('routine-def', 'sub')>`: the rest of a `sub`
         // declaration after its keyword, which a slang spells as it likes
         // (`lambda`, `λ`).
+        "routine-def" | "method-def" if continues_word(text) => {
+            Some(Err(PError::expected("a routine definition")))
+        }
         "routine-def" => Some(ws(text).and_then(|(text, _)| {
             // After a `multi`/`proto`/`only` keyword (#16888).
             let multiness = super::take_slang_multiness();
@@ -782,6 +785,18 @@ pub fn parse_slang_shim_production<'a>(
         // `<statement>`: one statement, without its terminating `;`.
         "statement" => Some(crate::parser::stmt::statement_pub(text)),
         _ => None,
+    }
+}
+
+/// Whether `text` goes on with the word before it: `-free` after `shout`, which
+/// makes `shout-free` no declarator.
+// Cost: O(1).
+fn continues_word(text: &str) -> bool {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some('-' | '\'') => chars.next().is_some_and(char::is_alphabetic),
+        Some(c) => c.is_alphanumeric() || c == '_',
+        None => false,
     }
 }
 

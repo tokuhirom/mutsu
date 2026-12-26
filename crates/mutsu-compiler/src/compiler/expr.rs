@@ -1597,6 +1597,22 @@ impl Compiler {
             } if *name == crate::sym!("VAR")
                 && args.is_empty()
                 && self.compile_var_of_choice(target) => {}
+            // A type and a compile-time variable (`::?CLASS`) have no container.
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier: None,
+                quoted: false,
+                ..
+            } if *name == crate::sym!("VAR")
+                && args.is_empty()
+                && self.is_term_without_container(target) =>
+            {
+                self.compile_expr(target);
+                self.code
+                    .emit(OpCode::MopMacro(crate::opcode::MopMacroKind::Var));
+            }
             // `@a.map({ $_ })[0].VAR` is the Array element's container.
             Expr::MethodCall {
                 target,

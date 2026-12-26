@@ -54,6 +54,18 @@ pub(crate) fn is_code(value: &Value) -> bool {
     )
 }
 
+/// Whether `value` is a code object or a regex, which is one too.
+// Cost: O(1).
+pub(crate) fn is_code_or_regex(value: &Value) -> bool {
+    is_code(value)
+        || value.with_deref(|value| {
+            matches!(
+                value.view(),
+                ValueView::Regex(_) | ValueView::RegexWithAdverbs(_)
+            )
+        })
+}
+
 /// What storing one code object in a `what` (`Hash`, `Map`) dies with: a block
 /// that was meant as a hash composer.
 // Cost: O(1).
@@ -72,7 +84,7 @@ pub(crate) fn code_only_error(what: &str) -> RuntimeError {
 /// element, `Found N (implicit) elements: / Last element seen: ...` otherwise.
 // Cost: O(|last|), the rendering of one element.
 pub(crate) fn odd_number_error(count: usize, last: Option<&Value>) -> RuntimeError {
-    if count == 1 && last.is_some_and(is_code) {
+    if count == 1 && last.is_some_and(is_code_or_regex) {
         return code_only_error("Hash");
     }
     let last = last

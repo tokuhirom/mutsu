@@ -7,7 +7,7 @@ mod definite_init;
 pub mod destructure;
 mod duplicate_trait;
 mod enum_decl;
-pub use enum_decl::{enum_value_names, enum_variants_from_body};
+pub use enum_decl::{enum_value_names, enum_value_names_are_complete, enum_variants_from_body};
 mod enum_decl_traits;
 mod handles;
 mod has_decl;

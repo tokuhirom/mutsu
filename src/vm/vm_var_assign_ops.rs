@@ -7,6 +7,22 @@ use crate::value::container_lock::ContainerStructGuard;
 /// marker helpers below may name it.
 pub(super) const BIND_INDEX_MARKER: &str = "__mutsu_bind_index_value";
 
+/// What a shaped array is filled from when `value` is assigned to it: one
+/// list, range or hash gives its elements even out of a `$` variable
+/// (`my $l = (1, 2); my @a[2]; @a = $l`), where a plain array takes it as one
+/// element.
+// Cost: O(1).
+pub(crate) fn shaped_store_source(value: Value) -> Value {
+    let value = value.deitemize_for_sigil_bind();
+    let bare = match value.view() {
+        ValueView::Seq(body) if body.view() == crate::value::SeqView::ItemSeq => {
+            Some(body.as_bare_seq_view())
+        }
+        _ => None,
+    };
+    bare.map_or(value, Value::seq_body)
+}
+
 impl Interpreter {
     /// Return the default fill value for a native type constraint.
     /// For `int`/`uint` variants returns `Value::int(0)`,
@@ -116,6 +132,7 @@ impl Interpreter {
         let Some(shape) = current.with_deref(crate::runtime::utils::shaped_array_shape) else {
             return Ok(None);
         };
+        let assigned = &shaped_store_source(assigned.clone());
         let has_own_shape = crate::runtime::utils::shaped_array_shape(assigned).is_some()
             || matches!(
                 assigned.view(),

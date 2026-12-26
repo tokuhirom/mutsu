@@ -141,6 +141,7 @@ pub fn parse_sub_traits_upto(mut input: &str, limit: Option<usize>) -> PResult<'
             continue;
         }
         if let Some(r) = keyword("is", r) {
+            crate::parser::stmt::decl::malformed_declarator::require_trait_name(r)?;
             let (r, _) = ws(r)?;
             // Parse the trait name (Raku identifier: may include hyphens and
             // apostrophes). A package-qualified type name (`is Path::Map(...)`)
@@ -428,13 +429,6 @@ pub fn parse_sub_traits_upto(mut input: &str, limit: Option<usize>) -> PResult<'
                 Some(base) if !base.contains('[') => format!("{base}[{type_name}]"),
                 _ => type_name,
             });
-            input = r;
-            continue;
-        }
-        if let Some(r) = r.strip_prefix("-->") {
-            let (r, _) = ws(r)?;
-            let (r, type_name) = parse_trait_type_name(r)?;
-            return_type = Some(type_name);
             input = r;
             continue;
         }

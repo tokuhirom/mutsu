@@ -396,6 +396,11 @@ impl Interpreter {
         if super::refused_argument::may_refuse(method, args)
             && !args.iter().any(is_failure)
         {
+            let defined =
+                self.type_object_arguments(target, method, args, super::undefined_argument::Form::Method)?;
+            if defined.is_some() {
+                return Ok(defined);
+            }
             if let Some(refusal) = self.argument_refusal(target, method, args) {
                 return Err(refusal);
             }
@@ -514,6 +519,9 @@ impl Interpreter {
     ) -> Result<Option<Vec<Value>>, RuntimeError> {
         if args.iter().any(is_failure) && function_reads_values(name) {
             args.iter().try_for_each(Self::unhandled_failure_error)?;
+        }
+        if let Some(read) = self.type_object_function_arguments(name, args)? {
+            return Ok(Some(read));
         }
         let bound = self.bind_core_candidate(name, args)?;
         let args = bound.as_deref().unwrap_or(args);
