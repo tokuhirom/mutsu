@@ -27,6 +27,7 @@ mod default_trait_check;
 mod attr_env_keys;
 mod builtins;
 mod runtime_element_var_meta;
+mod builtins_accessor_array_elem;
 mod builtins_accessor_elem_in_place;
 mod builtins_atomic;
 mod builtins_atomic_attr;

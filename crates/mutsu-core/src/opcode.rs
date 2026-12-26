@@ -2362,7 +2362,11 @@ pub enum OpCode {
     /// name). Emitted for a typed anonymous scalar `my T $` used as a value, so
     /// the constraint travels with the value (e.g. into a `Pair` value) and
     /// `.value = ...` can raise X::TypeCheck::Assignment.
-    WrapTypedContainer(u32),
+    WrapTypedContainer {
+        type_idx: u32,
+        /// The variable whose `is default` the container takes.
+        default_of: Option<u32>,
+    },
     /// Recursively flatten a list value into a real Array (like *@ slurpy).
     /// Used to populate @_ in bare if blocks.
     FlattenSlurpy,
@@ -6902,6 +6906,9 @@ pub enum InnerRoutineEscape {
 pub struct EvalScope {
     /// The variables those scopes declare, sorted.
     pub names: Vec<String>,
+    /// The terms among [`Self::names`] that name a type there, sorted: an
+    /// imported role, a `constant` of a type (`Compiler::bareword_names_type`).
+    pub type_terms: Vec<String>,
     /// The routines the blocks and routine bodies among them declare, which
     /// the code of the unit reaches through their `&name` bindings.
     pub routines: Vec<Symbol>,

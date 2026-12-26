@@ -106,7 +106,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         SOp::Nip => (2, 1),
         SOp::StrCmpRead { .. } => (0, 1),
         SOp::ReplaceBelow(n) => (usize::from(n) + 1, usize::from(n)),
-        SOp::AccessorElemStore(_) => (5, 1),
+        SOp::AccessorElemStore { .. } => (5, 1),
         SOp::VarTarget => (1, 1),
         SOp::SubscriptAdverb(lexchain) => (5 + usize::from(lexchain), 1),
         SOp::AggAccessor(..) => (1, 1),

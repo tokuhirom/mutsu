@@ -581,21 +581,14 @@ pub(in crate::parser::primary) fn process_q_escape<'a>(
             }
         }
         // \q/.../ — plain q (no interpolation)
-        let Some(first) = after_q.chars().next() else {
-            return Ok(None);
-        };
-        if !first.is_alphanumeric() && !first.is_whitespace() {
-            let flags = QuoteFlags::q_single();
-            if let Some(r) = parse_inline_quote(after_q, &flags)? {
-                let (after, expr) = r;
-                if !current.is_empty() {
-                    parts.push(Expr::Literal(crate::ast::Literal::str(std::mem::take(
-                        current,
-                    ))));
-                }
-                parts.push(expr);
-                return Ok(Some(after));
+        if let Some((after, expr)) = parse_inline_quote(after_q, &QuoteFlags::q_single())? {
+            if !current.is_empty() {
+                parts.push(Expr::Literal(crate::ast::Literal::str(std::mem::take(
+                    current,
+                ))));
             }
+            parts.push(expr);
+            return Ok(Some(after));
         }
     }
 
@@ -608,10 +601,17 @@ fn parse_inline_quote<'a>(
     input: &'a str,
     flags: &QuoteFlags,
 ) -> Result<Option<(&'a str, Expr)>, PError> {
+    // As for `q` itself, a parenthesis is a delimiter only after whitespace:
+    // `q(…)` is a call, so `\q(` starts no quote.
+    if input.starts_with('(') {
+        return Ok(None);
+    }
+    let input = input.trim_start();
     let Some(first) = input.chars().next() else {
         return Ok(None);
     };
-    if first.is_alphanumeric() || first.is_whitespace() {
+    // A colon starts an adverb, and is no delimiter.
+    if first.is_alphanumeric() || first == ':' {
         return Ok(None);
     }
     let mut flags = flags.clone();
@@ -742,48 +742,11 @@ fn try_interpolate_with_flags<'a>(
         return interpolate_var(rest, parts, current);
     }
 
-    if rest.starts_with('@') && flags.interp_array() {
-        if !flags.qq_mode {
-            // In selective :a mode, a bare `@name` stays literal; it interpolates
-            // only when followed by a postcircumfix `[...]` or a `.method` call.
-            let after_at = &rest[1..];
-            if after_at.starts_with('*') || after_at.starts_with('!') || after_at.starts_with('?') {
-                // twigil — skip to name
-            } else {
-                let name_end = after_at
-                    .find(|c: char| !c.is_alphanumeric() && c != '_' && c != '-')
-                    .unwrap_or(after_at.len());
-                if name_end == 0 {
-                    return Ok(None);
-                }
-                let after_name = &after_at[name_end..];
-                if !after_name.starts_with('[') && !after_name.starts_with('.') {
-                    return Ok(None); // bare @name without postcircumfix or method call
-                }
-            }
-        }
-        return interpolate_var(rest, parts, current);
-    }
-
-    if rest.starts_with('%') && flags.interp_hash() {
-        if !flags.qq_mode {
-            // In selective :h mode, a bare `%name` stays literal; it interpolates
-            // only with a postcircumfix `<...>` / `{...}` or a `.method` call.
-            let after_pct = &rest[1..];
-            let name_end = after_pct
-                .find(|c: char| !c.is_alphanumeric() && c != '_' && c != '-')
-                .unwrap_or(after_pct.len());
-            if name_end == 0 {
-                return Ok(None);
-            }
-            let after_name = &after_pct[name_end..];
-            if !after_name.starts_with('<')
-                && !after_name.starts_with('{')
-                && !after_name.starts_with('.')
-            {
-                return Ok(None);
-            }
-        }
+    // A bare `@name` / `%name` stays literal: `interpolate_var` wants a
+    // subscript or a call after it, in `:a` / `:h` as in `qq`.
+    if (rest.starts_with('@') && flags.interp_array())
+        || (rest.starts_with('%') && flags.interp_hash())
+    {
         return interpolate_var(rest, parts, current);
     }
 

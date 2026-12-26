@@ -45,8 +45,8 @@ impl Interpreter {
 
     /// Drop from a `GLOBAL` stash build the entries a module merge put there:
     /// a module's top-level packages the program did not declare under the
-    /// same name, imported routines, and an `EXPORT` package only modules
-    /// exported into.
+    /// same name, and imported routines, unless a `merge-symbols` put
+    /// them there.
     // Cost: O(s + t + c), s = stash entries, t and c as `module_merge_tops`
     // and `program_declared_tops`.
     pub(super) fn drop_module_merges_from_global(&self, symbols: &mut ValueMap) {
@@ -56,11 +56,8 @@ impl Interpreter {
         } else {
             self.program_declared_tops()
         };
-        let keep_export = symbols.contains_key("EXPORT") && self.program_exports_from_global();
+        let published = self.module.published_globalish_tops();
         symbols.retain(|key, _| {
-            if key == "EXPORT" {
-                return keep_export;
-            }
             if let Some(routine) = key.strip_prefix('&') {
                 return !self.module.global_routine_from_module_merge(routine);
             }
@@ -70,43 +67,42 @@ impl Interpreter {
             let Some(sym) = Symbol::lookup(key) else {
                 return true;
             };
-            !tops.contains(&sym) || program.contains(&sym)
+            !tops.contains(&sym) || program.contains(&sym) || published.contains(&sym)
         });
     }
 
-    /// Whether a root-package export (`GLOBAL::EXPORT`) is the program's own
-    /// rather than only a package-less module's (`sub f is export` in a file
-    /// with no `unit` declarator).
-    // Cost: O(e + r), e = root-package exports, r = registered routines.
-    fn program_exports_from_global(&self) -> bool {
-        let global = crate::symbol::wk::global_package();
-        if self
-            .module
-            .world.exported_vars.read()
-            .get("GLOBAL")
-            .is_some_and(|vars| !vars.is_empty())
-        {
-            return true;
+    /// List the `our` subsets of `package` in its stash: a module's body
+    /// leaves no env binding for one, as it leaves none for a class.
+    // Cost: O(t), t = registered subsets.
+    pub(super) fn add_subset_members(&self, package: &str, symbols: &mut ValueMap) {
+        let is_global = Symbol::intern(package) == crate::symbol::wk::global_package();
+        let registry = self.types.registry();
+        for name in registry.subsets.keys() {
+            if name.contains('\0')
+                || registry.has_lexical_type_key_for(name)
+                || self.types.is_my_scoped_package_item(name)
+                || (package != "MY" && !is_global && self.types.package_stash_hidden.contains(name))
+            {
+                continue;
+            }
+            // A core subset (`UInt`) lives in the setting. The program's own
+            // are in its env; a module's are known by the load that made them.
+            if is_global && !self.module.is_module_declared_package(name) {
+                continue;
+            }
+            let Some(rest) = crate::runtime::accessors_stash::stash_member_tail(name, package)
+            else {
+                continue;
+            };
+            if rest.is_empty() || crate::runtime::accessors_stash_keyed::is_anon_declaration_key(rest) {
+                continue;
+            }
+            let member = crate::runtime::accessors_stash::stash_tail_sub_package(rest).unwrap_or(rest);
+            symbols.entry(member.to_string()).or_insert_with(|| {
+                Value::package(Symbol::intern(&Self::qualify_stash_name(package, member)))
+            });
         }
-        let exported_subs_r = self.module.world.exported_subs.read();
-        let Some(subs) = exported_subs_r.get("GLOBAL") else {
-            return false;
-        };
-        let units = self.module.loaded_module_units();
-        let registry = self.types.routines();
-        subs.keys().any(|name| {
-            let name = Symbol::intern(name);
-            // `GLOBAL` routines never defer (ADR-21203 §2.2).
-            !registry.functions.iter_materialized().map(|(_, def)| def).any(|def| {
-                def.package == global
-                    && def.name == name
-                    && self.io.routine_declared_in_units(def, &units)
-            })
-        })
     }
-
-
-
 
     /// The modules merged at the running compunit's top level, plus those a
     /// block-level merge live in the env merged: what the unit's root pad (or
@@ -145,7 +141,7 @@ impl crate::runtime::module_state::ModuleState {
     /// Whether the type or package `name` is a module's own declaration, as
     /// far as the module-load provenance tables know (ADR-11136, #7797).
     // Cost: O(1), three set probes.
-    fn is_module_declared_package(&self, name: &str) -> bool {
+    pub(super) fn is_module_declared_package(&self, name: &str) -> bool {
         self.world.module_visibility.read()
             .module_declared_types
             .contains(name)
@@ -178,6 +174,32 @@ impl crate::runtime::module_state::ModuleState {
             .collect()
     }
 
+    /// The top-level names of the modules whose symbols a `merge-symbols` put
+    /// into `GLOBAL` (`globalish_published`), second units' packages included.
+    // Cost: O(1) when nothing was merged so; else O(n + g), n = attributed
+    // names, g = packages those modules granted.
+    fn published_globalish_tops(&self) -> HashSet<Symbol> {
+        let visibility = self.world.module_visibility.read();
+        let replaced = self.world.second_units.read().replaced.clone();
+        if visibility.globalish_published.is_empty() {
+            return replaced;
+        }
+        let granted = visibility
+            .globalish_published
+            .iter()
+            .filter_map(|module| module.with_str(|m| visibility.module_granted_packages.get(m)))
+            .flatten()
+            .map(|package| crate::qualified::segments(Symbol::intern(package))[0]);
+        visibility
+            .module_name_providers
+            .iter()
+            .filter(|(_, module)| visibility.globalish_published.contains(module))
+            .map(|(name, _)| *name)
+            .chain(granted)
+            .chain(replaced)
+            .collect()
+    }
+
     /// Whether `GLOBAL`'s routine entry `&name` is only there because of an
     /// import or a module's package-less `our sub`, both of which rakudo keeps
     /// out of `GLOBAL`.
@@ -187,10 +209,25 @@ impl crate::runtime::module_state::ModuleState {
             crate::qualified::qualified(crate::symbol::wk::global_package(), Symbol::intern(name));
         self.imported_routine_aliases.contains(&qualified)
             || Symbol::lookup(name).is_some_and(|sym| {
-                self.world.module_visibility.read()
+                let visibility = self.world.module_visibility.read();
+                visibility
                     .module_routine_providers
-                    .contains_key(&sym)
+                    .get(&sym)
+                    .is_some_and(|module| !visibility.globalish_published.contains(module))
             })
+    }
+
+    /// The compunits of the loaded modules whose symbols no `merge-symbols`
+    /// put into `GLOBAL`.
+    // Cost: O(m), m = loaded modules.
+    pub(super) fn unpublished_module_units(&self) -> HashSet<Symbol> {
+        let visibility = self.world.module_visibility.read();
+        visibility
+            .module_units
+            .iter()
+            .filter(|(module, _)| !visibility.globalish_published.contains(module))
+            .map(|(_, unit)| *unit)
+            .collect()
     }
 
     /// The compunits of the loaded modules.

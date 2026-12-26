@@ -52,7 +52,8 @@ pub(crate) struct RoleDef {
     /// from a same-named constructor argument, so `Type.new(exception =>
     /// $x)` left `$!exception` undefined.
     pub(crate) attribute_built: HashMap<String, crate::ast::BuiltTrait>,
-    pub(crate) methods: HashMap<String, Vec<MethodDef>>,
+    /// The methods by name, in the order the role's body declares them.
+    pub(crate) methods: super::declared_map::DeclaredMap<Vec<MethodDef>>,
     pub(crate) is_stub_role: bool,
     pub(crate) is_hidden: bool,
     /// Captured environment for evaluating attribute defaults in closures.

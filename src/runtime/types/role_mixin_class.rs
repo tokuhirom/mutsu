@@ -470,7 +470,7 @@ impl Interpreter {
             let Some(role) = self.types.registry().roles.get(role_name).cloned() else {
                 continue;
             };
-            for (method_name, defs) in &role.methods {
+            for (method_name, defs) in role.methods.iter() {
                 if method_name == "BUILD" || method_name == "TWEAK" {
                     continue;
                 }

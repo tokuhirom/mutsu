@@ -145,7 +145,12 @@ pub fn finish_composed_unit(
 /// deferred `X::Obsolete`, which rakudo throws while compiling), not a gap in
 /// the conversion, and passes through unchanged.
 fn refusal(err: ParseFailure) -> ParseFailure {
-    if err.exception.is_some() {
+    // So does one whose message names its exception: the text of a heredoc or of
+    // an `s///` replacement is read here.
+    let names_exception = ["X::", "Confused. "]
+        .iter()
+        .any(|start| err.message.starts_with(start));
+    if err.exception.is_some() || names_exception {
         return err;
     }
     ParseFailure::new(format!(

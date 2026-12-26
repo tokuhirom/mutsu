@@ -151,8 +151,8 @@ impl Interpreter {
 /// The methods every enum has of its own, as rakudo's `EnumHOW` composes them
 /// (`Day.^methods(:local)`).
 const ENUM_METHODS: &[&str] = &[
-    "ACCEPTS", "CALL-ME", "COERCE", "Int", "Numeric", "Real", "WHICH", "clone", "enums", "gist",
-    "key", "kv", "new", "pair", "pick", "pred", "raku", "roll", "succ", "value",
+    "new", "enums", "pair", "CALL-ME", "COERCE", "pred", "succ", "clone", "Str", "kv", "gist",
+    "raku", "pick", "roll", "Numeric", "Int", "Real", "WHICH", "ACCEPTS", "key", "value",
 ];
 
 impl crate::runtime::type_state::TypeState {
@@ -166,9 +166,9 @@ impl crate::runtime::type_state::TypeState {
         let mut names = ENUM_METHODS.to_vec();
         if variants
             .first()
-            .is_none_or(|(_, value)| value.marker_role().is_some())
+            .is_some_and(|(_, value)| value.marker_role().is_none())
         {
-            names.push("Str");
+            names.retain(|name| *name != "Str");
         }
         Some(names)
     }

@@ -47,6 +47,35 @@ pub(super) fn refuse_subscript(error: PError, text: &str) {
     });
 }
 
+/// The error for the subscript `text` starts with, when nothing closes it:
+/// `"$x<y"`. The text of a `<<` or `«` one runs on to the end of the source,
+/// so rakudo misses the quote's own closer.
+// Cost: O(n), n = length of the text up to the closer.
+pub(super) fn unclosed_words(text: &str) -> Option<PError> {
+    use crate::parser::primary::{container::fail_goal_error, current_line_number};
+    let two = [("<<", ">>"), ("«", "»")]
+        .into_iter()
+        .find_map(|(open, close)| Some((text.strip_prefix(open)?, close)));
+    if let Some((words, close)) = two {
+        return (!words.contains(close)).then(|| {
+            fail_goal_error(
+                "double quotes",
+                "'\"'",
+                current_line_number(text),
+                Some(&text[text.len()..]),
+            )
+        });
+    }
+    let words = text.strip_prefix('<')?;
+    (!words.contains('>')).then(|| {
+        let line = current_line_number(text);
+        PError::fatal_at(
+            crate::parser::unclosed::word_subscript('<', '>', line),
+            words,
+        )
+    })
+}
+
 /// [`try_interpolate_var`], with the compile error of a term rakudo refuses.
 // Cost: that of `try_interpolate_var`.
 pub fn interpolate_var<'a>(

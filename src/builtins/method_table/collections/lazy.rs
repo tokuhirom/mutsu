@@ -133,7 +133,7 @@ pub(super) fn race(
 /// assigning it to an array keeps it lazy; `lazy { ... }` is a thunk that
 /// runs its block on first access. A `Hash` or `Map` becomes a lazy `Seq` of
 /// its pairs. A `LazyList` that is not lazy is the interpreter's.
-// Cost: O(e) for an eager list, a finite range or a hash (its elements are
+// Cost: O(e) for a List, a finite range or a hash (its elements are
 // copied once), e = elements; O(1) otherwise.
 pub(crate) fn lazy(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     // A `Seq.new($iterator)` that has not been pulled: `.lazy` takes the
@@ -169,6 +169,16 @@ pub(crate) fn lazy(target: &Value, _args: &[Value]) -> Option<Result<Value, Runt
             return Some(Ok(retag_lazy_list(&list)));
         }
         return Some(Ok(target.clone()));
+    }
+    // An Array is read as the list is, so a write to an element that has not
+    // been read yet, or a push, is seen (#23277). A List cannot change.
+    if matches!(target.view(), ValueView::Array(_, kind) if kind.is_real_array()) {
+        return Some(Ok(Value::lazy_list(crate::gc::Gc::new(
+            crate::value::LazyList::new_index_pipe(
+                target.clone(),
+                crate::value::IndexTransform::Identity,
+            ),
+        ))));
     }
     let items = if matches!(target.view(), ValueView::Package(_)) {
         vec![target.clone()]

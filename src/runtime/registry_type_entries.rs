@@ -365,7 +365,7 @@ impl Registry {
             // Keyed by short name and filled only by an `is repr('VMArray')`
             // / `is repr('VMHash')` declaration, which a minted type is not.
             vmarray_classes: _,
-            async_repr_classes,
+            named_repr_classes,
             vmhash_classes: _,
             hidden_classes,
             implementation_detail_types,
@@ -400,11 +400,15 @@ impl Registry {
             // In-flight declaration state of the creating thread.
             pending_class_compose: _,
             composed_classes,
+            methods_at_compose,
             minted_type_names,
+            minted_types,
             // In-flight: cleared for a type when it composes.
             pending_multi_methods: _,
             // In-flight: installed for a type when it composes.
             deferred_multi_methods: _,
+            // In-flight: applied to a type when it composes.
+            deferred_roles: _,
             attr_trait_composed,
             declaring_role_ids,
             // In-flight declaration state of the creating thread.
@@ -533,7 +537,7 @@ impl Registry {
         copy(native_decls, &mut dst.native_decls, names);
         copy(array_types, &mut dst.array_types, names);
         copy(role_array_type_args, &mut dst.role_array_type_args, names);
-        copy(async_repr_classes, &mut dst.async_repr_classes, names);
+        copy(named_repr_classes, &mut dst.named_repr_classes, names);
         copy(hidden_classes, &mut dst.hidden_classes, names);
         copy(
             implementation_detail_types,
@@ -567,7 +571,9 @@ impl Registry {
         copy(grammar_custom_how, &mut dst.grammar_custom_how, names);
         copy(class_find_method_how, &mut dst.class_find_method_how, names);
         copy(composed_classes, &mut dst.composed_classes, names);
+        copy(methods_at_compose, &mut dst.methods_at_compose, names);
         copy(minted_type_names, &mut dst.minted_type_names, names);
+        copy(minted_types, &mut dst.minted_types, names);
         copy(attr_trait_composed, &mut dst.attr_trait_composed, names);
         copy(declaring_role_ids, &mut dst.declaring_role_ids, names);
         copy(class_composed_roles, &mut dst.class_composed_roles, names);

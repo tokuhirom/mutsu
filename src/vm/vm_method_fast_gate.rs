@@ -227,7 +227,14 @@ impl Interpreter {
                     args,
                     base_is_instance,
                     method_def.named_fast(idx),
-                )
+                ) || (base_is_instance
+                    // An omitted `:$!x = Num` whose type name is at hand: the
+                    // fast binder stores the type object.
+                    && crate::vm::vm_method_lean_frame::lean_attributive_named_ok(
+                        method_def, idx, pd,
+                    )
+                    && !crate::vm::vm_method_default_prologue::named_param_supplied(pd, args)
+                    && self.omitted_type_default(method_def, idx).is_some())
             });
             // An attributive parameter whose value the attribute cannot take as
             // it is.

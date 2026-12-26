@@ -809,6 +809,7 @@ impl Interpreter {
                 | "private_method_names"
                 | "find_private_method"
                 | "private_methods"
+                | "role_typecheck_list"
                 | "submethod_table"
         ) {
             // A real `Method` object in Rakudo (`Routine`-typed parameters, e.g.

@@ -276,7 +276,7 @@ impl OpCode {
             | OpCode::DeitemizeZen
             | OpCode::ItemizeVar { .. }
             | OpCode::WrapScalar
-            | OpCode::WrapTypedContainer(..)
+            | OpCode::WrapTypedContainer { .. }
             | OpCode::NotThreaded
             | OpCode::BoolCoerce
             | OpCode::WrapVarRef { .. }

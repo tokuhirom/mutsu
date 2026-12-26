@@ -463,7 +463,7 @@ impl Interpreter {
         let index = crate::vm::vm_var_ops::failure_subscript(index, is_positional)?;
         let index = if is_positional {
             self.itemized_as_single_subscript(index, true)?
-        } else if matches!(index.view(), ValueView::Instance { .. }) || Self::key_is_code(&index) {
+        } else if Self::index_runs_str(&index) {
             // An object is the key its `.Str` names, as on the plain read.
             self.hash_key_through_user_str(&target, index)?
         } else {
@@ -1735,6 +1735,12 @@ impl Interpreter {
         } else {
             index
         };
+        // The keys a lazy or deferred list yielded just now.
+        let index = if is_positional || !matches!(index.view(), ValueView::Array(..)) {
+            index
+        } else {
+            self.hash_key_through_user_str(&target, index)?
+        };
         // Itemized arrays ($[...]) used as indices should be numified (for
         // positional access) or stringified (for associative access) rather
         // than treated as slices. A role's `[...]` is parameterisation, not
@@ -2070,7 +2076,7 @@ impl Interpreter {
             // arm rather than the one-element rule.
             (_, ValueView::Whatever)
                 if is_positional
-                    && !matches!(target.view(), ValueView::Mixin(..))
+                    && (!target.is_mixin_value() || target.is_one_element_scalar())
                     && target.is_one_element_under_positional_subscript() =>
             {
                 // Decontainerized first, so a hash held in a `$` still lists its
@@ -2090,25 +2096,20 @@ impl Interpreter {
                 one_element_positional_read(&target, &index)
             }
             // A RANGE slice of the same one-element list. Unlike the single-index
-            // read, which answers a Failure, an out-of-range range THROWS
-            // eagerly — `'foo'[2..3]` is X::OutOfRange with `got => 2`
-            // (roast S02-types/lists.t) — and it must not reify a lazy range
-            // (`'foo'[2..*]`) to discover that. The range is checked by its
-            // start, because index 0 is the only one in range.
+            // read, which answers a Failure, a range that names a place other
+            // than 0 THROWS eagerly — `'foo'[2..3]` is X::OutOfRange with
+            // `got => 2` (roast S02-types/lists.t) — and it must not reify a
+            // lazy range (`'foo'[2..*]`) to discover that.
             (_, _)
                 if is_positional
                     && target.is_one_element_under_positional_subscript()
                     && index.is_range() =>
             {
-                let start = range_start_index(&index);
-                if start >= 1 {
-                    return Err(RuntimeError::out_of_range(
-                        "Index",
-                        Value::int(start),
-                        "0..0",
-                    ));
+                if one_element_range_is_empty(&index)? {
+                    Value::array(Vec::new())
+                } else {
+                    Value::array(vec![one_element_positional_read(&target, &Value::int(0))])
                 }
-                Value::array(vec![one_element_positional_read(&target, &Value::int(0))])
             }
             // Whatever (*) index on Array: @a[*] returns all elements as a List
             (ValueView::Array(items, _), ValueView::Whatever) => {
@@ -3284,6 +3285,19 @@ impl Interpreter {
                     .deref_container();
                 if result.is_nil() { default } else { result }
             }
+            // An allomorph is a scalar, whatever the key: `<42>{0}`.
+            (ValueView::Mixin(..), _)
+                if !is_positional && crate::value::types::is_plain_allomorph(&target) =>
+            {
+                let refused = || crate::runtime::any_at_key_value(&target);
+                match index.view() {
+                    ValueView::Array(keys, kind) if !kind.is_itemized() => {
+                        Value::array(keys.iter().map(|_| refused()).collect())
+                    }
+                    ValueView::Whatever => Value::array(vec![refused()]),
+                    _ => refused(),
+                }
+            }
             // A role-punned Positional value is represented as a Mixin rather
             // than an Instance.  Keep the same slice semantics as the class
             // path below: a Range subscript is a series of scalar AT-POS
@@ -4248,7 +4262,9 @@ pub(super) fn range_start_index(index: &Value) -> i64 {
     match index.view() {
         ValueView::Range(a, _) | ValueView::RangeExcl(a, _) => a,
         ValueView::RangeExclStart(a, _) | ValueView::RangeExclBoth(a, _) => a + 1,
-        ValueView::GenericRange { start, .. } => start.to_f64() as i64,
+        ValueView::GenericRange {
+            start, excl_start, ..
+        } => start.to_f64() as i64 + i64::from(excl_start),
         _ => 0,
     }
 }
@@ -4297,6 +4313,61 @@ pub(super) fn numeric_index_to_int(n: &Value) -> i64 {
     match n.view() {
         ValueView::Int(i) => i,
         _ => n.to_f64().trunc() as i64,
+    }
+}
+
+/// Whether the range `index` names no place at all of a list of one element.
+/// A range that names a place other than 0 is the X::OutOfRange of the first
+/// such place, except that an endless range stops at the end of the list.
+// Cost: O(1).
+pub(crate) fn one_element_range_is_empty(index: &Value) -> Result<bool, RuntimeError> {
+    // The half-open window of places; an endless range has no `last`.
+    let (first, last) = if crate::builtins::is_infinite_range(index) {
+        (range_start_index(index), None)
+    } else {
+        let (first, last) = match index.view() {
+            ValueView::GenericRange {
+                start,
+                end,
+                excl_start,
+                excl_end,
+            } => generic_range_window(
+                generic_range_endpoint_as_f64(start),
+                generic_range_endpoint_as_f64(end),
+                excl_start,
+                excl_end,
+            ),
+            _ => match range_params(index) {
+                Some((start, end, _, excl_end)) => {
+                    (start, end.saturating_add(i64::from(!excl_end)))
+                }
+                None => return Ok(false),
+            },
+        };
+        (first, Some(last))
+    };
+    let outside = match last {
+        Some(last) if last <= first => return Ok(true),
+        // `0^..*` starts just past the end of the list.
+        None if first == 1 && range_excludes_start(index) => return Ok(true),
+        _ if first != 0 => first,
+        Some(last) if last > 1 => 1,
+        _ => return Ok(false),
+    };
+    Err(RuntimeError::out_of_range(
+        "Index",
+        Value::int(outside),
+        "0..0",
+    ))
+}
+
+/// Whether `range` leaves its start out.
+// Cost: O(1).
+fn range_excludes_start(range: &Value) -> bool {
+    match range.view() {
+        ValueView::RangeExclStart(..) | ValueView::RangeExclBoth(..) => true,
+        ValueView::GenericRange { excl_start, .. } => excl_start,
+        _ => false,
     }
 }
 

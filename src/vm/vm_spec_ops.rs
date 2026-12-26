@@ -346,9 +346,10 @@ pub(super) enum SOp {
     PosArg,
     /// `$o.acc{$k} = v` (`__mutsu_index_assign_method_lvalue`, five
     /// arguments): the store into a public `%` attribute's Hash through its
-    /// generated accessor, by `try_accessor_hash_elem_store_lane`; body op
-    /// `at` is the call.
-    AccessorElemStore(u16),
+    /// generated accessor, by `try_accessor_hash_elem_store_lane`; with
+    /// `positional`, `$o.acc[$i] = v` into an `@` attribute's Array, by
+    /// `try_accessor_array_elem_store_lane`. Body op `at` is the call.
+    AccessorElemStore { at: u16, positional: bool },
     /// The target variable of `$v.acc{$k} = e` (`WrapVarRef`, whose VarRef
     /// only an element store through an accessor consumes): kept as its
     /// value, a plain object; anything else leaves the op to the frame.

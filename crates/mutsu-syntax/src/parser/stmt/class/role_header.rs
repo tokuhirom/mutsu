@@ -115,6 +115,9 @@ pub(super) fn parse<'a>(declared: &str, mut rest: &'a str) -> PResult<'a, Header
                 // the value rather than newly wiring it into trait_mod:<is>
                 // dispatch, which would misfire on unrelated user-defined
                 // trait_mod:<is> candidates that don't accept a `:$repr`).
+                if trait_name == "repr" {
+                    super::class_decl::repr_name(r)?;
+                }
                 let r = if r.starts_with('<') {
                     parse_trait_angle_arg(r)?.0
                 } else {

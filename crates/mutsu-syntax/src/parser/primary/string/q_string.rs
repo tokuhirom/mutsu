@@ -310,6 +310,8 @@ fn quoted_content(
         && delim_char != '\''
         && !flags.has_interpolation()
         && !flags.full_backslash()
+        // `\qq[…]` and its family re-quote their body, whatever the delimiter.
+        && !content.contains("\\q")
     {
         let processed = process_q_escapes(content, delim_char);
         let expr = Expr::Literal(literal_str(processed));

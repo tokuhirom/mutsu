@@ -207,7 +207,7 @@ pub fn try_embedded_qw(rest: &str) -> Result<Option<(&str, Expr)>, PError> {
         let Some(open) = after_marker.chars().next() else {
             continue;
         };
-        if open.is_alphanumeric() || open.is_whitespace() {
+        if open.is_alphanumeric() || open.is_whitespace() || open == '(' {
             continue;
         }
         let parsed = if let Some(close) = unicode_bracket_close(open) {

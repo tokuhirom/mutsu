@@ -801,6 +801,19 @@ impl ParamDef {
         self.slurpy || self.double_slurpy || self.onearg
     }
 
+    /// Whether the parameter is declared `is NAME`.
+    // Cost: O(t), t = traits.
+    pub fn has_trait(&self, name: &str) -> bool {
+        self.traits.iter().any(|t| t == name)
+    }
+
+    /// Whether a multi candidate with this parameter is preferred for an
+    /// itemized argument: `@a is item`, `:%h is item`.
+    // Cost: O(t), t = traits.
+    pub fn prefers_item(&self) -> bool {
+        self.name.starts_with(['@', '%']) && !self.is_variadic() && self.has_trait("item")
+    }
+
     /// True when this parameter binds the CALLER's container rather than a value
     /// copy: an explicit `is raw` / `is rw`, or a plain **sigilless** parameter
     /// (`\p`), which Raku defines as implicitly raw.
@@ -4239,6 +4252,7 @@ pub mod placeholders;
 mod plain_dynamic_names;
 pub mod prefix_phaser_decls;
 pub mod react_close;
+pub mod repr_name;
 pub mod role_our_scope;
 pub mod routine_trait;
 pub mod shaped_decl;

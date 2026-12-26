@@ -391,52 +391,10 @@ impl Interpreter {
                 }
             }
         }
-        // A 3+-arg set reduction takes its result mutability from the first
-        // operand (captured before promotion below may strip it).
-        let multi_set_mutable = is_set_op && args.len() > 2 && set_result_mutability(&args[0]);
-        // For set operators with 3+ args, promote all to the highest set type first.
-        // In Raku, infix:<(-)>(Set, Set, Mix) promotes all to Mix before reducing.
-        let args = if is_set_op && args.len() > 2 {
-            let set_level = |v: &Value| -> u8 {
-                match v.view() {
-                    ValueView::Mix(..) => 2,
-                    ValueView::Bag(..) => 1,
-                    _ => 0,
-                }
-            };
-            let max_level = args.iter().map(&set_level).max().unwrap_or(0);
-            if max_level > 0 {
-                args.iter()
-                    .map(|item| {
-                        let level = set_level(item);
-                        if level < max_level {
-                            match max_level {
-                                2 => self
-                                    .call_method_with_values(item.clone(), "Mix", vec![])
-                                    .unwrap_or_else(|_| item.clone()),
-                                1 => self
-                                    .call_method_with_values(item.clone(), "Bag", vec![])
-                                    .unwrap_or_else(|_| item.clone()),
-                                _ => item.clone(),
-                            }
-                        } else {
-                            item.clone()
-                        }
-                    })
-                    .collect()
-            } else {
-                args
-            }
-        } else {
-            args
-        };
-        // Multi-arg symmetric difference is NOT a left-fold.
-        // For each key, the result weight = max_weight - second_max_weight.
-        if matches!(op, "(^)" | "⊖") && args.len() > 2 {
-            return Ok(with_set_mutability(
-                crate::runtime::utils::set_sym_diff_multi(&args),
-                multi_set_mutable,
-            ));
+        if args.len() > 2
+            && let Some(op) = crate::runtime::SetOp::from_op(op)
+        {
+            return self.set_op_chain(op, &args);
         }
         let mut acc = args[0].clone();
         for rhs in &args[1..] {

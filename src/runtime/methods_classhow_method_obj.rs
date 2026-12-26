@@ -19,8 +19,50 @@ impl Interpreter {
         // A public attribute's auto-generated accessor is not yet installed
         // while `class_name`'s custom-HOW `compose` hook is still running
         // (see `classes_composing_accessors`'s doc comment, #8836).
-        if !self.types.classes_composing_accessors.contains(class_name) {
-            // First add accessor methods for public attributes (in order)
+        let accessors_installed = !self.types.classes_composing_accessors.contains(class_name);
+        if accessors_installed {
+            // Class-level attributes (`my $.x` / `our $.x`) also get a reader
+            // accessor, but they are never entries of `class_def.attributes`
+            // (real Raku: `Foo.^attributes` is empty for one of these — the
+            // declaration is a class-scoped lexical, not an instance attribute).
+            // Every name here is public by construction (a `!`-twigil is a parse
+            // error on `my`/`our`), so no `is_public` gate is needed. The
+            // declaration itself installs it, so it precedes the methods.
+            for attr_name in class_def.class_level_attrs.keys() {
+                if registry
+                    .user_method_overloads(class_name, attr_name)
+                    .is_none()
+                {
+                    result.push(self.make_native_method_object(attr_name, class_name));
+                }
+            }
+        }
+        // Then the explicit methods, up to those added after the class was
+        // composed. The overload data comes from the canonical
+        // `Registry::method_entries[(owner, name)].user_candidates` table
+        // (ADR-0019 Phase F box F1 item 1); the name enumeration itself is the
+        // canonical reverse index (F4c-1: `owner_method_names`).
+        let names = registry.owner_method_names(class_name);
+        let declared = registry
+            .methods_at_compose
+            .get(class_name)
+            .map_or(names.len(), |count| (*count).min(names.len()));
+        let mut delegated = Vec::new();
+        for method_name in &names[..declared] {
+            let is_delegated = registry
+                .user_method_overloads(class_name, method_name.as_str())
+                .is_some_and(|defs| defs.first().is_some_and(|def| def.delegation.is_some()));
+            let list = if is_delegated {
+                &mut delegated
+            } else {
+                &mut *result
+            };
+            self.push_class_method(class_name, *method_name, include_private, list);
+        }
+        self.collect_grammar_token_methods(class_name, result);
+        // Composing the class adds the accessors of its public attributes, the
+        // methods their `handles` names, and then `POPULATE`.
+        if accessors_installed {
             for attr in &class_def.attributes {
                 if attr.is_public
                     && registry
@@ -32,59 +74,78 @@ impl Interpreter {
                     );
                 }
             }
-            // Class-level attributes (`my $.x` / `our $.x`) also get a reader
-            // accessor, but they are never entries of `class_def.attributes`
-            // (real Raku: `Foo.^attributes` is empty for one of these — the
-            // declaration is a class-scoped lexical, not an instance attribute).
-            // Every name here is public by construction (a `!`-twigil is a parse
-            // error on `my`/`our`), so no `is_public` gate is needed.
-            for attr_name in class_def.class_level_attrs.keys() {
-                if registry
-                    .user_method_overloads(class_name, attr_name)
-                    .is_none()
-                {
-                    result.push(self.make_native_method_object(attr_name, class_name));
-                }
-            }
         }
-        // Then add explicit methods. The overload data comes from the
-        // canonical `Registry::method_entries[(owner, name)].user_candidates`
-        // table (ADR-0019 Phase F box F1 item 1); the name enumeration itself
-        // is the canonical reverse index (F4c-1: `owner_method_names`,
-        // zero-mismatch shadow-checked against `ClassDef::methods.keys()`
-        // across the full local `t/` suite before this cutover).
-        for method_name in registry.owner_method_names(class_name) {
-            let method_name = method_name.resolve();
-            let Some(overloads) = registry.user_method_overloads(class_name, &method_name) else {
-                continue;
-            };
-            if overloads.is_empty() {
-                continue;
-            }
-            // Skip private methods unless :private
-            let first = &overloads[0];
-            if first.is_private && !include_private {
-                continue;
-            }
-            let is_multi = overloads.len() > 1;
-            let return_type = first.return_type.clone();
-            let method_obj = self.make_method_object_with_owner(
-                &method_name,
-                first,
-                is_multi,
-                return_type,
-                Some(&overloads),
-                Some(class_name),
-            );
-            result.push(method_obj);
+        result.append(&mut delegated);
+        if registry.has_composed_populate(class_name) {
+            result.push(self.make_native_method_object("POPULATE", "Any"));
+        }
+        for method_name in &names[declared..] {
+            self.push_class_method(class_name, *method_name, include_private, result);
         }
         // Also include native (built-in) methods
         for native_name in &class_def.native_methods {
             let method_obj = self.make_native_method_object(native_name, class_name);
             result.push(method_obj);
         }
-        drop(registry);
-        self.collect_grammar_token_methods(class_name, result);
+    }
+
+    /// Append the object of the method `method_name` that `class_name` itself
+    /// declares. A private method only with `include_private`, and a `^name`
+    /// method, which belongs to the metaobject, never.
+    // Cost: O(c), c = the method's candidates.
+    fn push_class_method(
+        &self,
+        class_name: &str,
+        method_name: Symbol,
+        include_private: bool,
+        result: &mut Vec<Value>,
+    ) {
+        let method_name = method_name.resolve();
+        if method_name.starts_with('^') {
+            return;
+        }
+        let overloads = self
+            .types
+            .registry()
+            .user_method_overloads(class_name, &method_name);
+        let Some(overloads) = overloads else {
+            return;
+        };
+        let Some(first) = overloads.first() else {
+            return;
+        };
+        if first.is_private && !include_private {
+            return;
+        }
+        result.push(self.make_method_object_with_owner(
+            &method_name,
+            first,
+            overloads.len() > 1,
+            first.return_type.clone(),
+            Some(&overloads),
+            Some(class_name),
+        ));
+    }
+
+    /// The submethods of `class_name` once more: `.^methods` lists those of
+    /// every parent a second time, from the parent's submethod table.
+    // Cost: O(m), m = methods declared directly on the class.
+    pub(super) fn collect_inherited_submethods(&self, class_name: &str, result: &mut Vec<Value>) {
+        let registry = self.types.registry();
+        if !registry.classes.contains_key(class_name) {
+            return;
+        }
+        for method_name in registry.owner_method_names(class_name) {
+            let is_submethod = registry
+                .user_method_overloads(class_name, method_name.as_str())
+                .is_some_and(|defs| defs.first().is_some_and(|def| def.is_submethod));
+            if is_submethod {
+                self.push_class_method(class_name, method_name, false, result);
+            }
+        }
+        if registry.has_composed_populate(class_name) {
+            result.push(self.make_native_method_object("POPULATE", "Any"));
+        }
     }
 
     /// Build the class's own method table (`.^method_table`): the methods
@@ -222,16 +283,7 @@ impl Interpreter {
         result: &mut Vec<Value>,
     ) {
         if let Some(role_def) = self.types.registry().roles.get(role_name) {
-            // Add accessor methods for public attributes
-            for attr in &role_def.attributes {
-                if attr.is_public && !role_def.methods.contains_key(&attr.name) {
-                    result.push(
-                        self.make_native_accessor_method_object(&attr.name, role_name, attr.is_rw),
-                    );
-                }
-            }
-            // Add explicit methods
-            for (method_name, overloads) in &role_def.methods {
+            for (method_name, overloads) in role_def.methods.iter() {
                 if overloads.is_empty() {
                     continue;
                 }
@@ -250,6 +302,14 @@ impl Interpreter {
                     Some(role_name),
                 );
                 result.push(method_obj);
+            }
+            // The accessors follow, as in a declared class.
+            for attr in &role_def.attributes {
+                if attr.is_public && !role_def.methods.contains_key(&attr.name) {
+                    result.push(
+                        self.make_native_accessor_method_object(&attr.name, role_name, attr.is_rw),
+                    );
+                }
             }
         }
     }
