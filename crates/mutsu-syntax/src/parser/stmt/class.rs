@@ -9,6 +9,7 @@ mod class_decl;
 mod duplicate_names;
 mod export_scan;
 mod grammar_module;
+mod is_clause;
 mod package_block;
 mod package_decl;
 mod package_syntax;

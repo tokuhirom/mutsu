@@ -5669,7 +5669,11 @@ impl Interpreter {
             // through.
             self.env_mut().insert(var_name.to_string(), root.clone());
         }
-        if matches!(root.view(), ValueView::Array(..) | ValueView::Hash(..)) {
+        // The chain steps through an element of a Seq (`store_below_seq`).
+        if matches!(
+            root.view(),
+            ValueView::Array(..) | ValueView::Hash(..) | ValueView::Seq(_) | ValueView::LazyList(_)
+        ) {
             return None;
         }
         // ADR-0067 slice 5: an object that serves subscripts through its own
@@ -6922,6 +6926,12 @@ hash.insert(
         {
             self.stack.push(result);
             return Ok(());
+        }
+        if Self::is_bind_index_value(&raw_val)
+            && let Some(refusal) =
+                Self::element_bind_refusal(&target.deref_container(), is_positional)
+        {
+            return Err(refusal);
         }
         // A Range (including one held in an itemized Scalar) is Positional but
         // immutable.  Reject a computed-target element write before the generic

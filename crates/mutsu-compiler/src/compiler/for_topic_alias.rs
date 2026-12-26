@@ -45,6 +45,7 @@ pub fn topic_alias_unobservable(body: &[Stmt]) -> bool {
         calls_for: None,
         named_args: Vec::new(),
         tail: std::ptr::null(),
+        list_items: false,
     };
     for stmt in body {
         scan.visit_stmt(stmt);
@@ -63,6 +64,19 @@ pub fn topic_alias_unobservable(body: &[Stmt]) -> bool {
 /// the topic after a method that may have written the argument's variable.
 // Cost: O(n), n = AST nodes of the body.
 pub fn topic_methods_unobservable(body: &[Stmt]) -> bool {
+    methods_unobservable(body, false)
+}
+
+/// [`topic_methods_unobservable`], but the topic may also be an element of a
+/// list literal (`($_, 1)`), which holds its container: whoever runs the body
+/// has to hand that over.
+// Cost: O(n), n = AST nodes of the body.
+pub fn topic_lists_unobservable(body: &[Stmt]) -> bool {
+    methods_unobservable(body, true)
+}
+
+// Cost: O(n), n = AST nodes of the body.
+fn methods_unobservable(body: &[Stmt], list_items: bool) -> bool {
     struct Calls(bool);
     impl<'ast> Visit<'ast> for Calls {
         fn visit_expr(&mut self, expr: &'ast Expr) {
@@ -77,6 +91,7 @@ pub fn topic_methods_unobservable(body: &[Stmt]) -> bool {
         calls_for: Some("_"),
         named_args: Vec::new(),
         tail: std::ptr::null(),
+        list_items,
     };
     let mut calls = Calls(false);
     for stmt in body {
@@ -125,6 +140,7 @@ pub fn copied_pair_topic_unobservable(body: &[Stmt]) -> bool {
         calls_for: None,
         named_args: Vec::new(),
         tail: pair,
+        list_items: false,
     };
     for stmt in body {
         scan.visit_stmt(stmt);
@@ -163,6 +179,7 @@ pub fn element_tail_topic_unobservable(body: &[Stmt]) -> bool {
         calls_for: None,
         named_args: Vec::new(),
         tail: value,
+        list_items: false,
     };
     for stmt in body {
         scan.visit_stmt(stmt);
@@ -216,6 +233,7 @@ pub fn param_alias_unobservable(body: &[Stmt], param: &str) -> bool {
         calls_for: Some(param),
         named_args: Vec::new(),
         tail: std::ptr::null(),
+        list_items: false,
     };
     let mut writes = ParamWrites {
         param,
@@ -346,6 +364,8 @@ struct AliasScan<'p> {
     /// address; null otherwise. Such a body may also read the topic's
     /// elements, `$_[0]`.
     tail: *const Expr,
+    /// Whether a list literal may hold the topic ([`topic_lists_unobservable`]).
+    list_items: bool,
 }
 
 /// A method or routine name a call on the loop's parameter, or with it in
@@ -545,6 +565,12 @@ impl<'ast> Visit<'ast> for AliasScan<'_> {
                 true
             }
             Expr::Ternary { .. } => true,
+            Expr::ArrayLiteral(_) | Expr::BracketArray(..) => self.list_items,
+            Expr::Unary {
+                op: TokenKind::Pipe,
+                expr,
+                ..
+            } if self.list_items => matches!(expr.peel_parens(), Expr::ArrayLiteral(_)),
             // Reading `%h{$k}` (and the element a `%h{$k}++` writes): a hash
             // element is never an element of the source array.
             expr if is_hash_element(expr) => true,
@@ -676,6 +702,17 @@ mod tests {
         assert!(!methods("for @a { f(.chars) }"));
         assert!(!methods("for @a { $_ = 1; .chars }"));
         assert!(!unobservable("for @a { .chars }"));
+    }
+
+    #[test]
+    fn a_list_of_the_topic_is_admitted_on_request() {
+        let lists = |src: &str| topic_lists_unobservable(&body_of(src));
+        assert!(lists("for @a { ($_, $k) }"));
+        assert!(lists("for @a { |($_, .chars, [$_, 1]) }"));
+        assert!(!lists("for @a { ($_, f($_)) }"));
+        assert!(!lists("for @a { $_ = 1; ($_, 1) }"));
+        assert!(!lists("for @a { |$_ }"));
+        assert!(!topic_methods_unobservable(&body_of("for @a { ($_, 1) }")));
     }
 
     #[test]

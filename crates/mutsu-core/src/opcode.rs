@@ -2362,7 +2362,11 @@ pub enum OpCode {
     /// name). Emitted for a typed anonymous scalar `my T $` used as a value, so
     /// the constraint travels with the value (e.g. into a `Pair` value) and
     /// `.value = ...` can raise X::TypeCheck::Assignment.
-    WrapTypedContainer(u32),
+    WrapTypedContainer {
+        type_idx: u32,
+        /// The variable whose `is default` the container takes.
+        default_of: Option<u32>,
+    },
     /// Recursively flatten a list value into a real Array (like *@ slurpy).
     /// Used to populate @_ in bare if blocks.
     FlattenSlurpy,
@@ -6925,6 +6929,8 @@ pub struct OutsideScope {
     pub names: Vec<(String, Option<u32>)>,
     /// See `ScopeFrame::no_block`.
     pub no_block: bool,
+    /// See `ScopeFrame::type_body`.
+    pub type_body: Option<String>,
 }
 
 #[derive(Debug, Clone, bincode::Encode, bincode::Decode)]
@@ -7489,6 +7495,9 @@ pub struct CompiledClassDeclPlan {
     /// Method compilation uses a fresh scope, so this distinguishes genuine
     /// outer lexicals from class-body statics and lexicals declared later.
     pub method_outer_lexical_slots: Vec<(Symbol, u32)>,
+    /// The variables of the body that live in slots of the declaring frame
+    /// (ADR-17639 D2), which `method_outer_lexical_slots` lists too.
+    pub inline_lexicals: Vec<Symbol>,
     /// The declaring frame's local slots a class-body `:=` declaration binds
     /// (`class C { my $w := $z }`, `my \x := $z`) or an attribute's
     /// declaration expressions read (`has $.n = $z`), a subset of
@@ -10003,6 +10012,10 @@ pub struct CompiledCode {
     /// The same twin of a block that ends in a subscript of its topic
     /// (`{ $_[0] }`), which only a list or hash topic may run.
     pub topic_element_code: std::sync::OnceLock<Option<Arc<CompiledCode>>>,
+    /// The same twin of a block that puts its topic in a list literal
+    /// (`{ ($_, 1) }`), which only a caller that knows whether the topic has a
+    /// container may run.
+    pub topic_list_code: std::sync::OnceLock<Option<Arc<CompiledCode>>>,
     /// The same twin of a block that calls methods, which only a call of the
     /// block runs; settled by its first call with one argument.
     pub topic_call_code: std::sync::OnceLock<Option<Arc<CompiledCode>>>,
@@ -11219,6 +11232,7 @@ impl CompiledCode {
             topic_param_code: std::sync::OnceLock::new(),
             topic_element_code: std::sync::OnceLock::new(),
             topic_call_code: std::sync::OnceLock::new(),
+            topic_list_code: std::sync::OnceLock::new(),
             topic_in_last_slot: false,
             task_park_shape: std::sync::OnceLock::new(),
             task_park_reach: std::sync::OnceLock::new(),
@@ -17476,6 +17490,7 @@ impl CompiledCode {
             method_name_chunks,
             method_decls,
             method_outer_lexical_slots,
+            inline_lexicals: Vec::new(),
             body_bind_source_slots,
             declared_static_names,
             body_names: ClassBodyNames::of_body(body),

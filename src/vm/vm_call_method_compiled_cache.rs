@@ -818,6 +818,10 @@ impl Interpreter {
         if pd.traits.iter().any(|t| t == "rw") {
             return true;
         }
+        // So is whether the argument of `@a is item` is in a `Scalar`.
+        if pd.prefers_item() {
+            return true;
+        }
         if let Some(tc) = &pd.type_constraint
             && self.type_constraint_is_value_dependent(tc)
         {

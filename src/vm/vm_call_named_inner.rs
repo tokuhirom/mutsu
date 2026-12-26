@@ -694,7 +694,7 @@ impl Interpreter {
         // callee's declaring package before restoring the caller package;
         // otherwise a return such as `PinterestURL:D` is checked from GLOBAL
         // and is compared as an unknown type name.
-        let (effective_return_spec, return_memo) = match return_spec.as_deref() {
+        let (mut effective_return_spec, mut return_memo) = match return_spec.as_deref() {
             Some(spec) => {
                 let (resolved, memo, _) =
                     self.resolve_routine_return_spec(cf, def_package, def_package_sym, spec);
@@ -702,6 +702,22 @@ impl Interpreter {
             }
             None => (None, None),
         };
+        // A spec that names a type the calling block may declare too.
+        let mut reads_spec_in_unit = self.unit_hides_type_of(&cf.code, cf.return_type.as_deref());
+        if reads_spec_in_unit && let Some(spec) = cf.return_type.as_deref() {
+            let written = cf.code.return_written_type.as_deref();
+            // Resolved to what the compiler saw it name, it names that anywhere.
+            if written.is_some_and(|own| self.written_type_spelling(own, spec).is_some()) {
+                reads_spec_in_unit = false;
+            } else if spec.contains('[')
+                && let Some(own) = self.package_type_spelling(spec)
+            {
+                effective_return_spec =
+                    Some(super::vm_method_finalize::ResolvedReturnSpec::Owned(own));
+                return_memo = None;
+                reads_spec_in_unit = false;
+            }
+        }
 
         let frame = self.pop_call_frame();
         let restored_env = frame.saved_env;
@@ -870,7 +886,7 @@ impl Interpreter {
                 };
                 // The spec names the type the routine's own unit sees, not one
                 // of that spelling the calling block declares (#23541).
-                if self.unit_hides_type_of(&cf.code, cf.return_type.as_deref()) {
+                if reads_spec_in_unit {
                     let caller_env = self.take_env();
                     self.set_env(crate::env::Env::scoped_child(caller_env.clone()));
                     self.link_frame_to_code_unit(&cf.code);

@@ -11,7 +11,7 @@ impl Interpreter {
         &mut self,
         code: &crate::opcode::CompiledCode,
     ) -> Result<(), RuntimeError> {
-        let (left, right) = self.pop_pair_operands_capturing(code, false);
+        let (left, right) = self.pop_pair_operands_capturing(code);
         // The key is a decontainerized `Mu $key` of `infix:<=>`, so a Proxy key
         // is FETCHed once here (`($proxy => 1).key`, `%h = $proxy => 1`).
         let left = self.pair_key_fetching_proxy(left)?;
@@ -47,7 +47,7 @@ impl Interpreter {
             let left = self.stack.pop().unwrap_or(Value::NIL).deitemize_element();
             (left, right)
         } else {
-            self.pop_pair_operands_capturing(code, true)
+            self.pop_pair_operands_capturing(code)
         };
         let right = if readonly {
             Value::container_ref(crate::gc::Gc::new(
@@ -136,7 +136,6 @@ impl Interpreter {
     fn pop_pair_operands_capturing(
         &mut self,
         code: &crate::opcode::CompiledCode,
-        named: bool,
     ) -> (Value, Value) {
         let mut right = self.stack.pop().unwrap();
         // Rakudo's `infix:<< => >>` binds the key as a plain `Mu $key` and the
@@ -165,16 +164,15 @@ impl Interpreter {
             // the bare type object, `$p.value = 5` had nothing to write
             // through to, and the write was faked by rebinding `$p`'s own env
             // entry: the Pair printed `k => 5` while `$x` stayed `Int`.
-            right = if named {
-                self.capture_named_arg_cell(code, source_name, inner, slot_hint)
-            } else {
-                self.capture_rw_arg_cell(code, source_name, inner, slot_hint)
-            };
+            //
+            // The cell carries the variable's type and default, which a store
+            // through `.value` obeys (#24605).
+            right = self.capture_named_arg_cell(code, source_name, inner, slot_hint);
         }
         (left, right)
     }
 
-    /// The shared cell a named argument `:$name` hands its callee, so an
+    /// The shared cell a Pair or a named argument `:$name` holds, so an
     /// `is rw` / raw binding, a `|c` capture or a `*%h` slurpy writes through
     /// to the caller's variable.
     // Cost: O(1) with a source slot; O(l) by-name fallback, l = frame locals.

@@ -134,14 +134,17 @@ pub fn parameter_to_raku(attrs: &AttrMap) -> String {
     }
     parts.push(param_str);
 
-    if is_raw && !is_capture && !is_sigilless {
-        parts.push("is raw".to_string());
-    }
     if is_rw {
         parts.push("is rw".to_string());
     }
     if is_copy {
         parts.push("is copy".to_string());
+    }
+    if attrs.get("is-item").is_some_and(Value::truthy) {
+        parts.push("is item".to_string());
+    }
+    if is_raw && !is_capture && !is_sigilless {
+        parts.push("is raw".to_string());
     }
 
     // Any post-constraint (a `where` clause, a subset the type was

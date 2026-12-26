@@ -5525,6 +5525,10 @@ impl Compiler {
                     None => &stmt,
                 };
                 let idx = self.add_class_decl_plan(stmt, Default::default());
+                if let (Some(split), Some(plan)) = (&inline, self.code.class_decl_plans.last_mut())
+                {
+                    plan.inline_lexicals = split.lexicals();
+                }
                 self.code.emit(OpCode::RegisterDecl(idx));
                 // #10999: bound this frame's env-sync set by what the class
                 // registration actually reads by name, instead of every local.

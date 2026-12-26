@@ -14,6 +14,7 @@
 //! the operator string and the list as one expression, so the view splits them
 //! and the lowering joins them back.
 
+use super::assign_reduction;
 use super::function_meta;
 use super::infix_func::infix_node;
 use super::lower::{child_node, lower_expr, named_child, positional_leaf, unsupported};
@@ -82,6 +83,7 @@ pub(super) fn view(names: &NameScope, op: &str, expr: &Expr) -> Result<RakuAstNo
         None => (None, expr),
     };
     let infix = match meta_split(infix_op) {
+        _ if let Some(infix) = assign_reduction::read(infix_op) => infix.node(),
         Some((class, base)) => RakuAstNode {
             origin: Default::default(),
             class,
@@ -124,6 +126,9 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Expr, Parse
     }
     let mut routine = None;
     match base.class {
+        _ if let Some(assignment) = assign_reduction::operator_of(base) => {
+            op.push_str(&assignment);
+        }
         RakuAstClass::Infix | RakuAstClass::FlipFlop => match positional_leaf(base)?.view() {
             ItemView::Str(s) => op.push_str(s),
             _ => return Err(unsupported(node)),
@@ -150,8 +155,6 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Expr, Parse
         None => (String::new(), expr),
     };
     let op = op + &name;
-    Ok(Expr::Reduction {
-        op: if triangle { format!("\\{op}") } else { op },
-        expr: Box::new(expr),
-    })
+    let op = if triangle { format!("\\{op}") } else { op };
+    assign_reduction::lower(&op, expr).map_err(super::compound::runtime_error)
 }

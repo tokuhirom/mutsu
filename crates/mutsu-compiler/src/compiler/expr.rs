@@ -949,6 +949,16 @@ impl Compiler {
                             })
                             && !c.suppress_list_var_alias
                         {
+                            // A readonly `$` variable has no container: the
+                            // list holds its value, and `(...)[0] = 1` dies.
+                            if dollar_scalar
+                                && !is_arg_list
+                                && !code_arg_list
+                                && name != "_"
+                                && c.is_readonly_scalar_param(&name)
+                            {
+                                continue;
+                            }
                             c.emit_wrap_var_ref(&name);
                             // A relayed lvalue-call argument binds the `$`
                             // variable's Scalar even when it holds an
@@ -2127,30 +2137,6 @@ impl Compiler {
                     // is already a Bool (no further coercion needed).
                     let combined = acc.unwrap();
                     self.compile_expr(&combined);
-                    return;
-                }
-                // `[=] $a, $b, $c, 42` is a right-associative assignment reduce:
-                // `$a = ($b = ($c = 42))`. Rewrite into nested assignments so the
-                // values are written back through the variable containers.
-                if !is_scan
-                    && base_op == "="
-                    && let Expr::ArrayLiteral(items) = expr.as_ref()
-                    && items.len() >= 2
-                    && items[..items.len() - 1]
-                        .iter()
-                        .all(|e| matches!(e, Expr::Var(_)))
-                {
-                    let mut acc = items.last().unwrap().clone();
-                    for target in items[..items.len() - 1].iter().rev() {
-                        if let Expr::Var(name) = target {
-                            acc = Expr::AssignExpr {
-                                name: name.clone(),
-                                expr: Box::new(acc),
-                                is_bind: false,
-                            };
-                        }
-                    }
-                    self.compile_expr(&acc);
                     return;
                 }
                 // `[Z] @ = $value` is Raku's zip reduction over the freshly

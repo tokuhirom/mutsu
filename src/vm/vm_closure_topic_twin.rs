@@ -39,6 +39,33 @@ pub(super) fn topic_element_twin<'c>(
         .as_ref()
 }
 
+/// [`topic_twin`] for a block that puts its topic in a list literal
+/// (`{ ($_, $k) }`), whose shape says so (`LightClosureShape::lists_topic`).
+// Cost: as `topic_twin`.
+pub(super) fn topic_list_twin<'c>(
+    data: &SubData,
+    own: &'c CompiledCode,
+) -> Option<&'c Arc<CompiledCode>> {
+    own.topic_list_code
+        .get_or_init(|| {
+            crate::compiler::for_topic_alias::topic_lists_unobservable(&data.body)
+                .then(|| own.derive_topic_call_code())
+                .flatten()
+        })
+        .as_ref()
+}
+
+/// Whether `$_` of a call may be `arg` for a body that puts its topic in a
+/// list: a plain item with no container, which the list holds as it is. The
+/// container of a variable or an element would have to be handed over, and a
+/// Seq goes into the list unread.
+// Cost: O(1).
+pub(super) fn topic_has_no_container(arg: &Value) -> bool {
+    !(arg.is_varref()
+        || arg.is_container_ref()
+        || matches!(arg.view(), ValueView::Seq(_) | ValueView::LazyList(_)))
+}
+
 /// Whether an argument of `data` becomes its `$_`: a bare block without
 /// placeholders. A pointy block names its parameters, or has none.
 // Cost: O(1).
@@ -59,14 +86,14 @@ pub(super) fn topic_call_code(data: &SubData, own: &CompiledCode) -> Option<Arc<
     }
     let twin = match topic_twin(data, own) {
         Some(twin) => twin,
-        None => own
-            .topic_call_code
-            .get_or_init(|| {
-                crate::compiler::for_topic_alias::topic_methods_unobservable(&data.body)
-                    .then(|| own.derive_topic_call_code())
-                    .flatten()
-            })
-            .as_ref()?,
+        None => match own.topic_call_code.get_or_init(|| {
+            crate::compiler::for_topic_alias::topic_methods_unobservable(&data.body)
+                .then(|| own.derive_topic_call_code())
+                .flatten()
+        }) {
+            Some(twin) => twin,
+            None => topic_list_twin(data, own)?,
+        },
     };
     let shape = twin
         .light_closure_shape

@@ -1009,7 +1009,7 @@ impl Interpreter {
                 return Ok(());
             }
 
-            let front = self.light_map_front(&data, arity, &mut src, slot, out)?;
+            let front = self.light_map_front(&data, arity, &mut src, slot, out, None)?;
             let Some(start) = front else {
                 return Ok(());
             };

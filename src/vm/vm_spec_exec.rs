@@ -509,6 +509,13 @@ impl Interpreter {
                     stack.set_top(v)?;
                     return Some(Step::Next);
                 }
+                if name == crate::sym!("clone")
+                    && target.is_array_view_value()
+                    && let Some(v) = self.spec_list_clone(run.body, usize::from(at), target)
+                {
+                    stack.set_top(v)?;
+                    return Some(Step::Next);
+                }
                 if name == crate::sym!("WHICH")
                     && target.package_symbol().is_some()
                     && let Some(v) = self.spec_builtin_type_which(target)
