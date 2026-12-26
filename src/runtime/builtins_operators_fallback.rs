@@ -296,6 +296,21 @@ impl Interpreter {
             }
             return Ok(enum_no_value_failure(enum_name, first));
         }
+        // `Int:D(Str)` names a coercion type too, `Int:D("5")` coerces.
+        if let (base, Some(smiley)) = crate::type_smiley::split_type_smiley(name)
+            && (self.has_type(base) || crate::runtime::utils::is_known_type_constraint(base))
+        {
+            let named = if smiley == '_' { base } else { name };
+            if site.static_args.type_name_arg
+                && let [arg] = args
+                && let Some(literal) = coercion_type_literal(named, arg)
+            {
+                return Ok(literal);
+            }
+            if let Some(called) = self.call_definite_type(name, args) {
+                return called;
+            }
+        }
         // Calling a type with a written type name names a coercion type
         // (`Str(Any)`, `Child(Parent)`), even when the type declares `CALL-ME`
         // (`roast/S13-overloading/typecasting-long.t`). A type object from

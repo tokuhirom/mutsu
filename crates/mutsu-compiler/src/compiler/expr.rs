@@ -489,6 +489,10 @@ impl Compiler {
                 // `my Hash[Num, Str] $x .= new` calls the type by its name.
                 let canonical = crate::ast::keyed_hash::canonical_name(written);
                 let name = &canonical.into_owned();
+                if let Some(error) = self.shared_body_enum_key(name) {
+                    self.emit_deferred_error(error);
+                    return;
+                }
                 if let Some(member) = self.written_package_member(name) {
                     let name_idx = self.code.add_constant(Value::str(member));
                     self.emit_bare_word(name_idx);
@@ -1602,6 +1606,22 @@ impl Compiler {
             } if *name == crate::sym!("VAR")
                 && args.is_empty()
                 && self.compile_var_of_choice(target) => {}
+            // A type and a compile-time variable (`::?CLASS`) have no container.
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier: None,
+                quoted: false,
+                ..
+            } if *name == crate::sym!("VAR")
+                && args.is_empty()
+                && self.is_term_without_container(target) =>
+            {
+                self.compile_expr(target);
+                self.code
+                    .emit(OpCode::MopMacro(crate::opcode::MopMacroKind::Var));
+            }
             // `@a.map({ $_ })[0].VAR` is the Array element's container.
             Expr::MethodCall {
                 target,

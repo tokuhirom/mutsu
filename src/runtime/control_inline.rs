@@ -235,6 +235,7 @@ impl Interpreter {
         let fixtures = entry.installing_fixtures.clone();
         let installing_unit = entry.installing_unit;
         let installing_package = entry.installing_package;
+        let token = entry.token;
         // The handler runs with only the handlers outside it registered, so
         // a `warn` inside it goes outward rather than back into itself.
         // `control_handler_depth` deliberately stays put: the run loop
@@ -244,6 +245,8 @@ impl Interpreter {
         // with no outer handler registered reaches the default handler at
         // the end of this function.
         let inner = self.control.control_handlers.split_off(idx);
+        // Nor does the `CATCH` of the handler's own block see what it throws.
+        let own_catch = self.control.take_catch_of_control(token);
         let mark = fixtures.map(|f| self.push_scoped_fixtures(f));
         // The handler is code of the installing unit and package: its
         // routine names resolve there, not at the raise site (#19176).
@@ -264,7 +267,14 @@ impl Interpreter {
             self.end_scoped_fixtures(mark);
         }
         self.control.control_handlers.extend(inner);
-        outcome
+        self.control.put_catch_handler(own_catch);
+        match outcome {
+            ControlInlineOutcome::Raised(mut e) => {
+                e.set_raised_by_control(Some(token));
+                ControlInlineOutcome::Raised(e)
+            }
+            other => other,
+        }
     }
 
     /// Run `code[control_begin..end]` as a CONTROL handler for a warning, with

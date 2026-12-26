@@ -101,13 +101,18 @@ pub(crate) fn make(set: &[(&str, bool)]) -> Value {
 }
 
 /// The flags a metaobject's `archetypes` answers, in this order.
-pub(crate) const HOW_FLAGS: [&str; 6] = [
+pub(crate) const HOW_FLAGS: [&str; 11] = [
     "composable",
     "nominal",
     "nominalizable",
     "generic",
     "coercive",
     "definite",
+    "inheritable",
+    "inheritalizable",
+    "composalizable",
+    "parametric",
+    "augmentable",
 ];
 
 thread_local! {
@@ -118,24 +123,21 @@ thread_local! {
     /// attribute per object (#15688). Its attributes are plain ints and
     /// nothing writes them, so sharing is unobservable but for `===`, which
     /// matches rakudo.
-    static SHARED: std::cell::RefCell<[Option<Value>; 64]> =
-        const { std::cell::RefCell::new([const { None }; 64]) };
+    /// Few combinations occur (one per kind of type), so a list is searched.
+    static SHARED: std::cell::RefCell<Vec<([bool; 11], Value)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// The shared archetypes instance whose [`HOW_FLAGS`] are `flags`.
 // Cost: O(1) after the first call per combination and thread.
-pub(crate) fn shared_how(flags: [bool; 6]) -> Value {
-    let key = flags
-        .iter()
-        .enumerate()
-        .fold(0usize, |acc, (i, on)| acc | (usize::from(*on) << i));
+pub(crate) fn shared_how(flags: [bool; 11]) -> Value {
     SHARED.with(|cache| {
-        if let Some(v) = &cache.borrow()[key] {
+        if let Some((_, v)) = cache.borrow().iter().find(|(key, _)| *key == flags) {
             return v.clone();
         }
         let set: Vec<(&str, bool)> = HOW_FLAGS.iter().copied().zip(flags).collect();
         let v = make(&set);
-        cache.borrow_mut()[key] = Some(v.clone());
+        cache.borrow_mut().push((flags, v.clone()));
         v
     })
 }

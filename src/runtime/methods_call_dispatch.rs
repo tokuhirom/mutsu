@@ -1991,7 +1991,7 @@ pub(crate) fn pseudo_stash_revision(value: &Value) -> Option<bool> {
 /// Whether `err` is the plain (non-private) `X::Method::NotFound` raised for
 /// `method` itself — i.e. the whole dispatch chain found no candidate at all,
 /// as opposed to a method that *was* found and threw something of its own.
-fn is_method_not_found_for(err: &RuntimeError, method: &str) -> bool {
+pub(super) fn is_method_not_found_for(err: &RuntimeError, method: &str) -> bool {
     let Some(exc) = err.exception.as_deref() else {
         return false;
     };

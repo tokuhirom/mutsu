@@ -113,10 +113,17 @@ impl ScopeFrame {
     }
 
     /// Note at scope entry that this scope declares the enum key `key`, whose
-    /// full spelling is `full`.
+    /// full spelling is `full`. A key of two enums of the scope means neither
+    /// (`X::PoisonedAlias`): its full spelling is the key itself.
     // Cost: O(|key| + |full|).
     pub fn note_enum_key(&mut self, key: &str, full: String) {
-        self.enum_keys.insert(key.to_string(), full);
+        let known = self
+            .enum_keys
+            .entry(key.to_string())
+            .or_insert_with(|| full.clone());
+        if *known != full {
+            *known = key.to_string();
+        }
     }
 
     /// The full spelling of the enum key this scope declares as `key`.

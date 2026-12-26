@@ -740,13 +740,22 @@ impl crate::runtime::type_state::TypeState {
     }
 
     /// Whether the role named `name` declares a public method `method_name`.
+    /// What a core role only requires (`Iterator`'s `pull-one`) does not count:
+    /// a built-in iterator is of the type `Iterator` too, and implements it
+    /// natively.
     // Cost: O(c), c = the role's candidates of the name.
     fn role_declares_public_method(&self, name: &str, method_name: &str) -> bool {
         self.registry()
             .roles
             .get(name)
             .and_then(|r| r.methods.get(method_name))
-            .is_some_and(|defs| defs.iter().any(|d| !d.is_private))
+            .is_some_and(|defs| {
+                defs.iter().any(|d| {
+                    !d.is_private
+                        && !(crate::runtime::registration::is_stub_method_def(d)
+                            && crate::runtime::types::is_builtin_role_name(name))
+                })
+            })
     }
 
     /// Check if a class has a public attribute accessor for the given name.

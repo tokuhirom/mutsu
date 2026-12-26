@@ -344,13 +344,17 @@ impl crate::runtime::type_state::TypeState {
     /// stack, and the nested parse starts from an empty scope stack — without
     /// this seed every outer type looks undeclared to it, which the `when`
     /// gobbled-block check would report as a syntax error on valid code.
+    /// The core's enums are in the registry too, and are no declared types.
     pub(crate) fn collect_eval_user_type_names(&self) -> Vec<String> {
         let registry = self.registry();
         registry
             .classes
             .keys()
             .chain(registry.roles.keys())
-            .chain(registry.enum_types.keys())
+            .chain(registry.enum_types.keys().filter(|name| {
+                let core = crate::builtin_enum_consts::ENUMS;
+                !core.iter().any(|known| known.name == name.as_str())
+            }))
             .chain(registry.subsets.keys())
             .cloned()
             .collect()

@@ -46,6 +46,8 @@ mod registration_role_memo;
 mod registration_role_method;
 mod registration_role_parent;
 mod registration_role_same_name;
+mod role_candidate_errors;
+mod composed_role_values;
 pub(crate) mod registration_sub;
 pub(crate) mod enum_auto_value;
 pub(crate) mod enum_role;
