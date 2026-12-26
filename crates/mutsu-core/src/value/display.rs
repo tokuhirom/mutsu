@@ -295,6 +295,26 @@ pub fn format_num(f: f64) -> String {
     }
 }
 
+/// Whether `ch` is a letter, General_Category `L`. `is_alphabetic` takes the
+/// numerals (`Ⅰ`) and the circled letters too.
+// Cost: O(1) for ASCII, else a table lookup.
+fn is_letter(ch: char) -> bool {
+    if ch.is_ascii() {
+        return ch.is_ascii_alphabetic();
+    }
+    crate::builtins::unicode::unicode_general_category(ch).starts_with('L')
+}
+
+/// Whether `ch` continues a word: a letter, a digit, `_`, or a mark on one.
+// Cost: as `is_letter`.
+fn continues_word(ch: char) -> bool {
+    if ch.is_ascii() {
+        return ch.is_ascii_alphanumeric() || ch == '_';
+    }
+    let category = crate::builtins::unicode::unicode_general_category(ch);
+    category.starts_with(['L', 'M']) || category == "Nd"
+}
+
 /// Split `s` into (segment, is_word) runs the way Raku's `wordcase` does: a
 /// "word" starts with a letter (`_` is none, so `_foo` has the word `foo`) and
 /// may join further ones via `-`/`'`. Non-word characters are returned as their own
@@ -306,14 +326,14 @@ pub fn wordcase_segments(s: &str) -> Vec<(String, bool)> {
     let mut i = 0;
     let mut gap_start = 0;
     while i < len {
-        if chars[i].is_alphabetic() {
+        if is_letter(chars[i]) {
             if gap_start < i {
                 segments.push((chars[gap_start..i].iter().collect(), false));
             }
             let word_start = i;
             // Consume the first letter and the word characters after it
             i += 1;
-            while i < len && (chars[i].is_alphanumeric() || chars[i] == '_') {
+            while i < len && continues_word(chars[i]) {
                 i += 1;
             }
             // Try to consume more idents separated by - or '
@@ -321,11 +341,11 @@ pub fn wordcase_segments(s: &str) -> Vec<(String, bool)> {
                 if i < len
                     && (chars[i] == '-' || chars[i] == '\'')
                     && i + 1 < len
-                    && chars[i + 1].is_alphabetic()
+                    && is_letter(chars[i + 1])
                 {
                     i += 1; // consume separator
                     i += 1; // consume first char of next ident
-                    while i < len && (chars[i].is_alphanumeric() || chars[i] == '_') {
+                    while i < len && continues_word(chars[i]) {
                         i += 1;
                     }
                 } else {

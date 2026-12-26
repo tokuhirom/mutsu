@@ -32,86 +32,18 @@ impl Interpreter {
         target: Value,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        // Separate named args (Pairs) from positional args
-        let mut positional = Vec::new();
-        let mut has_neg_v = false;
-        let mut has_end = false;
-        let mut has_k = false;
-        let mut has_kv = false;
-        let mut has_p = false;
-        for arg in args {
-            match arg.view() {
-                ValueView::Pair(key, value) if key == "v" => {
-                    if !value.truthy() {
-                        has_neg_v = true;
-                    }
-                }
-                ValueView::Pair(key, value) if key == "end" => {
-                    if value.truthy() {
-                        has_end = true;
-                    }
-                }
-                ValueView::Pair(key, value) if key == "k" => {
-                    has_k = value.truthy();
-                }
-                ValueView::Pair(key, value) if key == "kv" => {
-                    has_kv = value.truthy();
-                }
-                ValueView::Pair(key, value) if key == "p" => {
-                    has_p = value.truthy();
-                }
-                // Rakudo's `first` reads its adverbs out of `%_` and *validates*
-                // them rather than letting the implicit slurpy swallow an
-                // unknown one, so an undeclared named is an `X::Adverb` -- a
-                // soft `fail`, unlike `grep`'s throw. Without this the Pair fell
-                // into the positional vector and became the matcher
-                // (`(1,2,3).first(:zzz)` answered `Nil`) or was silently ignored
-                // (`(1,2,3).first(* > 1, :zzz)` answered `2`).
-                ValueView::Pair(key, _) => {
-                    return Ok(RuntimeError::unexpected_adverb_failure(
-                        std::slice::from_ref(key),
-                        "first",
-                        crate::runtime::utils::value_type_name(&target),
-                    ));
-                }
-                _ => positional.push(arg.clone()),
-            }
-        }
-        if has_neg_v {
-            return Err(RuntimeError::new(
-                "Throwing `:!v` on first is not supported",
-            ));
-        }
-        // Check for conflicting adverbs (X::Adverb)
-        {
-            let adverb_count = has_k as u8 + has_kv as u8 + has_p as u8;
-            if adverb_count > 1 {
-                let mut names = Vec::new();
-                if has_k {
-                    names.push("k");
-                }
-                if has_kv {
-                    names.push("kv");
-                }
-                if has_p {
-                    names.push("p");
-                }
-                let adverb_list = names
-                    .iter()
-                    .map(|n| format!("'{}'", n))
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                let mut err = RuntimeError::new(format!(
-                    "Unsupported combination of adverbs ({}) passed to first on\n'List'.",
-                    adverb_list
-                ));
-                err.exception = Some(Box::new(Value::make_instance(
-                    crate::sym!("X::Adverb"),
-                    std::collections::HashMap::new(),
-                )));
-                return Err(err);
-            }
-        }
+        // Rakudo's `first` validates its adverbs and *fails* with a wrong one,
+        // where `grep` throws.
+        let read = crate::runtime::element_adverbs::read_element_args(
+            "first",
+            crate::runtime::utils::value_type_name(&target),
+            args,
+        );
+        let form = match read.form {
+            Ok(form) => form,
+            Err(refusal) => return Ok(self.fail_error_to_failure_value(&refusal)),
+        };
+        let (positional, has_end) = (read.positional, read.end);
         // Check for Bool matcher (X::Match::Bool)
         if matches!(
             positional.first().map(Value::view),
@@ -122,7 +54,7 @@ impl Interpreter {
         let func = positional.first().cloned();
         // Rakudo scans for `:end` by value: what the matcher accepted has no
         // container, while `.first(:end)` alone is the last element itself.
-        let answers_value = has_k || has_kv || has_p || (has_end && func.is_some());
+        let answers_value = !matches!(form, GrepAdverb::V) || (has_end && func.is_some());
 
         // Supply.first returns a new Supply containing the matched value
         if let ValueView::Instance {
@@ -210,9 +142,7 @@ impl Interpreter {
                 // `.first` answers the element's VALUE; the container above is
                 // the matcher's binding, not the result.
                 value.deref_container(),
-                has_k,
-                has_kv,
-                has_p,
+                form,
             ));
         }
         Ok(Value::NIL)
