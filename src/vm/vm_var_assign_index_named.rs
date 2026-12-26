@@ -2985,7 +2985,7 @@ impl Interpreter {
                         )
                     });
                 let idx = match &set_val_clone {
-                    Some(quanthash) => self.quanthash_subscript(quanthash, idx)?,
+                    Some(quanthash) => self.quanthash_changed_subscript(quanthash, idx)?,
                     None => idx,
                 };
                 // When the container is an Instance of a Hash subclass (e.g.

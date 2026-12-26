@@ -61,6 +61,22 @@ impl Interpreter {
         (accepted, None)
     }
 
+    /// [`Self::quanthash_subscript`] for an element that is about to be stored
+    /// or removed. A Set, Bag or Mix refuses that whatever the key is, so its
+    /// key is not looked at.
+    // Cost: as there.
+    pub(crate) fn quanthash_changed_subscript(
+        &mut self,
+        container: &Value,
+        index: Value,
+    ) -> Result<Value, RuntimeError> {
+        let held = container.deref_container();
+        if !crate::runtime::quanthash_elem_ref::is_mutable_quanthash(held.descalarize()) {
+            return Ok(index);
+        }
+        self.quanthash_subscript(container, index)
+    }
+
     /// [`Self::quanthash_keys`] for the subscript `index`: one key, or a list
     /// of them for a slice.
     // Cost: as there.

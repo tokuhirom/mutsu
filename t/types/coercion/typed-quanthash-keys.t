@@ -3,7 +3,7 @@ use Test;
 # Every way to name a key of a SetHash[T], BagHash[T] or MixHash[T] checks it,
 # as `.new` does.
 
-plan 28;
+plan 31;
 
 my $x-for-int = 'Type check failed in binding; expected Int but got Str ("x")';
 sub refused(&code, Str $what, Str $message = $x-for-int) {
@@ -62,4 +62,12 @@ refused { MixHash[Str].new-from-pairs(1 => 3) }, 'and in .new-from-pairs',
     $any.set('x');
     $any<y>++;
     is $any.elems, 3, 'an untyped one takes any key';
+}
+
+# A Set, Bag or Mix refuses a store or a removal whatever the key is.
+{
+    my %s := Set[Int()].new(1);
+    throws-like { %s<a> = 1 }, X::Assignment::RO, 'a store into a Set[Int()]';
+    throws-like { %s<a>:delete }, X::Assignment::RO, 'a removal from it';
+    throws-like { %s<a>++ }, X::Str::Numeric, 'an increment reads the key first';
 }
