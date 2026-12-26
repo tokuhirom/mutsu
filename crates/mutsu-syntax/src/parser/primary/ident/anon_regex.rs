@@ -2,6 +2,7 @@
 use crate::ast::regex_lit::RegexLit;
 use crate::parser::helpers::ws;
 use crate::parser::parse_result::{PError, PResult, parse_char};
+use crate::parser::primary::regex::stray_closer::declaration_error;
 
 /// The optional `<signature>` of an anonymous `token`/`regex`/`rule` term
 /// (`token ( Str:D $text! where { … } ) { … }`). Mirrors the named
@@ -52,15 +53,29 @@ pub(super) fn anon_regex_value(
     // reads, where `$?LINE` keeps its spelling (#18291). It is parsed at its
     // place in the unit, so its own `$?LINE` already reads that line.
     let source = normalize_token_pattern(raw_body);
-    crate::parse_hooks::validate_regex_declaration(&source, false).map_err(PError::from_runtime)?;
+    crate::parse_hooks::validate_regex_declaration(&source, false).map_err(|error| {
+        let word = match kind {
+            crate::regex_tree::RegexDeclKind::Rule => "rule",
+            crate::regex_tree::RegexDeclKind::Regex => "regex",
+            crate::regex_tree::RegexDeclKind::Token => "token",
+        };
+        let name = declaration_region[word.len()..].trim_start();
+        declaration_error(error, body_region, after, word, name)
+    })?;
     let raw_body = folded_body.as_str();
     let unit_base =
         crate::parser::primary::fragment_attempts::unit_offset_of_copy(body_source, &source);
-    let tree =
-        crate::regex_tree::RegexTree::parse_static_at(&source, true, unit_base).map(|mut tree| {
-            tree.declaration_kind = Some(kind);
-            tree
-        });
+    let tree = crate::parser::primary::regex::regex_tree_in_unit(
+        &source,
+        true,
+        matches!(kind, crate::regex_tree::RegexDeclKind::Rule),
+        unit_base,
+        body_region,
+    )?
+    .map(|mut tree| {
+        tree.declaration_kind = Some(kind);
+        tree
+    });
     let value = RegexLit::anon_code(finalize_anon_regex_pattern(raw_body, kind), params);
     let value = match tree {
         Some(tree) => value.with_source_tree(tree),

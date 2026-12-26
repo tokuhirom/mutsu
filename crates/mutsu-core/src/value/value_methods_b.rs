@@ -174,6 +174,7 @@ impl Value {
     /// Returns `false` when the two values are not the same container kind, in
     /// which case the caller must fall back to replacing the slot.
     pub fn replace_container_contents(&self, src: &Value) -> bool {
+        self.note_vivified();
         match (self.view(), src.view()) {
             (ValueView::Array(dst_arc, _), ValueView::Array(src_items, _)) => {
                 if crate::gc::Gc::ptr_eq(&dst_arc, &src_items) {
@@ -195,6 +196,7 @@ impl Value {
                 data.clear_native_storage();
                 *data.items_mut() = new_items;
                 data.initialized = new_initialized;
+                data.lazy_tail = data.tail_after_store(&src_items);
                 true
             }
             (ValueView::Hash(dst_arc), ValueView::Hash(src_map)) => {
@@ -237,8 +239,42 @@ impl Value {
                 let data = unsafe { crate::gc::gc_contents_mut(&dst_arc) };
                 data.clear_native_storage();
                 *data.items_mut() = new_items;
+                data.lazy_tail = data.tail_after_store(&src_items);
                 true
             }
+            _ => false,
+        }
+    }
+
+    /// [`crate::value::which_id::WhichId::note_vivified`] for an Array or a
+    /// Hash; nothing for any other value.
+    // Cost: O(1).
+    pub fn note_vivified(&self) {
+        match self.view() {
+            ValueView::Array(data, _) => data.which_id.note_vivified(),
+            ValueView::Hash(data) => data.which_id.note_vivified(),
+            _ => {}
+        }
+    }
+
+    /// [`Self::note_vivified`] for an empty Array or Hash that an accessor
+    /// hands out. One with elements exists already.
+    // Cost: O(1).
+    pub fn note_read_empty(&self) {
+        match self.view() {
+            ValueView::Array(data, _) if data.items().is_empty() => data.which_id.note_vivified(),
+            ValueView::Hash(data) if data.is_empty() => data.which_id.note_vivified(),
+            _ => {}
+        }
+    }
+
+    /// Whether a program made this Array or Hash exist
+    /// ([`crate::value::which_id::WhichId::is_vivified`]).
+    // Cost: O(1).
+    pub fn is_vivified(&self) -> bool {
+        match self.view() {
+            ValueView::Array(data, _) => data.which_id.is_vivified(),
+            ValueView::Hash(data) => data.which_id.is_vivified(),
             _ => false,
         }
     }
@@ -501,10 +537,14 @@ impl Value {
     /// callers that already own the value). Canonical replacement for the former
     /// `runtime::methods_mut::strip_scalar`.
     pub fn into_descalarized(self) -> Value {
-        match self.into_repr() {
-            ValueRepr::Scalar(inner) => inner.into_descalarized(),
-            other => Value::from_repr(other),
+        // A value that is no `Scalar` is handed back as it is: rebuilt from its
+        // parts it can lose what they do not carry (an instance's identity,
+        // the endpoints of an allomorph Range).
+        let held = self.descalarize();
+        if std::ptr::eq(held, &self) {
+            return self;
         }
+        held.clone()
     }
     pub fn set(s: HashSet<String>) -> Self {
         Value::Set(crate::gc::Gc::new(SetData::new(s)), false)

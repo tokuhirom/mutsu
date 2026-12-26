@@ -184,10 +184,10 @@ impl Interpreter {
             let inner = value.clone();
             return self.call_method_with_values_unviewed(inner, method, args);
         }
-        // A count that is no `Real` (`.head("2")`, `.head(1i)`).
+        // A count that is no `Real` (`.head("2")`, `.head(1i)`, `.head($object)`).
         if !args.is_empty()
             && let method_sym = Symbol::intern(method)
-            && !matches!(self.method_counts(&target, method_sym, &args), Ok(None))
+            && super::count_argument::call_must_read(method_sym, &args)
             && !self.native_lever_a_user_override_sym(&target, method_sym)
             && let Some(read) =
                 self.method_counts(&target, method_sym, &args)?
@@ -213,9 +213,10 @@ impl Interpreter {
                 method, "NQPMu", false,
             ));
         }
-        if super::any_cool_method_gate::fmt_has_no_candidate(&target, method) {
-            return Err(super::methods_signature_errors::builtin_method_no_match(
-                &target, method, &args,
+        if matches!(method, "fmt" | "split") && self.any_text_proto_has_no_candidate(&target, method)
+        {
+            return Err(super::methods_signature_errors::make_no_candidates_error(
+                method, &target, &args,
             ));
         }
         // A buffer is not a `Cool` either (#13313): the by-name text
@@ -236,7 +237,7 @@ impl Interpreter {
         if let Some(result) = self.cool_type_object_default_fmt(&target, method, &args) {
             return result;
         }
-        if let Some(result) = self.cool_type_object_string_method(&target, method) {
+        if let Some(result) = self.cool_type_object_string_method(&target, method, &args) {
             return result;
         }
         if let Some(err) = self.inherited_temporal_refusal(&target, method, args.len()) {
@@ -403,7 +404,7 @@ impl Interpreter {
             let rendered = self.call_method_with_values(inner.clone(), "raku", Vec::new())?;
             return Ok(Value::str(format!("$({})", rendered.to_string_value())));
         }
-        if let Some(rendered) = self.raku_repr_with_dispatch(target) {
+        if let Some(rendered) = self.raku_repr_with_dispatch(target)? {
             return Ok(Value::str(rendered));
         }
         Ok(Value::str(
@@ -522,7 +523,7 @@ impl Interpreter {
         // this function's own tail.
         if method == "raku"
             && crate::builtins::methods_0arg::raku_repr::raku_scalar_itemized(&target)
-            && let Some(rendered) = self.raku_repr_with_dispatch(&target)
+            && let Some(rendered) = self.raku_repr_with_dispatch(&target)?
         {
             return Ok(Value::str(rendered));
         }
@@ -732,6 +733,14 @@ impl Interpreter {
         // real Seq `.sink` call).
         let is_seq_sink =
             method == "sink" && args.is_empty() && matches!(target.view(), ValueView::Seq(_));
+        // Any method but its own and `Mu`'s introspection reads the elements of
+        // a hyper or race sequence, also of one whose `.map` has not run yet.
+        if target.seq_body_of().is_some_and(|body| body.is_hyper_stage())
+            && !crate::builtins::method_table::hyper_seq_answers_as_itself(method)
+            && !crate::builtins::method_table::hyper_seq_declares(method)
+        {
+            self.reify_map_grep_seq(&target)?;
+        }
         let target = if reify_seq && (method != "sink" || args.is_empty()) {
             // `_authoritative`, not the plain guard: this function is the
             // one call site every dispatch chain funnels through exactly
@@ -1091,7 +1100,7 @@ impl Interpreter {
                 // A class-level (`my $.x`) role attribute is readable on the role
                 // type object directly (`R.x`), returning its recorded default —
                 // no instance punning (there is no per-instance storage for it).
-                let class_level_default = if args.is_empty() {
+                let class_level_decl = if args.is_empty() {
                     self.types.registry()
                         .role_class_level_attrs
                         .get(&(role_name.resolve(), method.to_string()))
@@ -1099,11 +1108,10 @@ impl Interpreter {
                 } else {
                     None
                 };
-                if let Some(default) = class_level_default {
-                    return match default {
-                        Some(arg) => self.eval_decl_trait_arg(&arg),
-                        None => Ok(Value::NIL),
-                    };
+                if let Some(decl) = class_level_decl {
+                    return self
+                        .role_class_level_value(method, &decl, &role_name.resolve())
+                        .map(Value::into_deref);
                 }
                 // An INDIVIDUAL parametric role (`my $r = role R { ... }`, or a
                 // role used as a type-parameter default) puns through the group
@@ -1361,7 +1369,12 @@ impl Interpreter {
             ) {
                 return result;
             }
-            let list = crate::runtime::methods_hyper_seq_rows::hyper_seq_as_list(&target).unwrap_or(Value::NIL);
+            // An infinite one is a `LazyList`, which holds no body.
+            let list = if matches!(target.view(), ValueView::LazyList(_)) {
+                Value::NIL
+            } else {
+                crate::builtins::method_table::hyper_seq_invocant(target, method)?
+            };
             return self.call_method_with_values(list, method, args);
         }
 
@@ -1465,6 +1478,9 @@ impl Interpreter {
                 | "note"
                 | "new"
         ) && let Some(how) = target.custom_how()
+            // `T.^name` is a question to the metaobject itself; the built-in
+            // one is asked below.
+            && !(method.starts_with('^') && self.built_in_how_answers(how, "find_method"))
         {
             let how_clone = how.clone();
             let found = self.call_method_with_values(
@@ -1474,6 +1490,8 @@ impl Interpreter {
             );
             if let Ok(callable) = found
                 && !callable.is_nil()
+                // The built-in metaobject answers `Mu` for no such method.
+                && !matches!(callable.view(), ValueView::Package(_))
             {
                 return self.eval_call_on_value(callable, vec![target.clone()]);
             }
@@ -1890,7 +1908,23 @@ impl Interpreter {
                 if public.is_empty() {
                     return None;
                 }
+                // A `Date` or `DateTime` subclass has its parent's too.
                 let mut named = ValueMap::default();
+                if let ValueView::Instance { attributes, .. } = target.view()
+                    && (crate::value::temporal_core::is_date(&attributes.as_map())
+                        || crate::value::temporal_core::is_datetime(&attributes.as_map()))
+                    && let Ok(parent) =
+                        crate::builtins::methods_0arg::coercion::value_to_capture(target)
+                    && let ValueView::Capture { named: inherited, .. } = parent.view()
+                {
+                    let declared = |name: &str| attrs.iter().any(|a| a.name == name);
+                    named.extend(
+                        inherited
+                            .iter()
+                            .filter(|(name, _)| !declared(name))
+                            .map(|(name, value)| (name.clone(), value.clone())),
+                    );
+                }
                 for name in public {
                     match self.call_method_with_values(target.clone(), &name, vec![]) {
                         Ok(v) => {
@@ -1913,7 +1947,7 @@ impl Interpreter {
         let mut positional = Vec::new();
         let mut named = ValueMap::default();
         for item in items {
-            match item.view() {
+            match crate::builtins::methods_0arg::coercion::capture_element(&item).view() {
                 ValueView::Pair(k, v) => {
                     named.insert(k.clone(), v.clone());
                 }

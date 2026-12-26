@@ -38,6 +38,16 @@ const ROUTINE_TRAITS: &[&str] = &[
     "deep",
 ];
 
+/// The `is` traits rakudo's setting takes on an enum or a subset, or refuses
+/// for another reason than being unknown.
+const ENUM_AND_SUBSET_TRAITS: &[&str] = &[
+    "rw",
+    "hidden",
+    "export",
+    "DEPRECATED",
+    "implementation-detail",
+];
+
 /// The `is` traits NativeCall takes on a routine.
 const NATIVE_TRAITS: &[&str] = &["native", "symbol", "nativeconv", "encoded", "mangled"];
 
@@ -146,6 +156,15 @@ impl<'ast> Visit<'ast> for Handlers {
     }
 }
 
+/// The `is` traits the unit's own handlers take, or `None` when a handler may
+/// come from where the walk cannot see.
+// Cost: O(n), n = size of the unit's AST.
+pub(super) fn unit_is_traits(stmts: &[Stmt]) -> Option<HashSet<String>> {
+    let mut handlers = Handlers::default();
+    walk_stmts(&mut handlers, stmts);
+    (!handlers.open).then_some(handlers.taken)
+}
+
 /// Finds the first declaration with an unknown trait, or with a parent named
 /// twice.
 ///
@@ -224,10 +243,14 @@ impl<'ast> Visit<'ast> for UnknownTraits<'_> {
                 let declaring = if *is_submethod { "submethod" } else { "method" };
                 self.check_routine(custom_traits.iter().map(|(name, _)| name), declaring);
             }
-            Stmt::HasDecl { unknown_traits, .. } => {
+            Stmt::HasDecl {
+                unknown_traits, sigil, ..
+            } => {
                 for (kind, name, _) in unknown_traits {
-                    // `box_target` is read by the class's composition.
-                    if kind == "is" && name != "box_target" && self.is_unknown(name) {
+                    // `box_target` is read by the class's composition, and
+                    // `has $.b is buf8` names a type.
+                    let buffer = *sigil == '$' && crate::known_types::buf_type_alias(name).is_some();
+                    if kind == "is" && !buffer && name != "box_target" && self.is_unknown(name) {
                         self.report(unknown_trait_error("is", name, "an attribute"));
                     }
                 }
@@ -244,6 +267,20 @@ impl<'ast> Visit<'ast> for UnknownTraits<'_> {
                 for (name, _) in custom_traits {
                     if !crate::parser::is_supported_variable_trait(name) && self.is_unknown(name) {
                         self.report(unknown_trait_error("is", name, " variable"));
+                    }
+                }
+            }
+            // An unknown trait of a type is taken for a parent.
+            Stmt::EnumDecl {
+                name, custom_traits, ..
+            }
+            | Stmt::SubsetDecl {
+                name, custom_traits, ..
+            } => {
+                for (parent, _) in custom_traits {
+                    if !ENUM_AND_SUBSET_TRAITS.contains(&parent.as_str()) && self.is_unknown(parent)
+                    {
+                        self.report(self.interp.types.unknown_parent_error(&name.resolve(), parent));
                     }
                 }
             }

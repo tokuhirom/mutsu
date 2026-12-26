@@ -65,7 +65,11 @@ impl Ctx {
     /// enclosing scope's.
     // Cost: O(1).
     fn declare_symbol(&mut self, symbol: String, now: Declared) -> Option<Declared> {
-        let scope: &mut Scope = self.scopes.iter_mut().rev().find(|s| !s.header)?;
+        let scope: &mut Scope = self
+            .scopes
+            .iter_mut()
+            .rev()
+            .find(|s| s.kind != super::ScopeKind::Header)?;
         scope.symbols.insert(symbol, now)
     }
 
@@ -87,6 +91,9 @@ impl Ctx {
     // Cost: O(1).
     pub(super) fn imply_routine_names(&mut self) {
         self.imply(&ROUTINE_NAMES);
+        if let Some(scope) = self.scopes.last_mut() {
+            scope.kind = super::ScopeKind::Sub;
+        }
     }
 
     /// The innermost scope is a block that takes its topic as `$_`.
@@ -244,6 +251,40 @@ impl Ctx {
                 let symbol = symbol.trim_start_matches('\\').to_string();
                 self.found = Some(ScopeDiagnostic::RedeclaredSymbol(symbol, self.line));
             }
+        }
+    }
+
+    /// Checks the method `name` declared with `my` or `our` against a routine
+    /// or a `&` variable its scope has already. A lexical one (`is_my`) is then
+    /// recorded, a stub (`my method f {...}`) is not.
+    // Cost: O(|name|).
+    pub(super) fn check_redeclared_method(
+        &mut self,
+        name: &str,
+        family: bool,
+        is_my: bool,
+        site: Option<SrcSpan>,
+    ) {
+        let Some(symbol) = symbol(&format!("&{name}"), false) else {
+            return;
+        };
+        let now = Declared::Routine { family, site };
+        let earlier = if is_my {
+            self.declare_symbol(symbol, now)
+        } else {
+            let scope = self
+                .scopes
+                .iter()
+                .rev()
+                .find(|s| s.kind != super::ScopeKind::Header);
+            scope.and_then(|scope| scope.symbols.get(&symbol).copied())
+        };
+        let joins = family && matches!(earlier, Some(Declared::Routine { family: true, .. }));
+        if earlier.is_some() && !joins && !self.repeats_declaration && self.found.is_none() {
+            self.found = Some(ScopeDiagnostic::RedeclaredMethod(
+                name.to_string(),
+                self.line,
+            ));
         }
     }
 

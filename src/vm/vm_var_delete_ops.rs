@@ -260,6 +260,14 @@ impl Interpreter {
         {
             return Err(err);
         }
+        if kind == SubscriptKind::Positional
+            && let Some(target) = slot
+                .and_then(|s| self.locals.get(s as usize).cloned())
+                .or_else(|| self.env().get_sym(code.const_sym(name_idx)).cloned())
+        {
+            let index = self.stack.last().cloned();
+            self.refuse_positional_delete(&target, index.as_ref())?;
+        }
         if kind == SubscriptKind::Associative
             && let Some(target) = slot
                 .and_then(|s| self.locals.get(s as usize).cloned())
@@ -375,6 +383,7 @@ impl Interpreter {
         }
         if target_is_array {
             idx = self.aggregate_index_to_int(idx)?;
+            idx = self.object_index_as_int(idx)?;
         }
         let idx = match idx.view() {
             ValueView::Array(items, crate::value::ArrayKind::ItemList) if !target_is_hash => {
@@ -929,6 +938,8 @@ impl Interpreter {
         }
         if kind == SubscriptKind::Associative {
             self.refuse_keyless_delete(&target)?;
+        } else if kind == SubscriptKind::Positional {
+            self.refuse_positional_delete(&target, Some(&idx))?;
         }
         let idx = if kind == SubscriptKind::Positional {
             crate::vm::vm_positional_index_key::positional_store_index(idx)?

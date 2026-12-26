@@ -147,7 +147,7 @@ impl Interpreter {
     }
 
     // Cost: O(n), n = number of arguments (copied into the payload List).
-    pub(super) fn builtin_succeed(&self, args: &[Value]) -> Result<Value, RuntimeError> {
+    pub(super) fn builtin_succeed(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         // `succeed(5, 6)` leaves the whole argument List, as rakudo's
         // `succeed(| --> Nil)` candidate does; one argument is passed as is.
         Err(self.succeed_error(match args {
@@ -383,22 +383,8 @@ impl Interpreter {
         // (#13379); Rakudo prints that one frame only, not the callers. The
         // callsite line was set by the VM right before dispatching this
         // builtin; a warn with no live frame falls back to the unit.
-        let backtrace = self.build_backtrace_string();
-        let innermost = backtrace.lines().next().unwrap_or("");
-        if innermost.is_empty() {
-            let file = self
-                .io
-                .program_path
-                .clone()
-                .unwrap_or_else(|| "-e".to_string());
-            let line = self
-                .test_pending_callsite_line
-                .unwrap_or(self.cur_source_line);
-            message.push_str(&format!("\n  in block <unit> at {} line {}", file, line));
-        } else {
-            message.push('\n');
-            message.push_str(innermost);
-        }
+        message.push('\n');
+        message.push_str(&self.warning_location());
         // When no CONTROL handler is active (`control_handler_depth == 0`), this
         // warn's only possible fate is the default handler: print to stderr and
         // resume. Handle it inline here, at the raise site, rather than returning
@@ -584,7 +570,10 @@ impl Interpreter {
             return Ok(crate::value::value_buf::buf_hyper_result(class, results));
         }
         let mut expanded;
-        let args = if self.is_positional_non_iterable_instance(&args[1]) {
+        let args = if self.is_positional_non_iterable_instance(&args[1])
+            || crate::builtins::method_table::receiver_step::is_supply(&args[1])
+            || args[1].is_match_instance()
+        {
             expanded = args.to_vec();
             expanded[1] = self.try_compiled_method_or_interpret(
                 args[1].deref_container(),
@@ -595,6 +584,17 @@ impl Interpreter {
         } else {
             args
         };
+        // A role mixed into a list does not hide its elements.
+        let mixed_in;
+        let args = if let Some(elements) = self.types.mixed_in_elements(&args[1]) {
+            mixed_in = [args[0].clone(), elements];
+            &mixed_in[..]
+        } else {
+            args
+        };
+        // The candidates iterate the operand: the item it was read from
+        // (`-«$list`) does not reach the result.
+        let args = &[args[0].clone(), args[1].clone().deitemize_element()][..];
         let op = args[0].to_string_value();
         let routine = format!("prefix:<{}>", op);
         if let Some(result) = self.hyper_prefix_quanthash(&op, &routine, &args[1])? {
@@ -605,6 +605,13 @@ impl Interpreter {
             routine: &str,
             value: Value,
         ) -> Result<Value, RuntimeError> {
+            // An element in a container of its own (`$n»++` leaves such) is the
+            // list it holds.
+            if value.with_deref(|inner| matches!(inner.view(), ValueView::Array(..)))
+                && !matches!(value.view(), ValueView::Array(..))
+            {
+                return apply_hyper_prefix(interp, routine, value.deref_container());
+            }
             match value.view() {
                 ValueView::Array(items, kind) => {
                     let mut mapped = Vec::with_capacity(items.len());
@@ -645,13 +652,19 @@ impl Interpreter {
         // Handle hashes: apply the operation to values, preserving hash structure
         if let ValueView::Hash(map) = args[1].view() {
             let mut result_map = ValueMap::default();
+            let mut stored = ValueMap::default();
             for (k, v) in map.iter() {
                 let new_val = apply_hyper_prefix(self, &routine, v.clone())?;
+                if mutating {
+                    let kept = matches!(v.view(), ValueView::ContainerRef(_));
+                    stored.insert(k.clone(), if kept { v.clone() } else { new_val.clone() });
+                }
                 result_map.insert(k.clone(), new_val);
             }
             let result = Value::hash_with_data(Value::hash_arc(result_map));
             if mutating {
-                self.overwrite_hash_bindings_by_identity(&map, result.clone());
+                let stored = Value::hash_with_data(Value::hash_arc(stored));
+                self.overwrite_hash_bindings_by_identity(&map, stored);
             }
             return Ok(result);
         }
@@ -681,16 +694,20 @@ impl Interpreter {
 }
 
 /// What an array holds after `++«` or `--«` stepped its elements to `results`:
-/// a nested array was stepped where it is stored, so it stays the same array.
+/// a nested array was stepped where it is stored, so it stays the same array,
+/// and so does the container of an element that has one (`@a[0] := $c`).
 // Cost: O(n), n = elements of the array.
 fn stepped_elements(
     items: &[Value],
     results: &[Value],
 ) -> crate::gc::Gc<crate::value::ArrayData> {
     let stored = items.iter().zip(results).map(|(item, result)| {
-        let nested =
-            matches!(item.view(), ValueView::Array(_, kind) if kind.is_real_array());
-        if nested { item.clone() } else { result.clone() }
+        let stepped_in_place = match item.view() {
+            ValueView::Array(_, kind) => kind.is_real_array(),
+            ValueView::ContainerRef(_) => true,
+            _ => false,
+        };
+        if stepped_in_place { item.clone() } else { result.clone() }
     });
     crate::gc::Gc::new(crate::value::ArrayData::new(stored.collect()))
 }

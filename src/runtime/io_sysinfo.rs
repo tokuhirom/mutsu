@@ -103,12 +103,13 @@ impl Interpreter {
         path: Option<String>,
     ) -> Value {
         let state = IoHandleState {
+            given_nl_in: None,
             target,
             mode,
             path,
             line_separators: self.io.default_line_separators(),
             line_chomp: true,
-            encoding: "utf-8".to_string(),
+            encoding: "utf8".to_string(),
             file: None,
             socket: None,
             listener: None,

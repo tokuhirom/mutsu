@@ -140,7 +140,7 @@ pub(crate) fn validate_datetime(parts: &DateTimeParts) -> Result<(), RuntimeErro
     }
     if !(0..=59).contains(minute) {
         return Err(make_temporal_out_of_range_error_int(
-            "Minute", *minute, "0..^60",
+            "Minute", *minute, "0..59",
         ));
     }
     if !(*second >= 0 && *second < 61) {
@@ -215,8 +215,6 @@ pub(crate) fn second_of(value: &Value) -> Second {
 /// Create a DateTime instance.
 // Cost: O(1).
 pub(crate) fn make_datetime(parts: DateTimeParts) -> Value {
-    // Store epoch for backward compat
-    let epoch_secs = datetime_to_posix(&parts);
     let (year, month, day, hour, minute, second, timezone) = parts;
     let mut attrs = HashMap::new();
     attrs.insert("year".to_string(), Value::int(year));
@@ -226,7 +224,10 @@ pub(crate) fn make_datetime(parts: DateTimeParts) -> Value {
     attrs.insert("minute".to_string(), Value::int(minute));
     attrs.insert("second".to_string(), second.value().clone());
     attrs.insert("timezone".to_string(), Value::int(timezone));
-    attrs.insert("epoch".to_string(), Value::num(epoch_secs));
+    attrs.insert(
+        crate::value::temporal_core::DATETIME_MARK.to_string(),
+        Value::TRUE,
+    );
     Value::make_instance(crate::sym!("DateTime"), attrs)
 }
 
@@ -237,9 +238,8 @@ pub(crate) fn make_datetime(parts: DateTimeParts) -> Value {
 pub fn carries_formatter(value: &Value) -> bool {
     matches!(value.view(), ValueView::Instance { attributes, .. }
         if attributes.contains_key("formatter")
-            && attributes.contains_key("year")
-            && attributes.contains_key("month")
-            && attributes.contains_key("day"))
+            && (crate::value::temporal_core::is_date(&attributes.as_map())
+                || crate::value::temporal_core::is_datetime(&attributes.as_map())))
 }
 
 /// Attach an optional formatter to an existing Date or DateTime instance. The

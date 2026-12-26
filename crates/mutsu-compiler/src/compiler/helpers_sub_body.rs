@@ -326,11 +326,12 @@ impl Compiler {
         self.nest_static_info(&mut sub_compiler, name);
         // A routine nested in a fatal scope fatalizes its call results too,
         // and so does one whose own body holds `use fatal` anywhere.
-        sub_compiler.fatalize_calls =
-            self.fatalize_active() || Self::scope_declares_use_fatal(body);
+        sub_compiler.fatalize_calls = self.fatalize_active();
+        sub_compiler.enter_fatal_scope(body);
         self.inherit_fold_ctx(&mut sub_compiler);
         self.inherit_outer_code_var_names(&mut sub_compiler);
         self.inherit_enclosing_scopes(&mut sub_compiler);
+        Self::note_param_chunks_naming_lexicals(&mut sub_compiler, param_defs);
         sub_compiler.narrow_rebound_scalars(body);
         self.inherit_deferred_unit_sets(&mut sub_compiler);
         sub_compiler.user_listop_shadows = self.user_listop_shadows.clone();
@@ -762,11 +763,11 @@ impl Compiler {
             return_spec_capture_free,
             return_spec_cache: Default::default(),
             fingerprint,
-            // Named subs with no params and no param_defs that don't use @_/%_ have
-            // explicit empty signature :() and should reject any arguments.
+            // A routine without parameters that takes no implicit `*@_` / `*%_`
+            // has the signature `()` and rejects any argument.
             empty_sig: params.is_empty()
                 && param_defs.is_empty()
-                && !Self::body_writes_legacy_args(body),
+                && !Self::takes_implicit_slurpy(body, outer_args),
             is_rw,
             is_raw,
             is_hidden_from_backtrace,
@@ -1029,19 +1030,14 @@ impl Compiler {
     /// Whether `expr`, in the tail of an `rw_tail` body, is compiled as a
     /// container: always for an `is rw` routine, only for a subscript-shaped
     /// tail when `rw_tail_elems_only` (a `.map` block, #16919).
+    // ast-walkers: allow -- it follows only the tail position, not a subtree.
     pub(super) fn rw_tail_shape_is_container(&self, expr: &Expr) -> bool {
         if self.rw_tail_block {
-            // Only a single-element subscript: a slice / range / closure index
-            // (`{ @a[$s .. 2] }`, `{ @a[-> $n { ... }] }`) is evaluated as a
-            // value so its exceptions are raised where raku raises them.
             return match expr {
                 // A readonly parameter (`-> $y { $y }`) is a value, not a
                 // container to hand out: read it plainly.
                 Expr::Var(name) => !self.block_value_params.contains(name.as_str()),
-                Expr::Index { index, .. } => matches!(
-                    index.peel_parens(),
-                    Expr::Var(_) | Expr::Literal(_) | Expr::BareWord(_)
-                ),
+                Expr::Index { .. } => true,
                 // `{ %cache{$k} //= compute() }`: the element it assigned to.
                 Expr::CompoundAssign { target, .. } => match target.peel_parens() {
                     Expr::Var(name) => {
@@ -1051,10 +1047,14 @@ impl Compiler {
                     Expr::MethodCall { .. } => true,
                     _ => Self::assigns_to_variable_element(expr),
                 },
+                // `{ ($_) }` is `{ $_ }`.
+                Expr::Grouped(inner) => self.rw_tail_shape_is_container(inner),
                 _ => {
                     Self::assigns_to_variable_element(expr)
                         || Self::assigns_to_container(expr)
-                        || matches!(expr, Expr::Try { .. })
+                        || matches!(expr, Expr::Try { .. } | Expr::DoBlock { label: None, .. })
+                        || self.is_container_choice(expr)
+                        || self.sigilless_local_container_name(expr).is_some()
                 }
             };
         }
@@ -1624,8 +1624,8 @@ impl Compiler {
         self.nest_closure_static_info(&mut sub_compiler);
         // A closure nested in a fatal scope fatalizes its call results too,
         // and so does one whose own body holds `use fatal` anywhere.
-        sub_compiler.fatalize_calls =
-            self.fatalize_active() || Self::scope_declares_use_fatal(body);
+        sub_compiler.fatalize_calls = self.fatalize_active();
+        sub_compiler.enter_fatal_scope(body);
         sub_compiler.rw_tail = rw_tail;
         sub_compiler.rw_tail_block = rw_tail_block;
         if rw_tail_block {
@@ -1682,6 +1682,7 @@ impl Compiler {
         sub_compiler.lexically_in_routine =
             is_routine || self.is_routine || self.lexically_in_routine;
         sub_compiler.in_closure_body = true;
+        sub_compiler.topic_is_outer = !params.is_empty();
         // `%_` / `@_` from an enclosing method stay visible inside nested
         // closures (e.g. a `do {}` block inside a `.protect: { ... }` block),
         // so carry the method context down. A nested *named sub* is not a method
@@ -1744,6 +1745,7 @@ impl Compiler {
             sub_compiler.declare_param(param);
         }
         Self::force_param_chunk_captures(&mut sub_compiler, param_defs);
+        Self::note_param_chunks_naming_lexicals(&mut sub_compiler, param_defs);
         Self::note_param_chunk_lexsubs(&mut sub_compiler, param_defs);
         // A WhateverCode is a compiler-generated callable, not a source lexical
         // scope. Its `my` declarations therefore use captured slots belonging to

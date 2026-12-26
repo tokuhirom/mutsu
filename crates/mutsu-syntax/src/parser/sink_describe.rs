@@ -226,6 +226,25 @@ pub(super) fn short_circuit_value(expr: &Expr) -> Option<&Expr> {
     }
 }
 
+/// The operands of a loose `xor` chain after the first, which are all useless
+/// when its result is (`1 xor 2 xor 3`). `^^` drops none.
+// Cost: O(k), k = operands of the chain.
+pub(super) fn loose_xor_operands(mut expr: &Expr) -> Option<Vec<&Expr>> {
+    let mut operands = Vec::new();
+    while let Expr::Binary {
+        left,
+        op: TokenKind::XorXor,
+        right,
+        form: crate::ast::BinaryForm::LooseXor,
+    } = expr
+    {
+        operands.push(right.as_ref());
+        expr = left;
+    }
+    operands.reverse();
+    (!operands.is_empty()).then_some(operands)
+}
+
 /// A variable rakudo never reports: an attribute, a dynamic or a slang
 /// variable, one looked up in a package, and the implicit `@_` / `%_`.
 // Cost: O(l), l = length of the name.
@@ -248,10 +267,12 @@ pub(super) fn is_term_named_by_text(expr: &Expr, text: &str) -> bool {
         Expr::CodeVar(name) => {
             name != "?BLOCK" && !name.starts_with(['*', '^', ':']) && !name.contains("::")
         }
-        Expr::CaptureVar(_) => true,
-        Expr::Contextualizer { .. } => text.starts_with("$("),
+        Expr::CaptureVar(_) | Expr::Contextualizer { .. } => true,
         Expr::Hash(..) => text.starts_with("%("),
-        Expr::MethodCall { sugar: true, .. } => text.starts_with("@$"),
+        // `@$a`, `%%$a`, `$@$a`.
+        Expr::MethodCall { sugar: true, .. } | Expr::Itemize(_) => {
+            text.starts_with(['$', '@', '%']) && text[1..].starts_with(['$', '@', '%'])
+        }
         _ => false,
     }
 }
@@ -285,6 +306,7 @@ pub(super) fn distributes_sink(expr: &Expr) -> bool {
             | Expr::Lambda { .. }
             | Expr::AnonSubParams { .. }
     ) || short_circuit_value(expr).is_some()
+        || loose_xor_operands(expr).is_some()
 }
 
 /// Whether `expr` is an operator application, which a worry names by its text.
@@ -323,7 +345,26 @@ pub(super) fn is_pure_operator_expr(expr: &Expr) -> bool {
             matches!(meta.as_str(), "R" | "Z" | "X") && is_pure_spelling(op)
         }
         Expr::HyperOp { op, .. } => is_pure_spelling(op),
-        Expr::InfixFunc { name, .. } => matches!(name.as_str(), "minmax" | "ff" | "fff"),
+        Expr::InfixFunc { name, .. } => {
+            matches!(name.as_str(), "ff" | "fff" | "X" | "Z") || is_pure_spelling(name)
+        }
+        _ => false,
+    }
+}
+
+/// Whether `expr` applies a list-associative infix (`1 | 2`, `1 X 2`), whose
+/// worry points at its last operator.
+// Cost: O(log n), n = built-in operators.
+pub(super) fn is_list_infix_expr(expr: &Expr) -> bool {
+    use super::expr::precedence_meta_ops::is_list_associative;
+    match expr {
+        Expr::Binary { op, .. } => is_list_associative(&crate::op_names::token_kind_to_op_name(op)),
+        Expr::MetaOp { meta, op, .. } => {
+            matches!(meta.as_str(), "X" | "Z") || is_list_associative(op)
+        }
+        Expr::InfixFunc { name, .. } => {
+            matches!(name.as_str(), "minmax" | "X" | "Z") || is_list_associative(name)
+        }
         _ => false,
     }
 }

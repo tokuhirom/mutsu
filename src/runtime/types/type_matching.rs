@@ -1,4 +1,5 @@
 use super::*;
+use crate::runtime::role_concretizations::concretization_owner;
 
 /// How deep `type_matches_value_why` may nest in itself (a subset whose base
 /// leads back to it, an alias cycle). A legitimate check nests a handful of
@@ -908,6 +909,10 @@ impl Interpreter {
         if self.type_matches_value_why_core(constraint, value, why) {
             return true;
         }
+        // A role's concretization in a class is a type of that class.
+        if let Some(class) = concretization_owner(constraint) {
+            return self.type_matches_value_why_core(&class, value, why);
+        }
         // A declaration object the resolver made (`Declaration::External::
         // Setting`, an instance rather than a node) does the roles rakudo's
         // measured hierarchy gives it (`RakuAST::CompileTimeValue`), when no
@@ -930,7 +935,9 @@ impl Interpreter {
             && let Some(bound_val) = self.type_name_binding(constraint)
             && let ValueView::Package(bound) = bound_val.view()
             && bound.as_str() != constraint
-            && crate::qualified::unqualified_part(bound).as_str() == constraint
+            // A lexical type's storage name is its name and a NUL-led mark.
+            && crate::qualified::unqualified_part(bound)
+                .with_str(|short| short.split('\u{0}').next() == Some(constraint))
             && self.has_type(bound.as_str())
         {
             return self.type_matches_value_why_core(bound.as_str(), value, why);
@@ -1151,12 +1158,13 @@ impl Interpreter {
                     self.env.insert("_".to_string(), predicate_value);
                     let result =
                         match self.eval_precompiled_block_fast(&compiled.0, &compiled.1) {
-                            Ok(v) => self.smart_match(value, &v),
-                            Err(e) => {
-                                record_subset_where_fail(why, e);
-                                false
-                            }
+                            Ok(v) => self.try_smart_match(value, &v),
+                            Err(e) => Err(e),
                         };
+                    let result = result.unwrap_or_else(|e| {
+                        record_subset_where_fail(why, e);
+                        false
+                    });
                     if let Some(old) = saved {
                         self.env.insert("_".to_string(), old);
                     } else {
@@ -1956,6 +1964,7 @@ impl Interpreter {
         }
         if let Some((base, inner)) = crate::runtime::types::parse_generic_constraint(constraint) {
             if matches!(base, "Array" | "Positional" | "Hash" | "Associative")
+                && !(matches!(base, "Array" | "Hash") && self.is_parameterized_user_container(value))
                 && let Some(container) = self.typed_container_behind(value)
                 && self.type_matches_value(constraint, &container)
             {
@@ -2893,9 +2902,15 @@ impl Interpreter {
             return false;
         }
         let name = constraint.strip_suffix(":D").unwrap_or(constraint);
+        // A block's `my subset` is bound to its storage name where it is in
+        // scope (#24157).
+        let bound = self.env.get(name).and_then(|value| match value.view() {
+            ValueView::Package(storage) if storage.as_str() != name => Some(storage),
+            _ => None,
+        });
         self.types.registry()
             .subsets
-            .get(name)
+            .get(bound.map_or(name, |storage| storage.as_str()))
             .is_some_and(|def| def.decl_unit == self.current_unit)
     }
 }

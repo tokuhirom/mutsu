@@ -351,7 +351,8 @@ impl Compiler {
                 self.with_escape(arg_esc, |s| s.compile_expr(value));
                 let wrap = match (kind, value) {
                     (super::method_named_args::MethodNamedValue::LazyVar, Expr::Var(name)) => {
-                        Some(self.named_value_wrap(name))
+                        let (name_idx, slot) = self.named_value_wrap(name);
+                        Some((name_idx, slot, crate::opcode::NOT_A_LOCAL))
                     }
                     _ => None,
                 };
@@ -414,7 +415,7 @@ impl Compiler {
                     i as u32,
                     arg,
                 );
-            } else if matches!(arg, Expr::Index { .. }) {
+            } else if matches!(Self::peel_assign_parens(arg), Expr::Index { .. }) {
                 let name_idx = self.code.add_constant(Value::str(mname.clone()));
                 self.mark_arg_index_as_container_candidate_callee(
                     crate::opcode::RwArgCallee::Method { name_idx },
@@ -466,7 +467,7 @@ impl Compiler {
                 name_idx: c.code.add_constant(Value::str(mname.clone())),
             }
         });
-        let name_idx = self.code.add_constant(Value::str(name.resolve()));
+        let name_idx = self.add_method_name_constant(name, args);
         let modifier_idx =
             modifier.map(|m| self.code.add_unshared_constant(Value::str(m.to_string())));
         // Use CallMethod (non-mut) for read-only special variables like $!
@@ -710,6 +711,11 @@ impl Compiler {
             // hash (#19839): only the run time knows which it got.
             || matches!(target, Expr::MethodCall { name, args, .. }
                 if args.is_empty() && name.as_str() == "values")
+            // What a `$` variable lists: one value has no container there.
+            || matches!(target, Expr::MethodCall { target, name, args, .. }
+                if args.is_empty()
+                    && matches!(name.as_str(), "List" | "Seq" | "cache" | "flat")
+                    && matches!(target.peel_parens(), Expr::Var(_)))
     }
 
     /// A directly-written bare block argument (`{ ... }`), the only shape whose
@@ -1140,7 +1146,7 @@ impl Compiler {
                     i as u32,
                     arg,
                 );
-            } else if matches!(arg, Expr::Index { .. }) {
+            } else if matches!(Self::peel_assign_parens(arg), Expr::Index { .. }) {
                 let name_idx = self.code.add_constant(Value::str(mname.clone()));
                 self.mark_arg_index_as_container_candidate_callee(
                     crate::opcode::RwArgCallee::Method { name_idx },
@@ -1163,7 +1169,7 @@ impl Compiler {
                 .emit(OpCode::MopMacro(crate::opcode::MopMacroKind::Var));
             return;
         }
-        let name_idx = self.code.add_constant(Value::str(name.resolve()));
+        let name_idx = self.add_method_name_constant(name, args);
         let modifier_idx =
             modifier.map(|m| self.code.add_unshared_constant(Value::str(m.to_string())));
         self.note_coercion_receiver(Some(&name.resolve()), args, target);
@@ -1175,6 +1181,46 @@ impl Compiler {
             arg_sources_idx,
         });
         self.mark_bare_args_site(args);
+    }
+
+    /// Whether `target.name_expr` compiles as the call `name_expr(target)`.
+    /// A call evaluates its callee first, so one of the two has to be free of
+    /// side effects for the order of a method call to be kept.
+    // Cost: O(d), d = the depth of the subscripts and parentheses.
+    pub(super) fn calls_code_on_receiver(target: &Expr, name_expr: &Expr) -> bool {
+        let code = Self::called_code(name_expr);
+        match code {
+            // Compiled by name (`compile_expr_dynamic_method`).
+            Expr::CodeVar(_) => !matches!(name_expr, Expr::CodeVar(_)),
+            Expr::AnonSub { .. } | Expr::AnonSubParams { .. } | Expr::Lambda { .. } => true,
+            _ => Self::effect_free_read(target) || Self::effect_free_read(code),
+        }
+    }
+
+    /// The code `$x.&(EXPR)` calls: EXPR itself. `&(...)` is an item
+    /// contextualizer, and the item of a method object would hide its
+    /// signature from the arguments.
+    // Cost: O(d), d = the depth of the parentheses.
+    pub(super) fn called_code(name_expr: &Expr) -> &Expr {
+        match name_expr.peel_parens() {
+            Expr::Contextualizer {
+                kind: crate::ast::ContextKind::Item,
+                inner,
+            } => inner.peel_parens(),
+            code => code,
+        }
+    }
+
+    /// The receiver of `target.&f` as the first argument of the call. It is
+    /// always positional, even a literal colonpair (`:42foo.&f`), which as a
+    /// bare call argument would be a named.
+    // Cost: O(n), n = the receiver's tree.
+    pub(super) fn receiver_as_argument(target: &Expr) -> Expr {
+        if Self::is_named_arg_expr(target) {
+            Expr::PositionalPair(Box::new(target.clone()))
+        } else {
+            target.clone()
+        }
     }
 
     /// Compile dynamic method call: target."$name"(args)
@@ -1197,13 +1243,7 @@ impl Compiler {
             && let Expr::CodeVar(_) = name_expr
         {
             let mut call_args = Vec::with_capacity(args.len() + 1);
-            // The invocant is always positional, even a literal colonpair
-            // (`:42foo.&f`), which as a bare call argument would be a named.
-            call_args.push(if Self::is_named_arg_expr(target) {
-                Expr::PositionalPair(Box::new(target.clone()))
-            } else {
-                target.clone()
-            });
+            call_args.push(Self::receiver_as_argument(target));
             call_args.extend(args.iter().cloned());
             // A plain unqualified name is the call `f($x, args)` itself, so it
             // takes the direct-call path (the positional light call, a resolved
@@ -1297,7 +1337,7 @@ impl Compiler {
         let arity = args.len() as u32;
         // ADR-0054 S3: bake `|EXPR` positions before compiling the args
         // themselves, matching `compile_expr_method_on_var`/`_generic`.
-        let arg_sources_idx = self.add_arg_sources_constant(args);
+        let arg_sources_idx = self.add_method_arg_sources_constant(args);
         self.expect_late_writes_in(args);
         for arg in args {
             self.compile_method_arg(arg);
@@ -1386,7 +1426,7 @@ impl Compiler {
         let arity = args.len() as u32;
         // ADR-0054 S3: bake `|EXPR` positions before compiling the args
         // themselves, matching the scalar `CallMethod`/`CallMethodMut` sites.
-        let arg_sources_idx = self.add_arg_sources_constant(args);
+        let arg_sources_idx = self.add_method_arg_sources_constant(args);
         self.expect_late_writes_in(args);
         for arg in args {
             self.compile_method_arg(arg);
@@ -1433,7 +1473,7 @@ impl Compiler {
         let arity = args.len() as u32;
         // ADR-0054 S3: bake `|EXPR` positions before compiling the args
         // themselves, matching the scalar `CallMethod`/`CallMethodMut` sites.
-        let arg_sources_idx = self.add_arg_sources_constant(args);
+        let arg_sources_idx = self.add_method_arg_sources_constant(args);
         self.expect_late_writes_in(args);
         for arg in args {
             self.compile_method_arg(arg);

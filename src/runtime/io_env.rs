@@ -54,6 +54,40 @@ fn base_tier_dynamic_syms() -> &'static [Symbol] {
     SYMS.get_or_init(|| BASE_TIER_DYNAMICS.iter().map(|k| Symbol::intern(k)).collect())
 }
 
+/// The error for an empty string where a path is needed (`"".IO`).
+// Cost: O(1).
+pub(crate) fn empty_path_error() -> RuntimeError {
+    RuntimeError::new("Must specify a non-empty string as a path")
+}
+
+/// Refuse an empty string among the paths that the file function `name` takes.
+// Cost: O(a), a = arguments and the elements of a list of paths.
+pub(crate) fn refuse_empty_paths(name: &str, args: &[Value]) -> Result<(), RuntimeError> {
+    let (skipped, paths) = match name {
+        "slurp" | "spurt" | "open" | "dir" | "mkdir" | "indir" => (0, 1),
+        "copy" | "rename" | "move" | "link" | "symlink" => (0, 2),
+        "unlink" | "rmdir" => (0, usize::MAX),
+        "chmod" => (1, usize::MAX),
+        _ => return Ok(()),
+    };
+    let is_empty = |value: &Value| {
+        value.with_deref(|value| matches!(value.view(), ValueView::Str(s) if s.is_empty()))
+    };
+    let empty = args
+        .iter()
+        .filter(|arg| !arg.is_string_pair_value())
+        .skip(skipped)
+        .take(paths)
+        .any(|arg| match arg.as_list_items() {
+            Some(items) if paths == usize::MAX => items.iter().any(is_empty),
+            _ => is_empty(arg),
+        });
+    if empty {
+        return Err(empty_path_error());
+    }
+    Ok(())
+}
+
 impl Interpreter {
     /// Rebuild the per-interpreter IO/dynamic-var environment. Called from
     /// `Interpreter::new()`; every `spawn_clone` spawn uses the
@@ -423,7 +457,7 @@ impl Interpreter {
                 // `say` and `put` end the text with the handle's own `nl-out`.
                 match self.call_method_with_values(handle.clone(), "nl-out", Vec::new()) {
                     Ok(nl) => payload.push_str(&nl.to_string_value()),
-                    Err(e) if e.is_method_not_found() => payload.push('\n'),
+                    Err(e) if e.is_dispatch_miss("nl-out") => payload.push('\n'),
                     Err(e) => return Err(e),
                 }
             }
@@ -448,7 +482,7 @@ impl Interpreter {
                 // the real stream. An exception the handle's own `print` threw
                 // propagates (`my $*OUT = class { method print(|) { die ... } }`
                 // is how Red forbids output inside a `map` block).
-                Err(e) if e.is_method_not_found() || e.is_multi_no_match() => {}
+                Err(e) if e.is_dispatch_miss("print") => {}
                 Err(e) => return Err(e),
             }
             if name == "$*ERR" {
@@ -529,7 +563,7 @@ impl Interpreter {
             // as "no .gist" printed an empty line instead of propagating
             // the user's own exception (#8159).
             Err(e)
-                if (e.is_method_not_found() || e.is_multi_no_match())
+                if e.is_dispatch_miss("gist")
                     && !matches!(value.view(), ValueView::LazyList(_)) =>
             {
                 Ok(crate::runtime::gist_value(value))
@@ -776,7 +810,7 @@ impl Interpreter {
         }
         match self.call_method_with_values(value.clone(), "Str", vec![]) {
             Ok(result) => crate::runtime::unbox_str_answer(&result),
-            Err(e) if e.is_method_not_found() || e.is_multi_no_match() => {
+            Err(e) if e.is_dispatch_miss("Str") => {
                 Ok(value.to_string_value())
             }
             // The value's `Str` died, or it holds an unhandled Failure.

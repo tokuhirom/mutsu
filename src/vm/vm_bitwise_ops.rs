@@ -18,8 +18,8 @@ impl Interpreter {
             self.stack.push(value);
             return Ok(None);
         }
-        let left = self.seq_operand_count(left)?;
-        let right = self.seq_operand_count(right)?;
+        let left = self.seq_operand_count(left.into_deref())?;
+        let right = self.seq_operand_count(right.into_deref())?;
         let op = name
             .strip_prefix("infix:<")
             .and_then(|n| n.strip_suffix('>'));
@@ -65,6 +65,9 @@ impl Interpreter {
         if self.try_small_int_bitop("infix:<+&>", crate::builtins::BitOp::And) {
             return Ok(());
         }
+        if self.thread_infix("infix:<+&>", Self::exec_bit_and_op)? {
+            return Ok(());
+        }
         let Some((left, right)) = self.pop_int_bitop_operands("infix:<+&>")? else {
             return Ok(());
         };
@@ -76,6 +79,9 @@ impl Interpreter {
     // Cost: O(b + c), b = operand bits, c = operator dispatch and any user call.
     pub(super) fn exec_bit_or_op(&mut self) -> Result<(), RuntimeError> {
         if self.try_small_int_bitop("infix:<+|>", crate::builtins::BitOp::Or) {
+            return Ok(());
+        }
+        if self.thread_infix("infix:<+|>", Self::exec_bit_or_op)? {
             return Ok(());
         }
         let Some((left, right)) = self.pop_int_bitop_operands("infix:<+|>")? else {
@@ -91,6 +97,9 @@ impl Interpreter {
         if self.try_small_int_bitop("infix:<+^>", crate::builtins::BitOp::Xor) {
             return Ok(());
         }
+        if self.thread_infix("infix:<+^>", Self::exec_bit_xor_op)? {
+            return Ok(());
+        }
         let Some((left, right)) = self.pop_int_bitop_operands("infix:<+^>")? else {
             return Ok(());
         };
@@ -101,6 +110,9 @@ impl Interpreter {
 
     // Cost: O(b + s + c), b = operand bits, s = shift, c = dispatch and any user call.
     pub(super) fn exec_bit_shift_left_op(&mut self) -> Result<(), RuntimeError> {
+        if self.thread_infix("infix:<+<>", Self::exec_bit_shift_left_op)? {
+            return Ok(());
+        }
         let Some((left, right)) = self.pop_int_bitop_operands("infix:<+<>")? else {
             return Ok(());
         };
@@ -111,6 +123,9 @@ impl Interpreter {
 
     // Cost: O(b + c), b = operand bits, c = operator dispatch and any user call.
     pub(super) fn exec_bit_shift_right_op(&mut self) -> Result<(), RuntimeError> {
+        if self.thread_infix("infix:<+>>", Self::exec_bit_shift_right_op)? {
+            return Ok(());
+        }
         let Some((left, right)) = self.pop_int_bitop_operands("infix:<+>>")? else {
             return Ok(());
         };
@@ -155,6 +170,9 @@ impl Interpreter {
     /// (not byte-wise), truncating to the **shorter** operand (`~&` does not
     /// pad), with NFC normalization. Also handles `Buf` operands.
     pub(super) fn exec_str_bit_and_op(&mut self) -> Result<(), RuntimeError> {
+        if self.thread_infix("infix:<~&>", Self::exec_str_bit_and_op)? {
+            return Ok(());
+        }
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
         let result = Self::str_bitwise_op(&left, &right, |a, b| a & b, false)?;
@@ -165,6 +183,9 @@ impl Interpreter {
     /// String bitwise OR (~|): OR corresponding codepoints; pads to the longer
     /// operand. Delegates to the shared `str_bitwise_op` (see `~&` above).
     pub(super) fn exec_str_bit_or_op(&mut self) -> Result<(), RuntimeError> {
+        if self.thread_infix("infix:<~|>", Self::exec_str_bit_or_op)? {
+            return Ok(());
+        }
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
         let result = Self::str_bitwise_op(&left, &right, |a, b| a | b, true)?;
@@ -175,6 +196,9 @@ impl Interpreter {
     /// String bitwise XOR (~^): XOR corresponding codepoints; pads to the longer
     /// operand. Delegates to the shared `str_bitwise_op` (see `~&` above).
     pub(super) fn exec_str_bit_xor_op(&mut self) -> Result<(), RuntimeError> {
+        if self.thread_infix("infix:<~^>", Self::exec_str_bit_xor_op)? {
+            return Ok(());
+        }
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
         let result = Self::str_bitwise_op(&left, &right, |a, b| a ^ b, true)?;

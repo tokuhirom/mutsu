@@ -100,7 +100,7 @@ pub(super) struct RoleCompositionCx<'a> {
     /// The composing class's own body, not yet run while its header roles
     /// compose: a `sub` it declares keeps its name from a role body's copy
     /// (see `register_role_body_subs_per_composer`).
-    pub(super) class_body_plan: &'a [crate::opcode::ClassBodyOp],
+    pub(super) class_body_names: &'a crate::opcode::ClassBodyNames,
     /// Hold each composed role's body back in `out.deferred_role_bodies`
     /// instead of running it now: a class declaration composes its header
     /// roles before its body, but Rakudo runs a role's body when it
@@ -578,19 +578,15 @@ impl Interpreter {
         // onto the consuming class as a class-level attribute, so the accessor
         // works on the class type object (`C.x`), matching raku. The default
         // expr is evaluated now (role param bindings, if any, are in scope).
-        let role_class_level: Vec<(String, Option<crate::opcode::DeclTraitArg>)> = self
+        let role_class_level: Vec<(String, super::decl_types::RoleClassLevelAttr)> = self
             .types.registry()
             .role_class_level_attrs
             .iter()
             .filter(|((r, _), _)| r == base_role_name)
-            .map(|((_, attr), arg)| (attr.clone(), arg.clone()))
+            .map(|((_, attr), decl)| (attr.clone(), decl.clone()))
             .collect();
-        for (attr, default) in role_class_level {
-            let value = if let Some(arg) = default {
-                self.eval_decl_trait_arg(&arg)?
-            } else {
-                Value::NIL
-            };
+        for (attr, decl) in role_class_level {
+            let value = self.role_class_level_value(&attr, &decl, cx.name)?;
             self.types.registry_mut()
                 .class_level_attr_names
                 .insert(attr.clone());
@@ -607,9 +603,20 @@ impl Interpreter {
             .map(|((_, attr), arg)| (attr.clone(), arg.clone()))
             .collect();
         for (attr, arg) in role_default_exprs {
-            self.types.registry_mut()
-                .class_attribute_default_exprs
-                .insert_if_absent(cx.name, &attr, arg);
+            let mut registry = self.types.registry_mut();
+            // A class shelled ahead of the program took the expression from
+            // the role's shell. The role's declaration has since computed the
+            // one value every consumer shares.
+            let shell_left_expression = matches!(arg, crate::opcode::DeclTraitArg::Literal(_))
+                && matches!(
+                    registry.class_attribute_default_exprs.get(cx.name, &attr),
+                    Some(crate::opcode::DeclTraitArg::Compiled(_))
+                );
+            if shell_left_expression {
+                registry.class_attribute_default_exprs.insert(cx.name, &attr, arg);
+            } else {
+                registry.class_attribute_default_exprs.insert_if_absent(cx.name, &attr, arg);
+            }
         }
         // Carry each composed-role attribute's `is Type` container trait
         // (`has @.a is Array[TV]`, `has @.a is G::A`) onto the consuming
@@ -779,6 +786,7 @@ impl Interpreter {
             .iter()
             .cloned()
             .zip(role_arg_values.iter().cloned())
+            .chain(capture_variables.iter().cloned())
             .collect();
         for (name, value) in role_param_names.iter().zip(role_arg_values.iter()) {
             if matches!(

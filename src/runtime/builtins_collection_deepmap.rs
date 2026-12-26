@@ -1,3 +1,4 @@
+use super::quanthash_map::{WeightMap, quanthash_hyper_kind};
 use super::*;
 use crate::gc::Gc;
 use crate::value::{HashData, ValueView};
@@ -11,7 +12,34 @@ fn mapped_hash(src: &Gc<HashData>, result: ValueMap) -> Gc<HashData> {
     let mut data = HashData::from(result);
     data.key_type = src.key_type.clone();
     data.original_keys = src.original_keys.clone();
+    // The copy of a `Map` is a `Map`, and one of a typed hash keeps its type
+    // when every mapped value fits it.
+    if is_map(src) {
+        data.declared_type = src.declared_type.clone();
+    } else if let Some(value_type) = &src.value_type
+        && data.map.values().all(|v| v.isa_check(value_type))
+    {
+        data.value_type = src.value_type.clone();
+        data.declared_type = src.declared_type.clone();
+    }
     Value::hash_arc(data)
+}
+
+/// Whether `src` is a `Map`, whose values have no container of their own.
+// Cost: O(1).
+fn is_map(src: &HashData) -> bool {
+    src.declared_type.as_deref() == Some("Map")
+}
+
+/// `mapped` as the value the copy of `src` stores: a `Hash` gives it an
+/// element container, a `Map` does not.
+// Cost: O(1).
+fn mapped_hash_value(src: &HashData, mapped: Value) -> Value {
+    if is_map(src) {
+        mapped.deitemize_element()
+    } else {
+        mapped.itemize_for_hash_element()
+    }
 }
 
 /// A `Range` is `Iterable`, so the `*map` family descends into it exactly as it
@@ -52,6 +80,15 @@ fn range_as_list(value: &Value) -> Option<Value> {
     value
         .is_range()
         .then(|| Value::array(crate::runtime::utils::value_to_list(value)))
+}
+
+/// The positional captures of a `Match`, the list it is to `deepmap`,
+/// `duckmap` and `nodemap`; `None` for any other value.
+// Cost: O(p), p = its positional captures.
+fn capture_list(value: &Value) -> Option<Value> {
+    value
+        .is_match_instance()
+        .then(|| value.match_list_view())
 }
 
 impl Interpreter {
@@ -381,7 +418,11 @@ impl Interpreter {
         target: &Value,
     ) -> Result<Value, RuntimeError> {
         self.check_single_parameter(".duckmap", block)?;
-        self.duckmap_iterate(block, target)
+        if let Some(mapped) = self.map_quanthash_weights(block, target, WeightMap::Duck) {
+            return mapped;
+        }
+        let list = capture_list(target);
+        self.duckmap_iterate(block, list.as_ref().unwrap_or(target))
     }
 
     /// `deepmap(&block, \obj)` — apply block to every leaf element, preserving structure.
@@ -411,7 +452,11 @@ impl Interpreter {
         target: &Value,
     ) -> Result<Value, RuntimeError> {
         self.check_single_parameter(".nodemap", block)?;
-        self.nodemap_iterate(block, target)
+        if let Some(mapped) = self.map_quanthash_weights(block, target, WeightMap::Node) {
+            return mapped;
+        }
+        let list = capture_list(target);
+        self.nodemap_iterate(block, list.as_ref().unwrap_or(target))
     }
 
     /// Rakudo's check that the callable `method` applies to each element takes
@@ -503,6 +548,9 @@ impl Interpreter {
                 Ok(Value::array(result))
             }
             ValueView::Hash(map) => {
+                if is_map(&map) {
+                    return Err(super::quanthash_map::immutable_result_error("Map"));
+                }
                 let mut result = ValueMap::default();
                 for (k, v) in &hash_entries(&map) {
                     match self.duckmap_element(block, v, true) {
@@ -510,7 +558,7 @@ impl Interpreter {
                             // The result is a real Hash, so each value goes in
                             // as a Hash element does (a raw Boolean renders
                             // `:a(Bool::True)`, not the Pair shorthand `:a`).
-                            result.insert(k.clone(), mapped.itemize_for_hash_element());
+                            result.insert(k.clone(), mapped_hash_value(&map, mapped));
                         }
                         Err(e) if e.is_next() => continue,
                         Err(e) if e.is_last() => break,
@@ -533,6 +581,11 @@ impl Interpreter {
         target: &Value,
     ) -> Result<Value, RuntimeError> {
         self.check_single_parameter(".deepmap", block)?;
+        if let Some(mapped) = self.map_quanthash_weights(block, target, WeightMap::Deep) {
+            return mapped;
+        }
+        let list = capture_list(target);
+        let target = list.as_ref().unwrap_or(target);
         // A `Buf`/`Blob` is mapped over its elements and rebuilt with its own
         // type (rakudo: `Buf.new(1,2).deepmap(*+1)` is `Buf.new(2,3)`, #21538).
         if let Some((class, elems)) = crate::value::value_buf::buf_hyper_operand(target) {
@@ -739,7 +792,7 @@ impl Interpreter {
                                     }
                                 }
                                 // A real Hash element store (see `duckmap`'s Hash arm).
-                                result.insert(k.clone(), val.itemize_for_hash_element());
+                                result.insert(k.clone(), mapped_hash_value(&map, val));
                             }
                             Err(e) if e.is_next() => continue,
                             Err(e) => return Err(e),
@@ -755,7 +808,7 @@ impl Interpreter {
                             {
                                 continue;
                             }
-                            result.insert(k.clone(), val.itemize_for_hash_element());
+                            result.insert(k.clone(), mapped_hash_value(&map, val));
                         }
                         Err(e) if e.is_next() => continue,
                         Err(e) => return Err(e),
@@ -858,7 +911,7 @@ impl Interpreter {
                     match self.call_sub_value(block.clone(), vec![v.clone()]) {
                         Ok(mapped) => {
                             // A real Hash element store (see `duckmap`'s Hash arm).
-                            result.insert(k.clone(), mapped.itemize_for_hash_element());
+                            result.insert(k.clone(), mapped_hash_value(&map, mapped));
                         }
                         Err(e) if e.is_next() => continue,
                         Err(e) => return Err(e),
@@ -954,6 +1007,9 @@ impl Interpreter {
                         Ok(with_kind(result, list_kind(itemize)))
                     }
                     ValueView::Hash(map) => {
+                        if is_map(&map) {
+                            return Err(super::quanthash_map::immutable_result_error("Map"));
+                        }
                         let mut result = ValueMap::default();
                         for (k, v) in &hash_entries(&map) {
                             result.insert(k.clone(), self.duckmap_element(block, v, true)?);
@@ -988,6 +1044,8 @@ pub(crate) fn single_item_as_list(target: &Value, mapped: Value) -> Value {
             | ValueView::LazyList(..)
             | ValueView::Package(..)
     ) || range_as_list(target).is_some()
+        // The weights of a `Bag` are mapped into a `Bag`.
+        || quanthash_hyper_kind(target).is_some()
         // A `Buf`/`Blob` is mapped over its elements (#21538).
         || matches!(target.view(), ValueView::Instance { class_name, .. }
             if crate::value::buf_class_names::is_buf_or_blob_class(class_name.as_str()));

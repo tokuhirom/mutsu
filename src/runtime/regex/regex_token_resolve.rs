@@ -184,7 +184,7 @@ impl Interpreter {
             if !crate::runtime::regex_parse::regex_pattern_is_static(sub_pat) {
                 all_static = false;
             }
-            let parsed = self.parse_candidate_in_pkg(sub_pat, *sub_pkg)?;
+            let parsed = self.parse_candidate_in_pkg(sub_pat, *sub_pkg, *owner_pkg)?;
             parsed_list.push((parsed, *sub_pkg, *owner_pkg, sym_key.clone()));
         }
         let arc = std::sync::Arc::new(if dispatch_failed {
@@ -276,11 +276,14 @@ impl Interpreter {
 
     /// Parse a candidate's pattern in its OWN package so nested unqualified
     /// token references (notably char-class `<+name>` items) resolve against
-    /// the grammar that defines them, not the outer caller's package.
+    /// the grammar that defines them, not the outer caller's package. The
+    /// variables it interpolates are those of `owner_pkg`, the package its code
+    /// runs in (`rule_code_package`).
     pub(crate) fn parse_candidate_in_pkg(
         &mut self,
         sub_pat: &str,
         sub_pkg: Symbol,
+        owner_pkg: Symbol,
     ) -> Option<std::sync::Arc<RegexPattern>> {
         let saved_pkg = self.current_package_sym();
         let switch_pkg = saved_pkg != sub_pkg;
@@ -299,8 +302,19 @@ impl Interpreter {
         // silently resolves to Nil during interpolation and the array
         // vanishes from the compiled pattern instead of becoming its declared
         // alternation.
+        // The parameters the call bound (declared in the text,
+        // `mark_rule_params`) are nearer than those.
+        let params: Vec<(Symbol, Option<Value>)> =
+            super::regex_rule_params::split_rule_params(sub_pat)
+                .into_iter()
+                .flat_map(|(names, _)| names)
+                .map(Symbol::intern)
+                .map(|name| (name, self.env.get_sym(name).cloned()))
+                .collect();
         self.inject_class_body_statics(sub_pkg.as_str());
-        let parsed = self.parse_regex_for_match(sub_pat);
+        self.restore_class_body_statics(params.into_iter());
+        let parsed =
+            self.with_declaring_body_statics(owner_pkg, |this| this.parse_regex_for_match(sub_pat));
         if let Some(parsed) = &parsed
             && sub_pat.trim_start().starts_with(":ratchet")
         {
@@ -327,14 +341,21 @@ impl Interpreter {
         pkg: Symbol,
         arg_values: &[Value],
     ) -> (std::sync::Arc<TokenCandidates>, bool) {
+        if let Some(own) = self.literal_qualified_spec(spec, pkg) {
+            return self.parsed_registry_subrule_candidates(&own, pkg, arg_values);
+        }
         let (candidates, raw_empty) = self.parsed_registry_subrule_candidates(spec, pkg, arg_values);
         // No rule of the name: a `my regex` of the executing method's class
         // body is the lexical `<name>` calls (#21432).
         if raw_empty
             && let Some(amp) = self.frame_lexical_spec(spec)
-            && let Some(hit) = self.lexical_regex_subrule_candidates(&amp, pkg, arg_values)
         {
-            return (hit, false);
+            if !amp.token_lookup {
+                return self.parsed_registry_subrule_candidates(&amp, pkg, arg_values);
+            }
+            if let Some(hit) = self.lexical_regex_subrule_candidates(&amp, pkg, arg_values) {
+                return (hit, false);
+            }
         }
         (candidates, raw_empty)
     }
@@ -408,7 +429,7 @@ impl Interpreter {
                 let raw_empty = raw.is_empty();
                 let mut parsed_list = Vec::with_capacity(raw.len());
                 for (sub_pat, sub_pkg, owner_pkg, sym_key) in raw {
-                    if let Some(parsed) = self.parse_candidate_in_pkg(&sub_pat, sub_pkg) {
+                    if let Some(parsed) = self.parse_candidate_in_pkg(&sub_pat, sub_pkg, owner_pkg) {
                         parsed_list.push((parsed, sub_pkg, owner_pkg, sym_key));
                     }
                 }
@@ -466,7 +487,7 @@ impl Interpreter {
     /// The `<Pkg::rule>` half of [`Self::resolve_token_defs_in_pkg`]: every
     /// candidate registered under this exact qualified name, including the proto
     /// variants and the ones the qualifier's ancestors contribute.
-    fn collect_qualified_token_defs(&self, name_sym: Symbol) -> Vec<Arc<FunctionDef>> {
+    pub(super) fn collect_qualified_token_defs(&self, name_sym: Symbol) -> Vec<Arc<FunctionDef>> {
         let name_sym = self.qualified_token_identity(name_sym);
         let name = name_sym.as_str();
         let mut out = Vec::new();
@@ -693,7 +714,7 @@ impl Interpreter {
                     out.push((
                         super::regex_rule_params::mark_rule_params(names, &pattern),
                         def.package,
-                        def.package,
+                        interp.types.rule_code_package(def),
                         sym_val,
                     ));
                     return Ok(out);
@@ -719,7 +740,8 @@ impl Interpreter {
                 let pattern = interp.interpolate_bound_regex_scalars(&pattern);
                 let instantiated = interp.bake_bound_params_into_regex_arguments(&pattern, &param_names);
                 let sym_val = crate::runtime::regex::regex_resolve::extract_sym_adverb(def.name.as_str());
-                out.push((instantiated, def.package, def.package, sym_val));
+                let code_package = interp.types.rule_code_package(def);
+                out.push((instantiated, def.package, code_package, sym_val));
             }
             Ok(out)
         })
@@ -731,15 +753,23 @@ impl Interpreter {
         pkg: Symbol,
         arg_values: &[Value],
     ) -> Vec<(String, Symbol, Symbol, Option<String>)> {
+        if let Some(own) = self.literal_qualified_spec(spec, pkg) {
+            return self.resolve_registry_regex_candidates_in_pkg(&own, pkg, arg_values);
+        }
         let out = self.resolve_registry_regex_candidates_in_pkg(spec, pkg, arg_values);
         // No rule of the name: a `my regex` of the executing method's class
         // body is the lexical `<name>` calls (#21432).
         if out.is_empty()
             && let Some(amp) = self.frame_lexical_spec(spec)
-            && let Some(value) = self.frame_lexical_regex(&amp.lookup_name[1..])
-            && let Some(pattern) = self.instantiate_regex_value_with_args(&value, arg_values)
         {
-            return vec![(pattern, pkg, pkg, None)];
+            if !amp.token_lookup {
+                return self.resolve_registry_regex_candidates_in_pkg(&amp, pkg, arg_values);
+            }
+            if let Some(value) = self.frame_lexical_regex(&amp.lookup_name[1..])
+                && let Some(pattern) = self.instantiate_regex_value_with_args(&value, arg_values)
+            {
+                return vec![(pattern, pkg, pkg, None)];
+            }
         }
         out
     }

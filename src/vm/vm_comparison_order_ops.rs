@@ -25,6 +25,12 @@ fn holds_undefined(value: &Value) -> bool {
     crate::vm::vm_undefined_operands::is_undefined_operand(&value.deref_container())
 }
 
+// Cost: O(1).
+fn is_allomorph(value: &Value) -> bool {
+    matches!(value.view(), ValueView::Mixin(inner, mixins)
+        if crate::value::types::allomorph_type_name(inner, mixins).is_some())
+}
+
 impl Interpreter {
     /// Coerce both operands of a string comparator (`eq`/`ne`/`lt`/`gt`/`le`/
     /// `ge`) through a user-defined `Str`/`Stringy` method when present, so an
@@ -41,8 +47,8 @@ impl Interpreter {
         // The `$` container an operand came in (`$(Buf.new(1))`, `.item`, an
         // attribute stored through `(my $ = $value)`) is no part of its
         // value: `$(Buf.new(1)) eq Buf.new(1)` compares the Blobs (#20924).
-        let left = left.descalarize().clone();
-        let right = right.descalarize().clone();
+        let left = left.into_deref().into_descalarized();
+        let right = right.into_deref().into_descalarized();
         // `eq` and its siblings compare the operands' Str values. A lazy
         // Seq's Str is `...` even when its elements are finite; converting it
         // before the shared binary/junction evaluator keeps that evaluator
@@ -105,6 +111,7 @@ impl Interpreter {
             }
             return Err(Self::buf_as_str_error(v, "Stringy"));
         }
+        Self::unhandled_failure_error(v)?;
         Ok(std::borrow::Cow::Owned(v.to_string_value()))
     }
 
@@ -188,6 +195,7 @@ impl Interpreter {
             // Complex <=> Real: check $*TOLERANCE for imaginary part
             let l = vm.coerce_complex_to_real_if_tolerant(&l)?;
             let r = vm.coerce_complex_to_real_if_tolerant(&r)?;
+            let (l, r) = moments_as_numbers(l, r);
             let ord = crate::vm::vm_comparison_ops::numeric_spaceship_ordering(&l, &r)?;
             Ok(runtime::make_order(ord))
         })
@@ -217,9 +225,7 @@ impl Interpreter {
             if re_abs != 0.0 && im.abs() / re_abs <= tolerance {
                 Ok(Value::num(re))
             } else {
-                Err(RuntimeError::new(
-                    "Cannot convert Complex to Real: Complex is not numerically orderable",
-                ))
+                Err(crate::builtins::methods_0arg::complex_not_orderable_error())
             }
         } else {
             Ok(val.clone())
@@ -227,6 +233,14 @@ impl Interpreter {
     }
 
     pub(super) fn exec_before_after_op(&mut self, is_before: bool) -> Result<(), RuntimeError> {
+        let threaded = if is_before {
+            self.thread_infix("infix:<before>", |vm| vm.exec_before_after_op(true))?
+        } else {
+            self.thread_infix("infix:<after>", |vm| vm.exec_before_after_op(false))?
+        };
+        if threaded {
+            return Ok(());
+        }
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
         let result = self.before_after_values(is_before, left, right)?;
@@ -309,6 +323,9 @@ impl Interpreter {
         if let (ValueView::Int(a), ValueView::Int(b)) = (left.view(), right.view()) {
             return Ok(runtime::make_order(a.cmp(&b)));
         }
+        if left.is_container_ref() || right.is_container_ref() {
+            return self.cmp_value(left.into_deref(), right.into_deref());
+        }
         // A Range in a `$` variable is the Range.
         if matches!(left.view(), ValueView::Scalar(_))
             || matches!(right.view(), ValueView::Scalar(_))
@@ -320,6 +337,8 @@ impl Interpreter {
         {
             return self.cmp_undefined(left, right);
         }
+        Self::unhandled_failure_error(&left)?;
+        Self::unhandled_failure_error(&right)?;
         // A `Match` compares by the string it matched.
         if left.is_match_instance() || right.is_match_instance() {
             let matched = |v: Value| {
@@ -336,6 +355,17 @@ impl Interpreter {
             return Err(err);
         }
         if let Some(ord) = Self::blob_ordering(&left, &right)? {
+            return Ok(runtime::make_order(ord));
+        }
+        // Beside anything else but an infinity a Blob compares as its string,
+        // which only an encoded one has.
+        if (Self::is_buf_value(&left) || Self::is_buf_value(&right))
+            && ![&left, &right]
+                .into_iter()
+                .any(|v| is_pos_inf(v) || is_neg_inf(v))
+        {
+            let ord = Self::stringify_compare_operand(&left)?
+                .cmp(&Self::stringify_compare_operand(&right)?);
             return Ok(runtime::make_order(ord));
         }
         // NaN in cmp context: compare as string "NaN"
@@ -417,12 +447,24 @@ impl Interpreter {
                 .cmp(&Self::stringify_compare_operand(&right)?);
             return Ok(runtime::make_order(ord));
         }
+        // `cmp` has a candidate for two `Date`s and one for two `DateTime`s;
+        // beside anything else one is no `Real`, so its string is compared.
+        if temporal_beside_another(&left, &right) {
+            let (left, right) = self.coerce_str_compare_operands(left, right)?;
+            let ord = Self::stringify_compare_operand(&left)?
+                .cmp(&Self::stringify_compare_operand(&right)?);
+            return Ok(runtime::make_order(ord));
+        }
         let fallback_left = left.clone();
         let fallback_right = right.clone();
         let (left, right) = self
             .coerce_numeric_bridge_pair(left, right)
             .unwrap_or((fallback_left, fallback_right));
-        let ord = spaceship_ordering(&left, &right);
+        let mut ord = spaceship_ordering(&left, &right);
+        // Two allomorphs of one number are ordered by their strings.
+        if ord.is_eq() && is_allomorph(&left) && is_allomorph(&right) {
+            ord = left.string_value_cow().cmp(&right.string_value_cow());
+        }
         Ok(runtime::make_order(ord))
     }
 
@@ -491,6 +533,9 @@ impl Interpreter {
     }
 
     pub(super) fn exec_cmp_op(&mut self) -> Result<(), RuntimeError> {
+        if self.thread_infix("infix:<cmp>", Self::exec_cmp_op)? {
+            return Ok(());
+        }
         let right = self.stack.pop().unwrap().hllize_operand();
         let left = self.stack.pop().unwrap().hllize_operand();
         // `cmp` also has user multi candidates. An exported first-class
@@ -506,6 +551,9 @@ impl Interpreter {
     }
 
     pub(super) fn exec_coll_op(&mut self) -> Result<(), RuntimeError> {
+        if self.thread_infix("infix:<coll>", Self::exec_coll_op)? {
+            return Ok(());
+        }
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
         // A declared `multi infix:<coll>` is a candidate of the core operator.
@@ -514,6 +562,8 @@ impl Interpreter {
             return Ok(());
         }
         Self::refuse_undefined_strings("coll", &left, &right)?;
+        self.reify_map_grep_seq(&left)?;
+        self.reify_map_grep_seq(&right)?;
         let left_s = Self::stringify_compare_operand(&left)?;
         let right_s = Self::stringify_compare_operand(&right)?;
 
@@ -525,6 +575,9 @@ impl Interpreter {
     }
 
     pub(super) fn exec_unicmp_op(&mut self) -> Result<(), RuntimeError> {
+        if self.thread_infix("infix:<unicmp>", Self::exec_unicmp_op)? {
+            return Ok(());
+        }
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
         // A declared `multi infix:<unicmp>` is a candidate of the core operator.
@@ -533,6 +586,8 @@ impl Interpreter {
             return Ok(());
         }
         Self::refuse_undefined_strings("unicmp", &left, &right)?;
+        self.reify_map_grep_seq(&left)?;
+        self.reify_map_grep_seq(&right)?;
         let left_s = Self::stringify_compare_operand(&left)?;
         let right_s = Self::stringify_compare_operand(&right)?;
 
@@ -640,6 +695,8 @@ impl Interpreter {
                 Value::seq(items)
             });
         }
+        // It stays a HyperSeq, which is not `eqv` a Seq of the same elements.
+        self.read_hyper_seq(&value, crate::value::HyperRead::Iterator)?;
         let ValueView::Seq(body) = value.view() else {
             return Ok(value);
         };
@@ -750,7 +807,9 @@ impl Interpreter {
         // consumes each independently below (measured: `$s eqv $s2; $s.List`
         // throws) — this is narrowly an identity fast path, not a general
         // eqv-skips-consumption rule.
-        if let (ValueView::Seq(lb), ValueView::Seq(rb)) = (left.view(), right.view())
+        if let (ValueView::Seq(lb), ValueView::Seq(rb))
+        | (ValueView::HyperSeq(lb), ValueView::HyperSeq(rb))
+        | (ValueView::RaceSeq(lb), ValueView::RaceSeq(rb)) = (left.view(), right.view())
             && Arc::ptr_eq(&lb, &rb)
         {
             return Ok(Value::TRUE);
@@ -855,6 +914,36 @@ fn buf_cmp_bytes(l: &Value, r: &Value) -> std::cmp::Ordering {
     lb.cmp(&rb)
 }
 
+/// Whether an object's reserved attributes make it a `Date` or a `DateTime`.
+// Cost: O(1).
+fn has_mark(v: &Value, is_kind: fn(&crate::value::AttrMap) -> bool) -> bool {
+    matches!(v.descalarize().view(), ValueView::Instance { attributes, .. }
+        if is_kind(&attributes.as_map()))
+}
+
+/// Whether one operand is a `Date` or a `DateTime` and the other is not of the
+/// same kind.
+// Cost: O(1).
+fn temporal_beside_another(left: &Value, right: &Value) -> bool {
+    use crate::value::temporal_core::{is_date, is_datetime};
+    has_mark(left, is_date) != has_mark(right, is_date)
+        || has_mark(left, is_datetime) != has_mark(right, is_datetime)
+}
+
+/// The operands of a numeric comparison with a lone `DateTime` read as the
+/// seconds of its `Instant`. Two `DateTime`s are compared as they are.
+// Cost: O(l), l = leap seconds (a table of 28).
+pub(super) fn moments_as_numbers(left: Value, right: Value) -> (Value, Value) {
+    use crate::value::temporal_core::is_datetime;
+    if has_mark(&left, is_datetime) == has_mark(&right, is_datetime) {
+        return (left, right);
+    }
+    (
+        runtime::coerce_to_numeric(left),
+        runtime::coerce_to_numeric(right),
+    )
+}
+
 pub(super) fn spaceship_ordering(left: &Value, right: &Value) -> std::cmp::Ordering {
     // Unwrap Mixin for comparison
     // The Mixin and Bool probes read the tag only (ADR-22594).
@@ -925,20 +1014,8 @@ pub(super) fn spaceship_ordering(left: &Value, right: &Value) -> std::cmp::Order
                 attributes: right_attrs,
                 ..
             },
-        ) if left_attrs.contains_key("year")
-            && left_attrs.contains_key("month")
-            && left_attrs.contains_key("day")
-            && left_attrs.contains_key("hour")
-            && left_attrs.contains_key("minute")
-            && left_attrs.contains_key("second")
-            && left_attrs.contains_key("timezone")
-            && right_attrs.contains_key("year")
-            && right_attrs.contains_key("month")
-            && right_attrs.contains_key("day")
-            && right_attrs.contains_key("hour")
-            && right_attrs.contains_key("minute")
-            && right_attrs.contains_key("second")
-            && right_attrs.contains_key("timezone") =>
+        ) if crate::value::temporal_core::is_datetime(&left_attrs.as_map())
+            && crate::value::temporal_core::is_datetime(&right_attrs.as_map()) =>
         {
             let nanos = |attributes: &crate::gc::Gc<crate::value::InstanceAttrs>| {
                 crate::builtins::methods_0arg::temporal::datetime_to_tai_nanos(
@@ -1061,6 +1138,9 @@ pub(super) fn spaceship_ordering(left: &Value, right: &Value) -> std::cmp::Order
             } else if is_range_value(left) {
                 l_vec = expand_range_to_list(left);
                 &l_vec
+            } else if left.is_quanthash() || left.is_hash_view_value() {
+                l_vec = runtime::value_to_list(left);
+                &l_vec
             } else {
                 l_vec = vec![left.clone()];
                 &l_vec
@@ -1070,6 +1150,9 @@ pub(super) fn spaceship_ordering(left: &Value, right: &Value) -> std::cmp::Order
                 elems
             } else if is_range_value(right) {
                 r_vec = expand_range_to_list(right);
+                &r_vec
+            } else if right.is_quanthash() || right.is_hash_view_value() {
+                r_vec = runtime::value_to_list(right);
                 &r_vec
             } else {
                 r_vec = vec![right.clone()];

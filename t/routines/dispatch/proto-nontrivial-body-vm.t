@@ -52,7 +52,8 @@ is rr(1), "early", "explicit return from candidate";
 # proto signature gate still rejects wrong types / accepts right ones
 proto pg(Int $x) { "g:" ~ {*} }
 multi pg($x) { "ok" }
-dies-ok { pg("string") }, "proto signature gate rejects Str";
+# (a literal is refused at compile time)
+dies-ok { my $s = "string"; pg($s) }, "proto signature gate rejects Str";
 is pg(3), "g:ok", "proto signature gate passes Int";
 
 # proto body computes on the param before dispatching

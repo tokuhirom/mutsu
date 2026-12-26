@@ -99,6 +99,7 @@ impl Interpreter {
                 }
                 ValueView::Pair(_, _) => {}
                 _ if positional_path.is_none() => {
+                    Self::unhandled_failure_error(&arg.deref_container())?;
                     positional_path = Some(arg.to_string_value());
                 }
                 _ => {
@@ -112,7 +113,8 @@ impl Interpreter {
             }
         }
         let mut attrs = self.io_path_subclass_slots(class_name, cn_resolved);
-        if let Some(cwd) = cwd_attr {
+        // Without a `:CWD` the path keeps the `$*CWD` it was made in.
+        if let Some(cwd) = cwd_attr.or_else(|| self.get_dynamic_string("$*CWD")) {
             attrs.insert("cwd".to_string(), Value::str(cwd));
         }
         // A SPEC-variant class (`IO::Path::Win32`), or a user subclass of one,
@@ -157,9 +159,7 @@ impl Interpreter {
             (None, None) => String::new(),
         };
         if path.is_empty() {
-            return Err(RuntimeError::new(
-                "Must specify a non-empty string as a path",
-            ));
+            return Err(crate::runtime::io_env::empty_path_error());
         }
         if path.contains('\0') {
             return Err(crate::runtime::null_in_path());

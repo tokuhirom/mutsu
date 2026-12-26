@@ -43,7 +43,7 @@ impl Parser {
             '\\' => self.parse_escape(),
             '[' => {
                 self.pos += 1;
-                let inner = self.parse_alternation(&[']'])?;
+                let inner = self.parse_group(&[']'])?;
                 if !self.consume_if(']') {
                     return None;
                 }
@@ -53,7 +53,7 @@ impl Parser {
             }
             '(' => {
                 self.pos += 1;
-                let inner = self.parse_alternation(&[')'])?;
+                let inner = self.parse_group(&[')'])?;
                 if !self.consume_if(')') {
                     return None;
                 }

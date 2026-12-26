@@ -117,6 +117,13 @@ pub fn strip_execution_spellings(stmts: &mut Vec<Stmt>) {
                 _ => {}
             }
             crate::ast_visit::walk_expr_mut(self, expr);
+            // `@(;)`: with its empty statements gone, the sequence is the
+            // empty list, not the `Nil` of an empty block.
+            if let Expr::Contextualizer { inner, .. } = expr
+                && crate::parser::context_statements(inner).is_some_and(<[Stmt]>::is_empty)
+            {
+                **inner = Expr::ArrayLiteral(Vec::new());
+            }
         }
     }
     Strip.visit_stmts_mut(stmts);
@@ -155,6 +162,10 @@ pub fn finish_unit_in(names: &NameScope, stmts: Vec<Stmt>) -> Result<Vec<Stmt>, 
     // A slang's overrides of core actions see the parsed unit before it is
     // finalized (ADR-15762 slice 3).
     super::slang_bridge::apply_action_overrides(&mut stmts)?;
+    // Before the blocks' slurpies are written out: a routine ahead of a block's
+    // first read takes its own.
+    crate::ast::stray_placeholders::mark_outer_args(&mut stmts);
+    crate::ast::block_slurpies::declare(&mut stmts);
     // The unit's own statement list has closed: its statements are finalized
     // in source order, each with the lists nested in it (ADR-15760 §7.2 (b),
     // Amendment 3). The finalization also qualifies the type names of each
@@ -164,7 +175,6 @@ pub fn finish_unit_in(names: &NameScope, stmts: Vec<Stmt>) -> Result<Vec<Stmt>, 
         unit.commit(stmt);
     }
     unit.finish(&mut stmts)?;
-    crate::ast::stray_placeholders::mark_outer_args(&mut stmts);
     crate::parser::forward_code_vars::hoist_nested(&mut stmts);
     crate::parser::p6_frame_state::lower_program(&mut stmts);
     Ok(stmts)
@@ -176,6 +186,7 @@ pub fn finish_unit_in(names: &NameScope, stmts: Vec<Stmt>) -> Result<Vec<Stmt>, 
 /// report a refusal against.
 // Cost: O(n), n = size of the unit.
 pub fn finish_eval_unit(stmts: &[Stmt], names: NameScope) -> Result<Vec<Stmt>, ParseFailure> {
+    crate::ast::stray_placeholders::refuse_stray_placeholder(stmts)?;
     finish_unit_in(&names, stmts.to_vec()).map_err(refusal)
 }
 

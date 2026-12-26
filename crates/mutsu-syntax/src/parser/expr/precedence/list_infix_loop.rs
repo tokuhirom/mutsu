@@ -95,7 +95,7 @@ fn parse_list_infix_loop_impl<'a>(
             && let Some(new_rest) = super::custom_infix::try_custom_infix_word(
                 r,
                 left,
-                i32::MIN,
+                crate::parser::stmt::simple::PREC_LOOSEST_WORD,
                 crate::parser::stmt::simple::PREC_COMMA,
                 &|s| operand.parse_single(s),
             )?
@@ -303,6 +303,7 @@ fn parse_list_infix_loop_impl<'a>(
         if crate::parser::stmt::assign::parse_bracket_meta_assign_op(r).is_none()
             && let Some(bracket_infix) = parse_bracket_infix_op(r)
         {
+            let bracket = r;
             match bracket_infix {
                 BracketInfix::PlainOp(op, len) => {
                     let r = &r[len..];
@@ -331,6 +332,7 @@ fn parse_list_infix_loop_impl<'a>(
                             modifier: None,
                         };
                     }
+                    crate::parser::primary::sunk_spans::note_infix(bracket, r);
                     rest = r;
                     continue;
                 }
@@ -400,11 +402,11 @@ fn parse_list_infix_loop_impl<'a>(
                         left: Box::new(left.clone()),
                         right: Box::new(right),
                     };
+                    crate::parser::primary::sunk_spans::note_infix(bracket, r);
                     rest = r;
                     continue;
                 }
                 BracketInfix::UserInfix(name, len) => {
-                    let bracket = r;
                     let r = &r[len..];
                     let (r, _) = ws(r)?;
                     let (r, right) = range_expr(r).map_err(|err| {
@@ -423,6 +425,7 @@ fn parse_list_infix_loop_impl<'a>(
                         right: vec![right],
                         modifier: None,
                     };
+                    crate::parser::primary::sunk_spans::note_infix(bracket, r);
                     rest = r;
                     continue;
                 }
@@ -564,6 +567,7 @@ fn parse_list_infix_loop_impl<'a>(
             {
                 return Err(non_associative_error("Xcmp"));
             }
+            let written = r;
             let r = &r[len..];
             let (r, _) = ws(r)?;
             let needs_comma_list = takes_comma_list(&meta, &op);
@@ -613,6 +617,7 @@ fn parse_list_infix_loop_impl<'a>(
             } else {
                 (r, right)
             };
+            crate::parser::primary::sunk_spans::note_infix(written, r);
             *left = match crate::parser::primary::misc::user_short_circuit_infix(&op) {
                 Some(name) if meta == "X" || meta == "Z" => infix_term_call(
                     InfixTermOp {
@@ -660,7 +665,7 @@ fn parse_list_infix_loop_impl<'a>(
             && let Some(new_rest) = super::custom_infix::try_custom_infix_word(
                 r,
                 left,
-                i32::MIN,
+                crate::parser::stmt::simple::PREC_LOOSEST_WORD,
                 // Up to the comma level: an operator declared `is equiv<,>`
                 // has no tighter layer to land in.
                 crate::parser::stmt::simple::PREC_COMMA,
@@ -668,6 +673,7 @@ fn parse_list_infix_loop_impl<'a>(
             )?
         {
             if is_minmax {
+                crate::parser::primary::sunk_spans::note_infix(r, new_rest);
                 *current_assoc_key = Some("minmax".to_string());
             }
             rest = new_rest;

@@ -92,13 +92,16 @@ impl Interpreter {
 
 impl crate::runtime::type_state::TypeState {
     /// Whether every class in `cn`'s MRO (bar `Any`/`Mu`) is user-declared.
+    /// The registry holds the `Blob` classes too, which are lists.
     // Cost: O(d), d = MRO depth.
     fn is_plain_user_class(&mut self, cn: &str) -> bool {
         let mro = self.class_mro(cn);
         let registry = self.registry();
         mro.iter().all(|c| {
             let name = c.resolve();
-            matches!(name.as_str(), "Any" | "Mu") || registry.classes.contains_key(name.as_str())
+            matches!(name.as_str(), "Any" | "Mu")
+                || (registry.classes.contains_key(name.as_str())
+                    && !crate::runtime::utils::is_buf_or_blob_class(name.as_str()))
         })
     }
 }

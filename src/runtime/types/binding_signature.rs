@@ -218,7 +218,7 @@ pub(crate) enum ArgSourcesFrom {
     Pending,
     /// The call site's own names ([`CallSite::arg_sources`](
     /// crate::runtime::call_site::CallSite)), `None` when the call has none.
-    Site(Option<std::sync::Arc<Vec<Option<String>>>>),
+    Site(Option<std::sync::Arc<crate::opcode::ArgSourceNames>>),
 }
 
 struct FunctionBindingOptions<'a> {
@@ -309,7 +309,7 @@ impl Interpreter {
             }
             _ => self
                 .eval_param_where_value(pd, true)
-                .map(|v| self.smart_match(&bound_val, &v)),
+                .and_then(|v| self.try_smart_match(&bound_val, &v)),
         };
         if let Some(previous) = saved_topic {
             self.env.insert("_".to_string(), previous);
@@ -357,7 +357,7 @@ impl Interpreter {
             }
             _ => self
                 .eval_param_where_value(pd, true)
-                .map(|v| self.smart_match(value, &v)),
+                .and_then(|v| self.try_smart_match(value, &v)),
         };
         if let Some(previous) = saved_topic {
             self.env.insert("_".to_string(), previous);
@@ -463,7 +463,7 @@ impl Interpreter {
             }
             _ => self
                 .eval_param_where_value(pd, record_free_var_writes)
-                .map(|v| self.smart_match(value, &v)),
+                .and_then(|v| self.try_smart_match(value, &v)),
         };
         if let Some(previous) = saved_topic {
             self.env.insert("_".to_string(), previous);
@@ -534,9 +534,9 @@ impl Interpreter {
     /// `.iterator` and keep using it.
     pub(crate) fn coerce_positional_bind_failover(&mut self, value: Value) -> Result<Value, RuntimeError> {
         // A hyper or race sequence binds through `.cache`, as rakudo's binder
-        // does: its body is reified from birth, so the cached List is read
-        // without claiming the sequence's one-shot iterator, and the same
-        // HyperSeq binds again later (roast S06-signature/passing-arrays.t).
+        // does, so the same HyperSeq binds again later (roast
+        // S06-signature/passing-arrays.t).
+        self.read_hyper_seq(&value, crate::value::HyperRead::Cache)?;
         if let Some(list) = crate::runtime::methods_hyper_seq_rows::hyper_seq_as_list(&value) {
             return Ok(list);
         }
@@ -796,30 +796,7 @@ impl Interpreter {
             // callable's return type, not the type of the value itself.
             // e.g. `Callable &x` means Callable[Callable], `Int &x` means Callable[Int].
             if pd.name.starts_with('&') {
-                // First, the value must be Callable
-                if !self.type_matches_value("Callable", &value) {
-                    return Err(self
-                        .typecheck_binding_parameter_failure(
-                            &param_display_name(pd),
-                            &format!("Callable[{resolved_constraint}]"),
-                            &value,
-                        )
-                        .with_parameter_object(pd, Some(&*self)));
-                }
-                // Then check the callable's return type matches the constraint
-                let return_type = self.callable_return_type(&value);
-                let return_ok = return_type
-                    .as_deref()
-                    .is_some_and(|rt| rt == resolved_constraint);
-                if !return_ok {
-                    return Err(self
-                        .typecheck_binding_parameter_failure(
-                            &param_display_name(pd),
-                            &format!("Callable[{resolved_constraint}]"),
-                            &value,
-                        )
-                        .with_parameter_object(pd, Some(&*self)));
-                }
+                self.check_callable_param_returns(pd, &resolved_constraint, &value)?;
             } else if crate::qualified::is_type_capture(&resolved_constraint) {
                 // `::?CLASS` / `::?ROLE` / `::(expr)`: reported as a capture by
                 // `captured_type_name` and already bound above. They are no
@@ -875,93 +852,7 @@ impl Interpreter {
                     self.type_matches_value_checked(&resolved_constraint, &value)
                 })?
             {
-                // :D/:U smiley mismatch → X::Parameter::InvalidConcreteness
-                let (base_type, smiley) =
-                    crate::runtime::types::strip_type_smiley(&resolved_constraint);
-                let should_be_concrete = smiley == Some(":D");
-                if (should_be_concrete || smiley == Some(":U"))
-                    && crate::runtime::types::value_is_defined(&value) != should_be_concrete
-                    && self.type_matches_value(base_type, &value)
-                {
-                    let got_type = if let ValueView::Package(pkg) = value.view() {
-                        pkg.resolve().to_string()
-                    } else {
-                        crate::runtime::value_type_name(&value).to_string()
-                    };
-                    let routine = self
-                        .dispatch
-                        .samewith_context_stack
-                        .last()
-                        .map(|ctx| &*ctx.name)
-                        .unwrap_or("<anon>");
-                    return Err(RuntimeError::parameter_invalid_concreteness(
-                        base_type,
-                        &got_type,
-                        routine,
-                        &pd.name,
-                        should_be_concrete,
-                        pd.is_invocant,
-                    ));
-                }
-                let display_name = if pd.is_type_only() {
-                    format!("parameter '{}'", resolved_constraint)
-                } else {
-                    pd.name.clone()
-                };
-                // A subset failure is a *constraint* failure in raku:
-                // "Constraint type check failed in binding to
-                // parameter '$x'; expected Even but got Int (3)".
-                // It is only a constraint failure when the value already is
-                // of the subset's refinee type and the `where` rejected it;
-                // a value of another type (`"a"` for `subset P of Int`) is a
-                // plain type-check failure, reported by the generic path
-                // below. The expected type is named without its smiley
-                // (`P:D` reads `expected P`), as in rakudo. `UInt` is core's
-                // own `subset UInt of Int where * >= 0`.
-                let base = resolved_constraint
-                    .split(':')
-                    .next()
-                    .unwrap_or(&resolved_constraint);
-                let refinee = if base == "UInt" {
-                    Some("Int".to_string())
-                } else {
-                    self.types.registry()
-                        .subsets
-                        .get(base)
-                        .map(|def| def.base.clone())
-                };
-                if let Some(refinee) = refinee
-                    && self.type_matches_value(&refinee, &value)
-                {
-                    return Err(self.subset_constraint_binding_error(
-                        pd,
-                        &display_name,
-                        &resolved_constraint,
-                        base,
-                        &value,
-                    ));
-                }
-                // rakudo's wording for a runtime parameter binding failure is
-                // `Type check failed in binding to parameter '$y'; expected
-                // Int but got Str ("s")` -- the same shape the subset branch
-                // just above already spells, with the sigil restored and an
-                // anonymous parameter named `<anon>` (which
-                // `param_display_name` handles for every anonymous spelling).
-                // Verified against `raku -e 'sub f(::T $x, T $y) {}; f(1, "s")'`
-                // and its anonymous-parameter twin.
-                let param_display = param_display_name(pd);
-                // The value is not even of the nominal type here (a smiley
-                // mismatch on a matching base was reported above), and rakudo
-                // names that type without its smiley: `Str:D $k` given `123`
-                // reads `expected Str but got Int (123)`.
-                let expected_shown = crate::runtime::types::strip_type_smiley(&resolved_constraint).0;
-                return Err(self
-                    .typecheck_binding_parameter_failure(
-                        &param_display,
-                        expected_shown,
-                        &value,
-                    )
-                    .with_parameter_object(pd, Some(&*self)));
+                return Err(self.nominal_param_mismatch_error(pd, &resolved_constraint, &value));
             } else {
                 value = self
                     .try_coerce_value_for_constraint(&resolved_constraint, value)
@@ -1143,8 +1034,11 @@ impl Interpreter {
             },
         );
         bound.map_err(|e| {
-            // Rakudo counts the positionals before it checks any type.
-            if is_parameter_type_error(&e)
+            // Rakudo counts the positionals before it checks any type or looks
+            // for a required named argument.
+            // A signature of placeholders was counted by the bind itself.
+            if (is_parameter_type_error(&e) || is_missing_named(&e))
+                && (!param_defs.is_empty() || params.is_empty())
                 && let Some(surplus) = surplus_positional_error(param_defs, args, false)
             {
                 return surplus;
@@ -1238,7 +1132,7 @@ impl Interpreter {
                 ArgSourcesFrom::Pending => self.dispatch.pending_call_arg_sources_handle(),
                 ArgSourcesFrom::Site(sources) => sources.clone(),
             };
-            self.args_with_slip_elements(param_defs, args, sources.as_deref().map(Vec::as_slice))
+            self.args_with_slip_elements(param_defs, args, sources.as_deref().map(|sources| sources.as_slice()))
         };
         let args = slip_cells.as_deref().unwrap_or(args);
         // Binding a Raku parameter hllizes a raw `VMArray`/`VMHash` argument
@@ -1329,7 +1223,7 @@ impl Interpreter {
             });
         if !skip_at_underscore {
             self.env
-                .insert_sym(args_key, Value::array(plain_args.clone()));
+                .insert_sym(args_key, Value::real_array(plain_args.clone()));
         }
         // Single-argument rule: when exactly one positional arg is a Seq/List
         // and the function expects multiple positional params, flatten the Seq/List
@@ -1427,7 +1321,7 @@ impl Interpreter {
         let mut rw_bindings = Vec::new();
         self.fill_call_capture(
             call_args,
-            arg_sources.as_deref().map(Vec::as_slice),
+            arg_sources.as_deref().map(|sources| sources.as_slice()),
             &arg_source_slots,
             &mut rw_bindings,
         );
@@ -1605,6 +1499,27 @@ impl Interpreter {
                     arity_positional_count
                 )));
             }
+            // A placeholder routine rejects a surplus too, before it looks for
+            // its named ones -- UNLESS its body reads a bare `@_`, which is
+            // where the leftovers go. Measured against rakudo (#7619, #24325):
+            //
+            //   sub a { $^x }              f(1,2,3)  dies, "expected 1 argument but got 3"
+            //   sub b { $^x; @_.elems }    f(1,2,3)  answers 2 -- the surplus IS `@_`
+            //   sub c { $:x }              f(1)      dies, "expected 0 arguments but got 1"
+            //   sub d { $^x; %_.elems }    f(1,2,3)  dies -- `%_` does NOT buy it
+            //
+            // A caller that cannot tell `a` from `b` passes `None` and stays
+            // lenient.
+            if !all_plain_positional
+                && reads_args_array == Some(false)
+                && positional_args.len() > required_positional_count
+            {
+                return Err(RuntimeError::new(super::arity_message::too_many_positionals(
+                    required_positional_count,
+                    required_positional_count,
+                    positional_args.len(),
+                )));
+            }
             let mut positional_idx = 0usize;
             for (param_idx, param) in params.iter().enumerate() {
                 // The pre-interned name for this `params` slot, when the caller
@@ -1636,27 +1551,24 @@ impl Interpreter {
                 } else if positional_idx < positional_args.len() {
                     let value = positional_args[positional_idx].clone();
                     if param.starts_with("&^") && !self.type_matches_value("Callable", &value) {
-                        return Err(RuntimeError::typecheck_binding_parameter(
-                            param,
+                        return Err(self.typecheck_binding_parameter_failure(
+                            &param.replacen('^', "", 1),
                             "Callable",
-                            crate::runtime::value_type_name(&value),
-                            None,
+                            &value,
                         ));
                     }
                     if param.starts_with("@^") && !self.type_matches_value("Positional", &value) {
-                        return Err(RuntimeError::typecheck_binding_parameter(
-                            param,
+                        return Err(self.typecheck_binding_parameter_failure(
+                            &param.replacen('^', "", 1),
                             "Positional",
-                            crate::runtime::value_type_name(&value),
-                            None,
+                            &value,
                         ));
                     }
                     if param.starts_with("%^") && !self.type_matches_value("Associative", &value) {
-                        return Err(RuntimeError::typecheck_binding_parameter(
-                            param,
+                        return Err(self.typecheck_binding_parameter_failure(
+                            &param.replacen('^', "", 1),
                             "Associative",
-                            crate::runtime::value_type_name(&value),
-                            None,
+                            &value,
                         ));
                     }
                     // Legacy-path plain `$` params (pointy blocks whose defs
@@ -1664,6 +1576,9 @@ impl Interpreter {
                     // too; aggregate/callable/sigilless params bind raw. The
                     // topic name "_" is excluded inside the helper.
                     let value = if !param.starts_with(['@', '%', '&', '\\']) {
+                        // A slipped element may arrive as its container
+                        // (`f(|@a)`); a read-only parameter takes its value.
+                        let value = if param == "_" { value } else { value.into_deref() };
                         Self::itemize_scalar_store(param, value)
                     } else if param.starts_with('%') {
                         // A `%`-sigil placeholder (`%^o`) decontainerizes on
@@ -1710,22 +1625,7 @@ impl Interpreter {
             // ambiguous); computed above, before the bind loop, alongside the
             // "too few" check for the same shape.
             //
-            // A `^`-twigil placeholder routine rejects a surplus too -- UNLESS
-            // its body reads a bare `@_`, which is where the leftovers go.
-            // Measured against rakudo 2026.07 (#7619):
-            //
-            //   sub a { $^x }              f(1,2,3)  dies, "expected 1 argument but got 3"
-            //   sub b { $^x; @_.elems }    f(1,2,3)  answers 2 -- the surplus IS `@_`
-            //   sub d { $^x; %_.elems }    f(1,2,3)  dies -- `%_` does NOT buy it
-            //
-            // A caller that cannot tell `a` from `b` passes `None` and stays
-            // lenient. A `:name` placeholder is left alone: mutsu does not yet
-            // bind one in a named sub at all (rakudo rejects the call at
-            // compile time), so there is no measured behaviour to match.
-            let caret_placeholders_reject_surplus = !all_plain_positional
-                && !params.iter().any(has_named_placeholder)
-                && reads_args_array == Some(false);
-            if (all_plain_positional || caret_placeholders_reject_surplus)
+            if all_plain_positional
                 && positional_idx < positional_args.len()
             {
                 return Err(RuntimeError::new(format!(
@@ -1747,7 +1647,10 @@ impl Interpreter {
             if owns_args_array {
                 self.env.insert_sym(
                     crate::symbol::wk::positional_slurpy(),
-                    Value::array(if bare_args.positional {
+                    Value::real_array(if bare_args.positional
+                        && crate::runtime::callback_containers::all_bare_scalars(
+                            &positional_args[positional_idx..],
+                        ) {
                         positional_args[positional_idx..]
                             .iter()
                             .cloned()
@@ -2008,6 +1911,7 @@ impl Interpreter {
                     // empty seed and answered `()`. Tag-probed, so this is one
                     // relaxed check for every other argument shape.
                     self.pulling_for_binding(|vm| vm.reify_map_grep_seq(&single))?;
+                    self.read_hyper_seq(&single, crate::value::HyperRead::Iterator)?;
                     // A plain gather is read whole here too (ADR-11678).
                     self.pulling_for_binding(|vm| vm.reify_gather_seq(&single))?;
                     // The `gather` / sequence-operator twin of the `.map`/`.grep`
@@ -2047,7 +1951,9 @@ impl Interpreter {
                                 }
                             }
                             ValueView::Slip(arr) => arr.to_vec(),
-                            ValueView::Seq(arr) => arr.to_vec(),
+                            ValueView::Seq(arr)
+                            | ValueView::HyperSeq(arr)
+                            | ValueView::RaceSeq(arr) => arr.to_vec(),
                             ValueView::Range(..)
                             | ValueView::RangeExcl(..)
                             | ValueView::RangeExclStart(..)
@@ -2331,7 +2237,7 @@ impl Interpreter {
                             }
                             _ => self
                                 .eval_param_where_value(pd, false)
-                                .map(|v| self.smart_match(&capture_value, &v)),
+                                .and_then(|v| self.try_smart_match(&capture_value, &v)),
                         };
                         if let Some(previous) = saved_topic {
                             self.env.insert("_".to_string(), previous);
@@ -2598,6 +2504,12 @@ impl Interpreter {
                     // branch above binds it lazily and `continue`s.
                     for arg in &args[positional_idx..] {
                         self.pulling_for_binding(|vm| vm.reify_map_grep_seq(arg))?;
+                        if matches!(
+                            arg.view(),
+                            ValueView::HyperSeq(_) | ValueView::RaceSeq(_)
+                        ) {
+                            self.read_hyper_seq(arg, crate::value::HyperRead::Cache)?;
+                        }
                         self.pulling_for_binding(|vm| vm.reify_gather_seq(arg))?;
                         self.pulling_for_binding(|vm| {
  vm.pull_nested_slurpy_seqs(arg.unwrap_varref(), true)
@@ -2766,6 +2678,8 @@ impl Interpreter {
                             | ValueView::RangeExclBoth(..)
                             | ValueView::GenericRange { .. }
                             | ValueView::Seq(..)
+                            | ValueView::HyperSeq(..)
+                            | ValueView::RaceSeq(..)
                             | ValueView::Slip(..) => {
                                 flatten_into_slurpy(std::slice::from_ref(&arg), &mut items);
                             }
@@ -2810,7 +2724,10 @@ impl Interpreter {
                             &lazy_slots,
                             true,
                         )
-                    } else if bare_args.positional && pd.elems_exposed {
+                    } else if bare_args.positional
+                        && pd.elems_exposed
+                        && crate::runtime::callback_containers::all_bare_scalars(call_args)
+                    {
                         // No argument has a container, and the body may
                         // observe that (#23118).
                         Value::real_array(
@@ -2852,7 +2769,7 @@ impl Interpreter {
                             }
                             _ => self
                                 .eval_param_where_value(pd, false)
-                                .map(|v| self.smart_match(&slurpy_value, &v)),
+                                .and_then(|v| self.try_smart_match(&slurpy_value, &v)),
                         };
                         if let Some(previous) = saved_topic {
                             self.env.insert("_".to_string(), previous);
@@ -3617,7 +3534,11 @@ impl Interpreter {
                     // A sigilless `\p` is implicitly raw in Raku, so it takes the
                     // same container-aliasing path as `is raw` — see
                     // [`ParamDef::binds_caller_container`].
-                    let is_raw = pd.binds_caller_container() && !is_rw;
+                    // So is an invocant bound here, as an argument: a method
+                    // called as a code value.
+                    let is_raw = !is_rw
+                        && (pd.binds_caller_container()
+                            || crate::runtime::raw_invocant::param_is_raw_invocant(pd));
                     // Caller source name a scalar `is rw`/`is raw` param should
                     // alias through a shared cell (set below when eligible).
                     let mut rw_shared_cell_key: Option<String> = None;
@@ -5311,6 +5232,12 @@ fn is_parameter_type_error(err: &RuntimeError) -> bool {
     })
 }
 
+/// Whether `err` is the bind's complaint about a required named parameter.
+// Cost: O(1).
+fn is_missing_named(err: &RuntimeError) -> bool {
+    err.message.starts_with("Required named parameter")
+}
+
 /// Whether `pd` takes one positional argument, which the call must pass.
 // Cost: O(1).
 fn takes_required_positional(pd: &ParamDef) -> bool {
@@ -5366,7 +5293,7 @@ fn missing_positional_error(
 /// arguments than the signature takes, when no slurpy or positional
 /// sub-signature can absorb them.
 // Cost: O(p + a), p = parameters, a = arguments.
-fn surplus_positional_error(
+pub(crate) fn surplus_positional_error(
     param_defs: &[ParamDef],
     plain_args: &[Value],
     is_method: bool,
@@ -5412,7 +5339,7 @@ fn surplus_positional_error(
 
 /// Whether the parameter `pd` takes the named argument `key`: a named
 /// parameter of that name, bare or behind a sigil/twigil (`:@l` is `@l`,
-/// `:$*x` is `*x`), or a colon placeholder of any sigil (`$:key`, `@:key`).
+/// `:@*A` answers to `A`), or a colon placeholder of any sigil (`$:key`, `@:key`).
 /// Compared by prefix, so checking a call's named arguments allocates
 /// nothing (it used to build eight candidate names per parameter).
 // Cost: O(len(name)).
@@ -5421,14 +5348,10 @@ fn named_param_consumes_key(pd: &ParamDef, key: &str) -> bool {
     if key.is_empty() {
         return pd.named && crate::ast::is_anonymous_param_name(name);
     }
-    (pd.named && name == key)
-        || [":", "@:", "%:", "&:"]
-            .iter()
-            .any(|prefix| name.strip_prefix(prefix) == Some(key))
-        || (pd.named
-            && ["*", "@", "%", "&"]
-                .iter()
-                .any(|prefix| name.strip_prefix(prefix) == Some(key)))
+    [":", "@:", "%:", "&:"]
+        .iter()
+        .any(|prefix| name.strip_prefix(prefix) == Some(key))
+        || (pd.named && crate::ast::named_param_external_key(name) == key)
 }
 
 /// The parameter a named argument's declared type is checked as. A named

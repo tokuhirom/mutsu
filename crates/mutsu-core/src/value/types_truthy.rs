@@ -236,7 +236,9 @@ impl Value {
                 JunctionKind::None => values.iter().all(|v| !v.truthy()),
             },
             ValueView::Slip(items) => !items.is_empty(),
-            ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => {
+            // They have `Mu`'s `Bool`: true however many elements they hold.
+            ValueView::HyperSeq(_) | ValueView::RaceSeq(_) => true,
+            ValueView::Seq(items) => {
                 // `truthy` cannot pull (`&self`, no Interpreter access), so a
                 // not-yet-read `IO::Handle.lines`/`.words` source (formerly
                 // the separate `LazyIoLines`, always-truthy special case)

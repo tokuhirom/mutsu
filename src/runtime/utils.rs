@@ -45,6 +45,25 @@ pub(crate) fn twigil_dynamic_alias(name: &str) -> Option<String> {
     None
 }
 
+/// Refuse to read `list` when it stands for more permutations than Rakudo
+/// makes ([`crate::value::LazyList::new_refused_permutations`]).
+// Cost: O(1); O(n) big-integer divisions for the message, n = the things
+// permuted.
+pub(crate) fn refuse_permutations(list: &crate::value::LazyList) -> Result<(), RuntimeError> {
+    let Some(count) = list.refused_permutations() else {
+        return Ok(());
+    };
+    let one = num_bigint::BigInt::from(1);
+    let (mut rest, mut things) = (count.to_bigint(), 1);
+    while rest > one {
+        things += 1;
+        rest /= things;
+    }
+    Err(RuntimeError::new(format!(
+        "Cowardly refusing to permutate more than 20 elements, tried {things}"
+    )))
+}
+
 /// Build the `Failure` value raku yields when a count/numeric coercion is
 /// attempted on a lazy iterable (e.g. `(1..*).elems` / `.Int` / `+@a`):
 /// `X::Cannot::Lazy` with the message `Cannot .<action> a lazy list`.
@@ -114,6 +133,24 @@ pub(crate) fn no_zero_arg_meaning_failure(op: &str) -> Value {
 pub(crate) fn infinite_range_to_lazy_array(value: &Value) -> Option<Value> {
     let ll = crate::runtime::unbounded_range::lazy_list(value)?;
     Some(Value::lazy_tailed_array_of(ll))
+}
+
+/// The array that a list assignment of `value` makes when `value` stays lazy
+/// in an `@` variable: a list marked `lazy` or without an end, an unbounded
+/// range, or the Slip `|` makes of either. `None` for a value that is stored
+/// element by element.
+// Cost: O(1).
+pub(crate) fn stored_lazy_array(value: &Value) -> Option<Value> {
+    match value.view() {
+        ValueView::LazyList(list) => list
+            .preserve_lazy_on_array_assign()
+            .then(|| Value::lazy_tailed_array(value.clone())),
+        ValueView::Slip(items) => match &items[..] {
+            [only] if matches!(only.view(), ValueView::LazyList(_)) => stored_lazy_array(only),
+            _ => None,
+        },
+        _ => infinite_range_to_lazy_array(value),
+    }
 }
 
 /// [`infinite_range_to_lazy_array`] for the list-destructuring staging temp,
@@ -220,13 +257,8 @@ pub(crate) fn decode_text_content(s: String) -> String {
 
 pub(crate) use crate::known_types::normalize_buf_type_name;
 
-/// Create a Failure value for operations on empty arrays (pop, shift, etc.)
-pub(crate) fn make_empty_array_failure(op: &str) -> Value {
-    make_empty_array_failure_what(op, "Array")
-}
-
-/// Like `make_empty_array_failure`, but with an explicit `what` (the container
-/// description, e.g. `array[num]` for a native typed array). Sets the
+/// The Failure of an operation on an empty array (pop, shift, etc.), with
+/// `what` the container's description (`Array`, `array[num]`). Sets the
 /// `X::Cannot::Empty` `action` and `what` attributes that roast inspects.
 pub(crate) fn make_empty_array_failure_what(op: &str, what: &str) -> Value {
     let mut ex_attrs = HashMap::new();
@@ -436,3 +468,11 @@ pub(crate) use zero_denominator::*;
 pub(crate) use super::sprintf::format_sprintf;
 pub(crate) use super::sprintf::format_sprintf_args;
 pub(crate) use super::sprintf::sprintf_directive_count;
+
+/// Whether the env key `key` carries the `*` twigil (`*x`, `@*x`).
+// Cost: O(1).
+pub(crate) fn is_dynamic_name(key: &str) -> bool {
+    key.strip_prefix(['@', '%', '&'])
+        .unwrap_or(key)
+        .starts_with('*')
+}

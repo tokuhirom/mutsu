@@ -124,7 +124,7 @@ impl Compiler {
         &mut self,
         before: usize,
         value: &Expr,
-    ) -> Option<(u32, u32)> {
+    ) -> Option<(u32, u32, u32)> {
         use crate::opcode::OpCode;
         let wrap = match (value, self.code.ops.get(before..)) {
             (
@@ -133,10 +133,12 @@ impl Compiler {
                     [
                         _,
                         OpCode::ContainerizePair,
-                        OpCode::WrapVarRef { name_idx, slot },
+                        OpCode::WrapVarRef { name_idx, slot, .. },
                     ],
                 ),
-            ) if Self::is_plain_lexical_name(name) => Some((*name_idx, *slot)),
+            ) if Self::is_plain_lexical_name(name) => {
+                Some((*name_idx, *slot, crate::opcode::NOT_A_LOCAL))
+            }
             (Expr::Literal(v), Some([OpCode::LoadConst(_), OpCode::ContainerizePair]))
                 if !v.to_value().is_any_pair_value() =>
             {

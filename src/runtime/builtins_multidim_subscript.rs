@@ -299,6 +299,12 @@ impl Interpreter {
                 "__mutsu_subscript_adverb expects target, index, and mode",
             ));
         }
+        // A role mixed into a list or a hash does not hide its elements.
+        if let Some(elements) = self.types.mixed_in_elements(&args[0]) {
+            let mut args = args.to_vec();
+            args[0] = elements;
+            return self.builtin_subscript_adverb(&args);
+        }
         let index = args[1].clone();
         // A user-declared `multi sub postcircumfix:<{ }>`/`<[ ]>` taking the
         // slice adverb as a named argument (`%m{ /x/ }:k` against
@@ -393,12 +399,25 @@ impl Interpreter {
             {
                 target_is_coerced_list = true;
                 Value::real_array(items)
+            } else if let ValueView::Uni(codes) = t.view()
+                && subscript_is_positional == Some(true)
+            {
+                target_is_coerced_list = true;
+                // A slice reads every place it names, unlike a lone index.
+                if index.is_range()
+                    || matches!(index.view(), ValueView::Array(_, kind) if !kind.is_itemized())
+                {
+                    self.require_uni_slice(codes, &index)?;
+                }
+                Value::real_array(
+                    codes.text().chars().map(|c| Value::int(c as i64)).collect(),
+                )
             } else if subscript_is_positional == Some(true) && t.package_symbol().is_some() {
                 // A type object has no elements: `$t[0]:p` is `()`. A missing
                 // one reads as `Any`, as an empty Array's does.
                 Value::real_array(Vec::new())
             } else if subscript_is_positional == Some(true)
-                && t.is_one_element_under_positional_subscript()
+                && (t.is_one_element_under_positional_subscript() || self.instance_is_one_item(&t))
             {
                 // Everything that is not Positional is a one-element list
                 // holding itself under `[...]` — raku's `Any.AT-POS`. So
@@ -413,7 +432,31 @@ impl Interpreter {
                 // `{:a(1)}`, not the itemized `${:a(1)}` the `$` variable holds.
                 target_is_coerced_list = true;
                 target_is_coerced_scalar = true;
-                Value::real_array(vec![t.with_hash_itemized(false)])
+                // A slice reads every place it names, unlike a lone index.
+                let mode = args[2].to_string_value();
+                if !mode.contains("exists")
+                    && !mode.contains("delete")
+                    && let ValueView::Array(places, kind) = index.view()
+                    && !kind.is_itemized()
+                    && let Some(at) = places.iter().find_map(|place| match place.view() {
+                        ValueView::Int(at) if at != 0 => Some(at),
+                        _ => None,
+                    })
+                {
+                    return Err(RuntimeError::out_of_range("Index", Value::int(at), "0..0"));
+                }
+                // `*` names as many places as a hash has elements.
+                let places = match index.view() {
+                    ValueView::Whatever => self.keyed_elems(&t),
+                    _ => None,
+                };
+                match places {
+                    Some(0) => Value::real_array(Vec::new()),
+                    Some(2..) if !mode.contains("exists") && !mode.contains("delete") => {
+                        return Err(RuntimeError::out_of_range("Index", Value::int(1), "0..0"));
+                    }
+                    _ => Value::real_array(vec![t.with_hash_itemized(false)]),
+                }
             } else if let Some(view) = match_subscript_view(&t, subscript_is_positional)
                 && !args[2].to_string_value().contains("delete")
             {
@@ -1170,7 +1213,11 @@ pub(super) fn builtin_subscript_adverb_error(args: &[Value]) -> Result<Value, Ru
     // Both the conflicting-adverb (`nogo`) and unknown-adverb (`unexpected`)
     // cases must surface as a typed X::Adverb so `throws-like X::Adverb` and
     // attribute matching (.what/.source/.nogo/.unexpected) work.
-    Err(RuntimeError::x_adverb(&what, &source, &nogo, &unexpected))
+    // The refusal is a `Failure`: it throws when it is used or sunk, not when
+    // it is stored.
+    Ok(crate::runtime::native_io::fs_errors::open_error_failure(
+        RuntimeError::x_adverb(&what, &source, &nogo, &unexpected),
+    ))
 }
 
 /// The captures a subscript adverb on the Match `target` reads: its

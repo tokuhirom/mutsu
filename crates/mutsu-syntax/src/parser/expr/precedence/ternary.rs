@@ -146,6 +146,29 @@ pub fn ternary_missing_bang_bang_error(
     if residual.starts_with(',') {
         return conditional_precedence_too_loose_error(",");
     }
+    missing_second_part(residual, err, remaining_len)
+}
+
+/// The soft error of a `??` with no `!!` at `residual`: another reading of the
+/// `??` may still parse, and no other one does when this is what is reported.
+// Cost: O(w), w = whitespace `residual` starts with.
+fn missing_second_part(residual: &str, err: PError, remaining_len: usize) -> PError {
+    let next = residual.trim_start();
+    if next.is_empty() || next.starts_with([';', ')', ']', '}']) {
+        return PError::expected_at(
+            "X::Syntax::Confused: Confused: Found ?? but no !!",
+            residual,
+        );
+    }
+    if next.starts_with(':') {
+        return conditional_second_part_invalid_error(":").softened(residual);
+    }
+    if next.starts_with('=') && !next.starts_with("==") {
+        return conditional_precedence_too_loose_error("=").softened(residual);
+    }
+    if next.starts_with(',') {
+        return conditional_precedence_too_loose_error(",").softened(residual);
+    }
     enrich_expected_error(err, "expected '!!' in ternary expression", remaining_len)
 }
 
@@ -407,9 +430,7 @@ pub fn call_arg_ternary_expr(input: &str) -> PResult<'_, Expr> {
         enrich_expected_error(err, "expected then-expression after '??'", r.len())
     })?;
     let (r, _) = ws(r)?;
-    let (r, _) = ternary_bang(r).map_err(|err| {
-        enrich_expected_error(err, "expected '!!' in ternary expression", r.len())
-    })?;
+    let (r, _) = ternary_bang(r).map_err(|err| missing_second_part(r, err, r.len()))?;
     let (r, _) = ws(r)?;
     let (r, else_expr) = call_arg_ternary_expr(r).map_err(|err| {
         enrich_expected_error(err, "expected else-expression after '!!'", r.len())
@@ -563,6 +584,7 @@ pub fn conditional_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         } else {
             as_ternary_then_branch(|| ternary_mode(input, mode))?
         };
+        let then_end = input;
         if mode == ExprMode::Full
             && let Expr::BareWord(name) = &then_expr
             && !is_complete_term_name(name)
@@ -639,6 +661,7 @@ pub fn conditional_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
                 &spelled_assign_operator(else_src),
             ));
         }
+        crate::parser::primary::sunk_spans::note_branches((then_src, then_end), (else_src, input));
         let ternary_expr = Expr::Ternary {
             cond: Box::new(cond),
             then_expr: Box::new(then_expr),

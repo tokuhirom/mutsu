@@ -71,9 +71,13 @@ impl SplitOpts {
             attrs.insert("what".to_string(), Value::str("split".to_string()));
             attrs.insert("source".to_string(), Value::str(source.to_string()));
             attrs.insert("nogo".to_string(), Value::seq(nogo));
-            let msg = format!(
-                "Only one of :v, :k, :kv, :p may be specified on {}.split",
-                source
+            let quoted: Vec<String> = active.iter().map(|name| format!("'{name}'")).collect();
+            let msg = crate::word_wrap::naive_word_wrap(
+                &format!(
+                    "Unsupported combination of adverbs ({}) passed to split on '{source}'.",
+                    quoted.join(", ")
+                ),
+                72,
             );
             attrs.insert("message".to_string(), Value::str(msg.clone()));
             let exc = Value::make_instance(crate::sym!("X::Adverb"), attrs);
@@ -552,17 +556,26 @@ pub(crate) fn apply_split_opts(
 /// Get the list of string splitters from a value (single string or array of strings).
 /// Returns None if the splitter is a regex or contains regexes.
 fn get_string_splitters(splitter: &Value) -> Option<Vec<String>> {
+    // A `Mixin` may be a regex with roles, a `Routine` a named regex.
+    let not_plain = |value: &Value| {
+        matches!(
+            value.view(),
+            ValueView::Regex(_)
+                | ValueView::RegexWithAdverbs(..)
+                | ValueView::Sub(..)
+                | ValueView::Mixin(..)
+                | ValueView::Routine { is_regex: true, .. }
+        )
+    };
     match splitter.view() {
-        ValueView::Regex(_) | ValueView::RegexWithAdverbs(..) | ValueView::Sub(..) => None,
+        _ if not_plain(splitter) => None,
         ValueView::Array(items, _) => {
             let mut strings = Vec::new();
             for item in items.iter() {
-                match item.view() {
-                    ValueView::Regex(_) | ValueView::RegexWithAdverbs(..) | ValueView::Sub(..) => {
-                        return None;
-                    }
-                    _ => strings.push(item.to_string_value()),
+                if not_plain(item) {
+                    return None;
                 }
+                strings.push(item.to_string_value());
             }
             Some(strings)
         }

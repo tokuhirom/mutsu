@@ -13,8 +13,9 @@
 use super::{Handler, MethodRow, RowFlags};
 use crate::builtins::method_table::Named;
 use crate::runtime::Interpreter;
+use crate::runtime::element_nil_reset::StoredLeaf;
 use crate::runtime::methods_array_pos_rows::ArrayPosMethod;
-use crate::value::{RuntimeError, Value};
+use crate::value::{RuntimeError, Value, ValueView};
 
 type Answer = Option<Result<Value, RuntimeError>>;
 
@@ -90,6 +91,31 @@ fn exists_pos(i: &mut Interpreter, t: &Value, args: &[Value], named: Named<'_>) 
         },
     )
 }
-handler!(assign_pos, ArrayPosMethod::Assign);
+// Cost: O(d), d = indices of the call or dimensions of a shaped invocant.
+fn assign_pos(i: &mut Interpreter, t: &Value, args: &[Value], named: Named<'_>) -> Answer {
+    let mut all = indices(args, named);
+    // A `Nil` for one element of a nested array: what its row resets it to.
+    if all.len() >= 3 && all.last().is_some_and(Value::is_nil) {
+        let value = all.pop().unwrap_or(Value::NIL);
+        let shaped = crate::runtime::utils::is_shaped_array(t);
+        let stored = match all.split_last() {
+            Some((key, path)) if !shaped => {
+                let row = crate::runtime::methods::multidim_at_pos(t, path);
+                let row = row.deref_container().descalarize().clone();
+                if row.is_nil() || matches!(row.view(), ValueView::Package(_)) {
+                    Ok(Value::package(crate::symbol::wk::any()))
+                } else {
+                    i.leaf_store_value(&row, StoredLeaf::At(key), value)
+                }
+            }
+            _ => i.leaf_store_value(t, StoredLeaf::Shaped, value),
+        };
+        match stored {
+            Ok(value) => all.push(value),
+            Err(err) => return Some(Err(err)),
+        }
+    }
+    crate::runtime::methods_array_pos_rows::array_pos_late(t, ArrayPosMethod::Assign, &all)
+}
 handler!(bind_pos, ArrayPosMethod::Bind);
 handler!(delete_pos, ArrayPosMethod::Delete);

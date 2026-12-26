@@ -66,7 +66,7 @@ impl RegexParseHost for Interpreter {
     }
 
     fn regex_routine_as_regex_value(&self, value: Value) -> Value {
-        Interpreter::regex_routine_as_regex_value(self, value)
+        Interpreter::interpolated_regex_value(self, value)
     }
 
     fn monkey_see_no_eval(&self) -> bool {

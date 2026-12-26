@@ -168,6 +168,12 @@ pub fn walk_stmt_placeholder_scope<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, stm
 /// `{}` value, a `do {}` block.
 // Cost: O(n), n = size of the part of `expr` in the enclosing placeholder scope.
 pub fn walk_expr_placeholder_scope<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, expr: &'ast Expr) {
+    if let Some(body) = super::placeholder_kind::blockless_start_body(expr) {
+        for stmt in body {
+            v.visit_stmt(stmt);
+        }
+        return;
+    }
     if opens_own_scope(expr) && placeholder_body_kind_expr(expr) != PlaceholderBodyKind::Transparent
     {
         return;
@@ -415,14 +421,16 @@ fn type_routine_placeholder(def: &mut super::ParamDef) {
 }
 
 /// The parameters a names-only signature stands for: the placeholders of a
-/// routine, or of a block with `of_block`.
+/// routine, or of a block with `of_block`, the positional ones first.
 // Cost: O(p), p = parameters.
 pub fn placeholder_params(names: &[String], of_block: bool) -> Vec<super::ParamDef> {
-    names
-        .iter()
-        .map(|name| {
-            // A named placeholder has a `:` twigil: `$:f`, `@:f`, `%:f`.
-            let named = name.contains(':');
+    // A named placeholder has a `:` twigil: `$:f`, `@:f`, `%:f`.
+    let (named, positional): (Vec<_>, Vec<_>) = names.iter().partition(|name| name.contains(':'));
+    positional
+        .into_iter()
+        .map(|name| (name, false))
+        .chain(named.into_iter().map(|name| (name, true)))
+        .map(|(name, named)| {
             let mut def = super::ParamDef {
                 required: named,
                 named,
@@ -436,6 +444,21 @@ pub fn placeholder_params(names: &[String], of_block: bool) -> Vec<super::ParamD
         .collect()
 }
 
+/// The `*@_` / `*%_` the code of `body` reads as its own parameters.
+// Cost: O(n), n = size of `body` outside nested routine declarations.
+pub fn implicit_slurpy_params(body: &[Stmt]) -> Vec<super::ParamDef> {
+    let (reads_array, reads_hash) = super::implicit_args::auto_signature_uses(body);
+    [("@_", reads_array), ("%_", reads_hash)]
+        .into_iter()
+        .filter(|(_, read)| *read)
+        .map(|(name, _)| super::ParamDef {
+            slurpy: true,
+            block_param: true,
+            ..super::ParamDef::blank(name.to_string())
+        })
+        .collect()
+}
+
 /// The parameters the placeholders `names` of a block with `body` declare,
 /// followed by the `*@_` / `*%_` its body reads.
 // Cost: O(n), n = size of `body` outside nested routine declarations.
@@ -443,16 +466,8 @@ pub(crate) fn placeholder_param_defs(
     names: Vec<String>,
     body: &[Stmt],
 ) -> (Vec<String>, Vec<super::ParamDef>) {
-    let (reads_array, reads_hash) = super::implicit_args::auto_signature_uses(body);
     let mut defs = placeholder_params(&names, true);
-    let slurpies = [("@_", reads_array), ("%_", reads_hash)];
-    for (name, _) in slurpies.into_iter().filter(|(_, read)| *read) {
-        defs.push(super::ParamDef {
-            slurpy: true,
-            block_param: true,
-            ..super::ParamDef::blank(name.to_string())
-        });
-    }
+    defs.extend(implicit_slurpy_params(body));
     super::slurpy_elems::mark_exposed_slurpies(&mut defs, body);
     (defs.iter().map(|def| def.name.clone()).collect(), defs)
 }
@@ -496,6 +511,12 @@ impl<'ast> Visit<'ast> for UnattachedCollector {
                 ..
             }
         );
+        if let Some(body) = super::placeholder_kind::blockless_start_body(expr) {
+            for stmt in body {
+                self.visit_stmt(stmt);
+            }
+            return;
+        }
         if opens_own_scope(expr) && !whatever_code && !is_blockless_prefix(expr) {
             return;
         }
@@ -507,8 +528,19 @@ impl<'ast> Visit<'ast> for UnattachedCollector {
         walk_expr(self, expr);
     }
 
-    // See `PlaceholderCollector::visit_regex_node`.
-    fn visit_regex_node(&mut self, _node: &'ast RegexNode) {}
+    // The `$^a` of a pattern come from its source (`visit_expr`); a code block
+    // in it is one of its own.
+    fn visit_regex_node(&mut self, node: &'ast RegexNode) {
+        match node {
+            RegexNode::ArrayInterpolation { name, .. } if name == "_" => {
+                push_unique("@_".to_string(), &mut self.out);
+            }
+            RegexNode::CodeAssertion { .. }
+            | RegexNode::CodeBlock { .. }
+            | RegexNode::InterpolatedBlock { .. } => {}
+            _ => crate::ast_visit::walk_regex_node(self, node),
+        }
+    }
 
     fn visit_name(&mut self, name: &str, kind: NameKind) {
         let sigil = match kind {
@@ -516,6 +548,11 @@ impl<'ast> Visit<'ast> for UnattachedCollector {
             NameKind::CodeVar => '&',
             NameKind::ArrayVar => '@',
             NameKind::HashVar => '%',
+            // A write names the variable with its sigil.
+            NameKind::AssignTarget | NameKind::TempTarget if matches!(name, "@_" | "%_") => {
+                push_unique(name.to_string(), &mut self.out);
+                return;
+            }
             NameKind::VarDecl if is_bound_placeholder(name) => {
                 return push_unique(placeholder_display_name(name.to_string()), &mut self.bound);
             }

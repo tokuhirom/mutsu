@@ -1,4 +1,3 @@
-use super::math::factorial_bigint;
 use super::uniparse::uniparse_impl;
 use crate::builtins::rng::builtin_srand;
 use crate::grapheme_break::UnicodeSegmentation;
@@ -7,6 +6,45 @@ use crate::symbol::Symbol;
 use crate::value::flat::{deitemize_flat_operand, flat_val, is_infinite_range};
 use crate::value::{RuntimeError, Value, ValueView};
 use unicode_normalization::UnicodeNormalization;
+
+/// The functions of `Cool` that compute with their argument's number.
+// Cost: O(1).
+fn is_cool_numeric_function(name: &str) -> bool {
+    matches!(
+        name,
+        "abs"
+            | "sign"
+            | "exp"
+            | "log"
+            | "log2"
+            | "log10"
+            | "sqrt"
+            | "ceiling"
+            | "floor"
+            | "truncate"
+            | "round"
+            | "conj"
+            | "cis"
+            | "sin"
+            | "cos"
+            | "tan"
+            | "asech"
+            | "acosech"
+            | "acotanh"
+            | "asin"
+            | "acos"
+            | "atan"
+            | "sinh"
+            | "cosh"
+            | "tanh"
+            | "re"
+            | "im"
+            | "sec"
+            | "cosec"
+            | "cotan"
+            | "narrow"
+    )
+}
 
 pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Value, RuntimeError>> {
     // Eager list operations (combinations/permutations/...) cannot run on a
@@ -52,6 +90,13 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
     {
         return Some(res);
     }
+    // A number with a role (`floor(1.5 but R)`) computes with the number.
+    if let ValueView::Mixin(inner, mixins) = arg.view()
+        && crate::value::types::computes_with_inner(inner, mixins)
+        && is_cool_numeric_function(name)
+    {
+        return native_function_1arg(name, inner);
+    }
     // A numeric Str must coerce to its Numeric value before a Cool numeric
     // function runs, matching the method form (`f("x")` == `"x".f`). The numeric
     // arms below match scalar `ValueView` variants and fall to a `0`/`NaN`
@@ -61,40 +106,7 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
     // falls through. Restricted to the Cool numeric functions so a string
     // function like `chars "6+8i"` stays a string length.
     if let ValueView::Str(s) = arg.view()
-        && matches!(
-            name,
-            "abs"
-                | "sign"
-                | "exp"
-                | "log"
-                | "log2"
-                | "log10"
-                | "sqrt"
-                | "ceiling"
-                | "floor"
-                | "truncate"
-                | "round"
-                | "conj"
-                | "cis"
-                | "sin"
-                | "cos"
-                | "tan"
-                | "asech"
-                | "acosech"
-                | "acotanh"
-                | "asin"
-                | "acos"
-                | "atan"
-                | "sinh"
-                | "cosh"
-                | "tanh"
-                | "re"
-                | "im"
-                | "sec"
-                | "cosec"
-                | "cotan"
-                | "narrow"
-        )
+        && is_cool_numeric_function(name)
     {
         match crate::runtime::str_numeric::parse_raku_str_to_numeric(&s) {
             Some(coerced) => {
@@ -145,34 +157,7 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
                         return Some(Ok(Value::seq(vec![Value::array(Vec::new())])));
                     }
                     if n > 20 {
-                        // For large n, return a lazy list that knows its count (n!)
-                        // without actually generating all permutations.
-                        let factorial = factorial_bigint(n as u64);
-                        let ll = crate::value::LazyList {
-                            fixtures: None,
-                            origin: None,
-                            body: crate::value::LazyList::no_body(),
-                            env: crate::env::Env::new(),
-                            cache: std::sync::Mutex::new(None),
-                            generation_state: std::sync::Mutex::new(None),
-                            compiled_code: None,
-                            compiled_fns: None,
-                            elems_count: Some(Value::bigint_arc(factorial)),
-                            scan_spec: None,
-                            sequence_spec: None,
-                            coroutine: None,
-                            lazy_pipe: None,
-                            closure_seq: None,
-                            walk_pending: None,
-                            cat_pull: None,
-                            list_context: false,
-                            hyper_kind: Default::default(),
-                            hyper_config: None,
-                            cached_no_sink: false,
-                            generator_origin: None,
-                            exhausted: Default::default(),
-                            itemized: false,
-                        };
+                        let ll = crate::value::LazyList::new_refused_permutations(n as usize);
                         return Some(Ok(Value::lazy_list(crate::gc::Gc::new(ll))));
                     }
                     let items: Vec<Value> = (0..n).map(Value::int).collect();
@@ -183,33 +168,7 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
                 _ => runtime::value_to_list(arg),
             };
             if items.len() > 20 {
-                // For large iterables, return a lazy list that knows its count
-                let factorial = factorial_bigint(items.len() as u64);
-                let ll = crate::value::LazyList {
-                    fixtures: None,
-                    origin: None,
-                    body: crate::value::LazyList::no_body(),
-                    env: crate::env::Env::new(),
-                    cache: std::sync::Mutex::new(None),
-                    generation_state: std::sync::Mutex::new(None),
-                    compiled_code: None,
-                    compiled_fns: None,
-                    elems_count: Some(Value::bigint_arc(factorial)),
-                    scan_spec: None,
-                    sequence_spec: None,
-                    coroutine: None,
-                    lazy_pipe: None,
-                    closure_seq: None,
-                    walk_pending: None,
-                    cat_pull: None,
-                    list_context: false,
-                    hyper_kind: Default::default(),
-                    hyper_config: None,
-                    cached_no_sink: false,
-                    generator_origin: None,
-                    exhausted: Default::default(),
-                    itemized: false,
-                };
+                let ll = crate::value::LazyList::new_refused_permutations(items.len());
                 return Some(Ok(Value::lazy_list(crate::gc::Gc::new(ll))));
             }
             Some(Ok(
@@ -223,7 +182,10 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
                 _ => arg.to_string_value().parse::<u64>().unwrap_or(0),
             };
             builtin_srand(seed);
-            Some(Ok(Value::NIL))
+            Some(Ok(match arg.view() {
+                ValueView::Int(_) | ValueView::BigInt(_) => arg.clone(),
+                _ => Value::int(seed as i64),
+            }))
         }
         "uc" => Some(Ok(Value::str(
             crate::builtins::unicode::grapheme_uppercase(&arg.to_string_value()),

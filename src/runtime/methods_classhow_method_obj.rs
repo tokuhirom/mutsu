@@ -265,6 +265,18 @@ impl Interpreter {
         // One object per declaration, so `Array.^find_method('pick') ===
         // List.^find_method('pick')` and `.WHERE` agree.
         let method = self.make_native_method_object_ex(name, owner, false);
+        self.add_built_in_facts(&method, name, owner);
+        super::methods_classhow_private_methods::stable_method_object(
+            method,
+            &format!("native:{owner}"),
+            name,
+        )
+    }
+
+    /// What the table of built-in methods knows of `owner`'s `name`, written to
+    /// its method object.
+    // Cost: O(1) lookups; the first call per signature parses it.
+    fn add_built_in_facts(&self, method: &Value, name: &str, owner: &str) {
         if let ValueView::Instance { attributes, .. } = method.view() {
             let facts = super::builtin_method_sigs::method_facts(owner, name);
             if let Some(facts) = facts {
@@ -279,9 +291,21 @@ impl Interpreter {
             let only = facts.is_some_and(|facts| facts.only);
             attributes.insert(super::methods_code_render::BUILT_IN_METHOD, Value::truth(!only));
         }
+    }
+
+    /// The object of a method the enum `enum_name` has from the role
+    /// `Enumeration`. Composing the role gives each enum a copy of its own, so
+    /// a `.wrap` of one does not reach the other enums.
+    // Cost: O(1) registry and cache lookups.
+    pub(super) fn native_enum_method_object(&self, name: &str, enum_name: &str) -> Value {
+        let method = self.make_native_method_object_ex(name, "Enumeration", false);
+        if let ValueView::Instance { attributes, .. } = method.view() {
+            attributes.insert("__mutsu_lookup_class", Value::str(enum_name.to_string()));
+        }
+        self.add_built_in_facts(&method, name, "Enumeration");
         super::methods_classhow_private_methods::stable_method_object(
             method,
-            &format!("native:{owner}"),
+            &format!("native-enum:{enum_name}"),
             name,
         )
     }
@@ -353,7 +377,13 @@ impl Interpreter {
         declared_params: Option<&[crate::ast::ParamDef]>,
     ) -> Value {
         let mut attrs = std::collections::HashMap::new();
-        attrs.insert("name".to_string(), Value::str(name.to_string()));
+        // A body's `my regex g` is filed as `&g`; its routine is named `g`.
+        let routine_name = if is_regex {
+            name.strip_prefix('&').unwrap_or(name)
+        } else {
+            name
+        };
+        attrs.insert("name".to_string(), Value::str(routine_name.to_string()));
         attrs.insert("is_dispatcher".to_string(), Value::FALSE);
         attrs.insert("multi".to_string(), Value::FALSE);
         // A native method (or a grammar token) has a body, not a `...` stub.
@@ -369,7 +399,7 @@ impl Interpreter {
         // `:(G $:: |)` where rakudo answers `:(G $:: $x, *%_)` (#8318).
         let signature = match declared_params {
             Some(params) => crate::value::signature::make_signature_value(
-                crate::runtime::methods_regex_routine::regex_routine_sig_info(owner, params),
+                crate::runtime::methods_regex_routine::regex_routine_sig_info(params),
                 Some(self),
             ),
             None => crate::value::signature::native_signature_value(owner, self),

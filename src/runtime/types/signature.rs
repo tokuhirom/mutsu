@@ -210,7 +210,7 @@ pub(crate) fn flatten_into_slurpy(values: &[Value], out: &mut Vec<Value>) {
             }
             // A `$`-held Seq (`$s.item`) is one item (ADR-21448 D3).
             ValueView::Seq(_) if val.is_item_seq() => out.push(val.clone()),
-            ValueView::Seq(items) => {
+            ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => {
                 flatten_into_slurpy(&items, out);
             }
             ValueView::Slip(items) => {
@@ -1090,6 +1090,9 @@ fn bind_sub_param_name(interpreter: &mut Interpreter, name: &str, value: Value) 
         } else {
             value
         }
+    } else if name == "_" {
+        // A `$_` written here is a parameter as any other (#24172).
+        Interpreter::itemize_scalar_store_value(value)
     } else {
         value
     };

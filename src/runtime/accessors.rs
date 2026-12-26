@@ -228,6 +228,18 @@ impl Interpreter {
         self.failure_to_runtime_error(value, false)
     }
 
+    /// The error of the value a protected block ends with, when that is an
+    /// unhandled Failure. A routine that returns its `$` parameter hands out
+    /// the parameter's read-only Scalar, which is looked through (#24150).
+    // Cost: O(1).
+    pub(crate) fn trailing_failure_error(&self, value: &Value) -> Option<RuntimeError> {
+        if value.is_container_ref() {
+            self.failure_to_runtime_error(&value.deref_container(), false)
+        } else {
+            self.failure_to_runtime_error(value, false)
+        }
+    }
+
     /// The error of the first Failure among the elements of the slice on top
     /// of the VM stack (`OpCode::FatalizeSlice`).
     // Cost: O(k), k = the elements of the slice.
@@ -273,6 +285,21 @@ impl Interpreter {
         };
         if !include_handled && value.is_failure_handled() {
             return None;
+        }
+        if include_handled {
+            // `$failure.exception.throw`: the frames are the throw's own, not
+            // those of the `fail`.
+            let exception = attributes.as_map().get(crate::sym!("exception")).cloned();
+            if let Some(exception) = exception {
+                if let ValueView::Instance { attributes, .. } = exception.view()
+                    && attributes.contains_key("backtrace")
+                {
+                    attributes.with_map_mut(|map| {
+                        map.remove("backtrace");
+                    });
+                }
+                return Some(failure_value_to_error(&exception, None));
+            }
         }
         if let Some(exception) = attributes.as_map().get(crate::sym!("exception")) {
             return Some(failure_value_to_error(

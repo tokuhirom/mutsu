@@ -1067,6 +1067,8 @@ mod amp_scope;
 mod assign_operator_routine;
 mod attr_aggregate_slot;
 mod class_body_inline;
+mod class_body_order;
+mod class_body_types;
 mod code_var_direct_call;
 mod deferred_slip;
 mod expr_call_result;
@@ -1124,6 +1126,7 @@ mod destructure_lane;
 mod elsif_condition_decls;
 mod enclosing_names;
 mod enter_phaser_exprs;
+mod eval_caller_vars;
 mod expr;
 mod expr_andthen;
 mod expr_binary;
@@ -1179,6 +1182,7 @@ mod self_reading_container_decl;
 mod short_circuit;
 mod stash_entry_var;
 mod str_eq_local_const;
+mod type_beside_scalar;
 mod with_defined;
 mod with_topic_alias;
 pub use helpers_method_body::method_body_key;
@@ -1297,6 +1301,9 @@ pub struct Compiler {
     /// `CompiledFunction::captured_fatal_mode` at each sub/method body's own
     /// compile site.
     fatal_pragma_active: bool,
+    /// Whether a `no fatal` after them switches the `use fatal`s of the scope
+    /// being compiled off (`Compiler::own_fatal_pragma`).
+    fatal_pragma_cancelled: bool,
     /// Whether the code being compiled is lexically inside a `try` block's
     /// body (rakudo's `set-fatalize-failures`), including nested closures
     /// and routines, so each call result passes `OpCode::FatalizeCallResult`
@@ -1466,6 +1473,11 @@ pub struct Compiler {
     /// it learns its target name too late to be answered any other way. Empty for a
     /// compilation unit's own compiler. See [`lex_scope::LexScopeChain`].
     enclosing_scopes: Vec<std::rc::Rc<lex_scope::ScopeFrame>>,
+    /// The static scopes around the declaration that a chunk of its own (an
+    /// attribute's default, a statement of a class body) belongs to. Names
+    /// resolve without them there; they only tell an `EVAL` in the chunk which
+    /// names are declared ([`Self::note_eval_scope_names`]).
+    declaring_scopes: Vec<std::rc::Rc<lex_scope::ScopeFrame>>,
     /// The `&name` bindings a bare `name(...)` call reaches at the site that
     /// declares the routine owning a precompiled signature chunk
     /// ([`Compiler::compile_param_chunk`]). The chunk is compiled with no
@@ -1473,6 +1485,8 @@ pub struct Compiler {
     /// `my &h` compiled as a registry call and reached the unit's `sub h`
     /// whenever the by-name view of `&h` was stale (#22041).
     param_chunk_visible_amps: std::collections::HashSet<String>,
+    /// What an `EVAL`'d unit sees of the call around it (`eval_caller_vars.rs`).
+    eval_caller_vars: eval_caller_vars::EvalCallerVars,
     /// Names the compilation unit writes through `OUTER::` (`$OUTER::x = 1`,
     /// `$OUTER::x := $y`, `$OUTER::x++`, any mention of `@OUTER::a` /
     /// `%OUTER::h`), each with whether one of those
@@ -1654,6 +1668,9 @@ pub struct Compiler {
     /// (#19152). A method or sub body inherits the set too: a bodiless `our &t` shares its cell with
     /// `&S::t` as `our &t = ...` does (#19159).
     pub class_body_our_code_vars: HashSet<String>,
+    /// The native type of each natively typed attribute of the type whose
+    /// method is being compiled: `!x` for `$!x`, `@!x` (the element type).
+    native_attributes: std::sync::Arc<HashMap<String, String>>,
     /// While a class declaration's methods compile (`add_class_decl_plan`):
     /// the outer names they write, and those they rebind, which the class
     /// body's own declaration of the name gives a shared cell
@@ -1727,6 +1744,9 @@ pub struct Compiler {
     /// that a container it may be is not seen (`Compiler::note_value_only`);
     /// 0 when there is none. Compared, never dereferenced.
     value_only_expr: usize,
+    /// The address of the arguments of the `flat` call in `$x = flat($x, 4)`,
+    /// 0 for none: it reads the value of each ([`Self::note_copied_list`]).
+    flat_into_own_argument: usize,
     /// One-shot, read with [`Self::next_scope_decl_transparent`]: that scope
     /// is a source block all the same, which `OUTER::` counts (the last
     /// `{ ... }` of a block or an `EVAL`).
@@ -1857,6 +1877,12 @@ pub struct Compiler {
     /// What the class body being compiled declares at its own level
     /// (`my_over_our.rs`).
     class_body_names: Option<my_over_our::ClassBodyNames>,
+    /// The names a class body around this code declares both as a type and
+    /// as a scalar (`type_beside_scalar.rs`).
+    types_beside_scalars: std::collections::HashSet<String>,
+    /// The types the class bodies around this code declare. The scope chain
+    /// does not list them: each statement of such a body is its own chunk.
+    class_body_types: class_body_types::ClassBodyTypes,
     /// ADR-0037 §2.3: set only for an EVAL unit whose `context => $ctx` named
     /// a routine that had already exited the dynamic call stack when the
     /// `EVAL` ran (decided once, at EVAL entry, by `builtin_eval`). Only
@@ -1898,6 +1924,10 @@ pub struct Compiler {
     /// declared here has that frame, not the program scope, as its lexical
     /// outer (`CompiledCode::outer_is_unit`, ADR-12529 phase 3).
     pub in_closure_body: bool,
+    /// Whether that closure takes parameters of its own (`-> $a { ... }`,
+    /// `{ $^a }`), so that it has no `$_` parameter and `$_` is the variable of
+    /// the code around it.
+    pub topic_is_outer: bool,
     /// Whether the enclosing routine is a `method` (or submethod). A method
     /// always carries an implicit `*%_` / `*@_` slurpy, so the legacy argument
     /// variables `%_` / `@_` are valid lexicals throughout its body — including
@@ -2032,6 +2062,11 @@ pub struct Compiler {
     /// as a call's own argument list would. Read and cleared at entry, like
     /// `pending_rw_arg_list_callee`.
     pending_named_arg_list: bool,
+    /// When true, the next `Expr::ArrayLiteral` compiled is the argument list
+    /// of `$code(...) = v`: a `$` variable in it is its Scalar whatever it
+    /// holds, as for a named routine. Read and cleared at entry, like
+    /// `pending_rw_arg_list_callee`.
+    pending_code_arg_list: bool,
     /// When true, the *immediate* upcoming `compile_call_arg` call compiles a
     /// `:=` bind/rebind target (`my $x := @a[$i]`), not a genuine function-call
     /// argument. `compile_call_arg` reads this once at entry and clears it
@@ -2169,6 +2204,10 @@ pub struct Compiler {
     /// an `is rw` parameter refuses it (#20155). Closures see it through
     /// [`Self::enclosing_readonly_scalar_params`].
     readonly_env_topic: bool,
+    /// The innermost topic loop goes over values in no container (`for 1, 2`):
+    /// the slot of its `$_`, `Some(None)` for an env-held one. `None` = no
+    /// such loop, or another topicalizer is nearer.
+    bare_for_topic: Option<Option<u32>>,
     /// The sigilless source (`\obj`'s term key) a `with` temp was initialized
     /// from (`with obj { ... }`): the topicalizing `given` tags that source,
     /// so the topic aliases its container when it is bound to one (#20155).
@@ -2404,7 +2443,7 @@ pub struct Compiler {
     /// While compiling a `with`/`without` condition, replace the ordinary
     /// index read with `TagElementSource` so the topicalizing `given` can write
     /// back the element without evaluating an effectful index twice.
-    with_element_source_capture: Option<(String, Vec<bool>)>,
+    with_element_source_capture: Option<(String, Vec<bool>, bool)>,
     /// The condition of the `with` whose block compiles next tagged its
     /// element, and that block's `given` is to consume the tag (or, when it
     /// binds no topic, to clear it: `topicless_with.rs`).
@@ -2660,6 +2699,7 @@ impl Compiler {
             local_map: HashMap::new(),
             loop_exit_guards: Vec::new(),
             fatal_pragma_active: false,
+            fatal_pragma_cancelled: false,
             fatalize_calls: false,
             fatalize_exempt: Vec::new(),
             fatal_slice_indices: Vec::new(),
@@ -2698,7 +2738,9 @@ impl Compiler {
             static_half_amp: std::collections::HashSet::new(),
             prologue_ended: false,
             enclosing_scopes: Vec::new(),
+            declaring_scopes: Vec::new(),
             param_chunk_visible_amps: std::collections::HashSet::new(),
+            eval_caller_vars: Default::default(),
             outer_write_names: Default::default(),
             keys_shared_ahead: Default::default(),
             caller_scope_names: Default::default(),
@@ -2733,6 +2775,7 @@ impl Compiler {
             in_unit_package: false,
             class_body_static_code_vars: HashSet::new(),
             class_body_our_code_vars: HashSet::new(),
+            native_attributes: Default::default(),
             type_body_method_writes: None,
             type_body_constants: Default::default(),
             package_body_lexicals: HashSet::new(),
@@ -2749,6 +2792,7 @@ impl Compiler {
             next_scope_decl_transparent: false,
             in_protect_fallback: false,
             value_only_expr: 0,
+            flat_into_own_argument: 0,
             next_scope_is_source_block: false,
             promoted_expr_decl_names: HashSet::new(),
             decl_initializer_aggregates: Vec::new(),
@@ -2773,6 +2817,7 @@ impl Compiler {
             unit_tail_sinks: false,
             body_statement_unit: false,
             in_closure_body: false,
+            topic_is_outer: false,
             lexically_in_routine: false,
             routine_scoped_names: std::collections::HashSet::new(),
             package_body_level: None,
@@ -2782,6 +2827,8 @@ impl Compiler {
             my_over_our: Default::default(),
             our_over_my: Default::default(),
             class_body_names: None,
+            types_beside_scalars: Default::default(),
+            class_body_types: Default::default(),
             eval_context_dead_routine: false,
             lexically_in_block: false,
             lexically_in_method: false,
@@ -2807,6 +2854,7 @@ impl Compiler {
             readonly_return_param_types: std::collections::HashMap::new(),
             rw_tail_branch: false,
             pending_rw_arg_list_callee: None,
+            pending_code_arg_list: false,
             pending_named_arg_list: false,
             bind_target_direct: false,
             call_arg_direct: false,
@@ -2828,6 +2876,7 @@ impl Compiler {
             readonly_scalar_params: std::collections::HashSet::new(),
             readonly_topic_slot: None,
             readonly_env_topic: false,
+            bare_for_topic: None,
             with_tmp_sources: std::collections::HashMap::new(),
             pointy_param_must_hold: None,
             with_temp_holds_element: false,
@@ -3640,6 +3689,9 @@ impl Compiler {
             if self.param_chunk_visible_amps.contains(&key) {
                 return AmpBinding::Visible;
             }
+            if let Some(state) = self.eval_caller_binding(sym) {
+                return state;
+            }
             // An `EVAL`'s caller's `&name` (`seed_eval_caller_code_vars`) is
             // not a scope frame here, but the unit's own `sub name` shadows it
             // all the same (#13855).
@@ -3955,10 +4007,12 @@ impl Compiler {
             }
         }
         sub.enclosing_scopes = self.full_scope_chain();
+        sub.declaring_scopes = self.declaring_scopes.clone();
         self.inherit_my_over_our(sub);
         sub.enclosing_unit_root = self.unit_root_index();
         // Code nested in a closure body is still inside it (ADR-12529).
         sub.in_closure_body |= self.in_closure_body;
+        sub.topic_is_outer |= self.topic_is_outer;
         sub.in_eval_lineage |= self.in_eval_lineage;
         sub.type_body_constants = self.visible_type_body_constants();
         self.inherit_imported_terms(sub);
@@ -4000,6 +4054,7 @@ impl Compiler {
             sub.enclosing_scopes.clone(),
         );
         sub.detached_from_scopes = self.detached_from_scopes;
+        sub.eval_caller_vars = self.eval_caller_vars.clone();
         sub.enclosing_underscore_implicit = if self.local_map.contains_key("@_") {
             self.implicit_underscore
         } else {
@@ -4024,6 +4079,7 @@ impl Compiler {
             .extend(self.package_body_lexicals.iter().cloned());
         sub.class_body_static_code_vars
             .extend(self.class_body_static_code_vars.iter().cloned());
+        sub.native_attributes = std::sync::Arc::clone(&self.native_attributes);
         sub.class_body_our_code_vars
             .extend(self.class_body_our_code_vars.iter().cloned());
         // A `:=`-bound container-less scalar stays container-less inside the
@@ -4102,6 +4158,7 @@ impl Compiler {
     // Cost: O(f), f = the code's free variables.
     pub fn record_routine_scoped_free(&mut self) {
         self.record_my_over_our();
+        self.record_writable_free_scalars();
         if self.routine_scoped_names.is_empty() {
             return;
         }
@@ -4672,6 +4729,12 @@ impl Compiler {
                 } else {
                     self.local_map.insert(name, outer_slot);
                 }
+            } else if matches!(name.as_str(), "/" | "@_" | "%_") {
+                // These need no declaration, so no undeclared-variable check
+                // speaks for them: after the scope `$/` is the routine's own
+                // again, which has no slot here, and a block that reads `@_`
+                // or `%_` takes it as its own slurpy.
+                self.local_map.remove(&name);
             }
         }
     }
@@ -4687,7 +4750,9 @@ impl Compiler {
         let (Expr::ArrayVar(name), Expr::Literal(lit)) = (target.as_ref(), index.as_ref()) else {
             return None;
         };
-        if name != "__destructure_tmp__" || !matches!(lit.view(), crate::ast::LitView::Int(_)) {
+        if !crate::ast::signature_decl::is_staging_name(name)
+            || !matches!(lit.view(), crate::ast::LitView::Int(_))
+        {
             return None;
         }
         Some(Expr::Ternary {
@@ -5158,6 +5223,8 @@ impl Compiler {
             {
                 None
             }
+            // A constant is its value.
+            Expr::BareWord(name) if self.names_term_constant(name) => None,
             Expr::BareWord(name) => Some(name.to_string()),
             // DoStmt wrapping a VarDecl: `my $c = 42` passed as argument
             Expr::DoStmt(_) | Expr::AssignExpr { .. } | Expr::CompoundAssign { .. }
@@ -5200,7 +5267,7 @@ impl Compiler {
             Expr::AssignExpr { is_bind: false, .. } | Expr::CompoundAssign { .. } => {
                 self.lvalue_root_key(expr, crate::ast::LvaluePeel::ASSIGN)
             }
-            other => other.var_key(),
+            other => other.peel_parens().var_key(),
         }
     }
 
@@ -5278,17 +5345,26 @@ impl Compiler {
     /// `f($x = 5)`, `f($x += 1)`, `f($x++)`, `f(my int $x = 5)`.
     // Cost: O(d), d = dimensions of a subscript.
     fn is_declared_native_arg(&self, arg: &Expr) -> bool {
+        self.declared_native_arg_type(arg).is_some()
+    }
+
+    /// The native type [`Self::is_declared_native_arg`] finds.
+    // Cost: O(d), d = dimensions of a subscript.
+    fn declared_native_arg_type<'a>(&'a self, arg: &'a Expr) -> Option<&'a str> {
         let native = |name: &str, type_constraint: &str| {
             !name.starts_with(['@', '%', '&'])
                 && crate::native_types::is_native_array_element_type(type_constraint)
         };
         let variable = match Self::peel_assign_parens(arg) {
             Expr::DoStmt(stmt) => {
-                return matches!(stmt.as_ref(), Stmt::VarDecl {
-                    name,
-                    type_constraint: Some(type_constraint),
-                    ..
-                } if native(name, type_constraint));
+                return match stmt.as_ref() {
+                    Stmt::VarDecl {
+                        name,
+                        type_constraint: Some(type_constraint),
+                        ..
+                    } if native(name, type_constraint) => Some(type_constraint),
+                    _ => None,
+                };
             }
             Expr::Var(name) | Expr::AssignExpr { name, .. } => name,
             Expr::CompoundAssign { target, .. }
@@ -5302,17 +5378,26 @@ impl Compiler {
                 ..
             } => match target.as_ref() {
                 Expr::Var(name) => name,
-                _ => return false,
+                _ => return None,
             },
             // `f(@a[0])` over `my int @a`: the element, read as a native value.
             element @ (Expr::Index { .. } | Expr::MultiDimIndex { .. }) => {
-                return self.is_native_element_arg(element);
+                return self.native_element_arg_type(element);
             }
-            _ => return false,
+            _ => return None,
         };
         self.local_types
             .get(variable)
-            .is_some_and(|type_constraint| native(variable, type_constraint))
+            .or_else(|| self.native_attributes.get(variable))
+            .filter(|type_constraint| native(variable, type_constraint))
+            .map(String::as_str)
+    }
+
+    /// The native type of the argument `arg` when it is a native value.
+    // Cost: O(n), n = operands of the expression.
+    fn native_arg_type<'a>(&'a self, arg: &'a Expr) -> Option<&'a str> {
+        self.declared_native_arg_type(arg)
+            .or_else(|| self.native_arithmetic_arg_type(arg))
     }
 
     /// One position's test for `literal_native_args_mask`. An anonymous native
@@ -5381,6 +5466,25 @@ impl Compiler {
             self.fold_ctx.note_folded();
         }
         folded
+    }
+
+    /// The chunk's `$_` is an element of a source whose items are in no
+    /// container (`(1, 2).map({ ... })`).
+    // Cost: O(1).
+    pub fn seed_bare_topic(&mut self) {
+        self.bare_for_topic = Some(self.local_map.get("_").copied());
+    }
+
+    /// Whether `$_` is the topic of a `given` or `for` over values that are in
+    /// no container.
+    // Cost: O(1).
+    pub(super) fn is_bare_topic(&self) -> bool {
+        match self.local_map.get("_") {
+            Some(slot) => {
+                self.readonly_topic_slot == Some(*slot) || self.bare_for_topic == Some(Some(*slot))
+            }
+            None => self.readonly_env_topic || self.bare_for_topic == Some(None),
+        }
     }
 
     /// Whether `name` is a readonly `$` parameter of the routine being compiled,
@@ -5453,7 +5557,18 @@ impl Compiler {
                 .is_some_and(|(_, outer)| outer.iter().any(|scope| scope.contains_key(name)))
     }
 
+    /// [`Self::add_arg_sources_constant`] for a method call, which also tells
+    /// which arguments are native values (#23866).
+    // Cost: O(n), n = AST nodes of the arguments.
+    fn add_method_arg_sources_constant(&mut self, args: &[Expr]) -> Option<u32> {
+        self.add_arg_sources(args, true)
+    }
+
     fn add_arg_sources_constant(&mut self, args: &[Expr]) -> Option<u32> {
+        self.add_arg_sources(args, false)
+    }
+
+    fn add_arg_sources(&mut self, args: &[Expr], native_values: bool) -> Option<u32> {
         let mut entries = Vec::with_capacity(args.len());
         // `f(:$x, y => 1)`: the call as a whole passes no bare named arguments
         // (`BareArgs::named`), so each one that is bare says so itself.
@@ -5517,6 +5632,15 @@ impl Compiler {
             } else {
                 Value::NIL
             };
+            let is_named =
+                Self::is_named_arg_expr(arg) && Self::callsite_line_marker_const(arg).is_none();
+            // `[TYPE, source]` is an argument known to be a native value.
+            let source = match self.native_arg_type(arg) {
+                Some(native) if native_values && !is_named => {
+                    Value::array(vec![Value::str_from(native), source])
+                }
+                _ => source,
+            };
             // ADR-0021: the namedness of an argument belongs to the call site,
             // not to the runtime Pair flavour. Preserve that fact alongside
             // the existing source descriptor so positional-light dispatch can
@@ -5528,17 +5652,15 @@ impl Compiler {
             // the call a named one, which would shut the positional light
             // and TRIR doors for every parenthesized zero-argument call
             // (#18080).
-            entries.push(
-                if Self::is_named_arg_expr(arg) && Self::callsite_line_marker_const(arg).is_none() {
-                    if source.is_nil() {
-                        Value::FALSE
-                    } else {
-                        Value::array(vec![Value::FALSE, source])
-                    }
+            entries.push(if is_named {
+                if source.is_nil() {
+                    Value::FALSE
                 } else {
-                    source
-                },
-            );
+                    Value::array(vec![Value::FALSE, source])
+                }
+            } else {
+                source
+            });
         }
         if entries.iter().all(|v| v.is_nil()) {
             None
@@ -6276,6 +6398,18 @@ impl Compiler {
         match iterable {
             Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_) => iterable.container_var_key(),
             Expr::ArrayLiteral(items) if items.len() == 1 => items[0].container_var_key(),
+            // The items of `@a.pairs.reverse` are pairs, not elements of `@a`:
+            // written back, they replaced the elements.
+            Expr::MethodCall { target, .. }
+                if matches!(
+                    target.peel_parens(),
+                    Expr::MethodCall { name, args, .. }
+                        if args.is_empty()
+                            && (*name == crate::sym!("pairs") || *name == crate::sym!("kv"))
+                ) =>
+            {
+                None
+            }
             // Handle @a.values, @a.kv, @a.pairs, $pair.value → source is @a / $pair
             Expr::MethodCall {
                 target, name, args, ..
@@ -6436,6 +6570,8 @@ impl Compiler {
             // not a plain variable gets the empty name, which every consumer
             // skips. Returning nothing for the whole list -- as this used to --
             // dropped the write-through for `$a`/`$b` entirely.
+            // The names go by the position in the source; the loop uses them only
+            // when it runs over as many items (`|@l` may give any number).
             let names: Vec<String> = items
                 .iter()
                 .map(|item| match item.peel_parens() {
@@ -6725,6 +6861,9 @@ impl Compiler {
         } else {
             stmts
         };
+        // A unit is a code object like a routine: its own `use fatal` covers
+        // all of it.
+        self.enter_fatal_scope(stmts);
         // A placeholder variable ($^x, @_, ...) directly in the mainline is
         // outside any sub or block -> X::Placeholder::Mainline. Emit the Die
         // first so it fires before any other statement runs. An attribute

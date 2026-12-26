@@ -44,9 +44,28 @@ impl Interpreter {
         code: &CompiledCode,
         ip: usize,
     ) -> Option<Result<(), RuntimeError>> {
-        use crate::value::DispatchShape as S;
-        let name_idx = scalar_row_front_name(&code.ops[ip])?;
+        let row = self.scalar_row_front_row(code, ip, self.stack.last()?)?;
         let receiver = self.stack.last()?;
+        let value = match method_table::invoke_on_inert_scalar(row, receiver, &[])? {
+            Ok(value) => value,
+            // A warning settles, and an error reports, on the lane's path.
+            Err(_) => return None,
+        };
+        self.finish_scalar_row_front(code, value);
+        Some(Ok(()))
+    }
+
+    /// The row the site at `code.ops[ip]` remembers for the inert scalar
+    /// `receiver`, when the front may answer the call with it.
+    // Cost: O(1).
+    pub(super) fn scalar_row_front_row(
+        &self,
+        code: &CompiledCode,
+        ip: usize,
+        receiver: &Value,
+    ) -> Option<method_table::RowId> {
+        use crate::value::DispatchShape as S;
+        let name_idx = scalar_row_front_name(code.ops.get(ip)?)?;
         let shape = receiver.dispatch_shape()?;
         if !matches!(
             shape,
@@ -61,22 +80,15 @@ impl Interpreter {
         {
             return None;
         }
-        let generation = self.types.registry_write_generation();
-        let payload =
-            code.method_sites
-                .cached(code.constants.len(), name_idx as usize, generation)?;
+        let payload = code.method_sites.cached(
+            code.constants.len(),
+            name_idx as usize,
+            self.types.registry_write_generation(),
+        )?;
         if !payload_matches(payload, Receiver::instance(shape), 0) {
             return None;
         }
-        let row = payload_row(payload)?;
-        let receiver = self.stack.last()?;
-        let value = match method_table::invoke_on_inert_scalar(row, receiver, &[])? {
-            Ok(value) => value,
-            // A warning settles, and an error reports, on the lane's path.
-            Err(_) => return None,
-        };
-        self.finish_scalar_row_front(code, value);
-        Some(Ok(()))
+        payload_row(payload)
     }
 
     /// The answer to a 0-argument TRIR method call (`TrOp::MethodGen`) on an
@@ -98,7 +110,24 @@ impl Interpreter {
         target: &Value,
         method_sym: crate::symbol::Symbol,
     ) -> Option<Result<Value, RuntimeError>> {
+        self.scalar_row_with_args(memo, (sites, idx), (target, &[]), method_sym)
+    }
+
+    /// [`Self::trir_scalar_row_lane`] for a call with `args`, each an inert
+    /// scalar too (`$s.substr($i, 1)`, `$s.index($c, $i)`), at most
+    /// `MAX_LANE_ARITY` of them.
+    // Cost: as `trir_scalar_row_lane`, plus O(a) to admit a arguments.
+    fn scalar_row_with_args(
+        &mut self,
+        memo: &crate::value::MethodSiteCaches,
+        (sites, idx): (usize, usize),
+        (target, args): (&Value, &[Value]),
+        method_sym: crate::symbol::Symbol,
+    ) -> Option<Result<Value, RuntimeError>> {
+        let arity = args.len();
         if !is_inert_scalar_receiver(target)
+            || arity > super::vm_method_site_static::MAX_LANE_ARITY
+            || !args.iter().all(is_inert_scalar_receiver)
             || !self.coherence.pending_rw_writeback_sources.is_empty()
             || !self.coherence.pending_local_updates.is_empty()
             || self.types.wrap_chains_may_reach(target)
@@ -108,7 +137,7 @@ impl Interpreter {
         let receiver = Receiver::of(target)?;
         let generation = self.types.registry_write_generation();
         let row = match memo.cached(sites, idx, generation) {
-            Some(payload) if payload_matches(payload, receiver, 0) => payload_row(payload)?,
+            Some(payload) if payload_matches(payload, receiver, arity) => payload_row(payload)?,
             _ => {
                 let method = method_sym.as_str();
                 let row = if crate::vm::vm_call_method_mut_ops::scalar_early_lane_skips(method)
@@ -117,20 +146,35 @@ impl Interpreter {
                 {
                     None
                 } else {
-                    method_table::resolve(receiver, method_sym, 0)
+                    method_table::resolve(receiver, method_sym, arity)
                 };
                 if self.dispatch.native_base_bypass.is_none() {
                     memo.remember(
                         sites,
                         idx,
                         generation,
-                        super::vm_method_site_lane::pack(receiver, 0, row),
+                        super::vm_method_site_lane::pack(receiver, arity, row),
                     );
                 }
                 row?
             }
         };
-        match method_table::invoke_on_inert_scalar(row, target, &[])? {
+        if arity > 0
+            && (!method_table::admits(row, args)
+                || method_table::row(row).name_facts() & method_table::name_fact::READS_COUNTS != 0
+                    && crate::runtime::count_argument::call_must_read(method_sym, args))
+        {
+            return None;
+        }
+        // The pure half of a row that may need the interpreter, as the VM's
+        // call-site lane asks it.
+        let answer = match method_table::row(row).handler {
+            method_table::Handler::InterpPureFirst(pure_first, _) if target.is_str_value() => {
+                pure_first(target, args)
+            }
+            _ => method_table::invoke_on_inert_scalar(row, target, args),
+        };
+        match answer? {
             Ok(value) => {
                 crate::vm::vm_stats::record_method_dispatch();
                 self.dispatch.method_dispatch_pure = true;
@@ -164,6 +208,51 @@ impl Interpreter {
             code.constants.len(),
             site,
             target,
+            method_sym,
+        )?
+        .ok()
+    }
+
+    /// [`Self::spec_scalar_row`] for the call at `code.ops[ip]` on `operands`,
+    /// the receiver and its positional arguments.
+    // Cost: as `scalar_row_with_args`.
+    // Out of line: its buffers would sit in every level of a recursive call.
+    #[inline(never)]
+    pub(super) fn spec_scalar_row_args(
+        &mut self,
+        code: &CompiledCode,
+        ip: usize,
+        operands: &[Value],
+        method_sym: crate::symbol::Symbol,
+    ) -> Option<Value> {
+        let (target, args) = operands.split_first()?;
+        let (OpCode::CallMethodMut {
+            name_idx,
+            arity,
+            modifier_idx: None,
+            quoted: false,
+            named_spec_idx: None,
+            ..
+        }
+        | OpCode::CallMethod {
+            name_idx,
+            arity,
+            modifier_idx: None,
+            quoted: false,
+            ..
+        }) = code.ops.get(ip)?
+        else {
+            return None;
+        };
+        if *arity as usize != args.len()
+            || !crate::vm::vm_method_site_static::method_site_static_ok(code, ip)
+        {
+            return None;
+        }
+        self.scalar_row_with_args(
+            &code.method_sites,
+            (code.constants.len(), *name_idx as usize),
+            (target, args),
             method_sym,
         )?
         .ok()

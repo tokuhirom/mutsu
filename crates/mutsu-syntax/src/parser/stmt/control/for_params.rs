@@ -15,12 +15,14 @@ type ForParams = (
 /// `rw_block` is `true` when `<->` is used instead of `->`.
 pub fn parse_for_params(input: &str) -> PResult<'_, ForParams> {
     let written = parse_for_params_written(input);
-    if let Ok((r, _)) = &written
+    if let Ok((r, params)) = &written
         && ws(r).is_ok_and(|(r, _)| r.starts_with('{'))
     {
+        validate_for_params(params)?;
         return written;
     }
     if let Some(general) = general_for_params(input) {
+        validate_for_params(&general.1)?;
         return Ok(general);
     }
     // `for 1 -> $x 5 { }`; a `;` is a missing block, which the caller reports.
@@ -32,6 +34,17 @@ pub fn parse_for_params(input: &str) -> PResult<'_, ForParams> {
         crate::parser::primary::misc::refuse_after_parameter(at)?;
     }
     written
+}
+
+/// [`crate::parser::stmt::sub::validate_pointy_params`] for what [`parse_for_params`] read.
+// Cost: O(p), p = parameters.
+fn validate_for_params((_, def, _, defs, _, _): &ForParams) -> Result<(), PError> {
+    let defs = if defs.is_empty() {
+        def.as_slice()
+    } else {
+        defs.as_slice()
+    };
+    crate::parser::stmt::sub::validate_pointy_params(defs)
 }
 
 /// Pointy parameters the dedicated reader below does not know
@@ -262,6 +275,7 @@ fn parse_for_params_written(input: &str) -> PResult<'_, ForParams> {
             // `-> Pair $p (:$key)`: the parameter runs to the closer.
             first_def.spans.param = crate::parser::primary::source_span(first_start, r);
             first_def.sub_signature = Some(sub_params);
+            crate::parser::stmt::sub_param::reject_shape_in_parens(first_start, r, &first_def)?;
             (r, ())
         } else if r.starts_with('[') {
             let (r, _) = parse_char(r, '[')?;
@@ -386,7 +400,7 @@ fn parse_for_param_traits(input: &str) -> PResult<'_, (Vec<String>, TraitArgs)> 
         };
         let (after_is, _) = ws1(after_is)?;
         let (after_is, trait_name) = ident(after_is)?;
-        let (_, trait_arg) = sub::validate_param_trait_pub(&trait_name, &traits, after_is)?;
+        let (_, trait_arg) = sub::validate_param_trait_pub(&trait_name, after_is)?;
         if let Some(trait_arg) = trait_arg {
             trait_args.push((trait_name.clone(), trait_arg));
         }
@@ -485,12 +499,15 @@ fn parse_destructuring_or_plain_param(input: &str) -> PResult<'_, ParamDef> {
             // complete signature parser here so defaults, traits, and nested
             // named destructuring keep the same representation as ordinary
             // sub declarations.
-            if matches!(input.as_bytes().first(), Some(b'$' | b'@' | b'%' | b'&'))
-                && let Ok((r, mut p)) = super::super::sub_param::parse_single_param(input)
-                && p.sub_signature.is_some()
-            {
-                p.block_param = true;
-                return Ok((r, p));
+            if matches!(input.as_bytes().first(), Some(b'$' | b'@' | b'%' | b'&')) {
+                match super::super::sub_param::parse_single_param(input) {
+                    Ok((r, mut p)) if p.sub_signature.is_some() => {
+                        p.block_param = true;
+                        return Ok((r, p));
+                    }
+                    Err(error) if error.is_fatal() => return Err(error),
+                    _ => {}
+                }
             }
             return parse_for_pointy_param(input);
         }
@@ -536,6 +553,10 @@ fn destructure_spans(input: &str, rest: &str, ty: Option<&str>) -> crate::ast::p
 
 fn parse_for_pointy_param(input: &str) -> PResult<'_, ParamDef> {
     let (rest, mut p) = parse_for_pointy_param_inner(input)?;
+    if !input.starts_with("::") {
+        let names = p.traits.iter().map(String::as_str);
+        crate::parser::stmt::decl::warn_repeated_traits(names, input);
+    }
     // Where the parameter was written (the parameter parser records it for
     // every other pointy block): `Signature` / `Parameter` ranges in `.AST`.
     if !p.spans.param.is_some() {
@@ -682,10 +703,12 @@ fn parse_for_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
     // optional marker so the compiler does not count `$x?` toward the required
     // arity of a multi-param loop.
     let mut optional_marker = false;
+    let mut required = false;
     let mut rest = if let Some(after) = r.strip_prefix('?') {
         optional_marker = true;
         after
     } else if let Some(after) = r.strip_prefix('!') {
+        required = true;
         after
     } else {
         r
@@ -734,7 +757,7 @@ fn parse_for_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
             name: param_name,
             default,
             multi_invocant: true,
-            required: false,
+            required,
             named: false,
             named_alias: false,
             slurpy,

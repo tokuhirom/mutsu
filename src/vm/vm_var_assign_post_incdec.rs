@@ -63,8 +63,8 @@ impl Interpreter {
             B::IntMod => self.exec_int_mod_op()?,
             B::Gcd => self.exec_gcd_op()?,
             B::Lcm => self.exec_lcm_op()?,
-            B::InfixMin => self.exec_infix_min_op()?,
-            B::InfixMax => self.exec_infix_max_op()?,
+            B::InfixMin => self.exec_min_max_op(true, false)?,
+            B::InfixMax => self.exec_min_max_op(false, false)?,
             B::StringRepeat => self.exec_string_repeat_op()?,
         }
         Ok(self.stack.pop().unwrap())
@@ -134,7 +134,7 @@ impl Interpreter {
             // operates on the current value, not Nil (mirrors `GetGlobal`). A
             // boxed lexical's cell is authoritative and must win over a stale
             // plain `env` copy left by a prior call's return-merge.
-            .or_else(|| self.package_scope_lexical(name))
+            .or_else(|| self.package_scope_lexical_in(code, name))
             .or_else(|| self.get_env_with_main_alias_sym(name, name_sym))
             .or_else(|| self.read_package_scope_var(name_sym))
             .or_else(|| self.anon_state_value(name))
@@ -482,6 +482,17 @@ impl Interpreter {
                 c.deref_container()
             }
         });
+        // A value that is one item: `$x[0]++` steps the variable, and any other
+        // position is out of range.
+        if is_positional
+            && let Some(held) = container.as_ref().map(|c| c.descalarize().clone())
+            && let step = CompoundStore::step(!return_new, increment)
+            && let Some((old, new_val)) =
+                self.step_one_item(code, (name_idx, slot), &held, &idx_val, step)?
+        {
+            self.stack.push(if return_new { new_val } else { old });
+            return Ok(());
+        }
         // Resolve a WhateverCode / Whatever index (`@a[*-1]++`, `@a[*-2]--`)
         // against the container's length before using it as the key — otherwise
         // the raw closure stringifies to a bogus key and the increment is lost.

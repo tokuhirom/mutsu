@@ -40,6 +40,40 @@ impl Interpreter {
         target: &Value,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
+        // A container as the invocant reaches a raw or rw invocant parameter
+        // through the arrival channel, as `$n.method` hands it over.
+        let arrival = args
+            .first()
+            .filter(|invocant| invocant.is_container_ref())
+            .and_then(|cell| {
+                Some(crate::vm::vm_raw_invocant_arrival::PendingRawInvocant {
+                    method: method_object_raw_invocant_name(target)
+                        .or_else(|| self.types.found_method_raw_invocant_name(target))?,
+                    cell: cell.clone(),
+                    raw_parameter: true,
+                    implicit_self: false,
+                })
+            });
+        let Some(arrival) = arrival else {
+            return self.call_method_object_on_value(target, args);
+        };
+        let previous = self
+            .dispatch
+            .raw_invocant_arrival
+            .replace(Box::new(arrival));
+        let result = self.call_method_object_on_value(target, args);
+        self.dispatch.raw_invocant_arrival = previous;
+        result
+    }
+
+    /// [`Self::call_method_object_instance`] with any container of the
+    /// invocant already in the arrival channel.
+    // Cost: as `call_method_object_instance`.
+    fn call_method_object_on_value(
+        &mut self,
+        target: &Value,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
             if let ValueView::Instance {
                     class_name,
                     attributes,
@@ -80,8 +114,10 @@ impl Interpreter {
                 // declaration: the call is the plain call, so it replays that
                 // call's plan (ADR-12875 D5). The plan's method being the
                 // object's declaration already answers the owner-type test
-                // below, so it is asked first.
+                // below, so it is asked first. The plan binds a value as the
+                // invocant: a container waiting for a raw one goes on.
                 if !is_multi_candidate
+                    && self.dispatch.raw_invocant_arrival.is_none()
                     && !matches!(
                         am.get(crate::sym!("__mutsu_private_method")).map(Value::view),
                         Some(ValueView::Bool(true))
@@ -354,4 +390,29 @@ impl Interpreter {
         }
         result
     }
+}
+
+/// The name of the method object `target`'s method when its invocant parameter
+/// binds the caller's container.
+// Cost: O(p), p = the method's parameters.
+fn method_object_raw_invocant_name(target: &Value) -> Option<String> {
+    let ValueView::Instance { attributes, .. } = target.view() else {
+        return None;
+    };
+    let attributes = attributes.as_map();
+    let ValueView::Sub(data) = attributes
+        .get(crate::sym!("__mutsu_method_callable"))?
+        .view()
+    else {
+        return None;
+    };
+    data.param_defs
+        .iter()
+        .any(|pd| pd.is_invocant && crate::runtime::raw_invocant::param_is_raw_invocant(pd))
+        .then(|| {
+            attributes
+                .get(crate::sym!("__mutsu_lookup_method"))
+                .and_then(|name| name.as_str().map(str::to_string))
+        })
+        .flatten()
 }

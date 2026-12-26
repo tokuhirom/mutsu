@@ -316,8 +316,8 @@ impl Compiler {
             TokenKind::Ident(name) if name == "mod" => Some(OpCode::IntMod),
             TokenKind::Ident(name) if name == "gcd" => Some(OpCode::Gcd),
             TokenKind::Ident(name) if name == "lcm" => Some(OpCode::Lcm),
-            TokenKind::Ident(name) if name == "min" => Some(OpCode::InfixMin),
-            TokenKind::Ident(name) if name == "max" => Some(OpCode::InfixMax),
+            TokenKind::Ident(name) if name == "min" => Some(OpCode::InfixMin { chained: false }),
+            TokenKind::Ident(name) if name == "max" => Some(OpCode::InfixMax { chained: false }),
             // Repetition
             TokenKind::Ident(name) if name == "x" => Some(OpCode::StringRepeat),
             TokenKind::Ident(name) if name == "but" => Some(OpCode::ButMixin { tuple: false }),
@@ -467,7 +467,7 @@ impl Compiler {
     /// If `expr` is a Var with a known local slot, return the slot index.
     /// Used by `=:=` to emit GetLocalRaw for container identity checks.
     pub(super) fn container_eq_var_slot(&self, expr: &Expr) -> Option<u32> {
-        match expr {
+        match expr.peel_parens() {
             Expr::Var(name) => self.local_map.get(name.as_str()).copied(),
             // An `@`/`%` variable is the Array/Hash itself, never a Scalar
             // container: it is `=:=` to an element only when that element was
@@ -476,6 +476,10 @@ impl Compiler {
             // that merely holds the same Array (`@b := @a[0]`) identical.
             Expr::ArrayVar(name) => self.local_map.get(format!("@{name}").as_str()).copied(),
             Expr::HashVar(name) => self.local_map.get(format!("%{name}").as_str()).copied(),
+            Expr::BareWord(name) if self.sigilless_locals.contains(name) => self
+                .local_map
+                .get(crate::term_names::term_key(name).as_str())
+                .copied(),
             _ => None,
         }
     }
@@ -548,15 +552,6 @@ impl Compiler {
         }
     }
 
-    pub(super) fn expr_is_fresh_container(expr: &Expr) -> bool {
-        match expr {
-            // Indexing into an array/hash element produces a value that
-            // was copied into the container, hence a distinct container.
-            Expr::Index { .. } => true,
-            _ => false,
-        }
-    }
-
     /// Whether the left operand of `xx` must be re-evaluated on each repetition.
     /// Raku's `LHS xx N` evaluates `LHS` afresh N times. mutsu re-evaluates a
     /// known set of non-deterministic / side-effecting calls (so `rand xx 3`
@@ -588,7 +583,7 @@ impl Compiler {
     /// operator combinations and list/pair composites of those. Anything
     /// call-like, block-like, or mutating falls out to the thunk path.
     // Cost: O(n), n = size of `expr`'s subtree.
-    fn xx_lhs_is_pure_value(expr: &Expr) -> bool {
+    pub(super) fn xx_lhs_is_pure_value(expr: &Expr) -> bool {
         struct PureValueScan {
             pure: bool,
         }
@@ -1319,7 +1314,7 @@ impl Compiler {
     /// home. Read by name, it cost each destructure an env walk and kept the
     /// temp's store mirrored into env (#16897).
     pub(super) fn container_slot_read_applies(sigiled: &str) -> bool {
-        if matches!(sigiled, "@__destructure_tmp__" | "%__destructure_tmp__") {
+        if crate::ast::signature_decl::is_staging_name(sigiled) {
             return true;
         }
         if !sigiled.starts_with(['@', '%']) || !crate::env::is_plain_user_lexical(sigiled) {

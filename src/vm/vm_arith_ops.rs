@@ -4,6 +4,16 @@ use crate::runtime::undefined_numeric::routine_no_match;
 use crate::token_kind::MetaAssignIdentity;
 use num_traits::ToPrimitive;
 
+/// Throws X::Str::Numeric for a string that is no number, where the operator
+/// has no `Failure` to answer (`+^"ab"`, `"ab" %% 2`).
+// Cost: O(c), c = chars of a string; O(1) for any other value.
+pub(super) fn throw_if_not_a_number(value: &Value) -> Result<(), RuntimeError> {
+    match crate::runtime::utils::str_numeric_operand_failure(value) {
+        Some(failure) => crate::vm::vm_var_ops::throw_if_failure(&failure),
+        None => Ok(()),
+    }
+}
+
 /// The operands of a mixed `Num`/`Int` pair as two `f64`s, or `None` for any
 /// other pair. `Num + Int` and its kin answer in `Num`, with the `Int` widened
 /// as `arith_add` / `arith_sub` / `arith_mul` widen it (`a as f64`), so the
@@ -105,6 +115,16 @@ pub(super) fn seed_meta_assign_identity(
         }
         MetaAssignIdentity::EmptySet => Ok(Value::set(Default::default())),
         MetaAssignIdentity::EmptyBag => Ok(Value::bag(Default::default())),
+    }
+}
+
+/// The `Failure` of an enum value that is text and no number
+/// (`enum G (p => "q"); +p`).
+// Cost: O(n), n = length of the text; O(1) for any other value.
+pub(super) fn text_enum_failure(value: &Value) -> Option<Value> {
+    match value.view() {
+        ValueView::Enum { .. } => crate::runtime::utils::str_numeric_operand_failure(value),
+        _ => None,
     }
 }
 
@@ -340,7 +360,7 @@ impl Interpreter {
     /// Skips the dynamic-var lookup entirely unless an operand is already
     /// Rat/BigRat -- an Int/Num/Str/FatRat op (FatRat never degrades, so
     /// `$*RAT-OVERFLOW` cannot apply to it) pays nothing extra.
-    fn rat_overflow_scope_for(
+    pub(super) fn rat_overflow_scope_for(
         &self,
         left: &Value,
         right: &Value,
@@ -353,7 +373,7 @@ impl Interpreter {
     /// under `$*RAT-OVERFLOW = FatRat` it is a FatRat, not a Num (#22466).
     /// Only a BigInt operand can do that (an i64 divisor bounds the reduced
     /// denominator), so a plain Int / Int still pays nothing extra.
-    fn rat_overflow_scope_for_div(
+    pub(super) fn rat_overflow_scope_for_div(
         &self,
         left: &Value,
         right: &Value,
@@ -472,7 +492,7 @@ impl Interpreter {
             if crate::builtins::arith::is_temporal_operand(&l)
                 || crate::builtins::arith::is_temporal_operand(&r)
             {
-                return crate::builtins::arith_add(l, r);
+                return vm.temporal_add_sub("+", l, r);
             }
             let (l, r) = match vm.coerce_numeric_bridge_pair_strict("+", l, r)? {
                 Ok(pair) => pair,
@@ -482,6 +502,56 @@ impl Interpreter {
         })?;
         self.stack.push(result);
         Ok(())
+    }
+
+    /// `+` / `-` with a `Date`, `DateTime`, `Instant` or `Duration` operand,
+    /// which has candidates of its own. The other operand is numified as any
+    /// operand is: a string that is no number is a Failure, a type object
+    /// warns or is refused.
+    // Cost: as the other operand's numification.
+    pub(super) fn temporal_add_sub(
+        &mut self,
+        op: &str,
+        left: Value,
+        right: Value,
+    ) -> Result<Value, RuntimeError> {
+        use crate::builtins::arith::{beside_operand, is_temporal_operand};
+        let (left, right) = (left.into_deref(), right.into_deref());
+        let (left, right) = match (is_temporal_operand(&left), is_temporal_operand(&right)) {
+            (true, false) => {
+                let left = beside_operand(left, &right);
+                match self.numify_beside_moment(op, right)? {
+                    Ok(right) => (left, right),
+                    Err(failure) => return Ok(failure),
+                }
+            }
+            (false, true) => {
+                let right = beside_operand(right, &left);
+                match self.numify_beside_moment(op, left)? {
+                    Ok(left) => (left, right),
+                    Err(failure) => return Ok(failure),
+                }
+            }
+            _ => (left, right),
+        };
+        if op == "+" {
+            crate::builtins::arith_add(left, right)
+        } else {
+            Ok(crate::builtins::arith_sub(left, right))
+        }
+    }
+
+    /// The operand beside a temporal one as a number, or the Failure the
+    /// operator answers.
+    // Cost: as the operand's numification.
+    fn numify_beside_moment(
+        &mut self,
+        op: &str,
+        operand: Value,
+    ) -> Result<Result<Value, Value>, RuntimeError> {
+        // The bridge takes a pair: an Int is left alone in it.
+        let pair = self.coerce_numeric_bridge_pair_strict(op, operand, Value::int(0))?;
+        Ok(pair.map(|(operand, _)| operand))
     }
 
     pub(super) fn exec_sub_op(&mut self) -> Result<(), RuntimeError> {
@@ -553,7 +623,7 @@ impl Interpreter {
             if crate::builtins::arith::is_temporal_operand(&l)
                 || crate::builtins::arith::is_temporal_operand(&r)
             {
-                return Ok(crate::builtins::arith_sub(l, r));
+                return vm.temporal_add_sub("-", l, r);
             }
             let (l, r) = match vm.coerce_numeric_bridge_pair_strict("-", l, r)? {
                 Ok(pair) => pair,
@@ -726,7 +796,7 @@ impl Interpreter {
             // Duration % Real => Duration. Handle before numeric coercion strips
             // the Duration wrapper down to a bare number.
             if crate::builtins::arith::is_temporal_operand(&l) {
-                return crate::builtins::arith_mod(l, r);
+                return crate::builtins::arith_mod(l.into_deref(), r.into_deref());
             }
             let (l, r) = match vm.coerce_numeric_bridge_pair_strict("%", l, r)? {
                 Ok(pair) => pair,
@@ -789,8 +859,9 @@ impl Interpreter {
     }
 
     pub(super) fn exec_negate_op(&mut self) -> Result<(), RuntimeError> {
-        let val = self.stack.pop().unwrap().hllize_operand();
+        let val = self.stack.pop().unwrap().hllize_operand().into_deref();
         let val = self.fetch_proxy_operand(val)?;
+        let val = self.seq_operand_count(val)?;
         if let Some(threaded) = self.thread_prefix_over_junction(&val, Self::exec_negate_op)? {
             self.stack.push(threaded);
             return Ok(());
@@ -836,6 +907,17 @@ impl Interpreter {
             self.stack.push(resumed);
             return Ok(());
         }
+        // A role mixed into a string (`-("2.5" but R)`) leaves its number alone.
+        let val = match val.view() {
+            ValueView::Mixin(inner, mixins)
+                if inner.is_str_value()
+                    && crate::value::types::computes_with_inner(inner, mixins)
+                    && !self.types.mixin_composes_method(&val, "Numeric") =>
+            {
+                inner.as_ref().clone()
+            }
+            _ => val,
+        };
         // For strings, first coerce to numeric (preserving Rat/Complex types and
         // producing X::Str::Numeric for invalid strings), then negate the result.
         if let Some(s) = val.as_str() {
@@ -847,13 +929,7 @@ impl Interpreter {
             if let Some(numeric) = crate::runtime::str_numeric::parse_raku_str_to_numeric(trimmed) {
                 self.stack.push(crate::builtins::arith_negate(numeric)?);
             } else {
-                return Err(RuntimeError::typed_msg(
-                    "X::Str::Numeric",
-                    format!(
-                        "Cannot convert string to number: base-10 number must begin with valid digits or '.' in '{}'",
-                        s
-                    ),
-                ));
+                return Err(crate::builtins::methods_0arg::str_numeric_error(s));
             }
             return Ok(());
         }
@@ -865,6 +941,9 @@ impl Interpreter {
         // which must keep treating such an operand as simply unequal — see
         // the note in `coerce_numeric_bridge_pair_strict`).
         crate::runtime::require_numeric_candidate(&val)?;
+        if let Some(failure) = text_enum_failure(&val) {
+            crate::vm::vm_var_ops::throw_if_failure(&failure)?;
+        }
         if crate::builtins::arith::is_duration(&val) {
             self.stack.push(crate::builtins::arith_negate(val)?);
             return Ok(());
@@ -903,7 +982,8 @@ impl Interpreter {
     }
 
     pub(super) fn exec_int_bit_neg_op(&mut self) -> Result<(), RuntimeError> {
-        let mut val = self.stack.pop().unwrap();
+        let val = self.stack.pop().unwrap().into_deref();
+        let mut val = self.seq_operand_count(val)?;
         if let Some(threaded) = self.thread_prefix_over_junction(&val, Self::exec_int_bit_neg_op)? {
             self.stack.push(threaded);
             return Ok(());
@@ -924,6 +1004,7 @@ impl Interpreter {
         crate::runtime::require_numeric_candidate(&val)?;
         let val = self.coerce_numeric_bridge_value(val)?;
         crate::vm::vm_var_ops::throw_if_failure(&val)?;
+        throw_if_not_a_number(&val)?;
         self.stack.push(crate::builtins::int_bitneg(&val));
         Ok(())
     }
@@ -934,13 +1015,13 @@ impl Interpreter {
     }
 
     pub(super) fn exec_str_bit_neg_op(&mut self) {
-        let val = self.stack.pop().unwrap();
+        let val = self.stack.pop().unwrap().into_deref();
         self.stack.push(Self::str_bit_neg(&val));
     }
 
-    /// `~^`: the bytes of a Buf, or of a string's UTF-8 encoding, inverted.
+    /// `~^`: the bytes of a Buf inverted; rakudo has it for nothing else.
     /// The op and the prefix's core candidate (`core_prefix_op`) share it.
-    // Cost: O(n), n = chars (or bytes of a Buf) of the operand.
+    // Cost: O(n), n = bytes of the operand.
     pub(crate) fn str_bit_neg(val: &Value) -> Value {
         if Self::is_buf_value(val) {
             let bytes = Self::extract_buf_bytes(val);
@@ -953,9 +1034,7 @@ impl Interpreter {
             };
             crate::value::value_buf::make_buf(Symbol::intern(&result_type), negated)
         } else {
-            let s = crate::runtime::utils::coerce_to_str(val);
-            let negated: Vec<u8> = s.as_bytes().iter().map(|b| !b).collect();
-            Value::str(String::from_utf8_lossy(&negated).into_owned())
+            RuntimeError::nyi_failure("prefix:<~^>")
         }
     }
 }

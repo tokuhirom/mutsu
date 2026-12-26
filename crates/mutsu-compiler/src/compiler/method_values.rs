@@ -143,7 +143,7 @@ impl Compiler {
             self.static_class_hidden,
         );
         let declared_receiver = param_defs.first().is_some_and(|p| p.is_invocant);
-        let (mut defs, aliases) = crate::parser::method_literal_params(effective);
+        let mut defs = crate::parser::method_literal_params(effective);
         if let Some(receiver) = defs.first_mut() {
             receiver.is_invocant = true;
             if !declared_receiver && receiver.type_constraint.is_none() {
@@ -155,12 +155,6 @@ impl Compiler {
             crate::ast::RoutineDeclarator::Submethod
         } else {
             crate::ast::RoutineDeclarator::Method
-        };
-        let body_expr = crate::parser::anon_method_expr(Vec::new(), None, body.clone(), declarator);
-        let Expr::AnonSubParams { body, .. } =
-            crate::parser::bind_invocant_aliases(body_expr, &aliases)
-        else {
-            unreachable!()
         };
         let mut traits = if value_prototype.is_none() {
             custom_traits.clone()
@@ -174,7 +168,7 @@ impl Compiler {
             &params,
             &defs,
             return_type,
-            &body,
+            body,
             *is_rw,
             *is_raw,
             &traits,

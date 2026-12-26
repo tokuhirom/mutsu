@@ -1,4 +1,5 @@
 use super::*;
+use crate::parser::expr::precedence_meta_ops::cannot_meta_because;
 
 pub fn syntax_exception(class_name: &str, message: impl Into<String>) -> PError {
     let message = message.into();
@@ -66,6 +67,30 @@ pub fn check_range_precedence_worry(input: &str) -> Result<(), PError> {
         crate::parser::primary::span_text::here_pointer(at),
     );
     Ok(())
+}
+
+/// `err` pointing at `input`, the start of the expression it is about, when it
+/// refuses a chain of operators that do not associate and has no position yet.
+// Cost: O(k), k = length of the class name.
+pub fn at_expression(err: PError, input: &str) -> PError {
+    at_comma_list(err, input, input)
+}
+
+/// [`at_expression`] for an error of the element at `element` in the comma list
+/// at `input`: rakudo reads the list and its elements as one expression.
+// Cost: O(k), k = length of the class name.
+pub fn at_comma_list(mut err: PError, input: &str, element: &str) -> PError {
+    if err.remaining_len.is_none_or(|at| at == element.len())
+        && err.exception.as_ref().is_some_and(|exception| {
+            matches!(
+                exception.class_name(),
+                "X::Syntax::NonAssociative" | "X::Syntax::NonListAssociative"
+            )
+        })
+    {
+        err.remaining_len = Some(input.len());
+    }
+    err
 }
 
 pub fn non_list_associative_error(lhs: &str, rhs: &str) -> PError {
@@ -220,4 +245,144 @@ pub fn conditional_second_part_gobbled_error() -> PError {
         "X::Syntax::ConditionalOperator::SecondPartGobbled",
         "Your !! was gobbled by the expression in the middle; please parenthesize",
     )
+}
+
+/// Refuse a `!` with no operator after it (`5 ! == 3`) and C's conditional
+/// (`1 ? 2 : 3`), unless the program declared an infix of that name. `r` starts
+/// after the left operand.
+// Cost: O(1) unless `r` starts with one, then O(s), s = length of the statement.
+pub fn refuse_c_operator(r: &str) -> Result<(), PError> {
+    if !r.starts_with(['!', '?'])
+        || crate::parser::stmt::simple::match_user_declared_infix_symbol_op(r).is_some()
+    {
+        return Ok(());
+    }
+    if let Some(after) = r.strip_prefix('!')
+        && (after.is_empty() || after.starts_with(|c: char| c.is_whitespace() || c == ';'))
+    {
+        return Err(PError::comp_adhoc_at(
+            "Negation metaoperator not followed by valid infix".to_string(),
+            after,
+        ));
+    }
+    // A `:` later in the statement makes a `?` the conditional.
+    if let Some(after) = r.strip_prefix('?')
+        && !after.starts_with('?')
+        && after.split(';').next().is_some_and(|s| s.contains(':'))
+    {
+        return Err(PError::obsolete_at(
+            "? and : for the ternary conditional operator",
+            "?? and !!",
+            after,
+        ));
+    }
+    Ok(())
+}
+
+/// Refuse a metaoperator over an infix that takes none: `!`, `R`, `X` or `Z`
+/// before a method call's `.` or before `:=`, and `!` before an operator that
+/// does not answer a Bool (`5 !+ 3`). `r` starts at the metaoperator.
+// Cost: O(1) unless `r` starts with one, then O(o), o = length of the operator.
+pub fn refuse_meta_of_fixed_infix(r: &str) -> Result<(), PError> {
+    const FIDDLY: &str = "too fiddly";
+    let (meta, inner) = match r.as_bytes().first() {
+        Some(b'!') => ("negate", &r[1..]),
+        Some(b'R') => ("reverse the args of", &r[1..]),
+        Some(b'X') => ("cross with", &r[1..]),
+        Some(b'Z') => ("zip with", &r[1..]),
+        _ => return Ok(()),
+    };
+    if inner.starts_with(":=") {
+        let (dba, reason) = match meta {
+            "negate" => ("list assignment", "not iffy enough"),
+            "reverse the args of" => ("list assignment", FIDDLY),
+            _ => ("list-infix", FIDDLY),
+        };
+        return Err(cannot_meta_because(meta, ":=", dba, reason, r.len()));
+    }
+    if let Some(after) = inner.strip_prefix('.')
+        && !after.starts_with('.')
+    {
+        if after.trim_start().starts_with(['"', '\'']) {
+            let message = if meta == "negate" {
+                "X::Obsolete: Unsupported use of !. to concatenate strings; in Raku please use ~"
+            } else {
+                "X::Obsolete: Perl . is dead. Please use ~ to concatenate strings."
+            };
+            return Err(PError::expected_at(message, r));
+        }
+        let op = if after.starts_with('=') { ".=" } else { "." };
+        return Err(cannot_meta_because(
+            meta,
+            op,
+            "dotty-infix",
+            FIDDLY,
+            r.len(),
+        ));
+    }
+    if meta == "negate"
+        && let Some((op, dba)) = not_iffy_operator(inner)
+    {
+        return Err(cannot_meta_because(
+            meta,
+            op,
+            dba,
+            "not iffy enough",
+            r.len(),
+        ));
+    }
+    Ok(())
+}
+
+/// The infix operator `input` starts with, and what Rakudo calls its
+/// precedence level, when it answers no Bool and so takes no `!`.
+// Cost: O(1), a fixed number of operators.
+fn not_iffy_operator(input: &str) -> Option<(&'static str, &'static str)> {
+    // A longer operator comes before the one it starts with.
+    const SYMBOLS: &[(&str, &str)] = &[
+        ("+&", "multiplicative"),
+        ("+<", "multiplicative"),
+        ("+>", "multiplicative"),
+        ("+|", "additive"),
+        ("+^", "additive"),
+        ("+", "additive"),
+        ("-", "additive"),
+        ("**", "exponentiation"),
+        ("*", "multiplicative"),
+        ("/", "multiplicative"),
+        ("%", "multiplicative"),
+    ];
+    const WORDS: &[(&str, &str)] = &[
+        ("div", "multiplicative"),
+        ("mod", "multiplicative"),
+        ("gcd", "multiplicative"),
+        ("lcm", "multiplicative"),
+        ("x", "replication-x"),
+        ("xx", "replication-xx"),
+        ("min", "tight-minmax"),
+        ("max", "tight-minmax"),
+        ("cmp", "structural"),
+        ("leg", "structural"),
+    ];
+    if ["--", "//", "%%"].iter().any(|op| input.starts_with(op)) {
+        return None;
+    }
+    let symbol = SYMBOLS.iter().find(|(op, _)| input.starts_with(op));
+    // `%h`, `+$x` after a `!` is no operator only where a term stands, which
+    // the caller has ruled out; a sigil and its name still read as a term.
+    if let Some(&(op, _)) = symbol
+        && op == "%"
+        && input[1..].starts_with(|c: char| c.is_alphanumeric() || c == '_')
+    {
+        return None;
+    }
+    symbol
+        .or_else(|| {
+            WORDS.iter().find(|(op, _)| {
+                input
+                    .strip_prefix(op)
+                    .is_some_and(|after| !is_ident_char(after.as_bytes().first().copied()))
+            })
+        })
+        .copied()
 }

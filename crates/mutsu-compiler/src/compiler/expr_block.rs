@@ -167,6 +167,17 @@ impl Compiler {
                 };
                 self.compile_expr(&lookup);
             }
+            // `(temp OUTER::<$x>) + 1`: the save belongs to the scope the
+            // expression is in, and so does the name of the operand.
+            Stmt::SyntheticBlock(body)
+                if crate::ast::temporize::binds_operand(body)
+                    && let Some((last, first)) = body.split_last() =>
+            {
+                for stmt in first {
+                    self.compile_stmt(stmt);
+                }
+                self.compile_tail_stmt_value(last);
+            }
             // A sigil-less constant in expression position (`f((constant
             // FOO = EXPR))`, a block-final `constant FOO = EXPR`) is stored in
             // the term namespace (#9962), which only the statement-position
@@ -255,6 +266,7 @@ impl Compiler {
                     self.code.emit(OpCode::TagElementSource {
                         container_idx,
                         positional: is_positional,
+                        observed: !topic_container::attribute_topic_unobservable(body),
                     });
                     self.fatalize_element_topic(topic);
                 } else if let Some(source) = self
@@ -424,6 +436,14 @@ impl Compiler {
                         && self.is_element_loop_source(expr.peel_parens()) =>
                     {
                         self.compile_element_reference(expr.peel_parens());
+                    }
+                    // `with OUTER::<$x> { ... }`: the topic is the variable.
+                    None if Self::is_outer_entry(expr) => self.compile_outer_entry_cell(expr),
+                    // `with DYNAMIC::<$*x>`, `with $::($name)`.
+                    None if Self::names_symbolic_variable(expr)
+                        && let Some(source) = self.symbolic_container_source(expr) =>
+                    {
+                        self.compile_return_rw_arg(&source);
                     }
                     None => self.compile_expr(expr),
                 }
@@ -867,7 +887,6 @@ impl Compiler {
                             Some(name_idx),
                             has_initializer,
                             false,
-                            false,
                         ));
                     }
                     // Re-clear AFTER the initializer: evaluating the RHS can call
@@ -1199,7 +1218,7 @@ impl Compiler {
                             // TypeCheck wraps the value on the stack for native types
                             let tc_idx2 = self.code.add_constant(Value::str(tc.clone()));
                             self.code
-                                .emit(OpCode::TypeCheck(tc_idx2, None, false, false, false));
+                                .emit(OpCode::TypeCheck(tc_idx2, None, false, false));
                             // Now Dup the wrapped value and store
                             self.code.emit(OpCode::Dup);
                             if mark_explicit_local_init {
@@ -1315,7 +1334,6 @@ impl Compiler {
                                             tc_idx,
                                             Some(var_name_idx),
                                             true,
-                                            false,
                                             false,
                                         ));
                                     }
@@ -1511,7 +1529,6 @@ impl Compiler {
                             tc_idx,
                             Some(var_name_idx),
                             *has_initializer,
-                            false,
                             // The default is applied, so a Nil was replaced.
                             false,
                         ));
@@ -1613,6 +1630,13 @@ impl Compiler {
             // value-producing statement (ADR-0052), so nothing else is needed.
             Stmt::When { .. } | Stmt::Default(_) => {
                 self.compile_stmt(stmt);
+            }
+            // `(while COND -> $x { ... })`: the lowering declares the parameter
+            // around the loop. A written list has a `SetLine` in between.
+            Stmt::Block(inner)
+                if matches!(inner.as_slice(), [Stmt::VarDecl { .. }, Stmt::While { .. }]) =>
+            {
+                self.compile_do_pointy_while_expr(&inner[0], &inner[1]);
             }
             Stmt::Block(inner) => {
                 // Not a `let`/`temp` save frame, measured against Rakudo. The

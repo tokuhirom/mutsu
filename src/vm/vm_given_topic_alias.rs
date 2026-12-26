@@ -4,6 +4,27 @@
 use super::*;
 
 impl Interpreter {
+    /// The container `$_` is bound to (the variable, element or entry a `for`
+    /// or `given` handed it), for a call of `method` that vivifies an undefined
+    /// receiver: `.push(5) for @a[0]` stores the new array in the element.
+    // Cost: O(1).
+    pub(super) fn topic_to_vivify(
+        &self,
+        code: &CompiledCode,
+        slot: Option<u32>,
+        name: &str,
+        method: &str,
+    ) -> Option<Value> {
+        if name != "_" || !crate::compile_shared::writes_undefined_receiver_binding(method) {
+            return None;
+        }
+        let topic = match slot.filter(|slot| (*slot as usize) < code.locals.len()) {
+            Some(slot) => self.locals.get(slot as usize),
+            None => self.env().get_sym(crate::symbol::wk::topic()),
+        };
+        topic.filter(|topic| topic.is_container_ref()).cloned()
+    }
+
     /// The shared cell `$_` binds to for a `given`/`with` whose topic is the
     /// bare scalar variable `source` (the `TagContainerRef` name, with its
     /// compile-time `source_slot`), or `None` to keep binding the topic's
@@ -29,10 +50,24 @@ impl Interpreter {
             return None;
         }
         let source = source?;
+        // An enclosing topic that is a container already (`for @a { .push(5)
+        // without $_ }`) is the inner topic too.
+        let own_slot = source_slot.filter(|slot| *slot != u32::MAX);
+        if source == "_"
+            && let Some(outer) = match own_slot {
+                Some(slot) => self.locals.get(slot as usize),
+                None => self.env().get_sym(crate::symbol::wk::topic()),
+            }
+            && outer.is_container_ref()
+            && given_source_holds(outer, topic)
+        {
+            return Some(outer.clone());
+        }
         // A plain `$x` lexical: no sigil other than the scalar's (the
-        // compiler stores scalars bare), no twigil, not the topic itself.
+        // compiler stores scalars bare), no twigil. An outer topic counts when
+        // it is a `$_` parameter, a local with a declared type (#24130).
         if source.is_empty()
-            || source == "_"
+            || (source == "_" && source_slot.is_none_or(|slot| slot == u32::MAX))
             || source.starts_with("__")
             || source.starts_with(['@', '%', '&', '!', '.', '*', '?', '^', '='])
         {
@@ -129,6 +164,17 @@ impl Interpreter {
         (pointy_rw && Self::holds_container(topic)).then(|| topic.clone())
     }
 
+    /// The value a read-only scalar parameter (`given %h<k> -> $v`) is bound to.
+    /// An element that is not there yet reads as the value it would have: the
+    /// parameter bound to the element itself would create it.
+    // Cost: O(k), k = the levels of a missing element's path; O(1) otherwise.
+    pub(super) fn pointy_topic_value(topic: &Value) -> Value {
+        match topic.view() {
+            ValueView::HashEntryRef { .. } => topic.hash_entry_read(),
+            _ => topic.clone().into_deref(),
+        }
+    }
+
     /// Whether `topic` is a location a parameter can be bound to: a cell, an
     /// element still to be made, or a `Proxy`.
     // Cost: O(1).
@@ -144,18 +190,26 @@ impl Interpreter {
     /// `given @a[0]` for a typed `@a`: the deferred element a write through `$_` creates, `$x`'s own container
     /// included. The root is on the stack top (`GetLocalDeferred` leaves a
     /// cell there only for a variable holding `Any`) and is replaced by that
-    /// topic;
+    /// topic. So is any element of a plain Array or Hash whose container the
+    /// body can observe (`observed`).
     /// `false` leaves the stack alone.
     // Cost: O(k), k = path length.
     pub(super) fn push_vivifying_element_topic(
         &mut self,
         path: &[(Value, bool)],
+        observed: bool,
     ) -> Result<bool, RuntimeError> {
+        let one_item = path.iter().all(|(_, positional)| *positional) && {
+            let root = self.stack.last().cloned();
+            self.is_one_item_container(root.as_ref())
+        };
         let root = self.stack.last();
         // An element with a declared type is the topic as its container,
         // which checks what `$_` is assigned.
         let typed = path.len() == 1 && self.bound_container_element_constraint(root).is_some();
-        if !typed && !root.is_some_and(holds_undefined_container) {
+        let element =
+            observed && root.is_some_and(holds_containers) && path.iter().all(names_one_element);
+        if !typed && !element && !one_item && !root.is_some_and(holds_undefined_container) {
             return Ok(false);
         }
         for (depth, (index, positional)) in path.iter().enumerate() {
@@ -216,12 +270,25 @@ impl Interpreter {
         crate::value::lookup_cell_constraint_unless_trivial(&cell).map(|c| c.ty.to_string())
     }
 
+    /// Give the cell of `given $_` the type of the outer `$_`
+    /// (`sub f(Int $_ is copy) { given $_ { $_ = 'a' } }`, #24130), which the
+    /// block's own topic took out of the scope.
+    // Cost: O(1).
+    pub(super) fn type_outer_topic_cell(&mut self, cell: &Value, outer_type: Option<&String>) {
+        if let ValueView::ContainerRef(container) = cell.view()
+            && let Some(outer_type) = outer_type
+            && crate::value::lookup_container_constraint(&container).is_none()
+        {
+            self.seed_container_cell_constraint(&container, "_", Some(outer_type.clone()));
+        }
+    }
+
     /// Give the cell a topic aliases the declared type of its variable, which
     /// a write through `$_` has to obey (`my Int $x; given $x { $_ = 'a' }`).
     /// `slot` is the variable's slot when it is a local of the running code.
     // Cost: O(1) for a cell that has a type; else one lookup of the
     // variable's declared type.
-    fn type_fresh_topic_cell(
+    pub(super) fn type_fresh_topic_cell(
         &mut self,
         cell: &Value,
         source: &str,
@@ -239,6 +306,28 @@ impl Interpreter {
             }
             None => self.register_container_cell_constraint_for_name(cell, source),
         }
+    }
+}
+
+/// Whether `value` is an Array or a Hash, whose elements are containers.
+// Cost: O(1).
+fn holds_containers(value: &Value) -> bool {
+    let value = value.deref_container();
+    match value.descalarize().view() {
+        ValueView::Array(_, kind) => kind.is_real_array(),
+        ValueView::Hash(data) => data.declared_type.as_deref() != Some("Map"),
+        _ => false,
+    }
+}
+
+/// Whether the subscript `index` names one element, not a slice.
+// Cost: O(1).
+fn names_one_element((index, positional): &(Value, bool)) -> bool {
+    let index = index.deref_container();
+    match index.view() {
+        ValueView::Int(_) | ValueView::Str(_) | ValueView::Bool(_) => true,
+        ValueView::Sub(_) => *positional,
+        _ => false,
     }
 }
 

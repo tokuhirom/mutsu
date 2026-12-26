@@ -56,10 +56,13 @@ impl Interpreter {
             return self.call_infix_routine(canonical, &[left.clone(), right.clone()]);
         }
         // A smartmatch (`&infix:<~~>`, `[~~]`, `Z~~`) threads by its matcher's
-        // rules and answers a `Bool`, not a junction of them (#23210).
-        if matches!(canonical, "~~" | "!~~") {
-            let matched = self.try_smart_match(left, right)?;
-            return Ok(Value::truth(matched != (canonical == "!~~")));
+        // rules and answers a `Bool`, not a junction of them (#23210). A regex
+        // answers its `Match`, as the plain infix does.
+        if canonical == "~~" {
+            return self.match_element_value(left, right);
+        }
+        if canonical == "!~~" {
+            return Ok(Value::truth(!self.try_match_element(left, right)?));
         }
         // Thread junctions through arithmetic/comparison reduction ops
         if matches!(left.view(), ValueView::Junction { .. })
@@ -214,11 +217,9 @@ impl Interpreter {
                 && (crate::builtins::arith::is_temporal_operand(left)
                     || crate::builtins::arith::is_temporal_operand(right))
             {
-                return Interpreter::apply_reduction_op(normalized_op, left, right);
+                return self.temporal_add_sub(normalized_op, left.clone(), right.clone());
             }
-            if let Some(failure) = crate::runtime::utils::str_numeric_operand_failure(left)
-                .or_else(|| crate::runtime::utils::str_numeric_operand_failure(right))
-            {
+            if let Some(failure) = crate::runtime::utils::operand_pair_failure(left, right) {
                 return Ok(failure);
             }
             let (l, r) = self.coerce_numeric_bridge_pair(left.clone(), right.clone())?;
@@ -273,6 +274,7 @@ impl Interpreter {
         if normalized_op == "o" {
             return self.compose_operands(left.clone(), right.clone());
         }
+        self.run_lazy_set_operands(normalized_op, left, right)?;
         // Set operators have native reduction implementations, but an imported
         // module may provide a more specific overload (for example, a range
         // union/intersection that must preserve ranges instead of expanding
@@ -291,10 +293,15 @@ impl Interpreter {
         // (The integer operators `+|`/`gcd`/... carry the same check in their
         // `builtins::arith` primitive, which the table below calls.)
         if matches!(normalized_op, "+" | "-" | "*" | "/" | "%" | "**")
-            && let Some(failure) = crate::runtime::utils::str_numeric_operand_failure(left)
-                .or_else(|| crate::runtime::utils::str_numeric_operand_failure(right))
+            && let Some(failure) = crate::runtime::utils::operand_pair_failure(left, right)
         {
             return Ok(failure);
+        }
+        // A `Seq` operand is its element count, which a `.map` that has not
+        // run yet does not know (`[+] 1, @a.map(...)`).
+        if Interpreter::reduction_op_is_numeric(normalized_op) {
+            self.reify_map_grep_seq(left)?;
+            self.reify_map_grep_seq(right)?;
         }
         // A reduction or meta-op reaches the pure arithmetic table without
         // passing through the plain infix opcode's strict operand bridge.
@@ -368,6 +375,8 @@ impl Interpreter {
         let value = value.into_deref();
         // A plain gather numifies to its element count (ADR-11678).
         self.reify_gather_seq(&value)?;
+        // A `.map`/`.grep` that has not run yet numifies to its element count too.
+        self.reify_map_grep_seq(&value)?;
         // Slice F (compiled-method redispatch coherence): a user `Numeric`/`Bridge`
         // method run by this internal coercion can mutate a captured-outer caller
         // lexical (`my $c; method Numeric { $c++; ... }`). `call_compiled_method`
@@ -532,9 +541,7 @@ impl Interpreter {
         self.require_infix_operands(op, &left, &right)?;
         crate::vm::vm_comparison_ops::check_type_object_in_numeric_context(&left)?;
         crate::vm::vm_comparison_ops::check_type_object_in_numeric_context(&right)?;
-        if let Some(failure) = crate::runtime::utils::str_numeric_operand_failure(&left)
-            .or_else(|| crate::runtime::utils::str_numeric_operand_failure(&right))
-        {
+        if let Some(failure) = crate::runtime::utils::operand_pair_failure(&left, &right) {
             return Ok(Err(failure));
         }
         // Any other type object (`Any`, `Str`, `Complex`, ...) warns and
@@ -617,6 +624,8 @@ impl Interpreter {
             return self.instance_truthy(val, class_name, error);
         }
         match val.view() {
+            // `so permutations(12)` counts them instead of making them.
+            ValueView::Seq(body) if let Some(count) = body.unread_known_count() => count.truthy(),
             ValueView::Package(name) => {
                 let class_name = name.as_str();
                 // A role's type object boolifies through `Mu`, never through a
@@ -736,7 +745,13 @@ impl Interpreter {
             // `quiet_topic_for_regex_match`.
             ValueView::Regex(_)
             | ValueView::RegexWithAdverbs { .. }
-            | ValueView::Routine { is_regex: true, .. } => self.regex_bool(val, true),
+            | ValueView::Routine { is_regex: true, .. } => match self.regex_bool(val, true) {
+                Ok(matched) => matched,
+                Err(e) => {
+                    error.get_or_insert(e);
+                    false
+                }
+            },
             _ => val.truthy(),
         }
     }
@@ -772,7 +787,7 @@ impl Interpreter {
     /// grep, so it must not be implicitly smartmatched against the caller's
     /// topic.
     // Cost: O(1) for a plain scalar; otherwise as `eval_truthy`.
-    pub(crate) fn eval_predicate_truthy(&mut self, val: &Value) -> bool {
+    pub(crate) fn eval_predicate_truthy(&mut self, val: &Value) -> Result<bool, RuntimeError> {
         // A plain `Bool`, `Int`, `Num` or `Str` -- what a grep predicate
         // almost always returns -- has no Seq to pull, is no regex and has no
         // user `Bool` to dispatch to: `eval_truthy` answers it with
@@ -781,17 +796,17 @@ impl Interpreter {
             val.view(),
             ValueView::Bool(_) | ValueView::Int(_) | ValueView::Num(_) | ValueView::Str(_)
         ) {
-            return val.truthy();
+            return Ok(val.truthy());
         }
         let _ = self.reify_map_grep_seq(val);
         if Self::is_regex_like_value(val) {
             if val.regex_captured_topic().is_some() {
                 self.regex_bool(val, true)
             } else {
-                val.truthy()
+                Ok(val.truthy())
             }
         } else {
-            self.eval_truthy(val)
+            self.eval_truthy_result(val)
         }
     }
 
@@ -812,9 +827,9 @@ impl Interpreter {
                 return Ok(false);
             }
             let topic = self.quiet_topic_for_regex_match(item.clone());
-            return self.try_smart_match(&topic, pred);
+            return self.try_match_element(&topic, pred);
         }
-        Ok(self.eval_predicate_truthy(pred))
+        self.eval_predicate_truthy(pred)
     }
 
     /// The verdict of a `grep` callable's result `pred` for the element `item`:
@@ -831,9 +846,9 @@ impl Interpreter {
         item: &Value,
     ) -> Result<bool, RuntimeError> {
         if Self::is_regex_like_value(pred) {
-            return self.try_smart_match(item, pred);
+            return self.try_match_element(item, pred);
         }
-        Ok(self.eval_predicate_truthy(pred))
+        self.eval_predicate_truthy(pred)
     }
 
     /// Evaluate Raku definedness, honoring a user-defined `.defined` method on
@@ -1004,7 +1019,11 @@ impl Interpreter {
         args: Vec<Value>,
         compiled_fns: Option<&CompiledFns>,
     ) -> Result<Value, RuntimeError> {
-        self.vm_call_on_value_at(target, args, compiled_fns, TopicArgSite::default())
+        let site = TopicArgSite {
+            bare_slurpy: std::mem::take(&mut self.dispatch.value_call_bare_args),
+            ..TopicArgSite::default()
+        };
+        self.vm_call_on_value_at(target, args, compiled_fns, site)
     }
 
     /// [`Self::vm_call_on_value`] from a value-call site that knows what its
@@ -1065,7 +1084,7 @@ impl Interpreter {
                 .contains_key_sym(crate::symbol::well_known::multi_dispatch_candidates())
             && self.has_wrap_chain(data)
         {
-            return self.call_sub_value(target, args);
+            return self.with_bare_call(site.bare_slurpy, |vm| vm.call_sub_value(target, args));
         }
         if let Some(data) = target.as_sub()
             && data
@@ -1123,7 +1142,7 @@ impl Interpreter {
                     return Err(e);
                 }
             }
-            return self.call_sub_value(target, args);
+            return self.with_bare_call(site.bare_slurpy, |vm| vm.call_sub_value(target, args));
         }
 
         // A WalkList is invoked (`$x.WALK(...)()`) by calling each candidate on
@@ -1144,7 +1163,7 @@ impl Interpreter {
         if let Some(data) = target.as_sub()
             && self.has_wrap_chain(data)
         {
-            return self.call_sub_value(target, args);
+            return self.with_bare_call(site.bare_slurpy, |vm| vm.call_sub_value(target, args));
         }
 
         // Multi-method dispatcher Sub (`^find_method`/`.can` on a multi):
@@ -1299,61 +1318,33 @@ impl Interpreter {
             ..
         } = target.view()
         {
+            // A wrapped core routine runs its chain, as a call by name does.
+            if !is_regex && let Some(wrapped) = self.wrapped_core_routine(package, name) {
+                return self.call_sub_value(wrapped, args);
+            }
             // A plain builtin operator on two operands (#15847).
             if !is_regex
                 && let Some(result) = self.try_plain_infix_routine_value(package, name, &args)
             {
                 return result;
             }
+            if !is_regex && let Some(result) = self.call_synonym_grown_candidate(name, &args) {
+                return result;
+            }
             let pkg = package.resolve();
             let name_str = name.resolve();
-            // Junction autothreading for operator routines called as values (e.g.
-            // `&CALLER::LEXICAL::("infix:<eq>")` used by Test.rakumod's `cmp-ok`).
-            // Operators never accept Mu/Junction, so any positional Junction arg must
-            // be threaded. The compiled-call path does this via `maybe_autothread_func_call`
-            // (which has access to the executing CompiledCode); the Routine-value path
-            // bypasses that and goes straight to the native implementation, losing the
-            // threading. Do the threading here before dispatch.
-            if (name_str.starts_with("infix:<")
-                || name_str.starts_with("prefix:<")
-                || name_str.starts_with("postfix:<"))
-                && name_str.ends_with('>')
-                && !matches!(
-                    name_str.as_str(),
-                    "infix:<,>"
-                        | "infix:<=>"
-                        | "infix:<=>>"
-                        | "infix:<and>"
-                        | "infix:<or>"
-                        | "infix:<not>"
-                        | "infix:<~~>"
-                        | "infix:<!~~>"
-                )
+            // Junction autothreading of a core routine or operator called as a
+            // value (`&sqrt(any(4, 9))`, or `&CALLER::LEXICAL::("infix:<eq>")`
+            // used by Test.rakumod's `cmp-ok`): the by-name path threads in
+            // `maybe_autothread_func_call`, which this path does not reach.
+            if !is_regex
+                && let Some((kind, calls)) = self.core_routine_value_threads(package, name, &args)
             {
-                // Find the leftmost positional Junction arg
-                if let Some((junction_idx, junction_val)) =
-                    args.iter().enumerate().find_map(|(i, v)| {
-                        if matches!(v.view(), ValueView::Junction { .. }) {
-                            Some((i, v.clone()))
-                        } else {
-                            None
-                        }
-                    })
-                    && let ValueView::Junction { kind, values } = junction_val.view()
-                {
-                    let values = values.clone();
-                    let mut results = Vec::with_capacity(values.len());
-                    for eigenvalue in values.iter() {
-                        let mut threaded_args = args.clone();
-                        threaded_args[junction_idx] = eigenvalue.clone();
-                        results.push(self.vm_call_on_value(
-                            target.clone(),
-                            threaded_args,
-                            compiled_fns,
-                        )?);
-                    }
-                    return Ok(Value::junction(kind, results));
+                let mut results = Vec::with_capacity(calls.len());
+                for threaded in calls {
+                    results.push(self.vm_call_on_value(target.clone(), threaded, compiled_fns)?);
                 }
+                return Ok(Value::junction(kind, results));
             }
             // A token/rule method value called with a cursor (`$meth($c)`,
             // e.g. from a custom grammar HOW's `find_method` wrapper) runs
@@ -1626,7 +1617,22 @@ impl Interpreter {
             return Ok(Value::junction(kind, results?));
         }
         let normalized_op = if op == "\u{2218}" { "o" } else { op };
+        self.run_lazy_set_operands(normalized_op, &left, &right)?;
         Interpreter::apply_reduction_op(normalized_op, &left, &right)
+    }
+
+    /// [`Interpreter::run_unread_set_operands`] when `op` is a set operator.
+    // Cost: as that function; O(1) for any other operator.
+    fn run_lazy_set_operands(
+        &mut self,
+        op: &str,
+        left: &Value,
+        right: &Value,
+    ) -> Result<(), RuntimeError> {
+        if crate::runtime::is_set_operator(op) || crate::runtime::utils::is_set_relation_op(op) {
+            self.run_unread_set_operands(left, right)?;
+        }
+        Ok(())
     }
 }
 

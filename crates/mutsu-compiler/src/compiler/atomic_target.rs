@@ -203,6 +203,10 @@ impl Compiler {
     /// and one of those would be a different variable.
     // Cost: O(d), d = the depth of this chunk's lexical scope chain.
     pub(super) fn atomic_target_slot(&self, name: &str) -> Option<u32> {
+        // The temporary that holds what the target of a `cas` answered.
+        if crate::ast::call_result::is_call_result_name(name) {
+            return self.local_map.get(name).copied();
+        }
         if !Self::is_plain_lexical_name(name)
             || !self.local_scopes.iter().any(|f| f.contains_key(name))
         {
@@ -224,7 +228,7 @@ impl Compiler {
         let name_idx = self.code.add_constant(Value::str(name.to_string()));
         self.code.emit(OpCode::LoadConst(name_idx));
         if let Some(slot) = self.atomic_target_slot(name) {
-            self.code.emit(OpCode::WrapVarRef { name_idx, slot });
+            self.code.emit(OpCode::wrap_var_ref(name_idx, slot));
         }
     }
 

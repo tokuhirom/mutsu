@@ -7,8 +7,9 @@ impl Interpreter {
         target_val: &Value,
         _args: &[Value],
     ) -> Result<Value, RuntimeError> {
+        self.require_text_handle(target_val, "print-nl")?;
         let nl = self.with_handle_mut(target_val, |state| Ok(state.nl_out.clone()))?;
-        self.write_to_handle_value(target_val, &nl, false)?;
+        self.write_to_handle_value_trying(target_val, &nl, false, "print-nl")?;
         Ok(Value::TRUE)
     }
 
@@ -29,7 +30,7 @@ impl Interpreter {
                 {
                     bytes.extend(self.io.supply_chunk_to_bytes(arg, "utf-8"));
                 }
-                _ => bytes.extend(self.render_str_value(arg).into_bytes()),
+                _ => bytes.extend(self.render_str_value_checked(arg)?.into_bytes()),
             }
         }
         // Write raw bytes directly to avoid UTF-8 lossy conversion
@@ -104,9 +105,9 @@ impl Interpreter {
         {
             let mut content = String::new();
             for v in values.iter() {
-                content.push_str(&self.render_str_value(v));
+                content.push_str(&self.render_str_value_checked(v)?);
             }
-            self.write_to_handle_value_trying(target_val, &content, false, "printf")?;
+            self.write_to_handle_value_trying(target_val, &content, false, "print")?;
             Ok(Value::TRUE)
         } else {
             let fmt = args
@@ -116,7 +117,7 @@ impl Interpreter {
             let rest = &args[1..];
             super::sprintf::validate_sprintf_directives(&fmt, rest.len())?;
             let content = super::sprintf::format_sprintf_args(&fmt, rest);
-            self.write_to_handle_value_trying(target_val, &content, false, "printf")?;
+            self.write_to_handle_value_trying(target_val, &content, false, "print")?;
             Ok(Value::TRUE)
         }
     }
@@ -155,7 +156,7 @@ impl Interpreter {
         }
         let mut content = String::new();
         for arg in args {
-            content.push_str(&self.render_str_value(arg));
+            content.push_str(&self.render_str_value_checked(arg)?);
         }
         self.write_to_handle_value_trying(target_val, &content, true, "put")?;
         Ok(Value::TRUE)
@@ -174,6 +175,8 @@ impl Interpreter {
             let bytes = crate::runtime::Interpreter::extract_buf_raw_bytes(&content_value);
             self.write_bytes_to_handle_value(target_val, &bytes)?;
         } else {
+            // Rakudo hands a string to `self.print`.
+            self.require_text_handle(target_val, "print")?;
             let content = content_value.to_string_value();
             // Determine encoding from the handle's state
             let enc = self

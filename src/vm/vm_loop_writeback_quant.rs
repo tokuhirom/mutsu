@@ -223,9 +223,13 @@ impl Interpreter {
         if spec.source_var_names.is_empty() || spec.topic_slot_only || spec.param_slot_only {
             return;
         }
+        // The loop keeps no item when the names do not line up with its items.
+        let Some(item) = item else {
+            return;
+        };
         if spec.chunks_items() {
-            self.write_back_to_source_vars_multi(code, spec, idx, arity.max(1), item);
-        } else if !item.is_some_and(Value::is_container_ref) {
+            self.write_back_to_source_vars_multi(code, spec, idx, arity.max(1), Some(item));
+        } else if !item.is_container_ref() {
             self.write_back_to_source_var(
                 code,
                 &spec.source_var_names,
@@ -293,6 +297,19 @@ impl Interpreter {
             return;
         }
         self.store_loop_source_var(code, source_var_locals, idx, &target, current_val);
+    }
+
+    /// Whether item `idx` of a `for ($a, $b)` is read from a variable that is a
+    /// value and no container: a read-only parameter, a `:=` to a value.
+    // Cost: O(m), m = bytes of the name; O(1) when the source is no such list.
+    pub(super) fn loop_source_var_is_value(
+        &self,
+        spec: &crate::opcode::ForLoopSpec,
+        idx: usize,
+    ) -> bool {
+        spec.source_var_names
+            .get(idx)
+            .is_some_and(|name| self.name_is_readonly_binding(name))
     }
 
     /// Store one loop-source variable, preferring the compiler-baked slot.

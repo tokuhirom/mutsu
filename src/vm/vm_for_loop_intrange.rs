@@ -33,7 +33,7 @@ impl Interpreter {
         // The topic's local slot, when this frame has one (see
         // `save_loop_topic_local`): the loop must mirror each item into it.
         let saved_topic_local = self.save_loop_topic_local(spec);
-        let topic_local = saved_topic_local.as_ref().map(|(s, _)| *s);
+        let topic_local = saved_topic_local.as_ref().map(|saved| saved.slot);
         let chunk_mode = LoopItemSink::of(spec);
         let saved_topic_source = self.topic_state.take_topic_source();
         let was_topic_readonly = self.lexicals.is_readonly("_");
@@ -76,6 +76,7 @@ impl Interpreter {
         };
         self.topic_state
             .push_loop_local_scope(loop_param_names, Default::default());
+        self.resume_loop_scope_dynamics(code, body_start - 1);
 
         // When resuming a gather coroutine, start from the saved position and
         // restore the chained inner state (a loop nested in this body) into
@@ -267,7 +268,7 @@ impl Interpreter {
                         if !was_topic_readonly {
                             self.lexicals.unmark_readonly("_");
                         }
-                        self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
+                        self.restore_loop_topic(spec, saved_topic, saved_topic_local, chunk_mode);
                         self.pop_loop_local_scope(code);
                         return Err(e);
                     }
@@ -286,7 +287,7 @@ impl Interpreter {
                         if !was_topic_readonly {
                             self.lexicals.unmark_readonly("_");
                         }
-                        self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
+                        self.restore_loop_topic(spec, saved_topic, saved_topic_local, chunk_mode);
                         self.pop_loop_local_scope(code);
                         return Err(e);
                     }
@@ -486,9 +487,14 @@ impl Interpreter {
                                 self.lexicals.unmark_readonly("_");
                             }
                             self.topic_state.restore_topic_source(saved_topic_source);
-                            self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
+                            self.restore_loop_topic(
+                                spec,
+                                saved_topic,
+                                saved_topic_local,
+                                chunk_mode,
+                            );
                             // Gather suspend: pop (body resumes and re-pushes).
-                            self.suspend_loop_local_scope(code);
+                            self.suspend_loop_local_scope(code, body_start - 1);
                             return Err(e);
                         }
                         Err(e) => {
@@ -500,7 +506,12 @@ impl Interpreter {
                             if !was_topic_readonly {
                                 self.lexicals.unmark_readonly("_");
                             }
-                            self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
+                            self.restore_loop_topic(
+                                spec,
+                                saved_topic,
+                                saved_topic_local,
+                                chunk_mode,
+                            );
                             self.pop_loop_local_scope(code);
                             return Err(e);
                         }
@@ -527,7 +538,7 @@ impl Interpreter {
             self.lexicals.unmark_readonly("_");
         }
         self.topic_state.restore_topic_source(saved_topic_source);
-        self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
+        self.restore_loop_topic(spec, saved_topic, saved_topic_local, chunk_mode);
         // Defer restoring the named loop param's prior binding to the paired
         // `RestoreForParam` opcode (after the post/LAST phasers), matching
         // `exec_for_loop_body`. Only reached on normal completion / `last` /

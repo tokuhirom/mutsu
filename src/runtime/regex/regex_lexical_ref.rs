@@ -194,7 +194,7 @@ impl Interpreter {
             ));
         }
         let pattern = pattern?;
-        let parsed = self.parse_candidate_in_pkg(&pattern, pkg)?;
+        let parsed = self.parse_candidate_in_pkg(&pattern, pkg, pkg)?;
         Some(std::sync::Arc::new(
             super::regex_token_candidates::TokenCandidates::new(vec![(parsed, pkg, pkg, None)]),
         ))
@@ -314,23 +314,124 @@ impl Interpreter {
     /// `<name>` calls a lexical `&name` before a method. Consulted only once
     /// the registry resolution came up empty, and never cached, since it reads
     /// the executing routine.
+    ///
+    /// A qualified `<In::rule>` is spelled with the type that the executing
+    /// routine's package declares as `In` (#24286).
     // Cost: one relaxed load when no lexical rule exists; else as
-    // `frame_lexical_regex`.
+    // `frame_lexical_regex`. A qualified name: as `frame_qualified_spec`.
     pub(super) fn frame_lexical_spec(
         &self,
         spec: &NamedRegexLookupSpec,
     ) -> Option<std::sync::Arc<NamedRegexLookupSpec>> {
         // A dotted `<.name>` is a method call: never a lexical (#22244).
         if spec.token_lookup
-            || spec.silent
             || spec.interp_call.is_some()
             || spec.lookup_name.starts_with(['$', '{', '&', '.', ':'])
         {
             return None;
         }
+        if crate::qualified::is_qualified(spec.lookup_sym) {
+            return self.frame_qualified_spec(spec);
+        }
+        if spec.silent {
+            return None;
+        }
         self.frame_lexical_regex(&spec.lookup_name)?;
         let amp = crate::runtime::regex::regex_resolve::parse_named_regex_lookup_spec(&format!("&{}", spec.lookup_name));
         amp.token_lookup.then_some(amp)
+    }
+
+    /// [`Self::frame_qualified_spec`] ahead of the name as the registry has it,
+    /// for a call that a regex literal makes rather than a rule of a grammar:
+    /// the class's own `In` hides one declared around the class.
+    // Cost: O(1) for a plain name; else O(m) for the ancestors of `pkg`, plus
+    // `frame_qualified_spec`.
+    pub(super) fn literal_qualified_spec(
+        &self,
+        spec: &NamedRegexLookupSpec,
+        pkg: Symbol,
+    ) -> Option<std::sync::Arc<NamedRegexLookupSpec>> {
+        if spec.token_lookup
+            || spec.interp_call.is_some()
+            || !crate::qualified::is_qualified(spec.lookup_sym)
+            || self
+                .types
+                .mro_readonly(pkg.as_str())
+                .iter()
+                .any(|class| class.as_str() == "Grammar")
+        {
+            return None;
+        }
+        self.frame_qualified_spec(spec)
+    }
+
+    /// `<In::rule>` in a regex literal of a routine whose package `P`, or one
+    /// around it, declares the grammar `In`: the literal resolves its subrules
+    /// in the match's package, so the name is looked for in the routine's. A
+    /// literal matched elsewhere holds what `In` was where it was written.
+    // Cost: O(d * m), d = the routine's package depth, m = the grammar's
+    // ancestors, each a registry probe.
+    fn frame_qualified_spec(
+        &self,
+        spec: &NamedRegexLookupSpec,
+    ) -> Option<std::sync::Arc<NamedRegexLookupSpec>> {
+        let (head, rest) = crate::qualified::split_first(spec.lookup_sym)?;
+        let rest = Symbol::intern(rest);
+        let held = match self.env.get(&Self::regex_type_key(head)).map(Value::view) {
+            Some(ValueView::Package(identity)) => Some(identity),
+            _ => None,
+        };
+        held.into_iter()
+            .chain(self.frame_declared_types(Symbol::intern(head)))
+            .find_map(|owner| {
+                let named = self.qualified_token_identity(crate::qualified::qualified(owner, rest));
+                (!self.collect_qualified_token_defs(named).is_empty()).then(|| {
+                    std::sync::Arc::new(NamedRegexLookupSpec {
+                        silent: false,
+                        lookup_name: named.as_str().to_string(),
+                        lookup_sym: named,
+                        ..spec.clone()
+                    })
+                })
+            })
+    }
+
+    /// The key under which a regex literal's captured scope holds the type `head`.
+    // Cost: O(n), n = the name's length.
+    pub(crate) fn regex_type_key(head: &str) -> String {
+        crate::meta_ns::MetaNs::Pragma
+            .key_for_str(&format!("regex-type {head}"))
+            .resolve()
+    }
+
+    /// What `head` is in the packages around the executing routine, innermost
+    /// first: the lexical type noted for the body of one
+    /// (`note_package_lexical_type`), or the name under it.
+    // Cost: O(d), d = the routine's package depth, one table probe each.
+    pub(crate) fn frame_declared_types(&self, head: Symbol) -> Vec<Symbol> {
+        let Some(frame) = self.routine_stack_top() else {
+            return Vec::new();
+        };
+        let global = crate::symbol::wk::global_package();
+        // A role's method runs in the class that composes the role, and names
+        // what the role body declares.
+        let role = match self.frame_fixture_value(crate::symbol::wk::role_decl()) {
+            Some(role) => match role.view() {
+                ValueView::Package(name) => Some(name),
+                _ => None,
+            },
+            None => None,
+        };
+        let routines = self.types.routines();
+        role.into_iter()
+            .chain(crate::qualified::package_ancestors(frame.package))
+            .take_while(|scope| *scope != global)
+            .map(|scope| {
+                let written = crate::qualified::qualified(scope, head);
+                let noted = routines.token_lexical_types.get(&written);
+                noted.copied().unwrap_or(written)
+            })
+            .collect()
     }
 }
 

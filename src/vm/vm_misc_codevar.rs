@@ -3,13 +3,21 @@ use crate::compiler::Compiler;
 use crate::compiler::lex_scope::OuterResolution;
 
 impl Interpreter {
-    pub(super) fn exec_get_capture_var_op(&mut self, code: &CompiledCode, name_idx: u32) {
+    pub(super) fn exec_get_capture_var_op(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        slot: Option<u32>,
+    ) {
         let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         // A frame that binds its own `$/` (`-> $/ { "$<x>" }`, a
         // `method foo($/)`) reads the captures through it: the env's `<x>`
         // entry is whatever match ran last anywhere.
         if let Some(key) = name.strip_prefix('<').and_then(|s| s.strip_suffix('>'))
-            && let Some(local) = self.frame_local_match_var(code)
+            && let Some(local) = match slot {
+                Some(slot) => Some(self.locals[slot as usize].deref_container()),
+                None => self.frame_local_match_var(code),
+            }
             && local.is_match_instance()
         {
             let val = self.match_capture_at_key(local, key);
@@ -773,6 +781,16 @@ impl Interpreter {
             self.stack.push(name_val);
             return self.exec_index_assign_pseudo_stash_keyed_op(code, sigil_idx);
         }
+        // `DYNAMIC::{'$x'} = v`: a variable of whichever caller has it.
+        if sigil == "DYNAMIC::"
+            && name.starts_with(['$', '@', '%'])
+            && name.as_bytes().get(1) != Some(&b'*')
+        {
+            let value = self.stack.pop().unwrap_or(Value::NIL);
+            let stored = self.store_dynamic_stash_entry(code, &name, value)?;
+            self.stack.push(stored);
+            return Ok(());
+        }
         // `OUR::{$key} = v` and `DYNAMIC::{$key} = v`: the key carries the sigil.
         let by_symbol = !matches!(sigil.as_str(), "OUR::" | "DYNAMIC::");
         let (sigil, name) = match sigil.as_str() {
@@ -812,10 +830,7 @@ impl Interpreter {
         // `$::('x') = 1, 2` is already parsed item-assignment (RHS is `1`), so a
         // list value here is a genuine `$::('x') = (1, 2)` and must be kept whole.
         let value = if sigil == "$" {
-            Self::itemize_scalar_store(
-                &name,
-                crate::vm::vm_var_assign_typed::normalize_scalar_assignment_value(raw_value),
-            )
+            Self::itemize_scalar_store(&name, raw_value)
         } else if matches!(sigil.as_str(), "@" | "%") {
             // A list assignment: into the container there is, else a new one.
             if let Some(existing) = self.get_env_with_main_alias(&store_name)
@@ -981,14 +996,17 @@ impl Interpreter {
     }
 
     /// The value about to be assigned to `$_`, on the stack top, goes into the
-    /// Scalar the topic holds: a `Seq` in it is one item, so a sink context
-    /// does not iterate the assignment's result and leaves the stored Seq
-    /// unread (`.=split('-')`, #23559). A topic that aliases a whole container
+    /// Scalar the topic holds: a `Seq` or a `List` in it is one item, so a sink
+    /// context does not iterate the assignment's result and leaves the stored
+    /// Seq unread (`.=split('-')`, #23559). A topic that aliases a whole container
     /// has no such Scalar.
     // Cost: O(1).
     fn itemize_topic_assign_value(&mut self) {
         if self.topic_state.topic_container_source.is_none()
-            && self.stack.last().is_some_and(Value::is_seq_value)
+            && self.stack.last().is_some_and(|value| {
+                value.is_seq_value()
+                    || matches!(value.view(), ValueView::Array(_, kind) if !kind.is_real_array())
+            })
             && let Some(top) = self.stack.pop()
         {
             self.stack.push(Self::itemize_value(top));

@@ -16,10 +16,27 @@ impl Interpreter {
     /// scalar `name_idx`, when it is what a by-name access of the running
     /// chunk resolves to: the chunk is the frame's own body, neither declares
     /// nor rebinds the name, and no probe that runs ahead of the alias can
-    /// answer (the guards of `GetLexFree`).
+    /// answer (the guards of `GetLexFree`). For a closure body, the cell of
+    /// a captured variable it writes (`closure_capture_cell`).
     // Cost: O(v + l), v = the sub's free variables, l = names of the running
     // `for` parameters; O(1) outside a routine-nested sub.
     pub(super) fn lexsub_frame_cell(&self, code: &CompiledCode, name_idx: u32) -> Option<&Value> {
+        if let Some(cell) = self.closure_capture_cell(code, name_idx) {
+            return Some(cell);
+        }
+        if self.lexicals.lexsub_call_cells.is_empty() {
+            return None;
+        }
+        self.lexsub_frame_cell_of(code, code.const_sym(name_idx))
+    }
+
+    /// [`Self::lexsub_frame_cell`] for the scalar named `sym`.
+    // Cost: as `lexsub_frame_cell`.
+    pub(super) fn lexsub_frame_cell_of(
+        &self,
+        code: &CompiledCode,
+        sym: crate::symbol::Symbol,
+    ) -> Option<&Value> {
         if self.lexicals.lexsub_call_cells.is_empty() {
             return None;
         }
@@ -27,9 +44,8 @@ impl Interpreter {
         if frame.is_block || frame.code != std::ptr::from_ref(code) as usize {
             return None;
         }
-        let sym = code.const_sym(name_idx);
         let cell = self.lexsub_call_cell(sym)?;
-        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
+        let name = sym.as_str();
         (cell.is_container_ref()
             && !name.starts_with(['@', '%', '&'])
             && code.local_slots_of(sym).is_empty()

@@ -147,7 +147,13 @@ impl EndWalker<'_> {
             // `&` names are routines, which are installed by their own
             // declaration walk; leave them alone.
             Some('&') => return,
-            _ => crate::value::Value::package(Symbol::intern(type_constraint.unwrap_or("Any"))),
+            // `our Int:D ($a, $b)`, `our Int() $c`: the type object is `Int`.
+            _ => crate::value::Value::package(match type_constraint {
+                Some(tc) if tc.contains([':', '(']) => {
+                    self.interp.nominal_type_object_sym_for_constraint(tc)
+                }
+                tc => Symbol::intern(tc.unwrap_or("Any")),
+            }),
         };
         // Never the BARE name in the env: the env is the lexical store here,
         // and an `our`'s lexical alias belongs to its declaring block, so

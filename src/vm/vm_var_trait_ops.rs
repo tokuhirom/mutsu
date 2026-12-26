@@ -150,6 +150,13 @@ impl Interpreter {
             self.declare_var_complaint(name, block);
             return Ok(());
         }
+        // `my %h is Hash[Int, Str]`: the declaration already has the type.
+        if !has_arg
+            && name.starts_with('%')
+            && crate::ast::keyed_hash::from_is_trait(&trait_name).is_some()
+        {
+            return Ok(());
+        }
         // `is TraitName` names its target class/role as WRITTEN in the source
         // (a constant string baked at compile time), but a lexical class
         // registers under a mangled storage name (ADR-0047 P1:
@@ -398,7 +405,7 @@ impl Interpreter {
                         let body = std::sync::Arc::clone(&body);
                         taken = body.is_consumed();
                         if !taken {
-                            self.pull_seq_body(&body)?;
+                            self.pull_seq_values(&body)?;
                         }
                     }
                     match raw.view() {
@@ -897,6 +904,10 @@ impl Interpreter {
             None => trait_name,
         };
 
+        // `my %h is M[Int]` of a `class M is Hash` ties to a class like any other.
+        self.types
+            .register_written_parameterized_subclass(&trait_name);
+
         // `my @a is CustomClass` names the class/role of the positional
         // container. Raku ties an `@` variable to ANY class named by `is` —
         // the `@` sigil supplies the positional semantics. Classes that
@@ -970,25 +981,9 @@ impl Interpreter {
                 return Ok(());
             }
             if is_array_subclass {
-                // `my Str @a is Foo`: the container is `Foo[Str]`, as rakudo's
-                // `is` trait on a typed array parameterizes the class.
-                let type_obj = match self.var_type_constraint(&name_str) {
-                    Some(of) if of != "Mu" && of != "Any" && !of.contains('[') => {
-                        let spelled = format!("{trait_name}[{of}]");
-                        // A class with its own `^parameterize` builds `Foo[Str]`
-                        // itself (rakudo's `is` trait calls it); otherwise the
-                        // spelling names the parameterized subclass.
-                        let built = if self.has_user_method(&trait_name, "^parameterize") {
-                            self.meta_parameterized_type(&spelled)
-                        } else {
-                            None
-                        };
-                        built.unwrap_or_else(|| {
-                            Value::package(crate::symbol::Symbol::intern(&spelled))
-                        })
-                    }
-                    _ => type_obj,
-                };
+                let type_obj = self
+                    .typed_tie_class(&trait_name, &name_str)
+                    .unwrap_or(type_obj);
                 let instance =
                     self.try_compiled_method_or_interpret(type_obj, "new", init_values)?;
                 if !self.write_var_trait_target(code, eff_slot, &name_str, instance.clone()) {
@@ -1038,6 +1033,17 @@ impl Interpreter {
             let type_obj = self
                 .default_parametric_role_pun(&type_obj)?
                 .unwrap_or(type_obj);
+            let is_hash_subclass = self
+                .types
+                .class_mro(&trait_name)
+                .iter()
+                .any(|class| *class == crate::sym!("Hash"));
+            let type_obj = if is_hash_subclass {
+                self.typed_tie_class(&trait_name, &name_str)
+                    .unwrap_or(type_obj)
+            } else {
+                type_obj
+            };
             let instance = self.try_compiled_method_or_interpret(type_obj, "new", vec![])?;
             // Computed after `new`: a bare role (`role R is Hash`) is punned by
             // `new`, and only the punned class's MRO reaches `Hash`.
@@ -1370,6 +1376,25 @@ impl Interpreter {
             || msg.contains("Cannot resolve caller trait_mod:<is>")
             // Registered somewhere, but no candidate is visible to this unit.
             || msg.contains("Unknown function: trait_mod:<is>")
+    }
+
+    /// The class a typed `my Str @a is Foo` ties to: `Foo[Str]`, as rakudo's
+    /// `is` trait on a typed container parameterizes the class. A class with
+    /// its own `^parameterize` builds `Foo[Str]` itself. `None` for a variable
+    /// without an element type.
+    // Cost: O(1) lookups, plus one `^parameterize` call per spelling.
+    fn typed_tie_class(&mut self, class: &str, var_name: &str) -> Option<Value> {
+        let of = self.var_type_constraint(var_name)?;
+        if of == "Mu" || of == "Any" || of.contains('[') || class.ends_with(']') {
+            return None;
+        }
+        let spelled = format!("{class}[{of}]");
+        let built = if self.has_user_method(class, "^parameterize") {
+            self.meta_parameterized_type(&spelled)
+        } else {
+            None
+        };
+        Some(built.unwrap_or_else(|| Value::package(crate::symbol::Symbol::intern(&spelled))))
     }
 
     /// Resolve an `is Alias` trait name that is a `constant` bound to a type

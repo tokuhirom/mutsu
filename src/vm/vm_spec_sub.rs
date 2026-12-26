@@ -158,6 +158,21 @@ pub(super) fn sub_def(
 }
 
 impl Interpreter {
+    /// Whether the feedback of `cf` has settled and the tier is on: its light
+    /// calls try a specialized body.
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn sub_spec_settled(cf: &CompiledFunction) -> bool {
+        #[cfg(feature = "jit")]
+        let settled = cf.code.jit.spec.settled();
+        #[cfg(not(feature = "jit"))]
+        let settled = {
+            let _ = cf;
+            false
+        };
+        settled && super::vm_spec_tier::spec_tier_enabled()
+    }
+
     /// The specialized run of the light call of `cf` on the arguments
     /// `stack[args_base..]`. `Some`: the call's result, its arguments
     /// consumed. `None`: the light frame runs the call on the arguments,
@@ -172,11 +187,7 @@ impl Interpreter {
         (compiled_fns, func_name_sym, value_only_result): (&CompiledFns, Symbol, bool),
         resume: &mut Option<Box<SpecResume>>,
     ) -> Option<Result<Value, RuntimeError>> {
-        #[cfg(feature = "jit")]
-        let settled = cf.code.jit.spec.settled();
-        #[cfg(not(feature = "jit"))]
-        let settled = false;
-        if !settled || !super::vm_spec_tier::spec_tier_enabled() {
+        if !Self::sub_spec_settled(cf) {
             return None;
         }
         self.try_settled_sub_spec(
@@ -220,7 +231,7 @@ impl Interpreter {
         let done = self.run_sub_spec(
             cf,
             entry,
-            args,
+            &args,
             (compiled_fns, func_name_sym, value_only_result),
             resume,
         )?;
@@ -237,25 +248,25 @@ impl Interpreter {
         &mut self,
         cf: &CompiledFunction,
         entry: &SubEntry,
-        args: Vec<Value>,
+        args: &[Value],
         (compiled_fns, func_name_sym, value_only_result): (&CompiledFns, Symbol, bool),
         resume: &mut Option<Box<SpecResume>>,
     ) -> Option<Result<Value, RuntimeError>> {
         if !self.spec_process_gates_ok(&entry.atomic_names) {
             return None;
         }
-        let spec = entry.compiled(&cf.code, &args, func_name_sym)?;
+        let spec = entry.compiled(&cf.code, args, func_name_sym)?;
         if !spec
             .entry_tuple
             .iter()
-            .zip(&args)
+            .zip(args)
             .all(|(kind, arg)| crate::opcode::spec_profile::observed_kind(arg) == *kind)
         {
             super::vm_spec_tier::record_tuple_miss();
             return None;
         }
         if !spec.args_proved.load(Relaxed) {
-            if !self.lean_args_ok(&entry.def, &args) {
+            if !self.lean_args_ok(&entry.def, args) {
                 return None;
             }
             if spec.kinds_fix_arg_gate() && self.param_types_fix_arg_gate(&entry.def) {
@@ -269,7 +280,7 @@ impl Interpreter {
             body: &cf.code,
             fns: Some(compiled_fns),
             receiver: &Value::NIL,
-            args: &args,
+            args,
             upvalues: &[],
             frame: None,
             light: None,
@@ -277,7 +288,11 @@ impl Interpreter {
         // The body stores into no attribute, so nothing is ever buffered.
         let mut stores = SpecStores::new();
         // A type name in the body means what it does in the routine's unit.
-        let end = if spec.calls() || !spec.kind_memos.is_empty() {
+        let end = if spec.calls()
+            || !spec.kind_memos.is_empty()
+            || !spec.frees.is_empty()
+            || spec.reads_package
+        {
             self.run_sub_spec_framed(cf, func_name_sym, value_only_result, &run, &mut stores)
         } else {
             self.run_spec_body(&run, &mut stores)
@@ -448,7 +463,15 @@ impl Interpreter {
         // As the light frame: a panic in the body restores the caller's
         // state before it unwinds to an enclosing `try`.
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            self.run_spec_body(run, stores)
+            if run.spec.frees.is_empty() {
+                return self.run_spec_body(run, stores);
+            }
+            let upvalues = self.spec_free_bindings(run.body, &run.spec.frees);
+            let run = SpecRun {
+                upvalues: &upvalues,
+                ..*run
+            };
+            self.run_spec_body(&run, stores)
         }));
         self.pop_routine();
         self.restore_pragma_state(saved_pragmas);

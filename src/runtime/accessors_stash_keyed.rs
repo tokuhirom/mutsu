@@ -312,6 +312,9 @@ impl Interpreter {
         if self.lexicals.our_table().member_deleted(&package_name, key) {
             return Some(None);
         }
+        if let Some(value) = self.lexicals.our_table().literal_member(&package_name, key) {
+            return Some(Some(value.clone()));
+        }
         // The core stash's entries are decided by the key alone (#17698).
         if matches!(package_name.as_str(), "CORE" | "SETTING") {
             return Some(self.core_stash_member(&package_name, key));
@@ -645,7 +648,7 @@ impl crate::runtime::lexical_state::LexicalState {
     /// Whether the sigil-less store key `key` (`Pkg::Baz`) holds a `$` scalar
     /// rather than a term of the same spelling (#17364).
     // Cost: O(1).
-    fn is_our_scalar_key(&self, key: &str) -> bool {
+    pub(crate) fn is_our_scalar_key(&self, key: &str) -> bool {
         Symbol::lookup(key).is_some_and(|sym| self.our_table().is_scalar_key(sym))
     }
 }

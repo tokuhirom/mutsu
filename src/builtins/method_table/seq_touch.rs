@@ -153,7 +153,7 @@ pub(crate) fn lazy_iterator_stream(
 /// iterator is lazy. A touch that would read every element declines on it,
 /// leaving the receiver to [`lazy_iterator_stream`].
 // Cost: one `is-lazy` call on a user iterator, at most.
-pub(super) fn lazy_unpulled_iterator(
+pub(crate) fn lazy_unpulled_iterator(
     interp: &mut Interpreter,
     body: &SeqBody,
 ) -> Result<bool, RuntimeError> {
@@ -313,15 +313,22 @@ fn bool_unpulled_iterator(
     )
 }
 
-/// `.Bool` / `.so` / `.not` on a gather run its body to the first `take`
-/// only, as Rakudo's do (and as `?$g` does).
-// Cost: the gather's work up to its first `take`.
+/// `.Bool` / `.so` / `.not` on a gather or a `.map`/`.grep` run its body to
+/// the first element only, as Rakudo's do (and as `?$g` does).
+// Cost: the body's work up to its first element.
 fn truth_gather(
     interp: &mut Interpreter,
     target: &Value,
     body: &Arc<SeqBody>,
     _: &TouchCtx,
 ) -> Option<Result<Value, RuntimeError>> {
+    if body.is_map_grep_source() && !body.is_hyper_stage() {
+        return Some(
+            interp
+                .reify_map_grep_prefix(target, 1)
+                .map(|()| target.clone()),
+        );
+    }
     if !body.is_gather_source() {
         return None;
     }

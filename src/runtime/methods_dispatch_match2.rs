@@ -74,6 +74,7 @@ impl Interpreter {
     /// call; returning a still-Seq value lets the redundant layer re-run
     /// `take` on an already-`Taken` body and throw `X::Seq::Consumed` on the
     /// FIRST real call — surfaced by `roast/S32-list/squish.t`).
+    // Cost: O(1) for a lazy source; O(n) to copy the elements of a list.
     pub(crate) fn dispatch_iterator_method(
         &mut self,
         target: Value,
@@ -81,6 +82,10 @@ impl Interpreter {
         if matches!(target.view(), ValueView::Instance { class_name, .. } if class_name == crate::sym!("Iterator"))
         {
             return Ok(target);
+        }
+        // A Supply iterates over the values it emits, as its `.list` does.
+        if let Some(list) = self.supply_materialize(&target, false) {
+            return self.call_method_with_values(list?, "iterator", Vec::new());
         }
         // Consumption is handled centrally, before dispatch reaches here
         // (ADR-0034 §2.3: `.iterator` is a consuming method AND one of the
@@ -125,6 +130,10 @@ impl Interpreter {
             Some(c) => c,
             None => return Some(Err(RuntimeError::new("produce expects a callable"))),
         };
+        // As for `reduce`: `Any.produce` of an undefined invocant is `Nil`.
+        if !crate::runtime::types::value_is_defined(&target) {
+            return Some(Ok(Value::NIL));
+        }
         if !matches!(
             target.view(),
             ValueView::Array(_, _)
@@ -189,7 +198,12 @@ impl Interpreter {
             }
             return Ok(Value::truth(all));
         }
-        let items = Self::value_to_list(&target);
+        // A `Blob` is no `Iterable`: the reduction has one value, the Blob.
+        let items = if Self::is_buf_value(&target) {
+            vec![target]
+        } else {
+            Self::value_to_list(&target)
+        };
         self.reduce_list(callable, items)
     }
 
@@ -466,13 +480,17 @@ impl Interpreter {
             mode,
             // An immutable `List`, and the `.values` Seq of a `Map` or a
             // bare-valued hash (#19839), hold values rather than containers.
-            plan: crate::runtime::map_grep_plan::MapGrepPlanSlot::for_source(
-                bare_values_source
-                    || matches!(
-                        target.view(),
-                        ValueView::Array(_, crate::value::ArrayKind::List)
-                    ),
-            ),
+            plan: crate::runtime::map_grep_plan::MapGrepPlanSlot {
+                range_source: target.is_range(),
+                ..crate::runtime::map_grep_plan::MapGrepPlanSlot::for_source(
+                    bare_values_source
+                        || matches!(
+                            target.view(),
+                            ValueView::Array(_, crate::value::ArrayKind::List)
+                        ),
+                )
+                .over(&target)
+            },
         }))
     }
     /// Dispatch "min" and "max" methods.

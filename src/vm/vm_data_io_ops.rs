@@ -14,6 +14,8 @@ fn needs_method_dispatch(v: &Value) -> bool {
         // placeholder and never reaches the user's `method gist`/`method Str`
         // (`sub f(\x) is raw { x }; say f($obj)` printed `Thing()`).
         ValueView::ContainerRef(_) | ValueView::ContainerView(_) => true,
+        // `for $seq { print $_ }` binds the itemized Seq (#24074).
+        ValueView::Scalar(inner) if inner.is_seq_value() => needs_method_dispatch(inner),
         ValueView::Instance { .. }
         | ValueView::CustomType { .. }
         | ValueView::CustomTypeInstance(_)
@@ -166,6 +168,12 @@ fn element_needs_method_dispatch_seen(
         // A Range element gists its endpoints: an object endpoint
         // (`0..^$real-object`) needs dispatch for it.
         ValueView::GenericRange { start, end, .. } => probe(start) || probe(end),
+        // A finite lazy list (`$supply.list`) shows what was pulled.
+        ValueView::LazyList(list) => list
+            .pulled_for_gist(crate::runtime::utils::GIST_ELEM_CAP)
+            .iter()
+            .flatten()
+            .any(&mut probe),
         _ => false,
     }
 }
@@ -285,6 +293,7 @@ impl Interpreter {
         self.reify_map_grep_seq_args(&values)?;
         let mut values = values;
         for value in &mut values {
+            self.read_hyper_seq(value, crate::value::HyperRead::Cache)?;
             if kind.renders_gist()
                 && let Some(head) = self.gist_prefix(value)?
             {
@@ -352,7 +361,9 @@ impl Interpreter {
             if kind.renders_gist() {
                 // Resolve bound-element sentinels inside arrays before gist.
                 let v = self.resolve_bound_array_elements(v);
-                if needs_method_dispatch(&v) {
+                if let Some(text) = self.wrapped_rendering(&v, crate::symbol::wk::gist()) {
+                    content.push_str(&text?);
+                } else if needs_method_dispatch(&v) {
                     content.push_str(&self.render_gist_value(&v)?);
                 } else {
                     content.push_str(&runtime::gist_value(&v));
@@ -406,6 +417,10 @@ impl Interpreter {
             if !Self::is_object_endpoint_range(&expanded) {
                 return self.collect_str_threaded(&expanded, out);
             }
+        }
+        if let Some(text) = self.wrapped_rendering(v, crate::sym!("Str")) {
+            out.push_str(&text?);
+            return Ok(());
         }
         match v.view() {
             ValueView::Nil => {

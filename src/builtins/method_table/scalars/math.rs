@@ -406,6 +406,9 @@ pub(crate) fn log_1(target: &Value, args: &[Value]) -> Option<Result<Value, Runt
 // Cost: O(M(d) log k + n), d = bits in the exact result, k = integer exponent
 // magnitude, n = chars parsed from a Str receiver or argument.
 fn exp_1(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+    if let (Err(failure), _) | (_, Err(failure)) = (parts_of(target), parts_of(&args[0])) {
+        return Some(Ok(failure));
+    }
     Some(Ok(crate::builtins::arith::arith_pow(
         args[0].clone(),
         target.clone(),
@@ -476,5 +479,15 @@ fn roots(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> 
 /// `Int.expmod($exponent, $modulus)`.
 // Cost: O(b^2) for b-bit operands (a modular exponentiation).
 fn expmod(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+    // Both parameters are `Int:D`: a string does not bind.
+    for (arg, param) in args.iter().zip(["base", "mod"]) {
+        if matches!(arg.view(), ValueView::Str(_)) {
+            return Some(Err(RuntimeError::typecheck_binding_parameter_value(
+                param,
+                "Int",
+                arg.clone(),
+            )));
+        }
+    }
     Some(crate::builtins::expmod(target, &args[0], &args[1]))
 }

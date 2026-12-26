@@ -69,6 +69,10 @@ pub(crate) struct TypeState {
     /// attribute to the class still under construction rather than throwing
     /// `X::Attribute::NoPackage`.
     pub(crate) defining_class: Option<String>,
+    /// The changes a `BEGIN` made to a class before its declaration ran, by
+    /// class name (`open_class_changes`).
+    pub(crate) open_class_changes:
+        HashMap<String, Vec<(crate::runtime::open_class_changes::ClassChange, Vec<Value>)>>,
     /// The role-APPLICATION group id of the `but (R1, R2)` being composed (see
     /// `Interpreter::eval_does_values_list`). `None` outside one, so an
     /// ordinary single-role `but`/`does` mints its own group.
@@ -384,6 +388,7 @@ impl TypeState {
             build_attr_writes: std::cell::RefCell::new(Vec::new()),
             buildall_hook_cells: Vec::new(),
             defining_class: None,
+            open_class_changes: HashMap::new(),
             type_metadata: Default::default(),
             registry: super::world_cell::WorldCell::from_arc(crate::runtime::runtime_init::shared_builtin_registry()),
             registry_world_seen: std::sync::atomic::AtomicU64::new(0),
@@ -467,6 +472,7 @@ impl TypeState {
             build_attr_writes: std::cell::RefCell::new(Vec::new()),
             buildall_hook_cells: Vec::new(),
             defining_class: None,
+            open_class_changes: HashMap::new(),
             type_metadata: self.type_metadata.clone(),
             // The world registry is shared, never copied (ADR-17216 §2.1).
             registry: self.registry.share(),

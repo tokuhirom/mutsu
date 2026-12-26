@@ -355,9 +355,19 @@ impl Interpreter {
         let path_buf = self.resolve_path(&path);
         let code = fs::read_to_string(&path_buf)
             .map_err(|err| native_io::fs_errors::read_whole_failed(&path_buf, &err))?;
+        let side_frames_saved = {
+            let depth = self.routine_stack.len();
+            let line = self.current_source_line();
+            let file = self.executing_source_file_sym();
+            let package = self.current_package_sym();
+            self.routine_stack
+                .side
+                .enter_eval(depth, Symbol::intern(&path), package, line, file)
+        };
         let saved_file = self.env.get("?FILE").cloned();
         self.env.insert("?FILE".to_string(), Value::str(path.clone()));
         let mut result = self.with_eval_through_caller(|interp| interp.eval_eval_string(&code));
+        self.routine_stack.side.leave(side_frames_saved);
         if let Err(ref mut e) = result
             && e.code().is_some_and(|c| c.is_parse())
         {
@@ -821,6 +831,7 @@ impl Interpreter {
             // and the exception's `.filename` name it so.
             let compile_name = self.absolutify_unit_name(&unit_name);
             self.name_compile_failure(e, compile_name, &code);
+            self.refusal_as_compile_time(e);
         }
         crate::parser::set_parser_source_file(saved_source_file);
         self.current_unit = saved_unit;

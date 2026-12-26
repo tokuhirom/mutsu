@@ -247,6 +247,16 @@ pub(crate) fn native_method_row_exists(owner: &str, name: &str) -> bool {
         }
 }
 
+/// Whether Rakudo's `owner` has `name` in its own method table, whether or not
+/// a row of `owner` implements it (`Mu.Str`): the levels a `.WALK` finds.
+// Cost: O(1), one set probe, or as [`native_method_row_exists`].
+pub(crate) fn native_method_level(owner: &str, name: &str) -> bool {
+    facts()
+        .get(owner)
+        .is_some_and(|facts| facts.has(Kind::Declared, name))
+        || native_method_row_exists(owner, name)
+}
+
 /// #10234: whether Rakudo declares `name` on `owner` as an `only` method,
 /// which an `augment` of `owner` may not redeclare. Rakudo's fact alone.
 // Cost: O(1), three set probes.

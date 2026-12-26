@@ -13,6 +13,7 @@ pub(crate) mod cmp_candidate_tie;
 pub(crate) mod compile_only;
 pub(crate) mod complex_real;
 mod core_routine_count;
+pub(crate) mod element_loans;
 pub(crate) mod eval_caller_world;
 mod eval_expression_lane;
 pub(crate) mod eval_pure_unit;
@@ -73,6 +74,7 @@ impl crate::runtime::lexical_state::LexicalState {
     }
 }
 
+mod open_class_changes;
 #[cfg(test)]
 #[path = "our_writeback_tests.rs"]
 mod our_writeback_tests;
@@ -81,10 +83,12 @@ mod package_keyed;
 pub(crate) mod postcircumfix_assign_form;
 mod published_outer_package;
 mod qualified_param_type;
+pub(crate) mod quanthash_map;
 mod readonly_set;
 mod refused_parents;
 pub(crate) mod role_ancestor_rules;
 pub(crate) mod role_body_direct_decls;
+mod role_concretizations;
 mod rw_writeback_slots;
 pub(crate) mod setting_subs;
 mod shadowed_body_lexicals;
@@ -96,6 +100,7 @@ mod synth_closure;
 mod token_defs_memo;
 mod token_render_memo;
 pub(crate) mod token_scope_stamps;
+pub(crate) use resolution_method_rank::has_native_positional_param;
 pub(crate) use synth_closure::{install_value_layer_compiler, synthesized_closure_code};
 mod import_type_aliases;
 mod lexical_package_keys;
@@ -319,6 +324,11 @@ pub(crate) fn seed_native_subclass_payloads(
             })
         };
         attrs.insert(COMPLEX_PAYLOAD, Value::complex(part(0), part(1)));
+    } else if class_mro.contains(&crate::sym!("Date")) {
+        // What tells a `Date` from an object that merely has a `year`.
+        attrs.insert(crate::value::temporal_core::DATE_MARK, Value::TRUE);
+    } else if class_mro.contains(&crate::sym!("DateTime")) {
+        attrs.insert(crate::value::temporal_core::DATETIME_MARK, Value::TRUE);
     }
     if class_mro
         .iter()
@@ -509,7 +519,10 @@ pub(crate) fn flatten_splice_replacement_args(args: &[Value]) -> Vec<Value> {
     let single = args.len() == 1;
     let mut out: Vec<Value> = Vec::new();
     for arg in args {
-        // A lone Range or list object in a `$` container is the list too.
+        // A lone Range or list object in a `$` container is the list too, also
+        // when the variable itself was handed over (`|($range,)`).
+        let fetched = (single && arg.is_container_ref()).then(|| arg.deref_container());
+        let arg = fetched.as_ref().unwrap_or(arg);
         let storage = if single {
             arg.list_subclass_storage()
         } else {
@@ -812,7 +825,9 @@ include!("modules_utilities.rs");
 pub(crate) use self::call_site::CallSite;
 pub(crate) use self::callframe_stack::{LightCallerFrame, LightFrameStub};
 pub(crate) use self::locals::Locals;
-pub(crate) use self::methods_subscript_protocol::{refuse_map_assignment, refuse_map_removal};
+pub(crate) use self::methods_subscript_protocol::{
+    refuse_map_assignment, refuse_map_assignment_of, refuse_map_removal,
+};
 pub(crate) use self::output_sink::OutputSink;
 pub(crate) use self::regex_types::*;
 pub(crate) use self::registration_class::{ClassDeclModifiers, HoistedShell};
@@ -1157,6 +1172,9 @@ pub(crate) struct NativeCtorPlan {
     /// dropped on (`native_ctor_plan_cache` is cleared at every class-shape
     /// mutation and generation bump), so the memo cannot outlive it.
     pub(crate) noarg_user_new_declines: std::sync::OnceLock<bool>,
+    /// The class is a grammar or inherits from `Match`: its objects are
+    /// `Match`es.
+    pub(crate) is_match_class: bool,
     /// What decides the `new` candidates of this class. The next memo is
     /// sound only for a set the argument type keys decide.
     pub(crate) new_candidates: std::sync::OnceLock<ctor_user_new::NewCandidates>,
@@ -1520,6 +1538,9 @@ pub(crate) struct IoHandleState {
     mode: IoHandleMode,
     path: Option<String>,
     line_separators: Vec<Vec<u8>>,
+    /// The value `nl-in` was given, which `.nl-in` answers; `None` when only
+    /// `line_separators` tell it.
+    given_nl_in: Option<Value>,
     line_chomp: bool,
     encoding: String,
     file: Option<fs::File>,
@@ -2267,6 +2288,9 @@ pub struct Interpreter {
 /// Metadata stored per custom type created by Metamodel::Primitives.
 #[derive(Debug, Clone)]
 pub(crate) struct CustomTypeData {
+    /// The name `.^set_name` gave a type whose metaobject is a built-in
+    /// `Metamodel::ClassHOW`.
+    pub(crate) name: String,
     /// Type checking cache: list of types this type accepts.
     pub(crate) type_check_cache: Option<Vec<Value>>,
     /// Whether the type check cache is authoritative (no fallback to HOW.type_check).
@@ -2293,6 +2317,7 @@ impl CustomTypeData {
     /// A type with nothing installed yet.
     pub(crate) fn new() -> Self {
         CustomTypeData {
+            name: String::new(),
             type_check_cache: None,
             authoritative: false,
             call_accepts: false,
@@ -2745,6 +2770,10 @@ pub(crate) struct LetSaveEntry {
     /// object keeps its identity and every holder of it sees the old value
     /// again (#16144).
     pub(crate) method_attr: Option<Box<(Value, String, Vec<Value>)>>,
+    /// The Array or Hash an `@` / `%` variable was bound to when it was saved.
+    /// The restore puts the saved elements back into it, so that every other
+    /// name of the container sees them.
+    pub(crate) aggregate: Option<Value>,
 }
 
 pub(crate) const MAINLINE_UNIT_KEY: &str = "UNIT<mainline>";
@@ -2939,7 +2968,7 @@ mod tests {
         let program = format!("use lib '{}'; use Bad;", dir.to_string_lossy());
         let err = interp.run(&program).unwrap_err();
         assert!(err.message.contains("Failed to parse module 'Bad'"));
-        assert!(err.message.contains("parse error"));
+        assert!(err.message.contains("Missing block"));
 
         let _ = fs::remove_file(mod_path);
         let _ = fs::remove_dir(dir);

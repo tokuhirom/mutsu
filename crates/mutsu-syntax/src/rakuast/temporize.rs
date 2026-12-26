@@ -55,7 +55,7 @@ fn operand_node(names: &NameScope, target: &Target) -> Result<RakuAstNode, Parse
                 listop: false,
             },
         ),
-        Target::Element(element) | Target::NoContainer(element) => view_expr(names, element),
+        Target::Element(element) | Target::Operand(element) => view_expr(names, element),
         // Only a compound assignment follows it, whose own target is viewed.
         Target::Method(_) => Err(super::view::unsupported("temp over a method call")),
     }
@@ -381,11 +381,7 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, Parse
             }
             Target::Element(lvalue.clone())
         }
-        // `temp 5`, `let &f`: no container to save; the prefix throws.
-        other => match other.container_var_key() {
-            Some(key) => Target::Variable(key),
-            None => Target::NoContainer(other.clone()),
-        },
+        other => temporize::operand_target(other.clone()),
     };
     // A compound or dotty assignment re-parses from the variable on: lower the
     // assignment node over the bare lvalue and run it after the save.

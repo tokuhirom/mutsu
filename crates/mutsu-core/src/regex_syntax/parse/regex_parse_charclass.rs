@@ -28,6 +28,62 @@ enum TokenClassFold {
     Inline(Vec<RegexPattern>),
 }
 
+/// The runs of several characters a class lists (`<[\x[41,42] c]>`), which its
+/// [`ClassItem`]s cannot hold: each is an alternative beside the class.
+#[derive(Default)]
+struct ClassRuns {
+    /// Runs of a `+[…]` part.
+    added: Vec<String>,
+    /// Runs of a `-[…]` part.
+    removed: Vec<String>,
+}
+
+impl ClassRuns {
+    // Cost: O(r), r = runs of the part.
+    fn take_from(&mut self, part: &mut CharClassAltTally, adding: bool) {
+        let side = if adding {
+            &mut self.added
+        } else {
+            &mut self.removed
+        };
+        side.append(&mut part.runs);
+    }
+
+    // Cost: O(1).
+    fn is_empty(&self) -> bool {
+        self.added.is_empty() && self.removed.is_empty()
+    }
+
+    // Cost: O(1).
+    fn only_removed(&self) -> bool {
+        self.added.is_empty() && !self.removed.is_empty()
+    }
+
+    /// `class` where no removed run starts, or an added run.
+    // Cost: O(n), n = characters of the runs.
+    fn beside(self, class: RegexAtom) -> RegexAtom {
+        if self.is_empty() {
+            return class;
+        }
+        let guards = self.removed.into_iter().map(|run| RegexAtom::Lookaround {
+            pattern: RegexPattern::single_token(regex_single_quote_atom(run, false)),
+            negated: true,
+            is_behind: false,
+        });
+        let class = super::regex_parse_escape::sequence_of(guards.chain(std::iter::once(class)));
+        if self.added.is_empty() {
+            return RegexAtom::Group(class);
+        }
+        let mut branches: Vec<RegexPattern> = self
+            .added
+            .into_iter()
+            .map(|run| RegexPattern::single_token(regex_single_quote_atom(run, false)))
+            .collect();
+        branches.push(class);
+        RegexAtom::Alternation(branches)
+    }
+}
+
 impl RegexParser<'_> {
     pub fn parse_raku_char_class(&self, inner: &str, negated: bool) -> Option<CharClass> {
         self.parse_raku_char_class_tallied(inner, negated, &mut CharClassAltTally::default())
@@ -120,12 +176,16 @@ impl RegexParser<'_> {
                                 None => EscResult::Multi,
                             }
                         } else {
-                            items.extend(
-                                codepoints
-                                    .into_iter()
-                                    .filter_map(char::from_u32)
-                                    .map(ClassItem::Char),
-                            );
+                            let run: String =
+                                codepoints.into_iter().filter_map(char::from_u32).collect();
+                            let run: String = run.nfc().collect();
+                            if !is_neg && crate::grapheme_break::next_cluster_len(&run) < run.len()
+                            {
+                                tally.run(run);
+                                has_items = true;
+                                continue;
+                            }
+                            items.extend(run.chars().map(ClassItem::Char));
                             if is_neg {
                                 tally.separate();
                             } else {
@@ -165,10 +225,8 @@ impl RegexParser<'_> {
                             }
                             if end < ch {
                                 PENDING_REGEX_ERROR.with(|e| {
-                                    *e.borrow_mut() = Some(RuntimeError::new(format!(
-                                        "Illegal reversed character range in regex: {}..{}",
-                                        ch, end
-                                    )));
+                                    *e.borrow_mut() =
+                                        Some(RuntimeError::new("Illegal reversed character range"));
                                 });
                                 return None;
                             }
@@ -269,10 +327,8 @@ impl RegexParser<'_> {
                 }
                 if end < c {
                     PENDING_REGEX_ERROR.with(|e| {
-                        *e.borrow_mut() = Some(RuntimeError::new(format!(
-                            "Illegal reversed character range in regex: {}..{}",
-                            c, end
-                        )));
+                        *e.borrow_mut() =
+                            Some(RuntimeError::new("Illegal reversed character range"));
                     });
                     return None;
                 }
@@ -286,9 +342,9 @@ impl RegexParser<'_> {
             {
                 // Bare '-' between characters in a bracket class is a Perl 5 range syntax error
                 PENDING_REGEX_ERROR.with(|e| {
-                    *e.borrow_mut() = Some(RuntimeError::new(
-                        "Unsupported use of - as character range. In Raku please use: .. for range"
-                            .to_string(),
+                    *e.borrow_mut() = Some(RuntimeError::obsolete(
+                        "- as character range",
+                        ".. for range, for explicit - in character class, escape it or place it as the first or last thing",
                     ));
                 });
                 return None;
@@ -409,7 +465,17 @@ impl RegexParser<'_> {
     /// Parse bracket character class expressions like `[a..z]-[aeiou]` or `+[a..z]-[aeiou]-[y]`.
     /// These contain one or more `[...]` parts separated by `+` or `-` operators.
     /// Returns a simple `CharClass` for single parts, or `CompositeClass` for subtraction/union.
+    // Cost: O(n), n = length of the class.
     pub fn parse_bracket_char_class(&self, input: &str) -> Option<RegexAtom> {
+        let mut runs = ClassRuns::default();
+        let class = self.parse_bracket_parts(input, &mut runs)?;
+        Some(runs.beside(class))
+    }
+
+    /// [`Self::parse_bracket_char_class`] without the runs of its parts, which
+    /// are no single character and go to `runs`.
+    // Cost: as there.
+    fn parse_bracket_parts(&self, input: &str, runs: &mut ClassRuns) -> Option<RegexAtom> {
         // Split input into parts: each part is (+/-) followed by [content]
         let mut positive_items: Vec<ClassItem> = Vec::new();
         let mut negative_items: Vec<ClassItem> = Vec::new();
@@ -469,6 +535,7 @@ impl RegexParser<'_> {
                     // If the class itself is negated (e.g. due to \C/\X escapes),
                     // swap the positive/negative assignment
                     let effective_adding = if class.negated { !adding } else { adding };
+                    runs.take_from(&mut tally, effective_adding);
                     if effective_adding
                         && !negative_items.is_empty()
                         && (!positive_items.is_empty() || united.is_some())
@@ -523,6 +590,9 @@ impl RegexParser<'_> {
         }
         negative_items.splice(0..0, lead_negative_items);
 
+        if positive_items.is_empty() && negative_items.is_empty() && runs.only_removed() {
+            return Some(RegexAtom::Any);
+        }
         if positive_items.is_empty() && negative_items.is_empty() {
             // <[]> or <-[]> — empty bracket class: always fails (matches no character)
             return Some(RegexAtom::CharClass(CharClass {
@@ -617,29 +687,17 @@ impl RegexParser<'_> {
         s.len()
     }
 
-    /// Skip whitespace and embedded comments (#`[...]) in character class expressions.
+    /// Skip whitespace and embedded comments (#`[...], #`(...)) in character class expressions.
+    // Cost: O(n), n = the length skipped, or of `s` past a comment marker.
     fn skip_charclass_whitespace_and_comments(s: &str) -> &str {
         let mut remaining = s;
         loop {
             let before = remaining;
             remaining = remaining.trim_start();
-            // Handle embedded comments: #`[...]
-            if remaining.starts_with("#`[") {
-                let mut depth = 0;
-                let mut chars = remaining.chars();
-                let mut count = 0;
-                for ch in chars.by_ref() {
-                    count += ch.len_utf8();
-                    if ch == '[' {
-                        depth += 1;
-                    } else if ch == ']' {
-                        depth -= 1;
-                        if depth == 0 {
-                            break;
-                        }
-                    }
-                }
-                remaining = &remaining[count..];
+            if remaining.starts_with("#`")
+                && let Some(rest) = crate::source_comments::skip_bracketed_comment(remaining)
+            {
+                remaining = rest;
             }
             if remaining.len() == before.len() {
                 break;
@@ -881,7 +939,9 @@ impl RegexParser<'_> {
     // Cost: O(n), n = bytes of `input`.
     pub fn parse_combined_class(&self, input: &str, mode: RegexParseMode) -> Option<RegexAtom> {
         let mut refused = Vec::new();
-        let class = self.parse_class_parts(input, mode, &mut refused)?;
+        let mut runs = ClassRuns::default();
+        let class = self.parse_class_parts(input, mode, &mut refused, &mut runs)?;
+        let class = runs.beside(class);
         if refused.is_empty() {
             return Some(class);
         }
@@ -916,6 +976,7 @@ impl RegexParser<'_> {
         input: &str,
         mode: RegexParseMode,
         refused: &mut Vec<String>,
+        runs: &mut ClassRuns,
     ) -> Option<RegexAtom> {
         let mut positive_items: Vec<ClassItem> = Vec::new();
         let mut negative_items: Vec<ClassItem> = Vec::new();
@@ -1011,7 +1072,11 @@ impl RegexParser<'_> {
                     ""
                 };
                 remaining = remaining.trim_start();
-                if let Some(class) = self.parse_raku_char_class(bracket_content, false) {
+                let mut tally = CharClassAltTally::default();
+                if let Some(class) =
+                    self.parse_raku_char_class_tallied(bracket_content, false, &mut tally)
+                {
+                    runs.take_from(&mut tally, adding);
                     if adding {
                         positive_items.extend(class.items);
                     } else {
@@ -1170,6 +1235,7 @@ impl RegexParser<'_> {
             && subrule_branches.is_empty()
             && inline_branches.is_empty()
             && refused.is_empty()
+            && runs.is_empty()
         {
             return None;
         }

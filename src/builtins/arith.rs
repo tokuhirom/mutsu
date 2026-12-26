@@ -67,6 +67,9 @@ pub(crate) fn sqrt_numeric(value: &Value) -> Option<Value> {
             let im = i.signum() * ((mag - r) / 2.0).sqrt();
             Some(Value::complex(re, im))
         }
+        ValueView::Mixin(inner, _) if crate::value::types::is_built_in_number(inner) => {
+            sqrt_numeric(inner)
+        }
         _ => None,
     }
 }
@@ -79,6 +82,6 @@ pub(crate) use rat::{
     plain_rat_small, real_to_rat,
 };
 pub(crate) use temporal::{
-    instance_instant_value, is_duration, is_temporal_operand, make_duration_value, posix_to_tai,
-    tai_from_posix, tai_rat,
+    beside_operand, instance_instant_value, is_duration, is_temporal_operand, make_duration_value,
+    posix_to_tai, tai_from_posix, tai_rat,
 };

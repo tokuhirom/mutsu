@@ -1,3 +1,4 @@
+use super::args_nominal::takes_named_argument;
 use super::matched_defaults::MatchDefaults;
 use super::*;
 use crate::value::ValueView;
@@ -82,7 +83,7 @@ impl Interpreter {
         r: Result<Value, RuntimeError>,
     ) -> Result<bool, RuntimeError> {
         match r {
-            Ok(v) => Ok(self.smart_match(arg, &v)),
+            Ok(v) => self.try_smart_match(arg, &v),
             Err(e) => where_failure(e),
         }
     }
@@ -449,6 +450,14 @@ impl Interpreter {
                 .filter(|arg| arg.unwrap_varref().is_string_pair_value())
                 .cloned()
                 .collect();
+            // Rakudo drops a candidate on a named argument it does not take
+            // before it binds any parameter.
+            if named_args
+                .iter()
+                .any(|arg| !takes_named_argument(param_defs, arg))
+            {
+                return Ok(false);
+            }
             let remaining_args = |from_positional: usize| -> Vec<Value> {
                 let mut out: Vec<Value> = positional_indices
                     .get(from_positional..)
@@ -484,7 +493,7 @@ impl Interpreter {
             // `args` index of the slot `p` names (they differ as soon as a named
             // argument is written before a positional).
             let mut p = 0usize;
-            for pd in positional_params {
+            for (pd_index, &pd) in positional_params.iter().enumerate() {
                 let arg_idx = positional_indices.get(p).copied();
                 let is_capture_param = pd.name == "_capture" || (pd.slurpy && pd.sigilless);
                 let is_subsig_capture = pd.is_capture_subsignature();
@@ -542,6 +551,8 @@ impl Interpreter {
                                         | ValueView::RangeExclBoth(..)
                                         | ValueView::GenericRange { .. }
                                         | ValueView::Seq(..)
+                                        | ValueView::HyperSeq(..)
+                                        | ValueView::RaceSeq(..)
                                         | ValueView::Slip(..)
                                 ) || (matches!(arg.view(), ValueView::Hash(..))
                                     && !arg.hash_is_itemized())
@@ -1055,8 +1066,20 @@ impl Interpreter {
                     let Some(arg) = arg_for_checks.as_ref() else {
                         return Ok(false);
                     };
-                    if !sub_signature_matches_value(self, sub_params, arg)? {
-                        return Ok(false);
+                    match sub_signature_matches_value(self, sub_params, arg) {
+                        Ok(true) => {}
+                        Ok(false) => return Ok(false),
+                        // The types of all parameters are checked before any
+                        // argument is taken apart.
+                        Err(refused) => {
+                            let later = positional_params.iter().skip(pd_index + 1);
+                            let args = positional_indices.iter().skip(p + 1).map(|&i| &args[i]);
+                            return if self.nominal_types_accept(later.copied().zip(args)) {
+                                Err(refused)
+                            } else {
+                                Ok(false)
+                            };
+                        }
                     }
                     // A later parameter's `where` may name what this
                     // destructure bound (`:left($rl) where { compare $ll, $rl }`).
@@ -1092,40 +1115,6 @@ impl Interpreter {
                     p = positional_indices.len();
                 } else if !pd.slurpy {
                     p += 1;
-                }
-            }
-            // A capture parameter carrying a subsignature (e.g. `|(*@all, :$really!)`
-            // or `|c(...)`) consumes all arguments and validates named arguments
-            // via its subsignature (already checked above), so the top-level
-            // named-argument consumption/required checks do not apply here.
-            let has_capture_subsignature = param_defs.iter().any(|pd| pd.is_capture_subsignature());
-            let has_named_slurpy = has_capture_subsignature
-                || param_defs
-                    .iter()
-                    .any(|pd| {
-                        pd.slurpy
-                            && (pd.sigilless
-                                || (pd.name.starts_with('%')
-                                    && !pd.sub_signature.as_ref().is_some_and(Vec::is_empty)))
-                    });
-            if !has_named_slurpy {
-                for arg in args {
-                    let arg = unwrap_varref_value(arg.clone());
-                    if let ValueView::Pair(key, _) = arg.view() {
-                        let consumed = param_defs.iter().any(|pd| {
-                            if pd.named {
-                                // All of the parameter's external keys, so an
-                                // aliased named param (`:s(:$sort)`) is consumed
-                                // by either spelling.
-                                pd.answers_named_key(key.as_str())
-                            } else {
-                                pd.name.strip_prefix(':').is_some_and(|n| n == key.as_str())
-                            }
-                        });
-                        if !consumed {
-                            return Ok(false);
-                        }
-                    }
                 }
             }
             // Build map of named args for checking required params and where constraints
@@ -1549,8 +1538,7 @@ impl Interpreter {
         site: &CallSite,
     ) -> bool {
         let base = crate::runtime::dispatch::constraint_base_name(constraint);
-        let family = crate::runtime::native_types::native_family(base);
-        if family.is_none() {
+        if crate::runtime::native_types::native_family(base).is_none() {
             return true;
         }
         // rakudo 2026.09 dispatches a two-argument call that holds a native
@@ -1560,6 +1548,33 @@ impl Interpreter {
         if args.len() == 2
             && arg_idx.is_some_and(|idx| idx < 2 && self.native_source_arg(args, Some(1 - idx), site))
         {
+            return true;
+        }
+        self.native_arg_fits(constraint, args, arg_idx, site)
+    }
+
+    /// Whether the call site passed a native value of no variable
+    /// (`$u + 1`) at `position`.
+    // Cost: O(n), n = native arguments of the call.
+    pub(crate) fn arg_is_native_value(&self, position: usize) -> bool {
+        self.dispatch.call_arg_sources.as_ref().is_some_and(|sources| {
+            sources.native_type(position).is_some()
+                && sources.get(position).is_some_and(Option::is_none)
+        })
+    }
+
+    /// Whether the argument at `arg_idx` is a native value that fits a
+    /// parameter of the type `constraint`; true for a type that is not native.
+    // Cost: O(1) plus the source variable's constraint lookup.
+    pub(crate) fn native_arg_fits(
+        &self,
+        constraint: &str,
+        args: &[Value],
+        arg_idx: Option<usize>,
+        site: &CallSite,
+    ) -> bool {
+        let family = crate::runtime::native_types::native_family(crate::runtime::dispatch::constraint_base_name(constraint));
+        if family.is_none() {
             return true;
         }
         // The families do not mix: a `my int` argument fits neither a `uint`
@@ -1596,6 +1611,15 @@ impl Interpreter {
             .and_then(|arg| arg.native_container_type())
         {
             return Some(native);
+        }
+
+        if let Some(native) = arg_idx.and_then(|idx| {
+            self.dispatch
+                .call_arg_sources
+                .as_ref()
+                .and_then(|sources| sources.native_type(idx))
+        }) {
+            return Some(native.as_str().to_string());
         }
 
         let source_name = arg_idx
@@ -1662,10 +1686,13 @@ impl Interpreter {
     // Cost: as `written_param_constraint`.
     pub(crate) fn written_type_spelling(&self, registered: &str, constraint: &str) -> Option<String> {
         let (base, smiley) = strip_type_smiley(constraint);
-        if !crate::symbol::may_have_lexical_storage(crate::qualified::known_symbol(base))
-            // Asked of the registry too, whose generation the callers that
-            // cache this answer key it by.
-            || !self.types.registry().has_lexical_type_key_for(base)
+        // A `my` type of a package is indexed under its qualified name.
+        let of_package = registered.contains('\u{0}') && crate::qualified::is_qualified_str(registered);
+        if (!of_package
+            && (!crate::symbol::may_have_lexical_storage(crate::qualified::known_symbol(base))
+                // Asked of the registry too, whose generation the callers that
+                // cache this answer key it by.
+                || !self.types.registry().has_lexical_type_key_for(base)))
             || !self.has_type_direct(registered)
             || (crate::runtime::types::any_type_capture_seen()
                 && self.has_type_capture_binding(base))

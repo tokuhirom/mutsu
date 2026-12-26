@@ -355,6 +355,9 @@ impl Interpreter {
             &method_cell,
             candidate_idx,
         )?;
+        if decl.custom_traits.iter().any(|(name, _)| !name.starts_with("__")) {
+            self.adopt_attributes_added_by_traits(cx);
+        }
         self.types.finish_method_value_prototype(
             prototype.as_deref(),
             cx.name,
@@ -411,6 +414,7 @@ impl Interpreter {
                 body_fp_cache: std::sync::OnceLock::new(),
                 captured_readonly_host: Default::default(),
                 body_facts_cache: std::sync::OnceLock::new(),
+                composed_role: None,
                 routine_host: Default::default(),
             };
             self.types.routines_mut().functions_mut().insert(

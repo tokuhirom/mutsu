@@ -155,15 +155,17 @@ impl Interpreter {
                 } => {
                     self.async_state.gather_for_loop_resume = inner.map(|b| *b);
                     self.async_state.gather_resume_body_ip = resume_body_ip;
-                    self.exec_for_loop_lazy_gather_from(
-                        code,
-                        spec,
-                        &lazy_list,
-                        next_index,
-                        body_start,
-                        loop_end,
-                        compiled_fns,
-                    )?;
+                    self.in_lazy_loop_scope(code, spec, body_start - 1, |vm| {
+                        vm.exec_for_loop_lazy_gather_from(
+                            code,
+                            spec,
+                            &lazy_list,
+                            next_index,
+                            body_start,
+                            loop_end,
+                            compiled_fns,
+                        )
+                    })?;
                     *ip = loop_end;
                     return Ok(());
                 }
@@ -185,10 +187,18 @@ impl Interpreter {
         }
 
         let mut iterable = self.stack.pop().unwrap();
+        // `for ^$n` of a command-line `$n`: its elements are plain integers.
+        if let Some(range) = iterable.int_range_of_written() {
+            iterable = range;
+        }
         if spec.failed_source != FailedSource::IsItem
             && let Some(err) = self.failed_loop_source(&iterable, spec.failed_source)
         {
             return Err(err);
+        }
+        // A bare `Supply` is walked through its iterator, the values it emits.
+        if crate::builtins::method_table::receiver_step::is_supply(&iterable) {
+            iterable = self.try_compiled_method_or_interpret(iterable, "list", vec![])?;
         }
         // A `$`-held `Seq` (an `ItemSeq`/`ItemList` handle: `$s.item`, a
         // routine handing back its `$s`, an element) is one item, as an
@@ -227,16 +237,18 @@ impl Interpreter {
         {
             let body_start = *ip + 1;
             let loop_end = spec.body_end as usize;
-            let result = self.exec_for_loop_lazy_io_lines(
-                code,
-                spec,
-                &handle,
-                kv,
-                words,
-                body_start,
-                loop_end,
-                compiled_fns,
-            );
+            let result = self.in_lazy_loop_scope(code, spec, body_start - 1, |vm| {
+                vm.exec_for_loop_lazy_io_lines(
+                    code,
+                    spec,
+                    &handle,
+                    kv,
+                    words,
+                    body_start,
+                    loop_end,
+                    compiled_fns,
+                )
+            });
             // The loop claimed the Seq, so once it is left (`last`, an
             // exception, or EOF) nothing can read the handle again: close it
             // if it is the private one `IO::Path.lines` opened (#9257).
@@ -431,6 +443,14 @@ impl Interpreter {
             *ip = loop_end;
             return Ok(());
         }
+        self.read_hyper_seq(&iterable, crate::value::HyperRead::Iterator)?;
+        // A loop over `@a.hyper` binds the elements of `@a` themselves.
+        if let ValueView::HyperSeq(body) | ValueView::RaceSeq(body) = iterable.view()
+            && let Some(source) = body.hyper_source()
+            && matches!(source.view(), ValueView::Array(_, kind) if kind.is_real_array())
+        {
+            iterable = source;
+        }
         iterable = self.reify_or_consume_seq_target(iterable, "for")?;
         // A plain Array bound one element per iteration is iterated in place,
         // reading the live array by index (`ForItemIter::Live`): no copy at
@@ -529,6 +549,7 @@ impl Interpreter {
         } else if let Some(cells) = array_subclass_element_cells(&iterable) {
             cells
         } else {
+            self.reify_hyper_stage(&iterable)?;
             runtime::value_to_list(&iterable)
         };
         // When autothread_junctions is set (parameter typed as Any or more
@@ -576,7 +597,23 @@ impl Interpreter {
             // preserved so `hyper` stays ordered). A writeback loop stays on
             // the historical one-thread path so concurrent element stores
             // cannot race.
-            let result = if spec.do_writeback {
+            let lent = if spec.do_writeback || spec.autothread_junctions || spec.lone_slurpy {
+                None
+            } else {
+                crate::runtime::element_loans::ElementLoans::lend(&iterable)
+            };
+            let result = if let Some((lent, loans)) = lent {
+                let ran = self.exec_threaded_for_loop(
+                    code,
+                    spec,
+                    &lent,
+                    body_start,
+                    loop_end,
+                    compiled_fns,
+                );
+                self.settle_element_loans(loans)?;
+                ran
+            } else if spec.do_writeback {
                 std::thread::scope(|s| {
                     s.spawn(|| {
                         self.exec_for_loop_body(

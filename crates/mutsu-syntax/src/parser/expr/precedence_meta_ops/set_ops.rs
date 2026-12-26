@@ -172,20 +172,9 @@ pub fn negated_glyph_relation(glyph: char) -> Option<TokenKind> {
 
 /// True for the set operators that return a Bool and can therefore carry the
 /// `!` meta-negation. `(==)`/`\u{2261}` are set equality, also Bool-valued.
+// Cost: O(1).
 fn is_iffy_set_op(tok: &TokenKind) -> bool {
-    match tok {
-        TokenKind::SetElem
-        | TokenKind::SetCont
-        | TokenKind::SetSubset
-        | TokenKind::SetSuperset
-        | TokenKind::SetStrictSubset
-        | TokenKind::SetStrictSuperset => true,
-        TokenKind::Ident(name) => matches!(
-            name.as_str(),
-            "(==)" | "\u{2261}" | "\u{2262}" | "\u{2284}" | "\u{2285}"
-        ),
-        _ => false,
-    }
+    crate::chain_compare::set_relations::is_set_relation(tok)
 }
 
 /// One application of an operator of `ops` that a declaration in scope
@@ -388,11 +377,13 @@ pub fn structural_expr(input: &str) -> PResult<'_, Expr> {
             }
             reject_list_op_after_reversed(&left, built_here_before, &r[..len])?;
             let form = crate::parser::expr::operators::sequential_form(r);
+            let written = r;
             let r = &r[len..];
             let (r, _) = ws(r)?;
             let (r, right) = junctive_and_set_expr(r).map_err(|err| {
                 enrich_expected_error(err, "expected expression after set operator", r.len())
             })?;
+            crate::parser::primary::sunk_spans::note_infix(written, r);
             left = Expr::Binary {
                 left: Box::new(left),
                 op: tok,
@@ -460,12 +451,23 @@ pub fn set_relation_tail<'a>(
     if !is_iffy_set_op(&tok) {
         return Ok(None);
     }
+    let spelling = crate::parser::expr::precedence::undeclared_spelling(r, len);
     let r = &r[len..];
     let (r, _) = ws(r)?;
     let (r, right) = rhs(r).map_err(|err| {
         enrich_expected_error(err, "expected expression after set operator", r.len())
     })?;
     let l = left.take().expect("left operand");
+    // `3 ∈ $s` with an `infix:<(elem)>` declared: the core operator, by name.
+    if let Some(name) = spelling {
+        *left = Some(Expr::InfixFunc {
+            name: name.to_string(),
+            left: Box::new(l),
+            right: vec![right],
+            modifier: None,
+        });
+        return Ok(Some(r));
+    }
     *left = Some(Expr::Binary {
         left: Box::new(l),
         op: tok,

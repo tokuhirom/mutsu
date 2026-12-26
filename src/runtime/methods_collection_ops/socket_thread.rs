@@ -190,7 +190,15 @@ impl Interpreter {
             .unwrap_or(0);
 
         let socket_id = super::super::native_methods::next_async_socket_id();
-        let port = super::super::native_methods::udp_socket::bind(socket_id, &host, port)?;
+        let port = match super::super::native_methods::udp_socket::bind(socket_id, &host, port) {
+            Ok(port) => port,
+            // Rakudo awaits the socket: the refusal is one of an `await`.
+            Err(refused) => {
+                let promise = SharedPromise::new();
+                promise.break_with(refused.exception_value(), String::new(), String::new());
+                return self.builtin_await(&[Value::promise(promise)]);
+            }
+        };
 
         let mut attrs = HashMap::new();
         attrs.insert("udp-socket-id".to_string(), Value::int(socket_id as i64));
@@ -338,6 +346,7 @@ impl crate::runtime::io_state::IoState {
             ))
         })?;
         let state = IoHandleState {
+            given_nl_in: None,
             target: IoHandleTarget::Socket,
             mode: IoHandleMode::ReadWrite,
             path: None,

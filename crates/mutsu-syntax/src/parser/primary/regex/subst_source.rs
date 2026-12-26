@@ -15,6 +15,7 @@ use super::adverbs::{
 };
 use crate::ast::regex_lit::RegexLit;
 use crate::ast::{Expr, SubstThunk};
+use crate::parser::parse_result::PError;
 use crate::regex_tree::{RegexAdverb, RegexTree};
 
 /// The flags a substitution's adverbs set, as `Expr::Subst` carries them.
@@ -66,12 +67,21 @@ pub fn adverb_argument_expr(raw: &str) -> Box<Expr> {
 /// (without the inline adverb prefix), with `adverbs` as written. `None` when
 /// the pattern has no source tree.
 // Cost: O(|raw|).
-fn subst_tree(raw: &str, adverbs: &MatchAdverbs) -> Option<Box<RegexTree>> {
-    let mut tree = RegexTree::parse_static_at(
+fn subst_tree(
+    raw: &str,
+    at: &str,
+    adverbs: &MatchAdverbs,
+) -> Result<Option<Box<RegexTree>>, PError> {
+    let Some(mut tree) = super::unit_tree::regex_tree_in_unit(
         raw,
         false,
+        adverbs.sigspace,
         crate::parser::primary::fragment_attempts::unit_offset(raw),
-    )?;
+        at,
+    )?
+    else {
+        return Ok(None);
+    };
     tree.adverbs = adverbs
         .source
         .iter()
@@ -80,23 +90,24 @@ fn subst_tree(raw: &str, adverbs: &MatchAdverbs) -> Option<Box<RegexTree>> {
             argument: argument.clone(),
         })
         .collect();
-    Some(Box::new(tree))
+    Ok(Some(Box::new(tree)))
 }
 
 /// `s/.../.../` (or `S`, with `destructive` false) as the parser carries it.
-/// `raw` is the pattern as written and `pattern` its normalized form; exactly
+/// `raw` is the pattern as written with the rest of the unit from there on, and
+/// `pattern` its normalized form; exactly
 /// one of `replacement` (a `qq` source) and `thunk` (the right-hand side of
 /// `s[...] = EXPR`) is meaningful.
 // Cost: O(|raw|).
 pub(super) fn subst_expr(
     destructive: bool,
-    raw: &str,
+    (raw, at): (&str, &str),
     pattern: String,
     replacement: String,
     adverbs: &MatchAdverbs,
     thunk: Option<Box<SubstThunk>>,
-) -> Expr {
-    let tree = subst_tree(raw, adverbs);
+) -> Result<Expr, PError> {
+    let tree = subst_tree(raw, at, adverbs)?;
     let (samecase, sigspace, samemark, samespace) = (
         adverbs.samecase,
         adverbs.sigspace,
@@ -109,7 +120,7 @@ pub(super) fn subst_expr(
         adverbs.repeat.as_deref().map(adverb_argument_expr),
     );
     let start = subst_start(adverbs);
-    if destructive {
+    Ok(if destructive {
         Expr::Subst {
             pattern,
             replacement,
@@ -139,7 +150,7 @@ pub(super) fn subst_expr(
             replacement_thunk: thunk,
             tree,
         }
-    }
+    })
 }
 
 /// `adverbs` as they are written between the construct and its delimiter.

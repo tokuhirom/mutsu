@@ -18,7 +18,8 @@ pub(super) fn is_storage_backed_instance(v: &Value) -> bool {
 /// key for an associative subscript, an index for a positional one. A
 /// `bind` installs `val` as the slot (a `:=` cell); otherwise it stores
 /// through any container already there. `false` when `target` has no such
-/// storage for this subscript (or a positional key is no index).
+/// storage for this subscript (or a positional key is no index). A `Map`
+/// subclass refuses.
 // Cost: O(1) amortized (one storage insert; an index past the end extends
 // the array to it, O(i)).
 pub(super) fn store_into_storage_backed_instance(
@@ -27,16 +28,16 @@ pub(super) fn store_into_storage_backed_instance(
     positional: bool,
     val: Value,
     bind: bool,
-) -> bool {
+) -> Result<bool, RuntimeError> {
     let ValueView::Instance { attributes, .. } = target.view() else {
-        return false;
+        return Ok(false);
     };
     if positional {
         let Ok(i) = key.parse::<usize>() else {
-            return false;
+            return Ok(false);
         };
         if !attributes.contains_key(crate::symbol::wk::array_storage()) {
-            return false;
+            return Ok(false);
         }
         attributes.with_attr_mut("__mutsu_array_storage", |storage| {
             storage.with_array_mut(|gc, _| {
@@ -51,10 +52,23 @@ pub(super) fn store_into_storage_backed_instance(
                 }
             });
         });
-        return true;
+        return Ok(true);
     }
     if !attributes.contains_key(crate::symbol::wk::hash_storage()) {
-        return false;
+        return Ok(false);
+    }
+    // The storage of a `Map` subclass is immutable.
+    if let Some(storage) = attributes
+        .as_map()
+        .get(crate::symbol::wk::hash_storage())
+        .filter(|storage| storage.is_immutable_map())
+    {
+        let type_name = crate::value::types::what_type_name(target);
+        return Err(if bind {
+            RuntimeError::bind(&type_name)
+        } else {
+            crate::runtime::refuse_map_assignment_of(&type_name, storage, &Value::str_from(key))
+        });
     }
     attributes.with_attr_mut("__mutsu_hash_storage", |storage| {
         storage.with_hash_mut(|gc| {
@@ -66,7 +80,7 @@ pub(super) fn store_into_storage_backed_instance(
             }
         });
     });
-    true
+    Ok(true)
 }
 
 /// The backing storage (a shared handle on the Hash / Array held in the
@@ -84,6 +98,12 @@ pub(super) fn storage_backed_step_target(v: &Value, positional: bool) -> Option<
         "__mutsu_hash_storage"
     };
     attributes.as_map().get(key).cloned()
+}
+
+/// The backing Array or Hash of an `is Array` / `is Hash` instance.
+// Cost: O(1).
+pub(crate) fn backing_container(v: &Value) -> Option<Value> {
+    storage_backed_step_target(v, true).or_else(|| storage_backed_step_target(v, false))
 }
 
 /// [`storage_backed_step_target`] for a caller that writes through the handle
@@ -260,5 +280,38 @@ impl Interpreter {
             }
             None => Ok(()),
         }
+    }
+}
+
+impl Interpreter {
+    /// The backing Array or Hash an element store into `target`, the value of
+    /// an expression, goes to (`M[Int].new<a> = 1`): an `is Array` / `is Hash`
+    /// instance whose class has no `ASSIGN-*` (`BIND-*` for a bind) of its own.
+    // Cost: O(1) for any other target; else O(m), m = classes and roles of
+    // the instance's type, plus `storage_backed_write_target`'s.
+    pub(super) fn subclass_storage_for_store(
+        &mut self,
+        target: &Value,
+        positional: bool,
+        stored: &Value,
+    ) -> Option<Value> {
+        let held = target.deref_container();
+        let held = held.descalarize();
+        let ValueView::Instance { class_name, .. } = held.view() else {
+            return None;
+        };
+        if !is_storage_backed_instance(held) {
+            return None;
+        }
+        let method = match (Self::is_bind_index_value(stored), positional) {
+            (false, true) => "ASSIGN-POS",
+            (false, false) => "ASSIGN-KEY",
+            (true, true) => "BIND-POS",
+            (true, false) => "BIND-KEY",
+        };
+        if self.has_user_method_including_role(class_name.as_str(), method) {
+            return None;
+        }
+        storage_backed_write_target(held, positional)
     }
 }

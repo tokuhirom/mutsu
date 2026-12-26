@@ -45,20 +45,24 @@
 //! And it finds a `:=` to a parameter or a sigilless name (`rebind.rs`), and
 //! a name declared twice in one scope (`redeclared.rs`) or a type in one
 //! package (`redeclared_type.rs`), and a number of the
-//! wrong type for its variable (`literal_type.rs`).
+//! wrong type for its variable (`literal_type.rs`), an attribute's default of
+//! the wrong type (`attribute_default.rs`), and a placeholder whose plain name
+//! its block has used or declared before it (`placeholder.rs`).
 
+mod attribute_default;
 mod errors;
 mod heredoc;
 mod literal_type;
+mod placeholder;
 mod rebind;
 mod redeclared;
 mod redeclared_type;
 mod visit;
 
-pub use errors::{NO_BIND_TARGET, scope_diagnostic_error};
+pub use errors::{NO_BIND_TARGET, non_placeholder_error, scope_diagnostic_error};
 pub(in crate::parser) use redeclared::RedeclarationWorry;
 
-use crate::ast::{ParamDef, Stmt};
+use crate::ast::{ParamDef, SrcSpan, Stmt};
 use crate::ast_visit::VisitMut;
 use std::collections::HashSet;
 
@@ -85,8 +89,21 @@ struct Scope {
     own_packages: HashSet<String>,
     /// The numeric types, with their smileys, of the scalars it declares.
     numeric_types: std::collections::HashMap<String, (literal_type::NumericType, &'static str)>,
+    kind: ScopeKind,
+}
+
+/// What a scope is the scope of.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ScopeKind {
+    Block,
+    /// The body of a `sub`.
+    Sub,
+    /// The body of a method, which takes no placeholders.
+    Method,
     /// The header of a `loop`: its variables are the enclosing scope's.
-    header: bool,
+    Header,
+    /// No block of the source (`placeholder.rs`).
+    Transparent,
 }
 
 impl Scope {
@@ -102,7 +119,7 @@ impl Scope {
             types: std::collections::HashMap::new(),
             own_packages: HashSet::new(),
             numeric_types: std::collections::HashMap::new(),
-            header: false,
+            kind: ScopeKind::Block,
         }
     }
 }
@@ -124,10 +141,23 @@ pub enum ScopeDiagnostic {
     HeredocAmbiguousName(String, i64),
     /// `X::Redeclaration` of the variable `(sigil+name, line)`.
     RedeclaredSymbol(String, i64),
+    /// `X::Redeclaration` of a variable by `(placeholder, line)`.
+    RedeclaredByPlaceholder(String, i64),
+    /// `X::Placeholder::NonPlaceholder`; `routine` in a `sub`.
+    NonPlaceholder {
+        variable: String,
+        placeholder: String,
+        routine: bool,
+        line: i64,
+    },
     /// `X::Redeclaration` of the routine `(name, line)`.
     RedeclaredRoutine(String, i64),
+    /// `X::Redeclaration` of the method `(name, line)`.
+    RedeclaredMethod(String, i64),
     /// `X::Syntax::Number::LiteralType`.
     LiteralType(Box<literal_type::MistypedLiteral>),
+    /// `X::TypeCheck::Attribute::Default`.
+    AttributeDefault(Box<attribute_default::MistypedDefault>),
 }
 
 /// A declaration whose initializer is being walked.
@@ -144,6 +174,8 @@ struct Initializing {
 struct Ctx {
     scopes: Vec<Scope>,
     line: i64,
+    /// The statement the walk is at.
+    statement: SrcSpan,
     /// Declarations whose initializer is being walked, innermost last.
     initializing: Vec<Initializing>,
     /// The keys whose own `where` clause is being walked, innermost last.
@@ -313,6 +345,7 @@ impl UnitScan {
         let mut ctx = Ctx {
             scopes: vec![Scope::new(0)],
             line: 0,
+            statement: SrcSpan::NONE,
             initializing: Vec::new(),
             declaring_where: Vec::new(),
             in_begin: false,
@@ -371,6 +404,10 @@ fn walk_list(stmts: &mut [Stmt], ctx: &mut Ctx) {
 
 /// One statement of a list.
 fn walk_listed(stmt: &mut Stmt, ctx: &mut Ctx) {
+    // The compiler's `my @a := @^a;` declares nothing the source does.
+    if crate::ast::placeholder_names::is_plain_name_bind(stmt) {
+        return;
+    }
     // `my \x = ...` lowers to a `VarDecl` of `x` marked as a sigilless
     // term. The sigilless `x` is a different symbol from `$x`, so the
     // initializer may freely read `$x`.

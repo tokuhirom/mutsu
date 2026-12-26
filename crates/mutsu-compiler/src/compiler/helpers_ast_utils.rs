@@ -642,7 +642,15 @@ impl Compiler {
             };
             if matches!(
                 name.as_str(),
-                "push" | "pop" | "shift" | "unshift" | "append" | "prepend" | "splice" | "return"
+                "push"
+                    | "pop"
+                    | "shift"
+                    | "unshift"
+                    | "append"
+                    | "prepend"
+                    | "splice"
+                    | "die"
+                    | "return"
             ) {
                 self.user_listop_shadows.insert(name);
             }
@@ -728,8 +736,28 @@ impl Compiler {
                 }
             }
         }
+        // What follows a `unit module` is that package's.
+        let outer = (self.current_package.clone(), self.in_unit_package);
         for stmt in stmts {
-            if let Some((name, registered)) = self.scope_type_ahead(stmt) {
+            if let Some(Stmt::Package {
+                name,
+                is_unit: true,
+                ..
+            }) = crate::ast::package_header::declaration(stmt)
+            {
+                self.current_package = self.qualify_package_name(&name.resolve());
+                self.in_unit_package = true;
+            }
+            // An exported type is wrapped with its export.
+            let types = match stmt {
+                crate::ast::sequence!(inner) => inner.as_slice(),
+                _ => std::slice::from_ref(stmt),
+            };
+            let types: Vec<_> = types
+                .iter()
+                .filter_map(|ty| self.scope_type_ahead(ty))
+                .collect();
+            for (name, registered) in types {
                 match self.pending_scope_frame.as_mut() {
                     Some(frame) => frame.note_type_ahead(&name, registered),
                     None => std::rc::Rc::make_mut(&mut self.local_scopes[scope])
@@ -744,6 +772,7 @@ impl Compiler {
                 }
             }
         }
+        (self.current_package, self.in_unit_package) = outer;
     }
 
     /// Record, for this chunk's `EVAL` undeclared-variable check, every
@@ -756,6 +785,7 @@ impl Compiler {
         let mut names: Vec<String> = self
             .enclosing_scopes
             .iter()
+            .chain(self.declaring_scopes.iter())
             .chain(self.local_scopes.iter())
             .flat_map(|frame| frame.all_declared_names())
             // A statement of a package body is compiled apart from the scopes
@@ -766,6 +796,7 @@ impl Compiler {
         names.sort_unstable();
         names.dedup();
         let site = crate::opcode::EvalScope {
+            code_vars: self.code_vars_called_by_name(&names),
             names,
             routines: self.lexsubs_in_scope(),
         };
@@ -1389,13 +1420,18 @@ impl Compiler {
                 ..
             } => {
                 let decl_id = *decl_id;
+                let body_names = crate::opcode::ClassBodyNames::of_body(body);
                 *body = Self::type_decl_shell_body(body, nested);
                 // A nested shell is the compile-time declaration: it applies
                 // the user traits, once (#12708).
                 if !nested {
                     custom_traits.retain(|(t, _)| keep_trait(t));
                 }
-                (decl_id, self.add_class_decl_plan(&shell, pass))
+                let idx = self.add_class_decl_plan(&shell, pass);
+                if let Some(plan) = self.code.class_decl_plans.last_mut() {
+                    plan.body_names = body_names;
+                }
+                (decl_id, idx)
             }
             Stmt::RoleDecl {
                 custom_traits,

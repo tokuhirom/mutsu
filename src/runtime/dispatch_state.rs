@@ -61,6 +61,10 @@ pub(crate) struct DispatchState {
     /// Every call instruction sets it, together with `cur_source_line`; only
     /// the bind of a `*@x` reads it (#23118).
     pub(crate) call_site_bare_args: crate::opcode::BareArgs,
+    /// The same for the value call about to be made: set by whoever calls a
+    /// code object with arguments it knows (`Interpreter::with_bare_call`),
+    /// taken by the call itself, so nothing the callee calls sees it.
+    pub(crate) value_call_bare_args: crate::opcode::BareArgs,
     /// Set while a string interpolation folds its pieces through a user
     /// `infix:<~>` (`exec_string_concat_op`, #15932): an interpolation inside
     /// that candidate's own body stringifies plainly instead of re-entering it.
@@ -234,7 +238,7 @@ pub(crate) struct DispatchState {
     /// method, closure, builtin and re-dispatch paths that no `CallSite`
     /// carries (ADR-21711 Amendment 2). The named-sub path hands them in
     /// its `CallSite` instead.
-    pub(crate) call_arg_sources: Option<std::sync::Arc<Vec<Option<String>>>>,
+    pub(crate) call_arg_sources: Option<std::sync::Arc<crate::opcode::ArgSourceNames>>,
     /// Companion to [`Self::call_arg_sources`]: the compiler-baked
     /// `arg-source name -> caller local slot` for the current call, decoded
     /// from the `Pair(name, Int(slot))` arg-source entries. Set alongside the

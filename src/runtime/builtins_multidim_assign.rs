@@ -12,7 +12,7 @@ impl Interpreter {
     /// subscript is of the other kind: an Array does no Associative, and a Hash
     /// is the one element of itself, so index 0 assigns the attribute. `None`
     /// for a store the container takes.
-    // Cost: O(1), besides the assignment for index 0.
+    // Cost: as `one_item_store_target`, besides the assignment for index 0.
     fn store_under_other_subscript(
         &mut self,
         call: &crate::lvalue_call_values::ValueIndexAssignMethodArgs<'_>,
@@ -31,16 +31,27 @@ impl Interpreter {
                 None
             };
         }
-        let ValueView::Int(at) = index.view() else {
-            return None;
-        };
-        if !Self::holds_keyed_container(held) {
+        if !matches!(
+            index.view(),
+            ValueView::Int(_) | ValueView::Sub(_) | ValueView::Whatever
+        ) || !Self::holds_keyed_container(held)
+        {
             return None;
         }
-        if at != 0 {
-            return Some(Err(RuntimeError::out_of_range("Index", index.clone(), "0..0")));
-        }
-        Some(self.assign_accessor_itself(call, value))
+        use crate::vm::vm_one_item_subscript::{OneItemStore, empty_slice_value};
+        Some(match self.one_item_store_target(held, index) {
+            Ok(OneItemStore::Item) => self.assign_accessor_itself(call, value),
+            Ok(OneItemStore::Slice(0)) => Ok(empty_slice_value()),
+            Ok(OneItemStore::Slice(1)) => {
+                let first = crate::runtime::utils::value_to_list(value);
+                let first = first.into_iter().next().unwrap_or(Value::NIL);
+                self.assign_accessor_itself(call, &first)
+            }
+            Ok(OneItemStore::Slice(_) | OneItemStore::Pairs) => {
+                Err(RuntimeError::new("Cannot assign to an immutable value"))
+            }
+            Err(err) => Err(err),
+        })
     }
 
     /// `$obj.a = value` for the accessor of an element store.

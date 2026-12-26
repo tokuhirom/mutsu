@@ -105,6 +105,8 @@ pub(crate) fn value_succ(v: &Value) -> Option<Value> {
             superscript_step(&s, 1).unwrap_or_else(|| crate::value::str_increment::string_succ(&s)),
         ),
         ValueView::Mixin(inner, _) => return value_succ(inner),
+        // An item (`5.item`) steps from what it holds.
+        ValueView::Scalar(inner) => return value_succ(inner),
         _ => return None,
     })
 }
@@ -133,6 +135,8 @@ pub(crate) fn value_pred(v: &Value) -> Option<Value> {
             None => decrement_failure(),
         },
         ValueView::Mixin(inner, _) => return value_pred(inner),
+        // An item (`5.item`) steps from what it holds.
+        ValueView::Scalar(inner) => return value_pred(inner),
         _ => return None,
     })
 }

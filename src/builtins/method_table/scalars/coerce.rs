@@ -147,7 +147,10 @@ pub(crate) fn cannot_convert_to_int_failure(source: &Value, f: f64) -> Value {
         Value::str(format!("Cannot convert {label} to Int")),
     );
     attrs.insert("source".to_string(), source.clone());
-    attrs.insert("target".to_string(), Value::str_from("Int"));
+    attrs.insert(
+        "target".to_string(),
+        Value::package(crate::symbol::Symbol::intern("Int")),
+    );
     let ex = Value::make_instance(crate::sym!("X::Numeric::CannotConvert"), attrs);
     let mut failure_attrs = std::collections::HashMap::new();
     failure_attrs.insert("exception".to_string(), ex);

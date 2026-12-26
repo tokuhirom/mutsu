@@ -14,6 +14,18 @@ pub(crate) fn slurped_elements(args: &[Value]) -> Vec<Value> {
     items
 }
 
+/// A shaped array has a fixed size, whoever calls `operation` on it.
+// Cost: O(1).
+fn refuse_shaped(args: &[Value], operation: &str) -> Result<(), RuntimeError> {
+    let shaped = args.first().is_some_and(|array| {
+        matches!(array.view(), ValueView::Array(_, crate::value::ArrayKind::Shaped))
+    });
+    if shaped {
+        return Err(RuntimeError::illegal_on_fixed_dimension_array(operation));
+    }
+    Ok(())
+}
+
 impl Interpreter {
     /// `args` as the parameters of the core routine `name` bind them, see
     /// [`crate::builtins::parameters`]. The deferred `Seq`s among several
@@ -103,10 +115,17 @@ impl Interpreter {
         Ok(Value::array(slurped_elements(args)))
     }
 
-    pub(super) fn builtin_shift(&self, args: &[Value]) -> Result<Value, RuntimeError> {
+    /// The subs `pop(@a)` and `shift(@a)`: the method on the one argument,
+    /// which has to bind an `@` parameter.
+    // Cost: O(1) amortized for an array, or that of the argument's own method.
+    pub(super) fn builtin_pop_or_shift(
+        &mut self,
+        name: &str,
+        args: &[Value],
+    ) -> Result<Value, RuntimeError> {
         if args.is_empty() {
-            let msg = "X::TypeCheck::Argument: Calling shift(Any) will never work with declared signature ($)".to_string();
-            let mut attrs = std::collections::HashMap::new();
+            let msg = format!("Calling {name}() will never work with signature of the proto ($, *%)");
+            let mut attrs = StdHashMap::new();
             attrs.insert("message".to_string(), Value::str(msg.clone()));
             let ex = Value::make_instance(crate::sym!("X::TypeCheck::Argument"), attrs);
             let mut err = RuntimeError::new(msg);
@@ -119,57 +138,8 @@ impl Interpreter {
                 args.len()
             )));
         }
-        Ok(match args.first().cloned().and_then(|v| v.into_array()) {
-            Some((mut items, _)) => {
-                if items.is_empty() {
-                    make_empty_array_failure("shift")
-                } else {
-                    // Write through the shared node: the arg is the caller's
-                    // own array container (container identity, §3) — a COW
-                    // detach here would silently drop the removal.
-                    crate::value::gc_data_mut(&mut items).remove(0)
-                }
-            }
-            _ => make_empty_array_failure("shift"),
-        })
-    }
-
-    pub(super) fn builtin_pop(&self, args: &[Value]) -> Result<Value, RuntimeError> {
-        if args.is_empty() {
-            let msg =
-                "Calling pop() will never work with signature of the proto ($, *%)".to_string();
-            let mut attrs = StdHashMap::new();
-            attrs.insert("message".to_string(), Value::str(msg.clone()));
-            let ex = Value::make_instance(crate::sym!("X::TypeCheck::Argument"), attrs);
-            let mut err = RuntimeError::new(msg);
-            err.exception = Some(Box::new(ex));
-            return Err(err);
-        }
-        if args.len() > 1 {
-            return Err(RuntimeError::new(format!(
-                "Too many positionals passed to pop; expected 1 argument but got {}",
-                args.len()
-            )));
-        }
-        if let Some(v) = args.first()
-            && let ValueView::Array(_, kind) = v.view()
-            && kind.is_lazy()
-        {
-            return Err(RuntimeError::cannot_lazy("pop"));
-        }
-        Ok(match args.first().cloned().and_then(|v| v.into_array()) {
-            Some((mut items, _)) => {
-                if items.is_empty() {
-                    make_empty_array_failure("pop")
-                } else {
-                    // Same shared-node write-through as `builtin_shift` above.
-                    crate::value::gc_data_mut(&mut items)
-                        .pop()
-                        .unwrap_or(Value::NIL)
-                }
-            }
-            _ => make_empty_array_failure("pop"),
-        })
+        refuse_shaped(args, name)?;
+        self.call_function_fallback(name, args)
     }
 
     pub(super) fn builtin_join(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
@@ -276,7 +246,7 @@ impl Interpreter {
             return Ok(());
         }
         let children: Vec<Value> = match v.view() {
-            ValueView::Seq(body) => {
+            ValueView::Seq(body) | ValueView::HyperSeq(body) | ValueView::RaceSeq(body) => {
                 if body.awaits_vm_reify() {
                     self.reify_seq_body(&body)?
                 } else {
@@ -460,6 +430,22 @@ impl Interpreter {
             _ => slurped_elements(args),
         };
         Ok(Value::array(result))
+    }
+
+    /// `circumfix:<[ ]>(LIST)`, the routine behind `[LIST]`: a lone argument
+    /// gives its elements unless it is in a `$` container.
+    // Cost: O(n), n = elements.
+    pub(super) fn builtin_array_circumfix(args: &[Value]) -> Value {
+        let elements = match args {
+            [list] if !matches!(list.view(), ValueView::Scalar(_))
+                && !matches!(list.view(), ValueView::Array(_, kind) if kind.is_itemized())
+                && !list.hash_is_itemized() =>
+            {
+                Self::value_to_list(list)
+            }
+            _ => args.to_vec(),
+        };
+        Value::real_array(elements)
     }
 
     /// The words of a word quote (`«a $x»`): an interpolated one gives as many
@@ -717,7 +703,11 @@ impl Interpreter {
         if positional.is_empty() {
             return Ok(Value::array(Vec::new()));
         }
-        let target = if positional.len() == 1 {
+        // A lone Junction is one value of the list (`+values` takes it whole):
+        // as the invocant it would thread.
+        let target = if positional.len() == 1
+            && Self::extract_junction_from_arg(&positional[0]).is_none()
+        {
             positional.pop().unwrap_or(Value::NIL)
         } else {
             Value::array(positional)

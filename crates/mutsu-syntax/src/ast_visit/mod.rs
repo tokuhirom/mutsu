@@ -19,7 +19,6 @@
 //!   `tr///` tables, version strings, messages) is not a name and is never
 //!   reported, so a string literal `"return"` cannot look like a `return`.
 
-mod legacy_args;
 pub mod require_targets;
 mod visit_mut;
 mod walk_decl;
@@ -32,14 +31,15 @@ mod walk_source;
 mod walk_stmt;
 pub use walk_source::{walk_routine_traits, walk_signature_decl, walk_signature_var};
 
-pub use legacy_args::legacy_arg_writes;
 pub use visit_mut::{VisitMut, walk_param_mut, walk_regex_node_mut, walk_regex_tree_mut};
 use visit_mut::{exprs_mut, params_mut, traits_mut};
 use visit_mut::{walk_call_arg_mut, walk_handle_spec_mut};
 pub use walk_expr::walk_expr;
 pub use walk_mut_expr::walk_expr_mut;
 pub use walk_mut_stmt::{walk_stmt_mut, walk_stmts_mut};
-pub use walk_parsed::{walk_parsed, walk_parsed_expr, walk_parsed_expr_mut, walk_parsed_mut};
+pub use walk_parsed::{
+    walk_parsed, walk_parsed_block, walk_parsed_expr, walk_parsed_expr_mut, walk_parsed_mut,
+};
 pub use walk_stmt::{walk_stmt, walk_stmts};
 
 use crate::ast::host_value::HostName;
@@ -143,6 +143,11 @@ pub trait Visit<'ast> {
     /// body. Every body the default recursion reaches arrives here as the
     /// sibling list it is, so an analysis that judges statements against
     /// their siblings (a duplicate declaration in one scope) overrides this.
+    /// A block of a [`crate::ast::parsed::ParsedStmt`], its parameters included.
+    fn visit_parsed_block(&mut self, block: &'ast crate::ast::parsed::ParsedBlock) {
+        walk_parsed::walk_parsed_block(self, block);
+    }
+
     fn visit_stmts(&mut self, body: &'ast [Stmt]) {
         walk_stmts(self, body);
     }

@@ -64,7 +64,7 @@ impl Interpreter {
             return None;
         }
         let name = arg_sources?.first()?.as_ref()?;
-        if name.contains('=') {
+        if name.contains('=') || Self::is_named_value(arg.unwrap_varref(), name) {
             return None;
         }
         // A dynamic scalar (`*V`) is a plain scalar of the frame that declared
@@ -79,6 +79,44 @@ impl Interpreter {
             .then(|| name.clone())
     }
 
+
+    /// Whether what the call passes shows if the sole argument is a container
+    /// (`TopicArgSite::value_decides`): anything but a `$` variable or an
+    /// attribute, which reach the call as their value.
+    // Cost: O(1).
+    pub(crate) fn topic_value_decides(
+        args: &[Value],
+        arg_sources: Option<&Vec<Option<String>>>,
+        denotes_container: impl FnOnce(&str) -> bool,
+    ) -> bool {
+        let Some(name) = arg_sources
+            .and_then(|sources| sources.first())
+            .and_then(Option::as_deref)
+        else {
+            return true;
+        };
+        if crate::runtime::term_names::term_spelling(name).is_some() {
+            return !denotes_container(name);
+        }
+        name.starts_with(['@', '%', '&'])
+            || args
+                .first()
+                .is_some_and(|arg| Self::is_named_value(arg.unwrap_varref(), name))
+    }
+
+    /// Whether `value` is what the bareword `name` names: a type object or an
+    /// enum value of that name, which the call site cannot tell from a
+    /// variable's.
+    // Cost: O(l), l = the length of the name.
+    fn is_named_value(value: &Value, name: &str) -> bool {
+        match value.view() {
+            ValueView::Package(package) => {
+                crate::qualified::unqualified_part(package).as_str() == name
+            }
+            ValueView::Enum { key, .. } => key.as_str() == name,
+            _ => value.is_iteration_end() && name == "IterationEnd",
+        }
+    }
 
     /// Whether a string pair of this name is the callsite-line marker
     /// ([`Self::is_callsite_line_marker`]).
@@ -371,7 +409,10 @@ impl crate::runtime::dispatch_state::DispatchState {
     pub(crate) fn take_pending_call_arg_sources(&mut self) -> Option<Vec<Option<String>>> {
         self.call_arg_sources
             .take()
-            .map(|shared| std::sync::Arc::try_unwrap(shared).unwrap_or_else(|shared| (*shared).clone()))
+            .map(|shared| match std::sync::Arc::try_unwrap(shared) {
+                Ok(sources) => sources.into_names(),
+                Err(shared) => (**shared).clone(),
+            })
     }
 
     /// [`Self::take_pending_call_arg_sources`] for a reader that only borrows
@@ -379,7 +420,7 @@ impl crate::runtime::dispatch_state::DispatchState {
     // Cost: O(1).
     pub(crate) fn take_pending_call_arg_sources_shared(
         &mut self,
-    ) -> Option<std::sync::Arc<Vec<Option<String>>>> {
+    ) -> Option<std::sync::Arc<crate::opcode::ArgSourceNames>> {
         self.call_arg_sources.take()
     }
 
@@ -392,14 +433,14 @@ impl crate::runtime::dispatch_state::DispatchState {
     // Cost: O(1), one refcount bump.
     pub(crate) fn pending_call_arg_sources_handle(
         &self,
-    ) -> Option<std::sync::Arc<Vec<Option<String>>>> {
+    ) -> Option<std::sync::Arc<crate::opcode::ArgSourceNames>> {
         self.call_arg_sources.clone()
     }
 }
 
 impl crate::runtime::dispatch_state::DispatchState {
     pub(crate) fn set_pending_call_arg_sources(&mut self, sources: Option<Vec<Option<String>>>) {
-        self.call_arg_sources = sources.map(std::sync::Arc::new);
+        self.call_arg_sources = sources.map(crate::opcode::ArgSourceNames::shared);
     }
 
     /// [`Self::set_pending_call_arg_sources`] for a call site that keeps using
@@ -407,7 +448,7 @@ impl crate::runtime::dispatch_state::DispatchState {
     /// and every name in it.
     pub(crate) fn set_pending_call_arg_sources_shared(
         &mut self,
-        sources: Option<std::sync::Arc<Vec<Option<String>>>>,
+        sources: Option<std::sync::Arc<crate::opcode::ArgSourceNames>>,
     ) {
         self.call_arg_sources = sources;
     }
@@ -422,7 +463,7 @@ impl crate::runtime::dispatch_state::DispatchState {
     }
 
     pub(crate) fn pending_call_arg_sources(&self) -> Option<&Vec<Option<String>>> {
-        self.call_arg_sources.as_deref()
+        self.call_arg_sources.as_deref().map(|sources| &**sources)
     }
 
     /// The shared container the caller's `index`-th positional argument names,

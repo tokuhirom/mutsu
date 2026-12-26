@@ -21,7 +21,7 @@ impl Interpreter {
                 // A bare type object keeps the existing "" (rakudo rejects it
                 // outright); everything else is a real `Cool` value.
                 ValueView::Package(_) => String::new(),
-                _ => self.render_str_value(v),
+                _ => self.render_str_value_checked(v)?,
             },
         };
         // Raku's `sprintf($format, *@args)` slurps its arguments, so every
@@ -78,7 +78,7 @@ impl Interpreter {
             };
             if !spec.eq_ignore_ascii_case(&'s') {
                 let arg = arg.clone();
-                if let Some(number) = self.sprintf_number(&arg, spec)? {
+                if let Some(number) = self.sprintf_number(&arg, spec, fmt, actual_args)? {
                     actual_args[idx] = number;
                 }
                 continue;

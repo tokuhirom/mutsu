@@ -352,10 +352,12 @@ pub fn walk_stmt<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, s: &'ast Stmt) {
             is_my: _,
             base_type,
             roles,
+            custom_traits,
             complaint,
             language_version: _,
             decl_id: _,
         } => {
+            traits(v, custom_traits);
             if let Some(block) = complaint {
                 v.visit_expr(block);
             }

@@ -277,8 +277,9 @@ pub fn parse_compound_assign_rhs_mode(
     }
 }
 
-/// The right-hand side of an item assignment. `=>` is an item assignment
-/// itself, and right-associative: `$c.h = 1 => 2` assigns the pair.
+/// The right-hand side of an item assignment, or one operand of a list infix.
+/// `=>` is an item assignment itself, and right-associative: `$c.h = 1 => 2`
+/// assigns the pair, and `1 X 2 => 3` crosses with it.
 // Cost: O(n), n = length of the operand.
 pub(super) fn item_assignment_rhs(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
     let (rest, expr) = item_expr(input, mode)?;
@@ -310,7 +311,6 @@ pub fn parse_assignment_rhs_mode(input: &str, mode: ExprMode) -> PResult<'_, Exp
     // it wrongly folded the word-logical into the RHS, storing the tail value;
     // see logic.rs `assign_not_expr_mode`.)
     let (rest, first) = list_infix_top(input, mode)?;
-    let (rest, first) = with_fat_arrow(input, rest, first)?;
     let (r, _) = ws(rest)?;
     if !r.starts_with(',') || r.starts_with(",,") {
         return Ok((rest, first));
@@ -325,7 +325,6 @@ pub fn parse_assignment_rhs_mode(input: &str, mode: ExprMode) -> PResult<'_, Exp
             return Ok((r2, finalize_assignment_rhs_list(items)));
         }
         let (r3, next) = list_infix_top(r2, mode)?;
-        let (r3, next) = with_fat_arrow(r2, r3, next)?;
         items.push(next);
         let (r3, _) = ws(r3)?;
         if !r3.starts_with(',') || r3.starts_with(",,") {

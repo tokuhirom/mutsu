@@ -1,5 +1,5 @@
 mod op_class;
-pub use op_class::{no_infix_at, no_tight_infix_at, note_user_infix_symbol};
+pub use op_class::{any_user_infix, no_infix_at, no_tight_infix_at, note_user_infix_symbol};
 mod operators;
 pub(in crate::parser) use operators::parse_word_logical_op;
 pub(in crate::parser) use precedence::{feed_tail, starts_with_feed};
@@ -157,56 +157,11 @@ pub(super) fn expression_no_feed(input: &str) -> PResult<'_, Expr> {
         let (rest, expr) = ternary(input)?;
         let (rest, mut expr) =
             list_infix_after_conditional(input, rest, expr, operators::ExprMode::Full)?;
-        // Handle => (fat arrow / pair constructor) - lower precedence than ternary
-        let (r, _) = ws(rest)?;
-        if r.starts_with("=>") && !r.starts_with("==>") {
-            let r = &r[2..];
-            let (r, _) = ws(r)?;
-            let (r, value) = parse_fat_arrow_value(r)?;
-            // Auto-quote bareword on LHS of => only for plain barewords.
-            // Parenthesized forms like `(Mu) => 4` must preserve the original value key.
-            //
-            // `consumed_span` rather than an `input.len() - rest.len()` subtraction:
-            // a heredoc left-hand side with trailing code on its marker line
-            // (`qq:to/E/ => 1`) resumes the parse on a freshly built buffer, so
-            // `rest` is not a tail slice of `input` and the subtraction lands at an
-            // arbitrary offset — a mid-character one panics (#7954). Every use below
-            // only inspects the START of the span, so falling back to the whole
-            // `input` answers each of them identically.
-            let consumed = consumed_span(input, rest).unwrap_or(input);
-            // A qualified name (`Bool::True`, `Foo::Bar`) is NOT autoquoted — it is
-            // evaluated to its value, so `Bool::True => "a"` has the Bool *value*
-            // as its (positional) key, matching raku.
-            //
-            // A leading-`::` pseudo-package form (`::V`) is the same: it is a symbol
-            // lookup that must be evaluated to its value (`my constant V = 'x';
-            // ::V => 42` keys on 'x', not "V"). The `::` prefix is stripped during
-            // term parsing, so `::V` reaches here as `BareWord("V")` — the AST alone
-            // cannot distinguish it from a plain `V`. Detect it from the raw LHS
-            // source text instead.
-            let leading_colons = consumed.trim_start().starts_with("::");
-            let is_bareword = !leading_colons
-                && matches!(&expr, Expr::BareWord(name) if fat_arrow_quotable(name));
-            let left = match expr {
-                Expr::BareWord(ref name)
-                    if !consumed.trim_start().starts_with('(')
-                        && !leading_colons
-                        && fat_arrow_quotable(name) =>
-                {
-                    Expr::Literal(crate::ast::Literal::str(name.clone()))
-                }
-                _ => expr,
-            };
-            let pair = Expr::Binary {
-                left: Box::new(left),
-                op: TokenKind::FatArrow,
-                right: Box::new(value),
-                form: Default::default(),
-            };
-            // Non-bareword keys (quoted strings, expressions) produce positional pairs,
-            // not named arguments. Bareword keys (a => 3) are named arguments.
-            let result = fat_arrow_result(is_bareword, pair);
-            return precedence::word_logical_after_pair(r, result);
+        // `=>` is looser than the conditional.
+        if let Some((r, pair)) = fat_arrow_pair(input, rest, &expr)? {
+            let (r, expr) =
+                precedence::list_infix_after(input, r, pair, operators::ExprMode::Full)?;
+            return precedence::word_logical_after_pair(r, expr);
         }
         expr = wrap_composition_checked(input, expr)?;
         // Wrap WhateverCode expressions in a lambda, but not bare * (Whatever).
@@ -235,7 +190,8 @@ pub(super) fn expression_no_feed(input: &str) -> PResult<'_, Expr> {
         // An `s[...] = …` term of this expression reads its sigil.
         crate::ast::left_sigil::mark_substitutions(input, &mut expr);
         (rest, expr)
-    });
+    })
+    .map_err(|err| precedence::at_expression(err, input));
     if memoize {
         EXPR_MEMO.store(input, &result);
     }
@@ -295,35 +251,8 @@ fn absorb_colonpair_adverbs<'a>(input: &str, rest: &'a str, first: Expr) -> PRes
 /// wrapping as [`expression`].
 pub(in crate::parser) fn expression_no_assign(input: &str) -> PResult<'_, Expr> {
     let (rest, expr) = precedence::ternary_no_assign(input)?;
-    let (r, _) = ws(rest)?;
-    if r.starts_with("=>") && !r.starts_with("==>") {
-        let r = &r[2..];
-        let (r, _) = ws(r)?;
-        let (r, value) = parse_fat_arrow_value(r)?;
-        let consumed = consumed_span(input, rest).unwrap_or(input);
-        // A leading-`::` pseudo-package form (`::V`) is a symbol lookup evaluated to
-        // its value, not autoquoted (see the note in `expression`).
-        let leading_colons = consumed.trim_start().starts_with("::");
-        let is_bareword =
-            !leading_colons && matches!(&expr, Expr::BareWord(name) if fat_arrow_quotable(name));
-        let left = match expr {
-            Expr::BareWord(ref name)
-                if !consumed.trim_start().starts_with('(')
-                    && !leading_colons
-                    && fat_arrow_quotable(name) =>
-            {
-                Expr::Literal(crate::ast::Literal::str(name.clone()))
-            }
-            _ => expr,
-        };
-        let pair = Expr::Binary {
-            left: Box::new(left),
-            op: TokenKind::FatArrow,
-            right: Box::new(value),
-            form: Default::default(),
-        };
-        let result = fat_arrow_result(is_bareword, pair);
-        return precedence::word_logical_after_pair(r, result);
+    if let Some((r, pair)) = fat_arrow_pair(input, rest, &expr)? {
+        return precedence::word_logical_after_pair(r, pair);
     }
     no_assign_term(input, rest, expr)
 }
@@ -405,33 +334,8 @@ pub(in crate::parser) fn arglist_sequence_operand(input: &str) -> PResult<'_, Ex
 
 fn arglist_item_in_mode(input: &str, mode: operators::ExprMode) -> PResult<'_, Expr> {
     let (rest, mut expr) = precedence::list_infix_top(input, mode)?;
-    let (r, _) = ws(rest)?;
-    if r.starts_with("=>") && !r.starts_with("==>") {
-        let r = &r[2..];
-        let (r, _) = ws(r)?;
-        let (r, value) = parse_fat_arrow_value(r)?;
-        let consumed = consumed_span(input, rest).unwrap_or(input);
-        let leading_colons = consumed.trim_start().starts_with("::");
-        let is_bareword =
-            !leading_colons && matches!(&expr, Expr::BareWord(name) if fat_arrow_quotable(name));
-        let left = match expr {
-            Expr::BareWord(ref name)
-                if !consumed.trim_start().starts_with('(')
-                    && !leading_colons
-                    && fat_arrow_quotable(name) =>
-            {
-                Expr::Literal(crate::ast::Literal::str(name.clone()))
-            }
-            _ => expr,
-        };
-        let pair = Expr::Binary {
-            left: Box::new(left),
-            op: TokenKind::FatArrow,
-            right: Box::new(value),
-            form: Default::default(),
-        };
-        let result = fat_arrow_result(is_bareword, pair);
-        return Ok((r, result));
+    if let Some((r, pair)) = fat_arrow_pair(input, rest, &expr)? {
+        return precedence::list_infix_after(input, r, pair, mode);
     }
     expr = wrap_composition_checked(input, expr)?;
     if should_wrap_whatevercode(&expr) {
@@ -464,7 +368,8 @@ pub(in crate::parser) fn item_assignment_value(input: &str) -> PResult<'_, Expr>
 }
 
 pub(in crate::parser) fn expression_no_sequence(input: &str) -> PResult<'_, Expr> {
-    let (rest, expr) = expression_no_sequence_or_feed(input)?;
+    let (rest, expr) = expression_no_sequence_or_feed(input)
+        .map_err(|err| precedence::at_expression(err, input))?;
     precedence::feed_tail(rest, expr)
 }
 
@@ -476,35 +381,9 @@ pub(in crate::parser) fn expression_no_sequence_or_feed(input: &str) -> PResult<
     let mode = operators::ExprMode::NoSequence;
     let (rest, expr) = precedence::ternary_mode(input, mode)?;
     let (rest, mut expr) = list_infix_after_conditional(input, rest, expr, mode)?;
-    let (r, _) = ws(rest)?;
-    if r.starts_with("=>") && !r.starts_with("==>") {
-        let r = &r[2..];
-        let (r, _) = ws(r)?;
-        let (r, value) = parse_fat_arrow_value(r)?;
-        let consumed = consumed_span(input, rest).unwrap_or(input);
-        // A leading-`::` pseudo-package form (`::V`) is a symbol lookup evaluated to
-        // its value, not autoquoted (see the note in `expression`).
-        let leading_colons = consumed.trim_start().starts_with("::");
-        let is_bareword =
-            !leading_colons && matches!(&expr, Expr::BareWord(name) if fat_arrow_quotable(name));
-        let left = match expr {
-            Expr::BareWord(ref name)
-                if !consumed.trim_start().starts_with('(')
-                    && !leading_colons
-                    && fat_arrow_quotable(name) =>
-            {
-                Expr::Literal(crate::ast::Literal::str(name.clone()))
-            }
-            _ => expr,
-        };
-        let pair = Expr::Binary {
-            left: Box::new(left),
-            op: TokenKind::FatArrow,
-            right: Box::new(value),
-            form: Default::default(),
-        };
-        let result = fat_arrow_result(is_bareword, pair);
-        return precedence::word_logical_after_pair(r, result);
+    if let Some((r, pair)) = fat_arrow_pair(input, rest, &expr)? {
+        let (r, expr) = precedence::list_infix_after(input, r, pair, mode)?;
+        return precedence::word_logical_after_pair(r, expr);
     }
     expr = wrap_composition_checked(input, expr)?;
     // Keep bare `*` as Whatever (Inf). Only wrap true WhateverCode expressions.
@@ -582,7 +461,8 @@ pub fn wrap_finished_expr(expr: Expr) -> Expr {
 /// where `grep $_ == 1, 1, 2, 3` parses as `grep(($_ == 1), 1, 2, 3)` and
 /// `@a ==> grep {...} ==> @b` keeps the feed operators outside of grep's arguments.
 pub(in crate::parser) fn listop_arg_expr(input: &str) -> PResult<'_, Expr> {
-    let (rest, expr) = precedence::ternary_mode(input, operators::ExprMode::ListopArg)?;
+    let (rest, expr) = precedence::ternary_mode(input, operators::ExprMode::ListopArg)
+        .map_err(|err| precedence::at_expression(err, input))?;
     let (r, _) = ws(rest)?;
 
     // `assign_not_expr_mode` deliberately leaves compound assignment for the
@@ -615,34 +495,8 @@ pub(in crate::parser) fn listop_arg_expr(input: &str) -> PResult<'_, Expr> {
         }
     }
 
-    if r.starts_with("=>") && !r.starts_with("==>") {
-        let r = &r[2..];
-        let (r, _) = ws(r)?;
-        let (r, value) = parse_fat_arrow_value(r)?;
-        let consumed = consumed_span(input, rest).unwrap_or(input);
-        // A leading-`::` pseudo-package form (`::V`) is a symbol lookup evaluated to
-        // its value, not autoquoted (see the note in `expression`).
-        let leading_colons = consumed.trim_start().starts_with("::");
-        let is_bareword =
-            !leading_colons && matches!(&expr, Expr::BareWord(name) if fat_arrow_quotable(name));
-        let left = match expr {
-            Expr::BareWord(ref name)
-                if !consumed.trim_start().starts_with('(')
-                    && !leading_colons
-                    && fat_arrow_quotable(name) =>
-            {
-                Expr::Literal(crate::ast::Literal::str(name.clone()))
-            }
-            _ => expr,
-        };
-        let pair = Expr::Binary {
-            left: Box::new(left),
-            op: TokenKind::FatArrow,
-            right: Box::new(value),
-            form: Default::default(),
-        };
-        let result = fat_arrow_result(is_bareword, pair);
-        return Ok((r, result));
+    if let Some(pair) = fat_arrow_pair(input, rest, &expr)? {
+        return Ok(pair);
     }
     Ok((rest, wrap_finished_expr_at(expr, input, rest)))
 }
@@ -738,7 +592,8 @@ pub(in crate::parser) fn fat_arrow_pair<'a>(
 }
 
 pub(in crate::parser) fn call_arg_expr(input: &str) -> PResult<'_, Expr> {
-    let (rest, expr) = precedence::call_arg_expr(input)?;
+    let (rest, expr) =
+        precedence::call_arg_expr(input).map_err(|err| precedence::at_expression(err, input))?;
     let (rest, mut expr) = with_assigned_items(rest, expr)?;
     if let Some((r, pair)) = fat_arrow_pair(input, rest, &expr)? {
         return Ok((r, pair));
@@ -789,7 +644,53 @@ fn fat_arrow_result(is_bareword: bool, pair: Expr) -> Expr {
     {
         return Expr::curry(pair);
     }
+    if declares_pair_infix() {
+        return declared_pair_call(pair);
+    }
     Expr::PositionalPair(Box::new(mark_quoted_key(pair)))
+}
+
+/// Whether the program declared an `infix:«=>»` of its own.
+// Cost: O(1) unless some infix is declared; then O(s), s = enclosing scopes.
+fn declares_pair_infix() -> bool {
+    any_user_infix() && crate::parser::stmt::simple::is_user_defined_infix("=>")
+}
+
+/// `KEY => VALUE` as a call of the declared `infix:«=>»`; `@a[0] = 1 => 2`
+/// assigns what the call answers.
+// Cost: O(1).
+fn declared_pair_call(pair: Expr) -> Expr {
+    let Expr::Binary {
+        left,
+        op: TokenKind::FatArrow,
+        right,
+        ..
+    } = pair
+    else {
+        return pair;
+    };
+    let call = |left: Box<Expr>| Expr::InfixFunc {
+        name: "=>".to_string(),
+        left,
+        right: vec![*right],
+        modifier: None,
+    };
+    match *left {
+        Expr::IndexAssign {
+            target,
+            index,
+            value,
+            is_positional,
+            spelling,
+        } => Expr::IndexAssign {
+            target,
+            index,
+            value: Box::new(call(value)),
+            is_positional,
+            spelling,
+        },
+        left => call(Box::new(left)),
+    }
 }
 
 /// `"a" => 1`: a pair whose key is a quoted string literal is rakudo's
@@ -978,16 +879,18 @@ fn reassociated_fat_arrow_pair(left: Expr, value: Expr) -> Expr {
         && fat_arrow_curries(left, right)
     {
         Expr::curry(pair)
+    } else if declares_pair_infix() {
+        declared_pair_call(pair)
     } else {
         Expr::PositionalPair(Box::new(pair))
     }
 }
 
 pub(in crate::parser) fn parse_fat_arrow_value(input: &str) -> PResult<'_, Expr> {
-    // Fat arrow (=>) has lower precedence than ternary (??!!),
-    // so the RHS should be parsed at ternary level, without the word-logicals,
-    // which are looser than the pair (`1 => 2 and 3`).
-    let (rest, value) = precedence::conditional_mode(input, operators::ExprMode::Full)?;
+    // `=>` is an item assignment: its value holds a conditional or another
+    // assignment, but no list infix (`1 => 2 X 3` is `(1 => 2) X 3`) and no
+    // word-logical (`1 => 2 and 3`).
+    let (rest, value) = precedence::item_expr(input, operators::ExprMode::Full)?;
     fat_arrow_tail(rest, value)
 }
 
@@ -1000,6 +903,17 @@ fn fat_arrow_tail(rest: &str, key: Expr) -> PResult<'_, Expr> {
     }
     let (r, _) = ws(&r[2..])?;
     let (r, right) = parse_fat_arrow_value(r)?;
+    if declares_pair_infix() && !matches!(key, Expr::BareWord(_)) {
+        return Ok((
+            r,
+            declared_pair_call(Expr::Binary {
+                left: Box::new(key),
+                op: TokenKind::FatArrow,
+                right: Box::new(right),
+                form: Default::default(),
+            }),
+        ));
+    }
     Ok((
         r,
         key_of_reversed_pair(Expr::Binary {
@@ -1072,6 +986,12 @@ fn key_of_reversed_pair(pair: Expr) -> Expr {
 
 pub(in crate::parser) fn term_expr(input: &str) -> PResult<'_, Expr> {
     postfix::prefix_expr(input)
+}
+
+/// The infix word or declared infix symbol `input` opens with, and its length.
+// Cost: O(s), s = enclosing parser scopes.
+pub(in crate::parser) fn parse_custom_infix_word_pub(input: &str) -> Option<(String, usize)> {
+    precedence::parse_custom_infix_word(input)
 }
 
 /// Returns true when `input` begins with a loose word-logical operator

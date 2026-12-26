@@ -157,13 +157,20 @@ impl Interpreter {
                 self.call_sub_value(cb, vec![])?;
             }
         }
-        // `Tap.new(&on-close)`: its block runs on every close.
-        if let Some(on_close) = attributes
-            .get(crate::runtime::native_ctor::TAP_ON_CLOSE)
-            .filter(|cb| cb.as_sub().is_some())
-            .cloned()
-        {
-            self.call_sub_value(on_close, vec![])?;
+        // `Tap.new(&on-close)`: its block runs on every close, as the
+        // `.on-close` callbacks of a static supply do.
+        match attributes.get(crate::runtime::native_ctor::TAP_ON_CLOSE) {
+            Some(cb) if cb.as_sub().is_some() => {
+                self.call_sub_value(cb.clone(), vec![])?;
+            }
+            Some(list) => {
+                let callbacks =
+                    crate::runtime::react_whenever::value_array_items(list).unwrap_or_default();
+                for cb in callbacks {
+                    self.call_sub_value(cb, vec![])?;
+                }
+            }
+            None => {}
         }
         Ok(Value::TRUE)
     }
@@ -324,7 +331,7 @@ impl Interpreter {
                     // `Interpreter` by value is a large struct each move
                     // copies (~18k instructions per move per cue).
                     let mut thread_interp =
-                        Box::new(self.fork_for_callback());
+                        Box::new(self.fork_for_new_dynamic_scope());
                     // Track the spawned task so `$*SCHEDULER.loads` reflects it
                     // until the callback finishes (mark started before spawn so a
                     // racing `.loads` never undercounts).
@@ -524,7 +531,7 @@ impl Interpreter {
         // Block-aware clone: the callback's own captured scalars go through
         // per-binding closure cells, not the bare-name shared lane, matching
         // the `start` spawn path.
-        let thread_interp = self.fork_for_callback();
+        let thread_interp = self.fork_for_new_dynamic_scope();
         // Track the cue so `$*SCHEDULER.loads` reflects it until it dies.
         state_scheduler::scheduler_task_started();
         let state = Arc::new(std::sync::Mutex::new((thread_interp, params)));

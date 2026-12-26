@@ -223,6 +223,8 @@ impl Interpreter {
                 idx.view(),
                 ValueView::Array(..)
                     | ValueView::Seq(_)
+                    | ValueView::HyperSeq(_)
+                    | ValueView::RaceSeq(_)
                     | ValueView::Slip(_)
                     | ValueView::Range(..)
                     | ValueView::RangeExcl(..)
@@ -1398,6 +1400,7 @@ fn array_inplace_reassign_inner(
     // contents do not carry (#21619).
     new_data.which_id.inherit(&old_gc.which_id);
     new_data.composition = old_gc.composition.copy_for_clone();
+    new_data.lazy_tail = old_gc.tail_after_store(&new_data);
     // SAFETY: single audited aliased in-place write; `new_data` is a fresh
     // clone and no borrow into `old_gc`'s contents is live across the write.
     let old_data = unsafe { std::mem::replace(crate::value::gc_contents_mut(old_gc), new_data) };

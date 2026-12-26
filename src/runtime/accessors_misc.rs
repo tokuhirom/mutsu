@@ -399,7 +399,7 @@ impl Interpreter {
 
     /// Restore one save: an element save writes its element, a variable save
     /// its variable.
-    fn restore_let_entry(&mut self, save: super::LetSaveEntry) {
+    pub(in crate::runtime) fn restore_let_entry(&mut self, save: super::LetSaveEntry) {
         if let Some(target) = save.method_attr {
             let (invocant, method, args) = *target;
             // The assignment cannot be refused here: it succeeded when the
@@ -425,7 +425,14 @@ impl Interpreter {
                 let _ = self.assign_into_computed_target(&container, &key, save.value);
             }
             None => {
-                let restored = self.resolve_restore_value(&save.name, &save.value);
+                let mut restored = self.resolve_restore_value(&save.name, &save.value);
+                if let Some(container) = save.aggregate
+                    && crate::runtime::methods_mut_rw_attr::store_into_attr_container(
+                        &container, &restored,
+                    )
+                {
+                    restored = container;
+                }
                 self.restore_let_value(save.name, restored, save.slot);
             }
         }
@@ -487,7 +494,13 @@ impl Interpreter {
         // retain-on-miss lists so either reaches the owning frame's slot.
         match slot {
             Some(s) if (s as usize) < self.locals.len() => {
-                self.locals[s as usize] = restored.clone();
+                // A slot bound to another variable's cell (an `is rw`
+                // parameter) keeps the cell.
+                if let ValueView::ContainerRef(cell) = self.locals[s as usize].view() {
+                    cell.store(restored.clone());
+                } else {
+                    self.locals[s as usize] = restored.clone();
+                }
             }
             _ => {
                 // A file-scope lexical of a loaded compunit (a module's `my
@@ -645,6 +658,7 @@ impl crate::runtime::control_state::ControlState {
         value: Value,
         is_temp: bool,
         slot: Option<u32>,
+        aggregate: Option<Value>,
     ) {
         // Take an independent snapshot: an instance value must be deep-copied so
         // a later in-place mutation through its shared cell does not corrupt the
@@ -666,6 +680,7 @@ impl crate::runtime::control_state::ControlState {
             slot,
             elem: None,
             method_attr: None,
+            aggregate,
         });
     }
 
@@ -687,6 +702,7 @@ impl crate::runtime::control_state::ControlState {
             slot: None,
             elem: None,
             method_attr: Some(Box::new((invocant, method, args))),
+            aggregate: None,
         });
     }
 
@@ -706,6 +722,7 @@ impl crate::runtime::control_state::ControlState {
             slot: None,
             elem: Some((container, key)),
             method_attr: None,
+            aggregate: None,
         });
     }
 

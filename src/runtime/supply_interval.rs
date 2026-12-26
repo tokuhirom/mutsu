@@ -73,20 +73,23 @@ impl Interpreter {
         }
 
         let supply_id = super::native_methods::next_supply_id();
-        let (tx, rx) = super::native_methods::supply_channel::supply_event_channel();
+        // The channel only marks the supply as backed by events: each consumer
+        // gets one of its own.
+        let (_, rx) = super::native_methods::supply_channel::supply_event_channel();
         if let Ok(mut map) = super::native_methods::supply_channel_map_pub().lock() {
             map.insert(supply_id, rx);
         }
 
         // Ticks are driven by the process-wide shared interval timer
         // (one deadline-heap thread), not a sleep-loop thread per
-        // interval instance. The entry dies when the receiver drops.
+        // interval instance. Each consumer has its own entry, counting from
+        // 0, made when it subscribes; it dies when the receiver drops.
         // A refused timer driver thread is a catchable X::AdHoc
         // (#9401).
-        if let Err(e) = super::native_methods::interval_timer::register_interval(
+        if let Err(e) = super::native_methods::interval_timer::declare_interval(
+            supply_id,
             std::time::Duration::from_secs_f64(period_secs),
             std::time::Duration::from_secs_f64(initial_delay),
-            tx,
         ) {
             super::native_methods::discard_supply_channel(supply_id);
             return Err(crate::runtime::builtins_system::refused_thread_error(e));

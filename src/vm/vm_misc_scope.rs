@@ -5,6 +5,9 @@ pub(super) struct NestedDeclarations {
     frame: crate::runtime::scope_stack::ScopeFrame,
     /// The block's names that the loop's body had not declared itself.
     own: Vec<Symbol>,
+    /// The block's dynamic variables that the `gather` body around it had not
+    /// declared itself.
+    own_dynamics: Vec<Symbol>,
 }
 
 /// Whether an env key holds a part of the last match's result: `$/`, `$¢`,
@@ -351,7 +354,7 @@ impl Interpreter {
         }
         if body.needs_touch() {
             let body = std::sync::Arc::clone(&body);
-            self.pull_seq_body(&body)?;
+            self.pull_stored_seq(&value, &body)?;
         }
         Ok(value)
     }
@@ -846,13 +849,23 @@ impl Interpreter {
         &mut self,
         declared: impl Iterator<Item = Symbol>,
     ) -> NestedDeclarations {
-        let own = match self.topic_state.loop_local_vars.last() {
-            Some(set) => declared.filter(|name| !set.contains(name)).collect(),
-            None => Vec::new(),
-        };
+        let loop_set = self.topic_state.loop_local_vars.last();
+        let gather_body = self.async_state.gather_body_dynamics.as_ref();
+        let (mut own, mut own_dynamics) = (Vec::new(), Vec::new());
+        if loop_set.is_some() || gather_body.is_some() {
+            for name in declared {
+                if loop_set.is_some_and(|set| !set.contains(&name)) {
+                    own.push(name);
+                }
+                if gather_body.is_some_and(|body| !body.names.contains(&name)) {
+                    own_dynamics.push(name);
+                }
+            }
+        }
         NestedDeclarations {
             frame: self.topic_state.loop_local_saved_env.push_frame(),
             own,
+            own_dynamics,
         }
     }
 
@@ -867,6 +880,10 @@ impl Interpreter {
             for name in &nested.own {
                 set.remove(name);
             }
+        }
+        if let Some(body) = &mut self.async_state.gather_body_dynamics {
+            body.names
+                .retain(|name| !nested.own_dynamics.contains(name));
         }
     }
 
@@ -1057,7 +1074,7 @@ impl Interpreter {
         let mut body_result = if let Err(e) = enter_result {
             Err(e)
         } else if let Some(resume_ip) = resume_ip {
-            self.reenter_suspended_block(code, owned_slots);
+            self.reenter_suspended_block(code, &facts);
             self.as_resumable_construct(|vm| {
                 vm.run_range(code, resume_ip, queue_start, compiled_fns)
             })
@@ -1070,7 +1087,7 @@ impl Interpreter {
         // block has not ended: no phaser runs, and its variables keep their
         // values for the pull that continues it.
         let suspension = match &body_result {
-            Err(e) => self.block_suspension(e, code, stack_base, owned_slots),
+            Err(e) => self.block_suspension(e, code, stack_base, &facts),
             Ok(()) => None,
         };
         let suspended = suspension.is_some();
@@ -1291,7 +1308,11 @@ impl Interpreter {
             // package name. Restrict this to keys that look like a real
             // package identifier (uppercase ASCII start, not internal/
             // special variables like `_` or `__mutsu_*`).
-            if matches!(v.view(), ValueView::Package(_))
+            // A `my subset` under the name of a type that stays visible (a
+            // core or package type) is bound to its own storage name, and goes
+            // with the block (#24157).
+            if matches!(v.view(), ValueView::Package(target)
+                if !(block_declared.contains(&k) && target.with_str(|t| t.contains('\u{0}'))))
                 && !in_saved
                 && k.with_str(|s| s.chars().next().is_some_and(|c| c.is_ascii_uppercase()))
                 && !k.with_str(|s| lexical_class_names.iter().any(|n| n == s))
@@ -1562,7 +1583,7 @@ impl Interpreter {
         for sym in &block_declared {
             self.lexicals.unmark_readonly_sym(*sym);
         }
-        self.restore_prior_marks(code, &prior_marks);
+        self.restore_prior_marks(code, &prior_marks, !suspended);
         if let Some(kind) = topic_mark {
             self.lexicals.restore_topic_readonly(kind);
         }

@@ -178,7 +178,9 @@ fn hash_push_single_argument(arg: &Value) -> Option<Vec<Value>> {
     match arg.view() {
         ValueView::Array(items, kind) => (!kind.is_itemized()).then(|| items.to_vec()),
         ValueView::Seq(_) if arg.is_item_seq() => None,
-        ValueView::Seq(items) => Some(items.to_vec()),
+ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => {
+ Some(items.to_vec())
+}
         ValueView::Slip(items) => Some(items.to_vec()),
         ValueView::Hash(_) if arg.hash_is_itemized() => None,
         ValueView::Hash(h) => Some(

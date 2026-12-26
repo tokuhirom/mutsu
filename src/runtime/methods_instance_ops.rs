@@ -222,6 +222,14 @@ impl Interpreter {
         if !((method == "raku" || gist_default) && args.is_empty()) {
             return None;
         }
+        // `Mu.gist` of an object is its `.raku`, so a user `raku` renders both.
+        // A container subclass has the `gist` of its contents.
+        if method == "gist"
+            && !crate::runtime::method_dispatch_lazy::invocant_carries_native_storage(target)
+            && self.has_user_method(class_name.as_str(), "raku")
+        {
+            return Some(self.call_method_with_values(target.clone(), "raku", vec![]));
+        }
         // Rakudo's `Mu.raku` answers a user `perl` (kept for code written
         // before `raku`): a class or role that declares only `perl` renders
         // through it under `.raku`, the default `.gist` and as a nested
@@ -558,6 +566,10 @@ impl Interpreter {
         );
         let public_attrs = self.render_public_raku_attrs(values);
         let cycle_hit = self.raku_cycle_guards.leaf.leave(&target_id);
+        let public_attrs = match public_attrs {
+            Ok(parts) => parts,
+            Err(e) => return Some(Err(e)),
+        };
         let body = if public_attrs.is_empty() {
             format!("{}.new", display_name)
         } else {
@@ -571,6 +583,36 @@ impl Interpreter {
             ))));
         }
         Some(Ok(Value::str(body)))
+    }
+
+    /// The error of `method` (`default`, `name`), which reads the container
+    /// descriptor of an `Array` or `Hash`, on a type object of either: it has
+    /// no descriptor. `None` for any other receiver.
+    // Cost: O(m), m = the class's MRO.
+    fn container_type_object_refusal(&mut self, target: &Value, method: &str) -> Option<RuntimeError> {
+        let ValueView::Package(name) = target.view() else {
+            return None;
+        };
+        if self.types.has_public_accessor(name.as_str(), method) {
+            return None;
+        }
+        let base = name.as_str().split('[').next().unwrap_or_default();
+        let is = |container: &str| {
+            base == container || self.types.class_mro(base).iter().any(|c| c.as_str() == container)
+        };
+        let shown = crate::value::user_facing_type_name(name.as_str());
+        if is("Hash") {
+            Some(RuntimeError::new(format!(
+                "Invocant of method '{method}' must be an object instance of type 'Hash',\n\
+                 not a type object of type '{shown}'. Did you forget a '.new'?"
+            )))
+        } else if is("Array") {
+            Some(RuntimeError::new(format!(
+                "Cannot look up attributes in a {shown} type object. Did you forget a '.new'?"
+            )))
+        } else {
+            None
+        }
     }
 
     /// Read a public auto-generated attribute accessor without entering method
@@ -1010,7 +1052,12 @@ impl Interpreter {
             // A public attribute of the same name (`has $.gist`) is an
             // accessor method of the class, which wins over `Mu`'s as it does
             // in Rakudo.
-            if !self.has_user_method(class_name.as_str(), method)
+            // A call that none of the user's `multi` candidates accepts runs the
+            // built-in one here (`run_core_type_builtin`).
+            let bypassed = self
+                .dispatch
+                .native_base_bypass_hit(&target, crate::symbol::Symbol::intern(method));
+            if (bypassed || !self.has_user_method(class_name.as_str(), method))
                 && !self.types.has_public_accessor(class_name.as_str(), method)
                 && let Some(result) = self.default_instance_repr(&target, method, &args)
             {
@@ -1020,7 +1067,7 @@ impl Interpreter {
             // built-in base such as `IO::Path`, a wrapped `clone`), unless the
             // class declares `clone` as a method or a public attribute.
             if method == "clone"
-                && !self.has_user_method(class_name.as_str(), method)
+                && (bypassed || !self.has_user_method(class_name.as_str(), method))
                 && !self.types.has_public_accessor(class_name.as_str(), method)
                 && let Some(result) = self.native_instance_clone_value(&target, &args)
             {
@@ -1038,7 +1085,7 @@ impl Interpreter {
                 self.resolve_user_method_or_accessor(&cn_resolved, method),
                 Some(UserMethodOrAccessor::Accessor)
             );
-            if !accessor_wins && self.grammar_has_user_method(&cn_resolved, method) {
+            if !accessor_wins && !bypassed && self.grammar_has_user_method(&cn_resolved, method) {
                 // ADR-0019 F6: try the VM-level direct compiled-dispatch path
                 // first (no `run_instance_method` carrier, no recursion risk —
                 // see `try_dispatch_compiled_method_direct`'s doc comment).
@@ -1232,6 +1279,7 @@ impl Interpreter {
                             // UNLESS the accessor is `is rw`, which hands back
                             // the writable Scalar itself, item-ness included.
                             let val = if attr.is_rw {
+                                val.note_read_empty();
                                 val
                             } else {
                                 Self::accessor_read_value(attr.sigil, val)
@@ -1622,7 +1670,7 @@ impl Interpreter {
                 && args.is_empty()
                 && self.types.has_class_level_attr(&cn, method)
                 && !self.types.has_public_accessor(&cn, method)
-                && let Some(val) = self.types.get_class_level_attr(&cn, method)
+                && let Some(val) = self.types.class_level_attr_container(&cn, method)
             {
                 return Ok(val);
             }
@@ -1741,6 +1789,12 @@ impl Interpreter {
             }
         }
 
+        if matches!(method, "default" | "name")
+            && args.is_empty()
+            && let Some(refusal) = self.container_type_object_refusal(&target, method)
+        {
+            return Err(refusal);
+        }
         // Fallback methods
         match method {
             "name"
@@ -1775,13 +1829,19 @@ impl Interpreter {
                             name.resolve()
                         )))
                     }
-                    // `Nil` swallows every method call. `Array`/`Hash` answer
-                    // with their container descriptor's name in rakudo
-                    // (`[1].name` is "element", `(my %h).name` is "%h"),
-                    // which mutsu does not model yet.
-                    ValueView::Nil | ValueView::Hash(_) => Ok(Value::NIL),
-                    ValueView::Array(..) if crate::runtime::value_type_name(&target) == "Array" => {
-                        Ok(Value::NIL)
+                    // `Nil` swallows every method call.
+                    ValueView::Nil => Ok(Value::NIL),
+                    // `Array`/`Hash` answer with their container descriptor's
+                    // name: the variable they were declared as, else "element".
+                    ValueView::Hash(data) => Ok(Value::str(
+                        data.descriptor_name.as_deref().unwrap_or("element").to_string(),
+                    )),
+                    ValueView::Array(data, _)
+                        if crate::runtime::value_type_name(&target) == "Array" =>
+                    {
+                        Ok(Value::str(
+                            data.descriptor_name.as_deref().unwrap_or("element").to_string(),
+                        ))
                     }
                     // `Code`'s `name` reads an attribute, which a `Code` type
                     // object does not have.
@@ -1797,7 +1857,6 @@ impl Interpreter {
                                 | "Submethod"
                                 | "Regex"
                                 | "Macro"
-                                | "Array"
                         ) =>
                     {
                         Err(RuntimeError::new(format!(
@@ -2097,6 +2156,15 @@ impl Interpreter {
                 {
                     return Err(err);
                 }
+                if let Some(answer) = self.any_element_method(&target, method, &args) {
+                    return Ok(answer);
+                }
+                if let Some(answer) = self.one_item_list_method(&target, method, &args) {
+                    return answer;
+                }
+                if let Some(err) = self.array_mutator_refusal(&target, method, &args) {
+                    return Err(err);
+                }
                 // Rakudo words a `Str` invocant's miss `for string 'abc'`.
                 let text = match target.view() {
                     ValueView::Str(s) => Some(s.to_string()),
@@ -2308,15 +2376,16 @@ impl Interpreter {
 
     fn are_specific_candidate_type_names(&mut self, value: &Value) -> Vec<String> {
         match value.view() {
-            // The `Any`/`Mu` that close the MRO of a value or a type object (as opposed to being
-            // its own type, `Mu.new`) are the LAST resort:
+            // The `Cool`/`Any`/`Mu` that close the MRO of a value or a type object (as opposed
+            // to being its own type, `Mu.new`) are the LAST resort:
             // they must not outrank the shared-role fallbacks the caller
-            // appends (`(DateTime.now, Date.today).are` is `Dateish`).
+            // appends (`(DateTime.now, Date.today).are` is `Dateish`,
+            // `(Int, Num).are` is `Real`).
             ValueView::Instance { class_name, .. } | ValueView::Package(class_name) => self
                 .types.class_mro(class_name.as_str())
                 .iter()
                 .enumerate()
-                .filter(|(i, s)| *i == 0 || (**s != crate::sym!("Any") && **s != crate::sym!("Mu")))
+                .filter(|(i, s)| *i == 0 || !matches!(s.as_str(), "Cool" | "Any" | "Mu"))
                 .map(|(_, s)| s.resolve())
                 .collect(),
             // ADR-0019 E1b: authoritative TypeId classifier owner (was

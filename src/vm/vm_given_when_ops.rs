@@ -75,7 +75,10 @@ impl Interpreter {
         // The body's `$_` is a fresh, untyped lexical: an enclosing routine's
         // typed `$_` parameter (`method load(IO() $_)`) must not coerce or
         // check what the body assigns to it.
-        let saved_topic_type = self.var_type_constraint_sym(crate::symbol::wk::topic());
+        // A block with a written parameter has none: its `$_` is the outer one.
+        let saved_topic_type = (!restore_outer_topic)
+            .then(|| self.var_type_constraint_sym(crate::symbol::wk::topic()))
+            .flatten();
         if saved_topic_type.is_some() {
             self.set_var_type_constraint("_", None);
         }
@@ -117,6 +120,11 @@ impl Interpreter {
                 || element_source.is_some()
                 || (topic_readonly && !sigilless_source),
         );
+        if container_binding.as_deref() == Some("_")
+            && let Some(cell) = &alias_cell
+        {
+            self.type_outer_topic_cell(cell, saved_topic_type.as_ref());
+        }
         // A bare scalar source may itself be a read-only parameter. The
         // compiler recognizes its variable shape, but only this binding
         // lookup can tell whether its topic is writable (#19597).
@@ -131,7 +139,8 @@ impl Interpreter {
         let source_readonly = source_readonly_kind.is_some();
         let topic_readonly =
             source_readonly || (topic_readonly && !(sigilless_source && alias_cell.is_some()));
-        let clears_inherited_topic_readonly = !topic_readonly && pointy_param.is_none();
+        let clears_inherited_topic_readonly =
+            !topic_readonly && pointy_param.is_none() && !restore_outer_topic;
         let saved_topic_readonly = clears_inherited_topic_readonly.then(|| {
             let saved = self.lexicals.readonly_kind_sym(crate::symbol::wk::topic());
             self.lexicals
@@ -213,7 +222,7 @@ impl Interpreter {
         let bound_to_container = pointy_container.is_some();
         if has_pointy_topic_binding {
             let mut pointy_value =
-                pointy_container.unwrap_or_else(|| body_topic.clone().into_deref());
+                pointy_container.unwrap_or_else(|| Self::pointy_topic_value(&body_topic));
             if pointy_param.as_deref().is_some_and(|p| p.starts_with('@'))
                 && let ValueView::Seq(body) = pointy_value.view()
             {
@@ -225,11 +234,18 @@ impl Interpreter {
                 .given_pointy_topic_values
                 .push(pointy_value);
         }
-        if let Some(slot) = topic_local_slot {
-            self.locals[slot] = body_topic.clone();
+        if restore_outer_topic {
+            // The block's parameter takes the topic; `$_` in the block is the
+            // one around it, and so is what that stands for (#24094).
+            self.topic_state
+                .restore_topic_source(saved_topic_source.clone());
+        } else {
+            if let Some(slot) = topic_local_slot {
+                self.locals[slot] = body_topic.clone();
+            }
+            self.env_mut()
+                .insert_sym(crate::symbol::wk::topic(), body_topic);
         }
-        self.env_mut()
-            .insert_sym(crate::symbol::wk::topic(), body_topic);
         loan_env!(self, topic_state.set_when_matched(false));
         // A read-only topic (`given @a` / `given 42` / `given expr()`) forbids
         // `$_ = ...`; container *mutation* (`.push`) is still allowed and is
@@ -244,6 +260,7 @@ impl Interpreter {
         // assignment.
         let mark_ro = topic_readonly
             && pointy_param.is_none()
+            && !restore_outer_topic
             && !self.lexicals.is_readonly_sym(crate::symbol::wk::topic());
         if mark_ro {
             // `given 42 { $_ = 1 }`: the topic aliases the value itself, with no
@@ -261,20 +278,7 @@ impl Interpreter {
         // element writeback below would flush THAT (not the real topic) back to the
         // source. Drain any such leftover scopes here, restoring `$_` and
         // `topic_source_var` to the given's own topic before the writeback reads it.
-        // A named pointy parameter reads the new topic once, for its synthetic
-        // declaration, then leaves `$_` and its source at the enclosing values.
-        // The generated declaration closes this save immediately after binding;
-        // if binding exits early (for example, a type check fails), this restore
-        // closure owns it instead.
         let saved_pointy_depth = self.topic_state.topic_source_save_stack.len();
-        if restore_outer_topic {
-            self.topic_state.topic_source_save_stack.push((
-                saved_topic
-                    .clone()
-                    .unwrap_or_else(|| Value::package(crate::symbol::wk::any())),
-                saved_topic_source.clone(),
-            ));
-        }
         // A named `is copy` pointy param (`with $h<k> -> $v is copy`) is a
         // detached copy: it records no param name above, and `$_` is back at the
         // enclosing topic by now, so a writeback would store that unrelated
@@ -282,9 +286,16 @@ impl Interpreter {
         let detached_pointy_copy = (restore_outer_topic && pointy_param.is_none())
             || bound_through_failover
             || bound_to_container;
+        // `given $_ { $_ = 7 }`: the topic is the outer one's own container.
+        let topic_is_outer = !topic_readonly
+            && !has_pointy_topic_binding
+            && element_source.is_none()
+            && container_binding.as_deref() == Some("_");
         let restore = move |this: &mut Self, write_back: bool| {
             let write_back =
                 write_back && !detached_pointy_copy && !this.topic_state.given_topic_rebound;
+            let keeps_topic =
+                restore_outer_topic || topic_is_outer && !this.topic_state.given_topic_rebound;
             this.topic_state.given_topic_rebound = saved_topic_rebound;
             this.topic_state.given_topic_depth -= 1;
             // Body execution (including any nested `BlockLocalScope`) has
@@ -299,13 +310,7 @@ impl Interpreter {
             } else {
                 None
             };
-            while this.topic_state.topic_source_save_stack.len() > saved_pointy_depth {
-                let (saved_topic, saved_source) =
-                    this.topic_state.topic_source_save_stack.pop().unwrap();
-                this.env_mut()
-                    .insert_sym(crate::symbol::wk::topic(), saved_topic);
-                this.topic_state.restore_topic_source(saved_source);
-            }
+            this.leave_open_pointy_topics(saved_pointy_depth, topic_local_slot);
             this.topic_state
                 .given_pointy_topic_values
                 .truncate(given_pointy_topic_value_depth);
@@ -347,17 +352,22 @@ impl Interpreter {
                 }
             }
             this.topic_state.set_when_matched(saved_when);
-            if let Some(v) = saved_topic.clone() {
-                this.env_mut().insert_sym(crate::symbol::wk::topic(), v);
-            } else {
-                this.env_mut().remove_sym(crate::symbol::wk::topic());
+            // A block with a written parameter has no `$_` of its own: what the
+            // body assigned to `$_` is the outer one's value now (#24094). `given $_ { }` binds
+            // `$_` to itself.
+            if !keeps_topic {
+                if let Some(v) = saved_topic.clone() {
+                    this.env_mut().insert_sym(crate::symbol::wk::topic(), v);
+                } else {
+                    this.env_mut().remove_sym(crate::symbol::wk::topic());
+                }
             }
             if let Some(tc) = &saved_topic_type {
                 this.set_var_type_constraint("_", Some(tc.clone()));
             }
             // Restore the outer `$_` local slot (the sub `$_` param / `my $_`
             // shadowed by this given/with) to its entry value.
-            if let Some(slot) = topic_local_slot {
+            if let Some(slot) = topic_local_slot.filter(|_| !keeps_topic) {
                 this.locals[slot] = saved_local_topic.clone().unwrap_or(Value::NIL);
             }
             // A pointy parameter (`-> @p`) is block-scoped in Raku, but its
@@ -474,6 +484,36 @@ impl Interpreter {
         Ok(())
     }
 
+    /// Leave the pointy-topic scopes above `depth` that a body left open -- it
+    /// ended between an `EnterPointyTopic` and its `ExitPointyTopic` -- and put
+    /// the `$_` each of them saved back.
+    // Cost: O(s), s = scopes left open (0 on a normal exit).
+    fn leave_open_pointy_topics(&mut self, depth: usize, topic_slot: Option<usize>) {
+        while self.topic_state.topic_source_save_stack.len() > depth {
+            let Some((topic, source)) = self.topic_state.topic_source_save_stack.pop() else {
+                return;
+            };
+            if let Some(slot) = topic_slot {
+                self.locals[slot] = topic.clone();
+            }
+            self.env_mut().insert_sym(crate::symbol::wk::topic(), topic);
+            self.topic_state.restore_topic_source(source);
+        }
+    }
+
+    /// Put the `$_` around a topicalizing block back, by name and in its slot.
+    // Cost: O(1).
+    fn restore_outer_topic_value(&mut self, topic: Option<Value>, slot: Option<(usize, Value)>) {
+        if let Some(v) = topic {
+            self.env_mut().insert_sym(crate::symbol::wk::topic(), v);
+        } else {
+            self.env_mut().remove_sym(crate::symbol::wk::topic());
+        }
+        if let Some((slot, value)) = slot {
+            self.locals[slot] = value;
+        }
+    }
+
     // Cost: O(1) plus the body (`find_local_slot("_")` is one probe of the chunk's name index).
     pub(super) fn exec_do_given_expr_op(
         &mut self,
@@ -528,7 +568,6 @@ impl Interpreter {
         let saved_topic_rebound =
             std::mem::replace(&mut self.topic_state.given_topic_rebound, false);
         self.topic_state.given_topic_depth += 1;
-        let saved_source_for_restore = saved_topic_source.clone();
         self.note_element_topic(&topic, element_source.as_ref());
         let saved_container_source = self.topic_state.topic_container_source.take();
         if let Some((src, _)) = &saved_container_ref
@@ -539,17 +578,7 @@ impl Interpreter {
                 self.topic_state.topic_container_source = Some(src.clone());
             }
         }
-        // The generated declaration closes this save right after binding
-        // (`ExitPointyTopic`); drained below if the body exits early.
         let saved_pointy_depth = self.topic_state.topic_source_save_stack.len();
-        if restore_outer_topic {
-            self.topic_state.topic_source_save_stack.push((
-                saved_topic
-                    .clone()
-                    .unwrap_or_else(|| Value::package(crate::symbol::wk::any())),
-                saved_source_for_restore.clone(),
-            ));
-        }
         // `do given $x { ... }` binds `$_` to `$x`'s container, as the
         // statement form does (#19585).
         let topic = if element_source.is_none() && (!restore_outer_topic || pointy_rw) {
@@ -571,15 +600,21 @@ impl Interpreter {
         // as the statement-position `Given` (which pushes it when the body
         // binds one). Pushing unconditionally is O(1) and harmless otherwise.
         let pointy_value = Self::pointy_topic_container(pointy_rw, &topic)
-            .unwrap_or_else(|| topic.clone().into_deref());
+            .unwrap_or_else(|| Self::pointy_topic_value(&topic));
         let given_pointy_topic_value_depth = self.topic_state.given_pointy_topic_values.len();
         self.topic_state
             .given_pointy_topic_values
             .push(pointy_value);
-        if let Some(slot) = topic_local_slot {
-            self.locals[slot] = topic.clone();
+        if restore_outer_topic {
+            // The block's parameter takes the topic (see `exec_given_op`).
+            self.topic_state
+                .restore_topic_source(saved_topic_source.clone());
+        } else {
+            if let Some(slot) = topic_local_slot {
+                self.locals[slot] = topic.clone();
+            }
+            self.env_mut().insert_sym(crate::symbol::wk::topic(), topic);
         }
-        self.env_mut().insert_sym(crate::symbol::wk::topic(), topic);
         loan_env!(self, topic_state.set_when_matched(false));
 
         let mut last = Value::NIL;
@@ -588,9 +623,7 @@ impl Interpreter {
         self.topic_state
             .given_pointy_topic_values
             .truncate(given_pointy_topic_value_depth);
-        while self.topic_state.topic_source_save_stack.len() > saved_pointy_depth {
-            self.topic_state.topic_source_save_stack.pop();
-        }
+        self.leave_open_pointy_topics(saved_pointy_depth, topic_local_slot);
         match body_result {
             Ok(()) => {
                 if self.stack.len() > stack_base {
@@ -607,13 +640,11 @@ impl Interpreter {
             }
             Err(e) => {
                 loan_env!(self, topic_state.set_when_matched(saved_when));
-                if let Some(v) = saved_topic {
-                    self.env_mut().insert_sym(crate::symbol::wk::topic(), v);
-                } else {
-                    self.env_mut().remove_sym(crate::symbol::wk::topic());
-                }
-                if let Some(slot) = topic_local_slot {
-                    self.locals[slot] = saved_local_topic.unwrap_or(Value::NIL);
+                if !restore_outer_topic {
+                    self.restore_outer_topic_value(
+                        saved_topic,
+                        topic_local_slot.zip(saved_local_topic),
+                    );
                 }
                 self.topic_state.restore_topic_source(saved_topic_source);
                 self.topic_state.topic_container_source = saved_container_source;
@@ -638,13 +669,9 @@ impl Interpreter {
             );
         }
         loan_env!(self, topic_state.set_when_matched(saved_when));
-        if let Some(v) = saved_topic {
-            self.env_mut().insert_sym(crate::symbol::wk::topic(), v);
-        } else {
-            self.env_mut().remove_sym(crate::symbol::wk::topic());
-        }
-        if let Some(slot) = topic_local_slot {
-            self.locals[slot] = saved_local_topic.unwrap_or(Value::NIL);
+        // A block with a written parameter has no `$_` of its own (#24094).
+        if !restore_outer_topic {
+            self.restore_outer_topic_value(saved_topic, topic_local_slot.zip(saved_local_topic));
         }
         self.topic_state.restore_topic_source(saved_topic_source);
         self.topic_state.topic_container_source = saved_container_source;

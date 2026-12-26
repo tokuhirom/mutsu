@@ -22,6 +22,9 @@ use super::*;
 use crate::builtins::methods_0arg::raku_repr::{needs_raku_dispatch, raku_value};
 use crate::runtime::container_needs_raku_dispatch;
 
+/// How the message of a `:D` target handed its own type object goes on.
+const PERHAPS_NIL: &str = " (perhaps Nil was assigned";
+
 /// The interned `raku` method name.
 fn raku_sym() -> crate::symbol::Symbol {
     static SYM: std::sync::OnceLock<crate::symbol::Symbol> = std::sync::OnceLock::new();
@@ -56,13 +59,22 @@ impl Interpreter {
         {
             return utils::short_repr_of_raku(&text);
         }
+        // `Array[Str].new("a")`: the element type is the interpreter's to tell.
+        if let Some(Ok(text)) = self.typed_container_raku(val) {
+            return utils::short_repr_of_raku(&text.to_string_value());
+        }
         if !needs_raku_dispatch(val) && !container_needs_raku_dispatch(val) {
             return utils::value_short_repr(val);
         }
         if !matches!(val.view(), ValueView::Instance { .. }) {
             // A `Sub`, or a container holding an object: the pure container
             // rules with each dispatch-needing leaf rendered by its own `.raku`.
-            return utils::short_repr_of_raku(&self.raku_element_repr(val));
+            // One that dies leaves the pure text: the message must name the
+            // type mismatch, not that.
+            return match self.raku_element_repr(val) {
+                Ok(text) => utils::short_repr_of_raku(&text),
+                Err(_) => utils::value_short_repr(val),
+            };
         }
         // A `raku` the program declared wins; only a class without one gets the
         // built-in attribute dump. A user method that dies still yields the
@@ -164,6 +176,12 @@ impl Interpreter {
         expected: &str,
         value: &Value,
     ) -> RuntimeError {
+        // Rakudo iterates what an `@` parameter is given, and a Failure throws.
+        if expected == "Positional"
+            && let Some(error) = self.failure_to_runtime_error_if_unhandled(value.descalarize())
+        {
+            return error;
+        }
         let expected_is = self.expected_container_kind(expected);
         // Rakudo's `X::TypeCheck.gotn` names the argument by its type alone
         // when the expected type is Associative.
@@ -223,6 +241,64 @@ impl Interpreter {
             return Ok(());
         }
         Err(self.typecheck_binding_parameter_failure(param, "Callable", value))
+    }
+
+    /// `err`, a failed type check, its message explaining the mismatch as
+    /// rakudo's `X::TypeCheck.explain` does: a typed container is named with
+    /// its element type, an Associative expectation names the value by its type
+    /// alone, a container expectation given an untyped container gets the
+    /// beginner hint, and the whole is word-wrapped.
+    // Cost: O(m) plus O(1) type-object checks, m = message length.
+    pub(super) fn explained(&mut self, mut err: RuntimeError) -> RuntimeError {
+        let Some(ValueView::Instance { attributes, .. }) =
+            err.exception.as_deref().map(Value::view)
+        else {
+            return err;
+        };
+        let Some(got) = attributes.as_map().get("got").cloned() else {
+            return err;
+        };
+        let Some((head, explain)) = err.message.split_once("; expected ") else {
+            return err;
+        };
+        let plain_name = utils::got_type_name(&got);
+        let Some((expected, tail)) = explain.split_once(&format!(" but got {plain_name}")) else {
+            return err;
+        };
+        // A parameter's failure carries its hint, and is wrapped, already.
+        if tail.contains('\n') {
+            return err;
+        }
+        let (repr, perhaps) = match tail.find(PERHAPS_NIL) {
+            Some(at) => tail.split_at(at),
+            None => (tail, ""),
+        };
+        let held = utils::decont_for_repr(&got);
+        let name = match held.view() {
+            ValueView::Array(..) | ValueView::Hash(_)
+                if self.types.has_container_type_metadata(&held) =>
+            {
+                self.dispatch_caret_name(&held)
+                    .map_or(plain_name, |name| name.to_string_value())
+            }
+            _ => plain_name,
+        };
+        let kind = self.expected_container_kind(expected);
+        let mut text = format!("expected {expected} but got {name}");
+        if !kind.associative {
+            text.push_str(repr);
+        }
+        if let Some(hint) = self.container_binding_hint(expected, kind, &got) {
+            text.push_str(". ");
+            text.push_str(hint);
+        }
+        let message = format!(
+            "{head}; {}{perhaps}",
+            crate::word_wrap::naive_word_wrap(&text, 72)
+        );
+        attributes.insert("message", Value::str(message.clone()));
+        err.message = message.into();
+        err
     }
 
     /// Whether the expected type (a type name as a type-check message spells
@@ -339,7 +415,10 @@ impl crate::runtime::type_state::TypeState {
             ValueView::Package(name) => matches!(
                 name.as_str(),
                 "Array" | "List" | "Hash" | "Map" | "Pair" | "Range"
-            ),
+            ) || self.is_untyped_container_class(name.as_str()),
+            ValueView::Instance { class_name, .. } => {
+                self.is_untyped_container_class(class_name.as_str())
+            }
             ValueView::Array(..) | ValueView::Hash(_) => self
                 .container_type_metadata(&value)
                 .is_none_or(|info| info.value_type == "Mu"),
@@ -352,5 +431,15 @@ impl crate::runtime::type_state::TypeState {
             | ValueView::GenericRange { .. } => true,
             _ => false,
         }
+    }
+
+    /// Whether `name` is a user class that inherits from `Array` or `Hash`
+    /// without an element type.
+    // Cost: O(m), m = classes in the MRO, plus `typed_container_parent`.
+    fn is_untyped_container_class(&self, name: &str) -> bool {
+        ["Array", "Hash"].iter().any(|base| {
+            self.class_mro(name).iter().any(|class| class.as_str() == *base)
+                && self.typed_container_parent(name, base).is_none()
+        })
     }
 }

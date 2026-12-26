@@ -56,6 +56,15 @@ impl LoopItemSink {
     }
 }
 
+/// The `$_` of the frame around a `for` loop that binds its own in the same
+/// slot (see [`Interpreter::save_loop_topic_local`]).
+pub(super) struct SavedLoopTopic {
+    pub(super) slot: usize,
+    pub(super) value: Value,
+    /// The type constraint the outer `$_` was declared with.
+    pub(super) declared_type: Option<String>,
+}
+
 impl Interpreter {
     /// Put the enclosing `$_` back after a `for` loop. A `for` block owns its
     /// topic — raku binds `$_` as the block's own implicit parameter — so the
@@ -64,14 +73,25 @@ impl Interpreter {
     /// the value captured before the loop, or removes the key when there was
     /// none. `saved_local` additionally restores the topic's *local slot* when
     /// the frame has one — see [`Interpreter::save_loop_topic_local`].
+    ///
+    /// A loop whose block has a written parameter (`for @a -> $x`) has no `$_`
+    /// of its own: what its body assigned to `$_` is the outer one's value, so
+    /// nothing is put back (#24094).
     pub(super) fn restore_loop_topic(
         &mut self,
+        spec: &ForLoopSpec,
         saved: Option<Value>,
-        saved_local: Option<(usize, Value)>,
+        saved_local: Option<SavedLoopTopic>,
         sink: LoopItemSink,
     ) {
-        if let Some((slot, v)) = saved_local {
-            self.locals[slot] = v;
+        if !spec.owns_topic {
+            return;
+        }
+        if let Some(saved) = saved_local {
+            self.locals[saved.slot] = saved.value;
+            if saved.declared_type.is_some() {
+                self.set_var_type_constraint("_", saved.declared_type);
+            }
         }
         // A loop that bound its topic only in its own slot never touched the
         // env's `_`: restoring it would be a write, which in a light call
@@ -101,9 +121,24 @@ impl Interpreter {
     ///
     /// `code.locals` positions never move within a frame, so the slot index
     /// stays valid across the body.
-    pub(super) fn save_loop_topic_local(&mut self, spec: &ForLoopSpec) -> Option<(usize, Value)> {
+    ///
+    /// The type a parameter `Int $_` declares is not the loop topic's, which is
+    /// another variable of the same name: it is lifted until
+    /// [`Interpreter::restore_loop_topic`].
+    pub(super) fn save_loop_topic_local(&mut self, spec: &ForLoopSpec) -> Option<SavedLoopTopic> {
         let slot = spec.topic_local? as usize;
-        Some((slot, self.locals.get(slot)?.clone()))
+        let value = self.locals.get(slot)?.clone();
+        let declared_type = self
+            .own_var_type_constraint_record(crate::symbol::wk::topic())
+            .and_then(|stored| stored.as_str().map(str::to_owned));
+        if spec.owns_topic && declared_type.is_some() {
+            self.set_var_type_constraint("_", None);
+        }
+        Some(SavedLoopTopic {
+            slot,
+            value,
+            declared_type,
+        })
     }
 
     /// Put the topic's read-only marking back to what it was before a `for`
@@ -398,11 +433,11 @@ impl Interpreter {
         // A `for` block owns its topic (raku binds `$_` as the block's own
         // implicit parameter), so the enclosing `$_` is restored on every exit —
         // normal, `last`/`next`, and error.
-        let saved_topic = self.env().get("_").cloned();
+        let mut saved_topic = self.env().get("_").cloned();
         // The topic's local slot, when this frame has one (see
         // `save_loop_topic_local`): the loop must mirror each item into it.
-        let saved_topic_local = self.save_loop_topic_local(spec);
-        let topic_local = saved_topic_local.as_ref().map(|(s, _)| *s);
+        let mut saved_topic_local = self.save_loop_topic_local(spec);
+        let topic_local = saved_topic_local.as_ref().map(|saved| saved.slot);
         let saved_topic_source = self.topic_state.take_topic_source();
         let saved_quanthash_bind = std::mem::take(&mut self.topic_state.quanthash_bind_params);
         // The tagged source name plus its compile-time-baked local slot (§1.5):
@@ -412,6 +447,20 @@ impl Interpreter {
         let container_binding_full = self.take_container_ref_for(code);
         let container_source_slot = container_binding_full.as_ref().and_then(|(_, s)| *s);
         let container_binding = container_binding_full.map(|(n, _)| n);
+        // `for $_ { $_ = 7 }`: the topic is the enclosing one's container.
+        let outer_topic_readonly =
+            self.outer_topic_readonly(container_binding.as_deref(), items, saved_topic.as_ref());
+        let outer_topic_item = self
+            .outer_topic_cell(
+                code,
+                spec,
+                container_binding.as_deref(),
+                items,
+                &mut saved_topic,
+                &mut saved_topic_local,
+            )
+            .map(|cell| [cell]);
+        let items: &[Value] = outer_topic_item.as_ref().map_or(items, |item| item);
         let mut chunk_mode = LoopItemSink::of(spec);
         // A slot-closed topic (ADR-19613 D1) over a tagged source or a
         // `($a, $b)` list keeps the env `_` too: an item the loop could not
@@ -671,53 +720,11 @@ impl Interpreter {
             .map(|name| self.save_for_param(name, spec.param_local));
         // Track loop-body declarations for per-iteration closure capture
         // (owned_captures). Balanced by pop on every exit.
-        //
-        // ADR-0023: the loop's own parameter name(s) are fresh, readonly,
-        // per-iteration bindings independent of value type — recording them
-        // here lets `block_captured_scalars` keep a spawned `start {}`'s
-        // capture of the loop parameter off the cross-thread bare-name lane
-        // even when the item is not a "plain" scalar type (e.g. an Instance).
-        // Gate on `is_rw`: an `<->`/rw loop param writes back to the source
-        // element, so keep it on its pre-ADR path.
-        let loop_param_names: rustc_hash::FxHashSet<String> = if spec.is_rw {
-            Default::default()
-        } else {
-            param_name
-                .iter()
-                .cloned()
-                .chain(
-                    spec.multi_param_names
-                        .iter()
-                        .map(|name| name.trim_start_matches('$').to_string()),
-                )
-                .filter(|name| {
-                    !name.starts_with('&')
-                        && !name.starts_with('@')
-                        && !name.starts_with('%')
-                        && name != "_"
-                })
-                .collect()
-        };
-        // The parameters that ALIAS the source element (`is rw` / `<->` /
-        // sigilless `\v` / a `.kv` value slot). A closure over one of these
-        // reads through the element container, so it must not be frozen into a
-        // per-iteration snapshot -- see
-        // `Interpreter::active_loop_rw_param_names`. Disjoint from
-        // `loop_param_names` above, which is the non-rw (copying) set.
-        let loop_rw_param_names: rustc_hash::FxHashSet<String> = spec
-            .rw_param_names
-            .iter()
-            .filter(|name| !name.is_empty())
-            .map(|name| name.trim_start_matches('$').to_string())
-            .filter(|name| {
-                !name.starts_with('&')
-                    && !name.starts_with('@')
-                    && !name.starts_with('%')
-                    && name != "_"
-            })
-            .collect();
+        let (loop_param_names, loop_rw_param_names) =
+            super::vm_loop_scope_suspend::loop_param_name_sets(spec, param_name.as_deref());
         self.topic_state
             .push_loop_local_scope(loop_param_names.clone(), loop_rw_param_names);
+        self.resume_loop_scope_dynamics(code, body_start - 1);
         // ADR-0027: the for-loop's own pointy parameter(s) are a genuine
         // per-iteration fresh binding but, unlike an ordinary loop-body `my`
         // declaration, are bound via a direct env/slot store (below) that
@@ -769,10 +776,17 @@ impl Interpreter {
         // The `.values` of a Map or of a bare-valued hash are such items too:
         // `for %map.values { $_ = 5 }` dies in raku, and `.VAR` is the value's
         // own type (#19816).
+        let total_items = match live {
+            Some(array) => live_array_len(array),
+            None if batched => items.len().div_ceil(arity),
+            None => chunked_items.len(),
+        };
         let topic_readonly = topic_deep_readonly
             || (!spec.is_rw
                 && binds_implicit_topic
-                && (spec.source_items_are_bare || (spec.values_mode && source_immutable_map)));
+                && (spec.source_items_are_bare
+                    || (spec.values_mode && source_immutable_map)
+                    || outer_topic_readonly));
         // `for $x` over a read-only parameter: the topic is that variable.
         let readonly_scalar_source = topic_readonly
             && container_binding.as_deref().is_some_and(|source| {
@@ -786,11 +800,6 @@ impl Interpreter {
             container_binding.as_deref(),
             container_source_slot,
         );
-        let total_items = match live {
-            Some(array) => live_array_len(array),
-            None if batched => items.len().div_ceil(arity),
-            None => chunked_items.len(),
-        };
         // `is copy` loop param (is_rw set, do_writeback suppressed): the param
         // owns a DISTINCT container per iteration. Mutations write through the
         // shared backing node (container identity §3), so binding the element
@@ -904,7 +913,16 @@ impl Interpreter {
         let source_registration = live
             .or(element_alias.indexed_array())
             .and_then(super::vm_for_source_detach::ForSourceRegistration::register);
-        let has_source_vars = !spec.source_var_names.is_empty();
+        // The source's variables are known by their position in the list the
+        // program wrote. A Slip in it gives any number of items, so the index of
+        // an item says which variable it is only when the counts agree
+        // (`for |@l, $p { @r.push($_) }` stored `@l[1]` in `$p`).
+        let source_count = match live {
+            Some(_) => total_items,
+            None => items.len(),
+        };
+        let has_source_vars =
+            !spec.source_var_names.is_empty() && source_count == spec.source_var_names.len();
         #[cfg(feature = "jit")]
         let mut next_index = resume_index;
         'for_loop: loop {
@@ -1218,7 +1236,9 @@ impl Interpreter {
                 let immutable_element = crate::value::readonly_cells_possible()
                     && promoted.as_ref().unwrap_or(&item).is_immutable_element();
                 let bare_buffer_item = immutable_element
-                    || ((source_value_buffer || spec.source_has_bare_items)
+                    || ((source_value_buffer
+                        || spec.source_has_bare_items
+                        || self.loop_source_var_is_value(spec, idx))
                         && !aliased
                         && !item.is_proxy_value());
                 // The per-item sibling of the compile-time `source_items_are_bare`
@@ -1294,9 +1314,12 @@ impl Interpreter {
                 // the source-element writeback stays a no-op for read-only loops.
                 let item = match param_name.as_deref() {
                     Some(name)
-                        if !name.starts_with(['@', '%', '&', '\\']) && !spec.do_writeback =>
+                        if !name.starts_with(['@', '%', '&', '\\'])
+                            && !spec.do_writeback
+                            && !spec.param_sigilless
+                            && !spec.param_raw =>
                     {
-                        Self::itemize_scalar_store(name, item)
+                        Self::itemize_loop_param(name, item)
                     }
                     // An `@`/`%`-sigil parameter binds a Positional/Associative, so
                     // when the element it binds is a shared `ContainerRef` cell —
@@ -1972,8 +1995,13 @@ impl Interpreter {
                             }
                             self.topic_state.restore_topic_source(saved_topic_source);
                             self.topic_state.quanthash_bind_params = saved_quanthash_bind;
-                            self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
-                            self.suspend_loop_local_scope(code);
+                            self.restore_loop_topic(
+                                spec,
+                                saved_topic,
+                                saved_topic_local,
+                                chunk_mode,
+                            );
+                            self.suspend_loop_local_scope(code, body_start - 1);
                             return Err(e);
                         }
                         Err(e) => {
@@ -1996,7 +2024,12 @@ impl Interpreter {
                             if let Some(entry) = saved_param {
                                 self.restore_saved_for_param(entry);
                             }
-                            self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
+                            self.restore_loop_topic(
+                                spec,
+                                saved_topic,
+                                saved_topic_local,
+                                chunk_mode,
+                            );
                             self.pop_loop_local_scope(code);
                             return Err(e);
                         }
@@ -2114,7 +2147,7 @@ impl Interpreter {
         }
         self.topic_state.restore_topic_source(saved_topic_source);
         self.topic_state.quanthash_bind_params = saved_quanthash_bind;
-        self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
+        self.restore_loop_topic(spec, saved_topic, saved_topic_local, chunk_mode);
         if let Some(e) = pull_error {
             return Err(e);
         }

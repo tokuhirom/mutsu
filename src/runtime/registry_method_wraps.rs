@@ -8,6 +8,17 @@ use super::registry::{DISPATCHER_WRAP_IDX, MethodEntryKey, Registry};
 use crate::symbol::Symbol;
 use crate::value::{RoutineCell, Value};
 
+/// Whether the core type `class_name` answers `method` itself where the wrapped
+/// method is the one of its ancestor `owner`: in Rakudo each has its own `gist`,
+/// so a wrapped `Mu.gist` reaches `Any` and the classes of the program only.
+// Cost: O(1), one catalog lookup.
+pub(crate) fn has_own_gist(class_name: &str, owner: &str, method: &str) -> bool {
+    method == "gist"
+        && matches!(owner, "Any" | "Mu")
+        && !matches!(class_name, "Any" | "Mu")
+        && crate::builtin_types::catalog::builtin_type_info(class_name).is_some()
+}
+
 impl Registry {
     /// Whether ANY method wrap chain was ever made in the program — a cheap
     /// short-circuit for the per-candidate scans in
@@ -56,6 +67,7 @@ impl Registry {
         self.method_wrap_chain(class_name, method, 0).or_else(|| {
             crate::builtin_types::catalog::builtin_type_mro_strs(class_name)?
                 .iter()
+                .filter(|class| !has_own_gist(class_name, class, method))
                 .find_map(|class| self.method_wrap_chain(class, method, 0))
         })
     }
@@ -269,6 +281,15 @@ impl Registry {
                 chain.insert(0, (handle, body));
             });
         self.bump_method_generation();
+    }
+
+    /// Empty the chain of the method `name` of `class_name`.
+    // Cost: O(c), c = entries of the chain.
+    pub(crate) fn take_method_wrappers(&mut self, class_name: &str, name: &str) {
+        if let Some(cell) = self.method_wrap_cell(None, class_name, name, 0) {
+            cell.edit_wrappers(|chain| chain.clear());
+            self.bump_method_generation();
+        }
     }
 
     /// Pop the outermost wrapper off a method candidate's chain, returning it

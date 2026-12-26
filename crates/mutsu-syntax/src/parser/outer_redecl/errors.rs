@@ -25,16 +25,76 @@ pub fn scope_diagnostic_error(diag: ScopeDiagnostic) -> ParseFailure {
             build_heredoc_error("X::Syntax::Heredoc::AmbiguousName", &symbol, line)
         }
         ScopeDiagnostic::LiteralType(literal) => build_literal_type_error(*literal),
+        ScopeDiagnostic::AttributeDefault(default) => build_attribute_default_error(*default),
         ScopeDiagnostic::RedeclaredSymbol(symbol, line) => {
             let message = format!("Redeclaration of symbol '{symbol}'.");
-            build_redeclaration_error(&symbol, "symbol", message, line)
+            build_redeclaration_error(&symbol, "symbol", "", message, line)
+        }
+        ScopeDiagnostic::RedeclaredByPlaceholder(symbol, line) => {
+            let postfix = "as a placeholder parameter";
+            let message = format!("Redeclaration of symbol '{symbol}' {postfix}.");
+            build_redeclaration_error(&symbol, "symbol", postfix, message, line)
+        }
+        ScopeDiagnostic::NonPlaceholder {
+            variable,
+            placeholder,
+            routine,
+            line,
+        } => {
+            let decl = if routine { "sub" } else { "block" };
+            non_placeholder_error(&variable, &placeholder, decl, line)
+        }
+        ScopeDiagnostic::RedeclaredMethod(name, line) => {
+            let message = format!("Redeclaration of method '{name}'.");
+            build_redeclaration_error(&name, "method", "", message, line)
         }
         ScopeDiagnostic::RedeclaredRoutine(name, line) => {
             let message =
                 format!("Redeclaration of routine '{name}'. Did you mean to declare a multi-sub?");
-            build_redeclaration_error(&name, "routine", message, line)
+            build_redeclaration_error(&name, "routine", "", message, line)
         }
     }
+}
+
+/// Points `err` at unit offset `at`.
+// Cost: O(l), l = length of the line.
+fn point_at(err: &mut ParseFailure, at: Option<u32>) {
+    let around = at.and_then(crate::parser::primary::span_text::around);
+    if let Some((before, after)) = around {
+        err.set_column(Some(before.chars().count() + 1));
+        err.set_pre_post_context(before, after);
+    }
+}
+
+/// Build the `X::TypeCheck::Attribute::Default` rakudo raises for a default
+/// that can never fit its attribute. An initializer reports both types by
+/// name, the argument of `is default(...)` the value and the type.
+fn build_attribute_default_error(
+    default: super::attribute_default::MistypedDefault,
+) -> ParseFailure {
+    use crate::ast::compile_error::{CompileError, ErrAttr, ErrAttrs};
+    let mut attrs = ErrAttrs::new();
+    let (got, expected) = match default.trait_value {
+        Some(value) => {
+            let expected = crate::symbol::Symbol::intern(&default.expected);
+            (ErrAttr::Lit(value), ErrAttr::package(expected))
+        }
+        None => (ErrAttr::str(default.got), ErrAttr::str(default.expected)),
+    };
+    attrs.insert("name", ErrAttr::str(default.name));
+    attrs.insert("got", got);
+    attrs.insert("expected", expected);
+    attrs.insert("message", ErrAttr::str(default.message.clone()));
+    let mut err = ParseFailure::new(default.message);
+    err.set_code(Some(RuntimeErrorCode::ParseGeneric));
+    if default.line > 0 {
+        attrs.insert("line", ErrAttr::int(default.line));
+        err.set_line(Some(default.line as usize));
+    }
+    point_at(&mut err, default.at);
+    let class = crate::symbol::Symbol::intern("X::TypeCheck::Attribute::Default");
+    err.exception = Some(Box::new(CompileError::make_instance(class, attrs)));
+    err
 }
 
 /// Build the `X::Syntax::Number::LiteralType` rakudo raises for a number whose
@@ -55,18 +115,28 @@ fn build_literal_type_error(literal: super::literal_type::MistypedLiteral) -> Pa
         attrs.insert("line", ErrAttr::int(literal.line));
         err.set_line(Some(literal.line as usize));
     }
+    point_at(&mut err, literal.at);
     let class = crate::symbol::Symbol::intern("X::Syntax::Number::LiteralType");
     err.exception = Some(Box::new(CompileError::make_instance(class, attrs)));
     err
 }
 
 /// Build the `X::Redeclaration` rakudo raises for a name its scope has already;
-/// `what` is the kind of name.
-fn build_redeclaration_error(symbol: &str, what: &str, message: String, line: i64) -> ParseFailure {
+/// `what` is the kind of name, `postfix` how it is declared again, if unusual.
+fn build_redeclaration_error(
+    symbol: &str,
+    what: &str,
+    postfix: &str,
+    message: String,
+    line: i64,
+) -> ParseFailure {
     use crate::ast::compile_error::{CompileError, ErrAttr, ErrAttrs};
     let mut attrs = ErrAttrs::new();
     attrs.insert("symbol", ErrAttr::str(symbol.to_string()));
     attrs.insert("what", ErrAttr::str(what.to_string()));
+    if !postfix.is_empty() {
+        attrs.insert("postfix", ErrAttr::str(postfix.to_string()));
+    }
     attrs.insert("message", ErrAttr::str(message.clone()));
     let mut err = ParseFailure::new(message);
     err.set_code(Some(RuntimeErrorCode::ParseGeneric));
@@ -75,6 +145,37 @@ fn build_redeclaration_error(symbol: &str, what: &str, message: String, line: i6
         err.set_line(Some(line as usize));
     }
     let class = crate::symbol::Symbol::intern("X::Redeclaration");
+    err.exception = Some(Box::new(CompileError::make_instance(class, attrs)));
+    err
+}
+
+/// The `X::Placeholder::NonPlaceholder` rakudo raises for a `placeholder` whose
+/// plain name its block (`decl` is `block` or `sub`) has used as `variable`.
+// Cost: O(|variable| + |placeholder|).
+pub fn non_placeholder_error(
+    variable: &str,
+    placeholder: &str,
+    decl: &str,
+    line: i64,
+) -> ParseFailure {
+    use crate::ast::compile_error::{CompileError, ErrAttr, ErrAttrs};
+    let text = format!(
+        "'{variable}' has already been used as a non-placeholder in the surrounding {decl}, so \
+         you will confuse the reader if you suddenly declare {placeholder} here."
+    );
+    let message = crate::word_wrap::naive_word_wrap(&text, 72);
+    let mut attrs = ErrAttrs::new();
+    attrs.insert("variable_name", ErrAttr::str(variable.to_string()));
+    attrs.insert("placeholder", ErrAttr::str(placeholder.to_string()));
+    attrs.insert("decl", ErrAttr::str(decl.to_string()));
+    attrs.insert("message", ErrAttr::str(message.clone()));
+    let mut err = ParseFailure::new(message);
+    err.set_code(Some(RuntimeErrorCode::ParseGeneric));
+    if line > 0 {
+        attrs.insert("line", ErrAttr::int(line));
+        err.set_line(Some(line as usize));
+    }
+    let class = crate::symbol::Symbol::intern("X::Placeholder::NonPlaceholder");
     err.exception = Some(Box::new(CompileError::make_instance(class, attrs)));
     err
 }

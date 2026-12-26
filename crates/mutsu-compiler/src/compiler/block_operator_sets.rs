@@ -7,7 +7,7 @@ use crate::block_operator_set_id::{BLOCK_OPS_MARK, block_operator_set_names};
 
 impl Compiler {
     /// The built-in operator routines `stmts` (a block body below the unit's
-    /// top level) declares directly, sorted: a literally named, `my`, not
+    /// top level) declares directly, sorted: a literally named, lexical (`sub` or `my sub`), not
     /// exported `sub infix:<op>` or `multi infix:<op>` of an operator whose
     /// every use in a block can read a lexical set
     /// (`crate::lexical_builtin_op::binds_lexically`). A name the block also
@@ -50,14 +50,15 @@ impl Compiler {
                 name,
                 name_expr: None,
                 is_export: false,
-                scope: crate::ast::SubScope::My,
+                scope,
                 multi,
                 ..
-            } if name.with_str(|n| {
-                n.starts_with("infix:<")
-                    && crate::lexical_builtin_op::binds_lexically(n)
-                    && (!*multi || crate::lexical_builtin_op::infix_ops_ask_user_candidates(n))
-            }) =>
+            } if scope.is_lexical()
+                && name.with_str(|n| {
+                    (n.starts_with("infix:<") || n.starts_with("postcircumfix:<"))
+                        && crate::lexical_builtin_op::binds_lexically(n)
+                        && (!*multi || crate::lexical_builtin_op::infix_ops_ask_user_candidates(n))
+                }) =>
             {
                 Some(*name)
             }

@@ -77,6 +77,12 @@ pub(crate) fn enum_bare_key(name: &str) -> String {
     format!("{ENUM_BARE_PREFIX}{name}")
 }
 
+/// Whether `key` is an `env` key [`enum_bare_key`] made.
+// Cost: O(1), the prefix is of fixed length.
+pub(crate) fn is_enum_bare_key(key: &str) -> bool {
+    key.starts_with(ENUM_BARE_PREFIX)
+}
+
 /// Latched once any enum key has been installed, so the probe on the bareword hot
 /// path costs an atomic load instead of a `format!` for every program that declares
 /// no enum at all. Monotonic and set strictly before any read that could observe the
@@ -161,6 +167,70 @@ impl Interpreter {
                 keys.insert(name.to_string(), value);
             }
         });
+    }
+
+    /// The enum key `key` of `package`'s stash.
+    // Cost: O(1).
+    pub(crate) fn package_enum_key(&self, package: &str, key: &str) -> Option<Value> {
+        let table = self.module.module_toplevel.enum_keys.read();
+        table.get(package).and_then(|keys| keys.get(key)).cloned()
+    }
+
+    /// The enum keys `package` holds as symbols, by name.
+    // Cost: O(k), k = the package's enum keys.
+    pub(crate) fn package_enum_keys(&self, package: &str) -> Vec<(String, Value)> {
+        let table = self.module.module_toplevel.enum_keys.read();
+        table
+            .get(package)
+            .into_iter()
+            .flat_map(|keys| keys.iter())
+            .map(|(name, value)| (name.to_string(), value.clone()))
+            .collect()
+    }
+
+    /// What `OUR::key`, `GLOBAL::key`, `UNIT::key` or `LEXICAL::key` names
+    /// when it is an enum key: the package's own for the first two, the one
+    /// the running code sees for the others. `MY::key` reads the pad
+    /// (`exec_get_lexical_stash_op`).
+    // Cost: O(1) in a program without enums and for another name; else a
+    // table probe, or as `enum_bare_value`.
+    pub(crate) fn pseudo_package_enum_key(&self, name: &str) -> Option<Value> {
+        if !enum_bare_keys_in_use() {
+            return None;
+        }
+        let (scope, key) = ["OUR::", "GLOBAL::", "UNIT::", "LEXICAL::"]
+            .into_iter()
+            .find_map(|scope| Some((scope, name.strip_prefix(scope)?)))?;
+        if matches!(scope, "OUR::" | "GLOBAL::") {
+            // An enum's own key (`OUR::E::a`), or that of a package body's
+            // enum, is bound under its full name.
+            let full = if scope == "GLOBAL::" || self.current_package_is_global() {
+                key.to_string()
+            } else {
+                format!("{}::{key}", self.current_package_str())
+            };
+            if crate::qualified::is_qualified_str(&full)
+                && let Some(value) = self.env.get(&full)
+                && matches!(value.view(), crate::value::ValueView::Enum { .. })
+            {
+                return Some(value.clone());
+            }
+        }
+        if crate::qualified::is_qualified_str(key) {
+            return None;
+        }
+        let owner = match scope {
+            "GLOBAL::" => GLOBAL_OWNER,
+            "OUR::" if self.current_package_is_global() => GLOBAL_OWNER,
+            "OUR::" => self.current_package_str(),
+            "UNIT::" | "LEXICAL::" => return self.enum_bare_value(key),
+            _ => return None,
+        };
+        self.package_enum_key(owner, key).or_else(|| {
+            (scope == "OUR::")
+                .then(|| self.own_package_enum_member(key))
+                .flatten()
+        })
     }
 
     /// The value of the enum key `name` when `code` lexically sees a `my enum`

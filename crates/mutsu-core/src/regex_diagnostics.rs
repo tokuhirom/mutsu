@@ -35,7 +35,7 @@ pub fn make_non_quantifiable_error() -> RuntimeError {
 /// A *single leading* empty alternation branch is allowed for alignment
 /// (`/ | a /`), so callers pass `allow_leading_empty` accordingly.
 pub fn make_null_regex_error() -> RuntimeError {
-    let msg = "Null regex not allowed";
+    let msg = "Null regex not allowed. Please use .comb if you wanted to produce a\nsequence of characters from a string.";
     let mut attrs = HashMap::new();
     attrs.insert("message".to_string(), Value::str(msg.to_string()));
     let ex = Value::make_instance(crate::sym!("X::Syntax::Regex::NullRegex"), attrs);
@@ -105,6 +105,13 @@ pub fn regex_unparseable_panic_value() -> Value {
     attrs.insert("payload".to_string(), Value::str(msg.clone()));
     attrs.insert("message".to_string(), Value::str(msg));
     Value::make_instance(crate::sym!("X::AdHoc"), attrs)
+}
+
+/// The error of [`regex_unparseable_panic_value`].
+pub fn regex_unparseable_error() -> RuntimeError {
+    let mut error = RuntimeError::new("Unable to parse regex; couldn't find final '/'");
+    error.exception = Some(Box::new(regex_unparseable_panic_value()));
+    error
 }
 
 /// The `::` and `:::` backtrack controls, which rakudo reserves.

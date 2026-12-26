@@ -63,6 +63,10 @@ pub struct ScopeFrame {
     /// rebinds (ADR-19693 D2). A call argument naming one is a value.
     /// Compile-time only, like `scalar_types`.
     readonly_scalars: std::collections::HashSet<String>,
+    /// The plain scalars this scope declares with `my` and a container of
+    /// their own that nothing rebinds: never read-only. Compile-time only,
+    /// like `scalar_types`.
+    writable_scalars: std::collections::HashSet<String>,
     /// How many ops the chunk had when this scope was opened (`None` before
     /// that). Compile-time only, like `scalar_types`.
     pub first_op: Option<u32>,
@@ -102,6 +106,13 @@ impl ScopeFrame {
             None if self.contains_key(name) || self.predeclared.contains(name) => Some(None),
             None => self.declared_type(name).map(Some),
         }
+    }
+
+    /// Whether this scope declares a type spelled `name`, before or after the
+    /// point being compiled.
+    // Cost: O(|name|).
+    pub fn names_type(&self, name: &str) -> bool {
+        self.types_ahead.contains_key(name) || self.types.contains_key(name)
     }
 
     /// The registry name of the type this scope declares as `name`.
@@ -145,6 +156,24 @@ impl ScopeFrame {
     // Cost: O(|name|).
     pub fn readonly_scalar(&self, name: &str) -> bool {
         self.readonly_scalars.contains(name)
+    }
+
+    /// Record whether this scope's declaration of the plain scalar `name` keeps
+    /// a writable container for good (see `writable_scalars`). A later
+    /// declaration of the same name in the same scope replaces the verdict.
+    // Cost: O(|name|).
+    pub fn record_writable_scalar(&mut self, name: &str, writable: bool) {
+        if writable {
+            self.writable_scalars.insert(name.to_string());
+        } else {
+            self.writable_scalars.remove(name);
+        }
+    }
+
+    /// Whether this scope's declaration of `name` is writable for good.
+    // Cost: O(|name|).
+    pub fn writable_scalar(&self, name: &str) -> bool {
+        self.writable_scalars.contains(name)
     }
 
     /// Note that this scope's statement list declares `name` somewhere, with
@@ -212,6 +241,7 @@ impl FromIterator<(String, Option<u32>)> for ScopeFrame {
             types_ahead: HashMap::new(),
             types: HashMap::new(),
             readonly_scalars: std::collections::HashSet::new(),
+            writable_scalars: std::collections::HashSet::new(),
             first_op: None,
             no_block: false,
         }

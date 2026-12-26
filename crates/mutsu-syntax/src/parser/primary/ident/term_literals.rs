@@ -46,7 +46,7 @@ pub fn class_literal(input: &str) -> PResult<'_, Expr> {
         return Ok((rest, Expr::PseudoStash("::".to_string())));
     }
     if let Some(after_bracket) = rest.strip_prefix('<')
-        && let Some(end) = after_bracket.find('>')
+        && let Some(end) = super::identifier_call::find_angle_subscript_end(after_bracket)
     {
         let symbol = &after_bracket[..end];
         if !symbol.is_empty() {
@@ -54,27 +54,16 @@ pub fn class_literal(input: &str) -> PResult<'_, Expr> {
                 &after_bracket[end + 1..],
                 Expr::Index {
                     target: Box::new(Expr::PseudoStash("::".to_string())),
-                    index: Box::new(Expr::Literal(crate::ast::Literal::str(symbol.to_string()))),
+                    index: Box::new(super::identifier_call::stash_angle_index(symbol)),
                     is_positional: false,
                     spelling: Default::default(),
                 },
             ));
         }
     }
-    if let Some(after_brace) = rest.strip_prefix('{') {
-        let (r, _) = ws(after_brace)?;
-        let (r, key_expr) = expression(r)?;
-        let (r, _) = ws(r)?;
-        let (r, _) = parse_char(r, '}')?;
-        return Ok((
-            r,
-            Expr::Index {
-                target: Box::new(Expr::PseudoStash("::".to_string())),
-                index: Box::new(key_expr),
-                is_positional: false,
-                spelling: Default::default(),
-            },
-        ));
+    // `::{KEY}` is the root stash with an ordinary subscript.
+    if rest.starts_with('{') {
+        return Ok((rest, Expr::PseudoStash("::".to_string())));
     }
     // Handle ::?PACKAGE and ::?MODULE — compile-time pseudo-packages
     if let Some(after) = rest.strip_prefix("?PACKAGE")
@@ -532,8 +521,8 @@ pub fn keyword_literal(input: &str) -> PResult<'_, Expr> {
     // fast path.
     if let Some(rest) = crate::parser::stmt::simple::l10n_match_keyword("rand", input).flatten() {
         let after = rest.trim_start();
-        if after.starts_with('(') {
-            return Err(PError::obsolete("rand()", "rand"));
+        if let Some(error) = rand_with_argument(rest, after) {
+            return Err(error);
         }
         return Ok((
             rest,
@@ -552,10 +541,8 @@ pub fn keyword_literal(input: &str) -> PResult<'_, Expr> {
         if after.starts_with("=>") && !after.starts_with("==>") {
             // Fall through to identifier_or_call which handles pair creation
         } else {
-            // rand() and rand(N) are Perl 5 syntax — throw X::Obsolete
-            let after_ws = after;
-            if after_ws.starts_with('(') {
-                return Err(PError::obsolete("rand()", "rand"));
+            if let Some(error) = rand_with_argument(&input[4..], after) {
+                return Err(error);
             }
             return Ok((
                 &input[4..],
@@ -857,4 +844,27 @@ pub(in crate::parser) fn begin_value<'a>(
         UnitBeginValue::Failed(message) => Err(PError::fatal_at(message, input)),
         UnitBeginValue::Kept => Ok((rest, phaser(body))),
     }
+}
+
+/// The refusal of Perl 5's `rand()`, `rand(N)` and `rand N`; `after` is `rest`,
+/// the text after the name, without its leading whitespace.
+// Cost: O(w), w = whitespace inside the parentheses.
+fn rand_with_argument(rest: &str, after: &str) -> Option<PError> {
+    let empty = after
+        .strip_prefix('(')
+        .is_some_and(|inner| inner.trim_start().starts_with(')'));
+    if empty {
+        return Some(PError::obsolete_at("rand()", "rand", rest));
+    }
+    let number = after.starts_with(|c: char| c.is_ascii_digit());
+    let variable = after
+        .strip_prefix('$')
+        .is_some_and(|name| name.starts_with(crate::parser::helpers::is_raku_identifier_start));
+    (after.starts_with('(') || (rest.len() > after.len() && (number || variable))).then(|| {
+        PError::obsolete_at(
+            "rand(N)",
+            "N.rand for Num or (^N).pick for Int result",
+            rest,
+        )
+    })
 }

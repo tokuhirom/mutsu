@@ -6,6 +6,7 @@
 //! any other `Complex` or string is refused (#23961).
 
 use super::Interpreter;
+use super::object_argument::{is_object, reads_objects};
 use crate::symbol::Symbol;
 use crate::value::{RuntimeError, Value, ValueView};
 
@@ -81,6 +82,79 @@ pub(crate) fn count_as_real(value: &Value) -> Result<Option<Value>, RuntimeError
     }
 }
 
+/// Whether the built-in method `method` reads the value of each positional
+/// argument, so that an unhandled `Failure` among them throws (#24096). A method
+/// that stores an argument, calls it or matches against it is not one.
+// Cost: O(1).
+fn reads_values(method: Symbol) -> bool {
+    method_reads(method).is_some()
+        || crate::sym_in!(
+            method,
+            "contains"
+                | "starts-with"
+                | "ends-with"
+                | "index"
+                | "rindex"
+                | "indices"
+                | "substr-eq"
+                | "comb"
+                | "split"
+                | "subst"
+                | "words"
+                | "lines"
+                | "samecase"
+                | "samemark"
+                | "parse-base"
+                | "join"
+                | "flat"
+                | "batch"
+        )
+        || crate::sym_in!(
+            method,
+            "log" | "exp"
+                | "atan2"
+                | "polymod"
+                | "expmod"
+                | "Rat"
+                | "FatRat"
+                | "subbuf"
+                | "allocate"
+                | "from-posix"
+        )
+}
+
+/// Whether the built-in function `name` reads the value of each argument.
+/// Of the routines that take a list only the count before it is read.
+// Cost: O(1).
+fn function_reads_values(name: Symbol) -> bool {
+    crate::sym_in!(
+        name,
+        "substr"
+            | "index"
+            | "rindex"
+            | "indices"
+            | "substr-eq"
+            | "samecase"
+            | "chop"
+            | "indent"
+            | "words"
+            | "lines"
+            | "log"
+            | "exp"
+            | "atan2"
+            | "round"
+            | "roots"
+            | "expmod"
+            | "srand"
+    )
+}
+
+/// Whether `value` is a `Failure`, handled or not.
+// Cost: O(1).
+fn is_failure(value: &Value) -> bool {
+    crate::value::failure_class::is_failure_value(value)
+}
+
 /// Whether some argument is one a count has to be read from.
 // Cost: O(a) tag probes, a = arguments.
 #[inline]
@@ -93,8 +167,22 @@ pub(crate) fn may_need_reading(args: &[Value]) -> bool {
                 | ValueView::Bool(_)
                 | ValueView::Mixin(..)
                 | ValueView::ValuePair(..)
-        )
+        ) || is_object(arg)
     })
+}
+
+/// Whether a call of the built-in method `method`, one of [`reads_counts`],
+/// has to take the full path for `args`: a `Failure` among them throws, and a
+/// method with a count reads it, also from an object. The text that `index` or `contains` looks for
+/// is neither.
+// Cost: O(a) tag probes, a = arguments.
+#[inline]
+pub(crate) fn call_must_read(method: Symbol, args: &[Value]) -> bool {
+    may_need_reading(args)
+        && (method_reads(method).is_some()
+            || args
+                .iter()
+                .any(|arg| is_failure(arg) || is_object(arg) && reads_objects(method)))
 }
 
 /// Whether an argument is a named one.
@@ -144,10 +232,10 @@ fn method_reads(method: Symbol) -> Option<Reads> {
 }
 
 /// Whether the built-in method `method` has arguments that
-/// [`Interpreter::method_counts`] reads.
+/// [`Interpreter::method_counts`] reads or refuses.
 // Cost: O(1).
 pub(crate) fn reads_counts(method: Symbol) -> bool {
-    method_reads(method).is_some()
+    reads_values(method) || reads_objects(method)
 }
 
 impl Interpreter {
@@ -182,9 +270,10 @@ impl Interpreter {
 
     /// The arguments of the built-in method `method` with its counts read as
     /// numbers; `None` when they can stay as they are.
-    // Cost: O(a), a = arguments, plus the length of the strings read.
+    // Cost: O(a), a = arguments, plus the length of the strings read and the
+    // methods called on objects.
     pub(crate) fn method_counts(
-        &self,
+        &mut self,
         target: &Value,
         method: Symbol,
         args: &[Value],
@@ -192,11 +281,20 @@ impl Interpreter {
         if args.is_empty() || !may_need_reading(args) {
             return Ok(None);
         }
-        let Some(reads) = method_reads(method) else {
+        if args.iter().any(is_failure)
+            && reads_values(method)
+            && (!matches!(target.view(), ValueView::Instance { .. })
+                || Self::is_buf_value(target))
+        {
+            args.iter().try_for_each(Self::unhandled_failure_error)?;
+        }
+        let reads = method_reads(method);
+        if reads.is_none() && !reads_objects(method) {
             return Ok(None);
-        };
+        }
+        // An `is rw` or `\SELF` invocant arrives as its container.
         if matches!(
-            target.view(),
+            target.deref_container().view(),
             ValueView::Instance { .. } | ValueView::Package(_) | ValueView::Mixin(..)
         ) {
             return Ok(None);
@@ -205,24 +303,52 @@ impl Interpreter {
         if method == crate::sym!("base") && !matches!(target.view(), ValueView::Int(_) | ValueView::BigInt(_)) {
             return Ok(None);
         }
+        let objects = self.object_counts(target, method, args, 0)?;
+        let args = objects.as_deref().unwrap_or(args);
         let positional = args.iter().filter(|arg| !is_named(arg)).count();
-        match reads {
-            Reads::Counts(n) if positional <= n => self.read_counts(args, 0..n),
-            Reads::Real(wanted) if args.len() == 1 => {
-                Ok(self.complex_count(&args[0], wanted)?.map(|real| vec![real]))
+        let read = match reads {
+            Some(Reads::Counts(n)) if positional <= n => self.read_counts(args, 0..n)?,
+            Some(Reads::Real(wanted)) if args.len() == 1 => {
+                self.complex_count(&args[0], wanted)?.map(|real| vec![real])
             }
-            _ => Ok(None),
+            _ => None,
+        };
+        Ok(read.or(objects))
+    }
+
+    /// The arguments of a method call that no user method takes, with the
+    /// counts of a built-in read as numbers: once, before the lanes that may
+    /// answer the call are tried in turn.
+    // Cost: O(a) tag probes, a = arguments, for a call without a count to
+    // read; else as `method_counts`.
+    #[inline]
+    pub(crate) fn counts_read_ahead(
+        &mut self,
+        target: &Value,
+        method: Symbol,
+        args: Vec<Value>,
+    ) -> Result<Vec<Value>, RuntimeError> {
+        if !args.iter().any(is_object)
+            || !call_must_read(method, &args)
+            || self.native_lever_a_user_override_sym(target, method)
+        {
+            return Ok(args);
         }
+        Ok(self.method_counts(target, method, &args)?.unwrap_or(args))
     }
 
     /// The arguments of the built-in function `name` with its counts read as
     /// numbers; `None` when they can stay as they are.
-    // Cost: O(a), a = arguments, plus the length of the strings read.
+    // Cost: O(a), a = arguments, plus the length of the strings read and the
+    // methods called on objects.
     pub(crate) fn function_counts(
-        &self,
+        &mut self,
         name: Symbol,
         args: &[Value],
     ) -> Result<Option<Vec<Value>>, RuntimeError> {
+        if args.iter().any(is_failure) && function_reads_values(name) {
+            args.iter().try_for_each(Self::unhandled_failure_error)?;
+        }
         if args.len() < 2 || !may_need_reading(args) {
             return Ok(None);
         }
@@ -235,18 +361,27 @@ impl Interpreter {
         } else {
             return Ok(None);
         };
-        self.read_counts(args, positions)
+        for count in args.iter().skip(positions.start).take(positions.len()) {
+            Self::unhandled_failure_error(count)?;
+        }
+        let objects = self.object_counts(&args[0], name, args, positions.start)?;
+        let read = self.read_counts(objects.as_deref().unwrap_or(args), positions)?;
+        Ok(read.or(objects))
     }
 
     /// A `[ ]` subscript with each `Complex`, alone or in a slice, read as the
     /// position it stands for.
     // Cost: O(k), k = elements of a list subscript.
     pub(crate) fn complex_subscript(&self, index: Value) -> Result<Value, RuntimeError> {
+        Self::unhandled_failure_error(&index)?;
         let position = |value: &Value| {
             self.complex_count(value, "Int")
                 .map(|real| real.map(|number| Value::int(super::to_int(&number))))
         };
         if let ValueView::Array(items, kind) = index.view() {
+            for item in items.iter() {
+                Self::unhandled_failure_error(&item.deref_container())?;
+            }
             if kind.is_itemized() || !items.iter().any(|item| complex_parts(item).is_some()) {
                 return Ok(index);
             }
@@ -257,5 +392,24 @@ impl Interpreter {
             return Ok(Value::array(read?));
         }
         Ok(position(&index)?.unwrap_or(index))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_text_argument_keeps_a_search_on_its_fast_lane() {
+        let text = [Value::str("x".to_string())];
+        for name in ["index", "rindex", "contains", "starts-with", "split"] {
+            let method = Symbol::intern(name);
+            assert!(reads_counts(method), "{name} throws a Failure");
+            assert!(!call_must_read(method, &text), "{name}");
+        }
+        for name in ["head", "substr", "rotate"] {
+            assert!(call_must_read(Symbol::intern(name), &text), "{name}");
+        }
+        assert!(!call_must_read(Symbol::intern("head"), &[Value::int(2)]));
     }
 }

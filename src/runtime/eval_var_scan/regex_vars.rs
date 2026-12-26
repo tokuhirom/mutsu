@@ -13,18 +13,12 @@ impl UndeclaredVars<'_> {
     where
         Self: Visit<'ast>,
     {
+        if let Some(variable) = placeholders::interpolated(node) {
+            self.declare_placeholder(&variable);
+            self.check_var(&variable);
+            return;
+        }
         match node {
-            RegexNode::Interpolation { name, .. } => self.check_var(&Expr::Var(name.clone())),
-            RegexNode::ArrayInterpolation { name, .. } | RegexNode::ArrayLookaround { name, .. } => {
-                self.check_var(&Expr::ArrayVar(name.clone()));
-            }
-            RegexNode::RegexValueInterpolation { name, sigil, .. } => {
-                self.check_var(&match sigil {
-                    '@' => Expr::ArrayVar(name.clone()),
-                    '%' => Expr::HashVar(name.clone()),
-                    _ => Expr::Var(name.clone()),
-                });
-            }
             RegexNode::Extension(RegexExtension::Statement(_)) => {
                 self.judging(true, |v| walk_regex_node(v, node));
             }

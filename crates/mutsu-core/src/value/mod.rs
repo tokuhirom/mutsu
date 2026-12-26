@@ -90,10 +90,13 @@ pub fn is_seq_consumed_error(err: &RuntimeError) -> bool {
 /// Build a structured X::Seq::Consumed error naming the consumed type
 /// (e.g. "Seq", "HyperSeq", "RaceSeq").
 pub fn seq_consumed_error_for(type_name: &str) -> RuntimeError {
-    let msg = format!(
-        "The iterator of this {type_name} is already in use/consumed by another {type_name} (you\n\
-         might solve this by adding .cache on usages of the {type_name}, or by assigning\n\
-         the {type_name} into an array)"
+    let msg = crate::word_wrap::naive_word_wrap(
+        &format!(
+            "The iterator of this {type_name} is already in use/consumed by another {type_name} \
+             (you might solve this by adding .cache on usages of the {type_name}, or by \
+             assigning the {type_name} into an array)"
+        ),
+        72,
     );
     let mut attrs = HashMap::new();
     attrs.insert("message".to_string(), Value::str(msg.clone()));
@@ -748,6 +751,7 @@ pub mod failure_class;
 mod inline_given;
 pub mod param_trait_meta;
 mod parked_frame;
+mod range_written;
 pub mod sig_elem_flags;
 pub mod signature;
 mod signature_eqv;
@@ -773,7 +777,9 @@ pub mod types_eqv;
 pub mod types_isa;
 pub mod types_truthy;
 pub use inline_given::{InlineGivenScope, TopicElement, TopicSource};
-pub use parked_frame::{FrameKey, ParkedFrame, SlotVerdicts, SuspendedRegistry};
+pub use parked_frame::{
+    FrameKey, HiddenDynamic, ParkedFrame, SlotVerdicts, SuspendedLoopScope, SuspendedRegistry,
+};
 mod value_async;
 pub use value_async::{UnhandledBreak, unhandled_promise_text};
 mod value_channel_taps;
@@ -849,8 +855,8 @@ pub(in crate::value) use nanbox::NanBox;
 use native_backing::NativeBacking;
 pub use seq_body::live_lists;
 pub use seq_body::{
-    MapGrepMode, PrefixSource, PullOut, SeqBody, SeqSource, SeqTaken, SeqView,
-    is_regex_comb_iterator,
+    HyperRead, HyperStage, MapGrepMode, PrefixSource, PullOut, SeqBody, SeqSource, SeqTaken,
+    SeqView, is_regex_comb_iterator,
 };
 pub use sub_decl_index::SubDeclNameIndex;
 pub use type_decl_site::TypeDeclSiteCaches;
@@ -887,10 +893,10 @@ pub fn current_time_secs_f64() -> f64 {
 }
 
 pub use display::is_core_metamodel_name;
-pub use display::user_facing_type_name;
 pub use display::with_quanthash_render_guard;
 pub use display::{format_complex, wordcase_segments, wordcase_with};
 pub use display::{is_internal_anon_type_name, is_nameless_anon_type_name};
+pub use display::{my_package_stub_name, user_facing_type_name};
 pub use enum_display::{
     ENUM_ROLE_SITE, enum_display_name, enum_which_name, is_package_enum_declared_name,
     note_enum_display_name, type_arg_display_name, unique_enum_key_for_declared_name,
@@ -2243,6 +2249,12 @@ pub struct ParamNameSyms {
     /// (`-> $a, $b { … }`) have. Classified by
     /// [`crate::param_bind_shape::light_def_params`]; see there for what is refused.
     pub light_def_params: Option<Box<[crate::param_bind_shape::LightDefParam]>>,
+    /// The signature with plain `@x` or `%x` parameters the light closure
+    /// *call* serves ([`crate::param_bind_shape::light_call_params`]).
+    pub light_call_params: Option<Box<[crate::param_bind_shape::LightDefParam]>>,
+    /// The signature the light closure call serves once it has filled the
+    /// optional and named parameters ([`crate::param_fill_shape`]).
+    pub light_fill_params: Option<crate::param_fill_shape::LightFillParams>,
     /// The signature as the full closure entry's bind sees it
     /// ([`crate::closure_entry_params::entry_params`]), or `None` when that bind may not serve
     /// it; tried when the light binds decline.
@@ -2419,6 +2431,9 @@ impl SubData {
             } else {
                 crate::param_bind_shape::light_def_params(&self.param_defs)
             };
+            let light_call_params =
+                crate::param_bind_shape::light_call_params(&self.params, &self.param_defs);
+            let light_fill_params = crate::param_fill_shape::light_fill_params(&self.param_defs);
             let entry_params = crate::closure_entry_params::entry_params(&self.param_defs);
             let light_call_legacy = if light_bindable {
                 None
@@ -2444,6 +2459,8 @@ impl SubData {
                 call_local,
                 light_bindable,
                 light_def_params,
+                light_call_params,
+                light_fill_params,
                 entry_params,
                 light_call_legacy,
             })
@@ -3986,6 +4003,9 @@ pub enum SequenceSpec {
 pub struct ScanSpec {
     /// The base operator name (e.g. "+", "*", "~").
     pub op: String,
+    /// The routine `op` names where the reduction was written (`[\\[&f]]`):
+    /// a later step runs outside that frame.
+    pub callable: Option<Value>,
     /// Whether to negate the result of each step.
     pub negate: bool,
     /// The source value to iterate over (typically a Range variant).
@@ -4582,6 +4602,11 @@ pub struct GatherCoroutineState {
     pub parked_calls: Vec<ParkedFrame>,
     /// The routine tables of the regions of the body it suspended in.
     pub registries: Vec<SuspendedRegistry>,
+    /// What the dynamic variables of the loop bodies it suspended in hide.
+    pub loop_scopes: Vec<SuspendedLoopScope>,
+    /// The dynamic variables declared in the body itself, outside its blocks
+    /// and loops: those of a later puller do not replace them.
+    pub own_dynamics: Vec<Symbol>,
 }
 
 /// Lazy `WALK(method)` invocation state. `$obj.WALK("foo")()` walks the MRO

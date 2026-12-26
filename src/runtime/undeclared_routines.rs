@@ -34,9 +34,11 @@ mod package_scope;
 mod resolve;
 pub(crate) use begin_order::EarlyUse;
 use names::{COMPILER_SPECIAL_CALL_NAMES, NATIVE_TYPE_NAMES};
+pub(crate) use names::bare_name;
 pub(crate) use names::CORE_TERM_CONSTANTS;
 
 mod scan;
+pub(super) mod unit_exports;
 use scan::{LoadedUse, Scan};
 
 /// Which compilation unit the scan judges.
@@ -316,12 +318,12 @@ fn body_scoped_calls(calls: &[(String, i64)], body_routines: &HashSet<String>) -
         .collect()
 }
 
-fn scan_unit(stmts: &[Stmt], mode: ScanMode) -> Scan {
+fn scan_unit(stmts: &[Stmt], mode: ScanMode) -> Scan<'_> {
     scan_unit_ordered(stmts, mode, false)
 }
 
-fn scan_unit_ordered(stmts: &[Stmt], mode: ScanMode, term_order: bool) -> Scan {
-    let mut scan = Scan::new(mode == ScanMode::Eval, term_order);
+fn scan_unit_ordered(stmts: &[Stmt], mode: ScanMode, term_order: bool) -> Scan<'_> {
+    let mut scan = Scan::new(stmts, mode == ScanMode::Eval, term_order);
     if scan.eval {
         scan.walk_unit(stmts);
     } else {
@@ -718,7 +720,8 @@ impl Interpreter {
         let registered = !found.body_scoped.contains(name)
             && (self.has_function(name)
                 || self.has_multi_function_unindexed(name)
-                || self.has_proto(name));
+                || self.has_proto(name)
+                || self.resolve_token_defs(name).is_some());
         if registered
             // A routine an enclosing block's `use` bound lexically
             // (ADR-8751): an `EVAL` in that block calls it.

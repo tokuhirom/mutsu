@@ -39,7 +39,7 @@ impl<'a> LoopFeed<'a> {
     }
 
     // Cost: O(1) plus `fetch`'s cost.
-    fn fetch(&self, i: usize) -> Option<Value> {
+    pub(crate) fn fetch(&self, i: usize) -> Option<Value> {
         (self.fetch)(i)
     }
 
@@ -64,6 +64,13 @@ pub(crate) struct LoopSource<'a> {
     /// read so far (a chained map's upstream is not yet exhausted), so
     /// running past them is not the end of the iteration.
     pub(crate) open_end: bool,
+    /// The loop stops at each `Proxy` it produces, for the pull to FETCH it
+    /// (`PullOut::reads_values`).
+    pub(crate) stop_at_proxy: bool,
+    /// For `stop_at_proxy`: how many produced elements were looked at, and
+    /// whether one is a `Proxy`.
+    seen: std::cell::Cell<usize>,
+    at_proxy: std::cell::Cell<bool>,
 }
 
 impl<'a> LoopSource<'a> {
@@ -73,6 +80,9 @@ impl<'a> LoopSource<'a> {
             buf,
             feed: None,
             open_end: false,
+            stop_at_proxy: false,
+            seen: Default::default(),
+            at_proxy: Default::default(),
         }
     }
 
@@ -82,6 +92,9 @@ impl<'a> LoopSource<'a> {
             buf: Vec::new(),
             feed: Some(feed),
             open_end: false,
+            stop_at_proxy: false,
+            seen: Default::default(),
+            at_proxy: Default::default(),
         }
     }
 
@@ -110,12 +123,18 @@ impl<'a> LoopSource<'a> {
     /// Whether a fed loop has what its pull asked for: `limit` elements
     /// produced since `produced_base`, or a lazy slip it cannot see the end
     /// of (the pull reads that before the callback runs again, #14295).
-    // Cost: O(1).
+    // Cost: O(1) amortized over the elements produced.
     pub(crate) fn satisfied(&self, produced: &[Value], produced_base: usize) -> bool {
         self.feed.as_ref().is_some_and(|feed| {
             produced.len() - produced_base >= feed.limit
                 || (produced.len() > produced_base
                     && produced.last().is_some_and(Value::is_lazy_tail_slip))
+        }) || (self.stop_at_proxy && {
+            let from = self.seen.replace(produced.len()).max(produced_base);
+            let fresh = produced.get(from..).unwrap_or_default();
+            self.at_proxy
+                .set(self.at_proxy.get() || fresh.iter().any(Value::holds_proxy));
+            self.at_proxy.get()
         })
     }
 
@@ -220,6 +239,7 @@ impl Interpreter {
         let PullOut {
             produced: result,
             consumed,
+            ..
         } = out;
         // This construct handles `next`/`last`/`redo`, so a loop-control
         // statement raised anywhere in its dynamic extent has somewhere to go
@@ -314,7 +334,7 @@ impl Interpreter {
                     };
                     let keep = match chunk {
                         [item] => self.grep_predicate_verdict(&pred, item)?,
-                        _ => self.eval_predicate_truthy(&pred),
+                        _ => self.eval_predicate_truthy(&pred)?,
                     };
                     if keep {
                         result.push(match chunk {
@@ -358,7 +378,7 @@ impl Interpreter {
                     let keep = if arity == 1 {
                         self.grep_predicate_verdict(&pred, &chunk[0])?
                     } else {
-                        self.eval_predicate_truthy(&pred)
+                        self.eval_predicate_truthy(&pred)?
                     };
                     if keep {
                         if arity == 1 {
@@ -373,6 +393,21 @@ impl Interpreter {
                 // A chunked grep has no one-to-one element/slot mapping.
                 let matched = (arity == 1).then_some(matched);
                 return Ok((list_items, matched));
+            }
+
+            let mut start = 0usize;
+            if arity == 1 {
+                let mut run = crate::vm::LightGrepRun {
+                    items: &mut list_items,
+                    feed: feed.as_ref(),
+                    result: &mut *result,
+                    matched: &mut matched,
+                    consumed: &mut *consumed,
+                };
+                match self.light_grep_front(&data, slot, &mut run)? {
+                    Some(at) => start = at,
+                    None => return Ok((list_items, Some(matched))),
+                }
             }
 
             // Compile once, reuse VM for every iteration (and reuse a cached
@@ -455,7 +490,7 @@ impl Interpreter {
                     .is_none()
                     .then(|| vm.light_item_block(&data, code, arity))
                     .flatten();
-                let mut i = 0usize;
+                let mut i = start;
                 let mut stop = false;
                 loop {
                     if let Some(feed) = &feed {
@@ -509,7 +544,7 @@ impl Interpreter {
                         let (pred, last) = called?;
                         let keep = match pred {
                             Some(pred) if arity == 1 => vm.grep_predicate_verdict(&pred, &first)?,
-                            Some(pred) => vm.eval_predicate_truthy(&pred),
+                            Some(pred) => vm.eval_predicate_truthy(&pred)?,
                             None => false,
                         };
                         if keep {
@@ -543,7 +578,9 @@ impl Interpreter {
                                 if let Some(&p) = plan.param_syms.get(assumed_count)
                                     && !topic_env_free
                                 {
-                                    vm.env_mut().insert_sym_noting(p, first.clone());
+                                    let bound =
+                                        vm.loop_param_value(&data, assumed_count, first.clone());
+                                    vm.env_mut().insert_sym_noting(p, bound);
                                 }
                                 if topic_unobservable {
                                     // Nothing can write the topic back: the
@@ -583,17 +620,11 @@ impl Interpreter {
                                     plan.param_syms.iter().skip(assumed_count).enumerate()
                                 {
                                     if idx < chunk.len() {
-                                        let copies = data
-                                            .param_defs
-                                            .get(assumed_count + idx)
-                                            .is_some_and(|pd| {
-                                                pd.traits.iter().any(|t| t == "copy")
-                                            });
-                                        let val = if copies {
-                                            chunk[idx].deref_container()
-                                        } else {
-                                            chunk[idx].clone()
-                                        };
+                                        let val = vm.loop_param_value(
+                                            &data,
+                                            assumed_count + idx,
+                                            chunk[idx].clone(),
+                                        );
                                         vm.env_mut().insert_sym_noting(p, val);
                                     }
                                 }
@@ -623,7 +654,7 @@ impl Interpreter {
                         let _readonly_guard = (!lean_readonly).then(|| {
                             let guard =
                                 crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(vm);
-                            vm.lexicals.mark_placeholder_params_readonly(&data.params);
+                            vm.lexicals.enter_loop_params(&data.params, &plan.param_syms);
                             super::resolution_map_grep::set_loop_topic_readonly(
                                 vm,
                                 immutable_topic,
@@ -673,7 +704,7 @@ impl Interpreter {
                                 let keep = if arity == 1 {
                                     vm.grep_predicate_verdict(&pred, &updated_item)?
                                 } else {
-                                    vm.eval_predicate_truthy(&pred)
+                                    vm.eval_predicate_truthy(&pred)?
                                 };
                                 if keep {
                                     if arity == 1 {
@@ -723,7 +754,7 @@ impl Interpreter {
                                 let keep = if arity == 1 {
                                     vm.grep_predicate_verdict(&pred, &updated_item)?
                                 } else {
-                                    vm.eval_predicate_truthy(&pred)
+                                    vm.eval_predicate_truthy(&pred)?
                                 };
                                 if keep {
                                     if arity == 1 {
@@ -786,7 +817,7 @@ impl Interpreter {
                         return Err(RuntimeError::too_few_elements(arity, chunk.len()));
                     }
                     let verdict = self.vm_call_on_value(pattern.clone(), chunk.clone(), None)?;
-                    if self.eval_predicate_truthy(&verdict) {
+                    if self.eval_predicate_truthy(&verdict)? {
                         result.push(Value::array(chunk));
                     }
                 }
@@ -794,25 +825,31 @@ impl Interpreter {
             }
             let mut matched = Vec::new();
             if let Some(feed) = feed {
-                while result.len() - produced_base < feed.limit
-                    && let Some(item) = feed.fetch(list_items.len())
-                {
-                    *consumed = consumed_base + list_items.len() + 1;
-                    if self.try_smart_match(&item, &pattern)? {
-                        result.push(item.clone());
-                        matched.push(list_items.len());
+                self.match_elements(&pattern, |interp| {
+                    while result.len() - produced_base < feed.limit
+                        && let Some(item) = feed.fetch(list_items.len())
+                    {
+                        *consumed = consumed_base + list_items.len() + 1;
+                        if interp.try_smart_match(&item, &pattern)? {
+                            result.push(item.clone());
+                            matched.push(list_items.len());
+                        }
+                        list_items.push(item);
                     }
-                    list_items.push(item);
-                }
+                    Ok::<_, RuntimeError>(())
+                })?;
                 return Ok((list_items, Some(matched)));
             }
-            for (i, item) in list_items.iter().enumerate() {
-                *consumed = consumed_base + i + 1;
-                if self.try_smart_match(item, &pattern)? {
-                    result.push(item.clone());
-                    matched.push(i);
+            self.match_elements(&pattern, |interp| {
+                for (i, item) in list_items.iter().enumerate() {
+                    *consumed = consumed_base + i + 1;
+                    if interp.try_smart_match(item, &pattern)? {
+                        result.push(item.clone());
+                        matched.push(i);
+                    }
                 }
-            }
+                Ok::<_, RuntimeError>(())
+            })?;
             return Ok((list_items, Some(matched)));
         }
         if let Some(func) = func {

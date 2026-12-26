@@ -261,7 +261,21 @@ impl Interpreter {
                     && let Some(mut stdin) = child.stdin.take()
                 {
                     use std::io::Write;
-                    let _ = stdin.write_all(content);
+                    // More than any pipe is sure to hold: the child may have to
+                    // be read before it takes the rest.
+                    if content.len() > 4096 {
+                        let content = content.clone();
+                        std::thread::Builder::new()
+                            .name("mutsu-stdin".to_string())
+                            .spawn(move || {
+                                let _ = stdin.write_all(&content);
+                            })
+                            .map_err(|e| {
+                                RuntimeError::new(format!("Failed to write a process's input: {e}"))
+                            })?;
+                    } else {
+                        let _ = stdin.write_all(content);
+                    }
                 }
 
                 let needs_live =
@@ -319,19 +333,15 @@ impl Interpreter {
                     return Ok(proc);
                 }
 
-                let captured_out = if let Some(reader) = merged_output_reader.as_mut() {
-                    Some(super::exit_aware_read::slurp_pipe(reader)?)
-                } else if opts.capture_out {
-                    child.stdout.take().map(super::exit_aware_read::slurp_pipe).transpose()?
+                let wants_err =
+                    opts.capture_err || (merge_to_capture && merged_output_reader.is_none());
+                let stderr = if wants_err { child.stderr.take() } else { None };
+                let (captured_out, captured_err) = if let Some(reader) = merged_output_reader.as_mut() {
+                    super::exit_aware_read::slurp_pipes(Some(reader), stderr)?
                 } else {
-                    None
+                    let stdout = if opts.capture_out { child.stdout.take() } else { None };
+                    super::exit_aware_read::slurp_pipes(stdout, stderr)?
                 };
-                let captured_err =
-                    if opts.capture_err || (merge_to_capture && merged_output_reader.is_none()) {
-                        child.stderr.take().map(super::exit_aware_read::slurp_pipe).transpose()?
-                    } else {
-                        None
-                    };
                 let (captured_err, captured_out) =
                     if merge_to_capture && merged_output_reader.is_none() {
                         (
@@ -367,7 +377,7 @@ impl Interpreter {
                 }
             }
             Err(err) => {
-                let os_error = err.to_string();
+                
                 // Fallback for cases where $*EXECUTABLE is passed as an IO::Path-ish value
                 // that stringifies ambiguously. Retry with current_exe.
                 if first_arg_io_path || program == "$*EXECUTABLE" {
@@ -402,16 +412,11 @@ impl Interpreter {
                         }
                         if let Ok(mut child) = retry.spawn() {
                             let pid = child.id() as i64;
-                            let captured_out = if opts.capture_out {
-                                child.stdout.take().map(super::exit_aware_read::slurp_pipe).transpose()?
-                            } else {
-                                None
-                            };
-                            let captured_err = if opts.capture_err {
-                                child.stderr.take().map(super::exit_aware_read::slurp_pipe).transpose()?
-                            } else {
-                                None
-                            };
+                            // Both are pipes only when they are captured.
+                            let (captured_out, captured_err) = super::exit_aware_read::slurp_pipes(
+                                child.stdout.take(),
+                                child.stderr.take(),
+                            )?;
                             return match super::builtins_system_proc_wait::wait_child(&mut child)? {
                                 Ok(status) => {
                                     let (exitcode, signal) =
@@ -437,7 +442,7 @@ impl Interpreter {
                         }
                     }
                 }
-                let mut proc = crate::runtime::builtins_system_proc::make_proc_instance(
+                let proc = crate::runtime::builtins_system_proc::make_proc_instance(
                     -1,
                     0,
                     0,
@@ -445,7 +450,7 @@ impl Interpreter {
                     opts.capture_err.then(Vec::new),
                     opts.capture_out.then(Vec::new),
                 );
-                attach_proc_os_error(&mut proc, &os_error);
+                mark_not_started(&proc, program, &err);
                 Ok(proc)
             }
         }
@@ -550,12 +555,17 @@ fn tag_proc_nl(proc: Value, opts: ProcOptions) -> Value {
     proc
 }
 
-/// Record the OS-level spawn error on a failed Proc so that
-/// `X::Proc::Unsuccessful.message` can report it (e.g. command-not-found
-/// produces "exit code: -1, ... OS error = No such file or directory").
-fn attach_proc_os_error(proc: &mut Value, os_error: &str) {
+/// Make `proc` that of a `program` that did not start: no pid, the text of the
+/// error, and as the signal the low byte of libuv's error code (`-2`), as in
+/// rakudo.
+// Cost: O(m), m = the message length.
+fn mark_not_started(proc: &Value, program: &str, err: &std::io::Error) {
     if let ValueView::Instance { attributes, .. } = proc.view() {
-        attributes.insert("os-error".to_string(), Value::str(os_error.to_string()));
+        let text = crate::runtime::native_io::fs_errors::spawn_failure_text(program, err);
+        let code = -i64::from(err.raw_os_error().unwrap_or(0));
+        attributes.insert("os-error".to_string(), Value::str(text));
+        attributes.insert("signal".to_string(), Value::int(code & 0xff));
+        attributes.insert("pid".to_string(), Value::NIL);
     }
 }
 

@@ -82,7 +82,7 @@ fn so_interp(
     _named: crate::builtins::method_table::Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
     if crate::runtime::Interpreter::is_boolifying_regex(target) {
-        return Some(Ok(Value::truth(interp.regex_bool(target, true))));
+        return Some(interp.regex_bool(target, true).map(Value::truth));
     }
     Some(so(target, args))
 }
@@ -102,7 +102,7 @@ fn not_interp(
     _named: crate::builtins::method_table::Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
     if crate::runtime::Interpreter::is_boolifying_regex(target) {
-        return Some(Ok(Value::truth(!interp.regex_bool(target, true))));
+        return Some(interp.regex_bool(target, true).map(|b| Value::truth(!b)));
     }
     Some(not(target, args))
 }

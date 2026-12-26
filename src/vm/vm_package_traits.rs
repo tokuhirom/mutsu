@@ -3,6 +3,23 @@
 use super::*;
 
 impl Interpreter {
+    /// `OpCode::ClaimTypeTraits`.
+    // Cost: O(1), plus one name lookup of the handler in a shell.
+    pub(super) fn exec_claim_type_traits_op(
+        &mut self,
+        code: &CompiledCode,
+        site_idx: u32,
+        shell: bool,
+    ) {
+        let decl_id = code.constants[site_idx as usize].as_int().unwrap_or(0) as u64;
+        let left_to_declaration =
+            shell && !self.has_registry_or_lexical_trait_mod("trait_mod:<is>");
+        let mut registry = self.types.registry_mut();
+        let run = !left_to_declaration && registry.nested_shell_traits_applied.insert(decl_id);
+        drop(registry);
+        self.stack.push(Value::truth(run));
+    }
+
     // Cost: O(a + c), a = trait name bytes, c = trait_mod:<is> candidates; excludes the callback body.
     pub(super) fn exec_apply_package_trait_op(
         &mut self,
@@ -24,6 +41,11 @@ impl Interpreter {
             self.declare_type_complaint(package, argument);
             return Ok(());
         }
+        if name == crate::runtime::implementation_detail_types::TRAIT_NAME {
+            self.types
+                .set_implementation_detail(package.as_str(), argument.truthy());
+            return Ok(());
+        }
         let known_type = self.has_type(name)
             || self.types.has_class(name)
             || self.types.has_role(name)
@@ -43,6 +65,20 @@ impl Interpreter {
                 Err(error) => return Err(error),
             }
         }
+        if known_type
+            && self
+                .types
+                .registry()
+                .enum_types
+                .contains_key(package.as_str())
+        {
+            return Err(RuntimeError::new(format!(
+                "Base type has already been set for {package}"
+            )));
+        }
+        if name == "DEPRECATED" {
+            return Ok(());
+        }
         let method = match name {
             "rw" => Some("set_rw"),
             "hidden" => Some("set_hidden"),
@@ -52,6 +88,17 @@ impl Interpreter {
         if let Some(method) = method {
             let how = match self.types.registry().package_kinds.get(package.as_str()) {
                 Some(crate::ast::PackageKind::Module) => "Metamodel::ModuleHOW",
+                _ if self
+                    .types
+                    .registry()
+                    .enum_types
+                    .contains_key(package.as_str()) =>
+                {
+                    "Metamodel::EnumHOW"
+                }
+                _ if self.types.registry().subsets.contains_key(package.as_str()) => {
+                    "Metamodel::SubsetHOW"
+                }
                 _ => "Metamodel::PackageHOW",
             };
             return Err(RuntimeError::meta_method_not_found(method, how));

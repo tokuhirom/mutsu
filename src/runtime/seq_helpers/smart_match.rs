@@ -4,8 +4,8 @@ use crate::symbol::Symbol;
 use crate::builtins::method_table::native_array_result::is_native_array;
 use crate::value::ValueMap;
 use crate::value::ValueView;
+use super::match_aside::regex_is_part_of_match;
 use crate::value::signature::{extract_sig_info, signature_smartmatch_with};
-use crate::core_ext::RegexCapturesRegexSpanFinishExt;
 
 /// One lexical a regex closure installed for the duration of a match: the
 /// binding it shadowed (`None` = the name was unbound) and the value it put
@@ -88,7 +88,7 @@ impl Interpreter {
         }
     }
 
-    pub(super) fn regex_match_text(&mut self, left: &Value) -> String {
+    pub(in crate::runtime) fn regex_match_text(&mut self, left: &Value) -> String {
         if let ValueView::Package(name) = left.view() {
             let cn = name.resolve();
             if self.has_user_method(&cn, "Str")
@@ -316,7 +316,7 @@ impl Interpreter {
     ) -> Result<bool, RuntimeError> {
         let mut err = None;
         let matched = self.smart_match_into(left, right, &mut err);
-        match err {
+        match err.or_else(|| crate::runtime::runtime_init::regex_match_error(right)) {
             Some(e) => Err(e),
             None => Ok(matched),
         }
@@ -330,6 +330,21 @@ impl Interpreter {
         right: &Value,
         err: &mut Option<RuntimeError>,
     ) -> bool {
+        if regex_is_part_of_match(left, right) {
+            return self.match_aside(|interp| interp.smart_match_as_part(left, right, err));
+        }
+        self.smart_match_as_part(left, right, err)
+    }
+
+    /// [`Interpreter::smart_match_into`] whose regexes set the running scope's
+    /// `$/`.
+    // Cost: as `smart_match`.
+    fn smart_match_as_part(
+        &mut self,
+        left: &Value,
+        right: &Value,
+        err: &mut Option<RuntimeError>,
+    ) -> bool {
         // A regex literal that closed over its defining scope (`RegexCaptured`)
         // needs that scope live while its embedded code runs.
         if let Some(saved) = self.install_regex_closure_scope(right) {
@@ -338,6 +353,19 @@ impl Interpreter {
             return r;
         }
         self.smart_match_inner(left, right, err)
+    }
+
+    /// Whether a hash's `element` (`Any` where it has none) matches the value of
+    /// a Pair, which may be the variable `key => $value` was written with.
+    // Cost: as the match of the two values.
+    fn element_matches(
+        &mut self,
+        element: Option<&Value>,
+        wanted: &Value,
+        err: &mut Option<RuntimeError>,
+    ) -> bool {
+        let missing = Value::package(crate::symbol::wk::any());
+        self.smart_match_into(element.unwrap_or(&missing), &wanted.deref_container(), err)
     }
 
     /// The truth of what a matcher (`ACCEPTS`, a code value) answered, through
@@ -756,6 +784,13 @@ impl Interpreter {
                     captured_regex,
                 },
             ) => {
+                let subject = self.regex_match_text_if_wrapped(left);
+                if let Some(answer) =
+                    subject.and_then(|text| self.match_wrapped_regex(right, &text))
+                {
+                    let answer = answer.map(|found| self.publish_wrapped_match(found));
+                    return self.match_answer_truth(answer, err);
+                }
                 // A `&NAME` reference resolved at reference-creation time to a
                 // direct pointer to its own declaration's (closure-captured)
                 // regex value (#8680) -- use it directly rather than
@@ -772,7 +807,6 @@ impl Interpreter {
                         .or_else(|| self.extract_token_regex_value(name.as_str()))
                 });
                 if let Some(regex) = captured {
-                    let text = self.regex_match_text(left);
                     // Push routine frame so &?ROUTINE resolves inside code blocks
                     let invocation_id = self.async_state.take_invocation_id();
                     let frame = super::super::RoutineFrame {
@@ -805,51 +839,10 @@ impl Interpreter {
                     // the duration of the match so the embedded code sees it
                     // instead of whatever is live at the match site.
                     let closure_scope = self.install_regex_closure_scope(&regex);
-                    if let Some(mut captures) = self.regex_match_with_captures_value(&regex, &text)
-                    {
-                        self.reset_capture_env_vars();
-                        // Set positional captures before executing code blocks
-                        for (i, v) in captures.positional.iter().enumerate() {
-                            self.env
-                                .insert(i.to_string(), Value::str(captures.slot_text(v)));
-                        }
-                        // Reduce-time inline actions (children first).
-                        let starget = captures.target_or_new(&text);
-                        self.reduce_regex_captures_made(&mut captures, Some(&starget));
-                        let match_obj = Value::make_match_object_full(
-                            captures.from as i64,
-                            captures.to as i64,
-                            &captures.positional,
-                            &captures.named,
-                            starget,
-                        )
-                        .with_match_cursor_pos(captures.narrowed_pos())
-                        .with_match_cursor_pos(captures.narrowed_pos());
-                        self.env.assign_match_var(match_obj);
-                        for (k, v) in &captures.named {
-                            if k.starts_with(crate::runtime::SILENT_ACTION_MARKER_PREFIX) {
-                                continue;
-                            }
-                            let texts: Vec<String> = v
-                                .nodes
-                                .iter()
-                                .map(|n| captures.span_text(n.from, n.to))
-                                .collect();
-                            let value = if texts.len() == 1 {
-                                Value::str(texts[0].clone())
-                            } else {
-                                Value::array(texts.into_iter().map(Value::str).collect())
-                            };
-                            self.env.insert(format!("<{}>", k), value);
-                        }
-                        self.uninstall_regex_closure_scope(closure_scope);
-                        self.routine_stack.pop();
-                        return true;
-                    }
+                    let matched = self.regex_single_match(left, &regex, true);
                     self.uninstall_regex_closure_scope(closure_scope);
                     self.routine_stack.pop();
-                    self.clear_match_state();
-                    return false;
+                    return matched;
                 }
                 // Fallback: call as sub
                 let answer = self.call_sub_value(right.clone(), vec![left.clone()]);
@@ -1048,6 +1041,13 @@ impl Interpreter {
                 // the subject cache: the MatchTarget the engine builds for it
                 // is then shared by every `~~` on the same string instead of
                 // copying the subject per call (#9144).
+                let subject = self.regex_match_text_if_wrapped(left);
+                if let Some(answer) =
+                    subject.and_then(|text| self.match_wrapped_regex(right, &text))
+                {
+                    let answer = answer.map(|found| self.publish_wrapped_match(found));
+                    return self.match_answer_truth(answer, err);
+                }
                 self.regex_single_match(left, right, true)
             }
             (_, ValueView::Junction { kind, values }) => match kind {
@@ -1146,25 +1146,14 @@ impl Interpreter {
                     Some(cwd),
                 )
             }
-            // Hash ~~ Pair: check that key exists in hash and value smartmatches
             // Hash ~~ Pair: look up the pair's key and smartmatch the hash value
             // against the pair value. `key => val` literals build a `ValuePair`,
             // so accept both representations.
             (ValueView::Hash(map), ValueView::Pair(key, val)) => {
-                if let Some(hash_val) = map.get(key.as_str()) {
-                    self.smart_match_into(hash_val, val, err)
-                } else {
-                    // Key not in hash: compare against an undefined type object.
-                    self.smart_match_into(&Value::package(crate::sym!("Mu")), val, err)
-                }
+                self.element_matches(map.get(key.as_str()), val, err)
             }
             (ValueView::Hash(map), ValueView::ValuePair(key, val)) => {
-                let key = key.to_string_value();
-                if let Some(hash_val) = map.get(&key) {
-                    self.smart_match_into(hash_val, val, err)
-                } else {
-                    self.smart_match_into(&Value::package(crate::sym!("Mu")), val, err)
-                }
+                self.element_matches(map.get(&key.to_string_value()), val, err)
             }
             // Any ~~ Pair (`$x ~~ :so`, a `where :!so` clause): the method the
             // key names is called on the topic, and its truthiness is compared
@@ -1176,10 +1165,6 @@ impl Interpreter {
                 if !matches!(
                     left.view(),
                     ValueView::Hash(_)
-                        | ValueView::Array(..)
-                        | ValueView::Seq(_)
-                        | ValueView::Slip(_)
-                        | ValueView::LazyList(_)
                         | ValueView::Pair(..)
                         | ValueView::ValuePair(..)
                 ) =>
@@ -1193,7 +1178,10 @@ impl Interpreter {
                 {
                     Ok(result) => result.truthy() == val.truthy(),
                     Err(e) => {
-                        err.get_or_insert(e);
+                        err.get_or_insert(crate::builtins::method_table::pair_matcher_hint(
+                            e,
+                            &method_name,
+                        ));
                         false
                     }
                 }
@@ -1499,6 +1487,8 @@ impl Interpreter {
                     return self.type_matches_value(&full_name, left_value);
                 }
                 if matches!(rhs_base.as_str(), "Array" | "Positional" | "Hash" | "Associative")
+                    && !(matches!(rhs_base.as_str(), "Array" | "Hash")
+                        && self.is_parameterized_user_container(left_value))
                     && let Some(container) = self.typed_container_behind(left_value)
                 {
                     return self.smart_match_inner(&container, right, err);
@@ -1844,12 +1834,9 @@ impl Interpreter {
                     .unwrap_or(Value::num(0.0));
                 self.smart_match_inner(left, &n, err)
             }
-            // `Str ~~ Complex`: the numeric string is compared as a number.
-            (ValueView::Str(a), ValueView::Complex(br, bi)) => {
-                bi == 0.0 && a.trim().parse::<f64>().is_ok_and(|v| v == br)
-            }
             // `Numeric.ACCEPTS` compares numerically, so an object topic
-            // matches a number (or an enum value) through its own `.Numeric`
+            // matches a number (or an enum value) through its own `.Numeric`,
+            // a method or the accessor of an attribute
             // (`$message ~~ Error` with `method Numeric { $!level }`,
             // Lumberjack's Message).
             (
@@ -1860,7 +1847,9 @@ impl Interpreter {
                 | ValueView::FatRat(..)
                 | ValueView::Complex(..)
                 | ValueView::Enum { .. },
-            ) if self.has_user_method(class_name.as_str(), "Numeric") => {
+            ) if self.has_user_method(class_name.as_str(), "Numeric")
+                || self.types.has_public_accessor(class_name.as_str(), "Numeric") =>
+            {
                 match self.try_compiled_method_or_interpret(left.clone(), "Numeric", Vec::new()) {
                     Ok(n) if !matches!(n.view(), ValueView::Instance { .. }) => {
                         // `.Numeric` may hand back an enum value (Lumberjack's
@@ -1883,35 +1872,21 @@ impl Interpreter {
             // numerically: `True ~~ 1`, `False ~~ 0.0` (#21468).
             (ValueView::Bool(a), ValueView::Int(b)) => i64::from(a) == b,
             (ValueView::Bool(a), ValueView::Num(b)) => f64::from(u8::from(a)) == b,
-            (ValueView::Bool(a), ValueView::Rat(n, d)) => i64::from(a) * d == n,
+            (ValueView::Bool(a), ValueView::Rat(n, d)) => crate::vm::vm_smart_match::rats_equal((i64::from(a), 1), (n, d)),
             (ValueView::Num(a), ValueView::Num(b)) => a == b,
             (ValueView::Int(a), ValueView::Num(b)) => (a as f64) == b,
             (ValueView::Num(a), ValueView::Int(b)) => a == (b as f64),
-            (ValueView::Rat(an, ad), ValueView::Rat(bn, bd)) => an * bd == bn * ad,
-            (ValueView::Int(a), ValueView::Rat(n, d)) => a * d == n,
-            (ValueView::Rat(n, d), ValueView::Int(b)) => n == b * d,
+            (ValueView::Rat(an, ad), ValueView::Rat(bn, bd)) => crate::vm::vm_smart_match::rats_equal((an, ad), (bn, bd)),
+            (ValueView::Int(a), ValueView::Rat(n, d)) => crate::vm::vm_smart_match::rats_equal((a, 1), (n, d)),
+            (ValueView::Rat(n, d), ValueView::Int(b)) => crate::vm::vm_smart_match::rats_equal((n, d), (b, 1)),
             // Cost: `Str ~~ Str`: O(n), n = bytes of the shorter operand.
             (ValueView::Str(a), ValueView::Str(b)) => *a == *b,
-            // Str ~~ Numeric: numify LHS and compare
-            (ValueView::Str(a), ValueView::Int(b)) => a.trim().parse::<f64>() == Ok(b as f64),
-            (ValueView::Str(a), ValueView::Num(b)) => {
-                let trimmed = a.trim().replace('\u{2212}', "-");
-                trimmed.parse::<f64>().is_ok_and(|v| {
-                    if v.is_nan() && b.is_nan() {
-                        true
-                    } else {
-                        v == b
-                    }
-                })
-            }
-            (ValueView::Str(a), ValueView::Rat(n, d)) => {
-                if d != 0 {
-                    a.trim()
-                        .parse::<f64>()
-                        .is_ok_and(|v| v == crate::value::rat_to_f64(n, d))
-                } else {
-                    false
-                }
+            // Str ~~ Numeric: the number the string stands for.
+            (ValueView::Str(a), _)
+                if crate::vm::vm_smart_match::is_numericish_matcher(right)
+                    && !matches!(right.view(), ValueView::Mixin(..)) =>
+            {
+                crate::vm::vm_smart_match::text_number_match(&a, right)
             }
             (ValueView::Int(a), ValueView::Str(b)) => b.trim().parse::<f64>() == Ok(a as f64),
             (ValueView::Nil, ValueView::Str(s)) => s.is_empty(),
@@ -2143,7 +2118,8 @@ impl Interpreter {
             // (`method Str { self }`, Red's symbolic columns), dies the
             // smartmatch, as `nqp::unbox_s` does in Rakudo.
             (ValueView::Instance { class_name, .. }, ValueView::Str(s))
-                if self.has_user_method(class_name.as_str(), "Str") =>
+                if self.has_user_method(class_name.as_str(), "Str")
+                    || self.types.has_public_accessor(class_name.as_str(), "Str") =>
             {
                 let s = s.clone();
                 match self

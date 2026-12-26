@@ -264,7 +264,7 @@ fn message(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError
     if class_of(target) == "CX::Warn" {
         return Some(Ok(Value::str(String::new())));
     }
-    if let Some(text) = control_text(&class_of(target)) {
+    if let Some(text) = crate::value::exception_message::control_text(&class_of(target)) {
         return Some(Ok(Value::str(text)));
     }
     // A hand-built `X::TypeCheck::Assignment` without a `symbol` dies in
@@ -299,14 +299,6 @@ fn payload(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError
         .unwrap_or_else(|| Value::str(String::new()))))
 }
 
-/// The message of a control exception other than a warning, which names its
-/// kind: `<next control exception>`.
-// Cost: O(n), n = length of the class name.
-fn control_text(class: &str) -> Option<String> {
-    let kind = class.strip_prefix("CX::")?;
-    Some(format!("<{} control exception>", kind.to_lowercase()))
-}
-
 /// The text `Str` and `gist` share: the message, an `X::AdHoc`'s payload, or the
 /// typed message; `unthrown`/`unexplained` are what a bare `Exception` and an
 /// `X::AdHoc` without a payload say, and `fallback` what any other class without
@@ -320,9 +312,12 @@ fn text(target: &Value, unthrown: &str, unexplained: &str) -> String {
         }
     }
     if class == "CX::Warn" {
-        return String::new();
+        return match attr(target, "backtrace") {
+            Some(_) => String::new(),
+            None => "Unthrown CX::Warn with no message".to_string(),
+        };
     }
-    if let Some(text) = control_text(&class) {
+    if let Some(text) = crate::value::exception_message::control_text(&class) {
         return text;
     }
     if class == "Exception" {
@@ -355,19 +350,21 @@ fn gist(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> 
     if let Some(report) = compile_time_gist(target, &msg) {
         return Some(Ok(Value::str(report)));
     }
-    // A `CX::Warn` renders as its message alone.
-    if class_of(target) == "CX::Warn" {
-        return Some(Ok(
-            attr(target, "message").unwrap_or(Value::str(String::new()))
-        ));
-    }
     let backtrace = attr(target, "backtrace")
         .map(|v| v.to_string_value())
         .unwrap_or_default();
+    // A `next` has a backtrace without frames, which is still a line.
+    let frameless_control = attr(target, "backtrace").is_some()
+        && crate::value::exception_message::control_text(&class_of(target)).is_some();
     Some(Ok(Value::str(if backtrace.is_empty() {
-        msg
+        if frameless_control {
+            format!("{msg}\n")
+        } else {
+            msg
+        }
     } else {
-        format!("{msg}\n{backtrace}")
+        // `Backtrace.Str` ends each frame with a newline.
+        format!("{msg}\n{}\n", backtrace.trim_end_matches('\n'))
     })))
 }
 
@@ -443,6 +440,9 @@ fn str_row(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError
         ));
     }
     let class = class_of(target);
+    if let Some(text) = crate::value::exception_message::control_text(&class) {
+        return Some(Ok(Value::str(text)));
+    }
     // Rakudo's `Str` falls back to the class's last name part when `message`
     // has nothing (or dies): `Something went wrong in (Assignment)`.
     let fallback = no_message_text(&class);

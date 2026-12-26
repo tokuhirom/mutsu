@@ -118,6 +118,54 @@ pub fn parse_optional_bracket_suffix(input: &str) -> PResult<'_, &str> {
     Ok((&input[end..], &input[..end]))
 }
 
+/// The type smiley after a parent's name: `:_` says nothing, and no class can
+/// inherit from a `T:D` or compose one (`class D is Int:D { }`).
+// Cost: O(1), or O(|parent| + |child|) for the error.
+pub fn parent_smiley<'a>(
+    input: &'a str,
+    parent: &str,
+    child: &str,
+    kind: ParentKind,
+) -> PResult<'a, ()> {
+    let smiley = input.get(..2).unwrap_or_default();
+    let ends = !input[smiley.len()..].starts_with(|c: char| c.is_alphanumeric() || c == '_');
+    if !ends || ![":D", ":U", ":_"].contains(&smiley) {
+        return Ok((input, ()));
+    }
+    if smiley == ":_" {
+        return Ok((&input[2..], ()));
+    }
+    use crate::ast::compile_error::{CompileError, ErrAttr, ErrAttrs};
+    let shown = format!("{parent}{smiley}");
+    let (class, parent_key, child_key, message) = match kind {
+        ParentKind::Does => (
+            "X::Composition::NotComposable",
+            "target-name",
+            "composer",
+            format!("{shown} is not composable, so {child} cannot compose it"),
+        ),
+        _ => (
+            "X::Inheritance::Unsupported",
+            "parent",
+            "child-typename",
+            format!("{shown} does not support inheritance, so {child} cannot inherit from it"),
+        ),
+    };
+    let exception = CompileError::make_instance(
+        crate::symbol::Symbol::intern(class),
+        ErrAttrs::from([
+            ("message".to_string(), ErrAttr::str(message.clone())),
+            (parent_key.to_string(), ErrAttr::str(shown)),
+            (child_key.to_string(), ErrAttr::str(child.to_string())),
+        ]),
+    );
+    Err(PError::fatal_with_exception_at(
+        message,
+        Box::new(exception),
+        input,
+    ))
+}
+
 /// Record `is NAME` / `is NAME(ARG)` / `is NAME<WORDS>` as the header wrote it.
 // Cost: O(1) plus the trait, when a parse keeps spellings.
 pub fn note_is(written: &mut Vec<RoutineTrait>, name: &str, argument: Option<TraitArgument>) {
@@ -611,7 +659,7 @@ pub fn augment_class_decl(input: &str) -> PResult<'_, Stmt> {
     let (rest, body) = package_body_block(rest)?;
     // An `is export` operator method added by the augment is importable like
     // one in the original declaration (`import Name` teaches the parser it).
-    let exported_ops = super::export_scan::extract_exported_operator_methods(&body);
+    let exported_ops = super::export_scan::extract_exported_subs(&body);
     super::super::simple::register_inline_module_exports(&name, exported_ops);
     Ok((
         rest,
@@ -873,6 +921,7 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
                 || parent.starts_with("::")
             {
                 let (r2, bracket_suffix) = parse_optional_bracket_suffix(r2)?;
+                let (r2, ()) = parent_smiley(r2, &parent, &name, ParentKind::Is)?;
                 let full_name = format!("{}{}", parent, bracket_suffix);
                 if let Some(exprs) = parse_bracket_arg_exprs(bracket_suffix) {
                     parent_args.push((full_name.clone(), exprs));
@@ -931,6 +980,7 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
             let (r2, role_name) = qualified_ident(r2)?;
             let (r2, _) = ws(r2)?;
             let (r2, bracket_suffix) = parse_optional_bracket_suffix(r2)?;
+            let (r2, ()) = parent_smiley(r2, &role_name, &name, ParentKind::Does)?;
             let full_name = format!("{}{}", role_name, bracket_suffix);
             if let Some(exprs) = parse_bracket_arg_exprs(bracket_suffix) {
                 parent_args.push((full_name.clone(), exprs));
@@ -1032,14 +1082,10 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
             _ => None,
         })
     });
-    // Record `is export` operator methods so `import ClassName` teaches the
-    // parser the new operator symbols (`method infix:<as> is export` makes `as`
-    // a usable infix in code parsed after the `import`).
-    // Its `is export` subs are importable as a module's are.
-    let mut exported_ops = super::export_scan::extract_exported_operator_methods(&body);
-    exported_ops.extend(super::export_scan::extract_exported_subs(&body));
-    if !exported_ops.is_empty() {
-        super::super::simple::register_inline_module_exports(&name, exported_ops);
+    // Its `is export` routines are importable as a module's are.
+    let exported = super::export_scan::extract_exported_subs(&body);
+    if !exported.is_empty() {
+        super::super::simple::register_inline_module_exports(&name, exported);
     }
 
     routine_trait::attach(&mut body, written);

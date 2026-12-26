@@ -22,6 +22,7 @@
 
 use super::Compiler;
 use crate::ast::Expr;
+use crate::symbol::Symbol;
 
 impl Compiler {
     /// Decide which scalars the routine or closure `body` this compiler is for
@@ -91,6 +92,44 @@ impl Compiler {
         if let Some(frame) = self.local_scopes.last_mut().map(std::rc::Rc::make_mut) {
             frame.record_readonly_scalar(name, readonly);
         }
+    }
+
+    /// Record whether the declaration of `name` in the innermost scope frame is
+    /// a `my` with a container of its own (`own_container`) that nothing in the
+    /// unit rebinds.
+    // Cost: O(|name|).
+    pub(super) fn record_scalar_decl_writable(&mut self, name: &str, own_container: bool) {
+        let writable = own_container
+            && Self::is_plain_scalar_name(name)
+            && self.rebound_scalars.keeps_binding(name);
+        if let Some(frame) = self.local_scopes.last_mut().map(std::rc::Rc::make_mut) {
+            frame.record_writable_scalar(name, writable);
+        }
+    }
+
+    /// Fill `CompiledCode::writable_free_scalars`, once the code's free
+    /// variables are final.
+    // Cost: O(f * d), f = the code's free variables, d = the depth of the
+    // lexical scope chain around the code.
+    pub(super) fn record_writable_free_scalars(&mut self) {
+        let writable = |sym: &Symbol| {
+            sym.with_str(|name| {
+                Self::is_plain_scalar_name(name)
+                    && self
+                        .enclosing_scopes
+                        .iter()
+                        .rev()
+                        .find(|frame| frame.contains_key(name))
+                        .is_some_and(|frame| frame.writable_scalar(name))
+            })
+        };
+        self.code.writable_free_scalars = self
+            .code
+            .free_var_syms
+            .iter()
+            .filter(|sym| writable(sym))
+            .copied()
+            .collect();
     }
 
     /// Whether a pointy `for` loop parameter named `name` is readonly for the

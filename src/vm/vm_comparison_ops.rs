@@ -87,8 +87,7 @@ fn complex_parts(v: &Value) -> (f64, f64) {
 /// The left operand is checked first; `None` for every other operand pair.
 /// Cost: O(n), n = length of a Str operand; O(1) otherwise.
 fn str_numeric_pair_failure(l: &Value, r: &Value) -> Option<Value> {
-    crate::runtime::utils::str_numeric_operand_failure(l)
-        .or_else(|| crate::runtime::utils::str_numeric_operand_failure(r))
+    crate::runtime::utils::operand_pair_failure(l, r)
 }
 
 /// The operand whose own `.Numeric` came back a `Failure` (`"a".IO`, a `Cool`
@@ -279,7 +278,7 @@ pub(super) fn cmp_values(left: &Value, right: &Value) -> std::cmp::Ordering {
 pub(super) fn get_list_elements(v: &Value) -> Option<&[Value]> {
     // Delegates to the value-wall accessor: the slice borrows from `v`
     // directly, which a `view()` guard cannot provide.
-    v.as_list_items_with_hyper()
+    v.as_list_items()
 }
 
 /// Check if a value is any range variant.
@@ -420,6 +419,8 @@ impl Interpreter {
             if let Some(value) = vm.try_user_infix("infix:<==>", &l, &r)? {
                 return Ok(value);
             }
+            vm.read_hyper_seq(&l, crate::value::HyperRead::Cache)?;
+            vm.read_hyper_seq(&r, crate::value::HyperRead::Cache)?;
             let (l, r) = version_operands(l, r);
             refuse_mu_operand("==", &l, &r)?;
             check_type_object_in_numeric_context(&l)?;
@@ -513,6 +514,7 @@ impl Interpreter {
                 }
                 _ => (l, r),
             };
+            let (l, r) = crate::vm::vm_comparison_order_ops::moments_as_numbers(l, r);
             let (l, r) = (deref_allomorph_numeric(l), deref_allomorph_numeric(r));
             // A digit string compares at its exact value, not as an f64.
             let l = numeric_comparison_operand(&l)?.unwrap_or(l);
@@ -543,6 +545,16 @@ impl Interpreter {
         if let Some(value) = self.try_user_infix("infix:<!=>", &left, &right)? {
             return Ok(value);
         }
+        self.num_ne_core_values(left, right)
+    }
+
+    /// `≠`, which a declared `infix:<!=>` does not replace.
+    // Cost: as `num_eq_values`.
+    pub(crate) fn num_ne_core_values(
+        &mut self,
+        left: Value,
+        right: Value,
+    ) -> Result<Value, RuntimeError> {
         let eq_result = self.num_eq_values(left, right)?;
         Ok(Value::truth(!eq_result.truthy()))
     }
@@ -679,21 +691,37 @@ impl Interpreter {
             if let Some(value) = vm.try_user_infix("infix:<<=>", &l, &r)? {
                 return Ok(value);
             }
-            let (l, r) = version_operands(l, r);
-            refuse_mu_operand("<=", &l, &r)?;
-            check_type_object_in_ordering_context(&l)?;
-            check_type_object_in_ordering_context(&r)?;
-            if let Some(failure) = str_numeric_pair_failure(&l, &r) {
-                return Ok(failure);
-            }
-            let l = vm.warn_uninitialized_numeric_operand(l, 0)?;
-            let r = vm.warn_uninitialized_numeric_operand(r, 1)?;
-            let (l, r) = vm.coerce_ordering_real_methods_pair(l, r)?;
-            if let Some(failure) = failure_operand(&l, &r) {
-                return Ok(failure);
-            }
-            Interpreter::compare(l, r, |o| o <= 0)
+            vm.num_le_leaf(l, r)
         })
+    }
+
+    /// `<=` of two values that are no Junction, as the core operator answers it.
+    // Cost: O(1) besides the operands' own numeric coercions.
+    fn num_le_leaf(&mut self, l: Value, r: Value) -> Result<Value, RuntimeError> {
+        let (l, r) = version_operands(l, r);
+        refuse_mu_operand("<=", &l, &r)?;
+        check_type_object_in_ordering_context(&l)?;
+        check_type_object_in_ordering_context(&r)?;
+        if let Some(failure) = str_numeric_pair_failure(&l, &r) {
+            return Ok(failure);
+        }
+        let l = self.warn_uninitialized_numeric_operand(l, 0)?;
+        let r = self.warn_uninitialized_numeric_operand(r, 1)?;
+        let (l, r) = self.coerce_ordering_real_methods_pair(l, r)?;
+        if let Some(failure) = failure_operand(&l, &r) {
+            return Ok(failure);
+        }
+        Interpreter::compare(l, r, |o| o <= 0)
+    }
+
+    /// `≤`, which a declared `infix:<<=>` does not replace.
+    // Cost: O(l), l = eigenstates of the operands' Junctions.
+    pub(crate) fn num_le_core_values(
+        &mut self,
+        left: Value,
+        right: Value,
+    ) -> Result<Value, RuntimeError> {
+        self.eval_binary_with_junctions(left, right, Self::num_le_leaf)
     }
 
     /// Shared body for `>` — see [`Self::num_lt_values`].
@@ -783,21 +811,37 @@ impl Interpreter {
             if let Some(value) = vm.try_user_infix("infix:<>=>", &l, &r)? {
                 return Ok(value);
             }
-            let (l, r) = version_operands(l, r);
-            refuse_mu_operand(">=", &l, &r)?;
-            check_type_object_in_ordering_context(&l)?;
-            check_type_object_in_ordering_context(&r)?;
-            if let Some(failure) = str_numeric_pair_failure(&l, &r) {
-                return Ok(failure);
-            }
-            let l = vm.warn_uninitialized_numeric_operand(l, 0)?;
-            let r = vm.warn_uninitialized_numeric_operand(r, 1)?;
-            let (l, r) = vm.coerce_ordering_real_methods_pair(l, r)?;
-            if let Some(failure) = failure_operand(&l, &r) {
-                return Ok(failure);
-            }
-            Interpreter::compare(l, r, |o| o >= 0)
+            vm.num_ge_leaf(l, r)
         })
+    }
+
+    /// `>=` of two values that are no Junction, as the core operator answers it.
+    // Cost: O(1) besides the operands' own numeric coercions.
+    fn num_ge_leaf(&mut self, l: Value, r: Value) -> Result<Value, RuntimeError> {
+        let (l, r) = version_operands(l, r);
+        refuse_mu_operand(">=", &l, &r)?;
+        check_type_object_in_ordering_context(&l)?;
+        check_type_object_in_ordering_context(&r)?;
+        if let Some(failure) = str_numeric_pair_failure(&l, &r) {
+            return Ok(failure);
+        }
+        let l = self.warn_uninitialized_numeric_operand(l, 0)?;
+        let r = self.warn_uninitialized_numeric_operand(r, 1)?;
+        let (l, r) = self.coerce_ordering_real_methods_pair(l, r)?;
+        if let Some(failure) = failure_operand(&l, &r) {
+            return Ok(failure);
+        }
+        Interpreter::compare(l, r, |o| o >= 0)
+    }
+
+    /// `≥`, which a declared `infix:<>=>` does not replace.
+    // Cost: O(l), l = eigenstates of the operands' Junctions.
+    pub(crate) fn num_ge_core_values(
+        &mut self,
+        left: Value,
+        right: Value,
+    ) -> Result<Value, RuntimeError> {
+        self.eval_binary_with_junctions(left, right, Self::num_ge_leaf)
     }
 
     pub(super) fn exec_num_lt_op(&mut self) -> Result<(), RuntimeError> {
@@ -833,6 +877,9 @@ impl Interpreter {
     }
 
     pub(super) fn exec_approx_eq_op(&mut self) -> Result<(), RuntimeError> {
+        if self.thread_infix("infix:<=~=>", Self::exec_approx_eq_op)? {
+            return Ok(());
+        }
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
         let result = self.approx_eq_values(left, right)?;
@@ -849,6 +896,11 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         crate::runtime::require_numeric_candidate(&left)?;
         crate::runtime::require_numeric_candidate(&right)?;
+        for operand in [&left, &right] {
+            if let Some(failure) = crate::runtime::utils::str_numeric_operand_failure(operand) {
+                crate::vm::vm_var_ops::throw_if_failure(&failure)?;
+            }
+        }
         let (left, right) = self.coerce_numeric_bridge_pair(left, right)?;
         let tolerance = loan_env!(self, current_tolerance());
         // Extract Complex components, treating Real as Complex with im=0
@@ -880,12 +932,16 @@ impl Interpreter {
 /// does: `"0.1234567890123456789012345"` is the exact Rat, not an f64, so
 /// `0.1234567890123456789012345 == "0.1234567890123456789012345"` holds
 /// (Math::Root compares a 20 000-digit FatRat with a digit string). An
-/// empty or blank string is 0. `None` for a non-Str operand.
+/// empty or blank string is 0. A Range is its number of elements, a Set, Bag
+/// or Mix its total. `None` for any other operand.
 ///
-// Cost: O(c), c = chars of the string.
+// Cost: O(c), c = chars of the string; O(e), e = entries of a Bag or Mix.
 pub(super) fn numeric_comparison_operand(v: &Value) -> Result<Option<Value>, RuntimeError> {
     if let Some(len) = range_numeric_len(v) {
         return Ok(Some(len));
+    }
+    if v.is_quanthash() {
+        return Ok(Some(runtime::coerce_to_numeric(v.clone())));
     }
     let ValueView::Str(s) = v.view() else {
         return Ok(None);
@@ -896,12 +952,7 @@ pub(super) fn numeric_comparison_operand(v: &Value) -> Result<Option<Value>, Run
     }
     crate::runtime::str_numeric::parse_raku_str_to_numeric(t)
         .map(Some)
-        .ok_or_else(|| {
-            RuntimeError::new(format!(
-                "X::Str::Numeric: Cannot convert string '{}' to a number",
-                t
-            ))
-        })
+        .ok_or_else(|| crate::builtins::methods_0arg::str_numeric_error(t))
 }
 
 pub(super) fn numeric_spaceship_ordering(

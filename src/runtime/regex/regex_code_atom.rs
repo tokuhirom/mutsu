@@ -79,7 +79,8 @@ impl Interpreter {
         // The rule's code closes over the scope of the file declaring it
         // (#13915), which is not the running rule's for an inherited one.
         let rule = self.regex_state.code_atom_rule.take();
-        let result = self.with_regex_rule_package_context(owner_pkg, |interp| {
+        let result = self.with_rule_lexicals(current_caps, rule, pkg, |interp| {
+            interp.in_rule_package(owner_pkg, pkg, |interp| {
             interp.with_rule_def_file(pkg, rule, |interp| 'run: {
             // The text matched up to this atom — becomes `$/.Str` inside the
             // code, so `$/.lc` / `~$/` see the matched-so-far text (e.g. the
@@ -146,6 +147,7 @@ impl Interpreter {
             // to the subrule's own node rather than the parent's.
             new_caps.ast = outcome.made;
             Some((pos, new_caps))
+            })
             })
         });
         if let Some(mark) = fixtures_mark {
@@ -441,7 +443,7 @@ impl Interpreter {
         let matched_so_far: String = chars[current_caps.inline_match_from().min(chars.len())..pos]
             .iter()
             .collect();
-        let source = self.eval_regex_closure_interpolation(
+        let (source, scope) = self.eval_regex_closure_interpolation(
             code,
             body,
             current_caps,
@@ -457,12 +459,13 @@ impl Interpreter {
             });
             return None;
         }
-        if ignore_case {
+        let parsed = if ignore_case {
             // An `:i` in force around the atom holds inside its pattern too.
             self.parse_regex(&format!(":i {source}"))
         } else {
             self.parse_regex(&source)
-        }
+        }?;
+        Some(super::regex_code_interp::scoped_interpolation(parsed, scope))
     }
 
     /// [`Self::regex_closure_interp_parsed`] matched here, for the matchers

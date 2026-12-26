@@ -1,4 +1,5 @@
 use super::*;
+use crate::runtime::element_nil_reset::StoredLeaf;
 use crate::value::ValueMap;
 use crate::vm::vm_comparison_ops::expand_range_to_list;
 
@@ -1356,6 +1357,7 @@ impl Interpreter {
             if is_shaped && is_slice_assignment {
                 let values = assign_value.as_list_items().unwrap_or_default().to_vec();
                 crate::vm::vm_var_multidim_helpers::assign_shaped_slice(
+                    slf,
                     container,
                     &resolved_dims,
                     &values,
@@ -1363,6 +1365,8 @@ impl Interpreter {
                 )
             } else if is_shaped {
                 // For shaped arrays, use bounds-checked assignment
+                let assign_value =
+                    slf.shaped_leaf_value(container, assign_value, assigned_values_ref)?;
                 crate::vm::vm_var_multidim_helpers::assign_array_multidim(
                     container,
                     &resolved_dims,
@@ -1775,6 +1779,7 @@ impl Interpreter {
             if is_slice_assignment {
                 let values = value.as_list_items().unwrap_or_default().to_vec();
                 crate::vm::vm_var_multidim_helpers::assign_shaped_slice(
+                    self,
                     &mut target,
                     &resolved_dims,
                     &values,
@@ -1784,10 +1789,11 @@ impl Interpreter {
                     .push(multi_dim_stored(true, one_element, assigned_values, value));
                 return Ok(());
             }
+            let value = self.shaped_leaf_value(&target, value.clone(), &mut assigned_values)?;
             crate::vm::vm_var_multidim_helpers::assign_array_multidim(
                 &mut target,
                 &resolved_dims,
-                value.clone(),
+                value,
             )?;
         } else {
             self.multi_dim_assign(
@@ -1873,6 +1879,7 @@ impl Interpreter {
                 let mut dim = self.itemized_as_single_subscript(dim, is_positional)?;
                 if is_positional {
                     dim = self.complex_subscript(dim)?;
+                    dim = self.object_subscript(dim)?;
                 }
                 // One index, but the subscript is still a slice.
                 Ok(if itemized {
@@ -1962,7 +1969,7 @@ impl Interpreter {
                 assigned_values,
             )
         } else {
-            self.multi_dim_assign_scalar(target, dims, value, is_positional)
+            self.multi_dim_assign_scalar(target, dims, value, is_positional, assigned_values)
         }
     }
 
@@ -1979,12 +1986,8 @@ impl Interpreter {
         assigned_values: &mut Vec<Value>,
     ) -> Result<(), RuntimeError> {
         if dims.is_empty() {
-            let v = values
-                .get(*vi)
-                .cloned()
-                .unwrap_or_else(|| Value::package(crate::symbol::wk::any()));
-            *vi += 1;
-            assigned_values.push(v.clone());
+            // The level above pushed what this element holds.
+            let v = assigned_values.last().cloned().unwrap_or(Value::NIL);
             // Write through a `ContainerRef` leaf (Track B element cell /
             // `:=`-bound element) so every snapshot holder observes the write.
             Value::assign_element_slot(target, v);
@@ -2001,6 +2004,14 @@ impl Interpreter {
         let rest = &dims[1..];
         let assoc = assoc_level(target, is_positional);
         for key in keys {
+            if rest.is_empty() {
+                // The next value of the right side, or the element's default
+                // past its end.
+                let v = values.get(*vi).cloned().unwrap_or(Value::NIL);
+                *vi += 1;
+                let v = self.leaf_store_value(target, StoredLeaf::At(&key), v)?;
+                assigned_values.push(v);
+            }
             if assign_through_scalar(target, &key, is_positional)? {
                 self.multi_dim_assign_slice(
                     target,
@@ -2013,6 +2024,7 @@ impl Interpreter {
                 continue;
             }
             if assoc {
+                refuse_immutable_map(target, &key, rest.is_empty())?;
                 ensure_hash(target);
                 target
                     .with_hash_mut(|map| {
@@ -2033,10 +2045,11 @@ impl Interpreter {
             } else if !matches!(target.view(), ValueView::Hash(..))
                 && let Some(i) = crate::vm::vm_var_multidim_helpers::index_to_usize(&key)
             {
+                refuse_immutable_row(target, i, rest.is_empty(), true)?;
                 ensure_array_size(target, i + 1);
                 let rest_is_leaf = rest.is_empty();
                 target
-                    .with_array_mut(|items, _| {
+                    .with_array_mut(|items, kind| {
                         let items = crate::value::gc_data_mut(items);
                         let r = self.multi_dim_assign_slice(
                             items.elem_slot_raw(i).expect("element index in range"),
@@ -2050,6 +2063,8 @@ impl Interpreter {
                         // (ADR-0049 §1.6/§4 slice 5).
                         if rest_is_leaf {
                             items.mark_initialized(i);
+                        } else {
+                            self.reset_nil_element(items, *kind, i, assigned_values);
                         }
                         r
                     })
@@ -2085,6 +2100,7 @@ impl Interpreter {
         dims: &[Value],
         value: Value,
         is_positional: bool,
+        stored: &mut Vec<Value>,
     ) -> Result<(), RuntimeError> {
         if dims.is_empty() {
             // Write through a `ContainerRef` leaf — see `multi_dim_assign_slice`.
@@ -2094,7 +2110,7 @@ impl Interpreter {
         // A celled intermediate level — see `multi_dim_assign_slice`.
         if target.is_container_ref() {
             return self.assign_through_cell(target, |slf, inner| {
-                slf.multi_dim_assign_scalar(inner, dims, value, is_positional)
+                slf.multi_dim_assign_scalar(inner, dims, value, is_positional, stored)
             });
         }
         // An object that serves the subscript with its own `AT-POS`/`AT-KEY`:
@@ -2112,7 +2128,13 @@ impl Interpreter {
                     read,
                     vec![dims[0].clone()],
                 )?;
-                return self.multi_dim_assign_scalar(&mut step, &dims[1..], value, is_positional);
+                return self.multi_dim_assign_scalar(
+                    &mut step,
+                    &dims[1..],
+                    value,
+                    is_positional,
+                    stored,
+                );
             }
         }
         let key = self
@@ -2122,18 +2144,20 @@ impl Interpreter {
             .unwrap_or(Value::NIL);
         let rest = &dims[1..];
         if assign_through_scalar(target, &key, is_positional)? {
-            return self.multi_dim_assign_scalar(target, rest, value, is_positional);
+            return self.multi_dim_assign_scalar(target, rest, value, is_positional, stored);
         }
         // An array index that arrives as a non-Int scalar (`"0"`, `0e0`, `0/1`)
         // is coerced to its integer when the target is (or autovivifies to) an
         // array; only a genuine hash target keeps the string as a key.
         if assoc_level(target, is_positional) {
+            refuse_immutable_map(target, &key, rest.is_empty())?;
             ensure_hash(target);
+            let value = self.leaf_or_deeper(target, &key, rest, value, stored)?;
             target
                 .with_hash_mut(|map| {
                     let map = crate::value::gc_data_mut(map);
                     let entry = assoc_entry(map, &key, rest.is_empty());
-                    let r = self.multi_dim_assign_scalar(entry, rest, value, is_positional);
+                    let r = self.multi_dim_assign_scalar(entry, rest, value, is_positional, stored);
                     itemize_assoc_leaf(entry, rest.is_empty());
                     r
                 })
@@ -2141,16 +2165,19 @@ impl Interpreter {
         } else if !matches!(target.view(), ValueView::Hash(..))
             && let Some(i) = crate::vm::vm_var_multidim_helpers::index_to_usize(&key)
         {
+            refuse_immutable_row(target, i, rest.is_empty(), false)?;
             ensure_array_size(target, i + 1);
             let rest_is_leaf = rest.is_empty();
+            let value = self.leaf_or_deeper(target, &key, rest, value, stored)?;
             target
-                .with_array_mut(|items, _| {
+                .with_array_mut(|items, kind| {
                     let items = crate::value::gc_data_mut(items);
                     let r = self.multi_dim_assign_scalar(
                         items.elem_slot_raw(i).expect("element index in range"),
                         rest,
                         value,
                         is_positional,
+                        stored,
                     );
                     // Record the write in the embedded `initialized` set
                     // (ADR-0049 §1.6/§4 slice 5) exactly when this array is
@@ -2160,25 +2187,88 @@ impl Interpreter {
                     // this multidim autoviv path otherwise never marks it.
                     if rest_is_leaf {
                         items.mark_initialized(i);
+                    } else {
+                        self.reset_nil_element(items, *kind, i, stored);
                     }
                     r
                 })
                 .transpose()?;
         } else if let ValueView::Str(s) = key.view() {
             ensure_hash(target);
+            let value = self.leaf_or_deeper(target, &key, rest, value, stored)?;
             target
                 .with_hash_mut(|map| {
                     let map = crate::value::gc_data_mut(map);
                     let entry = map
                         .entry(s.as_str().to_string())
                         .or_insert_with(|| Value::package(crate::symbol::wk::any()));
-                    self.multi_dim_assign_scalar(entry, rest, value, is_positional)
+                    self.multi_dim_assign_scalar(entry, rest, value, is_positional, stored)
                 })
                 .transpose()?;
         } else {
             return Err(RuntimeError::new("Invalid index for multi-dim assignment"));
         }
         Ok(())
+    }
+
+    /// What one element of the shaped array `target` holds after a store of
+    /// `value`; `stored` gets it as in [`Self::leaf_or_deeper`].
+    // Cost: O(1).
+    fn shaped_leaf_value(
+        &mut self,
+        target: &Value,
+        value: Value,
+        stored: &mut Vec<Value>,
+    ) -> Result<Value, RuntimeError> {
+        if !crate::value::native_store_refuses(&value) {
+            return Ok(value);
+        }
+        let value = self.leaf_store_value(target, StoredLeaf::Shaped, value)?;
+        stored.push(value.clone());
+        Ok(value)
+    }
+
+    /// `value` as the step at `key` of `row` passes it on: what the element
+    /// holds after the store when `rest` is empty, else unchanged for the
+    /// level below. `stored` gets it when the element holds something else
+    /// than `value` (a `Nil` that reset it).
+    // Cost: O(1) expected.
+    fn leaf_or_deeper(
+        &mut self,
+        row: &Value,
+        key: &Value,
+        rest: &[Value],
+        value: Value,
+        stored: &mut Vec<Value>,
+    ) -> Result<Value, RuntimeError> {
+        if !rest.is_empty() || !crate::value::native_store_refuses(&value) {
+            return Ok(value);
+        }
+        let value = self.leaf_store_value(row, StoredLeaf::At(key), value)?;
+        stored.push(value.clone());
+        Ok(value)
+    }
+
+    /// `@a[0;0] = Nil` over an `@a[0]` that is no array stores in `@a[0]`
+    /// itself, an element: it resets, as `@a[0] = Nil` does.
+    // Cost: O(1).
+    fn reset_nil_element(
+        &mut self,
+        items: &mut crate::value::ArrayData,
+        kind: crate::value::ArrayKind,
+        i: usize,
+        stored: &mut [Value],
+    ) {
+        if !items.get(i).is_some_and(Value::is_nil) {
+            return;
+        }
+        let default = items.nil_store_default(kind, |t| self.nominal_element_type_object(t));
+        if let Some(last) = stored.last_mut() {
+            *last = default.clone();
+        }
+        if let Some(slot) = items.elem_slot_raw(i) {
+            *slot = default;
+        }
     }
 
     /// Run `f` against a snapshot of a `ContainerRef` target's inner value and
@@ -2343,7 +2433,8 @@ fn slice_of_one_element(dims: &[Value], is_positional: bool) -> bool {
 }
 
 /// What a multi-dim store answers: the List of the elements a slice assigned,
-/// or the one value (`one_element` is [`slice_of_one_element`]).
+/// or the one value (`one_element` is [`slice_of_one_element`]), which is in
+/// `assigned` when the element holds something else than the right side.
 // Cost: O(1).
 fn multi_dim_stored(
     is_slice: bool,
@@ -2352,7 +2443,7 @@ fn multi_dim_stored(
     value: Value,
 ) -> Value {
     if !is_slice {
-        value
+        assigned.into_iter().next().unwrap_or(value)
     } else if one_element {
         assigned.into_iter().next().unwrap_or(Value::NIL)
     } else {
@@ -2666,6 +2757,61 @@ fn assign_pos_no_match(target: &Value, dims: &[Value], value: &Value) -> Runtime
     let mut err = RuntimeError::new(msg);
     err.exception = Some(Box::new(ex));
     err
+}
+
+/// Refuse a store into element `i` of `row` when `row` is a List (its plain
+/// values are no containers, and it does not grow) or an immutable positional
+/// value that is no array at all (a `Range`, a `Seq`). A slice store names the
+/// value it cannot write, as rakudo's does.
+// Cost: O(1); O(e) for the message of a refusal, e = elements.
+fn refuse_immutable_row(
+    row: &Value,
+    i: usize,
+    is_leaf: bool,
+    is_slice: bool,
+) -> Result<(), RuntimeError> {
+    let refused = match row.descalarize().view() {
+        ValueView::Array(items, kind) if kind.is_immutable_list() => match items.get(i) {
+            Some(slot)
+                if !is_leaf && !crate::vm::vm_multidim_level_read::is_core_scalar(slot)
+                    || matches!(
+                        slot.view(),
+                        ValueView::ContainerRef(_) | ValueView::Scalar(_)
+                    ) =>
+            {
+                return Ok(());
+            }
+            Some(slot) if is_slice => slot.clone(),
+            _ => {
+                return Err(
+                    crate::vm::vm_var_assign_index_named::immutable_list_refusal(&items, kind, i),
+                );
+            }
+        },
+        ValueView::Range(..)
+        | ValueView::RangeExcl(..)
+        | ValueView::RangeExclStart(..)
+        | ValueView::RangeExclBoth(..)
+        | ValueView::GenericRange { .. }
+        | ValueView::Seq(..) => row.descalarize().clone(),
+        _ => return Ok(()),
+    };
+    Err(RuntimeError::assignment_ro_typename(
+        &crate::value::types::what_type_name(&refused),
+        &crate::runtime::gist_value(&refused),
+    ))
+}
+
+/// Refuse a store at `key` of an immutable `Map`.
+// Cost: O(1); O(e) for the message of a refusal, e = entries.
+fn refuse_immutable_map(row: &Value, key: &Value, is_leaf: bool) -> Result<(), RuntimeError> {
+    if !is_leaf || !row.is_immutable_map() {
+        return Ok(());
+    }
+    Err(crate::runtime::refuse_map_assignment(
+        row.descalarize(),
+        key,
+    ))
 }
 
 /// Whether the assignment stores in `target` itself: a value that is no array

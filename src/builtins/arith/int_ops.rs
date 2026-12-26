@@ -42,7 +42,12 @@ pub(crate) fn int_operand(v: &Value) -> Value {
         ValueView::ContainerRef(_) => int_operand(&v.deref_container()),
         // A Str (and anything else Cool) numifies first, the way `+$x` does,
         // so `"0x10" +& 3` sees 16.
-        ValueView::Str(_) | ValueView::Bool(_) => {
+        // A Set, Bag or Mix numifies to its total.
+        ValueView::Str(_)
+        | ValueView::Bool(_)
+        | ValueView::Set(..)
+        | ValueView::Bag(..)
+        | ValueView::Mix(..) => {
             let n = crate::runtime::coerce_to_numeric(v.clone());
             if matches!(n.view(), ValueView::Str(_) | ValueView::Bool(_)) {
                 Value::int(crate::runtime::to_int(&n))

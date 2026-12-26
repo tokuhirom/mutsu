@@ -70,7 +70,10 @@ pub(super) static ROWS: &[MethodRow] = &[
         name: "batch",
         arity: 1,
         handler: Handler::Narrow(batch),
-        flags: RowFlags::LIVE_VIEW.or(RowFlags::CONSUMES),
+        flags: RowFlags::LIVE_VIEW
+            .or(RowFlags::CONSUMES)
+            .or(RowFlags::ANY_ARGS)
+            .or(RowFlags::DEFINITE_MULTI),
         named: &[],
     },
     // `batch(:$elems!)`, Rakudo's named candidate (ADR-11276 §9.100).
@@ -79,7 +82,9 @@ pub(super) static ROWS: &[MethodRow] = &[
         name: "batch",
         arity: 0,
         handler: Handler::Named(batch_elems),
-        flags: RowFlags::LIVE_VIEW.or(RowFlags::CONSUMES),
+        flags: RowFlags::LIVE_VIEW
+            .or(RowFlags::CONSUMES)
+            .or(RowFlags::DEFINITE_MULTI),
         named: &["elems"],
     },
     MethodRow {
@@ -141,10 +146,23 @@ pub(crate) fn chrs(target: &Value, _args: &[Value]) -> Result<Value, RuntimeErro
             _ => v.to_string_value().parse::<i64>().unwrap_or(0),
         }
     };
+    // A string that is no number names no codepoint (`"a".chrs`).
+    let no_number = |elem: &Value| -> Option<Value> {
+        let elem = crate::value::rat_parts::unwrap_mixin(elem.deref_container());
+        let ValueView::Str(s) = elem.view() else {
+            return None;
+        };
+        crate::runtime::str_numeric::parse_raku_str_to_numeric(s.trim())
+            .is_none()
+            .then(|| crate::builtins::methods_0arg::str_numeric_failure(&s))
+    };
     // An element that is neither an `Int` nor a `Str` (a `Match`, a `Rat`,
     // ...) cannot be converted: `chrs` answers a `Failure` (#13195).
     let refused = |elems: &[Value]| -> Option<Value> {
         elems.iter().enumerate().find_map(|(index, elem)| {
+            if let Some(failure) = no_number(elem) {
+                return Some(failure);
+            }
             // An element may be a variable's container (`(111, $a).chrs`).
             let elem = elem.deref_container();
             // An `IntStr` is an `Int` (and a `Str`); `RatStr`/`NumStr` are neither.
@@ -174,7 +192,11 @@ pub(crate) fn chrs(target: &Value, _args: &[Value]) -> Result<Value, RuntimeErro
                 return Ok(failure);
             }
         }
-        _ => {}
+        _ => {
+            if let Some(failure) = no_number(target) {
+                return Ok(failure);
+            }
+        }
     }
     let items: Vec<i64> = match target.view() {
         ValueView::Array(items, ..) => items.iter().map(&val_to_i64).collect(),
@@ -204,6 +226,9 @@ pub(crate) fn batch(target: &Value, args: &[Value]) -> Option<Result<Value, Runt
     let [arg] = args else { return None };
     let n = match arg.view() {
         ValueView::Int(i) => i,
+        ValueView::Mixin(inner, _) if crate::value::types::is_built_in_number(inner) => {
+            inner.to_f64() as i64
+        }
         ValueView::Pair(key, val) if key == "elems" || key == "batch" => val.to_f64() as i64,
         _ => return None,
     };

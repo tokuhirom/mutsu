@@ -113,6 +113,8 @@ impl Interpreter {
         arg_sources_idx: Option<u32>,
     ) -> Result<(), RuntimeError> {
         crate::vm::vm_stats::record_method_dispatch();
+        // Read before anything below can make another call.
+        let bare_slurpy = self.dispatch.call_site_bare_args;
         let start = self.stack.len() - arity;
         let raw_args: Vec<Value> = self.stack.drain(start..).collect();
         // ADR-0054 S3: spread only the `|EXPR` positions.
@@ -130,8 +132,11 @@ impl Interpreter {
         call_args.extend(args);
         let site = super::vm_closure_dispatch::TopicArgSite {
             written_call: true,
+            value_decides: true,
+            bare_slurpy,
             ..Default::default()
         };
+        self.dispatch.call_site_bare_args = bare_slurpy;
         let result = self.vm_call_on_value_at(callable, call_args, None, site)?;
         match modifier_idx.map(|idx| crate::vm::vm_value_helpers::const_str(code, idx)) {
             Some("+") | Some("*") => self.stack.push(Value::array(vec![result])),
@@ -665,8 +670,7 @@ impl Interpreter {
             && let Some(result) = self.try_plain_method_early_lane(
                 code,
                 crate::vm::vm_value_helpers::const_str(code, target_name_idx),
-                name.raw,
-                name.sym,
+                name,
                 arity as usize,
                 arg_sources_idx,
             )
@@ -725,6 +729,7 @@ impl Interpreter {
         // one allocation rather than cloning the vector and every name in it.
         self.dispatch
             .set_pending_call_arg_sources_shared(arg_sources.clone());
+        self.note_native_method_args(&name, arity);
         // Elements appended to a NATIVE integer array store through the native
         // slot, so each one wraps to the element width exactly as an assignment
         // does (`my uint8 @e; @e.push(1, 300, 2)` stores 1, 44, 2). Done here,
@@ -825,7 +830,7 @@ impl Interpreter {
         crate::vm::vm_render_guards::metarole_render_failure(method, &target)?;
         if super::vm_render_guards::renders_itemized_raku(method, &target) {
             let rendered = self
-                .raku_repr_with_dispatch(&target)
+                .raku_repr_with_dispatch(&target)?
                 .unwrap_or_else(|| crate::builtins::methods_0arg::raku_repr::raku_value(&target));
             self.stack.push(Value::str(rendered));
             return Ok(());
@@ -1252,6 +1257,20 @@ impl Interpreter {
             self.stack.push(element);
             return Ok(());
         }
+        // `$undefined.AT-POS(3)` reads the element an assignment would create
+        // (`Any.AT-POS(Any:U $SELF is rw: Int:D)`): there is nothing in it yet.
+        if let ValueView::Package(class) = target.view()
+            && modifier.is_none()
+            && method == "AT-POS"
+            && let [index] = args.as_slice()
+            && matches!(index.view(), ValueView::Int(_))
+            && !self.has_user_method(class.as_str(), method)
+            && crate::builtins::method_table::containerless_type_object(self, target_name, &target)
+                .is_none()
+        {
+            self.stack.push(Value::package(crate::symbol::wk::any()));
+            return Ok(());
+        }
         // Two more dispatch shapes that touch no env -- a pure native method on
         // an immutable scalar receiver, and text output to a native
         // `IO::Handle` -- are answered here, before the flatten below, for the
@@ -1345,16 +1364,15 @@ impl Interpreter {
             return Ok(());
         }
         // Convert HyperSeq/RaceSeq to List for remaining method dispatch
-        let target = match target.view() {
-            ValueView::HyperSeq(items) | ValueView::RaceSeq(items)
-                if !crate::builtins::method_table::hyper_seq_answers_as_itself(method) =>
-            {
-                Value::array_with_kind(
-                    crate::value::Value::array_arc(items.to_vec()),
-                    crate::value::ArrayKind::List,
-                )
-            }
-            _ => target,
+        self.run_hyper_stage_for(&target, method)?;
+        let target = crate::builtins::method_table::hyper_seq_invocant(
+            target,
+            name.hyper_read_name(method),
+        )?;
+        let args = if skip_native {
+            args
+        } else {
+            self.counts_read_ahead(&target, method_sym, args)?
         };
 
         // For .* and .+ modifiers, skip the single-dispatch call and go
@@ -1398,11 +1416,17 @@ impl Interpreter {
                 // array reified, an undefined one vivified, a user method of the
                 // same name on an instance already answered.
                 if modifier.is_none() {
-                    let mut place = crate::builtins::method_table::ReceiverPlace::var_in(
-                        target_name,
-                        &target,
-                        code,
-                    )
+                    let topic = self.topic_to_vivify(code, target_slot, target_name, method);
+                    let mut place = match &topic {
+                        Some(cell) => {
+                            crate::builtins::method_table::ReceiverPlace::cell(cell, &target)
+                        }
+                        None => crate::builtins::method_table::ReceiverPlace::var_in(
+                            target_name,
+                            &target,
+                            code,
+                        ),
+                    }
                     .with_arg_sources(
                         arg_sources
                             .as_ref()

@@ -430,7 +430,7 @@ impl ParamDef {
 /// argument while `:h(:$hi)` accepted it.
 pub fn named_param_external_key(name: &str) -> &str {
     name.trim_start_matches(|c: char| "$@%&:".contains(c))
-        .trim_start_matches(['!', '.'])
+        .trim_start_matches(['!', '.', '*'])
 }
 
 /// The execution names of an anonymous `$` / `@` / `%` parameter.
@@ -1114,6 +1114,11 @@ pub struct FunctionDef {
     /// Read through `FunctionDefHostExt::captured_readonly`.
     #[serde(skip)]
     pub captured_readonly_host: host_slot::HostSlot,
+    /// The role whose body declared this `token` / `rule` / `regex`, when it is
+    /// registered in a class that composes the role: the rule's names are
+    /// looked up in that role's body. Set at registration.
+    #[serde(skip)]
+    pub composed_role: Option<Symbol>,
     /// The routine's composition cell (ADR-11827): every code object rebuilt
     /// from this def shares it, so a `does` on one is seen by all.
     /// Read through `FunctionDefHostExt::routine_cell`; made on first use.
@@ -1442,6 +1447,9 @@ impl RoutineDeclarator {
 /// expression position evaluates to (`my $t := multi foo(...) { ... }`): the
 /// closure built from it is that candidate, so it answers `.multi` True and
 /// `.dispatcher` with the multi it joined.
+/// Marks the copy of a lexical type's declaration that runs ahead of its scope,
+/// for the user's traits: the declaration in place keeps the type it made.
+pub const DECLARED_EARLY_MARKER: &str = "__declared_early";
 pub const MULTI_CANDIDATE_VALUE_MARKER: &str = "__multi_candidate_value";
 /// Which registration a declaration plan is built for, as the compiler knows
 /// it when it lowers the declaration: the plan carries the answer, the
@@ -1534,6 +1542,11 @@ pub enum BinaryForm {
     /// operand into a `WhateverCode` (`(1 S.. *)(3)` is `1..3`), which the
     /// bare range does not.
     Sequential,
+    /// The comparison under the `!` of a negated link that continues a chain
+    /// with a set relation in it (`1 ∈ (1, 2) !== 3`). It tells the link from
+    /// the negation of the whole chain, which `unless` builds
+    /// ([`crate::chain_compare::set_relations`]).
+    NegatedLink,
 }
 
 /// The brackets of an associative [`Expr::Index`] (see its `spelling` field).
@@ -3323,6 +3336,10 @@ pub enum Stmt {
         /// Roles composed by a `does Role` clause on the declaration
         /// (`enum Flags does Weird (A => 1)`), in declaration order.
         roles: Vec<String>,
+        /// The `is` traits but `is export` (`enum E is foo <a b>`), each
+        /// handed to a user `trait_mod:<is>` with the enum's type object.
+        #[serde(default)]
+        custom_traits: Vec<(String, Option<Expr>)>,
         /// The block of a `will complain BLOCK` clause ([`will_complain`]).
         #[serde(default)]
         complaint: Option<Box<Expr>>,
@@ -4144,43 +4161,6 @@ impl Stmt {
     }
 }
 
-/// Expand a value-producing `take` followed by a loose word-logical tail.
-/// Both the parser and RakuAST lowering use this builder so the compiler sees
-/// one temporary evaluation, one take, and the short-circuit tail.
-// Cost: O(n), n = the total nodes in the value and tail expressions.
-pub fn expand_take_logical_tail(value: Expr, op: TokenKind, right: Expr) -> Stmt {
-    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let name = format!("__mutsu_take_value_{id}");
-    let variable = Expr::Var(name.clone());
-    Stmt::SyntheticBlock(vec![
-        Stmt::VarDecl {
-            marks: Default::default(),
-            anonymous: false,
-            name,
-            expr: value,
-            type_constraint: None,
-            is_state: false,
-            is_our: false,
-            is_dynamic: false,
-            is_export: false,
-            export_tags: Vec::new(),
-            custom_traits: Vec::new(),
-            has_initializer: false,
-            constant: None,
-            bind: None,
-            where_constraint: None,
-        },
-        Stmt::Take(variable.clone(), TakeKind::Take),
-        Stmt::Expr(Expr::Binary {
-            left: Box::new(variable),
-            op,
-            right: Box::new(right),
-            form: BinaryForm::Infix,
-        }),
-    ])
-}
-
 #[derive(Debug, Clone, Copy, Hash, serde::Serialize, serde::Deserialize)]
 pub enum AssignOp {
     Assign,
@@ -4213,6 +4193,7 @@ mod body_local_names;
 pub mod call_result;
 mod chains;
 pub mod implicit_args;
+pub mod outer_placeholders;
 mod param_default_ref;
 pub mod param_display;
 mod replayable_default;
@@ -4223,6 +4204,7 @@ pub mod decl_modifier;
 pub mod decl_tail;
 pub mod declared_root;
 mod default_at_begin;
+pub mod default_trait;
 pub mod does_target;
 pub mod dotty_assign;
 pub(crate) mod element_writes;
@@ -4240,7 +4222,7 @@ pub mod outer_topic;
 pub mod package_header;
 pub mod parsed;
 mod placeholder_kind;
-pub(crate) mod placeholder_names;
+pub mod placeholder_names;
 pub mod placeholders;
 pub mod prefix_phaser_decls;
 pub mod react_close;
@@ -4260,6 +4242,7 @@ pub mod type_arg_decl;
 pub mod var_does;
 pub mod var_marks;
 pub mod var_will;
+mod whatever_decls;
 mod where_match;
 pub mod will_complain;
 pub use signature_decl::{
@@ -4267,6 +4250,7 @@ pub use signature_decl::{
     scope_statements,
 };
 pub mod attr_twigils;
+pub mod block_slurpies;
 pub mod regex_placeholders;
 pub mod result_decont;
 mod scope_members;
@@ -4277,12 +4261,15 @@ mod virtual_call;
 
 pub use body_local_names::collect_all_my_decl_names;
 pub use lvalue::{LvaluePeel, LvalueRoot, decl_target_var_name};
-pub use placeholder_kind::{ArgSupply, is_blockless_prefix, start_block_body};
+pub use placeholder_kind::{ArgSupply, is_blockless_prefix, is_loop_param_scope, start_block_body};
+#[doc(hidden)]
+pub use placeholder_kind::{PlaceholderBodyKind, placeholder_body_kind_expr};
 #[doc(hidden)]
 pub use placeholders::walk_stmt_placeholder_scope;
 pub use placeholders::{
     collect_placeholders, collect_placeholders_shallow, collect_unattached_placeholders,
-    collect_where_assign_placeholders, implicit_placeholder_signature, placeholder_params,
+    collect_where_assign_placeholders, implicit_placeholder_signature, implicit_slurpy_params,
+    placeholder_params,
 };
 pub use replayable_default::default_is_replayable;
 pub use scope_members::{scope_members, scope_members_mut};

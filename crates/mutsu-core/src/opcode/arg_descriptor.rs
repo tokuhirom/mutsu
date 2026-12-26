@@ -43,8 +43,10 @@ pub fn stack_arg_kinds(code: &CompiledCode, arg_sources_idx: Option<u32>) -> Cal
     kinds
 }
 
+/// Whether the entry marks a syntactically named argument.
+// Cost: O(1).
 #[inline]
-fn arg_source_entry_is_named(item: &Value) -> bool {
+pub fn arg_source_entry_is_named(item: &Value) -> bool {
     item.as_bool() == Some(false)
         || item
             .as_array_data()
@@ -69,6 +71,16 @@ pub fn arg_source_entry_is_slip(item: &Value) -> bool {
 pub fn arg_source_entry_slip_source(item: &Value) -> Option<&Value> {
     let items = item.as_array_data()?;
     (items.first()?.as_bool() == Some(true)).then(|| items.get(1))?
+}
+
+/// The native type of an argument the call site knows to be a native value,
+/// `[TYPE, source]`.
+// Cost: O(1), one intern.
+pub fn arg_source_native_type(item: &Value) -> Option<crate::symbol::Symbol> {
+    match item.as_array_data()?.first()?.view() {
+        ValueView::Str(native) => Some(crate::symbol::Symbol::intern(native.as_str())),
+        _ => None,
+    }
 }
 
 /// The variable the entry's argument is, which an `is rw`/`is raw` parameter
@@ -119,9 +131,9 @@ fn arg_source_entry_names_source(item: &Value) -> bool {
     match item.view() {
         ValueView::Str(_) | ValueView::Pair(..) => true,
         ValueView::Array(items, ..)
-            if items
-                .first()
-                .is_some_and(|marker| matches!(marker.view(), ValueView::Bool(false))) =>
+            if items.first().is_some_and(|marker| {
+                matches!(marker.view(), ValueView::Bool(false) | ValueView::Str(_))
+            }) =>
         {
             items.get(1).is_some_and(arg_source_entry_names_source)
         }

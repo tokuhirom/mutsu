@@ -7,7 +7,17 @@ use super::*;
 // map/grep/index/adaptor pipe constructors (which route an unbounded source
 // through `runtime::unbounded_range`) in `runtime::lazy_pipe_ctors` (#10779).
 
+/// Whether the program has made a list that pulls its elements from a source.
+static PULL_LIST_SEEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 impl LazyList {
+    /// Whether any pull list (`Channel.list`, a supply's lazy `.list`) was
+    /// ever made: until then no value can hold one.
+    // Cost: O(1).
+    pub fn any_pull_list() -> bool {
+        PULL_LIST_SEEN.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     /// The `body` of a lazy list that is not a `gather`: one shared empty
     /// statement list, so building such a list allocates no body.
     // Cost: O(1) (an atomic reference-count increment).
@@ -54,6 +64,29 @@ impl LazyList {
         let mut ll = Self::new_cached(items);
         ll.elems_count = Some(Value::num(f64::INFINITY));
         ll
+    }
+
+    /// The permutations of `n` things, too many to make: they have a number,
+    /// and reading them is refused ([`Self::refused_permutations`]).
+    // Cost: O(n) big-integer products.
+    pub fn new_refused_permutations(n: usize) -> Self {
+        let mut ll = Self::new_cached(Vec::new());
+        ll.cache = std::sync::Mutex::new(None);
+        let count = (1..=n).map(num_bigint::BigInt::from).product();
+        ll.elems_count = Some(Value::from_bigint(count));
+        ll
+    }
+
+    /// The number of permutations of a list made by
+    /// [`Self::new_refused_permutations`]: every other list with a number has
+    /// elements, or something that makes them.
+    // Cost: O(1).
+    pub fn refused_permutations(&self) -> Option<&Value> {
+        let made = self.lazy_pipe.is_some()
+            || self.compiled_code.is_some()
+            || self.sequence_spec.is_some()
+            || !self.cache.lock().is_ok_and(|cache| cache.is_none());
+        self.elems_count.as_ref().filter(|_| !made)
     }
 
     /// Create an infinite sequence lazy list that can generate elements on demand.
@@ -152,6 +185,7 @@ impl LazyList {
     /// demand by reading from / advancing the cat, so mid-iteration changes to
     /// the cat's attributes take effect.
     pub fn new_cat_pull(cat: Value, mode: crate::value::CatPullMode) -> Self {
+        PULL_LIST_SEEN.store(true, std::sync::atomic::Ordering::Relaxed);
         Self {
             fixtures: None,
             origin: None,

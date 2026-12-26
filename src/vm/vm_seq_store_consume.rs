@@ -27,7 +27,13 @@ impl Interpreter {
         sigil: char,
     ) -> Result<Value, RuntimeError> {
         if !value.is_seq_value() {
-            return Ok(value);
+            // A `%` container iterates what a `$` holds.
+            let held = if sigil == '%' && value.holds_seq_body() {
+                value.descalarize().clone()
+            } else {
+                value
+            };
+            return self.take_hyper_seq(held);
         }
         self.own_shared_seq(value, sigil)
     }
@@ -36,13 +42,33 @@ impl Interpreter {
     // Cost: as `own_seq_for_store`.
     #[inline]
     pub(crate) fn own_stack_top_seq_for_store(&mut self, sigil: char) -> Result<(), RuntimeError> {
-        if !self.stack.last().is_some_and(Value::is_seq_value) {
+        if !self.stack.last().is_some_and(Value::holds_seq_body) {
             return Ok(());
         }
         let top = self.stack.pop().expect("checked above");
-        let owned = self.own_shared_seq(top, sigil)?;
+        let owned = self.own_seq_for_store(top, sigil)?;
         self.stack.push(owned);
         Ok(())
+    }
+
+    /// Tell the not yet run `Seq` on top of the stack that the assignment to a
+    /// container with `sigil` about to read it copies the values out, so a
+    /// `.grep` need not alias its matches to the source, nor the Pairs of a
+    /// `.map` that fills a hash their values. Nothing for a `Seq` held
+    /// elsewhere too.
+    // Cost: O(1).
+    pub(super) fn hint_stack_top_seq_copied(&self, sigil: char) {
+        if let Some(ValueView::Seq(body)) = self
+            .stack
+            .last()
+            .filter(|top| top.is_seq_value())
+            .map(Value::view)
+        {
+            crate::value::SeqBody::drop_grep_aliasing_if_unshared(&body);
+            if sigil == '%' {
+                crate::value::SeqBody::copy_pair_values_if_unshared(&body);
+            }
+        }
     }
 
     /// Make the `Seq` on top of the stack one that two stores into a container
@@ -80,6 +106,9 @@ impl Interpreter {
     // Cost: O(1) unless `value` is a Seq held elsewhere too, then O(n) to copy
     // the n elements it holds.
     pub(crate) fn own_seq_for_list_assign(&mut self, value: Value) -> Result<Value, RuntimeError> {
+        if value.holds_seq_body() && !value.is_seq_value() {
+            return self.take_hyper_seq(value.descalarize().clone());
+        }
         if !matches!(value.view(), ValueView::Seq(body) if SeqBody::is_shared(&body)) {
             return Ok(value);
         }

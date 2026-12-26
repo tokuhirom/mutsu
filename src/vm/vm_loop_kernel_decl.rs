@@ -44,7 +44,7 @@ pub(super) fn unassigned_decl(code: &CompiledCode, i: usize) -> Option<(u32, Slo
         decl,
         OpCode::SetVarTypeScoped { tc_idx, .. },
         OpCode::LoadNil,
-        OpCode::TypeCheck(tc, _, false, _, false),
+        OpCode::TypeCheck(tc, _, false, false),
         OpCode::SetLocalDecl {
             slot,
             explicit_init: false,

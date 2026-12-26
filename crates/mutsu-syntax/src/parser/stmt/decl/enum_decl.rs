@@ -93,7 +93,10 @@ pub fn enum_decl(input: &str) -> PResult<'_, Stmt> {
     }
     if let Some(r) = rest.strip_prefix("::") {
         let (r, _) = ws(r)?;
-        if r.starts_with(['<', '(', '\u{ab}']) {
+        if r.starts_with(['<', '(', '\u{ab}'])
+            || keyword("is", r).is_some()
+            || keyword("does", r).is_some()
+        {
             return parse_anon_enum_body(r);
         }
     }
@@ -102,6 +105,18 @@ pub fn enum_decl(input: &str) -> PResult<'_, Stmt> {
 
 /// Parse anonymous enum body (after `enum` keyword with no name).
 fn parse_anon_enum_body(input: &str) -> PResult<'_, Stmt> {
+    let (mut is_export, mut export_tags) = (false, Vec::new());
+    let (mut roles, mut custom_traits, mut complaint) = (Vec::new(), Vec::new(), None);
+    let mut spans = Box::<crate::ast::parsed::TypeDeclSpans>::default();
+    let input = parse_enum_trait_clauses(
+        input,
+        &mut is_export,
+        &mut export_tags,
+        &mut roles,
+        &mut custom_traits,
+        &mut complaint,
+        &mut spans.order,
+    )?;
     let (rest, variants, variant_form) = if input.starts_with("<<") || input.starts_with('\u{ab}') {
         let (rest, variants) = parse_double_angle_enum_variants(input)?;
         (rest, variants, quote_words_form(input, rest))
@@ -144,16 +159,17 @@ fn parse_anon_enum_body(input: &str) -> PResult<'_, Stmt> {
     Ok((
         rest,
         Stmt::EnumDecl {
-            spans: Default::default(),
+            spans: Some(spans),
             name: Symbol::intern(""),
             variants,
             variant_form,
-            is_export: false,
-            export_tags: Vec::new(),
+            is_export,
+            export_tags,
             is_my: false,
             base_type: None,
-            roles: Vec::new(),
-            complaint: None,
+            roles,
+            custom_traits,
+            complaint,
             language_version: super::super::simple::current_language_version(),
             decl_id: crate::ast::next_class_decl_id(),
         },
@@ -406,12 +422,14 @@ pub(super) fn parse_enum_decl_body_with_type(
     let mut is_export = false;
     let mut export_tags: Vec<String> = Vec::new();
     let mut roles: Vec<String> = Vec::new();
+    let mut custom_traits = Vec::new();
     let mut complaint = None;
     let rest = parse_enum_trait_clauses(
         rest,
         &mut is_export,
         &mut export_tags,
         &mut roles,
+        &mut custom_traits,
         &mut complaint,
         &mut spans.order,
     )?;
@@ -473,6 +491,7 @@ pub(super) fn parse_enum_decl_body_with_type(
                         is_my,
                         base_type,
                         roles,
+                        custom_traits,
                         complaint,
                         language_version: super::super::simple::current_language_version(),
                         decl_id: crate::ast::next_class_decl_id(),
@@ -493,6 +512,9 @@ pub(super) fn parse_enum_decl_body_with_type(
     // See parse_anon_enum_body: leave the trailing `;` for the statement layer
     // so `enum` in expression context does not swallow the next statement.
     register_enum_values(&variants);
+    if base_type.is_none() {
+        reject_mixed_literal_values(&name_str, &variants, rest)?;
+    }
     Ok((
         rest,
         Stmt::EnumDecl {
@@ -505,9 +527,60 @@ pub(super) fn parse_enum_decl_body_with_type(
             is_my,
             base_type,
             roles,
+            custom_traits,
             complaint,
             language_version: super::super::simple::current_language_version(),
             decl_id: crate::ast::next_class_decl_id(),
         },
     ))
+}
+
+/// The type and `.raku` of an enum value written as an integer or a string.
+// Cost: O(p + |s|), p = parentheses around the value, s = a string value.
+fn literal_value_type(value: &Expr) -> Option<(&'static str, String)> {
+    let mut value = value;
+    while let Expr::Grouped(inner) = value {
+        value = inner;
+    }
+    match value {
+        Expr::Literal(literal) => match literal.view() {
+            crate::ast::LitView::Int(n) => Some(("Int", n.to_string())),
+            crate::ast::LitView::Str(s) => Some(("Str", crate::raku_text::escape_raku_str(s))),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Refuse an enum with both integers and strings written as its values: every
+/// value has the type of the first (`enum E (a => 1, b => "x")`). A computed
+/// value is judged when the enum is made (`EnumAutoValues::check_type`).
+// Cost: O(v + s), v = variants, s = length of their string values.
+fn reject_mixed_literal_values(
+    name: &str,
+    variants: &[(String, Option<Expr>)],
+    rest: &str,
+) -> Result<(), PError> {
+    let first = match variants.first() {
+        Some((_, Some(value))) => literal_value_type(value).map(|(ty, _)| ty),
+        Some((_, None)) => Some("Int"),
+        None => None,
+    };
+    let Some(first) = first else {
+        return Ok(());
+    };
+    for (variant, value) in variants {
+        if let Some((got, text)) = value.as_ref().and_then(literal_value_type)
+            && got != first
+        {
+            return Err(PError::fatal_at(
+                format!(
+                    "X::Comp::TypeCheck: Type check failed in enum {name}::{variant} definition; \
+                     expected {first} but got {got} ({text})"
+                ),
+                rest,
+            ));
+        }
+    }
+    Ok(())
 }

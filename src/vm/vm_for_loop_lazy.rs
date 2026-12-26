@@ -16,7 +16,9 @@ impl Interpreter {
         loop_end: usize,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
-        self.exec_for_loop_lazy_gather_from(code, spec, ll, 0, body_start, loop_end, compiled_fns)
+        self.in_lazy_loop_scope(code, spec, body_start - 1, |vm| {
+            vm.exec_for_loop_lazy_gather_from(code, spec, ll, 0, body_start, loop_end, compiled_fns)
+        })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -57,7 +59,7 @@ impl Interpreter {
         // The topic's local slot, when this frame has one (see
         // `save_loop_topic_local`): the loop must mirror each item into it.
         let saved_topic_local = self.save_loop_topic_local(spec);
-        let topic_local = saved_topic_local.as_ref().map(|(s, _)| *s);
+        let topic_local = saved_topic_local.as_ref().map(|saved| saved.slot);
         let chunk_mode = LoopItemSink::of(spec);
         let mp_syms = super::vm_for_loop_slot_bind::multi_param_syms(spec, code);
         let saved_topic_source = self.topic_state.take_topic_source();
@@ -161,8 +163,13 @@ impl Interpreter {
             // Item binding for a plain `$` loop param — see the matching
             // itemization in `vm_for_loop_body.rs` (the eager loop).
             let item = match param_name {
-                Some(name) if !name.starts_with(['@', '%', '&', '\\']) && !spec.do_writeback => {
-                    Self::itemize_scalar_store(name, item)
+                Some(name)
+                    if !name.starts_with(['@', '%', '&', '\\'])
+                        && !spec.do_writeback
+                        && !spec.param_sigilless
+                        && !spec.param_raw =>
+                {
+                    Self::itemize_loop_param(name, item)
                 }
                 _ => item,
             };
@@ -370,7 +377,12 @@ impl Interpreter {
                             }
                             self.lexicals.restore_topic_readonly(saved_topic_readonly);
                             self.topic_state.restore_topic_source(saved_topic_source);
-                            self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
+                            self.restore_loop_topic(
+                                spec,
+                                saved_topic,
+                                saved_topic_local,
+                                chunk_mode,
+                            );
                             if let Some(entry) = saved_param {
                                 self.restore_saved_for_param(entry);
                             }
@@ -383,7 +395,12 @@ impl Interpreter {
                                 self.lexicals.unmark_readonly_sym(sym);
                             }
                             self.lexicals.restore_topic_readonly(saved_topic_readonly);
-                            self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
+                            self.restore_loop_topic(
+                                spec,
+                                saved_topic,
+                                saved_topic_local,
+                                chunk_mode,
+                            );
                             if let Some(entry) = saved_param {
                                 self.restore_saved_for_param(entry);
                             }
@@ -404,7 +421,7 @@ impl Interpreter {
         }
         self.lexicals.restore_topic_readonly(saved_topic_readonly);
         self.topic_state.restore_topic_source(saved_topic_source);
-        self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
+        self.restore_loop_topic(spec, saved_topic, saved_topic_local, chunk_mode);
         if let Some(entry) = saved_param {
             self.topic_state.for_param_restore_stack.push(entry);
         }
@@ -448,7 +465,7 @@ impl Interpreter {
         // The topic's local slot, when this frame has one (see
         // `save_loop_topic_local`): the loop must mirror each item into it.
         let saved_topic_local = self.save_loop_topic_local(spec);
-        let topic_local = saved_topic_local.as_ref().map(|(s, _)| *s);
+        let topic_local = saved_topic_local.as_ref().map(|saved| saved.slot);
         let chunk_mode = LoopItemSink::of(spec);
         let mp_syms = super::vm_for_loop_slot_bind::multi_param_syms(spec, code);
         let saved_topic_source = self.topic_state.take_topic_source();
@@ -498,8 +515,13 @@ impl Interpreter {
             // Item binding for a plain `$` loop param — see the matching
             // itemization in `vm_for_loop_body.rs` (the eager loop).
             let item = match param_name.as_deref() {
-                Some(name) if !name.starts_with(['@', '%', '&', '\\']) && !spec.do_writeback => {
-                    Self::itemize_scalar_store(name, item)
+                Some(name)
+                    if !name.starts_with(['@', '%', '&', '\\'])
+                        && !spec.do_writeback
+                        && !spec.param_sigilless
+                        && !spec.param_raw =>
+                {
+                    Self::itemize_loop_param(name, item)
                 }
                 _ => item,
             };
@@ -607,7 +629,7 @@ impl Interpreter {
                         {
                             self.lexicals.unmark_readonly(name);
                         }
-                        self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
+                        self.restore_loop_topic(spec, saved_topic, saved_topic_local, chunk_mode);
                         return Err(e);
                     }
                 }
@@ -624,7 +646,7 @@ impl Interpreter {
             self.lexicals.unmark_readonly(name);
         }
         self.topic_state.restore_topic_source(saved_topic_source);
-        self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
+        self.restore_loop_topic(spec, saved_topic, saved_topic_local, chunk_mode);
         if let Some(coll) = collected {
             self.stack.push(Value::array(coll));
         }

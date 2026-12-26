@@ -75,7 +75,10 @@ impl Interpreter {
     ) {
         // `.message` on an instance carrying a thrown message is answered
         // per value before the dispatch (`exec_call_method_op_impl`).
+        // So is an `Attribute`'s `.DEPRECATED`, which only an attribute
+        // with that trait has.
         if method == "message"
+            || crate::value::attribute_class::is_attribute_class(class)
             || !self.types.method_fallbacks.is_empty()
             || !e.is_method_not_found_for(method)
         {

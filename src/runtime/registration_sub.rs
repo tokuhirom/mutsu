@@ -465,7 +465,8 @@ impl Interpreter {
     /// the lexical env then holds `&name` as a routine carrying the *target*'s
     /// name, and a `multi` declared on the synonym extends the shared routine.
     /// A word names a synonym only for a `multi` of the constant's own scope:
-    /// one in a scope inside it (`in_nested_scope`) shadows `&name` instead.
+    /// one in a scope inside it (`in_nested_scope`, with no `&name` among the
+    /// block's own) shadows `&name` instead.
     // Cost: O(l), l = length of the names.
     fn routine_alias_target(&self, name: &str, in_nested_scope: bool) -> Option<String> {
         let is_operator = |n: &str| {
@@ -473,13 +474,20 @@ impl Interpreter {
                 && n.ends_with('>')
         };
         let operator = is_operator(name);
-        if !operator && in_nested_scope {
+        let of_this_block = || {
+            let sigiled = Symbol::intern(&format!("&{name}"));
+            self.lexicals
+                .block_declared_vars
+                .last()
+                .is_some_and(|declared| declared.contains(&sigiled))
+        };
+        if !operator && in_nested_scope && !of_this_block() {
             return None;
         }
-        let target = match self.env.get(&format!("&{name}"))?.view() {
-            // A `multi` on a synonym of a core routine that is no operator is
-            // still refused: a call by that name runs the built-in.
-            ValueView::Routine { name: target, .. } if operator => target.resolve().to_string(),
+        // A closure that runs an `EVAL` shares the names around it as cells.
+        let named = self.env.get(&format!("&{name}"))?.deref_container();
+        let target = match named.view() {
+            ValueView::Routine { name: target, .. } => target.resolve().to_string(),
             ValueView::Sub(data) => match data.env.get("__mutsu_multi_dispatch_name")?.view() {
                 ValueView::Str(target) => target.to_string(),
                 _ => return None,
@@ -495,6 +503,14 @@ impl Interpreter {
             Expr::Literal(v) => Some(crate::value::Value::from(v.clone())),
             Expr::AnonSub { .. } | Expr::AnonSubParams { .. } => {
                 self.eval_block_value(&[Stmt::Expr(expr.clone())]).ok()
+            }
+            Expr::ArrayLiteral(items)
+                if items.iter().all(|item| matches!(item, Expr::Literal(_))) =>
+            {
+                self.eval_block_value(&[Stmt::Expr(expr.clone())]).ok()
+            }
+            Expr::BareWord(name) if crate::ast::core_named_type::is_core_type_name(name) => {
+                Some(Value::package(Symbol::intern(name)))
             }
             _ => None,
         }
@@ -767,8 +783,17 @@ impl Interpreter {
             let Some(constraint) = &pd.type_constraint else {
                 continue;
             };
+            // A container or callable default is checked when a call binds it,
+            // and a coercion takes the default through its source type.
+            if pd.name.starts_with(['@', '%', '&'])
+                || crate::runtime::types::is_coercion_constraint(constraint)
+            {
+                continue;
+            }
             let base_constraint = default_check_constraint_base(constraint);
-            if !self.has_type(base_constraint) {
+            if !self.has_type(base_constraint)
+                && !crate::ast::core_named_type::is_core_type_name(base_constraint)
+            {
                 continue;
             }
             let Some(default_expr) = &pd.default else {
@@ -777,14 +802,7 @@ impl Interpreter {
             let Some(default_value) = self.static_default_value_for_typecheck(default_expr) else {
                 continue;
             };
-            if !self.param_value_matches_constraint(&pd.name, constraint, &default_value) {
-                return Err(RuntimeError::new(format!(
-                    "X::Parameter::Default::TypeCheck: Type check failed for default value of parameter '{}'; expected {}, got {}",
-                    pd.name,
-                    constraint,
-                    super::value_type_name(&default_value)
-                )));
-            }
+            self.check_declared_default(constraint, default_value)?;
         }
         Ok(())
     }
@@ -1552,6 +1570,7 @@ impl Interpreter {
                 }
                 cell
             },
+            composed_role: None,
             routine_host: Default::default(),
         };
         if let Some(prec) = &new_def.op_prec {
@@ -2380,6 +2399,9 @@ impl Interpreter {
                     })
                 };
                 self.types.trait_capture.key = None;
+                // Taken whatever the handler returns: a mixin left here would
+                // become the `&name` of the next routine with a trait.
+                let captured_mixin = self.types.trait_capture.value.take();
                 if let Some(reg_fp) = deferrable_decl
                     && trait_name == "native"
                     && call_result.is_ok()
@@ -2411,7 +2433,7 @@ impl Interpreter {
                         self.env.insert(code_var_key, result.clone());
                     }
                     Ok(_) => {
-                        if let Some(mixin_val) = self.types.trait_capture.value.take() {
+                        if let Some(mixin_val) = captured_mixin {
                             self.env.insert(code_var_key, mixin_val);
                         }
                     }
@@ -2529,8 +2551,7 @@ impl Interpreter {
         let resolved = self.resolve_deferred_decl_name(name)?;
         let name = resolved.as_deref().unwrap_or(name);
         let def = self.token_function_def(&package, name, params, param_defs, body, source_line);
-        // A composed role's rule sees the role body's lexical rules (#22244).
-        self.note_rule_decl_scope(&package, &def);
+        self.note_rule_declaring_routine(&package, name);
         self.insert_token_def_in(&package, name, def, multi);
         Ok(())
     }
@@ -2809,6 +2830,7 @@ impl Interpreter {
                 body_fp_cache: std::sync::OnceLock::new(),
                 captured_readonly_host: Default::default(),
                 body_facts_cache: std::sync::OnceLock::new(),
+                composed_role: None,
                 routine_host: Default::default(),
             }),
         );
@@ -2905,6 +2927,7 @@ impl Interpreter {
                 body_fp_cache: std::sync::OnceLock::new(),
                 captured_readonly_host: Default::default(),
                 body_facts_cache: std::sync::OnceLock::new(),
+                composed_role: None,
                 routine_host: Default::default(),
             }),
         );
@@ -2976,7 +2999,13 @@ impl Interpreter {
         if self.types.registry().package_kinds.contains_key(name) {
             self.types.registry_mut().package_kinds.remove(name);
         }
-        if self.types.registry().class_how_values.contains_key(name) {
+        // What the enum's own traits mixed into it stays: they ran once.
+        let (EnumSite::My(id) | EnumSite::Package(id) | EnumSite::Shell(id)) = site;
+        let traits_ran = {
+            let registry = self.types.registry();
+            registry.nested_shell_traits_applied.contains(&id)
+        };
+        if !traits_ran && self.types.registry().class_how_values.contains_key(name) {
             self.types.registry_mut().class_how_values.remove(name);
         }
         // Handle dynamic enum body: `enum Stuff (@variable)`

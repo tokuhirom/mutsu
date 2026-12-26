@@ -1,3 +1,4 @@
+use super::vm_return_check_frame::ReturningRoutine;
 use super::*;
 use crate::value::ValueMap;
 
@@ -557,14 +558,29 @@ impl Interpreter {
             let found_val = found_val.or(from_earlier.as_ref());
             let Some(v) = found_val else {
                 if npb.required {
-                    // Missing required named param => runtime X::AdHoc.
-                    let err = RuntimeError::typed_msg(
-                        "X::AdHoc",
-                        crate::runtime::types::missing_required_named_message(
-                            &cf.param_defs[i],
-                            &cf.param_defs,
-                        ),
-                    );
+                    // Missing required named param => runtime X::AdHoc, unless
+                    // the call has a positional too many: rakudo counts first.
+                    // The values the call site's named spec covers are named.
+                    let written: Vec<Value> = args
+                        .iter()
+                        .enumerate()
+                        .filter(|(i, _)| !in_spec(*i))
+                        .map(|(_, arg)| deref_arg(arg).clone())
+                        .collect();
+                    let err = crate::runtime::types::surplus_positional_error(
+                        &cf.param_defs,
+                        &written,
+                        false,
+                    )
+                    .unwrap_or_else(|| {
+                        RuntimeError::typed_msg(
+                            "X::AdHoc",
+                            crate::runtime::types::missing_required_named_message(
+                                &cf.param_defs[i],
+                                &cf.param_defs,
+                            ),
+                        )
+                    });
                     bind_err = Some(self.enhance_binding_error_at_site(
                         err,
                         site,
@@ -906,7 +922,7 @@ impl Interpreter {
                 .map(|(_, a)| deref_arg(a).clone())
                 .collect();
             self.env_mut()
-                .insert("@_".to_string(), Value::array(plain_args));
+                .insert("@_".to_string(), Value::real_array(plain_args));
         }
 
         // Seed the remaining (non-param) locals by reading through to the
@@ -1254,14 +1270,14 @@ impl Interpreter {
         self.leave_routine_package(saved_package);
 
         self.current_unit = saved_unit;
-        let definite_value = match &cached_return {
+        let finished = match &cached_return {
             Some(spec) => self.light_finish_cached_return(
                 cf,
                 spec,
                 fail_bypass,
                 (&explicit_return, explicit_origin),
                 &ret_val,
-            )?,
+            ),
             None => self.light_finish_return(
                 cf,
                 result.is_ok(),
@@ -1269,8 +1285,11 @@ impl Interpreter {
                 &ret_val,
                 fail_bypass,
                 explicit_origin,
-            )?,
+            ),
         };
+        let definite_value = self.with_returning_frame(finished, || {
+            ReturningRoutine::of_function(cf, func_name_sym)
+        })?;
         match result {
             Ok(()) if fail_bypass => Ok(ret_val),
             Ok(()) => {

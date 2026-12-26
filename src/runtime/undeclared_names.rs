@@ -14,6 +14,8 @@
 //! (any `use`/`need`/`import`/`require` other than a pragma or `Test`, a
 //! dynamically named sub) is not judged at all.
 
+use super::eval_type_scans::{TypeArgs, scan};
+use super::undeclared_routines::unit_exports::exports_are_known;
 use super::undeclared_routines::{module_imports_no_names, scope_blind_declared_names};
 use super::*;
 use crate::ast_visit::{NameKind, Visit, walk_stmt, walk_stmts};
@@ -44,7 +46,7 @@ impl<'ast> Visit<'ast> for DynamicDeclaration {
 
 /// Whether a `use` of `module` may import a bareword term.
 // Cost: O(1).
-fn use_imports_terms(module: &str) -> bool {
+pub(super) fn use_imports_terms(module: &str) -> bool {
     // `Test` exports routines only, which are never barewords terms.
     !(module_imports_no_names(module) || module == "Test")
 }
@@ -62,14 +64,29 @@ pub(super) fn imports_into(body: &[Stmt]) -> bool {
 /// Whether the unit pulls in names the walk cannot see. A `use` below the top
 /// level imports into its own statement list only, which the walk skips
 /// instead (#13441).
-#[derive(Default)]
-struct UnseenImports {
+struct UnseenImports<'u> {
+    /// The unit's own statements.
+    unit: &'u [Stmt],
     found: bool,
     /// How many statement lists below the unit's own the walk is in.
     depth: usize,
 }
 
-impl<'ast> Visit<'ast> for UnseenImports {
+impl UnseenImports<'_> {
+    // Cost: O(n), n = size of the unit's AST; an `import` of one of the
+    // unit's modules adds as much.
+    fn in_unit(stmts: &[Stmt]) -> bool {
+        let mut unseen = UnseenImports {
+            unit: stmts,
+            found: false,
+            depth: 0,
+        };
+        walk_stmts(&mut unseen, stmts);
+        unseen.found
+    }
+}
+
+impl<'ast> Visit<'ast> for UnseenImports<'_> {
     fn visit_stmts(&mut self, body: &'ast [Stmt]) {
         self.depth += 1;
         walk_stmts(self, body);
@@ -82,6 +99,7 @@ impl<'ast> Visit<'ast> for UnseenImports {
         }
         match stmt {
             Stmt::Use { module, .. } if !use_imports_terms(module) || self.depth > 0 => {}
+            Stmt::Import { module, .. } if exports_are_known(self.unit, module) => {}
             Stmt::Use { .. } | Stmt::Need { .. } | Stmt::Import { .. } => self.found = true,
             // A language version brings in the names of its revision.
             Stmt::LanguageVersion { .. } if self.depth == 0 => self.found = true,
@@ -111,9 +129,7 @@ impl Interpreter {
     // Cost: O(n * l), n = size of the unit's AST, l = cost of one
     // registry/env lookup.
     pub(crate) fn undeclared_terms_mainline(&self, stmts: &[Stmt]) -> Vec<(String, i64)> {
-        let mut unseen = UnseenImports::default();
-        walk_stmts(&mut unseen, stmts);
-        if unseen.found {
+        if UnseenImports::in_unit(stmts) {
             return Vec::new();
         }
         let mut declared = scope_blind_declared_names(stmts);
@@ -132,13 +148,13 @@ impl Interpreter {
     /// cannot see is not judged.
     // Cost: O(n * k), n = size of the unit's AST, k = type captures in scope.
     pub(crate) fn check_mainline_undeclared_types(&self, stmts: &[Stmt]) -> Result<(), RuntimeError> {
-        let mut unseen = UnseenImports::default();
-        walk_stmts(&mut unseen, stmts);
-        if unseen.found {
+        if UnseenImports::in_unit(stmts) {
             return Ok(());
         }
         let declared = crate::runtime::eval_check::unit_declared_types(stmts).types;
-        match self.first_undeclared_type_in(stmts, &declared, true) {
+        let own = crate::runtime::eval_check::unit_declared_types(stmts);
+        let types = TypeArgs::new(self, &declared, own, true).judging_parents(stmts);
+        match scan(types, stmts).found {
             Some(found) => Err(self.types.undeclared_type_error(found)),
             None => Ok(()),
         }

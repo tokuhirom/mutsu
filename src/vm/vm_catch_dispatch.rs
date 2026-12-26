@@ -11,7 +11,11 @@ impl Interpreter {
     /// as the exception being handled for the duration of the run. That
     /// record is what `nqp::exception()` reads; every path that runs a handler
     /// body (unwinding, inline at the throw or warn site) goes through here.
-    // Cost: O(1) plus the handler body.
+    ///
+    /// The caller binds the topic in the env. A frame whose routine takes `$_`
+    /// as a parameter reads the topic from a slot, so the exception is put
+    /// there too while the handler runs.
+    // Cost: O(l) plus the handler body, l = `code`'s locals.
     pub(crate) fn run_handler_range(
         &mut self,
         code: &CompiledCode,
@@ -20,11 +24,27 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
         exception: Option<Value>,
     ) -> Result<(), RuntimeError> {
+        let topic_slots: Vec<(usize, Value)> = match &exception {
+            Some(topic) => code
+                .locals_sym
+                .iter()
+                .enumerate()
+                .filter(|(_, sym)| **sym == crate::symbol::wk::topic())
+                .filter_map(|(slot, _)| {
+                    let saved = std::mem::replace(self.locals.get_mut(slot)?, topic.clone());
+                    Some((slot, saved))
+                })
+                .collect(),
+            None => Vec::new(),
+        };
         self.control
             .handled_exceptions
             .push(exception.unwrap_or(Value::NIL));
         let result = self.run_range(code, begin, end, compiled_fns);
         self.control.handled_exceptions.pop();
+        for (slot, saved) in topic_slots {
+            self.locals[slot] = saved;
+        }
         result
     }
 

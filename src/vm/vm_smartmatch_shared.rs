@@ -33,6 +33,15 @@ impl Interpreter {
             // `my $t := @a[0]`, an `is rw` parameter given an element, a
             // `Proxy`: the variable is another name of that container.
             self.assign_through_rw_result(container, modified_topic.clone())?;
+        } else if let Some(cell) = lhs_slot
+            .is_none()
+            .then(|| self.lexsub_frame_cell_of(code, crate::symbol::Symbol::intern(var_name)))
+            .flatten()
+            .cloned()
+        {
+            // The variable of the routine around the running sub: the env may
+            // hold a calling routine's parameter of its name (#24036).
+            self.assign_through_rw_result(cell, modified_topic.clone())?;
         } else if let Some(ValueView::ContainerRef(cell)) =
             self.env().get(var_name).map(Value::view)
         {

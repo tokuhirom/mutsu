@@ -15,9 +15,21 @@ struct Bounds {
     excludes_hi: bool,
 }
 
-/// The endpoints and exclusions of a Range.
+/// The endpoints and exclusions of a Range, an endpoint written as an
+/// allomorph (`<42>..<43>`) being that allomorph.
 // Cost: O(1).
 fn range_bounds(value: &Value) -> Option<Bounds> {
+    let mut bounds = held_bounds(value)?;
+    if let Some((lo, hi)) = value.range_written_ends() {
+        bounds.lo = lo.clone();
+        bounds.hi = hi.clone();
+    }
+    Some(bounds)
+}
+
+/// The endpoints as the Range holds them, and its exclusions.
+// Cost: O(1).
+fn held_bounds(value: &Value) -> Option<Bounds> {
     let ints = |a, b, excludes_lo, excludes_hi| Bounds {
         lo: Value::int(a),
         hi: Value::int(b),
@@ -88,6 +100,7 @@ fn widen(
         }
     };
     let Some(range) = range else {
+        crate::runtime::Interpreter::unhandled_failure_error(value)?;
         if is_undefined_operand(value) {
             return Ok(());
         }

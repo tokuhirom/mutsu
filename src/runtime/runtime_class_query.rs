@@ -373,8 +373,8 @@ impl Interpreter {
     }
 
     /// The arguments text of the parameterized container `base` the type
-    /// `name` is or inherits from: `Int` for `Array[Int]` and for a class that
-    /// `is Array[Int]`.
+    /// `name` is or inherits from: `Int` for `Array[Int]`, for a class that
+    /// `is Array[Int]` and for `L[Int]` of a `class L is Array`.
     // Cost: O(n + c), n = chars of the name, c = classes in the parent chain.
     pub(crate) fn type_arguments_of(&self, name: &str, base: &str) -> Option<String> {
         let own = |name: &str| {
@@ -384,9 +384,8 @@ impl Interpreter {
                 .map(str::to_string)
         };
         own(name).or_else(|| {
-            self.types.mro_syms_readonly(name)
-                .iter()
-                .find_map(|class| own(class.as_str()))
+            let typed = self.types.typed_container_parent(name, base)?;
+            Some(typed.arguments)
         })
     }
 

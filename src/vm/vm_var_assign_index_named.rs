@@ -1,3 +1,4 @@
+use super::vm_one_item_subscript::OneItemStore;
 use super::*;
 use crate::meta_ns::MetaNs;
 use crate::symbol::Symbol;
@@ -42,7 +43,7 @@ impl Interpreter {
                     .collect::<Result<Vec<_>, _>>()?;
                 Ok(SliceKeyTree::Nested(children, false))
             }
-            ValueView::Seq(items) => {
+            ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => {
                 let children = items
                     .iter()
                     .map(|item| self.build_slice_key_tree(item))
@@ -355,7 +356,12 @@ impl Interpreter {
         // (1..3).map({die}); say "alive"` prints "alive").
         let idx_is_slice = matches!(
             idx.view(),
-            ValueView::Array(..) | ValueView::Seq(_) | ValueView::Slip(_) | ValueView::Whatever
+            ValueView::Array(..)
+                | ValueView::Seq(_)
+                | ValueView::HyperSeq(_)
+                | ValueView::RaceSeq(_)
+                | ValueView::Slip(_)
+                | ValueView::Whatever
         ) || idx.is_range();
         if idx_is_slice {
             self.own_stack_top_seq_for_store('@')?;
@@ -781,7 +787,13 @@ impl Interpreter {
                 // one-element list) to the bare key/index.
                 let idx_arg = match idx.view() {
                     ValueView::Array(items, _) if items.len() == 1 => items[0].clone(),
-                    ValueView::Seq(items) if items.len() == 1 => items[0].clone(),
+                    ValueView::Seq(items)
+                    | ValueView::HyperSeq(items)
+                    | ValueView::RaceSeq(items)
+                        if items.len() == 1 =>
+                    {
+                        items[0].clone()
+                    }
                     ValueView::Slip(items) if items.len() == 1 => items[0].clone(),
                     _ => idx.clone(),
                 };
@@ -909,7 +921,9 @@ impl Interpreter {
             ValueView::Array(items, kind) => {
                 matches!(kind, crate::value::ArrayKind::ItemList) || items.len() == 1
             }
-            ValueView::Seq(items) => items.len() == 1,
+            ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => {
+                items.len() == 1
+            }
             ValueView::Slip(items) => items.len() == 1,
             ValueView::Scalar(inner) => {
                 !inner.is_range() && !matches!(inner.view(), ValueView::Array(..))
@@ -933,7 +947,11 @@ impl Interpreter {
         // bare `Int` -- and only the rvalue shape consults it.
         let idx_is_scalar_subscript = match idx.view() {
             ValueView::Array(_, kind) => kind.is_itemized(),
-            ValueView::Seq(_) | ValueView::Slip(_) | ValueView::Whatever => false,
+            ValueView::Seq(_)
+            | ValueView::HyperSeq(_)
+            | ValueView::RaceSeq(_)
+            | ValueView::Slip(_)
+            | ValueView::Whatever => false,
             _ => true,
         };
         // An *itemized* list/Range subscript is a SINGLE subscript, not a slice
@@ -962,11 +980,51 @@ impl Interpreter {
             }
             _ => idx,
         };
+        // `my $n; $n[0, 1] = 5, 6` and `$n[*] = 5`: the variable takes a new
+        // Array, and an undefined value counts as one element.
+        if is_positional
+            && !self.stack.last().is_some_and(Self::is_bind_index_value)
+            && !var_name.starts_with(['@', '%', '&'])
+            && matches!(idx.view(), ValueView::Whatever | ValueView::Array(..))
+            && self
+                .place_env_get_sym(place, var_sym)
+                .is_some_and(|held| held.deref_container().descalarize().is_any_type_object())
+        {
+            let places = match idx.view() {
+                ValueView::Whatever => Value::array(vec![Value::int(0)]),
+                _ => idx,
+            };
+            let fresh = Self::fresh_autoviv_container(true);
+            self.store_index_zero_into_var(code, name_idx, target_slot, 0, fresh)?;
+            self.stack.pop();
+            self.stack.push(places);
+            return self.exec_index_assign_expr_named_op(
+                code,
+                name_idx,
+                is_positional,
+                target_slot,
+                false,
+            );
+        }
         let index_target = self.place_env_get_sym(place, var_sym).cloned();
         if is_positional && let Some(target) = &index_target {
             self.shaped_subscript(&target.deref_container(), std::slice::from_ref(&idx))?;
         }
-        let idx = self.resolve_whatever_index_for_target(idx, index_target.as_ref());
+        // `$x[*-1]` of a value that is one item is judged where it is stored
+        // (`one_item_store_target`).
+        let into_one_item = is_positional
+            && !var_name.starts_with(['@', '%'])
+            && index_target.as_ref().is_some_and(|target| {
+                let target = target.deref_container();
+                target
+                    .descalarize()
+                    .is_one_element_under_positional_subscript()
+            });
+        let idx = if into_one_item {
+            idx
+        } else {
+            self.resolve_whatever_index_for_target(idx, index_target.as_ref())
+        };
         // Normalize Seq/Slip/Range index to Array for uniform handling in assignment.
         // For hash variables, expand Range indices into individual keys so that
         // `%h{^5} = (0 xx 5)` performs a hash slice assignment (5 separate keys)
@@ -1028,10 +1086,12 @@ impl Interpreter {
                 );
         let finite_positional_range = |b: i64| expand_positional_range && b != i64::MAX && b >= 0;
         let idx = match idx.view() {
-            ValueView::Seq(items) => Value::array_with_kind(
-                crate::value::Value::array_arc(items.to_vec()),
-                crate::value::ArrayKind::List,
-            ),
+            ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => {
+                Value::array_with_kind(
+                    crate::value::Value::array_arc(items.to_vec()),
+                    crate::value::ArrayKind::List,
+                )
+            }
             ValueView::Slip(items) => Value::array_with_kind(
                 crate::value::Value::array_arc(items.to_vec()),
                 crate::value::ArrayKind::List,
@@ -1110,7 +1170,11 @@ impl Interpreter {
             && !var_name.starts_with(['@', '%'])
             && !matches!(
                 idx.view(),
-                ValueView::Array(..) | ValueView::Seq(..) | ValueView::Slip(..)
+                ValueView::Array(..)
+                    | ValueView::Seq(..)
+                    | ValueView::HyperSeq(..)
+                    | ValueView::RaceSeq(..)
+                    | ValueView::Slip(..)
             )
             && let Some(target) = target_slot
                 .and_then(|slot| self.locals.get(slot as usize))
@@ -1158,8 +1222,24 @@ impl Interpreter {
             // scalar's `AT-POS(0)` is its own container: `$x[0] = v` assigns
             // the variable, as `$x = v` does (type check included), and any
             // other index is out of range `0..0` (#18952).
-            if is_positional && let ValueView::Int(i) = idx.view() {
-                return self.store_index_zero_into_var(code, name_idx, target_slot, i, val);
+            if is_positional && !matches!(idx.view(), ValueView::Str(_) | ValueView::Package(_)) {
+                let val = match self.one_item_store_target(&target, &idx)? {
+                    OneItemStore::Item => val,
+                    OneItemStore::Slice(0) => {
+                        self.stack
+                            .push(crate::vm::vm_one_item_subscript::empty_slice_value());
+                        return Ok(());
+                    }
+                    // `$x[0,] = v`: the slice is the variable alone.
+                    OneItemStore::Slice(1) => {
+                        let first = crate::runtime::utils::value_to_list(&val.into_deref());
+                        first.into_iter().next().unwrap_or(Value::NIL)
+                    }
+                    OneItemStore::Slice(_) | OneItemStore::Pairs => {
+                        return Err(RuntimeError::new("Cannot assign to an immutable value"));
+                    }
+                };
+                return self.store_index_zero_into_var(code, name_idx, target_slot, 0, val);
             }
             return Err(err);
         }
@@ -1333,7 +1413,7 @@ impl Interpreter {
                     true,
                     bound.clone(),
                     true,
-                ) {
+                )? {
                     if let Some(src) = promoted {
                         self.set_env_with_main_alias(&src, bound.clone());
                         self.update_local_if_exists(code, &src, &bound);
@@ -1395,7 +1475,7 @@ impl Interpreter {
                     .as_map()
                     .get("name")
                     .is_some_and(|name| !name.to_string_value().is_empty())
-                && !crate::qualified::is_qualified_str(&key_val.to_string_value())
+                && Self::is_stash_entry_key(&key_val.to_string_value())
             {
                 let source = match bind_sources.first() {
                     Some(Some(name)) if bind_mode && !name.contains('\0') => Some(name.as_str()),
@@ -1484,13 +1564,6 @@ impl Interpreter {
             }
         }
         // Map containers are immutable - prevent assignment and binding to keys.
-        // A `constant %M = (a => 1)` is now a Map (declared_type "Map"), but its
-        // element assignment must die with the VALUE-level X::Assignment::RO
-        // ("Cannot modify an immutable Int (1)"), not the container-level
-        // "immutable Map" message — that is what raku reports and what the
-        // dedicated readonly-`%`-constant path further below produces. Defer to
-        // that path for a readonly, non-`:=`-bound `%`-constant hash; only a
-        // genuine bound Map value (`:=`) uses the container-level message here.
         let is_shadowing_user_class = matches!(
             self.place_env_get_sym(place, var_sym).map(Value::view),
             Some(ValueView::Instance { class_name, .. })
@@ -1514,31 +1587,23 @@ impl Interpreter {
             });
         }
         if declared_type.as_deref().is_some_and(|t| t == "Map") && !is_shadowing_user_class {
-            let is_ro_constant_hash = var_name.starts_with('%')
-                && self.lexicals.is_readonly(&var_name)
-                && matches!(
-                    self.place_env_get_sym(place, var_sym).map(Value::view),
-                    Some(ValueView::Hash(_))
-                );
-            if !is_ro_constant_hash {
-                if bind_mode {
-                    // rakudo's `Map.BIND-KEY` names the type, not the variable
-                    // ("Cannot bind to Map").
-                    return Err(RuntimeError::typed(
-                        "X::Bind",
-                        [("target".to_string(), Value::str_from("Map"))]
-                            .into_iter()
-                            .collect(),
-                    ));
-                } else {
-                    let map = self
-                        .place_env_get_sym(place, var_sym)
-                        .map(Value::deref_container);
-                    return Err(match map {
-                        Some(map) => crate::runtime::refuse_map_assignment(&map, &idx),
-                        None => RuntimeError::assignment_ro_typename("Map", "Map"),
-                    });
-                }
+            if bind_mode {
+                // rakudo's `Map.BIND-KEY` names the type, not the variable
+                // ("Cannot bind to Map").
+                return Err(RuntimeError::typed(
+                    "X::Bind",
+                    [("target".to_string(), Value::str_from("Map"))]
+                        .into_iter()
+                        .collect(),
+                ));
+            } else {
+                let map = self
+                    .place_env_get_sym(place, var_sym)
+                    .map(Value::deref_container);
+                return Err(match map {
+                    Some(map) => crate::runtime::refuse_map_assignment(&map, &idx),
+                    None => RuntimeError::assignment_ro_typename("Map", "Map"),
+                });
             }
         }
         // A Pair value (either flavour) answers `<key>` element access
@@ -1996,6 +2061,9 @@ impl Interpreter {
             // made, so an `ItemList` that reaches here unnormalized by some
             // other route is still handled.)
             ValueView::Array(keys, kind) if is_positional || !kind.is_itemized() => {
+                // Read every key before the first store: `@a[@a] = …` and
+                // `@a[@a.sort] = …` hold the elements this assignment changes.
+                let keys: Vec<Value> = keys.iter().cloned().map(Value::into_deref).collect();
                 // A nested sublist key (`@a[1,(lazy 3,4,5)] = ...`) must be
                 // resolved to a `SliceKeyTree` BEFORE `env_root_descended_mut`
                 // takes out a `&mut Value` borrow on `self.env` below — forcing
@@ -2008,6 +2076,8 @@ impl Interpreter {
                         k.view(),
                         ValueView::Array(..)
                             | ValueView::Seq(..)
+                            | ValueView::HyperSeq(..)
+                            | ValueView::RaceSeq(..)
                             | ValueView::Slip(..)
                             | ValueView::LazyList(..)
                     )
@@ -2148,10 +2218,13 @@ impl Interpreter {
                             }
                         } else {
                             // Multidimensional indexing: @arr[0;0] = 'x'
+                            let v = if val.is_nil() {
+                                pad.clone()
+                            } else {
+                                val.clone()
+                            };
                             crate::vm::vm_var_multidim_helpers::assign_array_multidim(
-                                container,
-                                keys.as_ref(),
-                                val.clone(),
+                                container, &keys, v,
                             )?;
                             initialized_marks.push(encoded_idx.clone());
                         }
@@ -2866,6 +2939,8 @@ impl Interpreter {
                         ValueView::Array(..)
                             | ValueView::Hash(_)
                             | ValueView::Seq(_)
+                            | ValueView::HyperSeq(_)
+                            | ValueView::RaceSeq(_)
                             | ValueView::Range(..)
                             | ValueView::RangeExcl(..)
                             | ValueView::RangeExclStart(..)
@@ -2888,35 +2963,6 @@ impl Interpreter {
                 } else {
                     None
                 };
-                // A readonly `%`-var is a `constant %M` (an immutable Map): a
-                // `:=` bind leaves its name writable (ADR-0097). Element
-                // assignment must die with X::Assignment::RO, mirroring raku
-                // and mutsu's own `constant @A` behavior. Only fire for a plain
-                // Hash value; immutable Set/Bag/Mix containers keep their
-                // dedicated RO paths below.
-                // A constant bound to a real `Hash` (`constant %h = hash`,
-                // `= %(a => 1)`) keeps that mutable container, as in raku:
-                // only a Map (a list coerced by the declaration) is immutable.
-                let is_readonly_hash_var =
-                    var_name.starts_with('%') && self.lexicals.is_readonly(&var_name);
-                if is_readonly_hash_var
-                    && matches!(
-                        self.place_env_get_sym(place, var_sym).map(Value::view),
-                        Some(ValueView::Hash(h)) if h.declared_type.as_deref() == Some("Map")
-                    )
-                {
-                    let elem = match self.place_env_get_sym(place, var_sym).map(Value::view) {
-                        Some(ValueView::Hash(hd)) => hd.map.get(&key).cloned(),
-                        _ => None,
-                    };
-                    return Err(match elem {
-                        Some(v) => {
-                            let tn = crate::runtime::utils::value_type_name(&v);
-                            RuntimeError::assignment_ro_typename(tn, &v.to_string_value())
-                        }
-                        None => RuntimeError::assignment_ro(None),
-                    });
-                }
                 // Type check for parameterized SetHash[T]/BagHash[T]/MixHash[T]
                 // element binding. Only applies when the declared type is explicitly
                 // parameterized (e.g. SetHash[Str]), not when the constraint is just
@@ -3704,10 +3750,7 @@ impl Interpreter {
         } else if env_key.starts_with('%') {
             self.coerce_hash_var_value(None, &env_key, val, None)?
         } else {
-            let stored = Self::itemize_scalar_store(
-                &env_key,
-                crate::vm::vm_var_assign_typed::normalize_scalar_assignment_value(val),
-            );
+            let stored = Self::itemize_scalar_store(&env_key, val);
             // `PROCESS::<$x> = Nil` decays to the `Any` type object, matching
             // an ordinary untyped scalar assignment (`reset_nil_untyped_scalar`,
             // the same helper `SetLocal` uses) — see
@@ -3744,6 +3787,12 @@ impl Interpreter {
         let raw_key = key.to_string_value();
         if !matches!(stash_name, "PROCESS::" | "OUR::") {
             return self.index_assign_named_package_stash(code, stash_name_idx, key, val);
+        }
+        if stash_name == "OUR::" && crate::qualified::is_literal_stash_key(&raw_key) {
+            let (val, _) = Self::unwrap_bind_index_value(val);
+            self.bind_package_stash_entry(&self.current_package(), &raw_key, &val);
+            self.stack.push(val);
+            return Ok(());
         }
         if stash_name == "OUR::" {
             // The stash key carries its own sigil (`'&' ~ $tag`); the internal
@@ -3829,52 +3878,7 @@ impl Interpreter {
         if stash_name == "DYNAMIC::" {
             let raw_key = crate::vm::vm_value_helpers::const_str(code, key_name_idx).to_string();
             let val = self.stack.pop().unwrap_or(Value::NIL);
-            let (sigil, bare) = (&raw_key[..1], &raw_key[2..]);
-            // The env key of the dynamic: `*x`, `@*x`, `%*x`, `&*x`.
-            let env_key = if sigil == "$" {
-                format!("*{bare}")
-            } else {
-                format!("{sigil}*{bare}")
-            };
-            if self.dynamic_declared_lexically(&env_key) {
-                let plain = match crate::vm::vm_var_assign_ops::split_bind_index_marker(val) {
-                    Ok((bound, _)) => bound,
-                    Err(plain) => plain,
-                };
-                // The binding is the declaring frame's: a by-name store
-                // reaches it, and is carried back across every return as a
-                // `$*x := v` the code does not declare is.
-                self.set_env_with_main_alias(&env_key, plain.clone());
-                self.record_foreign_dynamic_write(code, Symbol::intern(&env_key));
-                self.stack.push(plain);
-                return Ok(());
-            }
-            let global = if sigil == "$" {
-                format!("GLOBAL::{bare}")
-            } else {
-                format!("{sigil}GLOBAL::{bare}")
-            };
-            if self
-                .get_env_with_main_alias(&global)
-                .is_some_and(|v| !v.is_nil())
-            {
-                let plain = match crate::vm::vm_var_assign_ops::split_bind_index_marker(val) {
-                    Ok((bound, _)) => bound,
-                    Err(plain) => plain,
-                };
-                // The store keeps it both in the `our` store and in the env of
-                // the frame that ran it; the stash and `$GLOBAL::x` read both.
-                let in_our = self.get_our_var(&global).is_some();
-                if in_our {
-                    self.set_our_var(global.clone(), plain.clone());
-                }
-                if !loan_env!(self, set_in_holding_frame(&global, plain.clone())) && !in_our {
-                    self.set_env_with_main_alias(&global, plain.clone());
-                }
-                self.stack.push(plain);
-                return Ok(());
-            }
-            let stored = self.store_process_dynamic(&format!("{sigil}{bare}"), val, Some(code))?;
+            let stored = self.bind_dynamic_symbol(code, &raw_key, val)?;
             self.stack.push(stored);
             return Ok(());
         }
@@ -3909,10 +3913,7 @@ impl Interpreter {
             } else if resolved_name.starts_with('%') {
                 self.coerce_hash_var_value(None, &resolved_name, val, None)?
             } else {
-                Self::itemize_scalar_store(
-                    &resolved_name,
-                    crate::vm::vm_var_assign_typed::normalize_scalar_assignment_value(val),
-                )
+                Self::itemize_scalar_store(&resolved_name, val)
             };
 
             self.check_readonly_for_modify(&resolved_name)?;
@@ -4012,6 +4013,31 @@ impl Interpreter {
         result
     }
 
+    /// Refuses a chained store through a key the variable's Map does not have
+    /// (`%map<b><c> = 1`): the step reads `Nil`, and nothing vivifies in a Map.
+    // Cost: O(k), k = length of the key.
+    fn refuse_absent_map_step(
+        &self,
+        place: StorePlace,
+        var_sym: Symbol,
+        key: &Value,
+    ) -> Result<(), RuntimeError> {
+        let Some(root) = self.place_env_get_sym(place, var_sym) else {
+            return Ok(());
+        };
+        let root = root.descalarize();
+        if !root.is_immutable_map() || !matches!(key.view(), ValueView::Str(_) | ValueView::Int(_))
+        {
+            return Ok(());
+        }
+        match root.view() {
+            ValueView::Hash(map) if !map.contains_key(&key.to_string_value()) => {
+                Err(RuntimeError::assignment_ro_nil())
+            }
+            _ => Ok(()),
+        }
+    }
+
     fn exec_index_assign_expr_nested_op_body(
         &mut self,
         code: &CompiledCode,
@@ -4085,6 +4111,24 @@ impl Interpreter {
             )
         {
             return result;
+        }
+        if let Some(root) = self.place_get_sym(place, &var_name, var_sym)
+            && let Some(result) = self.store_past_one_items(
+                code,
+                (name_idx, target_slot),
+                root,
+                (
+                    &[inner_idx.clone(), outer_idx.clone()],
+                    &[inner_positional, outer_positional],
+                ),
+                None,
+                &raw_val,
+            )
+        {
+            return result;
+        }
+        if !is_bind_value && !inner_positional {
+            self.refuse_absent_map_step(place, var_sym, &inner_idx)?;
         }
 
         // A slice indexed again (`$n[0..1][0] = v`, `@a[1, 3][1] = v`,
@@ -4305,7 +4349,9 @@ impl Interpreter {
                 let idx_u = crate::runtime::to_int(&outer_idx) as usize;
                 let elem = match inner.view() {
                     ValueView::Array(items, _) => items.get(idx_u).cloned(),
-                    ValueView::Seq(items) => items.get(idx_u).cloned(),
+                    ValueView::Seq(items)
+                    | ValueView::HyperSeq(items)
+                    | ValueView::RaceSeq(items) => items.get(idx_u).cloned(),
                     ValueView::Slip(items) => items.get(idx_u).cloned(),
                     _ => None,
                 };
@@ -4407,12 +4453,14 @@ impl Interpreter {
         // key, so the assignment was silently dropped.) `outer_idx` is the trailing
         // `[...]` subscript; `inner_key` is the container it indexes into.
         let outer_idx = if matches!(outer_idx.view(), ValueView::Sub(_)) {
+            // (A variable a closure captured is read through its cell.)
             let root = self.place_env_get_sym(place, var_sym).map(|root| {
+                let root = root.deref_container();
                 crate::vm::vm_storage_backed_instance::storage_backed_step_target(
-                    root,
+                    &root,
                     inner_positional,
                 )
-                .unwrap_or_else(|| root.clone())
+                .unwrap_or(root)
             });
             let inner_container: Option<Value> = match root.as_ref().map(Value::view) {
                 Some(ValueView::Hash(map)) => map.get(&inner_key).cloned(),
@@ -4839,7 +4887,7 @@ impl Interpreter {
                         outer_positional,
                         val.clone(),
                         false,
-                    ) {
+                    )? {
                         return Ok(true);
                     }
                     // A QuantHash element takes the store as its own element
@@ -4853,6 +4901,12 @@ impl Interpreter {
                             )
                     {
                         return done.map(|()| true);
+                    }
+                    if !outer_positional && arr[inner_i].is_immutable_map() {
+                        return Err(crate::runtime::refuse_map_assignment(
+                            arr[inner_i].descalarize(),
+                            &outer_idx,
+                        ));
                     }
                     // A slot that already holds a DEFINED non-container value
                     // is not autovivifiable: rakudo refuses the store instead
@@ -5072,7 +5126,7 @@ impl Interpreter {
                         outer_positional,
                         val.clone(),
                         false,
-                    ) {
+                    )? {
                         return Ok(());
                     }
                     // A QuantHash entry takes the store as its own element
@@ -5505,7 +5559,7 @@ impl Interpreter {
         // scalar-held container whose mutating methods reach here under the
         // bare name `a`, which `our_package_container_mut` skips (it gates on
         // an `@`/`%` sigil). Same position and same reason as the read side's
-        // `our_package_scalar` (`get_env_with_main_alias`), so the write
+        // `our_package_scalar_for` (`get_env_with_main_alias`), so the write
         // chokepoint now mirrors the read chokepoint exactly.
         if let Some(root) = self.our_package_scalar_mut(var_name) {
             let root = root as *mut Value;
@@ -5808,7 +5862,6 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         // As in the two-level op: a deferred token target has no container at
         // any level, so walk-create the whole chain from the token's path.
-        use super::vm_index_zero_chain::IndexZeroChain;
         let flags_for_token: Vec<bool> = match code.constants[positional_flags_idx as usize].view()
         {
             ValueView::Array(arr, _) => arr.items().iter().map(|v| v.truthy()).collect(),
@@ -5860,6 +5913,23 @@ impl Interpreter {
             ) {
                 return result;
             }
+        }
+        if let Some(root) = self.place_get_sym(place, &var_name, var_sym)
+            && let Some(result) = self.store_past_one_items(
+                code,
+                (name_idx, target_slot),
+                root,
+                (&indices_val, &flags_for_token),
+                Some(positional_flags_idx),
+                &raw_val_for_junction,
+            )
+        {
+            return result;
+        }
+        if !Self::is_bind_index_value(&raw_val_for_junction)
+            && flags_for_token.first() == Some(&false)
+        {
+            self.refuse_absent_map_step(place, var_sym, &indices_val[0])?;
         }
 
         // Junction / slice OUTERMOST subscript (`%h<a><b>{any('p','q')} = v`):
@@ -6015,26 +6085,6 @@ impl Interpreter {
         let key_objects =
             self.object_hash_path_keys(path_root, &indices_val, &positional_flags, &mut indices)?;
         let val = raw_val_for_junction;
-        // A `[0]` tail over a defined scalar collapses onto the level that
-        // reached it (#18960).
-        if let IndexZeroChain::Keep(kept) = crate::vm::vm_index_zero_chain::index_zero_chain(
-            self.place_env_get_sym(place, var_sym),
-            &indices,
-            &positional_flags,
-        )? {
-            if Self::is_bind_index_value(&val) {
-                return Err(RuntimeError::bind_lhs());
-            }
-            return self.store_collapsed_index_zero_chain(
-                code,
-                name_idx,
-                target_slot,
-                positional_flags_idx,
-                &indices_val[..super::vm_index_zero_chain::collapsed_chain_len(kept, depth)],
-                val,
-            );
-        }
-
         // LHS binding (`$struct[..]<..>[..] := $scalar`): unwrap the bind
         // payload and promote the deep leaf element to a first-class
         // `ContainerRef` cell shared with the source variable (Phase 2 Stage 2,
@@ -6700,7 +6750,7 @@ hash.insert(
                             is_positional,
                             leaf_val.clone(),
                             is_bind_value,
-                        ) {
+                        )? {
                             continue;
                         }
                         // A QuantHash takes the store as its own element
@@ -6794,6 +6844,18 @@ hash.insert(
             self.vivify_proxy(&proxy, is_positional)?
         } else {
             target
+        };
+        let target = match self.subclass_storage_for_store(&target, is_positional, &raw_val) {
+            // A `Map` subclass names itself where it refuses the store.
+            Some(storage) if !is_positional && storage.is_immutable_map() => {
+                return Err(crate::runtime::refuse_map_assignment_of(
+                    &crate::value::types::what_type_name(&target),
+                    &storage,
+                    &idx,
+                ));
+            }
+            Some(storage) => storage,
+            None => target,
         };
         let idx = if is_positional && matches!(target.descalarize().view(), ValueView::Array(..)) {
             super::vm_positional_index_key::positional_indices_as_int(idx)
@@ -6904,7 +6966,9 @@ hash.insert(
             ValueView::Array(items, kind) => {
                 matches!(kind, crate::value::ArrayKind::ItemList) || items.len() == 1
             }
-            ValueView::Seq(items) => items.len() == 1,
+            ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => {
+                items.len() == 1
+            }
             ValueView::Slip(items) => items.len() == 1,
             ValueView::Range(..)
             | ValueView::RangeExcl(..)
@@ -6936,7 +7000,7 @@ hash.insert(
                 .as_map()
                 .get("name")
                 .is_some_and(|name| !name.to_string_value().is_empty())
-            && !crate::qualified::is_qualified_str(&key)
+            && Self::is_stash_entry_key(&key)
         {
             let source = match bind_source.as_deref() {
                 Some(name) if was_bind && !name.contains('\0') => Some(name),
@@ -7141,7 +7205,8 @@ hash.insert(
                         (values.as_ref().clone(), vals)
                     }
                     ValueView::Array(keys, ..) => {
-                        (keys.items().to_vec(), self.assignment_rhs_values(&val)?)
+                        let keys = keys.iter().cloned().map(Value::into_deref);
+                        (keys.collect(), self.assignment_rhs_values(&val)?)
                     }
                     _ => unreachable!(),
                 };
@@ -7180,7 +7245,7 @@ hash.insert(
                         } else {
                             &key
                         };
-                    loan_env!(self, set_caller_var(bare_name, depth, val.clone()))?;
+                    loan_env!(self, set_callframe_var(bare_name, depth, val.clone()))?;
                     self.stack.push(val);
                     return Ok(());
                 }
@@ -7559,7 +7624,7 @@ fn forget_quanthash_object_key(original_keys: &mut Option<ValueMap>, key: &str) 
 /// reads only the kind, and `gist_value` reads only the node -- so the
 /// message is byte-identical to the eager one, and is now built only on the
 /// branch that returns it.
-fn immutable_list_refusal(
+pub(crate) fn immutable_list_refusal(
     items: &crate::gc::Gc<crate::value::ArrayData>,
     kind: crate::value::ArrayKind,
     index: usize,
@@ -7931,6 +7996,10 @@ pub(crate) fn subscript_descent_refusal_at(
             }
             _ => subscript_descent_refusal_at(&held, outer_positional, next_key),
         };
+    }
+    // An itemized value (a `Range` stored as an element): the value decides.
+    if let ValueView::Scalar(held) = slot.view() {
+        return subscript_descent_refusal_at(held, outer_positional, next_key);
     }
     if let Some(err) =
         crate::runtime::Interpreter::pair_subscript_store_refusal(slot, outer_positional, next_key)

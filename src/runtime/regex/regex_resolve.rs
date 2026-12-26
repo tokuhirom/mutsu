@@ -9,7 +9,8 @@ use crate::core_ext::RegexCapturesRegexBackrefScopeExt;
 impl Interpreter {
     /// A qualified subrule names the grammar's public binding, while its
     /// token definitions belong to the grammar's logical type identity.
-    // Cost: O(1) expected after the qualified name's first memoized split/build.
+    // Cost: O(s) expected after the qualified name's first memoized
+    // split/build, s = segments of `name`.
     pub(in crate::runtime) fn qualified_token_identity(&self, name: Symbol) -> Symbol {
         let Some((owner, member)) = crate::qualified::split_qualified(name) else {
             return name;
@@ -27,11 +28,26 @@ impl Interpreter {
         }
         // A lexical type a package body's rule names (`<.In::t>` for the
         // body's `my grammar In`), tried under the declaring package (#21471).
-        self.types.routines()
-            .token_lexical_types
-            .get(&owner)
-            .map(|identity| crate::qualified::qualified(*identity, member))
-            .unwrap_or(name)
+        if let Some(identity) = self.types.routines().token_lexical_types.get(&owner) {
+            return crate::qualified::qualified(*identity, member);
+        }
+        // A grammar in a lexical package (`my module Out { our grammar In }`)
+        // is stored under the package's own identity (#24243).
+        for package in crate::qualified::package_ancestors(owner).skip(1) {
+            if let Some(ValueView::Package(identity)) =
+                self.lexical_type_binding_sym(package).as_ref().map(Value::view)
+                && identity != package
+                && identity.as_str().contains('\u{0}')
+            {
+                let rest = Symbol::intern(&owner.as_str()[package.as_str().len() + 2..]);
+                let grammar = crate::qualified::qualified(identity, rest);
+                return crate::qualified::qualified(grammar, member);
+            }
+        }
+        if let Some(grammar) = self.member_of_lexical_type(owner.as_str()) {
+            return crate::qualified::qualified(grammar, member);
+        }
+        name
     }
 
     pub(in crate::runtime) fn clear_pending_goal_failure() {
@@ -218,7 +234,7 @@ impl Interpreter {
         if let Some(defs) = self.types.routines().token_defs.get(&exact_key) {
             for def in defs {
                 if let Some(p) = Self::token_pattern_from_def(def) {
-                    out.push((p, def.package, def.package, None));
+                    out.push((p, def.package, self.types.rule_code_package(def), None));
                 }
             }
         }
@@ -227,7 +243,7 @@ impl Interpreter {
             if let Some(defs) = self.types.routines().token_defs.get(&key) {
                 for def in defs {
                     if let Some(p) = Self::token_pattern_from_def(def) {
-                        out.push((p, def.package, def.package, sym_val.clone()));
+                        out.push((p, def.package, self.types.rule_code_package(def), sym_val.clone()));
                     }
                 }
             }

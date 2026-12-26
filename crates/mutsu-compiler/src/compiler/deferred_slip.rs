@@ -66,6 +66,19 @@ impl Compiler {
         }
     }
 
+    /// Whether evaluating `expr` changes nothing: a plain term, or an element
+    /// of one at a plain subscript.
+    // Cost: O(d), d = nested subscripts.
+    // ast-walkers: allow -- a spine: follows the subscript chain only
+    pub(super) fn effect_free_read(expr: &Expr) -> bool {
+        match expr.peel_parens() {
+            Expr::Index { target, index, .. } => {
+                Self::effect_free_read(target) && plain_term(index.peel_parens())
+            }
+            term => plain_term(term),
+        }
+    }
+
     /// Compile the argument `deferred` marks as a slip flattened later: only
     /// its operand. `false` when it is not one (the caller compiles it as
     /// usual).
@@ -219,12 +232,27 @@ impl Compiler {
         }
     }
 
-    /// `rhs` is about to be compiled as the value an `@`/`%` variable copies.
-    // Cost: O(1).
+    /// `rhs` is about to be compiled as the value the variable `name` takes: an
+    /// `@`/`%` variable copies its elements, and the list `$x = flat($x, 4)`
+    /// makes must not hold `$x` itself, or it would be its own element.
+    // Cost: O(a), a = arguments of a `flat` call; else O(1).
     pub(super) fn note_copied_list(&mut self, name: &str, is_bind: bool, rhs: &Expr) {
         self.slip_elements_copied = !is_bind
             && (name.starts_with('@') || name.starts_with('%'))
             && matches!(rhs.peel_parens(), Expr::ArrayLiteral(_));
+        self.flat_into_own_argument = match rhs.peel_parens() {
+            Expr::Call {
+                name: call, args, ..
+            } if !is_bind
+                && *call == crate::sym!("flat")
+                && args
+                    .iter()
+                    .any(|arg| matches!(arg.peel_parens(), Expr::Var(var) if var == name)) =>
+            {
+                args.as_ptr() as usize
+            }
+            _ => 0,
+        };
     }
 }
 

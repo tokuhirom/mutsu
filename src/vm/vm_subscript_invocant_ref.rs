@@ -289,6 +289,9 @@ impl Interpreter {
             self.stack.push(index);
         }
         self.seq_subscript_on_top()?;
+        if !mark.is_positional {
+            self.aggregate_key_on_top();
+        }
         // `f($x<a>)` while `$x` still holds `Any`: a parameter that binds the
         // element's container creates it, and `$x`'s, on its first write.
         let undefined_root = self.stack.len() >= 2
@@ -298,7 +301,14 @@ impl Interpreter {
         // `f(@a.map({ $_ })[0])`: the item a Seq holds may be a container.
         let seq_root = self.stack.len() >= 2
             && matches!(self.stack[self.stack.len() - 2].view(), ValueView::Seq(_));
-        if (undefined_root || seq_root) && self.index_arg_callee_binds_container(code, mark) {
+        // `f($x[0])` of one item: a parameter that binds a container gets `$x`'s.
+        let one_item_root = self.stack.len() >= 2 && {
+            let root = self.stack[self.stack.len() - 2].clone();
+            self.is_one_item_container(Some(&root))
+        };
+        if (undefined_root || seq_root || one_item_root)
+            && self.index_arg_callee_binds_container(code, mark)
+        {
             return self.exec_index_autovivify_lazy_op_raw_list_elem(
                 true,
                 mark.is_positional,
@@ -715,6 +725,13 @@ impl Interpreter {
         let keys: Vec<Value> = match index.view() {
             _ if let Some(positions) = in_reach => positions.map(Value::int).collect(),
             ValueView::Array(items, _) => items.to_vec(),
+            // A native array gives a new native array for a Range, whose
+            // elements are its own.
+            ValueView::Range(..) | ValueView::RangeExcl(..)
+                if !bound && crate::builtins::method_table::is_native_array(&target) =>
+            {
+                return None;
+            }
             ValueView::Range(..)
             | ValueView::RangeExcl(..)
             | ValueView::RangeExclStart(..)

@@ -22,7 +22,7 @@ pub(super) struct CStyleLoopSpec {
 }
 
 impl Interpreter {
-    pub(crate) fn control_signal_topic_value(signal: &RuntimeError) -> Option<Value> {
+    fn control_signal_topic_value(signal: &RuntimeError) -> Option<Value> {
         // User-defined classes doing X::Control carry their original
         // exception instance. Surface it directly so CONTROL blocks see the
         // real type rather than a generic CX::Done wrapper.
@@ -60,22 +60,57 @@ impl Interpreter {
         // message for the default uncaught-warn printer. When a CONTROL
         // block observes the CX::Warn, `.message` should be just the user
         // text without the location, so strip the appended suffix.
-        let message_text = if signal.message.is_empty() {
-            class_name.to_string()
-        } else if signal.is_warn() {
+        let message_text = if signal.is_warn() {
             signal
                 .message
-                .split_once("\n  in ")
+                .rsplit_once("\n  in ")
                 .map(|(user, _)| user.to_string())
                 .unwrap_or_else(|| signal.message.to_string())
         } else {
-            signal.message.to_string()
+            // `<next control exception>`: the signal's own text is what it says
+            // when nothing consumes it (`take without gather`).
+            crate::value::exception_message::control_text(class_name).unwrap_or_default()
         };
         attrs.insert("message".to_string(), Value::str(message_text));
         if let Some(label) = signal.label.as_ref() {
             attrs.insert("label".to_string(), Value::str(label.clone()));
         }
         Some(Value::make_instance(Symbol::intern(class_name), attrs))
+    }
+
+    /// The topic a `CONTROL` handler gets for `signal`, with its backtrace
+    /// (#24273).
+    // Cost: O(1) amortized; the backtrace renders only when read.
+    pub(crate) fn control_signal_topic(&self, signal: &RuntimeError) -> Option<Value> {
+        let topic = Self::control_signal_topic_value(signal)?;
+        let raised_by: &[&'static str] = if signal.is_done() && signal.exception.is_some() {
+            // The user's own exception, which has the backtrace of its `.throw`.
+            return Some(topic);
+        } else if signal.is_warn() {
+            &["warn"]
+        } else if signal.is_take() {
+            &["take"]
+        } else if signal.is_emit() {
+            &["emit"]
+        } else if signal.is_done() || signal.is_react_done() {
+            &["THROW-NIL", "done"]
+        } else if signal.is_proceed() {
+            &["THROW-NIL", "proceed"]
+        } else if signal.is_any_succeed() {
+            &["THROW", "succeed"]
+        } else {
+            // Rakudo records no frames for `next`, `last`, `redo`, `return`.
+            Self::attach_empty_backtrace(&topic);
+            return Some(topic);
+        };
+        // The frames of a signal that has unwound were noted as it was raised.
+        let raised_at = (raised_by.len() > 1)
+            .then(|| self.control.raised_at.clone())
+            .flatten();
+        Self::attach_capture_to_exception(&topic, raised_by, || {
+            raised_at.unwrap_or_else(|| self.capture_backtrace())
+        });
+        Some(topic)
     }
 
     /// Pop the loop-body declaration scope pushed by `push_loop_local_scope` and
@@ -96,8 +131,10 @@ impl Interpreter {
     /// scope's saved "shadowed" values are the previous iteration's own
     /// bindings, and restoring them here rolled `my $k = 0; ... $k++` of an
     /// inner loop back to a stale value (#17019).
-    // Cost: O(1).
-    pub(super) fn suspend_loop_local_scope(&mut self, code: &CompiledCode) {
+    /// `loop_ip` is the loop's op.
+    // Cost: O(d), d = the names the scope declared.
+    pub(super) fn suspend_loop_local_scope(&mut self, code: &CompiledCode, loop_ip: usize) {
+        self.keep_loop_scope_dynamics(code, loop_ip);
         self.pop_loop_local_scope_impl(code, false);
     }
 
@@ -105,18 +142,25 @@ impl Interpreter {
     /// readonly as it was before the scope declared it, and a slot of the scope
     /// that still holds a readonly binding (`my $x := 3`) is emptied, so a
     /// later write of an enclosing frame's `$x` is not checked against it.
+    /// A scope that only suspends (`leaves` false) goes on with its slots.
     // Cost: O(m), m = the names (each has one slot, almost always).
     pub(super) fn restore_prior_marks(
         &mut self,
         code: &CompiledCode,
         prior_marks: &[(Symbol, Option<crate::ast::ReadonlyKind>)],
+        leaves: bool,
     ) {
         for &(sym, kind) in prior_marks {
             match kind {
                 Some(kind) => self.lexicals.mark_readonly_sym_with(sym, kind),
                 None => {
                     self.lexicals.unmark_readonly_sym(sym);
-                    for &slot in code.local_slots_of(sym) {
+                    let slots = if leaves {
+                        code.local_slots_of(sym)
+                    } else {
+                        &[]
+                    };
+                    for &slot in slots {
                         if let Some(binding) = self.locals.get_mut(slot as usize)
                             && matches!(
                                 binding.view(),
@@ -143,7 +187,7 @@ impl Interpreter {
         if let Some(declared) = self.topic_state.loop_local_vars.last_mut() {
             let prior_marks = std::mem::take(&mut declared.prior_marks);
             shadowed_slots = std::mem::take(&mut declared.shadowed_slots);
-            self.restore_prior_marks(code, &prior_marks);
+            self.restore_prior_marks(code, &prior_marks, restore);
         }
         self.topic_state.loop_local_vars.pop();
         self.topic_state.active_loop_param_names.pop();
@@ -289,7 +333,7 @@ impl Interpreter {
             .push(crate::runtime::NameSet::default());
         let res = match resume_ip {
             Some(at) => {
-                self.reenter_suspended_block(code, owned_slots);
+                self.reenter_suspended_block(code, &facts);
                 self.as_resumable_construct(|vm| vm.run_range(code, at, body_end, compiled_fns))
             }
             None => self.as_resumable_construct(|vm| {
@@ -297,7 +341,7 @@ impl Interpreter {
             }),
         };
         let suspension = match &res {
-            Err(e) => self.block_suspension(e, code, stack_base, owned_slots),
+            Err(e) => self.block_suspension(e, code, stack_base, &facts),
             Ok(()) => None,
         };
         // A `when`/`default` succeed exits its innermost enclosing block — this
@@ -576,6 +620,9 @@ impl Interpreter {
         // suspension came from, not the top of the body (see
         // [`Interpreter::nested_loop_entry`]).
         let mut body_entry: Option<usize> = None;
+        // Where the resumed condition goes on, its operands restored; its end
+        // when only the test is left.
+        let mut cond_entry: Option<usize> = None;
         if matches!(
             self.async_state.gather_for_loop_resume,
             Some(crate::value::ForLoopResumeState::CStyleLoop { .. })
@@ -602,8 +649,13 @@ impl Interpreter {
                     resume_body_ip,
                     body_stack,
                 ) {
-                    resume_in_body = true;
-                    body_entry = Some(body_ip);
+                    // Inside the condition (a specialized body that stopped
+                    // there), or in the body.
+                    if in_body {
+                        body_entry = Some(body_ip);
+                    } else {
+                        cond_entry = Some(body_ip);
+                    }
                 }
             }
         } else if code.has_block_state() {
@@ -618,6 +670,7 @@ impl Interpreter {
         // Balanced by pop on every exit path.
         self.topic_state
             .push_loop_local_scope(Default::default(), Default::default());
+        self.resume_loop_scope_dynamics(code, cond_start - 1);
         // A DESTROY exists: the body's scalars die at each iteration end
         // (`vm_loop_body_release`), which a native kernel would skip. The
         // condition's own declarations are enclosing-scoped and stay.
@@ -641,6 +694,11 @@ impl Interpreter {
                 && !spec.isolate_topic
                 && code.state_locals.is_empty(),
         );
+        // A kernel starts at an iteration's boundary, not where one resumes.
+        #[cfg(feature = "jit")]
+        if cond_entry.is_some() && kernel_at.is_some() {
+            kernel_at = Some(1);
+        }
         'while_loop: loop {
             #[cfg(feature = "jit")]
             if kernel_at == Some(iterations)
@@ -692,7 +750,7 @@ impl Interpreter {
                         resume_body_ip: None,
                         body_stack: Vec::new(),
                     });
-                self.suspend_loop_local_scope(code);
+                self.suspend_loop_local_scope(code, cond_start - 1);
                 return Err(RuntimeError::new(
                     crate::runtime::Interpreter::LAZY_GATHER_TAKE_LIMIT_SIGNAL,
                 ));
@@ -702,7 +760,7 @@ impl Interpreter {
             let mut driven_cond: Option<Result<(), RuntimeError>> = None;
             let mut driven_body: Option<Result<(), RuntimeError>> = None;
             #[cfg(feature = "jit")]
-            if !resume_in_body && body_entry.is_none() {
+            if !resume_in_body && body_entry.is_none() && cond_entry.is_none() {
                 use super::vm_jit_while_driver::Driven;
                 let ranges = (cond_start, body_start, loop_end);
                 let tally = (&mut iterations, kernel_at);
@@ -725,7 +783,8 @@ impl Interpreter {
                     Some(r) => r,
                     None => {
                         self.topic_state.loop_cond_active = true;
-                        let r = self.run_range_unpolled(code, cond_start, body_start, compiled_fns);
+                        let start = cond_entry.take().unwrap_or(cond_start);
+                        let r = self.run_range_unpolled(code, start, body_start, compiled_fns);
                         self.topic_state.loop_cond_active = false;
                         r
                     }
@@ -880,7 +939,7 @@ impl Interpreter {
                                 resume_body_ip,
                                 body_stack,
                             });
-                        self.suspend_loop_local_scope(code);
+                        self.suspend_loop_local_scope(code, cond_start - 1);
                         return Err(e);
                     }
                     Err(e) => {

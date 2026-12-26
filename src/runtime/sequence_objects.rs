@@ -29,6 +29,14 @@ fn object_class(value: &Value) -> Option<Symbol> {
     }
 }
 
+// Cost: O(1).
+pub(super) fn is_pair(value: &Value) -> bool {
+    matches!(
+        value.view(),
+        ValueView::Pair(..) | ValueView::ValuePair(..)
+    )
+}
+
 impl Interpreter {
     /// Whether `endpoint` accepts `value`: the same object by `===` (a class
     /// may have its own `WHICH`), or one its `ACCEPTS` takes.
@@ -44,12 +52,74 @@ impl Interpreter {
         {
             return Ok(identical);
         }
+        if is_pair(value) {
+            return Ok(sequence::seq_endpoint_value_matches(value, endpoint));
+        }
         Ok(sequence::seq_endpoint_value_matches(value, endpoint)
             || self.try_smart_match(value, endpoint)?)
     }
 
+    /// The sequence after a pair, a type object or one Bool: two of the same one in a row
+    /// repeat for ever, and any other pair steps with its `.succ` (`.pred`
+    /// when it is after the endpoint), which `Pair` does not have (`True.succ`
+    /// is `True`, so `False ... *` goes on with `True`). `None` for
+    /// other seeds.
+    // Cost: O(s), s = seeds, plus the user methods called.
+    pub(super) fn eval_pair_sequence(
+        &mut self,
+        seeds: &[Value],
+        endpoint: Option<&Value>,
+        exclusive: bool,
+    ) -> Result<Option<Value>, RuntimeError> {
+        let Some(last) = seeds.last() else {
+            return Ok(None);
+        };
+        let is_pair = matches!(
+            last.view(),
+            ValueView::Pair(..) | ValueView::ValuePair(..)
+        );
+        let is_bool = seeds.len() == 1 && matches!(last.view(), ValueView::Bool(_));
+        if !is_pair && !is_bool && !matches!(last.view(), ValueView::Package(_)) {
+            return Ok(None);
+        }
+        for (i, seed) in seeds.iter().enumerate() {
+            if let Some(endpoint) = endpoint
+                && self.object_endpoint_accepts(seed, endpoint)?
+            {
+                let kept = if exclusive { i } else { i + 1 };
+                return Ok(Some(Value::seq(seeds[..kept].to_vec())));
+            }
+        }
+        let repeats = seeds.len() > 1
+            && crate::value::identity::values_identical(&seeds[seeds.len() - 2], last);
+        let step = if repeats {
+            "*.self"
+        } else if is_pair || is_bool {
+            let after = match endpoint {
+                Some(end) => dispatched_cmp_ordering(self, last, end)? == Ordering::Greater,
+                None => false,
+            };
+            let method = if after { "pred" } else { "succ" };
+            // Asked once here, so that a missing method is refused where the
+            // sequence is made.
+            self.call_method_with_values(last.clone(), method, Vec::new())?;
+            if after { "*.pred" } else { "*.succ" }
+        } else {
+            return Ok(None);
+        };
+        let step = crate::runtime::prelude_source::parse_prelude_source(step)?.0;
+        let step = self.eval_block_value(&step)?;
+        let mut from = seeds.to_vec();
+        from.push(step);
+        let endpoint = endpoint.cloned().unwrap_or(Value::WHATEVER);
+        self.eval_sequence(Value::array(from), endpoint, exclusive)
+            .map(Some)
+    }
+
     /// The sequence from `seeds` to `endpoint`, or `None` when they are not
-    /// objects of one class.
+    /// objects of one class. A Pair (or the last entry of a Hash or a Set) is
+    /// an object whatever the endpoint is: it has no `.succ`, so a reader that
+    /// goes past the seeds gets an error.
     // Cost: O(s + n) steps of `run_object_steps`, s = seeds, n = elements of
     // the sequence, at most `OBJECT_PREFIX`; a longer one computes the rest on
     // demand.
@@ -59,10 +129,13 @@ impl Interpreter {
         endpoint: &Value,
         exclusive: bool,
     ) -> Result<Option<Value>, RuntimeError> {
-        let Some(class) = object_class(endpoint) else {
+        if seeds.is_empty() {
             return Ok(None);
-        };
-        if seeds.is_empty() || !seeds.iter().all(|seed| object_class(seed) == Some(class)) {
+        }
+        let class = object_class(endpoint);
+        if !seeds.iter().all(is_pair)
+            && (class.is_none() || !seeds.iter().all(|seed| object_class(seed) == class))
+        {
             return Ok(None);
         }
         let mut items = Vec::with_capacity(seeds.len());
@@ -119,6 +192,60 @@ impl Interpreter {
         ))))
     }
 
+    /// The endless sequence `seeds ... *` of objects, or `None` when the last
+    /// seed is a number or a string. The last two seeds give the direction by
+    /// `cmp`: two that are the same go on as that object, a lone one goes up.
+    /// A list or a Pair has no `.succ` to go on by, so only two equal ones are
+    /// taken here.
+    // Cost: O(s) + one `cmp`, s = seeds; the terms are computed on demand.
+    pub(super) fn eval_endless_object_sequence(
+        &mut self,
+        seeds: &[Value],
+    ) -> Result<Option<Value>, RuntimeError> {
+        let Some(last) = seeds.last() else {
+            return Ok(None);
+        };
+        let steps = object_class(last).is_some();
+        if !steps && !matches!(last.view(), ValueView::Array(..) | ValueView::Pair(..) | ValueView::ValuePair(..)) {
+            return Ok(None);
+        }
+        let side = match seeds {
+            [.., before, _] => dispatched_cmp_ordering(self, before, last)?,
+            _ => Ordering::Less,
+        };
+        if !steps && side != Ordering::Equal {
+            return Ok(None);
+        }
+        let generator_shape = SeqGeneratorShape::Closure(SeqClosureCount::Fixed(1));
+        let seq_gen = SeqGen {
+            mode: SeqMode::Objects(side),
+            endpoint_kind: None,
+            exclusive: false,
+            first_seed: seeds.first().cloned(),
+            is_string_seq: false,
+            use_codepoint: false,
+            string_steps: false,
+            digit_string_radix: None,
+            string_product: false,
+            rat_step: None,
+            generator: None,
+            generator_shape,
+            endpoint_count: SeqClosureCount::Fixed(1),
+        };
+        let state = ClosureSeqState {
+            generator: Value::NIL,
+            generator_shape,
+            endpoint: None,
+            exclude_endpoint: false,
+            post_endpoint: Vec::new(),
+            finished: false,
+            native: Some(Box::new(seq_gen)),
+        };
+        Ok(Some(Value::lazy_list(crate::gc::Gc::new(
+            LazyList::new_closure_sequence(seeds.to_vec(), state),
+        ))))
+    }
+
     /// Append up to `max_gen` terms of a [`SeqMode::Objects`] sequence.
     // Cost: O(max_gen) steps, each a `.succ` or `.pred`, an `ACCEPTS` and a
     // `cmp`.
@@ -130,10 +257,19 @@ impl Interpreter {
         max_gen: usize,
     ) -> Result<SeqGenOutcome, RuntimeError> {
         let mut outcome = SeqGenOutcome::default();
+        let step = if side == Ordering::Less { "succ" } else { "pred" };
         let Some(EndpointKind::Value(endpoint)) = &g.endpoint_kind else {
+            for _ in 0..max_gen {
+                let Some(last) = result.last().cloned() else {
+                    break;
+                };
+                result.push(match side {
+                    Ordering::Equal => last,
+                    _ => self.call_method_with_values(last, step, Vec::new())?,
+                });
+            }
             return Ok(outcome);
         };
-        let step = if side == Ordering::Less { "succ" } else { "pred" };
         for _ in 0..max_gen {
             let Some(last) = result.last().cloned() else {
                 break;

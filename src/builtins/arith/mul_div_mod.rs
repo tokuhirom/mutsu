@@ -286,7 +286,21 @@ pub(crate) fn arith_mod_op(left: Value, right: Value) -> Result<Value, RuntimeEr
     if is_duration(&left) && (right.is_numeric() || is_duration(&right)) {
         return arith_mod(left, right);
     }
+    if let Some(failure) = crate::runtime::utils::str_numeric_operand_failure(&right) {
+        return Ok(failure);
+    }
+    let left_failure = crate::runtime::utils::str_numeric_operand_failure(&left);
     let (l, r) = crate::runtime::coerce_numeric(left, right);
+    // `$a - $b * ($a div $b)` uses up the Failure of `div` at once.
+    if matches!(r.view(), ValueView::Int(0)) {
+        return Err(RuntimeError::numeric_divide_by_zero_full(
+            Some(l),
+            Some("div"),
+        ));
+    }
+    if let Some(failure) = left_failure {
+        return Ok(failure);
+    }
     if matches!(l.view(), ValueView::Int(_) | ValueView::BigInt(_))
         && match r.view() {
             ValueView::Rat(..) | ValueView::FatRat(..) | ValueView::BigRat(..) => true,
@@ -299,6 +313,10 @@ pub(crate) fn arith_mod_op(left: Value, right: Value) -> Result<Value, RuntimeEr
             return Ok(super::arith_sub(l, arith_mul(quotient, r)));
         }
         return Ok(quotient);
+    }
+    // rakudo's `mod` divides with `div`, and its error says so.
+    if r.is_numeric() && r.to_f64() == 0.0 {
+        return Ok(RuntimeError::divide_by_zero_failure(Some(l), Some("div")));
     }
     arith_mod(l, r)
 }

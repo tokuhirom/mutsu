@@ -118,6 +118,14 @@ pub fn is_core_metamodel_name(name: &str) -> bool {
     NAMES.binary_search(&name).is_ok()
 }
 
+/// The name the stub of a `my module S { ... }` waits under for its
+/// definition. `name` is the written name or the definition's own storage
+/// name; an `our` stub waits under the written name.
+// Cost: O(n), n = bytes of the name.
+pub fn my_package_stub_name(name: &str) -> String {
+    format!("{}\u{0}my-stub", user_facing_type_name(name))
+}
+
 /// A lexically-scoped `my class`/`my role` whose bare name collides with an
 /// earlier same-named lexical declaration is stored in the registry under a
 /// mangled internal name `Foo\u{0}<site-id>` so its instances keep their own
@@ -1009,22 +1017,13 @@ impl Value {
                 .map(|v: &Value| user_facing_type_name(&v.to_string_value()).into_owned())
                 .unwrap_or_default(),
             ValueView::Instance { attributes, .. }
-                if attributes.contains_key("year")
-                    && attributes.contains_key("month")
-                    && attributes.contains_key("day")
-                    && !attributes.contains_key("hour") =>
+                if crate::value::temporal_core::is_date(&attributes.as_map()) =>
             {
                 let (y, m, d) = crate::value::temporal_core::date_attrs(&(attributes).as_map());
                 crate::value::temporal_core::format_date(y, m, d)
             }
             ValueView::Instance { attributes, .. }
-                if attributes.contains_key("year")
-                    && attributes.contains_key("month")
-                    && attributes.contains_key("day")
-                    && attributes.contains_key("hour")
-                    && attributes.contains_key("minute")
-                    && attributes.contains_key("second")
-                    && attributes.contains_key("timezone") =>
+                if crate::value::temporal_core::is_datetime(&attributes.as_map()) =>
             {
                 let parts = crate::value::temporal_core::datetime_attrs(&(attributes).as_map());
                 crate::value::temporal_core::format_datetime(&parts)

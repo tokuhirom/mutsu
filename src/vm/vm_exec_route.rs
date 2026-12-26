@@ -100,7 +100,6 @@ impl Interpreter {
             | OpCode::ConsumeReifiedSeq
             | OpCode::ContainerEq(..)
             | OpCode::ContainerEqDeconted { .. }
-            | OpCode::ContainerEqIndexed { .. }
             | OpCode::ContainerEqNamed { .. }
             | OpCode::EvalSite(..)
             | OpCode::FlattenSlurpy
@@ -148,8 +147,8 @@ impl Interpreter {
             | OpCode::Eqv
             | OpCode::FunctionCompose
             | OpCode::Gcd
-            | OpCode::InfixMax
-            | OpCode::InfixMin
+            | OpCode::InfixMax { .. }
+            | OpCode::InfixMin { .. }
             | OpCode::IntDiv
             | OpCode::IntMod
             | OpCode::Isa
@@ -264,6 +263,7 @@ impl Interpreter {
             | OpCode::NqpOp { .. }
             | OpCode::Print(..)
             | OpCode::Put(..)
+            | OpCode::RunAssignedCall(..)
             | OpCode::Say(..) => self.exec_ops_group_08(code, ip, compiled_fns),
             OpCode::ClearContainerRefTag
             | OpCode::ClearElementSource
@@ -351,6 +351,7 @@ impl Interpreter {
             | OpCode::WhileLoop { .. } => self.exec_ops_group_11(code, ip, compiled_fns),
             OpCode::ApplyPackageTrait { .. }
             | OpCode::BlockMagic
+            | OpCode::ClaimTypeTraits { .. }
             | OpCode::ExistsEnvIndex(..)
             | OpCode::ExistsExpr
             | OpCode::ExistsIndexAdv(..)
@@ -433,8 +434,10 @@ impl Interpreter {
             | OpCode::NeedModule(..)
             | OpCode::NoModule(..)
             | OpCode::OnceExpr { .. }
+            | OpCode::PopScalarBesideType { .. }
             | OpCode::PreloadModule(..)
             | OpCode::ProtectRegion { .. }
+            | OpCode::PushScalarBesideType(..)
             | OpCode::RegisterDecl(..)
             | OpCode::RegisterEnum(..)
             | OpCode::RegisterEnumShell { .. }
@@ -455,6 +458,7 @@ impl Interpreter {
             | OpCode::BindLocalValue { .. }
             | OpCode::BoundAggregateStore { .. }
             | OpCode::BoxOuterRef { .. }
+            | OpCode::CallerVarCell { .. }
             | OpCode::CheckReadOnly(..)
             | OpCode::CheckReadOnlyModify(..)
             | OpCode::ConcatAssignLocal(..)

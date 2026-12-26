@@ -32,7 +32,7 @@ impl Interpreter {
             return Ok(lazy_array);
         }
         let body = std::sync::Arc::clone(&body);
-        self.pull_seq_body(&body)?;
+        self.pull_stored_seq(&raw, &body)?;
         Ok(raw)
     }
 
@@ -96,7 +96,7 @@ impl Interpreter {
                         let name = &code.locals[idx];
                         !name.starts_with('@') && !name.starts_with('%') && !name.starts_with('&')
                     }
-                    && self.scalar_type_takes_share(code, idx, &val)?
+                    && self.share_store_keeps_value(code, idx, &val)?
                 {
                     self.array_share_assign(code, idx, val.clone(), src, false)?;
                     self.stack.push(val);
@@ -171,10 +171,7 @@ impl Interpreter {
             let val = if name.starts_with(['@', '%']) {
                 raw.clone()
             } else {
-                Self::itemize_scalar_store(
-                    name,
-                    crate::vm::vm_var_assign_typed::normalize_scalar_assignment_value(raw.clone()),
-                )
+                Self::itemize_scalar_store(name, raw.clone())
             };
             if self.materialize_bound_slot_to_cell(code, idx, val.clone())? {
                 self.stack.push(val);
@@ -335,10 +332,7 @@ impl Interpreter {
             }
             assigned
         } else {
-            Self::itemize_scalar_store(
-                name,
-                crate::vm::vm_var_assign_typed::normalize_scalar_assignment_value(raw_val),
-            )
+            Self::itemize_scalar_store(name, raw_val)
         };
         if val.is_nil()
             && let Some(decayed) = self.sigilless_alias_nil_decay(code, idx)

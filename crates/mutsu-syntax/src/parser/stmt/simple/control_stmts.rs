@@ -403,12 +403,16 @@ pub fn take_stmt(input: &str) -> PResult<'_, Stmt> {
     if let Some(rest) = keyword("take-rw", input)
         && let Ok((rest, _)) = ws1(rest)
     {
-        let (rest, expr) = parse_comma_or_expr(rest)?;
+        let (rest, expr) = crate::parser::stmt::assign::parse_comma_or_expr_no_word_logical(rest)?;
         let expr = unwrap_single_trailing_comma(expr);
         // `take-rw $x:` is the listop invocant colon: `$x.take-rw`.
         let (after_invocant, invocant_stmt) = try_invocant_colon_stmt("take-rw", &expr, rest)?;
         if let Some(stmt) = invocant_stmt {
             return parse_statement_modifier(after_invocant, stmt);
+        }
+        let (r, _) = ws(rest)?;
+        if crate::parser::expr::starts_with_loose_word_logical(r) {
+            return take_logical_tail(input, r, "take-rw", expr);
         }
         // `take-rw`: is_rw=true. The compiler captures the source container so the
         // gathered value keeps container identity (`=:=`) with the original lvalue.
@@ -443,26 +447,36 @@ pub fn take_stmt(input: &str) -> PResult<'_, Stmt> {
         return parse_statement_modifier(after_invocant, stmt);
     }
     let (r, _) = ws(rest)?;
-    let stmt = if crate::parser::expr::starts_with_loose_word_logical(r) {
-        let tmp_var = Expr::Var("__mutsu_take_value_probe".to_string());
-        let (rest, tail) = crate::parser::expr::word_logical_tail_pub(r, tmp_var.clone())?;
-        let Expr::Binary { op, right, .. } = &tail else {
-            unreachable!("word-logical tail builder returns a binary expression")
-        };
-        return parse_statement_modifier(
-            rest,
-            crate::parser::stmt::control::parsed_block::finish_total(
-                crate::ast::parsed::ParsedStmt::TakeLogicalTail {
-                    value: expr,
-                    op: op.clone(),
-                    right: (**right).clone(),
-                },
-            ),
-        );
-    } else {
-        Stmt::Take(expr, crate::ast::TakeKind::Take)
+    if crate::parser::expr::starts_with_loose_word_logical(r) {
+        return take_logical_tail(input, r, "take", expr);
+    }
+    parse_statement_modifier(rest, Stmt::Take(expr, crate::ast::TakeKind::Take))
+}
+
+/// `take VALUE and TAIL`: the loose operators apply to the `take` call, so
+/// `take 1 and 2 or 3` is `(take(1) and 2) or 3`. `input` is the statement and
+/// `tail` starts at the first operator.
+// Cost: O(n), n = length of the tail.
+fn take_logical_tail<'a>(
+    input: &'a str,
+    tail: &'a str,
+    name: &str,
+    value: Expr,
+) -> PResult<'a, Stmt> {
+    let args = match value {
+        Expr::ArrayLiteral(items) if !items.is_empty() => items,
+        value => vec![value],
     };
-    parse_statement_modifier(rest, stmt)
+    let call = Expr::Call {
+        name: Symbol::intern(name),
+        args,
+        listop: true,
+    };
+    let (rest, expr) = crate::parser::expr::word_logical_tail_pub(tail, call)?;
+    if crate::parser::stmt::modifier::is_stmt_modifier_keyword(rest.trim_start()) {
+        crate::parser::primary::sunk_spans::note_modified(input, rest);
+    }
+    parse_statement_modifier(rest, Stmt::Expr(expr))
 }
 
 /// Parse CATCH/CONTROL blocks.
@@ -921,15 +935,9 @@ pub fn block_stmt(input: &str) -> PResult<'_, Stmt> {
             && rest.trim_start_matches([' ', '\t']).starts_with('(')
             && !rest.contains('\n'));
     if has_postfix_dot || has_immediate_call {
-        // Use AnonSub so the block compiles as a closure value, not inline code.
+        // A block literal, so it compiles as a closure value, not inline code.
         // Handles `{ ... }.method(...)` and `{ ... }()` (immediate closure call).
-        let block_expr = Expr::AnonSub {
-            body: block.body,
-            is_rw: false,
-            is_raw: false,
-            is_block: true,
-            doc: Default::default(),
-        };
+        let block_expr = crate::ast::make_anon_sub(block.body);
         let (rest, expr) = crate::parser::expr::postfix_expr_continue(rest, block_expr)?;
         // Anything but a statement end or modifier on the same line continues
         // the expression (`{ 42 }() orelse ...`): the call result is an infix

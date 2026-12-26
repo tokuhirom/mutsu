@@ -225,13 +225,49 @@ pub(crate) fn buffer_refuses_cool_method(target: &Value, method: &str) -> Option
     (refused && is_cool_only_method(method)).then(|| crate::value::types::what_type_name(target))
 }
 
-/// Whether `method` is `fmt` on a `Capture` or `Version`: `Any` declares the
-/// `proto` but no candidate takes these receivers, so Rakudo answers
-/// `X::Multi::NoMatch` (not `X::Method::NotFound`) whatever the arguments
-/// (#13477).
-// Cost: O(1).
-pub(crate) fn fmt_has_no_candidate(target: &Value, method: &str) -> bool {
-    method == "fmt" && matches!(target.view(), ValueView::Capture { .. } | ValueView::Version { .. })
+impl super::Interpreter {
+    /// Whether `fmt` or `split` has no candidate for `target`: `Any` declares
+    /// the `proto` alone, so a value that is no `Cool` (and, for `fmt`, no
+    /// collection, whose types declare their own) is an `X::Multi::NoMatch`
+    /// (not `X::Method::NotFound`) whatever the arguments (#13477, #24128). A
+    /// class of the program that declares the method answers it.
+    // Cost: O(1) for a plain value; O(d) type checks for an instance or a type
+    // object, d = depth of its class.
+    pub(crate) fn any_text_proto_has_no_candidate(&mut self, target: &Value, method: &str) -> bool {
+        match target.view() {
+            ValueView::Capture { .. }
+            | ValueView::Version { .. }
+            | ValueView::Sub(..)
+            | ValueView::Routine { .. }
+            | ValueView::Regex(..)
+            | ValueView::RegexWithAdverbs(..) => true,
+            ValueView::Pair(..)
+            | ValueView::ValuePair(..)
+            | ValueView::Set(..)
+            | ValueView::Bag(..)
+            | ValueView::Mix(..) => method == "split",
+            ValueView::Instance { class_name, .. } | ValueView::Package(class_name) => {
+                let class_name = class_name.resolve();
+                if ["fmt", "split", "FALLBACK"].into_iter().any(|name| {
+                    (name == method || name == "FALLBACK")
+                        && self.has_user_method_including_role(&class_name, name)
+                }) || self.types.class_mro(&class_name).iter().any(|class| {
+                    !matches!(class.as_str(), "Any" | "Mu")
+                        && crate::builtins::builtin_type_methods::builtin_type_method_listed(
+                            class.as_str(),
+                            method,
+                        )
+                }) {
+                    return false;
+                }
+                !["Cool", "Iterable", "Positional", "Associative", "Failure", "Junction"]
+                    .into_iter()
+                    .any(|name| self.type_matches_value(name, target))
+                    || crate::runtime::Interpreter::is_buf_value(target)
+            }
+            _ => false,
+        }
+    }
 }
 
 #[cfg(test)]

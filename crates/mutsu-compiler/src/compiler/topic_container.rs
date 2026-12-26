@@ -16,7 +16,7 @@ use crate::ast::var_marks::TermMark;
 /// writes, captures or passes `$_`, and none reads it after something else may
 /// have written the attribute.
 // Cost: O(n), n = AST nodes of the body.
-fn attribute_topic_unobservable(body: &[Stmt]) -> bool {
+pub(super) fn attribute_topic_unobservable(body: &[Stmt]) -> bool {
     let plain = |stmts: &[Stmt]| {
         for_topic_alias::topic_alias_unobservable(stmts) || given_topic_slot::topic_unused(stmts)
     };
@@ -94,6 +94,9 @@ impl Compiler {
                     matches!(&**inner, Expr::Var(name) if self.with_value_temps.contains(name))
                 }
                 Expr::Literal(_)
+                | Expr::BracketArray(..)
+                | Expr::ArrayLiteral(_)
+                | Expr::Hash(..)
                 | Expr::ArrayVar(_)
                 | Expr::HashVar(_)
                 | Expr::Index { .. }

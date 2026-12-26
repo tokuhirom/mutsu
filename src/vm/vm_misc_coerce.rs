@@ -10,9 +10,17 @@ impl Interpreter {
         } else {
             val
         };
+        // An unread Seq whose source knows its count (`+permutations(12)`).
+        if let ValueView::Seq(body) = val.view()
+            && let Some(count) = body.unread_known_count()
+        {
+            self.stack.push(count);
+            return Ok(());
+        }
         // ADR-0058: numifying a Seq counts its elements, so a still-deferred
         // `.map` has to run its callback first.
         self.reify_map_grep_seq(&val)?;
+        self.read_hyper_seq(&val, crate::value::HyperRead::Cache)?;
         // Auto-FETCH Proxy containers
         let val = loan_env!(self, auto_fetch_proxy(&val))?;
         // Junction auto-threading for prefix:<+>
@@ -89,6 +97,13 @@ impl Interpreter {
         // `Sub`/`Block`/`Method`/... has no `.Numeric` candidate at all
         // (#9791).
         crate::runtime::require_numeric_candidate(&val)?;
+        if let Some(failure) = super::vm_arith_ops::text_enum_failure(&val) {
+            self.stack.push(failure);
+            return Ok(());
+        }
+        if let Some(err) = self.failure_to_runtime_error_if_unhandled(&val) {
+            return Err(err);
+        }
         let is_range_instance = if let ValueView::Instance { class_name, .. } = val.view() {
             self.types
                 .class_mro(class_name.as_str())
@@ -126,6 +141,10 @@ impl Interpreter {
                         && !self.type_matches_value("Cool", &val)
                         && !self.type_matches_value("Numeric", &val) =>
                 {
+                    return Err(err);
+                }
+                // A `Failure` throws when it is numified.
+                Err(err) if crate::value::failure_class::is_failure_value(&val) => {
                     return Err(err);
                 }
                 // A `Range` subclass has `Range.Numeric` (its element count),
@@ -196,6 +215,7 @@ impl Interpreter {
         // ADR-0058: stringifying a Seq renders its elements, so a
         // still-deferred `.map` has to run its callback first.
         self.reify_map_grep_seq(&val)?;
+        self.read_hyper_seq(&val, crate::value::HyperRead::Cache)?;
         // Auto-FETCH Proxy containers
         let val = loan_env!(self, auto_fetch_proxy(&val))?;
         // A `ContainerRef` is transparent to string coercion: `~$x` renders
@@ -307,6 +327,10 @@ impl Interpreter {
         // Stringifying an unhandled Failure throws
         if let Some(err) = self.failure_to_runtime_error_if_unhandled(&val) {
             return Err(err);
+        }
+        if let Some(text) = crate::builtins::method_table::failure::handled_text(&val) {
+            self.stack.push(text);
+            return Ok(());
         }
         // A `Seq` whose source has not been pulled yet (`IO::Handle.lines`,
         // `Seq.new($iterator)`) reaches prefix `~` without going through method
@@ -592,11 +616,15 @@ impl Interpreter {
     /// A Range endpoint that is a user subclass or role mixin of a
     /// Positional or Associative (`class A is Array`, `[1, 2] but R`) numifies
     /// to its element count, as the built-in containers do (`^$a`, `0..$a`).
+    /// An unhandled Failure throws.
     // Cost: O(1) for any other value; a type check for an Instance/Mixin.
     pub(super) fn numify_container_endpoint(
         &mut self,
         value: Value,
     ) -> Result<Value, RuntimeError> {
+        if let Some(err) = self.failure_to_runtime_error_if_unhandled(&value) {
+            return Err(err);
+        }
         // A List that has not run yet counts; a `Seq` is no endpoint.
         if value.is_seq_value()
             && matches!(value.view(), ValueView::Seq(body) if matches!(
@@ -627,7 +655,20 @@ impl Interpreter {
     // Cost: O(s), s = string endpoint length, plus the operand's FETCH or coercion.
     pub(super) fn exec_upto_range_op(&mut self) -> Result<(), RuntimeError> {
         let bound = self.stack.pop().unwrap();
-        let range = self.build_upto_range(bound)?;
+        let range = match super::vm_call_autothread::unwrap_junction_value(&bound) {
+            Some((kind, bounds)) => {
+                let ranges: Result<Vec<Value>, RuntimeError> = bounds
+                    .iter()
+                    .map(|bound| {
+                        self.stack.push(bound.clone());
+                        self.exec_upto_range_op()?;
+                        Ok(self.stack.pop().unwrap_or(Value::NIL))
+                    })
+                    .collect();
+                Value::junction(kind, ranges?)
+            }
+            None => self.build_upto_range(bound)?,
+        };
         self.stack.push(range);
         Ok(())
     }
@@ -635,9 +676,12 @@ impl Interpreter {
     pub(crate) fn build_upto_range(&mut self, bound: Value) -> Result<Value, RuntimeError> {
         // The bound is read by value: a `Proxy` (an element of a native
         // `CArray`) is FETCHed first, as `prefix:<+>` does.
-        let bound = loan_env!(self, auto_fetch_proxy(&bound))?;
+        let bound = loan_env!(self, auto_fetch_proxy(&bound))?.into_deref();
+        Self::unhandled_failure_error(&bound)?;
         let bound = self.seq_operand_count(bound)?;
         let bound = self.numify_container_endpoint(bound)?;
+        // `(^<3>).max` is the `IntStr`, as that of `0 ..^ <3>` is.
+        let written = bound.as_mixed_in_number();
         let value = crate::vm::vm_misc_typed_range::scalarize_range_endpoint(bound);
         // An object doing `Real` stays the endpoint (`(^$l).raku` is
         // `0..^EC.new(...)`); iteration reads its `.Bridge` (#20783).
@@ -662,7 +706,14 @@ impl Interpreter {
             return Err(err);
         }
         let result = if let Some(i) = numeric.as_int() {
-            crate::builtins::arith::range::int_range(0, i, false, true)
+            match written {
+                Some(written) => Value::range_with_written_ends(
+                    (Value::int(0), numeric),
+                    (false, true),
+                    (Value::int(0), written),
+                ),
+                None => crate::builtins::arith::range::int_range(0, i, false, true),
+            }
         } else if matches!(
             numeric.view(),
             ValueView::Num(_)

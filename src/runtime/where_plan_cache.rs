@@ -180,6 +180,10 @@ pub(crate) struct CandidateShape {
     /// Some candidate's match depends on more than the argument type keys
     /// in any other way.
     pub(crate) value_dependent: bool,
+    /// Some `multi` candidate has a native positional parameter, so the
+    /// winner depends on where the arguments came from (a `my int` variable
+    /// or a boxed value), which only the call site tells.
+    pub(crate) multi_native: bool,
 }
 
 impl Interpreter {

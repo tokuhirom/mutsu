@@ -72,21 +72,22 @@ pub(super) fn sub_call_op(body: &CompiledCode, at: usize) -> Option<SOp> {
             ..
         } => {
             let kinds = super::vm_call_helpers::stack_arg_kinds(body, *arg_sources_idx);
-            if *arity == 0
-                || kinds.named
-                || kinds.slip
-                || static_arg_types.owed_arg_consumer()
-                || body.lexical_routine_at(*name_idx).is_some()
-            {
+            if *arity == 0 || kinds.named || kinds.slip || static_arg_types.owed_arg_consumer() {
                 return None;
             }
             let at = u16::try_from(at).ok()?;
             let arity = u8::try_from(*arity).ok()?;
             Some(
-                if pure_builtin(body.const_sym(*name_idx), usize::from(arity)) {
+                if pure_builtin(body.const_sym(*name_idx), usize::from(arity))
+                    && body.lexical_routine_at(*name_idx).is_none()
+                {
                     SOp::CallPure { at, arity }
                 } else {
-                    SOp::CallSub { at, arity }
+                    SOp::CallSub {
+                        at,
+                        arity,
+                        marked: false,
+                    }
                 },
             )
         }
@@ -110,6 +111,7 @@ pub(super) fn sub_call_op(body: &CompiledCode, at: usize) -> Option<SOp> {
             Some(SOp::CallSub {
                 at: u16::try_from(at).ok()?,
                 arity: u8::try_from(*arity).ok()?,
+                marked: false,
             })
         }
         // The same call under a `use` (`vm_spec_sub_import`).
@@ -135,38 +137,17 @@ pub(super) fn sub_call_op(body: &CompiledCode, at: usize) -> Option<SOp> {
     }
 }
 
-/// `%h<k>` or `@a[$i]` as an argument of a sub called by name (`IndexArgRef`
-/// at body op `at`): the check that the callee binds its value, then the
-/// read. The check leaves the operands alone, so the frame can run the op when
-/// either stops.
-// Cost: O(a), a = the ops of the call's arguments after `at`.
-pub(super) fn sub_index_arg(body: &CompiledCode, at: usize) -> Option<(SOp, SOp)> {
-    let OpCode::IndexArgRef(m) = body.ops.get(at)? else {
-        return None;
-    };
-    if !matches!(m.mark.callee, crate::opcode::RwArgCallee::Named { .. }) {
-        return None;
-    }
-    // The op takes two operands and leaves the argument.
-    let call = consuming_call(body, at)?;
-    sub_call_op(body, call)?;
-    let read = if m.is_positional {
-        SOp::Index
-    } else {
-        SOp::IndexKey
-    };
-    Some((SOp::ValueArg(u16::try_from(call).ok()?), read))
-}
-
 /// The `CallFunc` that takes the value on top of the stack at op `at`, when
 /// only plain argument expressions stand between them.
 // Cost: O(a), a = the ops in between.
-fn consuming_call(body: &CompiledCode, at: usize) -> Option<usize> {
+pub(super) fn consuming_call(body: &CompiledCode, at: usize) -> Option<usize> {
     // The values above and including this one.
     let mut held = 1usize;
     for (ip, op) in body.ops.iter().enumerate().skip(at + 1) {
         match op {
             OpCode::GetLocal(_)
+            | OpCode::GetLexFree { .. }
+            | OpCode::GetBareWord(..)
             | OpCode::LoadConst(_)
             | OpCode::LoadTrue
             | OpCode::LoadFalse
@@ -176,12 +157,16 @@ fn consuming_call(body: &CompiledCode, at: usize) -> Option<usize> {
             | OpCode::WrapVarRef { .. }
             | OpCode::MarkRwArgRefContext { .. }
             | OpCode::LexImportBuiltinOp { .. } => {}
-            OpCode::CallMethod { arity: 0, .. } | OpCode::CallMethodMut { arity: 0, .. } => {}
+            // The receiver's place takes the result.
+            OpCode::CallMethod { arity, .. } | OpCode::CallMethodMut { arity, .. } => {
+                held = held.checked_sub(*arity as usize).filter(|h| *h > 0)?;
+            }
             OpCode::Add
             | OpCode::Sub
             | OpCode::Mul
             | OpCode::Div
             | OpCode::IntDiv
+            | OpCode::NativeIntArithmetic { .. }
             | OpCode::Index { .. }
             | OpCode::IndexArgRef(..) => held = held.checked_sub(1).filter(|h| *h > 0)?,
             // The prefix stands for the call it belongs to.
@@ -215,17 +200,13 @@ impl Interpreter {
     ) -> Option<(Arc<CompiledFunction>, Symbol, Symbol)> {
         #[cfg(feature = "jit")]
         {
-            let Some(OpCode::CallFunc {
-                name_idx,
-                arg_sources_idx,
-                ..
-            }) = run.body.ops.get(usize::from(at))
-            else {
+            let Some(OpCode::CallFunc { name_idx, .. }) = run.body.ops.get(usize::from(at)) else {
                 return None;
             };
             self.sync_world_wraps();
             self.sync_world_tokens();
-            self.light_cache_callee(run.body, *name_idx, *arg_sources_idx, fns)
+            // (`sub_call_op` compiles no named or slipped argument.)
+            self.light_cache_callee(run.body, *name_idx, None, fns)
         }
         #[cfg(not(feature = "jit"))]
         {
@@ -241,10 +222,13 @@ impl Interpreter {
         if let Some(OpCode::LexImportCall { .. }) = run.body.ops.get(usize::from(at)) {
             return self.spec_import_value_arg(run, at);
         }
-        if let Some(OpCode::CallFunc { name_idx, .. }) = run.body.ops.get(usize::from(at))
-            && self.spec_name_is_builtin(run.body, *name_idx)
-        {
-            return Some(());
+        if let Some(OpCode::CallFunc { name_idx, .. }) = run.body.ops.get(usize::from(at)) {
+            if let Some(r) = run.body.lexical_routine_at(*name_idx) {
+                return self.spec_lexical_binds_values(r);
+            }
+            if self.spec_name_is_builtin(run.body, *name_idx) {
+                return Some(());
+            }
         }
         let no_fns = CompiledFns::default();
         let fns = run.fns.unwrap_or(&no_fns);
@@ -318,12 +302,13 @@ impl Interpreter {
     }
 
     /// `CallSub`: the `CallFunc` at body op `at` on its `arity` arguments.
-    /// `None` before the callee ran, with the stack as it was.
+    /// `None` before the callee ran, with the stack as it was. `marked`: as
+    /// `SOp::CallSub` has it.
     // Cost: O(a) beyond the callee, a = arguments.
     pub(super) fn spec_call_sub(
         &mut self,
         run: &SpecRun<'_>,
-        (at, arity): (u16, u8),
+        (at, arity, marked): (u16, u8, bool),
         stack: &mut SpecStack,
         stores: &mut SpecStores,
         effected: &mut bool,
@@ -343,6 +328,7 @@ impl Interpreter {
         let no_fns = CompiledFns::default();
         let fns = run.fns.unwrap_or(&no_fns);
         let OpCode::CallFunc {
+            name_idx,
             arg_sources_idx,
             literal_native_args,
             static_arg_types,
@@ -351,7 +337,13 @@ impl Interpreter {
         else {
             return self.spec_call_by_name(run, at, fns, (stack, n), (stores, effected));
         };
+        if let Some(r) = run.body.lexical_routine_at(*name_idx) {
+            return self.spec_call_lexical(run, (at, r), fns, (stack, n), (stores, effected));
+        }
         let Some((cf, name, package)) = self.spec_sub_callee(run, at, fns) else {
+            if marked {
+                return None;
+            }
             return self.spec_call_by_name(run, at, fns, (stack, n), (stores, effected));
         };
         let args = stack.top(n)?;
@@ -376,9 +368,19 @@ impl Interpreter {
             return None;
         }
         *effected = true;
-        let args = stack.pop_n(n)?;
         self.sync_source_line(run.body, usize::from(at));
         self.set_pending_callsite_line(None);
+        // The result is read from the body's own stack, where no later call
+        // settles a Scalar it still owes.
+        let mut static_args = StaticCallSite::of(run.body, *static_arg_types);
+        static_args.owed_arg_result = false;
+        // (`sub_call_op` compiles no named or slipped argument.)
+        let kinds = Default::default();
+        let site = CallSite::of_op(static_args, *arg_sources_idx, kinds, *literal_native_args);
+        if let Some(done) = self.spec_enter_sub((&site, &cf), name, fns, n, stack) {
+            return self.spec_sub_done(done, stack);
+        }
+        let args = stack.pop_n(n)?;
         let base = self.stack.len();
         self.stack.extend(args);
         let done = match self.try_call_kernel(&cf, name, package, n) {
@@ -390,26 +392,14 @@ impl Interpreter {
                 };
                 match chunk {
                     Some(done) => done,
-                    None => {
-                        // The result is read from the body's own stack, where
-                        // no later call settles a Scalar it still owes.
-                        let mut static_args = StaticCallSite::of(run.body, *static_arg_types);
-                        static_args.owed_arg_result = false;
-                        let site = CallSite::of_op(
-                            static_args,
-                            *arg_sources_idx,
-                            super::vm_call_helpers::stack_arg_kinds(run.body, *arg_sources_idx),
-                            *literal_native_args,
-                        );
-                        self.call_compiled_function_positional_light_at(
-                            &cf,
-                            base,
-                            fns,
-                            (name.as_str(), name),
-                            None,
-                            &site,
-                        )
-                    }
+                    None => self.call_compiled_function_positional_light_at(
+                        &cf,
+                        base,
+                        fns,
+                        (name.as_str(), name),
+                        None,
+                        &site,
+                    ),
                 }
             }
         };

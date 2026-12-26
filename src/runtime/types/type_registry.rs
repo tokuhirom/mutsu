@@ -734,7 +734,13 @@ impl Interpreter {
         // whole-map walks. See `Registry::has_lexical_type_key_for`: this is
         // the miss path, and it was 4.2% of a `JSON::Fast.from-json` parse for
         // 7,236 calls.
-        if !reg.has_lexical_type_key_for(qualified) {
+        let keys = reg.lexical_type_keys_for(qualified);
+        if keys.is_empty() {
+            return None;
+        }
+        // Outside the scope of a `my subset UInt`, whose binding the env
+        // probe above follows, the name is the core type's (#24157).
+        if Self::is_builtin_type(qualified) && keys.iter().all(|key| reg.subsets.contains_key(&**key)) {
             return None;
         }
         // The scan below reads the four type maps only, so its answer holds
@@ -1209,22 +1215,18 @@ impl Interpreter {
         self.resolve_type_name_for_owner(owner, name.to_string())
     }
 
-
-
-
-
-
-
-
-    /// Whether declaring `my <constraint> $x;` without an initializer is a
-    /// compile error (`X::Syntax::Variable::MissingInitializer`). This differs
-    /// from `is_definite_constraint` in how it treats a subset base: definiteness
-    /// reached through a plain `:D` subset base is enforced only on assignment (so
-    /// `subset Foo of Int:D; my Foo $x;` needs NO initializer, matching rakudo),
-    /// whereas an explicit `:D` smiley on the declared type OR a coercion into a
-    /// definite target (`subset S of Str:D(Rat); my S $x;`) DOES require one.
+    /// Whether declaring `my <constraint> $x;` without an initializer is refused
+    /// (`X::Syntax::Variable::MissingInitializer`) for what the subset
+    /// `constraint` names is. Definiteness reached through a plain `:D` subset
+    /// base is enforced only on assignment (`subset Foo of Int:D; my Foo $x;`
+    /// needs NO initializer, matching rakudo), a coercion into a definite target
+    /// (`subset S of Str:D(Rat); my S $x;`) DOES require one. A `:D` written at
+    /// the declaration itself is the parser's to refuse: one that gets here is
+    /// of a form that needs no initializer (`my Int:D ($x, $y)`).
     pub(crate) fn constraint_requires_initializer(&self, constraint: &str) -> bool {
-        self.constraint_requires_initializer_impl(constraint, true)
+        parse_coercion_type(constraint).is_none()
+            && strip_type_smiley(constraint).1.is_none()
+            && self.constraint_requires_initializer_impl(constraint, true)
     }
 
     /// `direct_smiley_counts` is true when an explicit `:D` smiley at this level
@@ -1522,6 +1524,15 @@ impl Interpreter {
                 && name[1..].starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_'));
         if !identifier {
             return None;
+        }
+        // `K[Int]` of a `constant K = Array` is `Array[Int]`.
+        if let Some((head, arguments)) = name.split_once('[')
+            && !head.contains(['(', '{'])
+            && name.ends_with(']')
+            && !crate::known_types::is_known_type_constraint(head)
+        {
+            let head = self.resolve_type_alias_chain(head)?;
+            return Some(format!("{head}[{arguments}"));
         }
         // Nor can a composite spelling -- a coercion type (`Bool(Mu)`, probed
         // on every `Test` assertion) or a parameterization (`Array[Int]`) --

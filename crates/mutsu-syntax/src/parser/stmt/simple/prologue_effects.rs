@@ -106,11 +106,21 @@ impl<'ast> Visit<'ast> for Finder {
                         && (self.depth > 0
                             || super::begin_at_parse::plain_dynamic_var_decl_name(stmt).is_none()))
             }
-            Stmt::EnumDecl { variants, .. } => variants.iter().any(|(_, value)| {
-                value
-                    .as_ref()
-                    .is_some_and(|v| !matches!(v, Expr::Literal(_)))
-            }),
+            Stmt::EnumDecl {
+                variants,
+                custom_traits,
+                ..
+            } => {
+                !custom_traits.is_empty()
+                    || variants.iter().any(|(_, value)| {
+                        value
+                            .as_ref()
+                            .is_some_and(|v| !matches!(v, Expr::Literal(_)))
+                    })
+            }
+            Stmt::SubsetDecl { custom_traits, .. } => custom_traits
+                .iter()
+                .any(|(name, _)| !crate::ast::will_complain::is_entry(name)),
             // The installation order a candidate's parse stamped on it is no
             // trait the program wrote (`install_order::note_multi_installed`),
             // nor is an operator's precedence, which its registration only
@@ -139,8 +149,19 @@ impl<'ast> Visit<'ast> for Finder {
                             && !names_type(parent)
                     })
             }
-            Stmt::RoleDecl { custom_traits, .. } | Stmt::Package { custom_traits, .. } => {
+            Stmt::Package { custom_traits, .. } => !custom_traits.is_empty(),
+            // `role R is flagged` keeps the name among the body's statements.
+            Stmt::RoleDecl {
+                custom_traits,
+                body,
+                ..
+            } => {
                 !custom_traits.is_empty()
+                    || body.iter().any(|member| {
+                        matches!(member, Stmt::DoesDecl { name, from_is: true, .. }
+                            if name.as_str().starts_with(|c: char| c.is_lowercase())
+                                && !names_type(name.as_str()))
+                    })
             }
             Stmt::HasDecl { unknown_traits, .. } => !unknown_traits.is_empty(),
             // A `use` the parse loaded has `site` set; its load already ran, in

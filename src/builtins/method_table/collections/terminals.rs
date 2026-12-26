@@ -42,17 +42,34 @@ const fn any_type_object_ok(
     }
 }
 
+/// A row whose count argument may also be an allomorph (`.head(<2>)`, what a
+/// command-line argument is) or a number with a role.
+const fn counted(
+    owner: &'static str,
+    name: &'static str,
+    handler: crate::builtins::method_table::NarrowFn,
+) -> MethodRow {
+    MethodRow {
+        owner,
+        name,
+        arity: 1,
+        handler: Handler::Narrow(handler),
+        flags: RowFlags::ANY_ARGS,
+        named: &[],
+    }
+}
+
 pub(super) static ROWS: &[MethodRow] = &[
     any_type_object_ok("head", 0, head_one, RowFlags::NONE),
     narrow("List", "head", 0, head_one),
     narrow("Map", "head", 0, head_one),
     any_type_object_ok("tail", 0, tail_one, RowFlags::CONSUMES),
-    any_type_object_ok("head", 1, list::head, RowFlags::NONE),
+    any_type_object_ok("head", 1, list::head, RowFlags::ANY_ARGS),
     any_type_object_ok("tail", 1, list::tail, RowFlags::CONSUMES),
     narrow("List", "tail", 0, tail_one),
     narrow("Array", "tail", 0, tail_one),
-    narrow("List", "head", 1, list::head),
-    narrow("Map", "head", 1, list::head),
+    counted("List", "head", list::head),
+    counted("Map", "head", list::head),
     narrow("List", "tail", 1, list::tail),
     narrow("Array", "tail", 1, list::tail),
     narrow("List", "sum", 0, list_aggregate::sum),
@@ -219,6 +236,12 @@ pub(crate) fn first_one(target: &Value) -> Value {
             } else {
                 items.first().cloned().unwrap_or(Value::NIL)
             }
+        }
+        // An allomorph, or a number or string with a role, is its own one element.
+        ValueView::Mixin(inner, _)
+            if inner.is_numeric() || matches!(inner.view(), ValueView::Str(_)) =>
+        {
+            target.clone()
         }
         // A role mixed into a list (`(1, 2) but R`) lists as what it wraps.
         ValueView::Mixin(inner, _) => first_one(inner),

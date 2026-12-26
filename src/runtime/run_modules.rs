@@ -490,11 +490,14 @@ impl Interpreter {
         crate::runtime::run_prelude_hash_ordered::inject_hash_ordered_prelude(&code, &mut stmts);
         crate::runtime::run_prelude::inject_x_wrapper_prelude(&code, &mut stmts);
         crate::runtime::run_prelude_tappable::inject_tappable_prelude(&code, &mut stmts);
+        crate::runtime::run_prelude_scheduler::inject_scheduler_prelude(&code, &mut stmts);
         crate::runtime::run_prelude_awaitable_handle::inject_awaitable_handle_prelude(&code, &mut stmts);
         crate::runtime::run_prelude_x_comp::inject_x_comp_prelude(&code, &mut stmts);
         crate::runtime::run_prelude_precomp::inject_precomp_api_prelude(&code, &mut stmts);
         crate::runtime::run_prelude_formatter::inject_formatter_syntax_prelude(&code, &mut stmts);
         crate::runtime::run_prelude_deparse::inject_deparse_prelude(&code, &mut stmts);
+        self.declare_unit_data(&preprocessed, &mut stmts);
+        crate::runtime::run_prelude_pod_data::inject_hashray_prelude(&code, &mut stmts);
         crate::runtime::run_prelude_reducers::inject_reducers_prelude(&code, &mut stmts);
         crate::runtime::nqp_descriptor::inject_container_descriptor_prelude(&code, &mut stmts);
 
@@ -1599,6 +1602,19 @@ impl Interpreter {
             // a routine resolves it ahead of a same-named type the importer
             // binds (`Interpreter::module_own_type_shadowing_global`, #18677).
             if let Some(unit) = unit_name.as_deref() {
+                // A type beside a scalar of its name is bound under the
+                // type-only key alone (#24180).
+                let beside_scalars: Vec<(String, Value)> = self
+                    .env
+                    .iter()
+                    .filter(|(key, value)| {
+                        key.with_str(crate::runtime::term_names::is_lexical_type_key)
+                            && matches!(value.view(), ValueView::Package(target)
+                                if package_is_owned_by(target.as_str(), module)
+                                    && self.types.is_my_scoped_package_item(target.as_str()))
+                    })
+                    .map(|(key, value)| (key.resolve(), value.clone()))
+                    .collect();
                 let own_lexical_types: Vec<(String, Value)> = leaked_packages
                     .iter()
                     .filter_map(|name| {
@@ -1616,7 +1632,7 @@ impl Interpreter {
                         })
                     })
                     .collect();
-                for (key, value) in own_lexical_types {
+                for (key, value) in beside_scalars.into_iter().chain(own_lexical_types) {
                     self.lexicals.unit_lexicals_write(|t| {
                         t.entry(unit.to_string()).or_default().insert(key, value);
                     });
@@ -2681,6 +2697,8 @@ pub(super) fn collect_unit_lexical_names(stmts: &[crate::ast::Stmt]) -> Vec<Stri
                 || c == '@'
                 || c == '%'
                 || (c == '&' && crate::env::is_user_variable_key(name))
+                // The unit's own `$=data` (`declare_unit_data`).
+                || name == "=data"
         }) {
             continue;
         }

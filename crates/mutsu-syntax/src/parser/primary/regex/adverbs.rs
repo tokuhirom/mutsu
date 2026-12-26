@@ -2,14 +2,24 @@
 
 use std::sync::Arc;
 
+use super::stray_closer::{RegexHome, regex_error};
 use crate::ast::regex_lit::{RegexLit, RegexLitAdverbs};
 use crate::parser::helpers::parenthesized;
 use crate::parser::parse_result::{PError, PResult};
 use crate::symbol::Symbol;
 
-/// Validate a regex pattern at parse time, converting any ParseFailure to PError.
-pub(super) fn validate_regex_pattern_or_perror(pattern: &str) -> Result<(), PError> {
-    crate::parse_hooks::validate_regex(pattern).map_err(PError::from_runtime)
+/// Validate a regex pattern at parse time, converting any ParseFailure to a
+/// PError. `written` is the regex as it stands in the unit, whose rest from
+/// there on is `text`.
+// Cost: the engine's parse of `pattern`.
+pub(super) fn validate_regex_pattern_or_perror(
+    pattern: &str,
+    written: &str,
+    text: &str,
+    home: RegexHome<'_>,
+) -> Result<(), PError> {
+    crate::parse_hooks::validate_regex(pattern)
+        .map_err(|error| regex_error(error, written, text, home))
 }
 
 /// `construct` does not take `adverb`.

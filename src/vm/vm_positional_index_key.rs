@@ -92,20 +92,34 @@ pub(crate) fn positional_store_index(index: Value) -> Result<Value, RuntimeError
     }
 }
 
-/// `v` as the one `[ ]` subscript it is when it is a Hash in a `$` or a Set,
-/// Bag or Mix: none of them is a list there, so each names the element its
-/// number does (`@a[set(7)]` is `@a[1]`). `None` for any other value.
-// Cost: O(1) for a Hash or a Set; O(k) for a Bag or a Mix of k keys.
+/// `v` as the one `[ ]` subscript it is when it is an Array, a List or a Hash
+/// in a `$`, or a Set, Bag or Mix: none of them is a list there, so each names
+/// the element its number does (`@a[set(7)]` is `@a[1]`). `None` for any other
+/// value.
+// Cost: O(1) for all but a Bag or a Mix; O(k) for one of k keys.
 fn counted_subscript(v: &Value) -> Option<Value> {
     let v = v.deref_container();
     let v = v.descalarize();
     let is_counted = match v.view() {
+        ValueView::Array(items, kind) if kind.is_itemized() && items.lazy_tail.is_none() => {
+            return Some(Value::int(items.len() as i64));
+        }
         ValueView::Hash(_) => v.hash_is_itemized(),
         _ => v.is_quanthash(),
     };
     is_counted.then(|| {
         let count = crate::value::radix_numeric::coerce_to_numeric(v.clone());
         positional_index_as_int(count)
+    })
+}
+
+/// Whether `value` is an object that names a position by its `.Int`; a
+/// `Failure` is thrown where it is read.
+// Cost: O(1).
+fn is_object(value: &Value) -> bool {
+    value.with_deref(|value| {
+        matches!(value.view(), ValueView::Instance { .. })
+            && !crate::value::failure_class::is_failure_value(value)
     })
 }
 
@@ -159,15 +173,22 @@ impl Interpreter {
         )
     }
 
-    /// A `[ ]` subscript that is a Hash, a Set, a Bag or a Mix, or a slice
+    /// A `[ ]` subscript that is a Hash, a Set, a Bag, a Mix or a list in a `$`, or a slice
     /// that holds one, as the `Int` each of them is
     /// ([`counted_subscript`]). A bare Hash is the slice of its pairs, and a
-    /// `Pair` has no `Int`. Every other subscript passes unchanged.
-    // Cost: O(n), n = elements of a list subscript, else O(1).
-    pub(crate) fn aggregate_index_to_int(&self, index: Value) -> Result<Value, RuntimeError> {
+    /// `Pair` has no `Int`. An object is what its `Int` method answers. Every
+    /// other subscript passes unchanged.
+    // Cost: O(n), n = elements of a list subscript, else O(1), plus the methods
+    // called.
+    pub(crate) fn aggregate_index_to_int(&mut self, index: Value) -> Result<Value, RuntimeError> {
+        let index = if self.user_positional_subscript_possible() {
+            index
+        } else {
+            self.object_subscript(index)?
+        };
         let holds_one = match index.view() {
             ValueView::Array(items, kind) => {
-                !kind.is_itemized() && items.iter().any(|item| counted_subscript(item).is_some())
+                kind.is_itemized() || items.iter().any(|item| counted_subscript(item).is_some())
             }
             ValueView::Hash(_) => true,
             ValueView::Scalar(_) => counted_subscript(&index).is_some(),
@@ -200,12 +221,57 @@ impl Interpreter {
     }
 
     /// A `[ ]` subscript with everything that is no index of its own replaced:
-    /// a range of strings, a Complex, and a Hash, Set, Bag or Mix. Every other
-    /// subscript passes unchanged.
+    /// a range of strings, a Complex, a Hash, Set, Bag or Mix, and an object.
+    /// Every other subscript passes unchanged.
     // Cost: O(n), n = elements of a list or a range subscript, else O(1).
     pub(crate) fn converted_subscript(&mut self, index: Value) -> Result<Value, RuntimeError> {
         let index = self.complex_subscript(string_range_subscript(index))?;
-        self.aggregate_index_to_int(index)
+        let index = self.aggregate_index_to_int(index)?;
+        self.object_index_as_int(index)
+    }
+
+    /// A `[ ]` subscript with every object in it as the `Int` its `.Int`
+    /// answers (`@a[$obj]`, `@a[$obj, 0]`): a class's own `AT-POS` is handed
+    /// the number too. An object that is `Iterable` is the slice of its
+    /// elements. Every other subscript passes unchanged.
+    // Cost: O(n), n = elements of a list subscript, plus the `.Int` calls.
+    pub(super) fn object_index_as_int(&mut self, index: Value) -> Result<Value, RuntimeError> {
+        let holds_object = match index.view() {
+            ValueView::Instance { .. } => is_object(&index),
+            ValueView::Array(items, kind) => {
+                !kind.is_itemized() && items.lazy_tail.is_none() && items.iter().any(is_object)
+            }
+            _ => false,
+        };
+        if !holds_object || self.user_positional_subscript_possible() {
+            return Ok(index);
+        }
+        if let ValueView::Array(items, _) = index.view() {
+            let mut ints = Vec::with_capacity(items.len());
+            for item in items.iter() {
+                ints.push(if is_object(item) {
+                    self.object_position(item.deref_container())?
+                } else {
+                    item.clone()
+                });
+            }
+            return Ok(Value::array(ints));
+        }
+        match self.try_iterable_instance_items(&index)? {
+            Some(items) => Ok(Value::array(items)),
+            None => self.object_position(index),
+        }
+    }
+
+    /// The position the object `index` names: its `.Int`. The call has no
+    /// `CallMethod` op around it, so what the method wrote to a captured
+    /// variable is taken over here.
+    // Cost: the `.Int` method.
+    fn object_position(&mut self, index: Value) -> Result<Value, RuntimeError> {
+        let caller_code = self.current_code;
+        let position = self.try_compiled_method_or_interpret(index, "Int", vec![]);
+        self.reconcile_caller_after_internal_dispatch(caller_code);
+        position
     }
 
     /// Replaces the `[ ]` subscript on top of the stack with its

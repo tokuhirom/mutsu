@@ -48,11 +48,10 @@ pub(crate) fn proc_unsuccessful_sink_error(val: &Value) -> Option<RuntimeError> 
     // reports the underlying OS error in the message.
     let os_error = attrs
         .get("os-error")
-        .map(|v| v.to_string_value())
-        .filter(|s| !s.is_empty());
+        .and_then(|v| v.as_str().map(str::to_string));
     let msg = match &os_error {
         Some(oe) => format!(
-            "The spawned command '{command}' exited unsuccessfully (exit code: {exitcode}, signal: {signal}, OS error = {oe})"
+            "The spawned command '{command}' exited unsuccessfully (exit code: {exitcode}, signal: {signal})\n(OS error = {oe})"
         ),
         None => format!(
             "The spawned command '{command}' exited unsuccessfully (exit code: {exitcode}, signal: {signal})"
@@ -108,7 +107,7 @@ impl Interpreter {
         let keys: &[&str] = if new_pid != 0 {
             &["pid", "command", "out", "err", "exitcode", "signal"]
         } else {
-            &["exitcode", "signal"]
+            &["command", "exitcode", "signal", "os-error"]
         };
         for &key in keys {
             if let Some(v) = new_attrs.get(key) {
@@ -270,20 +269,12 @@ pub(crate) fn finalize_live_proc(pid: i64, close_stdin: bool) {
         bytes.extend(rest.unwrap_or_default());
         PipeBuffer::new(bytes)
     };
-    let captured_out = state.capture_out.then(|| {
-        let stdout = state.child.stdout.take();
-        collect(
-            false,
-            stdout.and_then(|s| crate::runtime::exit_aware_read::slurp_pipe(s).ok()),
-        )
-    });
-    let captured_err = state.capture_err.then(|| {
-        let stderr = state.child.stderr.take();
-        collect(
-            true,
-            stderr.and_then(|s| crate::runtime::exit_aware_read::slurp_pipe(s).ok()),
-        )
-    });
+    let stdout = state.capture_out.then(|| state.child.stdout.take()).flatten();
+    let stderr = state.capture_err.then(|| state.child.stderr.take()).flatten();
+    let (out, err) =
+        crate::runtime::exit_aware_read::slurp_pipes(stdout, stderr).unwrap_or_default();
+    let captured_out = state.capture_out.then(|| collect(false, out));
+    let captured_err = state.capture_err.then(|| collect(true, err));
     let (exitcode, signal): (i64, i64) =
         match crate::runtime::builtins_system_proc_wait::wait_child(&mut state.child)
             // A pending worker `exit` (#13092): the interpreter is

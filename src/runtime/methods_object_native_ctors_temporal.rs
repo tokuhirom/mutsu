@@ -62,6 +62,7 @@ pub(crate) fn build_native_date(args: &[Value]) -> Result<Value, RuntimeError> {
                 _ => {}
             }
         } else {
+            Interpreter::unhandled_failure_error(&arg)?;
             positional.push(arg);
         }
     }
@@ -156,6 +157,41 @@ pub(crate) fn build_native_date(args: &[Value]) -> Result<Value, RuntimeError> {
     ))
 }
 
+/// `DateTime.new($epoch, :hour(5))`: only a timezone and a formatter go with an
+/// epoch, an `Instant` or a `Date`. A string takes any named argument.
+// Cost: O(n), n = arguments.
+fn refuse_named_beside_epoch(first: &Value, args: &[Value]) -> Result<(), RuntimeError> {
+    if matches!(first.view(), ValueView::Str(_)) {
+        return Ok(());
+    }
+    let unexpected: Vec<String> = args
+        .iter()
+        .filter_map(|arg| match arg.deref_container().view() {
+            ValueView::Pair(key, _) if !matches!(key.as_str(), "timezone" | "formatter") => {
+                Some(format!("`{key}`"))
+            }
+            _ => None,
+        })
+        .collect();
+    if unexpected.is_empty() {
+        return Ok(());
+    }
+    if matches!(first.view(), ValueView::Instance { class_name, .. } if class_name == crate::sym!("Date"))
+    {
+        return Err(super::methods_signature_errors::builtin_method_no_match(
+            &Value::package(crate::sym!("DateTime")),
+            "new",
+            args,
+        ));
+    }
+    let plural = if unexpected.len() > 1 { "s" } else { "" };
+    Err(RuntimeError::new(format!(
+        "Unexpected named parameter{plural} {} passed. Were you trying to use the named parameter \
+         form of .new() but accidentally passed one named parameter as a positional?",
+        unexpected.join(", ")
+    )))
+}
+
 /// Build a `DateTime` from `.new` arguments as pure data: parse named
 /// (`year`..`second`/`timezone`/`date`/`formatter`) and positional args (a
 /// datetime string, a posix epoch as Int/BigInt/Num/Rat, a `Date`/`Instant`,
@@ -173,7 +209,6 @@ pub(crate) fn build_native_datetime(args: &[Value]) -> Result<Value, RuntimeErro
     let mut timezone: i64 = 0;
     let mut timezone_set = false;
     let mut formatter: Option<Value> = None;
-    let mut has_component_named = false;
     let mut positional = Vec::new();
     let mut has_named = false;
     for arg in args {
@@ -184,27 +219,21 @@ pub(crate) fn build_native_datetime(args: &[Value]) -> Result<Value, RuntimeErro
                 "year" => {
                     year = to_int(&value);
                     has_named = true;
-                    has_component_named = true;
                 }
                 "month" => {
                     month = to_int(&value);
-                    has_component_named = true;
                 }
                 "day" => {
                     day = to_int(&value);
-                    has_component_named = true;
                 }
                 "hour" => {
                     hour = to_int(&value);
-                    has_component_named = true;
                 }
                 "minute" => {
                     minute = to_int(&value);
-                    has_component_named = true;
                 }
                 "second" => {
                     second = temporal::second_of(&value);
-                    has_component_named = true;
                 }
                 "timezone" => {
                     timezone = to_int(&value);
@@ -223,7 +252,6 @@ pub(crate) fn build_native_datetime(args: &[Value]) -> Result<Value, RuntimeErro
                         month = m;
                         day = d;
                         has_named = true;
-                        has_component_named = true;
                     }
                 }
                 "formatter" => {
@@ -237,13 +265,9 @@ pub(crate) fn build_native_datetime(args: &[Value]) -> Result<Value, RuntimeErro
                 _ => {}
             }
         } else {
+            Interpreter::unhandled_failure_error(&arg)?;
             positional.push(arg);
         }
-    }
-    if has_component_named && !positional.is_empty() {
-        return Err(RuntimeError::new(
-            "DateTime.new cannot mix positional and component named arguments",
-        ));
     }
     // rakudo's positional candidates take one argument (an epoch, Instant,
     // Str or Date) or six (`$y, $mo, $d, $h, $mi, $s`); any other count
@@ -264,6 +288,16 @@ pub(crate) fn build_native_datetime(args: &[Value]) -> Result<Value, RuntimeErro
         second = temporal::second_of(&positional[5]);
         has_named = true;
     } else if let Some(v) = positional.first() {
+        refuse_named_beside_epoch(v, args)?;
+        // A Date is taken by name (`:date`), never by position.
+        if matches!(v.view(), ValueView::Instance { class_name, .. } if class_name == crate::sym!("Date"))
+        {
+            return Err(super::methods_signature_errors::builtin_method_no_match(
+                &Value::package(crate::sym!("DateTime")),
+                "new",
+                args,
+            ));
+        }
         match v.view() {
             ValueView::Str(s) => {
                 if timezone_set && string_has_numeric_tz_offset(&s) {

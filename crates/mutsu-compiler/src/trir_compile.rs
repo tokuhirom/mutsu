@@ -229,6 +229,7 @@ impl<'a> TrirCompiler<'a> {
                     smiley,
                     cached_package: None,
                     written: None,
+                    line: 0,
                 });
                 None
             }
@@ -245,6 +246,7 @@ impl<'a> TrirCompiler<'a> {
                     smiley: None,
                     cached_package: cached_return_package,
                     written: written_return_type.map(str::to_string),
+                    line: 0,
                 });
                 None
             }
@@ -318,6 +320,9 @@ impl<'a> TrirCompiler<'a> {
         }
         c.apply_inline_outer_fixups();
         c.mark_sigilless_value_at_entry();
+        if let Some(check) = &mut return_check {
+            check.line = c.cur_line;
+        }
         let mut ops = peephole::optimize(std::mem::take(&mut c.ops));
         let mut copy_masks = peephole_copy_loop::fuse_copy_loops(&mut ops);
         index_scan::fuse_index_scans(&mut ops, &mut copy_masks);
@@ -443,6 +448,16 @@ impl<'a> TrirCompiler<'a> {
                         self.drop_top(kind);
                         last = None;
                     }
+                }
+                // `x = 5` of a `\x`: the target is the parameter or term, whose
+                // container (or value) TRIR does not hold, never a `$x`.
+                Stmt::Assign {
+                    name,
+                    target_is_sigilless: true,
+                    ..
+                } => {
+                    self.note_decline(|| format!("assignment to the sigilless {name}"));
+                    return None;
                 }
                 Stmt::Assign { name, expr, op, .. } => {
                     if !matches!(op, crate::ast::AssignOp::Assign) {

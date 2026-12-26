@@ -102,8 +102,16 @@ impl Interpreter {
                 let atom = &program.atoms[i as usize];
                 let caps = levels.top().caps();
                 let ic = program.atom_ic[i as usize];
-                let code_pkg = rule_pkg
-                    .filter(|_| matches!(atom, RegexAtom::ClosureInterpolation { .. }));
+                let code_pkg = rule_pkg.filter(|rule| {
+                    matches!(atom, RegexAtom::ClosureInterpolation { .. })
+                        || (*rule != pkg
+                            && matches!(
+                                atom,
+                                RegexAtom::VarInterp(_)
+                                    | RegexAtom::VarInterpMarkless(_)
+                                    | RegexAtom::VarAssertion(_)
+                            ))
+                });
                 let (next, delta) = self.with_regex_rule_package_context(code_pkg, |interp| {
                     interp.regex_leaf_atom(atom, chars, pos, caps, pkg, ic)
                 })?;
@@ -220,7 +228,9 @@ impl Interpreter {
                     return None;
                 };
                 let (next, delta) =
-                    self.regex_var_decl_atom(code, chars, pos, levels.top().caps(), pkg)?;
+                    self.in_rule_package(rule_pkg, pkg, |interp| {
+                        interp.regex_var_decl_atom(code, chars, pos, levels.top().caps(), pkg)
+                    })?;
                 levels.edit(|s| s.merge_delta(delta));
                 return Some(next);
             }

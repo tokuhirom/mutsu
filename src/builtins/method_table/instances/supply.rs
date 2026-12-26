@@ -212,29 +212,20 @@ pub(crate) fn listify(target: &Value, want_array: bool) -> Option<Result<Value, 
     {
         return None;
     }
-    // Likewise `.list` on a live, channel-backed supply (an `IO::Socket::Async`
-    // read stream): its values arrive on a channel that only the stateful path
-    // can drain, and answering the empty `values` attribute here would report
-    // an open stream as an empty one.
-    if !want_array {
-        let attrs = attributes.as_map();
-        if attrs.get("live").is_some_and(Value::truthy)
-            && let Some(supplier_id) = attrs.get("supplier_id").and_then(Value::as_int)
-            && supplier_id > 0
-        {
-            return Some(
-                crate::runtime::native_methods::collect_supplier_values(
-                    supplier_id as u64,
-                    Vec::new(),
-                    false,
-                    true,
-                )
-                .map(wrap),
-            );
-        }
-        if attrs.contains_key("supply_id") && !attrs.contains_key("proc_output") {
-            return None;
-        }
+    // Likewise a `Supplier`'s supply, whose values come after this call, and
+    // `.list` on a live, channel-backed supply (an `IO::Socket::Async` read
+    // stream), whose values only the stateful path can drain: answering the
+    // empty `values` attribute would report an open stream as an empty one.
+    let attrs = attributes.as_map();
+    if attrs
+        .get("supplier_id")
+        .and_then(Value::as_int)
+        .is_some_and(|id| id > 0)
+    {
+        return None;
+    }
+    if !want_array && attrs.contains_key("supply_id") && !attrs.contains_key("proc_output") {
+        return None;
     }
     let items = match attributes
         .as_map()

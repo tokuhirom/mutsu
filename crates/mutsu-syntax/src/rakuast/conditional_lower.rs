@@ -11,6 +11,7 @@
 use super::if_branch::{
     ElseClause, IfChainClause, if_pointy_clause, lower_if_chain, unless_clause,
 };
+use super::loop_bind::collects;
 use super::placeholder_block::with_placeholder_params;
 use super::with_branch::with_then_branch;
 use crate::ast::parse_failure::ParseFailure;
@@ -92,9 +93,6 @@ pub fn lower_parsed(
         }
         // Not code: the execution fields hold what the traits say.
         ParsedStmt::RoutineTraits(_) => Ok(Stmt::SyntheticBlock(Vec::new())),
-        ParsedStmt::TakeLogicalTail { value, op, right } => {
-            Ok(crate::ast::expand_take_logical_tail(value, op, right))
-        }
         ParsedStmt::InlineProtoUse { proto, use_stmt } => {
             Ok(Stmt::SyntheticBlock(vec![*proto, *use_stmt]))
         }
@@ -226,18 +224,20 @@ fn lower_if(node: Conditional) -> Result<Stmt, ParseFailure> {
 
 /// `with` / `without`: the condition is evaluated once into a hidden temp,
 /// tested with `.defined`, and topicalizes the body.
-// Cost: O(n), n = size of the conditional.
+// Cost: O(n), n = size of the conditional (the condition is copied once for the
+// `else` block).
 fn lower_with(node: Conditional) -> Result<Stmt, ParseFailure> {
     let is_without = node.kind == ConditionalKind::Without;
     let tmp_name = crate::with_desugar::next_tmp_name();
     let tmp_var = Expr::Var(tmp_name.clone());
     let with_body = value_branch(&node.condition, &tmp_var, node.then)?;
+    let source = node.condition.clone();
     let cond = crate::with_desugar::defined_condition(is_without, &tmp_name, node.condition);
     let else_branch = if !node.clauses.is_empty() {
         let (clauses, else_clause) = lower_chain(node.clauses, node.else_block)?;
         vec![lower_if_chain(clauses, else_clause)?]
     } else if let Some(block) = node.else_block {
-        value_branch(&tmp_var, &tmp_var, block)?
+        value_branch(&source, &tmp_var, block)?
     } else {
         Vec::new()
     };
@@ -265,7 +265,7 @@ fn lower_chain(
     else_block: Option<ParsedBlock>,
 ) -> Result<(Vec<IfChainClause>, Option<ElseClause>), ParseFailure> {
     let mut lowered = Vec::with_capacity(clauses.len());
-    let mut last_orwith: Option<Expr> = None;
+    let mut last_orwith: Option<(Expr, Expr)> = None;
     for clause in clauses {
         match clause.kind {
             ClauseKind::Elsif => {
@@ -286,7 +286,7 @@ fn lower_chain(
                 let tmp = crate::with_desugar::next_tmp_name();
                 let tmp_var = Expr::Var(tmp.clone());
                 let then_branch = value_branch(&clause.condition, &tmp_var, clause.then)?;
-                last_orwith = Some(tmp_var);
+                last_orwith = Some((clause.condition.clone(), tmp_var));
                 lowered.push(IfChainClause {
                     cond: crate::with_desugar::defined_condition(false, &tmp, clause.condition),
                     then_branch,
@@ -302,7 +302,7 @@ fn lower_chain(
     let (binding_params, body) = match last_orwith {
         // The `else` of an `orwith` topicalizes the last tested value, like
         // the clause itself.
-        Some(topic) => (None, value_branch(&topic, &topic, block)?),
+        Some((source, topic)) => (None, value_branch(&source, &topic, block)?),
         None => block_parts(block)?,
     };
     Ok((
@@ -328,6 +328,18 @@ fn value_branch(source: &Expr, tmp: &Expr, block: ParsedBlock) -> Result<Vec<Stm
         return Ok(block.body);
     }
     let block = with_placeholder_params(block);
+    let named_only = match &block.params {
+        BlockParams::List(defs) => super::loop_bind::takes_no_positional(defs),
+        BlockParams::Topic { def: Some(def), .. } => {
+            super::loop_bind::takes_no_positional(std::slice::from_ref(def))
+        }
+        _ => false,
+    };
+    if named_only {
+        let (defs, body) = block_parts(block)?;
+        let defs = defs.unwrap_or_default();
+        return Ok(super::loop_bind::call_pointy(defs, body, Vec::new()));
+    }
     let ((name, def), body) = topic_parts(block);
     with_then_branch(source, tmp, &name, &def, body)
 }
@@ -353,9 +365,6 @@ type TopicParam = (Option<String>, Option<ParamDef>);
 /// value as rakudo's does.
 // Cost: O(p), p = size of the parameters (the body is moved).
 fn topic_parts(block: ParsedBlock) -> (TopicParam, Vec<Stmt>) {
-    // A slurpy parameter collects the tested value, which only the signature
-    // binder does.
-    let collects = |def: &ParamDef| def.slurpy || def.double_slurpy || def.onearg;
     match block.params {
         BlockParams::None => ((None, None), block.body),
         BlockParams::Topic { def: Some(def), .. } if collects(&def) => (
@@ -396,12 +405,28 @@ fn lower_loop(l: crate::ast::parsed::LoopStmt) -> Result<Stmt, ParseFailure> {
     }
     let until = l.kind == LoopKind::RepeatUntil;
     let block = with_placeholder_params(l.block);
-    let (param, def) = match block.params {
-        BlockParams::Topic { name, def } => (name, def.map(|def| *def)),
-        _ => (None, None),
+    let (param, collecting, body) = match block.params {
+        BlockParams::Topic { def: Some(def), .. }
+            if def.named || def.name.starts_with('%') && collects(&def) =>
+        {
+            let (param, body) = super::loop_bind::repeat_call(vec![*def], block.body);
+            (param, false, body)
+        }
+        BlockParams::List(defs)
+            if defs.len() > 1 || super::loop_bind::takes_no_positional(&defs) =>
+        {
+            let (param, body) = super::loop_bind::repeat_call(defs, block.body);
+            (param, false, body)
+        }
+        BlockParams::Topic { name, def } => {
+            let def = def.map(|def| *def);
+            let collecting = def.as_ref().is_some_and(collects);
+            let (param, body) = super::loop_bind::repeat_pointy_body(name, def, block.body);
+            (param, collecting, body)
+        }
+        _ => (None, false, block.body),
     };
-    let (param, body) = super::loop_bind::repeat_pointy_body(param, def, block.body);
-    let (init, step) = super::loop_bind::repeat_param_clause(param);
+    let (init, step) = super::loop_bind::repeat_param_clause(param, collecting);
     let cond = l.condition.map(|cond| {
         if until {
             Expr::Unary {

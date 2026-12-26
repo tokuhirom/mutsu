@@ -134,6 +134,10 @@ impl Interpreter {
     }
 
     fn range_endpoints(&self, left: Value, right: Value) -> Result<(Value, Value), RuntimeError> {
+        // Rakudo throws a `Failure` at the end of a number's range here, and any
+        // other one when the range is first read.
+        Self::unhandled_failure_error(&left)?;
+        Self::unhandled_failure_error(&right)?;
         let open = |v: &Value| matches!(v.view(), ValueView::Whatever | ValueView::HyperWhatever);
         // `*..4` is the value `-Inf..4` is, and `*..*` is `-Inf..Inf`.
         // The endpoints are checked with the star, which leaves a string end a
@@ -174,6 +178,7 @@ impl Interpreter {
     }
 
     fn build_range_value(&self, left: Value, right: Value) -> Result<Value, RuntimeError> {
+        let written = written_ends(&left, &right);
         let (left, right) = self.range_endpoints(left, right)?;
         let result = match (left.view(), right.view()) {
             (ValueView::Int(a), ValueView::Int(b)) => int_range(a, b, false, false),
@@ -220,10 +225,11 @@ impl Interpreter {
             }
             _ => Value::generic_range(left.clone(), right.clone(), false, false),
         };
-        Ok(result)
+        Ok(with_written_ends(result, written))
     }
 
     fn build_range_excl_value(&self, left: Value, right: Value) -> Result<Value, RuntimeError> {
+        let written = written_ends(&left, &right);
         let (left, right) = self.range_endpoints(left, right)?;
         let result = match (left.view(), right.view()) {
             (ValueView::Int(a), ValueView::Int(b)) => int_range(a, b, false, true),
@@ -232,7 +238,7 @@ impl Interpreter {
             }
             _ => Value::generic_range(left.clone(), right.clone(), false, true),
         };
-        Ok(result)
+        Ok(with_written_ends(result, written))
     }
 
     fn build_range_excl_start_value(
@@ -240,6 +246,7 @@ impl Interpreter {
         left: Value,
         right: Value,
     ) -> Result<Value, RuntimeError> {
+        let written = written_ends(&left, &right);
         let (left, right) = self.range_endpoints(left, right)?;
         let result = match (left.view(), right.view()) {
             (ValueView::Int(a), ValueView::Int(b)) => int_range(a, b, true, false),
@@ -248,7 +255,7 @@ impl Interpreter {
             }
             _ => Value::generic_range(left.clone(), right.clone(), true, false),
         };
-        Ok(result)
+        Ok(with_written_ends(result, written))
     }
 
     fn build_range_excl_both_value(
@@ -256,6 +263,7 @@ impl Interpreter {
         left: Value,
         right: Value,
     ) -> Result<Value, RuntimeError> {
+        let written = written_ends(&left, &right);
         let (left, right) = self.range_endpoints(left, right)?;
         let result = match (left.view(), right.view()) {
             (ValueView::Int(a), ValueView::Int(b)) => int_range(a, b, true, true),
@@ -264,11 +272,14 @@ impl Interpreter {
             }
             _ => Value::generic_range(left.clone(), right.clone(), true, true),
         };
-        Ok(result)
+        Ok(with_written_ends(result, written))
     }
 
     // Cost: O(s + d), s = string endpoint length; d = caller depth for Complex coercion.
     pub(super) fn exec_make_range_op(&mut self) -> Result<(), RuntimeError> {
+        if self.thread_infix("infix:<..>", Self::exec_make_range_op)? {
+            return Ok(());
+        }
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
         let right = self.fetch_proxy_operand(right)?;
@@ -284,6 +295,9 @@ impl Interpreter {
 
     // Cost: O(s + d), s = string endpoint length; d = caller depth for Complex coercion.
     pub(super) fn exec_make_range_excl_op(&mut self) -> Result<(), RuntimeError> {
+        if self.thread_infix("infix:<..^>", Self::exec_make_range_excl_op)? {
+            return Ok(());
+        }
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
         let right = self.fetch_proxy_operand(right)?;
@@ -299,6 +313,9 @@ impl Interpreter {
 
     // Cost: O(s + d), s = string endpoint length; d = caller depth for Complex coercion.
     pub(super) fn exec_make_range_excl_start_op(&mut self) -> Result<(), RuntimeError> {
+        if self.thread_infix("infix:<^..>", Self::exec_make_range_excl_start_op)? {
+            return Ok(());
+        }
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
         let right = self.fetch_proxy_operand(right)?;
@@ -314,6 +331,9 @@ impl Interpreter {
 
     // Cost: O(s + d), s = string endpoint length; d = caller depth for Complex coercion.
     pub(super) fn exec_make_range_excl_both_op(&mut self) -> Result<(), RuntimeError> {
+        if self.thread_infix("infix:<^..^>", Self::exec_make_range_excl_both_op)? {
+            return Ok(());
+        }
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
         let right = self.fetch_proxy_operand(right)?;
@@ -326,6 +346,39 @@ impl Interpreter {
         self.stack.push(result);
         Ok(())
     }
+}
+
+/// The allomorphs among the ends a range is built from; `None` when there is
+/// none, which is told from the tags.
+// Cost: O(1).
+fn written_ends(left: &Value, right: &Value) -> Option<(Option<Value>, Option<Value>)> {
+    let ends = (left.as_mixed_in_number(), right.as_mixed_in_number());
+    (ends.0.is_some() || ends.1.is_some()).then_some(ends)
+}
+
+/// `range` with the allomorphs `written` as the ends it shows (`.min`,
+/// `.raku`); it goes on computing with their numbers.
+// Cost: O(1).
+fn with_written_ends(range: Value, written: Option<(Option<Value>, Option<Value>)>) -> Value {
+    let Some((left, right)) = written else {
+        return range;
+    };
+    let Some((start, end, excl_start, excl_end)) =
+        crate::builtins::arith::range::range_bounds(&range)
+    else {
+        return range;
+    };
+    // An open end of a compact range is its largest integer.
+    let end = if matches!(range.view(), ValueView::Range(_, i64::MAX)) {
+        Value::num(f64::INFINITY)
+    } else {
+        end
+    };
+    let ends = (
+        left.unwrap_or_else(|| start.clone()),
+        right.unwrap_or_else(|| end.clone()),
+    );
+    Value::range_with_written_ends((start, end), (excl_start, excl_end), ends)
 }
 
 /// The endpoints as a Range holds them: containers and lists as their
@@ -370,21 +423,9 @@ pub(crate) fn range_of_endpoints(
     excludes_min: bool,
     excludes_max: bool,
 ) -> Result<Value, RuntimeError> {
-    // Unlike `..`, it keeps an allomorph as it is.
-    let is_allomorph = |value: &Value| {
-        matches!(value.view(), ValueView::Mixin(inner, mixins)
-            if crate::value::types::allomorph_type_name(inner, mixins).is_some())
-    };
-    if is_allomorph(&left) || is_allomorph(&right) {
-        return Ok(Value::generic_range(
-            left,
-            right,
-            excludes_min,
-            excludes_max,
-        ));
-    }
+    let written = written_ends(&left, &right);
     let (left, right) = checked_range_endpoints(left, right, |im| im == 0.0)?;
-    Ok(match (left.view(), right.view()) {
+    let range = match (left.view(), right.view()) {
         (ValueView::Int(a), ValueView::Int(b)) => int_range(a, b, excludes_min, excludes_max),
         (ValueView::Int(a), ValueView::Num(b))
             if b == f64::INFINITY && !excludes_min && !excludes_max =>
@@ -392,7 +433,8 @@ pub(crate) fn range_of_endpoints(
             Value::range(a, i64::MAX)
         }
         _ => Value::generic_range(left, right, excludes_min, excludes_max),
-    })
+    };
+    Ok(with_written_ends(range, written))
 }
 
 /// Check if a range endpoint is invalid (Range, Complex, Seq, etc.) and return
@@ -464,11 +506,8 @@ pub(super) fn scalarize_range_endpoint(value: Value) -> Value {
         // An allomorph (IntStr/RatStr/NumStr/…) as a Range endpoint coerces
         // to its numeric value, so `0..<5>` is `0..5` (not a degenerate
         // single-element range over the un-numified Mixin).
-        ValueView::Mixin(inner, mixins)
-            if crate::value::types::allomorph_type_name(inner, mixins).is_some() =>
-        {
-            true
-        }
+        // A number with a role (`1 but R`) counts the same way.
+        ValueView::Mixin(inner, _) => crate::value::types::is_built_in_number(inner),
         // Seq is NOT scalarized here — it must be caught by check_range_invalid_arg
         ValueView::Seq(..) => false,
         _ => false,

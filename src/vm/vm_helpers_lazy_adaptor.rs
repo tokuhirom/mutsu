@@ -202,8 +202,11 @@ impl Interpreter {
                 Err(row) => Ok(Value::array(row)),
             },
             RowCombine::SmartMatch if row.len() != 1 => {
+                if let [left, right] = row.as_slice() {
+                    return self.match_element_value(left, right);
+                }
                 for pair in row.windows(2) {
-                    if !self.vm_try_smart_match(&pair[0], &pair[1])? {
+                    if !self.try_match_element(&pair[0], &pair[1])? {
                         return Ok(Value::FALSE);
                     }
                 }
@@ -409,12 +412,12 @@ impl Interpreter {
                 }
                 let next = idx + args.len();
                 if *grep {
-                    let verdict = self.vm_call_on_value(func.clone(), args.clone(), None);
+                    let verdict = self
+                        .vm_call_on_value(func.clone(), args.clone(), None)
+                        .and_then(|verdict| self.eval_predicate_truthy(&verdict));
                     return match verdict {
-                        Ok(verdict) if self.eval_predicate_truthy(&verdict) => {
-                            Ok(one(vec![Value::array(args)], next))
-                        }
-                        Ok(_) => Ok(one(Vec::new(), next)),
+                        Ok(true) => Ok(one(vec![Value::array(args)], next)),
+                        Ok(false) => Ok(one(Vec::new(), next)),
                         Err(e) if e.is_next() => Ok(one(Vec::new(), next)),
                         Err(e) => Err(e),
                     };

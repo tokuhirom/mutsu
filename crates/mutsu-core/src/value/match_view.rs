@@ -29,6 +29,10 @@ use super::*;
 /// site has to know about cursors. It shares the map with the other internal
 /// keys (`silent_caps`, `capture_alias_map`, `reduce_time_vars`,
 /// `__failed_match__`) and is never exposed through `.hash`/`.list`.
+///
+/// Its presence is what makes the instance a Match. Its value is `False` on
+/// what `Grammar.new` answers, a Match that has matched nothing, and `True` on
+/// every other.
 pub const CURSOR_MATCH_MARKER: &str = "__grammar_cursor__";
 
 /// [`CURSOR_MATCH_MARKER`] interned once, so asking an instance for it is an
@@ -38,6 +42,11 @@ pub fn cursor_match_marker() -> crate::symbol::Symbol {
     static MARKER: std::sync::OnceLock<crate::symbol::Symbol> = std::sync::OnceLock::new();
     *MARKER.get_or_init(|| crate::symbol::Symbol::intern(CURSOR_MATCH_MARKER))
 }
+
+/// Internal attribute marking the cursor a method called as a rule runs on
+/// (`token t { a <b> }` with `method b`): an instance of the grammar whose
+/// `orig`, `from` and `pos` say what the calling rule has matched so far.
+pub const LIVE_CURSOR_MARKER: &str = "__live_cursor__";
 
 /// Internal attribute holding the callable that produced this cursor —
 /// rakudo's `$!regexsub`, which is what `CURSOR_MORE` re-invokes to find the
@@ -67,6 +76,9 @@ pub fn is_capture_list_method(method: &str) -> bool {
             | "flat"
             | "cache"
             | "eager"
+            | "deepmap"
+            | "duckmap"
+            | "nodemap"
             | "reverse"
             | "sort"
             | "unique"
@@ -117,6 +129,33 @@ pub fn match_list_answers_itself(method: &str) -> bool {
     matches!(method, "List" | "Hash")
 }
 
+/// The `Str` of a live cursor with these attributes: the text its rule has
+/// matched so far; empty for what `Grammar.new` answers, whatever attribute
+/// called `str` the grammar declares. `None` for any other instance's.
+// Cost: O(1) for any other instance; else O(p), p = the cursor's position.
+pub fn live_cursor_text(map: &AttrMap) -> Option<String> {
+    if map
+        .get(cursor_match_marker())
+        .is_some_and(|marker| !marker.truthy())
+    {
+        return Some(String::new());
+    }
+    map.get(crate::sym!("__live_cursor__"))?;
+    let place = |name: Symbol| match map.get(name).map(Value::view) {
+        Some(ValueView::Int(at)) => usize::try_from(at).ok(),
+        _ => None,
+    };
+    let from = place(crate::sym!("from"))?;
+    let pos = place(crate::sym!("pos"))?;
+    let orig = map.get(crate::sym!("orig"))?.to_string_value();
+    Some(
+        orig.chars()
+            .skip(from)
+            .take(pos.saturating_sub(from))
+            .collect(),
+    )
+}
+
 impl Value {
     /// Is this value a `Match` instance (regex match object)? True for both
     /// the lazy repr (`ValueRepr::Match`, checked WITHOUT materializing) and
@@ -140,6 +179,22 @@ impl Value {
             i.class_name == crate::sym!("Match")
                 || i.attributes.as_map().contains_key(cursor_match_marker())
         })
+    }
+
+    /// Whether this is a grammar's own object rather than the answer of a
+    /// match: a cursor a method called as a rule runs on, or what
+    /// `Grammar.new` built from no argument of `Match`'s.
+    // Cost: O(1).
+    pub fn is_bare_cursor(&self) -> bool {
+        self.0.as_match_node().is_none()
+            && self.0.is_instance()
+            && self.as_instance().is_some_and(|i| {
+                let map = i.attributes.as_map();
+                map.contains_key(crate::sym!("__live_cursor__"))
+                    || map
+                        .get(cursor_match_marker())
+                        .is_some_and(|marker| !marker.truthy())
+            })
     }
 
     /// Is this value an instance mutsu classifies as an exception purely from
@@ -212,7 +267,14 @@ impl Value {
     }
 
     /// The matched text (`.Str`) as a `Value`, usually `Value::Str`.
+    // Cost: O(1); O(p) for a live cursor, p = its position.
     pub fn match_str_value(&self) -> Option<Value> {
+        if self.0.as_match_node().is_none()
+            && let ValueView::Instance { attributes, .. } = self.view()
+            && let Some(text) = live_cursor_text(&attributes.as_map())
+        {
+            return Some(Value::str(text));
+        }
         self.match_attr("str")
     }
 

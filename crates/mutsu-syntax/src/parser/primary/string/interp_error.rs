@@ -5,6 +5,7 @@
 //! their results. They file it here, and [`interpolate_var`], which every
 //! string parser reads a term through, hands it back.
 
+use super::helpers::non_variable_dollar_perror;
 use super::interp_var::try_interpolate_var;
 use crate::ast::Expr;
 use crate::parser::parse_result::PError;
@@ -57,6 +58,8 @@ pub fn interpolate_var<'a>(
     let read = try_interpolate_var(rest, parts, current);
     match REFUSED.replace(outer) {
         Some(error) => Err(error),
+        // A `$` that names no variable has to be escaped.
+        None if read.is_none() && rest.starts_with('$') => Err(non_variable_dollar_perror()),
         None => Ok(read),
     }
 }

@@ -5,6 +5,7 @@
 //! twins (`any_interp_twins`), reached through the late MRO walk.
 
 use super::*;
+use crate::value::gist::pair_key_gist;
 
 impl Interpreter {
     /// The `.gist` of `target`, rendered element by element through method
@@ -113,6 +114,12 @@ impl Interpreter {
                         let inner = cell.load();
                         collection_contains_instance_seen(&inner, seen, depth + 1)
                     }
+                    // A finite lazy list (`$supply.list`) shows what was pulled.
+                    ValueView::LazyList(list) => list
+                        .pulled_for_gist(crate::runtime::utils::GIST_ELEM_CAP)
+                        .iter()
+                        .flatten()
+                        .any(|v| collection_contains_instance_seen(v, seen, depth + 1)),
                     _ => false,
                 }
             }
@@ -158,9 +165,15 @@ impl Interpreter {
                 {
                     return rendered;
                 }
+                if let Some(text) = interp.wrapped_element_gist(value) {
+                    return text.unwrap_or_else(|err| {
+                        died.get_or_insert(err);
+                        String::new()
+                    });
+                }
                 // Subtrees with no dispatch-needing element render via the pure,
                 // bracket-correct fast path.
-                if !collection_contains_instance(value) {
+                if !interp.gist_is_wrapped() && !collection_contains_instance(value) {
                     return crate::runtime::gist_value(value);
                 }
                 match value.view() {
@@ -221,7 +234,7 @@ impl Interpreter {
                                 // while `%h{True} = 1` gisted correctly.
                                 format!(
                                     "{} => {}",
-                                    gist_item(interp, &map.typed_key(k), died),
+                                    pair_key_gist(&map.typed_key(k), |key| gist_item(interp, key, died)),
                                     gist_item(interp, &map[*k], died)
                                 )
                             })
@@ -236,8 +249,18 @@ impl Interpreter {
                     }
                     ValueView::Pair(k, v) => format!("{} => {}", k, gist_item(interp, v, died)),
                     ValueView::ValuePair(k, v) => {
-                        format!("{} => {}", gist_item(interp, k, died), gist_item(interp, v, died))
+                        let key = pair_key_gist(k, |key| gist_item(interp, key, died));
+                        format!("{} => {}", key, gist_item(interp, v, died))
                     }
+                    // One element past the cap tells `gist_capped` to end in
+                    // `...`.
+                    ValueView::LazyList(list)
+                        if let Some(items) =
+                            list.pulled_for_gist(crate::runtime::utils::GIST_ELEM_CAP + 1) =>
+                    {
+                        format!("({})", gist_capped(interp, items.iter(), " ", died))
+                    }
+                    _ if !collection_contains_instance(value) => crate::runtime::gist_value(value),
                     _ => match interp.render_gist_value(value) {
                         Ok(v) => v,
                         // Only a value with no `gist` falls back in there: this
@@ -261,7 +284,7 @@ impl Interpreter {
                     | ValueView::Hash(..)
                     | ValueView::Pair(..)
                     | ValueView::ValuePair(..)
-            ) && collection_contains_instance(target)
+            ) && (self.gist_is_wrapped() || collection_contains_instance(target))
             {
                 // `gist_item` is a plain recursion: a circular container would
                 // run it until the process aborted on a stack overflow. Render

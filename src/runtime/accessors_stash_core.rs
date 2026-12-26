@@ -22,10 +22,15 @@ impl Interpreter {
     // Cost: O(1) for a non-`&` key; O(log n), n = rakudo's core sub names, for
     // a name that is not a built-in;
     // otherwise one `user_declares_routine` probe plus one `&name` resolution.
-    pub(super) fn core_stash_member(&self, package_name: &str, key: &str) -> Option<Value> {
+    pub(crate) fn core_stash_member(&self, package_name: &str, key: &str) -> Option<Value> {
         if key == "$_" {
             // The setting's own topic, which only a program that names it sets.
-            let topic = self.env.get("CORE::_").map(Value::deref_container);
+            let topic = self
+                .env
+                .get("CORE::_")
+                .cloned()
+                .or_else(|| self.get_our_var("CORE::_"))
+                .map(|topic| topic.deref_container());
             return Some(topic.unwrap_or_else(|| Value::package(crate::sym!("Any"))));
         }
         let Some(bare) = key.strip_prefix('&') else {

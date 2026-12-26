@@ -216,6 +216,12 @@ impl Registry {
             // The per-name gate is raised before the general flag, so a reader
             // that sees the flag never sees an empty name set.
             crate::runtime::raw_invocant::note_raw_invocant_method_name(name);
+            // `$x!p` calls the method under the name `!p`.
+            if defs.iter().any(|def| def.is_private) {
+                crate::runtime::raw_invocant::note_raw_invocant_method_name(Symbol::intern(
+                    &format!("!{name}"),
+                ));
+            }
         }
         if !self.any_raw_invocant_method && declares_raw {
             self.any_raw_invocant_method = true;
@@ -455,6 +461,24 @@ impl Registry {
     pub(crate) fn user_methods_mut(&mut self, owner: Symbol, name: Symbol) -> Option<&mut [MethodDef]> {
         let entry = self.method_entries.get_mut(&MethodEntryKey { owner, name })?;
         Some(entry.user_candidates.make_mut().as_mut_slice())
+    }
+
+    /// Put back the `rows` whose name has no user candidate of `owner` now.
+    // Cost: O(r), r = rows.
+    pub(crate) fn restore_missing_methods(
+        &mut self,
+        owner: Symbol,
+        rows: Vec<(Symbol, Vec<MethodDef>)>,
+    ) {
+        for (name, defs) in rows {
+            let present = self
+                .method_entries
+                .get(&MethodEntryKey { owner, name })
+                .is_some_and(|entry| !entry.user_candidates.is_empty());
+            if !present && !defs.is_empty() {
+                self.set_user_methods(owner, name, defs);
+            }
+        }
     }
 
     /// Snapshots every user-owned row `owner` currently has, for rollback

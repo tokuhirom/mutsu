@@ -193,7 +193,7 @@ pub(crate) fn rebless_datetime_result(
     }
     let merged = (**original_attrs).clone();
     for key in [
-        "year", "month", "day", "hour", "minute", "second", "timezone", "epoch",
+        "year", "month", "day", "hour", "minute", "second", "timezone",
     ] {
         if let Some(value) = attributes.as_map().get(key) {
             merged.insert(key.to_string(), value.clone());
@@ -236,7 +236,7 @@ pub(crate) fn rebless_date_result(
         return result;
     }
     let merged = (**original_attrs).clone();
-    for key in ["year", "month", "day", "days"] {
+    for key in ["year", "month", "day"] {
         if let Some(value) = attributes.as_map().get(key) {
             merged.insert(key.to_string(), value.clone());
         }
@@ -253,6 +253,24 @@ pub(crate) fn rebless_date_result(
     )
 }
 
+/// The count of a `Date` shift: a native int, which takes an Int and nothing
+/// else.
+// Cost: O(1).
+fn native_count(value: &Value) -> Result<i64, RuntimeError> {
+    match value.view() {
+        ValueView::Int(n) => Ok(n),
+        ValueView::Bool(b) => Ok(i64::from(b)),
+        ValueView::Enum { value, .. } => Ok(value.as_i64()),
+        ValueView::ContainerRef(_) => native_count(&value.deref_container()),
+        ValueView::Package(name) => Err(RuntimeError::new(format!(
+            "Cannot unbox a type object ({name}) to int."
+        ))),
+        _ => Err(crate::runtime::nqp_ops_coerce::cannot_unbox(
+            "integer", value,
+        )),
+    }
+}
+
 /// Date.later / Date.earlier
 fn date_later_earlier(
     year: i64,
@@ -267,7 +285,7 @@ fn date_later_earlier(
     let mut d = day;
 
     let mut apply_pair = |key: &str, value: &Value| -> Result<(), RuntimeError> {
-        let amount = value.to_f64() as i64 * sign;
+        let amount = native_count(value)? * sign;
         let key_str = normalize_unit(key);
         match key_str.as_str() {
             "day" | "days" => {

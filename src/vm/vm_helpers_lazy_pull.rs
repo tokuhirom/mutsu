@@ -1,4 +1,5 @@
 use super::*;
+use crate::runtime::utils::is_dynamic_name;
 
 /// Whether the env entry with the name of slot `i` of a `gather` body is
 /// another variable than the slot's: an enclosing one, or one of the body's
@@ -89,6 +90,7 @@ impl Interpreter {
         list: &LazyList,
         needed: usize,
     ) -> Result<Option<Vec<Value>>, RuntimeError> {
+        crate::runtime::utils::refuse_permutations(list)?;
         // Check cache first
         {
             let cache = list.cache.lock().unwrap();
@@ -223,6 +225,7 @@ impl Interpreter {
         // Determine starting IP and locals from coroutine state or fresh start
         let mut ip;
         let has_prior_state;
+        let mut own_dynamics = Vec::new();
 
         if let Some(ref coro_mutex) = list.coroutine {
             let coro = coro_mutex.lock().unwrap();
@@ -236,9 +239,11 @@ impl Interpreter {
                     .extend(coro.inline_given_scopes.iter().cloned());
                 let puller = self.env().clone();
                 *self.env_mut() = coro.env.clone();
-                self.inherit_puller_dynamics(&puller);
                 self.async_state.gather_for_loop_resume = coro.for_loop_resume.clone();
                 self.async_state.suspended_registries = coro.registries.clone();
+                self.async_state.suspended_loop_scopes = coro.loop_scopes.clone();
+                own_dynamics.clone_from(&coro.own_dynamics);
+                self.inherit_resuming_puller_dynamics(&puller, &own_dynamics);
                 has_prior_state = true;
             } else {
                 // Fresh start (scoped overlay over the gather's captured env; see
@@ -329,6 +334,14 @@ impl Interpreter {
             .async_state
             .lazy_pull_entry_routine_depth
             .replace(self.lazy_pull_routine_depth());
+        let saved_body_dynamics =
+            self.async_state
+                .gather_body_dynamics
+                .replace(super::GatherBodyDynamics {
+                    code: cc.ops.as_ptr() as usize,
+                    loop_depth: self.topic_state.loop_local_vars.len(),
+                    names: own_dynamics,
+                });
         let saved_loop_depth = self
             .async_state
             .lazy_pull_entry_loop_depth
@@ -428,6 +441,11 @@ impl Interpreter {
         self.async_state.lazy_pull_entry_call_depth = saved_pull_depth;
         self.async_state.lazy_pull_entry_routine_depth = saved_routine_depth;
         self.async_state.lazy_pull_entry_loop_depth = saved_loop_depth;
+        let own_dynamics = std::mem::replace(
+            &mut self.async_state.gather_body_dynamics,
+            saved_body_dynamics,
+        )
+        .map_or_else(Vec::new, |own| own.names);
         self.async_state.take_defer_to_op_end = saved_take_defer_to_op_end;
         self.async_state.lazy_take_boundary_defer = saved_lazy_take_boundary_defer;
         // The body may finish (or error) with the deferred-suspension flag
@@ -440,7 +458,10 @@ impl Interpreter {
         // Sync locals back to env, by their pre-interned symbols (this runs
         // once per pull).
         for (i, name) in cc.locals.iter().enumerate() {
-            if slot_hides_env_variable(&cc, i) {
+            // Each write of a dynamic variable goes to the env, where callees
+            // look it up. One whose block is suspended has left the env, and
+            // its slot must not put it back there for good.
+            if slot_hides_env_variable(&cc, i) || is_dynamic_name(name) {
                 continue;
             }
             let value = self.locals[i].clone();
@@ -469,6 +490,8 @@ impl Interpreter {
                 running_collector: None,
                 parked_calls,
                 registries: std::mem::take(&mut self.async_state.suspended_registries),
+                loop_scopes: std::mem::take(&mut self.async_state.suspended_loop_scopes),
+                own_dynamics,
             };
             if let Some(ref coro_mutex) = list.coroutine {
                 *coro_mutex.lock().unwrap() = coro_state;

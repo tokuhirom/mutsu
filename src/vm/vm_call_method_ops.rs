@@ -193,6 +193,7 @@ impl Interpreter {
                 // and $.a, since the latter will itemize" for the DEFAULT,
                 // read-only accessor).
                 let out = if attr.as_ref().is_some_and(|a| a.is_rw) {
+                    out.note_read_empty();
                     out
                 } else {
                     Self::accessor_read_value('$', out)
@@ -621,6 +622,7 @@ impl Interpreter {
             .filter(|source| !source.contains('\0'))
             .map(str::to_string);
         self.dispatch.set_pending_call_arg_sources(arg_sources);
+        self.note_native_method_args(&name, arity);
         let target = self.stack.pop().ok_or_else(|| {
             RuntimeError::new("Interpreter stack underflow in CallMethod target".to_string())
         })?;
@@ -728,7 +730,7 @@ impl Interpreter {
         }
         crate::vm::vm_render_guards::metarole_render_failure(method, &target)?;
         if super::vm_render_guards::renders_itemized_raku(method, &target)
-            && let Some(rendered) = self.raku_repr_with_dispatch(&target)
+            && let Some(rendered) = self.raku_repr_with_dispatch(&target)?
         {
             self.stack.push(Value::str(rendered));
             return Ok(());
@@ -1017,6 +1019,11 @@ impl Interpreter {
         } else {
             target
         };
+        let args = if skip_native {
+            args
+        } else {
+            self.counts_read_ahead(&target, method_sym, args)?
+        };
         // An `Array` with a lazy tail reads its elements through its lazy
         // view, and answers identity questions itself (ADR-19760 §6).
         let receiver = target.clone();
@@ -1089,7 +1096,7 @@ impl Interpreter {
             // not-yet-run `.map` Seqs (`(gather {...}).map({ (1, 2).map(...) })`),
             // which a renderer or `.flat` would read as empty (#21996).
             if crate::builtins::method_table::seq_touch_call::reads_nested(&reified, method) {
-                self.reify_nested_map_grep_for_read(&reified)?;
+                self.reify_nested_for_method(&reified, method)?;
             }
             reified
         } else {
@@ -1122,20 +1129,11 @@ impl Interpreter {
             return Ok(());
         }
         // Convert HyperSeq/RaceSeq to List for method dispatch
+        self.run_hyper_stage_for(&target, method)?;
         let target = if target.is_lazy_match_value() {
             target
         } else {
-            match target.view() {
-                ValueView::HyperSeq(items) | ValueView::RaceSeq(items)
-                    if !crate::builtins::method_table::hyper_seq_answers_as_itself(method) =>
-                {
-                    Value::array_with_kind(
-                        crate::value::Value::array_arc(items.to_vec()),
-                        crate::value::ArrayKind::List,
-                    )
-                }
-                _ => target,
-            }
+            crate::builtins::method_table::hyper_seq_invocant(target, name.hyper_read_name(method))?
         };
         // `.+WHAT` / `.*WHAT` on a MOP macro is refused by the parser
         // (ADR-22082 D3); a quoted or dynamic name is an ordinary method.
@@ -1565,9 +1563,28 @@ pub(super) struct MethodName<'a> {
     /// pseudo-method name (`WHAT`, `DEFINITE`, ...) is an ordinary method
     /// rather than a macro.
     pub(super) quoted: bool,
+    /// The arguments the call site knows to be native values
+    /// (`CompiledCode::native_method_args`).
+    pub(super) native_args: &'a [(u32, crate::symbol::Symbol)],
 }
 
 impl Interpreter {
+    /// Tell the dispatch which arguments of the pending method call are native
+    /// values. A site without one says nothing.
+    // Cost: O(1) without a native argument, else O(a), a = arguments.
+    #[inline]
+    pub(super) fn note_native_method_args(&mut self, name: &MethodName<'_>, arity: usize) {
+        if !name.native_args.is_empty() {
+            let names = match self.dispatch.call_arg_sources.take() {
+                Some(sources) => (**sources).clone(),
+                None => vec![None; arity],
+            };
+            let sources =
+                crate::opcode::ArgSourceNames::with_natives(names, name.native_args.to_vec());
+            self.dispatch.call_arg_sources = Some(std::sync::Arc::new(sources));
+        }
+    }
+
     /// `Mu.perl` is `self.raku` (ADR-11276 §9.152): the name a `CallMethod` or
     /// `CallMethodMut` dispatches, read off the receiver below the `arity`
     /// arguments on the stack. A modified call (`.^perl`, `.+perl`) keeps its
@@ -1596,6 +1613,7 @@ impl Interpreter {
             raw: sym.as_str(),
             sym,
             quoted: name.quoted,
+            native_args: name.native_args,
         }
     }
 }
@@ -1607,6 +1625,21 @@ impl<'a> MethodName<'a> {
             raw: crate::vm::vm_value_helpers::const_str(code, idx),
             sym: code.const_sym(idx),
             quoted,
+            native_args: code.native_method_args(idx),
+        }
+    }
+
+    /// The name that says how this call, of `method` with its modifier
+    /// applied (`^name`), reads a hyper or race sequence. An
+    /// explicit `.list` has had its receiver listed by
+    /// `OpCode::ConsumeReifiedSeq`, so an unquoted `list` that still finds the
+    /// sequence is the contextualizer `@$s`, which caches it (#24310).
+    // Cost: O(1).
+    pub(super) fn hyper_read_name<'m>(&self, method: &'m str) -> &'m str {
+        if method == "list" && !self.quoted {
+            "cache"
+        } else {
+            method
         }
     }
 
@@ -1617,6 +1650,7 @@ impl<'a> MethodName<'a> {
             raw,
             sym: crate::symbol::Symbol::intern(raw),
             quoted: true,
+            native_args: &[],
         }
     }
 }

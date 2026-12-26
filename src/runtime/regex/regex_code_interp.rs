@@ -15,6 +15,24 @@ use super::super::*;
 pub(in crate::runtime) use crate::regex_syntax::code_interp::code_interp_close;
 
 
+/// The regex source a code interpolation answered, and the scope a `Regex`
+/// value closed over.
+pub(super) type InterpolatedSource = (String, Option<std::sync::Arc<crate::value::ValueMap>>);
+
+/// `parsed`, matched in the scope the interpolated `Regex` closed over.
+// Cost: O(1) without a scope; else the clone of the pattern's top level.
+pub(super) fn scoped_interpolation(
+    parsed: std::sync::Arc<RegexPattern>,
+    scope: Option<std::sync::Arc<crate::value::ValueMap>>,
+) -> std::sync::Arc<RegexPattern> {
+    match scope {
+        Some(scope) => std::sync::Arc::new(RegexPattern::single_token(
+            RegexAtom::CaptureIsolatedGroupScoped((*parsed).clone(), scope),
+        )),
+        None => parsed,
+    }
+}
+
 impl Interpreter {
     /// The env a regex code interpolation (`<{ code }>`, `$( code )`,
     /// `@( code )`) runs over: the match-time env (`make_regex_eval_env`)
@@ -61,7 +79,8 @@ impl Interpreter {
     /// escaped literal (`list: false`) or as an alternation over its elements
     /// (`list: true`), prefixed with `:i` under `ignore_case`. `None` when the
     /// code throws; the error is parked in `PENDING_REGEX_ERROR` for the match
-    /// entry point to re-raise.
+    /// entry point to re-raise. A `Regex` result comes with the scope it closed
+    /// over, which its pattern is matched in ([`scoped_interpolation`]).
     ///
     /// Cost: O(n + r) plus the code's own run, n = the subject's length (the
     /// topic string), r = the result's rendered length.
@@ -73,7 +92,7 @@ impl Interpreter {
         caps: &RegexCaptures,
         chars: &[char],
         ignore_case: bool,
-    ) -> Option<String> {
+    ) -> Option<InterpolatedSource> {
         let target: String = chars.iter().collect();
         let env = self.regex_code_interp_env(code, caps, &target);
         // The list form reads the code's value as a list: a lazy result
@@ -95,6 +114,13 @@ impl Interpreter {
             }
         };
         let mut pattern = String::from(if ignore_case { ":i " } else { "" });
+        // A named regex is the regex it stands for (`$(&g)`).
+        let value = if list {
+            value
+        } else {
+            self.interpolated_regex_value(value.into_deref())
+        };
+        let mut scope = None;
         if list {
             // `.list` of a not-yet-run `.map`/`.grep` is a List that reifies
             // as it is read (#21063): read it whole before walking it.
@@ -109,6 +135,7 @@ impl Interpreter {
         } else if let ValueView::Regex(_) | ValueView::RegexWithAdverbs(_) = value.view() {
             // A `Regex` value is matched as a pattern, as `<$re>` does.
             pattern.push_str(&regex_alternation_sources(&value, as_regex)[0]);
+            scope = value.regex_closure_scope();
         } else if as_regex {
             pattern.push_str(&value.to_string_value());
         } else {
@@ -121,7 +148,7 @@ impl Interpreter {
                 pattern.push_str(&crate::runtime::regex_parse_modifier::escape_regex_scalar_literal(&text));
             }
         }
-        Some(pattern)
+        Some((pattern, scope))
     }
 
 
@@ -145,7 +172,7 @@ impl Interpreter {
     ) -> Option<std::sync::Arc<RegexPattern>> {
         let (ignore_case, rule_pkg) = context;
         self.with_regex_rule_package_context(rule_pkg, |interp| {
-            let source = interp.regex_code_interp_pattern(
+            let (source, scope) = interp.regex_code_interp_pattern(
                 code,
                 list,
                 as_regex,
@@ -153,7 +180,7 @@ impl Interpreter {
                 chars,
                 ignore_case,
             )?;
-            interp.parse_regex(&source)
+            Some(scoped_interpolation(interp.parse_regex(&source)?, scope))
         })
     }
 
@@ -198,7 +225,7 @@ impl Interpreter {
         pkg: Symbol,
         ignore_case: bool,
     ) -> Vec<(usize, RegexCaptures)> {
-        let Some(source) = self.with_rule_self(code, chars, pos, pkg, |interp| {
+        let Some((source, scope)) = self.with_rule_self(code, chars, pos, pkg, |interp| {
             interp.regex_code_interp_pattern(
                 code,
                 list,
@@ -213,6 +240,7 @@ impl Interpreter {
         let Some(parsed) = self.parse_regex(&source) else {
             return Vec::new();
         };
+        let parsed = scoped_interpolation(parsed, scope);
         self.regex_code_interp_pattern_ends(&parsed, chars, pos, pkg)
     }
 }

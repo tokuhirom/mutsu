@@ -64,6 +64,9 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
         if !crate::parser::primary::is_first_in_source(input) {
             return Err(too_late_to_switch_version());
         }
+        if let Some(error) = super::pragma_args::unsupported_version_error(version_token, r) {
+            return Err(error);
+        }
         let version = normalize_language_version(version_token);
         super::super::simple::set_current_language_version(&version);
         let (r, _) = ws(r)?;
@@ -364,6 +367,14 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
         }
         (_, arg) => arg,
     };
+    if (arg.is_some() || !use_tags.is_empty())
+        && let Some(error) = super::pragma_args::no_args_error(&module)
+    {
+        return Err(error);
+    }
+    if module == "lib" && arg.is_none() && use_tags.is_empty() {
+        return Err(super::pragma_args::lib_none_error());
+    }
     let (rest, _) = ws(rest)?;
     let (rest, _) = opt_char(rest, ';');
     // `use experimental :macros` (removed in Rakudo 2026.09) or any other
@@ -693,7 +704,7 @@ fn parse_use_smiley_pragma<'a>(input: &'a str, pragma_name: &'a str) -> PResult<
         attrs.insert(
             "message",
             crate::ast::compile_error::ErrAttr::str(format!(
-                "Must use one of :D, :U, :_ with '{}' pragma",
+                "'{}' pragma expects one parameter out of :D, :U or :_.",
                 pragma_name
             )),
         );
@@ -702,7 +713,10 @@ fn parse_use_smiley_pragma<'a>(input: &'a str, pragma_name: &'a str) -> PResult<
             attrs,
         );
         return Err(PError::fatal_with_exception(
-            format!("Must use one of :D, :U, :_ with '{}' pragma", pragma_name),
+            format!(
+                "'{}' pragma expects one parameter out of :D, :U or :_.",
+                pragma_name
+            ),
             Box::new(ex),
         ));
     }
@@ -711,7 +725,7 @@ fn parse_use_smiley_pragma<'a>(input: &'a str, pragma_name: &'a str) -> PResult<
     if !rest.starts_with(':') {
         // String argument like `use variables "bar"` → X::Pragma::UnknownArg
         let (r, arg_expr) = expression(rest)?;
-        let arg_str = format!("{:?}", arg_expr);
+        let arg_str = rest[..rest.len() - r.len()].trim_end().to_string();
         let mut attrs = crate::ast::compile_error::ErrAttrs::new();
         attrs.insert(
             "name",
@@ -732,7 +746,7 @@ fn parse_use_smiley_pragma<'a>(input: &'a str, pragma_name: &'a str) -> PResult<
         attrs.insert(
             "message",
             crate::ast::compile_error::ErrAttr::str(format!(
-                "Unknown argument '{}' to '{}' pragma",
+                "Unknown argument '{}' specified with the '{}' pragma.",
                 arg_val, pragma_name
             )),
         );
@@ -740,9 +754,11 @@ fn parse_use_smiley_pragma<'a>(input: &'a str, pragma_name: &'a str) -> PResult<
             Symbol::intern("X::Pragma::UnknownArg"),
             attrs,
         );
-        let _ = r;
         return Err(PError::fatal_with_exception(
-            format!("Unknown argument '{}' to '{}' pragma", arg_val, pragma_name),
+            format!(
+                "Unknown argument '{}' specified with the '{}' pragma.",
+                arg_val, pragma_name
+            ),
             Box::new(ex),
         ));
     }
@@ -779,7 +795,10 @@ fn parse_use_smiley_pragma<'a>(input: &'a str, pragma_name: &'a str) -> PResult<
             attrs,
         );
         return Err(PError::fatal_with_exception(
-            format!("Must use one of :D, :U, :_ with '{}' pragma", pragma_name),
+            format!(
+                "'{}' pragma expects one parameter out of :D, :U or :_.",
+                pragma_name
+            ),
             Box::new(ex),
         ));
     }
@@ -859,7 +878,16 @@ fn parse_use_smiley_pragma<'a>(input: &'a str, pragma_name: &'a str) -> PResult<
 
 /// Parse `use variables :D/:U/:_` pragma.
 fn parse_use_variables_pragma(input: &str) -> PResult<'_, Stmt> {
-    parse_use_smiley_pragma(input, "variables")
+    let result = parse_use_smiley_pragma(input, "variables")?;
+    if let Stmt::Use {
+        arg: Some(Expr::Literal(lit)),
+        ..
+    } = &result.1
+        && let crate::ast::LitView::Str(smiley) = lit.view()
+    {
+        super::super::simple::set_variables_pragma(smiley);
+    }
+    Ok(result)
 }
 
 /// Parse `use attributes :D/:U/:_` pragma.
@@ -1035,6 +1063,11 @@ pub(in crate::parser::stmt) fn no_stmt(input: &str) -> PResult<'_, Stmt> {
         let (r, expr) = expression(rest)?;
         (r, Some(expr))
     };
+    if arg.is_some()
+        && let Some(error) = super::pragma_args::no_args_error(&module)
+    {
+        return Err(error);
+    }
 
     let (rest, _) = ws(rest)?;
     let (rest, _) = opt_char(rest, ';');

@@ -45,6 +45,8 @@ impl Interpreter {
             crate::vm::vm_local_cell_adoption::bind_source_local_slot(code, source_slot, "_")
         {
             self.locals[slot] = container.clone();
+            // `Int $_ is copy`: the type is checked by what writes the cell.
+            self.register_slot_cell_constraint(code, Some(slot as u32), &container, "_");
         }
         self.env_mut().insert_sym(topic, container.clone());
         // The cell is the link: a write by name would reach the topic of a loop

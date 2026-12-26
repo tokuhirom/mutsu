@@ -178,6 +178,7 @@ fn method_decl_body_with_my(
 
     let at = rest;
     let (rest, mut traits) = super::super::sub::parse_sub_traits(at)?;
+    crate::parser::stmt::decl::warn_repeated_routine(&traits.source_traits, name_start);
     super::super::will_complain::refuse_routine(&traits.custom_traits, "a method", &name, at)?;
     super::super::sub::refuse_on_non_operator(
         &traits,

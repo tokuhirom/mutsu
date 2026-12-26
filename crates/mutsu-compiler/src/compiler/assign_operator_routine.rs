@@ -8,8 +8,11 @@
 
 use super::Compiler;
 use crate::ast::{Expr, ParamDef, Stmt};
-use crate::rakuast::compound::expansion::build_compound_assign_expr;
+use crate::rakuast::compound::expansion::{
+    build_compound_assign_expr, build_custom_compound_assign_expr,
+};
 use crate::rakuast::compound::op::CompoundAssignOp;
+use crate::rakuast::compound::set::{build_set_compound_assign_expr, set_op_from_spelling};
 use crate::token_kind::TokenKind;
 
 const TARGET: &str = "__mutsu_assign_op_target";
@@ -28,11 +31,23 @@ fn assigned_operator(name: &str) -> Option<&str> {
     crate::rakuast::hyper_assign::assignment_metaop_base(op)
 }
 
-/// Whether a declaration of `name` replaces a derived assignment operator.
+/// Whether a declaration of `name` replaces a derived assignment operator, or
+/// the Unicode operator one is derived from.
 // Cost: O(k), k = length of `name`.
-pub fn declares_assign_operator(name: &str) -> bool {
-    assigned_operator(name.trim_start_matches('&')).is_some()
+pub fn replaces_assign_operator(name: &str) -> bool {
+    let name = name.trim_start_matches('&');
+    assigned_operator(name).is_some()
+        || UNICODE_OPERATORS
+            .iter()
+            .any(|(_, _, routine)| *routine == name)
 }
+
+/// The Unicode spelling of an operator, the operator it is, and its routine.
+const UNICODE_OPERATORS: [(&str, &str, &str); 3] = [
+    ("×", "*", "infix:<×>"),
+    ("÷", "/", "infix:<÷>"),
+    ("−", "-", "infix:<−>"),
+];
 
 impl Compiler {
     /// `infix:<+=>($x, 5)` over a variable is the assignment `$x += 5`.
@@ -45,7 +60,8 @@ impl Compiler {
         ] = args
             && !matches!(source, Expr::Unary { .. })
             && !matches!(source, Expr::Binary { op, .. } if *op == TokenKind::FatArrow)
-            && let Some(op) = assigned_operator(name).and_then(CompoundAssignOp::from_op_name)
+            && let Some(op) = assigned_operator(name)
+                .and_then(|op| CompoundAssignOp::from_op_name(self.ascii_operator(op)))
         {
             return build_compound_assign_expr(target.clone(), op, source.clone()).ok();
         }
@@ -55,12 +71,30 @@ impl Compiler {
         })
     }
 
+    /// `*` for `×`, `/` for `÷` and `-` for `−`, unless the program has an
+    /// operator of that name of its own.
+    // Cost: O(1).
+    fn ascii_operator<'n>(&self, op: &'n str) -> &'n str {
+        let Some((_, ascii, routine)) = UNICODE_OPERATORS.iter().find(|(name, ..)| *name == op)
+        else {
+            return op;
+        };
+        let own = !self.fold_ctx.derives_assign_operator(routine)
+            || super::compile_inputs::is_imported_function(routine);
+        if own { op } else { ascii }
+    }
+
     /// The operator under the `=` of `name`, when `name` is an assignment
     /// operator the program neither declares nor imports.
     // Cost: O(k), k = length of `name`, for any other name.
     pub(super) fn derived_assign_operator<'n>(&self, name: &'n str) -> Option<&'n str> {
-        let base = assigned_operator(name)?;
-        CompoundAssignOp::from_op_name(base)?;
+        let base = self.ascii_operator(assigned_operator(name)?);
+        if CompoundAssignOp::from_op_name(base).is_none()
+            && set_op_from_spelling(base).is_none()
+            && !mutsu_syntax::core_infix_names::rakudo_declares_infix(base)
+        {
+            return None;
+        }
         let derived = self.fold_ctx.derives_assign_operator(name)
             && !super::compile_inputs::is_imported_function(name);
         derived.then_some(base)
@@ -70,19 +104,22 @@ impl Compiler {
     /// program declares or imports a routine of that name.
     // Cost: O(k), k = length of `name`, for any other name.
     pub(super) fn assign_operator_block(&self, name: &str) -> Option<Expr> {
-        let op = CompoundAssignOp::from_op_name(self.derived_assign_operator(name)?)?;
+        let op = self.derived_assign_operator(name)?;
         let param = |name: &str| {
             let mut param = ParamDef::blank(name.to_string());
             param.sigilless = true;
             param.block_param = true;
             param
         };
-        let assignment = build_compound_assign_expr(
-            Expr::BareWord(TARGET.to_string()),
-            op,
-            Expr::BareWord(SOURCE.to_string()),
-        )
-        .ok()?;
+        let target = Expr::BareWord(TARGET.to_string());
+        let source = Expr::BareWord(SOURCE.to_string());
+        let assignment = if let Some(op) = CompoundAssignOp::from_op_name(op) {
+            build_compound_assign_expr(target, op, source).ok()?
+        } else if let Some(set_op) = set_op_from_spelling(op) {
+            build_set_compound_assign_expr(target, set_op, source)
+        } else {
+            build_custom_compound_assign_expr(target, op.to_string(), source).ok()?
+        };
         Some(Expr::AnonSubParams {
             params: vec![TARGET.to_string(), SOURCE.to_string()],
             param_defs: vec![param(TARGET), param(SOURCE)],

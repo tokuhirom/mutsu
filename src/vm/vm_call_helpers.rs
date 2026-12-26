@@ -6,7 +6,7 @@ use crate::runtime::types::BARE_NAMED_SOURCE;
 use crate::symbol::Symbol;
 
 /// A call site's argument-source names, shared between the call op and the callee.
-pub(super) type SharedArgNames = std::sync::Arc<Vec<Option<String>>>;
+pub(super) type SharedArgNames = std::sync::Arc<crate::opcode::ArgSourceNames>;
 
 impl Interpreter {
     /// Convert a named-flavour Pair into the positional flavour; a no-op for
@@ -151,7 +151,7 @@ impl Interpreter {
         arg_sources_idx: Option<u32>,
     ) -> Option<Vec<Option<String>>> {
         self.decode_arg_sources_shared(code, arg_sources_idx)
-            .map(|(names, _)| (*names).clone())
+            .map(|(names, _)| (**names).clone())
     }
 
     /// [`Self::decode_arg_sources`] sharing the call site's names: they are
@@ -231,7 +231,10 @@ impl Interpreter {
                             .filter(|n| !syms.iter().any(|sym| sym.with_str(|s| s == n.as_str())))
                     })
                     .collect();
-                std::sync::Arc::new(names)
+                std::sync::Arc::new(crate::opcode::ArgSourceNames::with_natives(
+                    names,
+                    decode.names.natives().to_vec(),
+                ))
             };
             // Every slotted source readonly: the list is a function of the
             // site alone, kept on its decode (#18267).
@@ -305,7 +308,7 @@ impl Interpreter {
     /// Data-driven from the per-type method tables (`builtin_type_method_names`,
     /// the same lists `.^methods`/`.^can` use) intersected with the type's MRO —
     /// NOT a hard-coded per-method count. Returns 1 for a user `Instance` (its
-    /// candidates come from `resolve_all_methods_with_owner`) or when only one
+    /// candidates come from the former per-level MRO walk) or when only one
     /// level (or none — caller keeps the single native result) defines it.
     pub(crate) fn builtin_mro_method_candidate_count(
         &mut self,
@@ -532,8 +535,8 @@ pub(super) fn spread_call_args_by_syntax_shared(
         return (raw_args, decoded_sources.map(|(names, _)| names));
     };
     let (args, sources) =
-        spread_call_args_by_syntax(code, raw_args, arg_sources_idx, Some((*names).clone()));
-    (args, sources.map(std::sync::Arc::new))
+        spread_call_args_by_syntax(code, raw_args, arg_sources_idx, Some((**names).clone()));
+    (args, sources.map(crate::opcode::ArgSourceNames::shared))
 }
 
 /// `args` with each `|slip` position the call site's descriptor marks
@@ -710,7 +713,7 @@ pub(crate) fn arg_sources_name_any(code: &CompiledCode, arg_sources_idx: Option<
 }
 
 /// Decode the source half of an argument descriptor. Named arguments use
-/// `[FALSE, source]` so this helper keeps their source name/slot visible
+/// `[FALSE, source]` and native values `[TYPE, source]`, so this helper keeps their source name/slot visible
 /// to rw writeback and container-sharing checks.
 pub(super) fn decode_arg_source_entry(item: &Value) -> Option<(String, Option<u32>)> {
     match item.view() {
@@ -723,9 +726,9 @@ pub(super) fn decode_arg_source_entry(item: &Value) -> Option<(String, Option<u3
             Some((name.clone(), slot))
         }
         ValueView::Array(items, ..)
-            if items
-                .first()
-                .is_some_and(|marker| matches!(marker.view(), ValueView::Bool(false))) =>
+            if items.first().is_some_and(|marker| {
+                matches!(marker.view(), ValueView::Bool(false) | ValueView::Str(_))
+            }) =>
         {
             items.get(1).and_then(decode_arg_source_entry)
         }
@@ -802,7 +805,11 @@ pub(super) fn unwrap_var_ref_arg(value: Value) -> Value {
         let plain = unwrap_var_ref_value(inner.clone()).deref_container();
         return Value::pair(key.to_string(), plain);
     }
-    unwrap_var_ref_value(value)
+    match value.as_varref() {
+        Some((_, inner, _)) if inner.is_container_ref() => inner.clone().deref_container(),
+        Some((_, inner, _)) => inner.clone(),
+        None => value,
+    }
 }
 
 /// The atomic scalar helpers (`__mutsu_atomic_*_var`, `__mutsu_cas_var`,
@@ -914,6 +921,14 @@ pub(super) fn decoded_arg_sources(
                     })
             })
             .collect();
+        let natives = items
+            .iter()
+            .enumerate()
+            .filter_map(|(i, item)| {
+                let native = crate::opcode::arg_descriptor::arg_source_native_type(item)?;
+                Some((i as u32, native))
+            })
+            .collect();
         Some(crate::opcode::ArgSourceDecode {
             slots,
             has_slip: decode_arg_slip_positions_at(code, idx).is_some(),
@@ -933,7 +948,7 @@ pub(super) fn decoded_arg_sources(
                     decode_arg_source_entry(source).map(|(name, slot)| (i, name, slot))
                 })
                 .collect(),
-            names: std::sync::Arc::new(names),
+            names: std::sync::Arc::new(crate::opcode::ArgSourceNames::with_natives(names, natives)),
             names_without_slotted: std::sync::OnceLock::new(),
         })
     })

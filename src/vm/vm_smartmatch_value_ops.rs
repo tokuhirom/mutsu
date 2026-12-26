@@ -28,6 +28,7 @@ impl Interpreter {
         if let Some(value) = self.try_user_infix("infix:<%%>", &left, &right)? {
             return Ok(value);
         }
+        let (left, right) = (left.into_deref(), right.into_deref());
         // Two plain `Int`s with a non-zero divisor: `coerce_numeric` and
         // `arith_mod` would land on this same floored modulus
         // (`int_mod_i64`, ADR-0118) after building and dispatching on
@@ -38,6 +39,8 @@ impl Interpreter {
             return Ok(Value::truth(crate::builtins::arith::int_mod_i64(a, b) == 0));
         }
         let (left, right) = self.defined_integer_operands("%%", left, right)?;
+        crate::vm::vm_arith_ops::throw_if_not_a_number(&left)?;
+        crate::vm::vm_arith_ops::throw_if_not_a_number(&right)?;
         let (l, r) = runtime::coerce_numeric(left.clone(), right);
         if !r.truthy() {
             return Ok(RuntimeError::divide_by_zero_failure(
@@ -60,9 +63,10 @@ impl Interpreter {
         if matches!(left.view(), ValueView::Junction { .. })
             || matches!(right.view(), ValueView::Junction { .. })
         {
-            let result = self.eval_binary_with_junctions(left, right, |vm, l, r| {
-                vm.not_divisible_by_values(l, r)
-            })?;
+            // `!%%` is the negation of `%%`: one Bool of the whole Junction.
+            let divisible = self
+                .eval_binary_with_junctions(left, right, |vm, l, r| vm.divisible_by_values(l, r))?;
+            let result = Value::truth(!divisible.truthy());
             self.stack.push(result);
             return Ok(());
         }

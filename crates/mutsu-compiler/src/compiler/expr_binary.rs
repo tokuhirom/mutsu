@@ -289,6 +289,11 @@ impl Compiler {
                     self.code.emit(multi_op(count as u32));
                     return;
                 }
+                let opcode = match opcode {
+                    OpCode::InfixMin { .. } => OpCode::InfixMin { chained: true },
+                    OpCode::InfixMax { .. } => OpCode::InfixMax { chained: true },
+                    other => other,
+                };
                 // `current` is the leftmost non-matching operand
                 if let Some(first) = operands.last() {
                     self.expect_late_writes(&[current, first]);
@@ -541,27 +546,7 @@ impl Compiler {
                 return;
             }
             TokenKind::NotAndThen => {
-                let calls_rhs = Self::andthen_rhs_is_block_literal(right);
-                self.compile_expr(left);
-                self.code.emit(OpCode::SaveTopic);
-                self.code.emit(OpCode::Dup);
-                self.code.emit(OpCode::CallDefined);
-                let jump_undef = self.code.emit(OpCode::JumpIfFalse(0));
-                self.code.emit(OpCode::RestoreTopic);
-                self.code.emit(OpCode::Pop);
-                // Skipping the RHS yields `Empty` -- an empty Slip -- exactly as
-                // the `andthen` arm above does. `Nil` here made `10 notandthen
-                // 42` a one-element list in list context instead of vanishing.
-                let empty_idx = self.code.add_constant(Value::slip(vec![]));
-                self.code.emit(OpCode::LoadConst(empty_idx));
-                let jump_end = self.code.emit(OpCode::Jump(0));
-                self.code.patch_jump(jump_undef);
-                // Like `orelse`, the undefined LHS is the RHS's topic
-                // (`Int notandthen $_.raku` is `"Int"`), and a block or
-                // Whatever-curried RHS is called with it.
-                self.compile_andthen_rhs(right, calls_rhs);
-                self.code.emit(OpCode::RestoreTopic);
-                self.code.patch_jump(jump_end);
+                self.compile_notandthen_chain(left, right);
                 return;
             }
             TokenKind::SmartMatch | TokenKind::BangTilde => {
@@ -848,6 +833,12 @@ impl Compiler {
         // through the container-producing primitive while it still grew the
         // array eagerly would have extended the array at pair-construction
         // time for every out-of-range index.
+        if takes_container && Self::is_outer_entry(right) {
+            self.compile_expr(left);
+            self.compile_outer_entry_cell(right);
+            self.emit_make_pair(mint_named_pair, false);
+            return;
+        }
         if takes_container && matches!(right, Expr::Index { .. }) {
             self.compile_expr(left);
             let saved_av = self.scalar_bind_autovivify;
@@ -875,7 +866,7 @@ impl Compiler {
                 let is_bareword = matches!(left, Expr::BareWord(_));
                 if let Some(name) = var_name {
                     self.compile_expr(left);
-                    let tuple = self.compile_mixin_rhs(right);
+                    let tuple = self.compile_mixin_rhs(right, true);
                     let slot = self.local_map.get(&name).copied();
                     let name_idx = self.code.add_constant(Value::str(name));
                     self.code.emit(OpCode::DoesVar {
@@ -911,10 +902,10 @@ impl Compiler {
             // R(v)`); the `does`+variable path above does the same.
             let opcode = match opcode {
                 OpCode::ButMixin { .. } => OpCode::ButMixin {
-                    tuple: self.compile_mixin_rhs(right),
+                    tuple: self.compile_mixin_rhs(right, false),
                 },
                 OpCode::Does { .. } => OpCode::Does {
-                    tuple: self.compile_mixin_rhs(right),
+                    tuple: self.compile_mixin_rhs(right, true),
                 },
                 other => {
                     self.compile_expr(right);

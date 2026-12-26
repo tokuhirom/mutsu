@@ -11,8 +11,238 @@ use super::vm_var_index_ops::{
     index_needs_target_elems, make_scalar_effective_index_failure, one_element_positional_read,
 };
 use super::*;
+use crate::opcode::compound_store_sites::CompoundStore;
+
+/// What a positional store into a value that is one item addresses.
+pub(crate) enum OneItemStore {
+    /// `$x[0]`, `$x[*-1]`: the item.
+    Item,
+    /// `$x[0, 1]`, `$x[*]`: a slice of so many places. An empty slice stores
+    /// nothing.
+    Slice(usize),
+    /// `%h[*]` of a hash of several pairs, none of which is a container.
+    Pairs,
+}
+
+/// The value of a store into a slice of no places: the empty List.
+// Cost: O(1).
+pub(crate) fn empty_slice_value() -> Value {
+    Value::array_with_kind(Value::array_arc(Vec::new()), ArrayKind::List)
+}
 
 impl Interpreter {
+    /// What `target[index] = v` stores into, for a `target` that is one item.
+    /// Any place but the first is out of range.
+    // Cost: O(1) for an `Int`; else `.elems` and one call per code index, plus
+    // O(k), k = indices.
+    pub(crate) fn one_item_store_target(
+        &mut self,
+        target: &Value,
+        index: &Value,
+    ) -> Result<OneItemStore, RuntimeError> {
+        let index = index.deref_container();
+        let index = match index.descalarize().view() {
+            ValueView::Sub(_) => index.descalarize(),
+            _ => &index,
+        };
+        let out_of_range = |what: &str, at: i64| {
+            Err(RuntimeError::out_of_range_named(
+                what,
+                Value::int(at),
+                "0..0",
+            ))
+        };
+        let (position, what) = match index.view() {
+            // `*` names as many places as the value has elements, of which only
+            // the first is there.
+            ValueView::Whatever => {
+                return Ok(match self.keyed_elems(target) {
+                    Some(0) => OneItemStore::Slice(0),
+                    None | Some(1) => OneItemStore::Slice(1),
+                    Some(_) => OneItemStore::Pairs,
+                });
+            }
+            ValueView::Sub(code) => {
+                let elems = self.one_item_elems(target);
+                (self.one_item_position(&code, elems)?, "Effective index")
+            }
+            _ => (index.clone(), "Index"),
+        };
+        if position.is_range() || position.as_list_items().is_some() {
+            let places = crate::vm::vm_var_assign_index_named::finite_int_range_as_list(&position)
+                .unwrap_or(position);
+            return Ok(OneItemStore::Slice(
+                crate::runtime::utils::value_to_list(&places).len(),
+            ));
+        }
+        match slice_position(&position).unwrap_or_else(|| crate::runtime::to_int(&position)) {
+            0 => Ok(OneItemStore::Item),
+            at => out_of_range(what, at),
+        }
+    }
+
+    /// Whether a variable holding `held` is itself the element the subscript
+    /// after `ip` names when its position is 0 (`$x[0]` of an `Int`). A hash or
+    /// an object is asked only for a positional subscript.
+    // Cost: O(1); O(m) for an instance, m = classes and roles of its type.
+    pub(super) fn variable_is_its_element(
+        &mut self,
+        code: &CompiledCode,
+        ip: usize,
+        held: &Value,
+    ) -> bool {
+        if held.is_nil() || held.is_package_value() || held.is_proxy_value() {
+            return false;
+        }
+        if held.is_one_element_scalar() && !matches!(held.view(), ValueView::Instance { .. }) {
+            return true;
+        }
+        next_subscript_is_positional(code, ip) && self.holds_one_item(held)
+    }
+
+    /// Whether `value` is a container of a defined value that is one item.
+    // Cost: as `variable_is_its_element`.
+    pub(super) fn is_one_item_container(&mut self, value: Option<&Value>) -> bool {
+        let Some(value) = value.filter(|value| value.is_container_ref()) else {
+            return false;
+        };
+        let held = value.deref_container();
+        !held.is_container_ref() && !held.is_proxy_value() && self.holds_one_item(&held)
+    }
+
+    // Cost: O(1); O(m) for an instance, m = classes and roles of its type.
+    fn holds_one_item(&mut self, held: &Value) -> bool {
+        crate::runtime::types::value_is_defined(held)
+            && (held.is_one_element_under_positional_subscript() || self.instance_is_one_item(held))
+    }
+
+    /// `$x[0]` in container mode, the target and the index on the stack top: a
+    /// target that is the container of one item is itself the element, and a
+    /// slice of nothing but position 0 is a List of it. Any other subscript of
+    /// such a target is left to read the value.
+    // Cost: `one_item_store_target`'s; O(k) for a slice, k = positions.
+    pub(super) fn take_one_item_container(
+        &mut self,
+        is_positional: bool,
+        slices: bool,
+    ) -> Result<bool, RuntimeError> {
+        let Some(at) = self.stack.len().checked_sub(2) else {
+            return Ok(false);
+        };
+        if !self.stack[at].is_container_ref() {
+            return Ok(false);
+        }
+        let (target, index) = (self.stack[at].clone(), self.stack[at + 1].clone());
+        if !self.is_one_item_container(Some(&target)) {
+            return Ok(false);
+        }
+        let held = target.deref_container();
+        let element = match is_positional
+            .then(|| self.one_item_store_target(&held, &index))
+            .transpose()
+        {
+            Ok(Some(OneItemStore::Item)) => Some(target),
+            Ok(Some(OneItemStore::Slice(count))) if slices && names_first_only(&index) => Some(
+                Value::array_with_kind(Value::array_arc(vec![target; count]), ArrayKind::List),
+            ),
+            // The read of the value answers, or fails, as a plain subscript.
+            _ => None,
+        };
+        match element {
+            Some(element) => {
+                self.stack.truncate(at);
+                self.stack.push(element);
+                Ok(true)
+            }
+            None => {
+                self.stack[at] = held;
+                Ok(false)
+            }
+        }
+    }
+
+    /// The `.elems` a subscript of `target`, which is one item, goes by.
+    // Cost: O(1) for a core value; a call for an object with its own `elems`.
+    fn one_item_elems(&mut self, target: &Value) -> i64 {
+        match target.view() {
+            ValueView::Hash(items) => items.len() as i64,
+            _ => self.subscripted_elems(target),
+        }
+    }
+
+    /// The refusal of `target[...]:delete` for a defined `target` that is one
+    /// item, or a string of codepoints.
+    // Cost: O(1) for a core value; O(m) for an instance, m = classes and
+    // roles of its type.
+    pub(super) fn refuse_positional_delete(
+        &mut self,
+        target: &Value,
+        index: Option<&Value>,
+    ) -> Result<(), RuntimeError> {
+        let held = target.deref_container();
+        let held = held.descalarize();
+        // `%h[*]:delete` of an empty hash names no element.
+        if index.is_some_and(|index| matches!(index.view(), ValueView::Whatever))
+            && self.keyed_elems(held) == Some(0)
+        {
+            return Ok(());
+        }
+        let refused = match held.view() {
+            ValueView::Uni(_) => true,
+            ValueView::Instance { class_name, .. } => {
+                self.instance_is_one_item(held)
+                    && !self.has_user_method_including_role(class_name.as_str(), "DELETE-POS")
+            }
+            _ => held.is_one_element_under_positional_subscript(),
+        };
+        if refused && crate::runtime::types::value_is_defined(held) {
+            return Err(RuntimeError::new(format!(
+                "Can not remove elements from a {}",
+                crate::value::what_type_name(held)
+            )));
+        }
+        Ok(())
+    }
+
+    /// `$x[0]++`, `$x[*-1]--` where the variable holds the defined value
+    /// `held` that is one item: the values before and after the step. The hash
+    /// of a `%h` is no container, so it is refused. `None` for a variable
+    /// holding anything else, and for a slice.
+    // Cost: `one_item_store_target`'s, plus the step and the assignment.
+    pub(super) fn step_one_item(
+        &mut self,
+        code: &CompiledCode,
+        (name_idx, slot): (u32, Option<u32>),
+        held: &Value,
+        index: &Value,
+        step: CompoundStore,
+    ) -> Result<Option<(Value, Value)>, RuntimeError> {
+        if !crate::runtime::types::value_is_defined(held)
+            || !(held.is_one_element_under_positional_subscript()
+                || self.instance_is_one_item(held))
+        {
+            return Ok(None);
+        }
+        if let OneItemStore::Slice(_) | OneItemStore::Pairs =
+            self.one_item_store_target(held, index)?
+        {
+            return Ok(None);
+        }
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
+        if name.starts_with('%')
+            || self
+                .check_readonly_for_modify_sym(name, code.const_sym(name_idx))
+                .is_err()
+        {
+            let op = step.step_routine().unwrap_or_default();
+            return Err(
+                crate::runtime::incdec_rw_sub::incdec_requires_mutable_error(op, Some(held)),
+            );
+        }
+        self.step_index_zero(code, name_idx, slot, held, step)
+            .map(Some)
+    }
+
     /// The value of `target[index]` when `target` is one item and `index`
     /// needs its element count; `None` sends the read down the general path.
     // Cost: O(1) when the index holds no code and is no `*`; else `.elems`,
@@ -22,6 +252,20 @@ impl Interpreter {
         target: &Value,
         index: &Value,
     ) -> Result<Option<Value>, RuntimeError> {
+        // `IO::Path::Parts` is a `Positional` that counts as one element.
+        if matches!(target.view(), ValueView::Instance { class_name, .. }
+                if class_name == crate::sym!("IO::Path::Parts"))
+            && let ValueView::Sub(code) = index.view()
+        {
+            let elems = self.subscripted_elems(target);
+            let position = self.one_item_position(&code, elems)?;
+            if matches!(position.view(), ValueView::Int(at) if !(0..3).contains(&at)) {
+                return Ok(Some(Value::NIL));
+            }
+            return self
+                .try_compiled_method_or_interpret(target.clone(), "AT-POS", vec![position])
+                .map(Some);
+        }
         if matches!(index.view(), ValueView::Whatever) {
             // `%h[*]` lists the pairs, which is the general path's answer.
             return Ok(self
@@ -35,10 +279,7 @@ impl Interpreter {
         {
             return Ok(None);
         }
-        let elems = match target.view() {
-            ValueView::Hash(items) => items.len() as i64,
-            _ => self.subscripted_elems(target),
-        };
+        let elems = self.one_item_elems(target);
         if let ValueView::Array(indices, _) = index.view() {
             let indices: Vec<Value> = indices.iter().cloned().collect();
             let mut positions = Vec::with_capacity(indices.len());
@@ -61,6 +302,18 @@ impl Interpreter {
             ValueView::Int(i) if i != 0 => make_scalar_effective_index_failure(i),
             _ => one_element_positional_read(target, &position),
         }))
+    }
+
+    /// How many elements a hash or a QuantHash has; `None` for another value.
+    // Cost: O(1) for a hash; `.elems` for a QuantHash.
+    pub(crate) fn keyed_elems(&mut self, value: &Value) -> Option<i64> {
+        match value.view() {
+            ValueView::Hash(items) => Some(items.len() as i64),
+            ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..) => {
+                Some(self.subscripted_elems(value))
+            }
+            _ => None,
+        }
     }
 
     /// What the code of a subscript answers for `elems` elements: an `Int`
@@ -86,7 +339,7 @@ impl Interpreter {
     /// Whether `target` is an object whose `[...]` is `Any`'s: no positional
     /// storage, no `AT-POS` of its own, and no `Positional` role.
     // Cost: O(m), m = classes and roles of the instance's type.
-    fn instance_is_one_item(&mut self, target: &Value) -> bool {
+    pub(crate) fn instance_is_one_item(&mut self, target: &Value) -> bool {
         let ValueView::Instance {
             class_name,
             attributes,
@@ -103,7 +356,7 @@ impl Interpreter {
             || self.class_has_native_at_pos(class_name)
             || self.has_user_method_including_role(class, "AT-POS")
             || self.type_matches_value("Positional", target)
-            || self.type_matches_value("Iterable", target)
+            || (!self.types.has_class(class) && self.type_matches_value("Iterable", target))
             || self.is_iterator_sequence_instance(target))
     }
     /// Whether `class` or a class it inherits from, other than `Any`, has an
@@ -118,5 +371,34 @@ impl Interpreter {
             .any(|owner| {
                 crate::builtins::method_table::owner_row(*owner, crate::sym!("AT-POS"), 1).is_some()
             })
+    }
+}
+
+/// Whether the subscript whose target is read at `ip` is written `[...]`.
+// Cost: O(1), a bounded scan.
+fn next_subscript_is_positional(code: &CompiledCode, ip: usize) -> bool {
+    code.ops
+        .iter()
+        .skip(ip + 1)
+        .take(8)
+        .find_map(|op| match op {
+            OpCode::IndexAutovivifyLazy { is_positional }
+            | OpCode::IndexAutovivifyLazyTerminal { is_positional, .. }
+            | OpCode::IndexTailElem { is_positional } => Some(*is_positional),
+            OpCode::IndexArgRef(mark) => Some(mark.is_positional),
+            OpCode::TagElementSource { positional, .. } => Some(*positional),
+            _ => None,
+        })
+        .unwrap_or(false)
+}
+
+/// Whether the slice `index` names no position but 0.
+// Cost: O(k), k = positions.
+fn names_first_only(index: &Value) -> bool {
+    match index.view() {
+        ValueView::Array(positions, _) => positions
+            .iter()
+            .all(|at| matches!(at.deref_container().view(), ValueView::Int(0))),
+        _ => false,
     }
 }

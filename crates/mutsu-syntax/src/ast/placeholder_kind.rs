@@ -123,6 +123,14 @@ pub enum PlaceholderBodyKind {
     NoSignature,
 }
 
+/// Whether `body` is the block the parser puts around a `while COND -> $v {}`
+/// to declare `$v`. It is no block of the source, so the condition's
+/// placeholders belong to the block around the loop.
+// Cost: O(1).
+pub fn is_loop_param_scope(body: &[Stmt]) -> bool {
+    matches!(body.first(), Some(Stmt::VarDecl { marks, .. }) if marks.loop_param)
+}
+
 /// ADR-0048 D2 oracle for `Stmt`. See [`PlaceholderBodyKind`] for the
 /// per-variant rationale (moved here from the individual match arms below,
 /// per the ADR: "move them, do not duplicate them").
@@ -162,7 +170,6 @@ pub fn placeholder_body_kind(stmt: &Stmt) -> PlaceholderBodyKind {
             | ParsedStmt::PackageHeader { .. }
             | ParsedStmt::TempDecl(_)
             | ParsedStmt::CommaDecls(_)
-            | ParsedStmt::TakeLogicalTail { .. }
             | ParsedStmt::DoneValue(_)
             | ParsedStmt::InlineProtoUse { .. }
             | ParsedStmt::TypeArgDecl { .. }
@@ -260,6 +267,7 @@ pub fn placeholder_body_kind(stmt: &Stmt) -> PlaceholderBodyKind {
         // `RoleDecl` stays `Transparent` too (a deliberate Phase-1
         // over-reject via its own `emit_block_placeholder_die` call site —
         // correcting it is Phase 5/D7, not here).
+        Stmt::Block(body) if is_loop_param_scope(body) => PlaceholderBodyKind::Transparent,
         Stmt::Block(_) | Stmt::When { .. } => PlaceholderBodyKind::Signature(ArgSupply::None),
         // ADR-0048 D7/Phase 5: a `role` body IS signature-capable in raku
         // (`role R { $^c }; class D does R {}` compiles and runs at
@@ -318,6 +326,18 @@ pub fn start_block_body(arg: &Expr) -> Option<(&[Stmt], bool)> {
     };
     let block = matches!(body.first(), None | Some(Stmt::SetLine(..)));
     Some((body, block))
+}
+
+/// The statement of a `start EXPR` written without a block, which reads the
+/// placeholders of the scope around it.
+// Cost: O(p), p = parameters of the wrapped block.
+pub fn blockless_start_body(expr: &Expr) -> Option<&[Stmt]> {
+    match expr {
+        Expr::Call { name, args, .. } if *name == crate::sym!("start") && args.len() == 1 => {
+            start_block_body(&args[0]).and_then(|(body, block)| (!block).then_some(body))
+        }
+        _ => None,
+    }
 }
 
 /// ADR-0048 D2 oracle for `Expr` (the sibling of [`placeholder_body_kind`]

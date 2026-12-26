@@ -74,18 +74,59 @@ impl Interpreter {
                 .pull_map_grep_chain_into(&mut source, usize::MAX, out)
                 .map(|_| ());
         }
-        self.run_map_grep_chunk(
-            func,
-            *fatal,
-            mode,
-            &mut plan,
-            items,
-            *pos,
-            items.len(),
-            None,
-            out,
-        )
-        .map(|_| ())
+        let mut at = *pos;
+        loop {
+            let produced = out.produced.len();
+            let last = self.pull_chunk_step(
+                func,
+                *fatal,
+                mode,
+                &mut plan,
+                items,
+                &mut at,
+                items.len(),
+                None,
+                out,
+            )?;
+            // The loop stopped at a `Proxy`: read it before the callback runs
+            // again (#24237).
+            if !self.fetch_produced_proxies(out, produced)? || last {
+                return Ok(());
+            }
+            if at >= items.len() {
+                // It stopped on the last element, so `LAST` is still due.
+                if plan.last_phaser_due() {
+                    let end = items.len();
+                    self.pull_chunk_step(
+                        func, *fatal, mode, &mut plan, items, &mut at, end, None, out,
+                    )?;
+                }
+                return Ok(());
+            }
+        }
+    }
+
+    /// FETCH the `Proxy` objects a pull for a consumer that reads values
+    /// produced since `produced_base`. Whether there was one.
+    // Cost: O(1) for a consumer that does not; else O(e), e = the elements
+    // produced since, plus the FETCH bodies' own work.
+    pub(super) fn fetch_produced_proxies(
+        &mut self,
+        out: &mut PullOut,
+        produced_base: usize,
+    ) -> Result<bool, RuntimeError> {
+        if !out.reads_values {
+            return Ok(false);
+        }
+        let mut fetched = false;
+        for at in produced_base..out.produced.len() {
+            if out.produced[at].holds_proxy() {
+                let proxy = out.produced[at].deref_container();
+                out.produced[at] = self.fetch_proxy_for_store(proxy)?;
+                fetched = true;
+            }
+        }
+        Ok(fetched)
     }
 
     /// [`Self::pull_map_grep_rest`] for a source that stays in use afterwards
@@ -637,39 +678,52 @@ impl Interpreter {
         // The source elements a native pass covers: it answers exactly one
         // element per source element, so a pull's limit bounds the range.
         let native_end = limit.map_or(range.end, |l| range.end.min(start.saturating_add(l)));
-        let native_candidate = match func.as_ref().map(Value::view) {
-            Some(ValueView::Sub(data)) => plan
-                .native_rw_candidate(crate::runtime::map_grep_plan::sub_origin(&data), || {
-                    super::vm_native_map::native_rw_map_block_shape(&data).is_some()
-                }),
-            _ => false,
-        };
-        if native_candidate
-            && !self.native_lever_a_user_override_sym(&source, crate::symbol::wk::map())
-            && let Some(args) = func.clone().map(|f| vec![f])
-            && let Some(native) = self.try_native_rw_map_over(&source, &args, start..native_end)
-        {
-            let (result_items, source_after) = native?;
-            self.publish_rw_map_writeback(&live.array_or(&source), source_after, start);
-            out.consumed += native_end - start;
-            out.produced.extend(result_items);
-            return Ok(());
-        }
-        let wrote_back = std::cell::Cell::new(false);
         // A callback that binds the element's container (`-> \x { x = 7 }`,
-        // `-> |c`) is handed the Array's own cells and writes through them.
+        // `-> |c`), or writes an element of a declared type, is handed the
+        // Array's own cells and writes through them.
         let element_cells = match func.as_ref().map(Value::view) {
             Some(ValueView::Sub(data)) => {
                 let origin = crate::runtime::map_grep_plan::sub_origin(&data);
                 let needs = match plan.element_cells {
                     Some((known, needs)) if known == origin => needs,
-                    _ => crate::runtime::callback_containers::callback_needs_element_cells(&data),
+                    _ => {
+                        crate::runtime::callback_containers::callback_needs_element_cells(&data)
+                            || func.as_ref().is_some_and(|func| {
+                                crate::runtime::callback_containers::callback_writes_typed_elements(
+                                    &source, func,
+                                )
+                            })
+                    }
                 };
                 plan.element_cells = Some((origin, needs));
                 needs && Self::promotable_array_len(&live.array_or(&source)).is_some()
             }
             _ => false,
         };
+        let native_candidate = !element_cells
+            && match func.as_ref().map(Value::view) {
+                Some(ValueView::Sub(data)) => plan
+                    .native_rw_candidate(crate::runtime::map_grep_plan::sub_origin(&data), || {
+                        super::vm_native_map::native_rw_map_block_shape(&data).is_some()
+                    }),
+                _ => false,
+            };
+        if native_candidate
+            && !self.native_lever_a_user_override_sym(&source, crate::symbol::wk::map())
+            && let Some(args) = func.clone().map(|f| vec![f])
+            && let Some(native) =
+                self.try_native_rw_map_over(&source, &args, start..native_end, out.reads_values)
+        {
+            let (result_items, source_after) = native?;
+            let taken = source_after.len();
+            let array = live.array_or(&source);
+            let source_after = self.checked_map_writes(&array, source_after)?;
+            self.publish_rw_map_writeback(&array, source_after, start);
+            out.consumed += taken;
+            out.produced.extend(result_items);
+            return Ok(());
+        }
+        let wrote_back = std::cell::Cell::new(false);
         let fetch = |i: usize| {
             let at = start + i;
             if at >= range.end {
@@ -701,9 +755,46 @@ impl Interpreter {
         // `@a.map({ $_ // "Any()" })` in between). A callback that died part
         // way still publishes what it wrote before (#12401).
         if wrote_back.get() {
-            self.publish_rw_map_writeback(&live.array_or(&source), src.buf, start);
+            let array = live.array_or(&source);
+            let written = self.checked_map_writes(&array, src.buf)?;
+            self.publish_rw_map_writeback(&array, written, start);
         }
         mapped
+    }
+
+    /// The values a `.map` callback left in the elements of `source`, as an
+    /// array of its element type stores them. Only an array whose elements
+    /// have no cell to hand out gets here with a type (one of several
+    /// dimensions, or one held as native values): a cell checks its own writes.
+    // Cost: O(1) for an untyped array; else O(e) type checks, e = `items`.
+    pub(crate) fn checked_map_writes(
+        &mut self,
+        source: &Value,
+        mut items: Vec<Value>,
+    ) -> Result<Vec<Value>, RuntimeError> {
+        let Some(ty) = self
+            .types
+            .container_type_metadata(source)
+            .map(|info| info.value_type.clone())
+            .filter(|ty| !matches!(ty.as_str(), "" | "Any" | "Mu"))
+        else {
+            return Ok(items);
+        };
+        for item in &mut items {
+            // A cell has checked what it holds; a type object may stand for an
+            // element nobody assigned.
+            if item.is_container_ref() || matches!(item.view(), ValueView::Package(_)) {
+                continue;
+            }
+            *item = match self.types.native_store_value(&ty, item) {
+                Some(stored) => stored?,
+                None if self.declared_type_accepts(&ty, item)? => {
+                    self.coerced_element(&ty, item.clone())?
+                }
+                None => return Err(self.typecheck_assignment_failure(&ty, item, None)),
+            };
+        }
+        Ok(items)
     }
 
     /// Write the mutated elements `items` of a rw `.map` back into the source

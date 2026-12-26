@@ -225,7 +225,8 @@ fn render_param(p: &SigParam, home: SigHome, interp: Option<&dyn SubsetBases>) -
     }
     for t in &p.traits {
         // A sigilless parameter is raw by construction, and says no `is raw`.
-        if p.sigilless && t == "raw" {
+        // `is readonly` is what a parameter is anyway.
+        if p.sigilless && t == "raw" || t == "readonly" {
             continue;
         }
         out.push_str(" is ");
@@ -244,11 +245,15 @@ fn render_param(p: &SigParam, home: SigHome, interp: Option<&dyn SubsetBases>) -
 }
 
 /// A parameter's default: a literal as its value (`5`), a type object as its
-/// name, and code, which runs at the call, as `Code.new`.
-// Cost: O(n), n = size of a literal default.
+/// name, and code, which runs at the call, as `Code.new`. An operator over
+/// literals is the value it folds to.
+// Cost: O(n), n = size of the default expression.
 fn default_text(p: &SigParam) -> Option<String> {
     let default = p.default_expr.as_deref()?;
-    if let Some(literal) = default.constant_value() {
+    let literal = default
+        .constant_value()
+        .or_else(|| super::signature::folded_constant(default));
+    if let Some(literal) = literal {
         return Some(crate::value::raku_repr::raku_value(&literal));
     }
     Some(match default {

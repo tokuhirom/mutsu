@@ -59,9 +59,9 @@ impl Interpreter {
                 End::Closure(closure_val) => self
                     .call_sub_value(closure_val.clone(), vec![elem.clone()])?
                     .truthy(),
-                End::Regex(pat) => self
+                End::Regex(pat) => crate::runtime::runtime_init::surface_regex_error(Ok(self
                     .regex_find_first(pat, &elem.to_string_value())
-                    .is_some(),
+                    .is_some()))?,
                 End::Value(ep) if matches!(ep.view(), ValueView::Instance { .. }) => {
                     self.object_endpoint_accepts(&elem, ep)?
                 }
@@ -103,6 +103,15 @@ impl Interpreter {
         // distinction `value_to_list_for_receiver` draws.
         let left = left.deitemize_element();
         let right = right.deitemize_element();
+        Self::unhandled_failure_error(&right)?;
+        match left.view() {
+            ValueView::Array(seeds, _) => {
+                for seed in seeds.iter() {
+                    Self::unhandled_failure_error(&seed.deref_container())?;
+                }
+            }
+            _ => Self::unhandled_failure_error(&left)?,
+        }
         // A lazy-tailed Array seeds the sequence as its lazy view
         // (ADR-19760). One whose source ends is read whole first, as rakudo
         // reifies it (`my @abc = lazy <a b c>; @abc ... *` leaves `@abc`
@@ -256,6 +265,8 @@ impl Interpreter {
         // Parse endpoint: could be scalar, Inf/Whatever (None), closure (predicate),
         // regex, or array (first is limit, rest are extra)
         let (endpoint, endpoint_kind, extra_rhs) = match right.view() {
+            // `False` accepts no term, so it never ends the sequence.
+            ValueView::Bool(false) => (None, None, vec![]),
             ValueView::Num(f) if f.is_infinite() => (None, None, vec![]),
             ValueView::Whatever => (None, None, vec![]),
             ValueView::Junction { kind: _, values } => {
@@ -355,6 +366,41 @@ impl Interpreter {
             && let Some(result) = self.eval_object_sequence(&seeds, end, exclusive)?
         {
             return Ok(result);
+        }
+
+        // Pairs and type objects are no numbers to count with.
+        if generator.is_none()
+            && extra_rhs.is_empty()
+            && let Some(end) = match endpoint_kind.as_ref() {
+                None => Some(None),
+                Some(EndpointKind::Value(end)) => Some(Some(end)),
+                Some(_) => None,
+            }
+            && let Some(result) = self.eval_pair_sequence(&seeds, end, exclusive)?
+        {
+            return Ok(result);
+        }
+
+        // Without an end the last two objects give the direction.
+        if generator.is_none()
+            && extra_rhs.is_empty()
+            && endpoint_kind.is_none()
+            && let Some(result) = self.eval_endless_object_sequence(&seeds)?
+        {
+            return Ok(result);
+        }
+
+        // Pairs without an end fail in the same way.
+        if generator.is_none()
+            && extra_rhs.is_empty()
+            && endpoint_kind.is_none()
+            && !seeds.is_empty()
+            && seeds.iter().all(super::sequence_objects::is_pair)
+        {
+            let end = Value::num(f64::INFINITY);
+            if let Some(result) = self.eval_object_sequence(&seeds, &end, exclusive)? {
+                return Ok(result);
+            }
         }
 
         // The first seed that is the endpoint ends the sequence, whatever the
@@ -708,7 +754,8 @@ impl Interpreter {
             if let Some(EndpointKind::Regex(ref pat)) = endpoint_kind {
                 for (i, seed) in seeds.iter().enumerate() {
                     let s = seed.to_string_value();
-                    if self.regex_find_first(pat, &s).is_some() {
+                    let found = self.regex_find_first(pat, &s).is_some();
+                    if crate::runtime::runtime_init::surface_regex_error(Ok(found))? {
                         let end = if exclusive { i } else { i + 1 };
                         let mut result: Vec<Value> = seeds[..end].to_vec();
                         result.extend(extra_rhs);

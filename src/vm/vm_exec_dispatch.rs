@@ -841,6 +841,7 @@ impl Interpreter {
                     && let Some(sigil @ ('@' | '%')) = name_str.chars().next()
                 {
                     self.own_stack_top_seq_for_store(sigil)?;
+                    self.hint_stack_top_seq_copied(sigil);
                 }
                 if !is_bind_ctx
                     && !is_rebind
@@ -1869,15 +1870,6 @@ impl Interpreter {
                         };
                     } else {
                         if !val.is_nil() && !self.declared_type_accepts(&constraint, &val)? {
-                            // When assigning an unhandled Failure to a typed variable
-                            // that can't hold it, explode the Failure first (Raku behavior)
-                            if let ValueView::Instance { class_name, .. } = val.view()
-                                && crate::value::failure_class::is_failure_class(class_name)
-                                && !val.is_failure_handled()
-                                && let Some(err) = self.failure_to_runtime_error_if_unhandled(&val)
-                            {
-                                return Err(err);
-                            }
                             if is_bind_ctx || is_rebind {
                                 return Err(self.type_check_binding_failure(&constraint, &val));
                             }
@@ -2475,6 +2467,21 @@ impl Interpreter {
                 // (a caller's `Str $str is rw` parameter aliases `$str` to its
                 // argument's variable, #13007).
                 if !is_rebind && !raw_mode && !fresh_binding_decl {
+                    // A package block's own `my`, which a read finds in the
+                    // package's store ahead of the env: a statement of the body
+                    // or a caller may hold its own variable of the name there
+                    // (#24036).
+                    if !is_bind_ctx
+                        && bind_source.is_none()
+                        && let Some(arc) = self.package_lexical_store_cell(code, name_sym)
+                    {
+                        let val = self.coerce_container_cell_store(&arc, val)?;
+                        crate::vm::vm_var_assign_ops::cell_store_preserving_container_identity(
+                            &name, &arc, &val,
+                        );
+                        *ip += 1;
+                        return Ok(());
+                    }
                     // Check env directly (not through alias resolution to avoid circular lookups)
                     if !is_attr_twigil
                         && let Some(cell_val) = self.env().get(&name).cloned()
@@ -3196,15 +3203,15 @@ impl Interpreter {
                 self.exec_bool_bit_neg_op();
                 *ip += 1;
             }
-            // Cost: O(n), n = chars (or bytes of a Buf) of the operand.
+            // Cost: O(n), n = bytes of a Buf operand.
             OpCode::StrBitNeg => {
                 self.exec_str_bit_neg_op();
                 *ip += 1;
             }
             // Cost: O(e), e = elements slipped (copied into the Slip; a deferred Seq or gather
-            // is pulled first).
+            // or a lazy list that ends is pulled first).
             OpCode::MakeSlip => {
-                self.exec_make_slip_op()?;
+                self.exec_make_argument_slip_op()?;
                 *ip += 1;
             }
             // Cost: O(1), plus O(p) for the p positionals of a capture or match.
@@ -3236,7 +3243,7 @@ impl Interpreter {
             // Cost: the callee lookup of `MarkRwArgRefContextCallee`, plus O(e) as
             // `ArrayElementCells` when the callee binds containers.
             OpCode::SlipArgCells(slip) => {
-                self.exec_slip_arg_cells_op(code, slip);
+                self.exec_slip_arg_cells_op(code, slip)?;
                 *ip += 1;
             }
             // Cost: O(e), e = elements of a multi-item returned Slip (copied into an Array).
@@ -3523,7 +3530,11 @@ impl Interpreter {
             }
             // Cost: O(c), c = the chunk's container-ref capture names (a linear
             // `Vec::contains`), O(1) when it has none.
-            OpCode::WrapVarRef { name_idx, slot } => {
+            OpCode::WrapVarRef {
+                name_idx,
+                slot,
+                upvalue,
+            } => {
                 if matches!(code.ops.get(*ip + 1), Some(OpCode::CaptureVarCell))
                     && self.hand_out_light_tail_scalar(code, *ip, *name_idx, *slot)
                 {
@@ -3583,8 +3594,7 @@ impl Interpreter {
                 );
                 self.exec_wrap_var_ref_op_fetching(
                     code,
-                    *name_idx,
-                    *slot,
+                    (*name_idx, *slot, *upvalue),
                     named_arg,
                     captures_topic,
                     scalar_bind_source,
@@ -3892,14 +3902,6 @@ impl Interpreter {
                 self.exec_container_eq_deconted_op(code, *name_idx);
                 *ip += 1;
             }
-            // Cost: O(1) (one env probe and one element read per side).
-            OpCode::ContainerEqIndexed {
-                left_name_idx,
-                right_name_idx,
-            } => {
-                self.exec_container_eq_indexed_op(code, *left_name_idx, *right_name_idx);
-                *ip += 1;
-            }
             _ => unreachable!("opcode routed to the wrong exec_ops group"),
         }
         Ok(())
@@ -4138,14 +4140,14 @@ impl Interpreter {
             }
             // Cost: O(1) numeric; O(p) for Str operands, p = common prefix
             // (borrowed in spaceship_ordering).
-            OpCode::InfixMin => {
-                self.exec_infix_min_op()?;
+            OpCode::InfixMin { chained } => {
+                self.exec_min_max_op(true, *chained)?;
                 *ip += 1;
             }
             // Cost: O(1) numeric; O(p) for Str operands, p = common prefix
             // (borrowed in spaceship_ordering).
-            OpCode::InfixMax => {
-                self.exec_infix_max_op()?;
+            OpCode::InfixMax { chained } => {
+                self.exec_min_max_op(false, *chained)?;
                 *ip += 1;
             }
 
@@ -4202,8 +4204,17 @@ impl Interpreter {
                 *ip += 1;
             }
             // Cost: O(p*|n|), p = packages on the bare-name search path, n = the name.
-            OpCode::JumpIfNotRole(name_idx, target) => {
-                match self.mixin_role_sym(code.const_sym(*name_idx)) {
+            OpCode::JumpIfNotRole(name_idx, target, enums) => {
+                let name = code.const_sym(*name_idx);
+                let role = if *enums {
+                    self.mixin_role_or_enum(name)?
+                } else if self.resolve_enum_type_key(name.as_str()).is_some() {
+                    // An enum composed before is registered as a role too.
+                    None
+                } else {
+                    self.mixin_role_sym(name)
+                };
+                match role {
                     Some(role) => {
                         self.stack.push(Value::package(role));
                         *ip += 1;
@@ -4638,7 +4649,9 @@ impl Interpreter {
                     ValueView::Array(items, _) => {
                         Value::array_with_kind(items.clone(), crate::value::ArrayKind::List)
                     }
-                    ValueView::Seq(items) => Value::array_with_kind(
+                    ValueView::Seq(items)
+                    | ValueView::HyperSeq(items)
+                    | ValueView::RaceSeq(items) => Value::array_with_kind(
                         crate::gc::Gc::new(crate::value::ArrayData::new(items.to_vec())),
                         crate::value::ArrayKind::List,
                     ),
@@ -4799,7 +4812,7 @@ impl Interpreter {
                 // so the enclosing CATCH handler (or `try`) sees it, while a
                 // normal value remains on the stack as the block's return value.
                 if let Some(val) = self.stack.last()
-                    && let Some(err) = self.failure_to_runtime_error_if_unhandled(val)
+                    && let Some(err) = self.trailing_failure_error(val)
                 {
                     return Err(err);
                 }
@@ -4887,6 +4900,9 @@ impl Interpreter {
             // k = elements.
             OpCode::SinkPopAssign => {
                 self.sync_source_line(code, *ip);
+                // `$x .= List;` tagged its value as `$x`; the statement is over,
+                // so the next `for` does not iterate `$x` (#24289).
+                self.topic_state.container_ref_var = None;
                 if let Some(val) = self.stack.pop() {
                     // As in `SinkPop`: only a LazyList or a Seq needs the
                     // payload, so anything else skips the `view()` decode.
@@ -4990,8 +5006,9 @@ impl Interpreter {
             // Cost: O(n + k), n = operands, k = elements produced (as MakeArray).
             OpCode::MakeRealArray(n) => {
                 self.fetch_element_refs_on_top(*n);
-                if *n != 1 || !self.real_array_of_itemized_slip() {
-                    self.exec_make_array_op(code, *n, true)?;
+                let n = if self.try_comma_overload(*n)? { 1 } else { *n };
+                if n != 1 || !self.real_array_of_itemized_slip() {
+                    self.exec_make_array_op(code, n, true)?;
                 }
                 *ip += 1;
             }
@@ -5258,6 +5275,12 @@ impl Interpreter {
                 if recording {
                     self.spec_record_result(code, *ip);
                 }
+                *ip += 1;
+            }
+            // Cost: O(a) plus the callee's body, a = arguments.
+            OpCode::RunAssignedCall(form) => {
+                self.sync_source_line(code, *ip);
+                self.exec_run_assigned_call_op(code, compiled_fns, *form)?;
                 *ip += 1;
             }
             // Cost: O(a) plus the callee's body and the store, a = arguments.
@@ -5716,9 +5739,9 @@ impl Interpreter {
             }
 
             // -- Given/When control --
-            // Cost: O(1).
+            // Cost: O(g), g = open inline `given` scopes.
             OpCode::Proceed => {
-                return Err(RuntimeError::proceed_signal());
+                return Err(self.proceed_error());
             }
             // Cost: O(1).
             OpCode::Succeed => {
@@ -5733,6 +5756,7 @@ impl Interpreter {
                 // a per-thread depth rather than an `Interpreter` field: a
                 // `whenever` callback often runs on a scheduler worker thread
                 // distinct from the one that started the react/supply.
+                self.note_control_raise();
                 if !crate::runtime::react_done_handler_depth::react_done_handler_in_scope() {
                     return Err(RuntimeError::react_done_signal());
                 }
@@ -5772,6 +5796,7 @@ impl Interpreter {
             OpCode::TagElementSource {
                 container_idx,
                 positional,
+                observed,
             } => {
                 let container =
                     crate::vm::vm_value_helpers::const_str(code, *container_idx).to_string();
@@ -5789,7 +5814,7 @@ impl Interpreter {
                 // Read the element value `container[index]` and push it as the
                 // topic, reusing the standard index op so all container shapes
                 // (Array/Hash/ContainerRef/typed) are handled uniformly.
-                if self.push_vivifying_element_topic(&[(index.clone(), positional)])? {
+                if self.push_vivifying_element_topic(&[(index.clone(), positional)], *observed)? {
                     self.topic_state.element_source = Some((container, vec![(index, positional)]));
                     *ip += 1;
                     return Ok(());
@@ -5811,6 +5836,7 @@ impl Interpreter {
             OpCode::TagElementSourcePath {
                 container_idx,
                 positionals,
+                observed,
             } => {
                 let container =
                     crate::vm::vm_value_helpers::const_str(code, *container_idx).to_string();
@@ -5830,7 +5856,7 @@ impl Interpreter {
                     .cloned()
                     .zip(positionals.iter().copied())
                     .collect();
-                if self.push_vivifying_element_topic(&path)? {
+                if self.push_vivifying_element_topic(&path, *observed)? {
                     self.topic_state.element_source = Some((container, path));
                     *ip += 1;
                     return Ok(());
@@ -5989,11 +6015,9 @@ impl Interpreter {
             }
             // Cost: O(1) for a single index/key.
             OpCode::PostIncrementIndex(name_idx, slot, is_positional) => {
-                // The plain declared-`%`-local step (`vm_var_incdec_lean`).
+                // The plain step on a declared or captured `%` (`vm_var_incdec_lean`).
                 let lean = !*is_positional
-                    && slot.is_some_and(|slot| {
-                        self.try_lean_local_hash_incdec(code, slot, *name_idx, true, false)
-                    });
+                    && self.try_lean_hash_incdec(code, *slot, *name_idx, true, false);
                 if !lean {
                     self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                     self.with_package_lexical_seeded(code, *name_idx, |vm| {
@@ -6011,11 +6035,9 @@ impl Interpreter {
             }
             // Cost: O(1) for a single index/key.
             OpCode::PostDecrementIndex(name_idx, slot, is_positional) => {
-                // The plain declared-`%`-local step (`vm_var_incdec_lean`).
+                // The plain step on a declared or captured `%` (`vm_var_incdec_lean`).
                 let lean = !*is_positional
-                    && slot.is_some_and(|slot| {
-                        self.try_lean_local_hash_incdec(code, slot, *name_idx, false, false)
-                    });
+                    && self.try_lean_hash_incdec(code, *slot, *name_idx, false, false);
                 if !lean {
                     self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                     self.with_package_lexical_seeded(code, *name_idx, |vm| {
@@ -6043,6 +6065,18 @@ impl Interpreter {
                 concat_append,
                 element_share,
             } => {
+                if !*concat_append
+                    && !*element_share
+                    && self.try_lean_captured_element_store(
+                        code,
+                        *name_idx,
+                        *is_positional,
+                        *index_first,
+                    )
+                {
+                    *ip += 1;
+                    return Ok(());
+                }
                 if self.write_back_is_settled(code, *ip, *name_idx, None, *is_positional) {
                     // `[value, index]` → `[value]`.
                     self.stack.pop();
@@ -6291,11 +6325,9 @@ impl Interpreter {
             }
             // Cost: O(1) for a single index/key.
             OpCode::PreIncrementIndex(name_idx, slot, is_positional) => {
-                // The plain declared-`%`-local step (`vm_var_incdec_lean`).
+                // The plain step on a declared or captured `%` (`vm_var_incdec_lean`).
                 let lean = !*is_positional
-                    && slot.is_some_and(|slot| {
-                        self.try_lean_local_hash_incdec(code, slot, *name_idx, true, true)
-                    });
+                    && self.try_lean_hash_incdec(code, *slot, *name_idx, true, true);
                 if !lean {
                     self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                     self.with_package_lexical_seeded(code, *name_idx, |vm| {
@@ -6313,11 +6345,9 @@ impl Interpreter {
             }
             // Cost: O(1) for a single index/key.
             OpCode::PreDecrementIndex(name_idx, slot, is_positional) => {
-                // The plain declared-`%`-local step (`vm_var_incdec_lean`).
+                // The plain step on a declared or captured `%` (`vm_var_incdec_lean`).
                 let lean = !*is_positional
-                    && slot.is_some_and(|slot| {
-                        self.try_lean_local_hash_incdec(code, slot, *name_idx, false, true)
-                    });
+                    && self.try_lean_hash_incdec(code, *slot, *name_idx, false, true);
                 if !lean {
                     self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                     self.with_package_lexical_seeded(code, *name_idx, |vm| {
@@ -6356,8 +6386,8 @@ impl Interpreter {
         match &code.ops[*ip] {
             // -- Variable access --
             // Cost: O(1) (an env probe per scope tier; `$<name>` adds one hash AT-KEY).
-            OpCode::GetCaptureVar(name_idx) => {
-                self.exec_get_capture_var_op(code, *name_idx);
+            OpCode::GetCaptureVar(name_idx, slot) => {
+                self.exec_get_capture_var_op(code, *name_idx, *slot);
                 *ip += 1;
             }
             // Cost: O(s + f) for a registered routine, s = visible env names that are not plain
@@ -7123,6 +7153,11 @@ impl Interpreter {
                 )?;
                 *ip += 1;
             }
+            // Cost: O(1), plus one name lookup of the handler in a shell.
+            OpCode::ClaimTypeTraits { site_idx, shell } => {
+                self.exec_claim_type_traits_op(code, *site_idx, *shell);
+                *ip += 1;
+            }
             // Cost: O(m), m = bytes of the name (copied and interned), plus O(1) avg table inserts
             // and one probe of the chunk's name index. One-shot per declaration.
             OpCode::RegisterPackageMy { name_idx } => {
@@ -7222,8 +7257,13 @@ impl Interpreter {
             // Cost: O(1) (two registry set removals).
             OpCode::ClearPackageStub { name_idx } => {
                 let name = crate::vm::vm_value_helpers::const_str(code, *name_idx).to_string();
-                self.types.registry_mut().package_stubs.remove(&name);
-                self.types.registry_mut().reported_stub_errors.remove(&name);
+                let my_stub = crate::value::my_package_stub_name(&name);
+                let mut registry = self.types.registry_mut();
+                for name in [&name, &my_stub] {
+                    registry.package_stubs.remove(name);
+                    registry.reported_stub_errors.remove(name);
+                }
+                drop(registry);
                 *ip += 1;
             }
 
@@ -7495,7 +7535,6 @@ impl Interpreter {
                 tc_idx,
                 var_name_idx,
                 has_explicit_initializer,
-                smiley_from_pragma,
                 nil_takes_default,
             ) => {
                 if *nil_takes_default && self.stack.last().is_some_and(Value::is_nil) {
@@ -7517,7 +7556,6 @@ impl Interpreter {
                     *tc_idx,
                     *var_name_idx,
                     *has_explicit_initializer,
-                    *smiley_from_pragma,
                     feeds_decl_store,
                 )?;
                 *ip += 1;
@@ -8125,6 +8163,26 @@ impl Interpreter {
                 result?;
                 *ip += 1;
             }
+            // Cost: O(1): one env read.
+            OpCode::PushScalarBesideType(name_idx) => {
+                let entry = self.env().get_sym(code.const_sym(*name_idx)).cloned();
+                self.stack.push(entry.unwrap_or(Value::NIL));
+                *ip += 1;
+            }
+            // Cost: O(1): one env write.
+            OpCode::PopScalarBesideType {
+                name_idx,
+                under_value,
+            } => {
+                let value = under_value.then(|| self.stack.pop()).flatten();
+                let entry = self.stack.pop().unwrap_or(Value::NIL);
+                self.stack.extend(value);
+                // No entry: the scalar was never written by name.
+                if !entry.is_nil() {
+                    self.env_mut().insert_sym(code.const_sym(*name_idx), entry);
+                }
+                *ip += 1;
+            }
             // Cost: O(1): one exported-variable lookup.
             OpCode::GetImportedVar {
                 module_idx,
@@ -8284,7 +8342,7 @@ impl Interpreter {
             }
             // Cost: O(1).
             OpCode::GetLocalDeferred(idx) => {
-                self.exec_get_local_deferred_op(code, *idx)?;
+                self.exec_get_local_deferred_op(code, *idx, *ip)?;
                 *ip += 1;
             }
             // Cost: O(1).
@@ -8458,6 +8516,30 @@ impl Interpreter {
                 // An rvalue read: the frame's cell must not travel onto the
                 // stack, or `our $*d = CALLERS::<$*d>` stores a cell into itself.
                 self.stack.push(val.into_deref());
+                *ip += 1;
+            }
+            // Cost: O(s + c), s = caller frames searched, c = live call frames.
+            OpCode::CallerVarCell {
+                name_idx,
+                depth,
+                outward,
+            } => {
+                let name = crate::vm::vm_value_helpers::const_str(code, *name_idx);
+                let depth = if *depth == crate::opcode::CLIENT_CALLER_DEPTH {
+                    self.client_frame_depth()
+                } else {
+                    *depth as usize
+                };
+                // `Nil` and the Failure of a variable that is not dynamic are
+                // no variable's value.
+                let read = self.stack.last().is_some_and(|value| {
+                    !value.is_nil() && crate::vm::vm_var_ops::throw_if_failure(value).is_ok()
+                });
+                if read && let Some(cell) = loan_env!(self, caller_var_cell(name, depth, *outward))
+                {
+                    self.stack.pop();
+                    self.stack.push(cell);
+                }
                 *ip += 1;
             }
             // Cost: O(1).
@@ -8823,7 +8905,7 @@ impl Interpreter {
                 is_temp,
                 slot,
             } => {
-                self.exec_let_save_op(code, *name_idx, *is_temp, *slot);
+                self.exec_let_save_op(code, *name_idx, *is_temp, *slot)?;
                 *ip += 1;
             }
             // Cost: O(1) for one key; O(k) for a slice, k = its keys.

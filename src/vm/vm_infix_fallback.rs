@@ -9,6 +9,12 @@ impl Interpreter {
         code: &CompiledCode,
         compiled_fns: &CompiledFns,
     ) -> Result<Value, RuntimeError> {
+        // No declared candidate took the call: the core operator runs the
+        // operand it was handed as a block (`Compiler::thunk_operand`).
+        if call_args.len() >= 2 && matches!(name, "andthen" | "orelse" | "notandthen" | "xx") {
+            let operands = call_args.into_iter().map(unwrap_operand_value).collect();
+            return self.core_thunking_infix(name, operands);
+        }
         // When an infix operator is called with a single Iterable argument,
         // flatten it into elements (like a +@foo slurpy) and reduce over them.
         let call_args = if call_args.len() == 1 {
@@ -75,14 +81,49 @@ impl Interpreter {
                     return self.eval_binary_with_junctions(
                         call_args[0].clone(),
                         call_args[1].clone(),
-                        Self::eval_set_elem_values,
+                        Self::set_elem_core_values,
+                    );
+                }
+                "~&" | "~|" | "~^" => {
+                    let bitwise: fn(&mut Interpreter, Value, Value) -> Result<Value, RuntimeError> =
+                        match name {
+                            "~&" => |_, l, r| Self::str_bitwise_op(&l, &r, |a, b| a & b, false),
+                            "~|" => |_, l, r| Self::str_bitwise_op(&l, &r, |a, b| a | b, true),
+                            _ => |_, l, r| Self::str_bitwise_op(&l, &r, |a, b| a ^ b, true),
+                        };
+                    return self.eval_binary_with_junctions(
+                        call_args[0].clone(),
+                        call_args[1].clone(),
+                        bitwise,
                     );
                 }
                 "(cont)" | "∋" => {
                     return self.eval_binary_with_junctions(
                         call_args[0].clone(),
                         call_args[1].clone(),
-                        Self::eval_set_cont_values,
+                        Self::set_cont_core_values,
+                    );
+                }
+                "(==)" | "≡" | "≢" => {
+                    // The junction helper runs a lazy operand first; only then
+                    // are its elements there to walk.
+                    let equality: fn(
+                        &mut Interpreter,
+                        Value,
+                        Value,
+                    ) -> Result<Value, RuntimeError> = if name == "≢" {
+                        |vm, l, r| {
+                            vm.set_equality_core_values(l, r)
+                                .map(|same| !same)
+                                .map(Value::truth)
+                        }
+                    } else {
+                        |vm, l, r| vm.set_equality_core_values(l, r).map(Value::truth)
+                    };
+                    return self.eval_binary_with_junctions(
+                        unwrap_operand_value(call_args[0].clone()),
+                        unwrap_operand_value(call_args[1].clone()),
+                        equality,
                     );
                 }
                 // The set relations: a user candidate that lost to the core
@@ -140,6 +181,9 @@ impl Interpreter {
             return self.cmp_value(left, right);
         }
         if let Some(value) = self.core_comparison_or_concat(name, &call_args)? {
+            return Ok(value);
+        }
+        if let Some(value) = self.core_spelled_arithmetic(name, &call_args)? {
             return Ok(value);
         }
         if call_args.len() == 2
@@ -215,6 +259,15 @@ impl Interpreter {
             let mut reduced = true;
             for rhs in &call_args[1..] {
                 let rhs = self.fetch_proxy_for_store(unwrap_operand_value(rhs.clone()))?;
+                Self::refuse_failure_operands(name, &acc, &rhs)?;
+                // The native operators read a `.map` that has not run yet as
+                // empty.
+                self.reify_map_grep_seq(&acc)?;
+                self.reify_map_grep_seq(&rhs)?;
+                if name == "minmax" {
+                    acc = crate::runtime::minmax_bounds::minmax_of([&acc, &rhs].into_iter())?;
+                    continue;
+                }
                 match crate::runtime::Interpreter::apply_reduction_op(name, &acc, &rhs) {
                     Ok(value) => acc = value,
                     Err(_) => {
@@ -404,6 +457,32 @@ impl Interpreter {
                 }
             }
         }
+    }
+
+    /// The core `andthen`, `orelse`, `notandthen` or `xx` over `operands`,
+    /// whose on-demand ones may be blocks.
+    // Cost: O(n) plus the blocks run, n = operands (`xx`: the repeat count).
+    fn core_thunking_infix(
+        &mut self,
+        name: &str,
+        operands: Vec<Value>,
+    ) -> Result<Value, RuntimeError> {
+        let mut operands = operands.into_iter();
+        let mut acc = operands.next().unwrap_or(Value::NIL);
+        for operand in operands {
+            if name == "xx" {
+                acc = self.list_repeat(&acc, &operand, false)?;
+                continue;
+            }
+            let defined = crate::runtime::types::value_is_defined(&acc);
+            match name {
+                "orelse" if defined => return Ok(acc),
+                "andthen" if !defined => return Ok(Value::slip(Vec::new())),
+                "notandthen" if defined => return Ok(Value::slip(Vec::new())),
+                _ => acc = self.builtin_andthen_finalize(&[acc, operand])?,
+            }
+        }
+        Ok(acc)
     }
 
     /// Apply the core Range arithmetic candidate to an `is Range` instance.

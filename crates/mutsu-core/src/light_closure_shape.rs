@@ -2,10 +2,15 @@
 //! `vm/vm_closure_light_call.rs`), settled once per code object from its
 //! bytecode alone.
 
+use crate::light_closure_loops::slot_only_loop_variable;
+use crate::light_closure_methods::{
+    LightMethodSite, captured_aggregate, captured_arg_sources, frame_free_builtin,
+    light_method_site, topic_read_after_method,
+};
 use crate::opcode::frame_needs::FrameNeeds;
 use crate::opcode::{
-    CompiledCode, DeclReset, ENV_FREE_DECL_LEAN_TERM, ENV_FREE_DECL_OK, FrameLexicalRef, OpCode,
-    RwArgCallee,
+    CompiledCode, DeclReset, ENV_FREE_DECL_ARRAY, ENV_FREE_DECL_HASH, ENV_FREE_DECL_LEAN_TERM,
+    ENV_FREE_DECL_OK, FrameLexicalRef, OpCode, RwArgCallee,
 };
 use crate::symbol::Symbol;
 
@@ -16,8 +21,7 @@ const LIGHT_CLOSURE_REFUSES: FrameNeeds = FrameNeeds::NONE
     .with(FrameNeeds::CALL_CAPTURE)
     .with(FrameNeeds::TOPIC_WRITE)
     .with(FrameNeeds::ROUTINE_STATE)
-    .with(FrameNeeds::STATE)
-    .with(FrameNeeds::FREE_VAR_WRITE);
+    .with(FrameNeeds::STATE);
 
 /// A closure body the light call can run, and what the call must supply.
 #[derive(Debug, Clone)]
@@ -55,13 +59,22 @@ pub struct LightClosureShape {
     /// The 0-argument method calls on a parameter (`$^a.tail`), as
     /// `(slot, ip)` of the `CallMethodMut` right after the parameter's
     /// `GetLocal`. The general call path reads and writes the receiver's
-    /// variable by name, which the light frame does not hold, so the light
-    /// call admits each only when the site's memoized pure row answers it
-    /// for that argument (`Interpreter::list_row_front_row`), which the
-    /// call then runs through (`try_list_row_front`).
+    /// variable by name, so the light call gives the body an env tier unless
+    /// the site's memoized pure row answers each for that argument
+    /// (`Interpreter::light_method_rows_answer`).
     pub param_method_sites: Box<[(u32, u32)]>,
+    /// The body makes other method calls, or names a captured `@` or `%`
+    /// variable, for which it always needs that tier.
+    pub needs_names: bool,
+    /// The captured variables that are the receivers of such calls, and those
+    /// whose elements the body names or stores. Each must be captured as a
+    /// shared cell: a method or a store may rebind the variable, and a rebound
+    /// value would have to be copied back.
+    pub captured_receivers: Box<[Symbol]>,
+    /// The body is a block's whose topic is read after a method call.
+    pub topic_read_after_method: bool,
     /// The leading local slots, one per parameter. The slots after them are
-    /// the `my` scalars the body declares.
+    /// the `my` variables the body declares and its loops' own.
     pub params: u32,
     /// The one parameter is a block's implicit topic in a slot
     /// (`CompiledCode::derive_topic_param_code`), which the closure's
@@ -74,17 +87,40 @@ pub struct LightClosureShape {
     pub named_calls: bool,
     /// The captured variables the body hands to such a call as containers.
     pub sourced_captures: Box<[Symbol]>,
+    /// The captured `$` variables the body reads or writes by name: one it
+    /// hands out as its value (`{ $x }`), and one it assigns. The light call
+    /// makes each an entry of the frame's env tier.
+    pub named_captures: Box<[Symbol]>,
+    /// The body reads the enclosing method's `self`, which the frame record the
+    /// closure carries must hold (ADR-14843: no env does).
+    pub reads_self: bool,
+    /// The body boxes a variable of its own under its name, which must not
+    /// land in the caller's env.
+    pub boxes_slots: bool,
+    /// Those of [`Self::named_captures`] the body writes. Each must be
+    /// captured as a shared cell, so the store reaches the variable itself
+    /// and nothing has to be copied back.
+    pub written_captures: Box<[Symbol]>,
+    /// The body is neither a pointy block's nor a WhateverCode's. The light
+    /// call runs it only for a bare block called with no argument, whose `$_`
+    /// (which the body does not mention) stays the enclosing one.
+    pub bare: bool,
+    /// The body is a routine's: `return` ends the call, and its frame owns
+    /// `$_`, `$/` and `$!` (`vm/vm_closure_light_routine.rs`).
+    pub routine: bool,
 }
 
 /// A name whose call needs more of the frame than a routine lookup: a
 /// built-in, which may act on the frame that calls it (`fail`, `EVAL`,
-/// `callframe`), or a qualified or dynamic one.
+/// `callframe`) unless it is one of [`frame_free_builtin`], or a qualified or
+/// dynamic one.
 // Cost: O(|name|).
 fn plain_routine_name(name: &str) -> bool {
     name.starts_with(|c: char| c.is_alphabetic() || c == '_')
         && !name.contains([':', '*'])
-        && !mutsu_syntax::builtin_functions::is_builtin_function(name)
-        && !mutsu_syntax::core_routine_names::is_core_routine(name)
+        && (frame_free_builtin(name)
+            || !(mutsu_syntax::builtin_functions::is_builtin_function(name)
+                || mutsu_syntax::core_routine_names::is_core_routine(name)))
 }
 
 impl LightClosureShape {
@@ -95,6 +131,14 @@ impl LightClosureShape {
     #[inline]
     pub fn declares(&self, cc: &CompiledCode) -> bool {
         self.params as usize != cc.locals.len()
+    }
+
+    /// Whether the body resolves names in the closure's capture, for which the
+    /// light call gives it an env tier of its own over that capture.
+    // Cost: O(1).
+    #[inline]
+    pub fn uses_capture_env(&self) -> bool {
+        self.named_calls || self.reads_self || !self.named_captures.is_empty()
     }
 
     /// The shape of `cc`'s body, or `None` when the light call cannot run it.
@@ -113,8 +157,9 @@ impl LightClosureShape {
         // scan below admits only the call ops whose callee and arguments reach
         // no name of this frame, and none of the other ops that set
         // `has_env_writes`.
-        if !(cc.is_pointy_block || cc.is_whatever_code)
-            || cc.is_routine
+        let routine = cc.is_routine;
+        let bare = !(cc.is_pointy_block || cc.is_whatever_code || routine);
+        if (routine && (cc.is_pointy_block || topic_is_param))
             || cc.is_supply_block_body
             || cc.frame_needs().any_of(LIGHT_CLOSURE_REFUSES)
             // A callee's `CALLER::UNIT::` reaches the EVAL unit through such a
@@ -129,10 +174,13 @@ impl LightClosureShape {
             return None;
         }
         // Every local is a parameter (checked per call against the signature)
-        // or a `my` scalar the body declares, and every read of one is the
+        // or a `my` variable the body declares, and every read of one is the
         // plain slot read.
         for (i, name) in cc.locals.iter().enumerate() {
-            if name.is_empty() || name.starts_with('!') || !cc.local_read_plain(i) {
+            if name.is_empty()
+                || name.starts_with('!')
+                || !(cc.local_read_plain(i) || cc.local_read_plain_aggregate(i))
+            {
                 return None;
             }
         }
@@ -143,12 +191,20 @@ impl LightClosureShape {
         let mut bare_words = Vec::new();
         let mut code_var_upvalues = Vec::new();
         let mut param_method_sites = Vec::new();
+        let mut needs_names = false;
+        let mut captured_receivers: Vec<Symbol> = Vec::new();
         let mut named_calls = false;
         let mut sourced_captures = Vec::new();
+        let mut named_captures = Vec::new();
+        let mut reads_self = false;
+        let (mut wraps_slot, mut boxes_slots) = (false, false);
+        let mut written_captures = Vec::new();
         // The slots declared so far, those an op named while they were not,
         // and the furthest target of the forward jumps so far.
         let (mut declared, mut undeclared) = (0u64, 0u64);
         let mut jump_target = 0usize;
+        // Where the loops opened so far end.
+        let mut loop_end = 0usize;
         let mut lexical_call = |name_idx: u32| -> bool {
             match cc.lexical_routine_at(name_idx) {
                 Some(r) => {
@@ -198,11 +254,95 @@ impl LightClosureShape {
                 {
                     declared |= 1u64 << slot;
                 }
+                // `my @b` and `my %h`, whose only home is the slot too.
+                OpCode::SetVarDynamic {
+                    name_idx,
+                    dynamic: false,
+                    local_slot: Some(slot),
+                    type_follows: false,
+                    bind_declaration: false,
+                    shadows_by_name: false,
+                    reset: DeclReset::Keep,
+                } if ip >= jump_target
+                    && cc.env_free_decl_static(*slot as usize)
+                        & (ENV_FREE_DECL_ARRAY | ENV_FREE_DECL_HASH)
+                        != 0
+                    && names_slot(cc, *name_idx, *slot) =>
+                {
+                    declared |= 1u64 << slot;
+                    needs_names = true;
+                }
+                // Element stores and pushes into one, or into the container an
+                // `@x` or `%x` parameter shares.
+                OpCode::IndexAssignLocal { slot, name_idx, .. }
+                | OpCode::PostIncrementIndex(name_idx, Some(slot), _)
+                | OpCode::PostDecrementIndex(name_idx, Some(slot), _)
+                | OpCode::PreIncrementIndex(name_idx, Some(slot), _)
+                | OpCode::PreDecrementIndex(name_idx, Some(slot), _)
+                | OpCode::ArrayPush {
+                    target_name_idx: name_idx,
+                    target_slot: Some(slot),
+                    ..
+                } if (*slot as usize) < cc.locals.len()
+                    && names_slot(cc, *name_idx, *slot)
+                    && cc
+                        .const_sym(*name_idx)
+                        .with_str(|n| n.starts_with(['@', '%'])) =>
+                {
+                    needs_names = true;
+                }
+                OpCode::MakeHash(0) => {}
                 OpCode::SetLocalDecl { slot, .. } | OpCode::SetLocal(slot)
                     if slot_in(declared, *slot) => {}
-                OpCode::CheckReadOnly(name_idx)
+                OpCode::CheckReadOnly(name_idx) | OpCode::CheckReadOnlyModify(name_idx)
                     if matches!(cc.ops.get(ip + 1), Some(OpCode::SetLocal(slot))
                         if slot_in(declared, *slot) && names_slot(cc, *name_idx, *slot)) => {}
+                // `$x += 1` and `$x++` on a declared scalar.
+                OpCode::GetLocalMetaAssign { slot, .. } if slot_in(declared, *slot) => {}
+                OpCode::PostIncrement(name_idx, Some(slot))
+                | OpCode::PostDecrement(name_idx, Some(slot))
+                | OpCode::PreIncrement(name_idx, Some(slot))
+                | OpCode::PreDecrement(name_idx, Some(slot))
+                    if slot_in(declared, *slot) && names_slot(cc, *name_idx, *slot) => {}
+                // A captured `$` variable read by its name: the value the body
+                // ends with, whose container is handed out, or one the body
+                // also writes.
+                OpCode::GetGlobal(name_idx, _)
+                    if op.names_enclosing_lexical()
+                        && cc.const_sym(*name_idx).with_str(plain_scalar_name) =>
+                {
+                    named_captures.push(cc.const_sym(*name_idx));
+                }
+                // A store to one, which its shared cell takes.
+                OpCode::SetGlobal(name_idx, _)
+                | OpCode::CheckReadOnlyModify(name_idx)
+                | OpCode::AtomicCompoundVar { name_idx, .. }
+                | OpCode::PostIncrement(name_idx, None)
+                | OpCode::PostDecrement(name_idx, None)
+                | OpCode::PreIncrement(name_idx, None)
+                | OpCode::PreDecrement(name_idx, None)
+                    if (op.names_enclosing_lexical() || !matches!(op, OpCode::SetGlobal(..)))
+                        && cc.const_sym(*name_idx).with_str(plain_scalar_name)
+                        && !cc.locals_sym.contains(&cc.const_sym(*name_idx)) =>
+                {
+                    written_captures.push(cc.const_sym(*name_idx));
+                }
+                OpCode::CheckReadOnly(name_idx)
+                    if matches!(cc.ops.get(ip + 1),
+                        Some(next @ OpCode::SetGlobal(stored, _))
+                            if stored == name_idx && next.names_enclosing_lexical()) => {}
+                // The same store to a variable the upvalue array holds. Its
+                // by-name half runs for what the cell store declines.
+                OpCode::SetUpvalue { index, name_idx }
+                    if cc.const_sym(*name_idx).with_str(plain_scalar_name) =>
+                {
+                    upvalues.push(*index);
+                    written_captures.push(cc.const_sym(*name_idx));
+                }
+                OpCode::CheckReadOnly(name_idx)
+                    if matches!(cc.ops.get(ip + 1),
+                        Some(OpCode::SetUpvalue { name_idx: stored, .. })
+                            if stored == name_idx) => {}
                 // Names the source of the store that follows, for an array's
                 // sake; the store reads no variable by it.
                 OpCode::MarkArrayShareSource(_)
@@ -216,16 +356,36 @@ impl LightClosureShape {
                     ) => {}
                 // A declared scalar as the body's value: its container is
                 // handed out.
-                OpCode::WrapVarRef { name_idx, slot }
+                OpCode::WrapVarRef { name_idx, slot, .. }
                     if slot_in(declared, *slot)
                         && names_slot(cc, *name_idx, *slot)
                         && matches!(cc.ops.get(ip + 1), Some(OpCode::CaptureVarCell)) => {}
+                // A captured scalar as the body's value, its container too.
+                OpCode::WrapVarRef {
+                    name_idx,
+                    slot: u32::MAX,
+                    upvalue,
+                } if *upvalue != u32::MAX
+                    && ip + 2 == cc.ops.len()
+                    && matches!(cc.ops.get(ip + 1), Some(OpCode::CaptureVarCell))
+                    && cc.const_sym(*name_idx).with_str(plain_scalar_name) =>
+                {
+                    named_captures.push(cc.const_sym(*name_idx));
+                }
                 // An argument that is a variable, with its container.
-                OpCode::WrapVarRef { slot, .. } if (*slot as usize) < cc.locals.len() => {}
-                OpCode::WrapVarRef { name_idx, slot } if *slot == u32::MAX => {
+                OpCode::WrapVarRef { slot, .. } if (*slot as usize) < cc.locals.len() => {
+                    wraps_slot = true;
+                }
+                // An element that is a variable (`($x, $y)`) is boxed into a
+                // cell the frame's env then holds under the variable's name.
+                OpCode::MakeArray(_) | OpCode::MakeArrayOfRefs(_) => boxes_slots |= wraps_slot,
+                OpCode::WrapVarRef { name_idx, slot, .. } if *slot == u32::MAX => {
                     sourced_captures.push(cc.const_sym(*name_idx));
                 }
                 OpCode::Decont => {}
+                // The value of a body that ends with a variable is marked for
+                // the assignment that may follow the call.
+                OpCode::MarkReadonlyRwTail => {}
                 OpCode::CaptureVarCell
                     if ip > 0 && matches!(cc.ops[ip - 1], OpCode::WrapVarRef { .. }) => {}
                 OpCode::Jump(target)
@@ -273,12 +433,36 @@ impl LightClosureShape {
                     upvalues.push(*index);
                     code_var_upvalues.push((*index, *name_idx));
                 }
+                // `&!name(...)` reads the attribute from the captured `self`.
+                OpCode::CallOnCodeVar {
+                    name_idx,
+                    upvalue: None,
+                    local_slot: None,
+                    ..
+                } if cc.const_sym(*name_idx).with_str(private_code_attribute)
+                    && !cc.locals_sym.contains(&crate::sym!("self")) =>
+                {
+                    needs_names = true;
+                    reads_self = true;
+                    sourced_captures.extend(captured_arg_sources(cc, ip));
+                }
+                // A callee may bind a variable the arguments name, which it
+                // finds in the frame's tier.
                 OpCode::CallOnValue {
                     arg_sources_idx, ..
                 } => {
                     if !call_args_unsourced(cc, *arg_sources_idx) {
-                        return None;
+                        needs_names = true;
+                        sourced_captures.extend(captured_arg_sources(cc, ip));
                     }
+                }
+                OpCode::Return if routine => {}
+                // The enclosing method's `self`.
+                OpCode::GetBareWordOverScalar(name_idx, _)
+                    if cc.const_sym(*name_idx) == crate::sym!("self")
+                        && !cc.locals_sym.contains(&crate::sym!("self")) =>
+                {
+                    reads_self = true;
                 }
                 // The element-container argument's gate asks the callee's
                 // signature: of a code value on the stack, or of a
@@ -312,30 +496,115 @@ impl LightClosureShape {
                     }
                     _ => return None,
                 },
-                OpCode::CallMethodMut {
-                    name_idx,
-                    arity: 0,
-                    target_slot: Some(slot),
-                    modifier_idx: None,
-                    quoted: false,
-                    arg_sources_idx: None,
-                    named_spec_idx: None,
-                    ..
-                } if (*slot as usize) < cc.locals.len()
-                    && ip > 0
-                    && declared & (1u64 << slot) == 0
-                    && matches!(cc.ops[ip - 1], OpCode::GetLocal(s) if s == *slot)
-                    && !cc.const_sym(*name_idx).with_str(|n| n == "VAR") =>
+                OpCode::CallMethodMut { .. } | OpCode::CallMethod { .. } => {
+                    match light_method_site(cc, ip, topic_param)? {
+                        LightMethodSite::Param { slot } if !slot_in(declared, slot) => {
+                            param_method_sites.push((slot, ip as u32));
+                        }
+                        LightMethodSite::Param { .. } => needs_names = true,
+                        LightMethodSite::Framed { captured } => {
+                            needs_names = true;
+                            captured_receivers.extend(captured);
+                            sourced_captures.extend(captured_arg_sources(cc, ip));
+                        }
+                    }
+                }
+                // The container of an element, or its value, for a subscript
+                // the body ends with; as `Index`, it reads the stack alone.
+                OpCode::IndexTailElem { .. } => {}
+                // A captured `@a` or `%h` read by name, and a store to one of
+                // its elements: both find the variable in the frame's tier.
+                OpCode::GetArrayVar(name_idx)
+                | OpCode::GetHashVar(name_idx)
+                | OpCode::IndexAssignExprNamed { name_idx, .. }
+                | OpCode::PostIncrementIndex(name_idx, None, _)
+                | OpCode::PostDecrementIndex(name_idx, None, _)
+                | OpCode::PreIncrementIndex(name_idx, None, _)
+                | OpCode::PreDecrementIndex(name_idx, None, _)
+                    if captured_aggregate(cc, *name_idx) =>
                 {
-                    param_method_sites.push((*slot, ip as u32));
+                    needs_names = true;
+                    captured_receivers.push(cc.const_sym(*name_idx));
+                }
+                // A `for` over a variable of the body's own, or a captured one,
+                // names it for the write-back a slot-only loop never makes.
+                OpCode::TagContainerRef(name_idx, slot)
+                    if matches!(cc.ops.get(ip + 1), Some(OpCode::ForLoop(_)))
+                        && match slot {
+                            Some(slot) => (*slot as usize) < cc.locals.len(),
+                            None => captured_aggregate(cc, *name_idx),
+                        } => {}
+                OpCode::UptoRange => {}
+                // A `for` whose variable lives in its own slot. The loop op
+                // still saves and restores names, for which the frame needs
+                // its tier.
+                OpCode::ForLoop(spec) => {
+                    declared |= 1u64 << slot_only_loop_variable(cc, spec)?;
+                    needs_names = true;
+                    loop_end = loop_end.max(spec.body_end as usize);
+                }
+                OpCode::RestoreForParam => {}
+                OpCode::WhileLoop {
+                    body_end,
+                    label: None,
+                    collect: false,
+                    isolate_topic: false,
+                    ..
+                } => {
+                    needs_names = true;
+                    loop_end = loop_end.max(*body_end as usize);
+                }
+                // Left to the loop of this body that handles it.
+                OpCode::Next(None) | OpCode::Last(None) if ip < loop_end => {}
+                // `[$x, 1]` and `{ a => $x }` of values on the stack.
+                OpCode::MakeRealArray(_) | OpCode::MakeHash(_) => {}
+                // `$x ~~ Int`: a type object's own `ACCEPTS`, which sets no
+                // `$/`; a user class's may be a method, which needs a frame.
+                OpCode::SmartMatchExpr {
+                    rhs_end,
+                    rhs_is_match_regex: false,
+                    rhs_pure_regex: false,
+                    rhs_is_bare_topic: false,
+                    ..
+                } if *rhs_end as usize == ip + 2
+                    && matches!(cc.ops.get(ip + 1), Some(OpCode::GetBareWord(idx, _))
+                        if cc.const_sym(*idx).with_str(plain_bare_word)) =>
+                {
+                    needs_names = true;
                 }
                 op if Self::op_is_pure(op) => {}
                 _ => return None,
             }
         }
-        // Only a by-name call looks for an argument's container.
-        if !named_calls && !sourced_captures.is_empty() {
+        // Only a call that has the frame's env, and a read by name, look for
+        // the container.
+        if !(named_calls || needs_names)
+            && sourced_captures.iter().any(|s| !named_captures.contains(s))
+        {
             return None;
+        }
+        // Every store to an enclosing variable is one of those above.
+        if cc
+            .free_var_container_writes
+            .iter()
+            .any(|s| !captured_receivers.contains(s))
+            || cc
+                .free_var_writes
+                .iter()
+                .any(|s| !(written_captures.contains(s) || captured_receivers.contains(s)))
+        {
+            return None;
+        }
+        named_captures.extend(written_captures.iter().copied());
+        for names in [&mut named_captures, &mut written_captures] {
+            let mut seen: Vec<Symbol> = Vec::new();
+            names.retain(|s| {
+                let new = !seen.contains(s);
+                if new {
+                    seen.push(*s);
+                }
+                new
+            });
         }
         // The parameters are the leading slots, and a declared slot is read
         // only after its declaration.
@@ -344,7 +613,10 @@ impl LightClosureShape {
         } else {
             declared.trailing_zeros()
         };
-        if declared.count_ones() + params != cc.locals.len() as u32 || undeclared & declared != 0 {
+        if declared.count_ones() + params != cc.locals.len() as u32
+            || undeclared & declared != 0
+            || (bare && params != 0)
+        {
             return None;
         }
         upvalues.sort_unstable();
@@ -357,16 +629,26 @@ impl LightClosureShape {
             bare_words: bare_words.into_boxed_slice(),
             code_var_upvalues: code_var_upvalues.into_boxed_slice(),
             param_method_sites: param_method_sites.into_boxed_slice(),
+            needs_names,
+            captured_receivers: captured_receivers.into_boxed_slice(),
+            topic_read_after_method: topic_param && topic_read_after_method(cc),
             params,
             topic_param,
             named_calls,
             sourced_captures: sourced_captures.into_boxed_slice(),
+            named_captures: named_captures.into_boxed_slice(),
+            reads_self,
+            boxes_slots,
+            written_captures: written_captures.into_boxed_slice(),
+            bare,
+            routine,
         })
     }
 
     /// The ops that take their operands from the stack and push a result,
     /// touching no variable, frame or control flow outside the body.
-    fn op_is_pure(op: &OpCode) -> bool {
+    // Cost: O(1).
+    pub(crate) fn op_is_pure(op: &OpCode) -> bool {
         matches!(
             op,
             OpCode::LoadConst(_)
@@ -382,13 +664,14 @@ impl LightClosureShape {
                 | OpCode::Negate
                 | OpCode::IntDiv
                 | OpCode::IntMod
-                | OpCode::InfixMin
-                | OpCode::InfixMax
+                | OpCode::InfixMin { .. }
+                | OpCode::InfixMax { .. }
                 | OpCode::Not
                 | OpCode::BoolCoerce
                 | OpCode::NumCoerce
                 | OpCode::StrCoerce
                 | OpCode::Concat
+                | OpCode::StringConcat(_)
                 | OpCode::NumEq
                 | OpCode::NumNe
                 | OpCode::NumLt
@@ -415,6 +698,11 @@ impl LightClosureShape {
                 | OpCode::Dup
                 | OpCode::ReplaceBelow(_)
                 | OpCode::Pop
+                | OpCode::SinkPop(..)
+                | OpCode::SinkPopKeepProxy(..)
+                | OpCode::SinkPopAssign
+                | OpCode::ExistsIndexAdv(_)
+                | OpCode::MetaAssignIdentity(_)
                 // A plain parameter handed out as the body's value (#17134).
                 | OpCode::ReadonlyParamCell
                 | OpCode::ReadonlyParamLocal(_)
@@ -439,6 +727,23 @@ impl LightClosureShape {
                 | OpCode::DeitemizeZen
         )
     }
+}
+
+/// The storage name of an ordinary `$` variable: no sigil, twigil, package or
+/// internal mark, and not the topic.
+// Cost: O(|name|).
+fn plain_scalar_name(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_alphabetic())
+        && name
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '\''))
+        && name != "self"
+}
+
+/// Whether `name` is the storage name of a private `&!name` attribute.
+// Cost: O(|name|).
+fn private_code_attribute(name: &str) -> bool {
+    name.strip_prefix('!').is_some_and(plain_scalar_name)
 }
 
 /// Whether `slots` holds `slot`.

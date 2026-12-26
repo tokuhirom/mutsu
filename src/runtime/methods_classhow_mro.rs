@@ -158,11 +158,12 @@ impl Interpreter {
 
     /// Build MRO with roles interleaved (for :roles or :concretizations).
     /// For each class in the MRO, insert its composed roles right after it.
-    /// For :roles mode, use base role names. For :concretizations, use as-is.
+    /// For :roles mode, use base role names. For :concretizations, the types those
+    /// roles have in the class (`role_concretizations`).
     pub(super) fn classhow_mro_with_roles(
         &mut self,
         invocant: &Value,
-        _concretizations: bool,
+        concretizations: bool,
     ) -> Result<Vec<Value>, RuntimeError> {
         let class_name = self.mop_receiver_owner(invocant);
         let base_mro = self.classhow_mro_names(invocant);
@@ -179,7 +180,11 @@ impl Interpreter {
                         // A base class may compose the same role. Rakudo lists
                         // it once at each MRO level, so leave the base level's
                         // ordinary `seen` accounting untouched here.
-                        result.push(Value::package(Symbol::intern(&role)));
+                        result.push(if concretizations {
+                            self.role_concretization(&format!("{class_name}+{{{role}}}"), &role)
+                        } else {
+                            Value::package(Symbol::intern(&role))
+                        });
                     }
                 }
                 continue;
@@ -219,7 +224,12 @@ impl Interpreter {
                     // it: `D does R; ($d but R).^mro(:roles)` is
                     // `D+{R},R,D,R,Any,Mu` (#17890).
                     for role in self.merged_role_line(entry, &composed) {
-                        result.push(Value::package(Symbol::intern(&role)));
+                        result.push(if concretizations {
+                            let spelled = self.composed_role_spelled(entry, &role);
+                            self.role_concretization(entry, spelled.as_deref().unwrap_or(&role))
+                        } else {
+                            Value::package(Symbol::intern(&role))
+                        });
                         seen.insert(role);
                     }
                 }

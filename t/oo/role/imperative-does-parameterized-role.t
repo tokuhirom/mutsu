@@ -6,7 +6,6 @@ role WithTraitAux {
     has $.v;
 
     multi sub trait_auxiliary:<is>(WithTraitAux $trait, Any $container; $val) {
-        $.v = $val;
         $container does WithTraitAux($val);
     }
 }

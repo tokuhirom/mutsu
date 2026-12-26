@@ -47,6 +47,34 @@ pub(crate) fn role_closure_segments_reversed(
 }
 
 impl crate::runtime::type_state::TypeState {
+    /// Record that the class `name` composes the built-in role `role` from its
+    /// body (`also does Positional`), as `does Positional` in its header does.
+    // Cost: O(r), r = roles recorded.
+    pub(super) fn record_builtin_role(
+        &mut self,
+        name: &str,
+        class_def: &mut ClassDef,
+        role: &str,
+    ) {
+        let registry = self.registry();
+        let recorded = |rows: &crate::runtime::registry_composed_role_table::ComposedRoleTable| {
+            rows.get(name).cloned().unwrap_or_default()
+        };
+        let mut direct = recorded(&registry.class_direct_composed_roles);
+        // The rows are in report order; recording them again reverses them.
+        let mut composed = role_closure_segments_reversed(
+            &recorded(&registry.class_composed_roles),
+            &direct,
+        );
+        direct.reverse();
+        drop(registry);
+        if composed.iter().any(|recorded| recorded == role) {
+            return;
+        }
+        composed.push(role.to_string());
+        self.record_class_composed_roles(name, class_def, &composed, &direct);
+    }
+
     /// Record the composed-role lists on the registry and propagate role
     /// parent classes and `hides` declarations (recursively through
     /// sub-roles) onto the class.

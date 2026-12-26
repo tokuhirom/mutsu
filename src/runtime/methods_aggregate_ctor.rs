@@ -104,7 +104,7 @@ impl Interpreter {
                 // Populate the shaped array with data
                 let data_items = match data_val.view() {
                     ValueView::Array(items, ..) => items.to_vec(),
-                    ValueView::Seq(items) => items.to_vec(),
+ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => items.to_vec(),
                     ValueView::Slip(items) => items.to_vec(),
                     ValueView::Range(..)
                     | ValueView::RangeExcl(..)
@@ -128,6 +128,8 @@ impl Interpreter {
                             ValueView::Slip(inner) => flat.extend(inner.iter().cloned()),
                             ValueView::Array(..)
                             | ValueView::Seq(_)
+                            | ValueView::HyperSeq(_)
+                            | ValueView::RaceSeq(_)
                             | ValueView::Range(..)
                             | ValueView::RangeExcl(..)
                             | ValueView::RangeExclStart(..)
@@ -146,10 +148,13 @@ impl Interpreter {
                     // that row's list of values, as any iterable row is.
                     data_items
                         .into_iter()
+                        // An element that a reference was taken to (`$l[*]`,
+                        // `my $x := @a[0]`) is a cell.
+                        .map(Value::into_deref)
                         .map(|item| match item.view() {
                             ValueView::Scalar(inner)
                                 if inner.is_range()
-                                    || matches!(inner.view(), ValueView::Seq(_)) =>
+                                    || inner.holds_seq_body() =>
                             {
                                 inner.clone()
                             }
@@ -157,6 +162,8 @@ impl Interpreter {
                         })
                         .map(|item| match item.view() {
                             ValueView::Seq(_)
+                            | ValueView::HyperSeq(_)
+                            | ValueView::RaceSeq(_)
                             | ValueView::Range(..)
                             | ValueView::RangeExcl(..)
                             | ValueView::RangeExclStart(..)
@@ -317,6 +324,8 @@ impl Interpreter {
                 | ValueView::RangeExclBoth(..)
                 | ValueView::GenericRange { .. }
                 | ValueView::Seq(_)
+                | ValueView::HyperSeq(_)
+                | ValueView::RaceSeq(_)
                 | ValueView::LazyList(_)
                     if base_class_name != "List" && !arg.is_item_seq() =>
                 {
@@ -442,7 +451,10 @@ impl Interpreter {
         // `Type/Map.rakudoc`'s own "WRONG" example, `Map.new('a', 1, :b(2))`,
         // must yield just `a`. Named-ness is the call-site property of
         // ADR-0021, read off the `Pair` flavour bit.
-        let named_are_data = !args.iter().any(|a| !a.is_string_pair_value());
+        //
+        // `Hash[T].new(a => 1)` is empty: a parameterized hash takes no named data.
+        let named_are_data =
+            type_args.is_none() && !args.iter().any(|a| !a.is_string_pair_value());
         let mut flat = Vec::new();
         for arg in args {
             if !named_are_data && arg.is_string_pair_value() {
@@ -600,54 +612,56 @@ impl Interpreter {
     }
 
 
-    /// `Foo[T].new(...)` on a user class that inherits `Array`: construct the
-    /// class's own instance, check the elements against `T`, tag its backing
-    /// array with the element type (so `.of` and later stores see it) and
-    /// rename the instance to `Foo[T]`. `None` when `name` is not such a type.
+    /// `Foo[T].new(...)` on a user class that inherits `Array` or `Hash`:
+    /// construct the class's own instance, give it a backing container of type
+    /// `Array[T]` / `Hash[T]` (which checks the elements, now and on later
+    /// stores) and rename the instance to `Foo[T]`. `None` when `name` is not
+    /// such a type.
     // Cost: O(k), k = elements supplied, plus the class's own `new`.
-    pub(crate) fn construct_parameterized_array_subclass(
+    pub(crate) fn construct_parameterized_container_subclass(
         &mut self,
         name: Symbol,
         args: &[Value],
         skip_user_new: bool,
     ) -> Option<Result<Value, RuntimeError>> {
         let resolved = name.resolve();
-        let (base, type_args) = Self::parse_parametric_type_name(&resolved)?;
-        if !self.types.registry().classes.contains_key(&base)
-            || !self.types.class_mro(&base).iter().any(|n| *n == crate::sym!("Array"))
-        {
+        let (head, _) = resolved.split_once('[')?;
+        if !resolved.ends_with(']') || !self.types.has_class(head) {
             return None;
         }
-        let constraint = type_args.first()?.clone();
+        let (storage_key, typed) = [
+            (crate::symbol::wk::array_storage(), "Array"),
+            (crate::symbol::wk::hash_storage(), "Hash"),
+        ]
+        .into_iter()
+        .find_map(|(key, base)| Some((key, self.parameterized_container_parent(&resolved, base)?)))?;
+        let head = head.to_string();
         Some((|| {
             let inst = self.dispatch_new_ex(
-                Value::package(Symbol::intern(&base)),
+                Value::package(Symbol::intern(&head)),
                 args.to_vec(),
                 skip_user_new,
             )?;
-            let ValueView::Instance {
-                attributes, id, ..
-            } = inst.view()
-            else {
+            let ValueView::Instance { attributes, id, .. } = inst.view() else {
                 return Ok(inst);
             };
-            let storage_key = crate::symbol::wk::array_storage();
             let Some(storage) = attributes.as_map().get(storage_key).cloned() else {
                 return Ok(inst);
             };
-            if constraint.starts_with(char::is_uppercase) {
-                self.check_typed_array_items(&constraint, &crate::runtime::utils::value_to_list(&storage))?;
-            }
-            self.types.register_parameterized_subclass(&base, &resolved);
-            let tagged = self.tag_container_metadata(
-                storage,
-                crate::runtime::ContainerTypeInfo {
-                    value_type: constraint,
-                    key_type: None,
-                    declared_type: Some(resolved.clone()),
-                },
-            );
-            attributes.insert(storage_key, tagged);
+            // Named arguments fill a plain `Hash` and no parameterized one.
+            let elements = if storage_key == crate::symbol::wk::hash_storage()
+                && (skip_user_new || !self.has_user_method(&head, "new"))
+            {
+                args.iter()
+                    .filter(|arg| !arg.is_string_pair_value())
+                    .cloned()
+                    .collect()
+            } else {
+                vec![storage]
+            };
+            let storage = self.dispatch_new(Value::package(typed), elements)?;
+            self.types.register_parameterized_subclass(&head, &resolved);
+            attributes.insert(storage_key, storage);
             Ok(Value::instance_sharing_cell(&attributes, name, id))
         })())
     }
@@ -666,7 +680,7 @@ impl Interpreter {
         let cn_resolved = class_name.resolve();
         let parametric = Self::parse_parametric_type_name(&cn_resolved);
         if parametric.is_some()
-            && let Some(result) = self.construct_parameterized_array_subclass(class_name, args, false)
+            && let Some(result) = self.construct_parameterized_container_subclass(class_name, args, false)
         {
             return Some(result);
         }
@@ -700,6 +714,22 @@ pub(crate) fn extend_flatten_plain_lists(out: &mut Vec<Value>, items: Vec<Value>
 }
 
 impl crate::runtime::type_state::TypeState {
+    /// Register `name` when it spells `Foo[T]` for a user class `Foo` that
+    /// inherits from `Array` or `Hash`; any other name is left alone.
+    // Cost: O(m), m = length of `Foo`'s MRO.
+    pub(crate) fn register_written_parameterized_subclass(&mut self, name: &str) {
+        let Some((head, _)) = name.split_once('[') else {
+            return;
+        };
+        if self.has_class(head)
+            && ["Array", "Hash"]
+                .iter()
+                .any(|base| self.typed_container_parent(name, base).is_some())
+        {
+            self.register_parameterized_subclass(head, name);
+        }
+    }
+
     /// Register `Foo[T]` as a class whose only parent is `Foo`, so an instance
     /// named `Foo[T]` dispatches like a `Foo` (the MRO is `Foo[T]`, then `Foo`'s).
     // Cost: O(m), m = length of `Foo`'s MRO (once per distinct `Foo[T]`).

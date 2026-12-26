@@ -53,6 +53,48 @@ impl Interpreter {
         Some((base, args))
     }
 
+    /// Runs `def`, the method the class `owner` contributes to a `.*`/`.+` call
+    /// on an object of `receiver_class`. `callsame` and its kin inside it go on
+    /// to the classes behind `owner`, as they do in a plain call that reached
+    /// `owner`'s method.
+    // Cost: as `push_method_dispatch_frame` plus the method's own body.
+    fn run_method_of_mro_level(
+        &mut self,
+        receiver_class: &str,
+        (owner, def): (Symbol, MethodDef),
+        method: &str,
+        attrs: crate::value::AttrMap,
+        args: Vec<Value>,
+        invocant: Value,
+    ) -> Result<(Value, crate::value::AttrMap), RuntimeError> {
+        let deferral_class = if self.types.registry().classes.contains_key(owner.as_str()) {
+            owner.as_str()
+        } else {
+            receiver_class
+        };
+        let pushed = self.push_method_dispatch_frame(
+            deferral_class,
+            method,
+            &args,
+            invocant.clone(),
+            Some((owner, &def)),
+        )?;
+        let result = self.run_resolved_method_compiled_or_treewalk(
+            receiver_class,
+            owner.as_str(),
+            method,
+            def,
+            attrs,
+            args,
+            Some(invocant),
+        );
+        if pushed {
+            self.dispatch.pop_method_dispatch();
+        }
+        self.dispatch.pop_method_samewith_context();
+        result
+    }
+
     pub(crate) fn call_method_all_with_values(
         &mut self,
         target: Value,
@@ -139,14 +181,13 @@ impl Interpreter {
                         attrs.clone(),
                         target_id,
                     );
-                    let (result, updated) = self.run_resolved_method_compiled_or_treewalk(
+                    let (result, updated) = self.run_method_of_mro_level(
                         class_name.as_str(),
-                        resolved_owner.as_str(),
+                        (resolved_owner, method_def),
                         method,
-                        method_def,
                         attrs,
                         args.clone(),
-                        Some(invocant),
+                        invocant,
                     )?;
                     attrs = updated;
                     out.push(result);
@@ -196,14 +237,13 @@ impl Interpreter {
                 if !candidates.is_empty() {
                     let mut out = Vec::with_capacity(candidates.len());
                     for (resolved_owner, method_def) in candidates {
-                        let (result, _updated) = self.run_resolved_method_compiled_or_treewalk(
+                        let (result, _updated) = self.run_method_of_mro_level(
                             &class_name,
-                            resolved_owner.as_str(),
+                            (resolved_owner, method_def),
                             method,
-                            method_def,
                             crate::value::AttrMap::default(),
                             args.clone(),
-                            Some(target.clone()),
+                            target.clone(),
                         )?;
                         out.push(result);
                     }
@@ -339,6 +379,7 @@ impl crate::runtime::type_state::TypeState {
             Some(v) => v,
             None => return Ok(None),
         };
+        super::Interpreter::unhandled_failure_error(&shape_val)?;
         let dims_vals = if let Some(items) = shape_val.as_list_items() {
             items.to_vec()
         } else {
@@ -378,6 +419,7 @@ impl crate::runtime::type_state::TypeState {
             // `shape => [...]` Pair falls through to being a stray array element
             // and native-array element type-checking dies "Cannot unbox a Pair").
             let dim = dim.deref_container();
+            super::Interpreter::unhandled_failure_error(&dim)?;
             let dim = super::count_argument::count_as_real(&dim)?.unwrap_or(dim);
             let n = match dim.view() {
                 ValueView::Int(i) if i > 0 => i as usize,

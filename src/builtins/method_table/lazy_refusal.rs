@@ -216,6 +216,10 @@ pub(super) fn elems(
     list: &LazyList,
     args: &[Value],
 ) -> Answer {
+    // More permutations than Rakudo makes still have a number.
+    if let Some(count) = list.refused_permutations().filter(|_| args.is_empty()) {
+        return Some(Ok(count.clone()));
+    }
     count(list, args, ".elems")
 }
 

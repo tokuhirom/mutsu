@@ -132,6 +132,10 @@ impl Compiler {
             self.compile_expr(&resolved);
             return;
         }
+        if let Some(chain) = crate::chain_compare::set_relations::expand_chain(expr) {
+            self.compile_expr(&chain);
+            return;
+        }
         match expr {
             Expr::Ast(_) => {
                 debug_assert!(false, "Expr::Ast reached the compiler");
@@ -477,7 +481,10 @@ impl Compiler {
                 // todo/tickets/code-lexical-does-not-shadow-a-builtin.md.
                 self.code.emit(OpCode::ReactDone);
             }
-            Expr::BareWord(name) => {
+            Expr::BareWord(written) => {
+                // `my Hash[Num, Str] $x .= new` calls the type by its name.
+                let canonical = crate::ast::keyed_hash::canonical_name(written);
+                let name = &canonical.into_owned();
                 if self.emit_my_stash_read("", name)
                     || self.emit_core_revision_name(name)
                     || self.emit_pseudo_chain_bareword(name)
@@ -570,6 +577,18 @@ impl Compiler {
                 // binding, read by name so the closure captures the declaring
                 // scope's type rather than resolving the name wherever it
                 // runs, and a same-named scalar keeps the bare key.
+                if let Some(Some(registered)) = self.class_body_type(name) {
+                    let registered = registered.to_string();
+                    if registered.contains('\u{0}') {
+                        let ty = Value::package(Symbol::intern(&registered));
+                        let idx = self.code.add_constant(ty);
+                        self.code.emit(OpCode::LoadConst(idx));
+                    } else {
+                        let name_idx = self.code.add_package_type_word(name, &registered);
+                        self.emit_bare_word(name_idx);
+                    }
+                    return;
+                }
                 if self.reads_enclosing_lexical_type(name) {
                     if let Some(registered) = self.enclosing_declared_type_at_site(name) {
                         let idx = self
@@ -714,13 +733,18 @@ impl Compiler {
                         let name_idx = self.code.add_constant(Value::str(name.clone()));
                         self.emit_bare_word_over_scalar(name_idx);
                     }
-                } else if self.enclosing_local_names.contains(name.as_str()) {
+                } else if self.enclosing_local_names.contains(name.as_str())
+                    || self.types_beside_scalars.contains(name.as_str())
+                {
                     // No sigilless binding of the name is in scope (checked above),
                     // so the same-named local of an ENCLOSING frame is a
                     // `$`-sigiled variable: the bare word is not that variable
                     // (`my $bar = 3; sub f { bar }`).
                     let name_idx = self.code.add_constant(Value::str(name.clone()));
                     self.emit_bare_word_over_scalar(name_idx);
+                } else if let Some(registered) = self.package_type_word(name) {
+                    let name_idx = self.code.add_package_type_word(name, &registered);
+                    self.emit_bare_word(name_idx);
                 } else {
                     let name_idx = self.code.add_constant(Value::str(name.clone()));
                     // A bare `g` naming a routine a block-scoped `use` bound is
@@ -785,7 +809,11 @@ impl Compiler {
                 // nested list inside an element is not marked as well.
                 let rw_arg_callee = self.pending_rw_arg_list_callee.take();
                 let named_arg_list = std::mem::take(&mut self.pending_named_arg_list);
+                let code_arg_list = std::mem::take(&mut self.pending_code_arg_list);
                 let is_arg_list = named_arg_list || rw_arg_callee.is_some();
+                if !is_arg_list && let Some(call) = self.lexical_comma_call(elems) {
+                    return self.compile_expr(&call);
+                }
                 let is_root_list = self.expr_depth <= 1;
                 // Elements are stored into the list -> a closure element escapes.
                 let deferred_slips = Self::deferred_slips(elems);
@@ -917,7 +945,7 @@ impl Compiler {
                             // A relayed lvalue-call argument binds the `$`
                             // variable's Scalar even when it holds an
                             // aggregate (#11077).
-                            if rw_arg_callee.is_some() && dollar_scalar {
+                            if (rw_arg_callee.is_some() || code_arg_list) && dollar_scalar {
                                 c.code.emit(OpCode::CaptureRwArgCell);
                             }
                         } else if Self::expr_is_scalar_var(elem) {
@@ -1026,6 +1054,12 @@ impl Compiler {
                     self.compile_expr(held);
                     // A slice is the `List` of the elements' own cells.
                     self.mark_trailing_index_as_invocant_ref(held, false, true, false);
+                    self.code.emit(OpCode::HeldCells(cells));
+                }
+            }
+            Expr::Call { .. } if super::list_item_cells::listed_cells_call(expr).is_some() => {
+                if let Some((list, cells)) = super::list_item_cells::listed_cells_call(expr) {
+                    self.compile_expr(list);
                     self.code.emit(OpCode::HeldCells(cells));
                 }
             }
@@ -1621,29 +1655,19 @@ impl Compiler {
             } => {
                 self.compile_expr_method_generic(target, name, args, modifier, *quoted);
             }
-            // `$x.&{ ... }` calls the block with `$x`, as `$x.&f` calls `&f`:
-            // its topic is `$x`'s own container.
-            // `$x.&({ ... })` is the same call: `&(...)` is an item contextualizer.
+            // `$x.&(EXPR)`, `$x.$code` and `$x.&{ ... }` call the code with
+            // `$x`'s own container, as `$x.&f` calls `&f`.
             Expr::DynamicMethodCall {
                 target,
                 name_expr,
                 args,
-                modifier: None,
+                modifier: None | Some('?'),
                 quoted: false,
-            } if matches!(
-                match name_expr.peel_parens() {
-                    Expr::Contextualizer {
-                        kind: crate::ast::ContextKind::Item,
-                        inner,
-                    } => inner.peel_parens(),
-                    plain => plain,
-                },
-                Expr::AnonSub { .. } | Expr::AnonSubParams { .. } | Expr::Lambda { .. }
-            ) =>
-            {
-                let args = std::iter::once(target.as_ref()).chain(args).cloned();
+            } if Self::calls_code_on_receiver(target, name_expr) => {
+                let args =
+                    std::iter::once(Self::receiver_as_argument(target)).chain(args.iter().cloned());
                 self.compile_expr(&Expr::CallOn {
-                    target: name_expr.clone(),
+                    target: Box::new(Self::called_code(name_expr).clone()),
                     args: args.collect(),
                 });
             }
@@ -1898,6 +1922,12 @@ impl Compiler {
                     crate::rakuast::function_meta::declared_around_reduction(op, expr) =>
             {
                 self.compile_expr(&declared);
+            }
+            Expr::Reduction { op, expr } if let Some(op) = self.routine_operator_in_scope(op) => {
+                self.compile_expr(&Expr::Reduction {
+                    op,
+                    expr: expr.clone(),
+                });
             }
             Expr::Reduction { op, expr } if self.reduction_without_nameds(op, expr) => {}
             Expr::Reduction { op, expr } => {

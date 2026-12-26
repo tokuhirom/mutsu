@@ -22,28 +22,36 @@ impl Interpreter {
         // A `Map`'s `.values` Seq holds the values, not containers, so a
         // matcher that assigns its topic dies as on an immutable List (#19839).
         let source = crate::runtime::resolution_map_grep::FirstSource {
-            bare_values: matches!(target.view(), ValueView::Seq(body) if body.has_bare_values()),
+            bare_values: holds_bare_items(target),
+            one_value: crate::vm::vm_multidim_level_read::is_core_scalar(target.descalarize()),
             owner: crate::vm::vm_map_grep_pull::array_topic_owner(target),
         };
-        self.find_first_match_chunked_with(target, from_end, |interp, items, from_end| {
+        // A matcher that assigns the array wholesale leaves the scan on the
+        // elements it held (#23222).
+        let live = crate::vm::LiveItems::new(&crate::value::MapGrepItems::Live(target.clone()));
+        let from = match self.light_first_front(func.as_ref(), target, &live, from_end)? {
+            crate::vm::LightFirst::Done(found) => return Ok(found),
+            crate::vm::LightFirst::From(position) => position,
+        };
+        self.find_first_match_chunked_from(target, &live, from, from_end, |interp, items, from_end| {
             interp.find_first_match_over_items_in(func.clone(), items, from_end, &source)
         })
     }
 
     /// [`Interpreter::find_first_match_chunked`] with the per-chunk scan
-    /// supplied by the caller.
+    /// supplied by the caller. `from`: where the scan goes on, the index of
+    /// the next element (from the end, one past it), `None` for all of it.
     /// `scan` answers the index of the hit within the chunk it is handed.
     // Cost: O(i + log i) plus the scans, i = elements scanned before the hit.
-    pub(crate) fn find_first_match_chunked_with(
+    fn find_first_match_chunked_from(
         &mut self,
         target: &Value,
+        live: &crate::vm::LiveItems,
+        from: Option<usize>,
         from_end: bool,
         mut scan: impl FnMut(&mut Self, &[Value], bool) -> Result<Option<(usize, Value)>, RuntimeError>,
     ) -> Result<Option<(usize, Value)>, RuntimeError> {
         let as_cells = Self::promotable_array_len(target).is_some();
-        // A matcher that assigns the array wholesale leaves the scan on the
-        // elements it held (#23222).
-        let live = crate::vm::LiveItems::new(&crate::value::MapGrepItems::Live(target.clone()));
         let current_len = |t: &Value| {
             if as_cells {
                 // Re-read per chunk under the node's stripe
@@ -66,7 +74,7 @@ impl Interpreter {
         const FIRST_CHUNK: usize = 16;
         let mut chunk = FIRST_CHUNK;
         if from_end {
-            let mut hi = current_len(target);
+            let mut hi = current_len(&live.array_or(target)).min(from.unwrap_or(usize::MAX));
             while hi > 0 {
                 let target = &live.array_or(target);
                 let lo = hi.saturating_sub(chunk);
@@ -78,7 +86,7 @@ impl Interpreter {
                 chunk = chunk.saturating_mul(2);
             }
         } else {
-            let mut lo = 0;
+            let mut lo = from.unwrap_or(0);
             loop {
                 let target = &live.array_or(target);
                 let len = current_len(target);
@@ -95,6 +103,17 @@ impl Interpreter {
             }
         }
         Ok(None)
+    }
+}
+
+/// Whether an item of `target` that is no container was not in one either: a
+/// List's, and a `Map`'s values. An Array hands out its element containers.
+// Cost: O(1).
+pub(crate) fn holds_bare_items(target: &Value) -> bool {
+    match target.descalarize().view() {
+        ValueView::Seq(body) => body.has_bare_values(),
+        ValueView::Array(_, kind) => !kind.is_real_array(),
+        _ => false,
     }
 }
 

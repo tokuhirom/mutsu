@@ -68,8 +68,11 @@ pub(crate) fn native_method_0arg_cascade(
         Some(Step::Itself) => {
             if let ValueView::Scalar(inner) = target.view() {
                 // An itemized lazy sequence renders the prefix it pulls,
-                // which only the interpreter can.
-                if matches!(inner.view(), ValueView::LazyList(_)) {
+                // which only the interpreter can,
+                // as it alone can call the `.raku` of an instance.
+                if matches!(inner.view(), ValueView::LazyList(_))
+                    || crate::runtime::container_needs_raku_dispatch(target)
+                {
                     return None;
                 }
                 return Some(Ok(Value::str(raku_repr::raku_value(target))));
@@ -208,7 +211,9 @@ fn gist_array_brackets(kind: ArrayKind) -> (&'static str, &'static str) {
 /// Re-export complex_trig for external use.
 pub(crate) use crate::builtins::method_table::complex_math::complex_trig;
 
-pub(crate) use dispatch_core_coerce::{complex_not_real_error, complex_not_real_exception};
+pub(crate) use dispatch_core_coerce::{
+    complex_not_orderable_error, complex_not_real_error, complex_not_real_exception,
+};
 /// Re-export the X::Str::Numeric Failure builder for the VM's prefix-`+` op.
 pub(crate) use dispatch_core_coerce::{str_numeric_error, str_numeric_failure};
 

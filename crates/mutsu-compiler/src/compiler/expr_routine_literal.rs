@@ -65,7 +65,11 @@ impl<'ast> crate::ast_visit::Visit<'ast> for LeadingSlurpyReads {
 
     fn visit_name(&mut self, name: &str, kind: crate::ast_visit::NameKind) {
         match kind {
-            _ if self.block_seen || name != "_" => {}
+            _ if self.block_seen => {}
+            // An assignment declares the parameter as a read does.
+            crate::ast_visit::NameKind::AssignTarget if name == "@_" => self.array = true,
+            crate::ast_visit::NameKind::AssignTarget if name == "%_" => self.hash = true,
+            _ if name != "_" => {}
             crate::ast_visit::NameKind::ArrayVar => self.array = true,
             crate::ast_visit::NameKind::HashVar => self.hash = true,
             _ => {}
@@ -125,6 +129,17 @@ impl Compiler {
         crate::ast_visit::Visit::visit_expr(&mut reads, expr);
         self.implicit_underscore &= !reads.array;
         self.implicit_named_underscore &= !reads.hash;
+    }
+
+    /// [`Self::note_implicit_slurpy_read`] for an assignment statement.
+    // Cost: O(1).
+    pub(super) fn note_implicit_slurpy_store(&mut self, stmt: &Stmt) {
+        if (self.implicit_underscore || self.implicit_named_underscore)
+            && let Stmt::Assign { name, .. } = stmt
+        {
+            self.implicit_underscore &= name != "@_";
+            self.implicit_named_underscore &= name != "%_";
+        }
     }
 
     /// [`Self::note_implicit_slurpy_read`] for the statement of a prefix.
@@ -361,7 +376,7 @@ impl Compiler {
             (params, param_defs)
         };
         // Validate for placeholder conflicts
-        if let Some(err_val) = self.check_placeholder_conflicts(params, body, None) {
+        if let Some(err_val) = self.check_placeholder_conflicts(params, body) {
             let idx = self.code.add_constant(err_val);
             self.code.emit(OpCode::LoadConst(idx));
             self.code.emit(OpCode::Die {
@@ -402,6 +417,7 @@ impl Compiler {
                 .into_iter()
                 .filter(|ph| !declared.contains(ph.as_str()))
                 .filter(|ph| !self.implicit_slurpy_is_outer_lexical(ph))
+                .filter(|ph| !crate::ast::implicit_args::declares_args(body, ph))
                 .collect();
             if has_explicit_sig && !body_placeholders.is_empty() {
                 // `collect_unattached_placeholders` already returns display names

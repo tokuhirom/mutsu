@@ -5,7 +5,10 @@ use crate::value::ValueView;
 /// The `X::IO::Null` of a path with a NUL character in it.
 // Cost: O(1).
 pub(crate) fn null_in_path() -> RuntimeError {
-    RuntimeError::new("X::IO::Null: Cannot use null character (U+0000) as part of the path")
+    io_exception_error(
+        "X::IO::Null",
+        "Cannot use null character (U+0000) as part of the path".to_string(),
+    )
 }
 
 /// Check for NUL bytes in a path and return X::IO::Null error if found.
@@ -86,6 +89,18 @@ pub(super) fn parse_io_requirements(args: &[Value]) -> (bool, bool, bool, bool) 
         }
     }
     (require_dir, require_read, require_write, require_exec)
+}
+
+/// `X::NoZeroArgMeaning` for the call `name` (`rmdir()`).
+// Cost: O(|name|).
+pub(super) fn no_zero_arg_error(name: &str) -> RuntimeError {
+    let mut attrs = crate::value::ValueMap::default();
+    attrs.insert("name".to_string(), Value::str(name.to_string()));
+    attrs.insert(
+        "message".to_string(),
+        Value::str(format!("No zero-argument meaning for: {name}")),
+    );
+    RuntimeError::typed("X::NoZeroArgMeaning", attrs)
 }
 
 impl Interpreter {
@@ -231,6 +246,9 @@ impl Interpreter {
         name: &str,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
+        if let Err(err) = crate::runtime::io_env::refuse_empty_paths(name, args) {
+            return Some(Err(err));
+        }
         let r = match name {
             "slurp" => self.builtin_slurp(args),
             "spurt" => self.builtin_spurt(args),
@@ -345,6 +363,9 @@ impl Interpreter {
         // path whose removal failed for another reason (e.g. it is a directory)
         // is silently dropped from the result, and the sub never throws. (The
         // `.unlink` method form fails softly instead — handled separately.)
+        if args.is_empty() {
+            return Err(no_zero_arg_error("unlink()"));
+        }
         let mut names = Vec::new();
         // `unlink <a b c>` passes a single list argument; flatten so each path
         // is removed individually rather than stringifying the whole list.
@@ -378,6 +399,9 @@ impl Interpreter {
             .filter(|a| !path_arg.is_some_and(|p| std::ptr::eq(*a, p)))
             .cloned()
             .collect();
+        if let Some(failure) = Self::unknown_open_mode(&flag_args) {
+            return Ok(failure);
+        }
         let (
             read,
             write,
@@ -441,10 +465,11 @@ impl Interpreter {
                     state.encoding = if bin {
                         "bin".to_string()
                     } else {
-                        enc.unwrap_or_else(|| "utf-8".to_string())
+                        enc.unwrap_or_else(|| "utf8".to_string())
                     };
                     Ok(())
                 })?;
+                self.keep_given_nl_in(&handle, &flag_args)?;
                 return Ok(handle);
             }
         }
@@ -490,7 +515,10 @@ impl Interpreter {
             // The handle's `.path` is the path as written, as in Rakudo.
             Some(Path::new(&path)),
         ) {
-            Ok(handle) => Ok(handle),
+            Ok(handle) => {
+                self.keep_given_nl_in(&handle, &flag_args)?;
+                Ok(handle)
+            }
             // Raku returns a Failure (wrapping the exception) when open() fails,
             // rather than dying immediately. Sinking/using the Failure later
             // throws the exception. Preserve any specific exception type the

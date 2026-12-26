@@ -199,7 +199,7 @@ impl Interpreter {
         let Some(code) = winner.dispatchee().cloned() else {
             return Ok(None);
         };
-        self.sort_candidates_by_specificity(&mut ordered);
+        self.sort_deferral_chain(&mut ordered);
         // The chain is filtered lazily, as the by-name dispatch's is: the
         // `callsame`/`nextsame` walk tests each candidate against the
         // (possibly new) arguments when it reaches it. Testing them here
@@ -570,6 +570,7 @@ pub(super) fn dispatchee_function_def(code: &Value, name: &str) -> Option<Functi
         body_fp_cache,
         captured_readonly_host: Default::default(),
         body_facts_cache: std::sync::OnceLock::new(),
+        composed_role: None,
         routine_host: Default::default(),
     })
 }

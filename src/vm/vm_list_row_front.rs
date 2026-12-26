@@ -141,8 +141,8 @@ impl Interpreter {
         Some(Self::hllize_value(value))
     }
 
-    /// The pure, effect-free row of a 0-argument `@!attr.METHOD` call at
-    /// `code.ops[ip]` on the attribute's list `target`, checked as the site
+    /// The pure, effect-free row of a 0-argument `@!attr.METHOD` or
+    /// `EXPR.METHOD` call at `code.ops[ip]` on the list `target`, checked as the site
     /// lane resolves one (`resolve_method_site_lane`) plus
     /// [`Self::list_row_front_row`]'s receiver checks.
     // Cost: O(1): a name match and one table lookup.
@@ -152,23 +152,32 @@ impl Interpreter {
         ip: usize,
         target: &Value,
     ) -> Option<method_table::RowId> {
-        let OpCode::CallMethodMut {
-            name_idx,
-            arity: 0,
-            target_name_idx,
-            modifier_idx: None,
-            quoted: false,
-            arg_sources_idx: None,
-            named_spec_idx: None,
-            ..
-        } = *code.ops.get(ip)?
-        else {
-            return None;
+        let name_idx = match *code.ops.get(ip)? {
+            OpCode::CallMethodMut {
+                name_idx,
+                arity: 0,
+                target_name_idx,
+                modifier_idx: None,
+                quoted: false,
+                arg_sources_idx: None,
+                named_spec_idx: None,
+                ..
+            } if crate::vm::vm_value_helpers::const_str(code, target_name_idx)
+                .starts_with("@!") =>
+            {
+                name_idx
+            }
+            // What an expression answered (`$!v.stack.tail`): no variable
+            // to write back to.
+            OpCode::CallMethod {
+                name_idx,
+                arity: 0,
+                modifier_idx: None,
+                quoted: false,
+                arg_sources_idx: None,
+            } => name_idx,
+            _ => return None,
         };
-        let target_name = crate::vm::vm_value_helpers::const_str(code, target_name_idx);
-        if !target_name.starts_with("@!") {
-            return None;
-        }
         let method = crate::vm::vm_value_helpers::const_str(code, name_idx);
         let ValueView::Array(node, _) = target.view() else {
             return None;

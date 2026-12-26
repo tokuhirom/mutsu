@@ -108,8 +108,11 @@ fn ends_with_pure(t: &Value, args: &[Value]) -> Answer {
     one_plain_needle(args).then(|| super::str_search::ends_with(t, args))
 }
 
-// Cost: as `str_search::index`.
+// Cost: as `str_search::index`, or `str_search::index_from` with a position.
 fn index_pure(t: &Value, args: &[Value]) -> Answer {
+    if let [needle, from] = args {
+        return super::str_search::index_from(t, needle, from).map(Ok);
+    }
     one_scalar_needle(args).then(|| super::str_search::index(t, args))
 }
 
@@ -220,6 +223,7 @@ fn comb(i: &mut Interpreter, t: &Value, args: &[Value], named: Named<'_>) -> Ans
     let args = joined(args, named);
     let matcher = args.first().cloned();
     i.with_regex_closure_scope(matcher, |me| me.dispatch_comb_with_args(t.clone(), &args))
+        .map(crate::runtime::runtime_init::surface_regex_error)
 }
 
 /// `wordcase(:&filter, :$where)`.
