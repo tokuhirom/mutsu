@@ -283,7 +283,9 @@ impl Compiler {
             }
             // Raku's list repeat reevaluates call-like lhs expressions on each
             // repetition (e.g. rand/pick). Keep literal/list lhs values as-is.
-            if Self::xx_lhs_needs_reeval(left) {
+            let thunk = Self::xx_lhs_needs_reeval(left)
+                || (matches!(right, Expr::Whatever) && Self::xx_lhs_reads_scalar(left));
+            if thunk {
                 let reevaluated_lhs = if let Expr::MethodCall {
                     target,
                     name,
@@ -331,7 +333,8 @@ impl Compiler {
             self.compile_expr(right);
             self.reread_late_written_left(left, right);
             self.code.emit(OpCode::ListRepeat {
-                fresh: Self::xx_lhs_builds_list(left),
+                fresh: !thunk && Self::xx_lhs_builds_list(left),
+                thunk,
             });
             return;
         }

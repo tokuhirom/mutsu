@@ -199,25 +199,8 @@ fn grow(
             }
             return Some(Err(RuntimeError::assignment_ro_type_object(&type_name)));
         }
-        // The vivification is an assignment to the binding, so it obeys the
-        // binding's type: `my Int $x; $x.push(3)` refuses the `Array`.
         let fresh = Value::real_array(Vec::new());
-        if !name.starts_with(['@', '%', '&'])
-            && let Some(constraint) = interp.binding_store_constraint(place.code(), &name)
-        {
-            match interp.declared_type_accepts(&constraint, &fresh) {
-                Ok(true) => {}
-                Ok(false) => {
-                    return Some(Err(interp.type_check_assignment_failure(
-                        &name,
-                        &constraint,
-                        &fresh,
-                    )));
-                }
-                Err(e) => return Some(Err(e)),
-            }
-        }
-        let vivified = match interp.vivify_binding(&name, fresh) {
+        let vivified = match assign_binding(interp, place, &name, fresh) {
             Ok(vivified) => vivified,
             Err(err) => return Some(Err(err)),
         };
@@ -230,6 +213,64 @@ fn grow(
         Ok(_) => Some(Ok(fresh)),
         Err(err) => Some(Err(err)),
     }
+}
+
+/// Assign `fresh` to the binding `name` that holds the receiver, and answer
+/// what it now holds. The assignment obeys the binding's type: `my Int $x;
+/// $x.push(3)` refuses the `Array`.
+// Cost: O(1) plus the type check, one env write.
+fn assign_binding(
+    interp: &mut Interpreter,
+    place: &ReceiverPlace<'_>,
+    name: &str,
+    fresh: Value,
+) -> Result<Value, RuntimeError> {
+    if !name.starts_with(['@', '%', '&'])
+        && let Some(constraint) = interp.binding_store_constraint(place.code(), name)
+        && !interp.declared_type_accepts(&constraint, &fresh)?
+    {
+        return Err(interp.type_check_assignment_failure(name, &constraint, &fresh));
+    }
+    interp.vivify_binding(name, fresh)
+}
+
+/// `Any:D.ASSIGN-POS($index, $value)`: a value that is no list is the
+/// one-element list holding itself, so element 0 is the container the value is
+/// in. Any other index is out of range, and a value in no container refuses
+/// the assignment. `None` when `args` is no such call.
+// Cost: O(1), one env write or one cell store.
+fn assign_only_element(
+    interp: &mut Interpreter,
+    place: &ReceiverPlace<'_>,
+    args: &[Value],
+) -> Answer {
+    let [index, value] = args else {
+        return None;
+    };
+    if matches!(index.view(), ValueView::Nil | ValueView::Package(_)) {
+        return None;
+    }
+    let index = crate::runtime::to_int(index);
+    if index != 0 {
+        return Some(Err(RuntimeError::out_of_range(
+            "Index",
+            Value::int(index),
+            "0..0",
+        )));
+    }
+    if place.receiver_cell().is_some() {
+        return Some(vivify_cell(interp, place, value).map(|()| value.clone()));
+    }
+    let holder = place
+        .name()
+        .filter(|name| name.strip_prefix(crate::term_names::TERM_PREFIX).is_none())
+        .map(str::to_string);
+    Some(match holder {
+        Some(name) => assign_binding(interp, place, &name, value.clone()).map(|_| value.clone()),
+        None => Err(RuntimeError::assignment_ro_value(
+            place.value().descalarize().clone(),
+        )),
+    })
 }
 
 /// Store `fresh` into the element location a [`ReceiverPlace::Cell`] names, the
@@ -354,8 +395,9 @@ fn vivify_hash_then(
     hash_row(interp, &mut hash, args, named)
 }
 
-/// `Any.ASSIGN-POS($index, $value)` on an undefined invocant: vivify it to an
-/// `Array` and store through `Array`'s row (#16093).
+/// `Any.ASSIGN-POS($index, $value)`: an undefined invocant vivifies to an
+/// `Array` and stores through `Array`'s row (#16093); a defined one is its own
+/// only element.
 // Cost: as `Array`'s row, O(1) amortized, plus one env write to vivify a binding.
 fn any_assign_pos(
     interp: &mut Interpreter,
@@ -363,6 +405,21 @@ fn any_assign_pos(
     args: &[Value],
     named: Named<'_>,
 ) -> Answer {
+    if matches!(
+        place.value().descalarize().view(),
+        ValueView::Int(_)
+            | ValueView::BigInt(_)
+            | ValueView::Num(_)
+            | ValueView::Str(_)
+            | ValueView::Bool(_)
+            | ValueView::Rat(..)
+            | ValueView::Complex(..)
+            | ValueView::Pair(..)
+            | ValueView::ValuePair(..)
+    ) && let Some(answer) = assign_only_element(interp, place, args)
+    {
+        return Some(answer);
+    }
     grow(
         interp,
         place,

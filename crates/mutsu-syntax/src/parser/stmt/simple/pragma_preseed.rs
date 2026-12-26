@@ -70,6 +70,22 @@ pub fn nqp_pragma() -> bool {
     SCOPES.with(|s| s.borrow().last().is_some_and(|scope| scope.nqp_pragma))
 }
 
+/// Note `use isms` (or `no isms`) for Perl 5 words for the rest of the scope.
+// Cost: O(1).
+pub fn set_perl5_isms(on: bool) {
+    SCOPES.with(|s| {
+        if let Some(current) = s.borrow_mut().last_mut() {
+            current.perl5_isms = on;
+        }
+    });
+}
+
+/// Whether `use isms` allows Perl 5's calls without arguments.
+// Cost: O(1).
+pub fn perl5_isms() -> bool {
+    SCOPES.with(|s| s.borrow().last().is_some_and(|scope| scope.perl5_isms))
+}
+
 /// Register the type a routine's signature captures (`::T`) in its body.
 // Cost: O(1).
 pub fn register_type_capture(name: &str) {
@@ -217,9 +233,12 @@ fn strip_global_prefix(name: &str) -> &str {
 /// body is parsed. The returned guard pops it again, including on the error
 /// paths out of the body parser.
 #[must_use]
-pub fn push_package_path(name: &str) -> PackagePathGuard {
+pub fn push_package_path(name: &str, body: PackageBody) -> PackagePathGuard {
     PACKAGE_PATH.with(|p| {
-        p.borrow_mut().push(strip_global_prefix(name).to_string());
+        p.borrow_mut().push(PackageLevel {
+            name: strip_global_prefix(name).to_string(),
+            body,
+        });
     });
     PACKAGE_BODY_NEXT.with(|next| next.set(true));
     PackagePathGuard
@@ -238,6 +257,42 @@ pub(in crate::parser) fn take_package_body_next() -> bool {
     PACKAGE_BODY_NEXT.with(|next| next.replace(false))
 }
 
+thread_local! {
+    /// The depths of the package path at which the bodies of the types that
+    /// push no name (`class { }`, `augment class C { }`) being parsed opened.
+    static UNNAMED_BODIES: std::cell::RefCell<Vec<usize>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Held while the parser reads the body of a package-like declarator, which is
+/// noted when the declarator pushed no name: only types go without.
+// Cost: O(1).
+pub(in crate::parser) fn enter_unnamed_package_body() -> Option<UnnamedBodyGuard> {
+    if PACKAGE_BODY_NEXT.with(std::cell::Cell::get) {
+        return None;
+    }
+    let depth = PACKAGE_PATH.with(|path| path.borrow().len());
+    UNNAMED_BODIES.with(|bodies| bodies.borrow_mut().push(depth));
+    Some(UnnamedBodyGuard(()))
+}
+
+/// Whether the innermost package around the parse position is such a body.
+// Cost: O(1).
+pub(in crate::parser) fn in_unnamed_package_body() -> bool {
+    let depth = PACKAGE_PATH.with(|path| path.borrow().len());
+    UNNAMED_BODIES.with(|bodies| bodies.borrow().last().is_some_and(|at| *at >= depth))
+}
+
+pub(in crate::parser) struct UnnamedBodyGuard(());
+
+impl Drop for UnnamedBodyGuard {
+    fn drop(&mut self) {
+        UNNAMED_BODIES.with(|bodies| {
+            bodies.borrow_mut().pop();
+        });
+    }
+}
+
 pub struct PackagePathGuard;
 
 impl Drop for PackagePathGuard {
@@ -254,7 +309,7 @@ impl Drop for PackagePathGuard {
 pub fn reset_package_path() {
     PACKAGE_PATH.with(|p| p.borrow_mut().clear());
     UNIT_PACKAGE.with(|p| p.borrow_mut().take());
-    UNIT_PACKAGE_IS_MODULE.with(|m| *m.borrow_mut() = false);
+    UNIT_PACKAGE_BODY.with(|body| *body.borrow_mut() = None);
     PACKAGE_DECLARED.with(|d| *d.borrow_mut() = false);
 }
 
@@ -292,9 +347,15 @@ pub(in crate::parser) fn package_declared() -> bool {
 /// declaration of the unit being parsed names: the rest of the unit is its
 /// body, though no package block encloses it.
 // Cost: O(|name|).
-pub(in crate::parser) fn note_unit_package(name: &str, is_module: bool) {
+pub(in crate::parser) fn note_unit_package(name: &str, body: PackageBody) {
     UNIT_PACKAGE.with(|p| *p.borrow_mut() = Some(strip_global_prefix(name).to_string()));
-    UNIT_PACKAGE_IS_MODULE.with(|m| *m.borrow_mut() = is_module);
+    UNIT_PACKAGE_BODY.with(|current| *current.borrow_mut() = Some(body));
+}
+
+/// Note that the rest of the unit is the body of its `unit role`.
+// Cost: O(1).
+pub(in crate::parser) fn note_unit_role() {
+    UNIT_PACKAGE_BODY.with(|current| *current.borrow_mut() = Some(PackageBody::Type));
 }
 
 /// Whether the parse position is in the body of the unit's `unit module` /
@@ -304,7 +365,7 @@ pub(in crate::parser) fn note_unit_package(name: &str, is_module: bool) {
 pub(in crate::parser) fn in_unit_module_body() -> bool {
     !in_package_body()
         && UNIT_PACKAGE.with(|p| p.borrow().is_some())
-        && UNIT_PACKAGE_IS_MODULE.with(|m| *m.borrow())
+        && UNIT_PACKAGE_BODY.with(|body| !matches!(*body.borrow(), None | Some(PackageBody::Type)))
 }
 
 /// The package a statement at the parse position stands in: the enclosing
@@ -329,7 +390,7 @@ fn current_package_prefix() -> Option<String> {
         if path.is_empty() {
             None
         } else {
-            Some(path.join("::"))
+            Some(level_names(&path).join("::"))
         }
     })
 }

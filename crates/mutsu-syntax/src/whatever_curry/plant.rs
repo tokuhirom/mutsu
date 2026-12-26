@@ -54,15 +54,10 @@
 //! synthesized chain conjunction distinguishable from a user-written `&&`
 //! (the earlier design, `TokenKind::ChainAnd`, is retired).
 //!
-//! # Not barriers
+//! # `^^` and `xor`
 //!
-//! `xor` and `^^` are **not** short-circuit, and rakudo primes neither: both
-//! `(* + 1 xor * + 2).WHAT` and `(* + 1 ^^ * + 2).WHAT` are `Nil` with a
-//! "Useless use of ... in sink context" warning — neither a `WhateverCode` nor
-//! a plain `Bool`, so no barrier treatment reproduces them. ADR-0033
-//! deliberately excludes `xor`; the same measurement puts `^^` alongside it.
-//! mutsu keeps currying through both (`(WhateverCode)`), a documented
-//! divergence rather than a guess.
+//! They evaluate both operands, but rakudo thunks them all the same: `5 ^^ *`
+//! is `Nil` (two true values), not a `WhateverCode`.
 
 use crate::ast::Expr;
 use crate::parser::should_wrap_whatevercode;
@@ -87,6 +82,7 @@ pub fn is_thunk_barrier(expr: &Expr) -> bool {
             TokenKind::AndAnd
                 | TokenKind::OrOr
                 | TokenKind::SlashSlash
+                | TokenKind::XorXor
                 | TokenKind::AndWord
                 | TokenKind::OrWord
                 | TokenKind::AndThen

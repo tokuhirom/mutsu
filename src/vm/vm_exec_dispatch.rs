@@ -4218,8 +4218,8 @@ impl Interpreter {
             // Cost: O(k * s), k = repeat count up to 10**6, s = Slip width
             // (materialized eagerly); for `xx *` or a larger count, O(1) and a
             // lazy stage (see exec_list_repeat_op).
-            OpCode::ListRepeat { fresh } => {
-                self.exec_list_repeat_op(*fresh)?;
+            OpCode::ListRepeat { fresh, thunk } => {
+                self.exec_list_repeat_op(*fresh, *thunk)?;
                 *ip += 1;
             }
             // Cost: O(p), p = parameters of the right callable (its signature is
@@ -4511,8 +4511,7 @@ impl Interpreter {
             // produced (then copied once more into the Seq).
             OpCode::Sequence { exclude_end } => {
                 self.sync_source_line(code, *ip);
-                let right = self.stack.pop().unwrap();
-                let left = self.stack.pop().unwrap();
+                let (left, right) = self.pop_fetched_operands()?;
                 let out = loan_env!(self, eval_sequence_values(left, right, *exclude_end))?;
                 self.stack.push(out);
                 *ip += 1;
@@ -4664,7 +4663,7 @@ impl Interpreter {
             // Cost: O(1), or O(k) for a Seq of k stored elements.
             OpCode::SeqToList => {
                 let val = self.stack.pop().unwrap_or(Value::NIL);
-                self.stack.push(val.listify_repeat_operand());
+                self.stack.push(val.into_repetition());
                 *ip += 1;
             }
             // Cost: O(k), k = elements (copied into a Seq); O(1) for a non-List.
@@ -4959,49 +4958,16 @@ impl Interpreter {
                 }
                 *ip += 1;
             }
-            // Cost: O(1); O(k) when a lazy list or untouched Seq is drained here,
-            // k = elements.
+            // Cost: O(1).
             OpCode::SinkPopAssign => {
                 self.sync_source_line(code, *ip);
                 // `$x .= List;` tagged its value as `$x`; the statement is over,
                 // so the next `for` does not iterate `$x` (#24289).
                 self.topic_state.container_ref_var = None;
-                if let Some(val) = self.stack.pop() {
-                    // As in `SinkPop`: only a LazyList or a Seq needs the
-                    // payload, so anything else skips the `view()` decode.
-                    let lazy_payload = val.is_lazy_list_value() || val.is_seq_value();
-                    match lazy_payload.then(|| val.view()) {
-                        // Keep SinkPop's lazy handling: mutsu's lazy closures do
-                        // not yet track later mutations of captured outer
-                        // lexicals, so leaving `@a[$i] = gather ... for ...;`
-                        // unreified until first access would read the captures'
-                        // final values (gather.t 31-32). Reifying here matches
-                        // the pre-SinkPopAssign behavior exactly. A lazy
-                        // `@`-array is an Array, whose `sink` is a no-op, the
-                        // same exemption `SinkPop` makes: sinking `%h<f> :=
-                        // @fib` must not force an infinite sequence (#10861).
-                        Some(ValueView::LazyList(list)) if list.is_cached_no_sink() => {}
-                        Some(ValueView::LazyList(list)) => {
-                            self.force_lazy_list_vm(&list)?;
-                        }
-                        // ADR-0058: a `.map`/`.grep` Seq assigned into a
-                        // container is itemized by that store, so the
-                        // statement's sink must NOT force it — measured
-                        // against raku: `my %h; %h<f> = (1..3).map({die});
-                        // say "alive"` prints "alive" and only `%h<f>.elems`
-                        // afterwards throws. A local `$x = SEQ` gets the same
-                        // exemption through its handle's `ItemSeq` view
-                        // (ADR-21448); this value is the assigned source, not
-                        // the stored element, so recognise its kind instead.
-                        Some(ValueView::Seq(body))
-                            if body.needs_touch() && !body.is_map_grep_source() =>
-                        {
-                            let body = std::sync::Arc::clone(&body);
-                            self.sink_seq_body(&body)?;
-                        }
-                        _ => {}
-                    }
-                }
+                // The element holds a list now, so nothing sinks it: an endless
+                // one stays lazy, a `gather` or a dying `.map` runs when it is
+                // read (ADR-0058).
+                self.stack.pop();
                 *ip += 1;
             }
 
@@ -5104,8 +5070,12 @@ impl Interpreter {
             }
             // Cost: O(n + k), n = operands, k = elements spliced in from Slips; a
             // `$var` element boxes its slot as MakeArray does.
-            OpCode::MakeCapture { count, slips } => {
-                self.exec_make_capture_op(code, *count, *slips);
+            OpCode::MakeCapture {
+                count,
+                slips,
+                readonly,
+            } => {
+                self.exec_make_capture_op(code, *count, *slips, *readonly);
                 *ip += 1;
             }
 
@@ -6753,7 +6723,7 @@ impl Interpreter {
                 control_offers,
                 is_bare_block,
                 traps,
-                decay_failure,
+                failure_value,
                 ..
             } => {
                 self.sync_source_line(code, *ip);
@@ -6768,7 +6738,7 @@ impl Interpreter {
                     *control_offers,
                     *is_bare_block,
                     *traps,
-                    *decay_failure,
+                    *failure_value,
                     ip,
                     compiled_fns,
                 )?;

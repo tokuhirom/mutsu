@@ -922,7 +922,10 @@ impl LightClosureShape {
                 | OpCode::JunctionAnyN(_)
                 | OpCode::JunctionAllN(_)
                 | OpCode::JunctionOneN(_)
-                | OpCode::ListRepeat { fresh: false }
+                | OpCode::ListRepeat {
+                    fresh: false,
+                    thunk: false,
+                }
                 | OpCode::SetElem
                 | OpCode::SetCont
                 | OpCode::MakeSlip

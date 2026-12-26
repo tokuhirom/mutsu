@@ -272,6 +272,10 @@ impl crate::Interpreter {
         )? {
             all = more;
         }
+        all.extend(crate::builtins::iterator_construct::iterator_live_tail(
+            attrs,
+            all.len(),
+        ));
         let index = index.min(all.len());
         Ok(all.split_off(index))
     }

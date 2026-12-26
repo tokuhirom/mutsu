@@ -347,6 +347,11 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
                 super::written_compound_assignment(var_expr, op, plain, rhs)
             })?
         };
+        crate::parser::expr::precedence::check_self_referential_assign(
+            input,
+            Some(char::from(sigil)),
+            op,
+        )?;
         let (rest, expr) =
             crate::parser::stmt::word_logical_split::wrap_trailing_word_logical_expr(rest, assign)?;
         return parse_statement_modifier(rest, Stmt::Expr(expr));
