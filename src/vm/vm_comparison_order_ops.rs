@@ -872,6 +872,14 @@ impl Interpreter {
         {
             return Ok(Value::TRUE);
         }
+        if let (ValueView::Array(l, l_kind), ValueView::Array(r, r_kind)) =
+            (left.view(), right.view())
+            && l_kind.is_lazy()
+            && r_kind.is_lazy()
+            && crate::gc::Gc::ptr_eq(&l, &r)
+        {
+            return Ok(Value::TRUE);
+        }
         match (lazy_eqv_type(&left), lazy_eqv_type(&right)) {
             (Some(a), Some(b)) if a == b => return Err(RuntimeError::cannot_lazy_action("eqv")),
             (Some(_), Some(_)) => return Ok(Value::FALSE),

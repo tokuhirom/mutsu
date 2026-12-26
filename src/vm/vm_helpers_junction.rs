@@ -570,17 +570,21 @@ impl Interpreter {
                             {
                                 Some(self.object_endpoint_accepts(&item, endpoint)?)
                             }
+                            Some(endpoint)
+                                if matches!(
+                                    endpoint.view(),
+                                    crate::value::ValueView::Package(_)
+                                ) =>
+                            {
+                                Some(self.type_endpoint_accepts(&item, endpoint)?)
+                            }
                             _ => None,
                         };
                         let reached_endpoint = which_reached.unwrap_or_else(|| {
-                            state.endpoint.as_ref().is_some_and(|endpoint| {
-                                if let crate::value::ValueView::Package(type_name) = endpoint.view()
-                                {
-                                    Self::seq_type_matches(&item, type_name.as_str())
-                                } else {
-                                    Self::seq_values_equal(&item, endpoint)
-                                }
-                            })
+                            state
+                                .endpoint
+                                .as_ref()
+                                .is_some_and(|endpoint| Self::seq_values_equal(&item, endpoint))
                         });
                         if reached_endpoint {
                             if !state.exclude_endpoint {

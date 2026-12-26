@@ -310,8 +310,8 @@ impl Interpreter {
                             }
                         }
                         EndpointKind::Value(ep) => {
-                            if let ValueView::Package(type_name) = ep.view()
-                                && Self::seq_type_matches(&item, type_name.as_str())
+                            if let ValueView::Package(_) = ep.view()
+                                && self.type_endpoint_accepts(&item, ep)?
                             {
                                 if !g.exclusive {
                                     result.push(item);
@@ -340,6 +340,20 @@ impl Interpreter {
                                     &g.mode, last, &item, ep,
                                 )
                             {
+                                should_break = true;
+                                continue;
+                            }
+                            // Going up, a complex term beyond the endpoint is
+                            // left out; going down, it is the last one.
+                            if let SeqMode::Arithmetic(step) = &g.mode
+                                && let (ValueView::Complex(re, im), ValueView::Complex(er, ei)) =
+                                    (item.view(), ep.view())
+                                && ((*step > 0.0 && (re, im) > (er, ei))
+                                    || (*step < 0.0 && (re, im) < (er, ei)))
+                            {
+                                if *step < 0.0 {
+                                    result.push(item);
+                                }
                                 should_break = true;
                                 continue;
                             }
