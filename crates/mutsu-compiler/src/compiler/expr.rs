@@ -591,7 +591,7 @@ impl Compiler {
                         let idx = self.code.add_constant(ty);
                         self.code.emit(OpCode::LoadConst(idx));
                     } else {
-                        let name_idx = self.code.add_package_type_word(name, &registered);
+                        let name_idx = self.code.add_written_type_word(name, &registered);
                         self.emit_bare_word(name_idx);
                     }
                     return;
@@ -602,6 +602,9 @@ impl Compiler {
                             .code
                             .add_constant(Value::package(Symbol::intern(&registered)));
                         self.code.emit(OpCode::LoadConst(idx));
+                        return;
+                    }
+                    if self.emit_written_type(name) {
                         return;
                     }
                     let key = crate::term_names::lexical_type_key(name);
@@ -616,6 +619,9 @@ impl Compiler {
                     && !self.sigilless_locals.contains(name.as_str())
                     && !self.enclosing_sigilless.contains(name.as_str())
                 {
+                    if self.emit_written_type(name) {
+                        return;
+                    }
                     let name_idx = self.code.add_constant(Value::str(name.clone()));
                     self.emit_lexical_type_read(name_idx);
                     return;
@@ -747,12 +753,12 @@ impl Compiler {
                     // so the same-named local of an ENCLOSING frame is a
                     // `$`-sigiled variable: the bare word is not that variable
                     // (`my $bar = 3; sub f { bar }`).
-                    let name_idx = self.code.add_constant(Value::str(name.clone()));
+                    let name_idx = match self.written_type_word(name) {
+                        Some(registered) => self.code.add_written_type_word(name, &registered),
+                        None => self.code.add_constant(Value::str(name.clone())),
+                    };
                     self.emit_bare_word_over_scalar(name_idx);
-                } else if let Some(registered) = self.package_type_word(name) {
-                    let name_idx = self.code.add_package_type_word(name, &registered);
-                    self.emit_bare_word(name_idx);
-                } else {
+                } else if !self.emit_written_type(name) {
                     let name_idx = self.code.add_constant(Value::str(name.clone()));
                     // A bare `g` naming a routine a block-scoped `use` bound is
                     // a call of it (ADR-8751); the RakuAST lowering spells an
@@ -1035,6 +1041,10 @@ impl Compiler {
                         // `$c[0]++` writes through. Tag it with its source name via
                         // WrapVarRef; MakeCapture boxes the named local into a shared
                         // cell. Non-variable items capture by value.
+                        // A readonly parameter is a value: nothing writes it.
+                        if c.is_readonly_param_operand(item) {
+                            continue;
+                        }
                         if let Expr::Var(name) = item
                             && !name.contains("::")
                         {
@@ -1054,9 +1064,18 @@ impl Compiler {
                     .enumerate()
                     .filter(|(_, item)| super::deferred_slip::slip_operand(item).is_some())
                     .fold(0, |mask, (i, _)| mask | (1 << i));
+                let readonly = items
+                    .iter()
+                    .take(32)
+                    .enumerate()
+                    .filter(|(_, item)| {
+                        matches!(item, Expr::Var(_)) && self.is_readonly_param_operand(item)
+                    })
+                    .fold(0, |mask, (i, _)| mask | (1 << i));
                 self.code.emit(OpCode::MakeCapture {
                     count: items.len() as u32,
                     slips,
+                    readonly,
                 });
             }
             // `$_ .= meth` / `.=meth`: compile the method result, then

@@ -100,12 +100,12 @@ impl Interpreter {
         }
     }
 
-    /// Bind rule `name`'s captured declaring scope, where `env` has no binding
-    /// of that name, for its resolve-and-match window, appending the shadowed bindings to `prior` (restored by
-    /// [`Self::restore_subrule_dynamic_params`]). Each captured variable is
+    /// Bind rule `name`'s captured declaring scope for its resolve-and-match
+    /// window, appending the shadowed bindings to `prior`, the rule's
+    /// parameters (restored by [`Self::restore_subrule_dynamic_params`]). Each captured variable is
     /// the declaring frame's shared cell, so a write in the rule reaches it.
-    // Cost: O(c) to bind, c = the captured variables of the rule's
-    // candidates, plus the (memoized) candidate lookup; one relaxed load when
+    // Cost: O(c * p) to bind, c = the captured variables of the rule's
+    // candidates, p = the bindings of `prior`, plus the (memoized) candidate lookup; one relaxed load when
     // no rule has a capture.
     pub(crate) fn install_subrule_token_capture(
         &mut self,
@@ -113,6 +113,10 @@ impl Interpreter {
         pkg: Symbol,
         prior: Option<SavedDynParams>,
     ) -> Option<SavedDynParams> {
+        let prior = match self.install_held_rule_scope(name, prior) {
+            Ok(installed) => return installed,
+            Err(prior) => prior,
+        };
         if !ANY_TOKEN_CAPTURE.load(Ordering::Relaxed) {
             return prior;
         }
@@ -134,16 +138,16 @@ impl Interpreter {
         }
         let mut saved = prior.unwrap_or_default();
         for (key, value) in captured {
-            // A binding the env already has is the declaring scope's own
-            // (still live) or a rebinding of it (`:temp`, `:let`), which wins.
-            // TODO: a same-named lexical of an unrelated caller also wins; the
-            // correct lookup resolves the rule's names through its captured
-            // scope first, which needs `:temp`/`:let` to write through the
-            // variable's cell instead of rebinding the env key.
-            if self.env.contains_key(&key) {
+            // A parameter of the rule hides the variable around the grammar.
+            // Any other binding the env has is the captured one itself, or a
+            // variable of the same name of the code that calls the rule.
+            let bound = self.env.get(&key);
+            if saved.iter().any(|(param, _)| *param == key)
+                || bound.is_some_and(|bound| bound.same_binding(&value))
+            {
                 continue;
             }
-            saved.push((key.clone(), None));
+            saved.push((key.clone(), bound.cloned()));
             self.env.insert(key, value);
         }
         (!saved.is_empty()).then_some(saved)
@@ -158,6 +162,9 @@ impl Interpreter {
         name: &str,
         pkg: Symbol,
     ) -> bool {
+        if self.held_rule_scope(name).is_some() {
+            return true;
+        }
         if !ANY_TOKEN_CAPTURE.load(Ordering::Relaxed) {
             return false;
         }

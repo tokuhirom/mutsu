@@ -152,7 +152,7 @@ impl Interpreter {
     /// declaration, else the binding the frame holds itself.
     // Cost: as `declared_lexsub_binding`, plus O(u + d), u = `code`'s
     // upvalues, d = env depth.
-    pub(super) fn regex_lexsub_binding(
+    pub(crate) fn regex_lexsub_binding(
         &mut self,
         code: &CompiledCode,
         amp: Symbol,
@@ -319,7 +319,10 @@ impl Interpreter {
         let val = self.env().get_sym(amp)?.deref_container();
         matches!(
             val.view(),
-            ValueView::Sub(_) | ValueView::Routine { .. } | ValueView::Mixin(..)
+            ValueView::Sub(_)
+                | ValueView::Routine { .. }
+                | ValueView::Mixin(..)
+                | ValueView::Regex(_)
         )
         .then(|| val.clone())
     }
@@ -548,6 +551,16 @@ impl Interpreter {
             }
             let sibling = self.capture_lexsub_activation_in(code, sibling, building);
             siblings.push((name, sibling));
+        }
+        // A `my regex` of the declaring code that the sub names or calls.
+        for plan in code.token_decl_plans.iter().filter(|plan| plan.is_my) {
+            let name = plan.name;
+            if !siblings.iter().any(|(s, _)| *s == name)
+                && cf.code.lexsub_refs.contains(&name)
+                && let Some(binding) = self.declared_lexsub_binding(code, name)
+            {
+                siblings.push((name, binding));
+            }
         }
         // The routines of the scopes around `code` it holds as bindings (an
         // `EVAL`'s unit, a closure).

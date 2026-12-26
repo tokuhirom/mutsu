@@ -763,12 +763,15 @@ pub(super) fn generic_radix(input: &str) -> PResult<'_, Expr> {
     if !(2..=36).contains(&base) {
         if r.starts_with('<') {
             let radix = base_clean.parse::<i64>().unwrap_or(base as i64);
+            let after = r.split_once('>').map_or("", |(_, after)| after);
             return Err(PError::from_typed(
                 crate::ast::compile_error::CompileError::radix_out_of_range(radix),
-            ));
+            )
+            .or_at(after));
         }
         return Err(PError::expected("generic radix base 2..36"));
     }
+    let at_body = r;
     let Some(r) = r.strip_prefix('<') else {
         return Err(PError::expected("generic radix literal"));
     };
@@ -786,7 +789,7 @@ pub(super) fn generic_radix(input: &str) -> PResult<'_, Expr> {
             if let Some(after_double_star) = after_base.strip_prefix("**") {
                 let exp_part = after_double_star;
                 if exp_part.is_empty() {
-                    return Err(malformed_radix_number());
+                    return Err(malformed_radix_number().or_at(at_body));
                 }
                 let (sign, after_sign) = if let Some(rest) = exp_part.strip_prefix('+') {
                     (1_i64, rest)
@@ -796,15 +799,17 @@ pub(super) fn generic_radix(input: &str) -> PResult<'_, Expr> {
                     (1_i64, exp_part)
                 };
                 let Some((exp_rest, exp_clean)) = scan_decimal_digits(after_sign) else {
-                    return Err(malformed_radix_number());
+                    return Err(malformed_radix_number().or_at(at_body));
                 };
                 if !exp_rest.is_empty() {
-                    return Err(malformed_radix_number());
+                    return Err(malformed_radix_number().or_at(at_body));
                 }
                 let exp_base: u32 = exp_base_clean
                     .parse()
-                    .map_err(|_| malformed_radix_number())?;
-                let exp_abs: i64 = exp_clean.parse().map_err(|_| malformed_radix_number())?;
+                    .map_err(|_| malformed_radix_number().or_at(at_body))?;
+                let exp_abs: i64 = exp_clean
+                    .parse()
+                    .map_err(|_| malformed_radix_number().or_at(at_body))?;
                 (digits, exp_base, sign * exp_abs)
             } else {
                 // No ** after base number — not exponent notation
@@ -826,7 +831,7 @@ pub(super) fn generic_radix(input: &str) -> PResult<'_, Expr> {
         _ => (base, digits_body),
     };
     if !is_radix_body(digits_body) {
-        return Err(malformed_radix_number());
+        return Err(malformed_radix_number().or_at(at_body));
     }
 
     let mut int_clean = String::new();
@@ -841,7 +846,7 @@ pub(super) fn generic_radix(input: &str) -> PResult<'_, Expr> {
             continue;
         }
         let Some(value) = crate::numeral::digit_value(c).filter(|value| *value < base) else {
-            return Err(make_radix_digit_error(base, digits_body, pos));
+            return Err(make_radix_digit_error(base, digits_body, pos).or_at(&r[close_pos + 1..]));
         };
         let digit = char::from_digit(value, 36).unwrap();
         if saw_dot {

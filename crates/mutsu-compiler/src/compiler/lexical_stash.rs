@@ -157,6 +157,7 @@ impl Compiler {
             for &(_, name) in self
                 .scope_routine_decls
                 .iter()
+                .chain(&self.scope_rule_decls)
                 .filter(|&&(decl_level, _)| decl_level == level)
             {
                 let key = format!("&{}", name.resolve());
@@ -574,6 +575,15 @@ impl Compiler {
         let level = self.local_scopes.len();
         if !self.scope_routine_decls.contains(&(level, name)) {
             self.scope_routine_decls.push((level, name));
+        }
+    }
+
+    /// Note that the innermost scope frame declares the `my regex` `name`.
+    // Cost: O(d), d = the active scopes' rules.
+    pub(super) fn note_scope_rule(&mut self, name: Symbol) {
+        let decl = (self.local_scopes.len(), name);
+        if !self.scope_rule_decls.contains(&decl) {
+            self.scope_rule_decls.push(decl);
         }
     }
 

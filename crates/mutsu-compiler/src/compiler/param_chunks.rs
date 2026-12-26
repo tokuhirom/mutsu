@@ -111,19 +111,74 @@ impl Compiler {
             .iter()
             .rev()
             .chain(self.enclosing_scopes.iter().rev())
+            // The scopes around a declaration's own chunk (the default of an
+            // attribute or a parameter).
+            .chain(self.declaring_scopes.iter().rev())
             .find_map(|frame| frame.type_in_scope(base))
             .flatten()
     }
 
-    /// The registered name of the type of a package that the bare word `name`
-    /// names in this scope (`CompiledCode::package_type_words`), with the
-    /// smiley `name` is written with: `C:D` is a type of its own.
+    /// Read the type the bare word `name` names here, a type of a scope around
+    /// this frame; `false` when the compiler does not know it.
     // Cost: O(s), s = scope frames.
-    pub(super) fn package_type_word(&self, name: &str) -> Option<String> {
-        let registered = self
-            .written_param_type(name)
-            .filter(|registered| crate::qualified::is_qualified_str(registered))?;
-        let (_, smiley) = crate::value::missing_param::strip_type_smiley(name);
+    pub(super) fn emit_written_type(&mut self, name: &str) -> bool {
+        let Some(registered) = self.written_type_word(name) else {
+            return false;
+        };
+        let name_idx = self.code.add_written_type_word(name, &registered);
+        // The env may bind the name, or its term key, to what the type is
+        // nearer than. A hoisted declaration is compiled before the type
+        // beside it is noted to hide a constant.
+        if self.types_over_terms.contains(name)
+            || self.outer_constant_names.contains(name)
+            || self.enclosing_term_constants.contains(name)
+            || self.enclosing_local_names.contains(name)
+            || self
+                .declaring_scopes
+                .iter()
+                .any(|frame| frame.contains_key(name))
+        {
+            self.emit_bare_word_over_scalar(name_idx);
+        } else {
+            self.emit_bare_word(name_idx);
+        }
+        true
+    }
+
+    /// Seed a recompile of `origin`'s body with the types its bare words, and
+    /// those of the closures in it, name where they are written.
+    // Cost: O(w), w = such words of `origin` and the closures in it.
+    pub fn seed_written_types_from(&mut self, origin: &crate::opcode::CompiledCode) {
+        let mut frame = super::lex_scope::ScopeFrame::new();
+        note_written_types(origin, &mut frame, &mut self.types_over_terms);
+        self.declaring_scopes.push(std::rc::Rc::new(frame));
+    }
+
+    /// The registered name of the type of a package, or of a scope around
+    /// this frame, that the bare word `name` names here
+    /// (`CompiledCode::written_type_words`), with the smiley `name` is written
+    /// with: `C:D` is a type of its own. A type this frame declares is bound
+    /// in it when the word is read, and needs no record.
+    // Cost: O(s), s = scope frames.
+    pub(super) fn written_type_word(&self, name: &str) -> Option<String> {
+        let (base, smiley) = crate::value::missing_param::strip_type_smiley(name);
+        // `A::N` is the `N` in whatever `A` names; a member that is no type
+        // (an enum's key) is none the registry knows.
+        if let Some((head, member)) = base.split_once("::") {
+            // A parameterization (`A::N[Int]`) is evaluated, not looked up.
+            if base.contains('[') {
+                return None;
+            }
+            let head = self.written_type_word(head)?;
+            return Some(format!("{head}::{member}{}", smiley.unwrap_or_default()));
+        }
+        let registered = self.written_param_type(name).filter(|registered| {
+            crate::qualified::is_qualified_str(registered)
+                || !self
+                    .local_scopes
+                    .iter()
+                    .any(|frame| frame.type_in_scope(base).is_some())
+        })?;
         let smiley = smiley.filter(|smiley| *smiley != ":_").unwrap_or_default();
         Some(format!("{registered}{smiley}"))
     }
@@ -350,6 +405,9 @@ impl Compiler {
     ) -> crate::opcode::CompiledDeclExpr {
         let mut chunk_compiler = self.new_decl_chunk_compiler();
         chunk_compiler.callframe_block_depth = call_frames;
+        chunk_compiler
+            .class_body_types
+            .clone_from(&self.class_body_types);
         // A `where &ok` reads the enclosing `&ok` as a free variable, which
         // the owning closure then captures (`force_param_chunk_captures`).
         self.inherit_outer_code_var_names(&mut chunk_compiler);
@@ -362,10 +420,14 @@ impl Compiler {
         // And a routine of the scopes around the declaration as the binding
         // the owner holds (`note_param_chunk_lexsubs`).
         chunk_compiler.enclosing_lexsubs = self.lexsubs_for_methods();
+        chunk_compiler.lexical_rules.clone_from(&self.lexical_rules);
         chunk_compiler.enclosing_package = Some(package.package.clone());
         chunk_compiler.set_current_package(package.scope.clone());
         chunk_compiler.is_routine = true;
         chunk_compiler.lexically_in_routine = true;
+        // It runs before the routine's code does, so a `return` has nothing to
+        // leave.
+        chunk_compiler.in_routine_entry_phaser = true;
         chunk_compiler.seed_enclosing_sigilless(sigilless);
         chunk_compiler
             .enclosing_sigilless
@@ -532,5 +594,35 @@ impl Compiler {
             pending.extend(pd.sub_signature.iter().flatten().rev());
             pending.extend(pd.outer_sub_signature.iter().flatten().rev());
         }
+    }
+}
+
+/// Record in `frame` each type a bare word of `code`, or of a closure in it,
+/// names, and in `over_terms` those spelled like a variable or a constant
+/// around it.
+// Cost: O(w + o), w = such words, o = ops of the code.
+fn note_written_types(
+    code: &crate::opcode::CompiledCode,
+    frame: &mut super::lex_scope::ScopeFrame,
+    over_terms: &mut std::collections::HashSet<String>,
+) {
+    for (idx, registered) in &code.written_type_words {
+        if let Some(word) = code.constants[*idx as usize].as_str() {
+            let (word, _) = crate::value::missing_param::strip_type_smiley(word);
+            let (registered, _) = crate::value::missing_param::strip_type_smiley(registered);
+            frame.record_type(word, registered.to_string());
+        }
+    }
+    if !code.written_type_words.is_empty() {
+        for op in &code.ops {
+            if let crate::opcode::OpCode::GetBareWordOverScalar(idx, _) = op
+                && let Some(word) = code.constants[*idx as usize].as_str()
+            {
+                over_terms.insert(word.to_string());
+            }
+        }
+    }
+    for closure in &code.closure_compiled_codes {
+        note_written_types(closure, frame, over_terms);
     }
 }

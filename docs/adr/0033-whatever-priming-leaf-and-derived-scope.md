@@ -630,6 +630,10 @@ sink context` warning. No barrier treatment reproduces that (splitting would yie
 `(WhateverCode)` — a documented divergence rather than a guess. This resolves the "`xor`
 is unresolved" risk: excluded, deliberately, with `^^` alongside it.
 
+Update (2026-12-26, #24627): the `Nil` is the answer of `^^` itself, for two true
+operands. rakudo thunks both operands of `^^` and `xor`, so each is a priming scope of
+its own like those of `||`; mutsu now does the same and the divergence is gone.
+
 ### Divergences left standing (all pre-existing, none touched by this phase)
 
 `(1 xx *).WHAT` is `Array` vs rakudo's `Seq`; `((* - 1) o (* * 2)).WHAT` is `Sub` vs

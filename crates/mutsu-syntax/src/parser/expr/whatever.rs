@@ -236,6 +236,19 @@ fn is_grouped_bare_whatever(expr: &Expr) -> bool {
         )
 }
 
+/// Whether the source `rhs` of `OP=` primes the whole assignment: `$a += *` is
+/// a WhateverCode, while a thunky operator keeps its source to itself
+/// (`$a //= *` stores the `*`). `op` is the operator with or without its `=`.
+// Cost: O(n), n = nodes of `rhs`.
+pub fn compound_source_primes(op: &str, rhs: &Expr) -> bool {
+    use crate::rakuast::compound::op::CompoundAssignOp;
+    let name = op.strip_suffix('=').unwrap_or(op);
+    if CompoundAssignOp::from_op_name(name).is_some_and(CompoundAssignOp::is_thunky) {
+        return false;
+    }
+    (!is_grouped_bare_whatever(rhs) && contains_whatever(rhs)) || is_wrapped_whatevercode(rhs)
+}
+
 // ast-walkers: allow -- visits only the operands that curry; that list is the semantics
 pub fn contains_whatever(expr: &Expr) -> bool {
     match expr {
@@ -247,13 +260,15 @@ pub fn contains_whatever(expr: &Expr) -> bool {
         // an operand that can prime the complete read-modify-write expression.
         // The source marker is retained for RakuAST; closure construction later
         // rebuilds its execution expansion from this RHS.
-        Expr::CompoundAssign { target, rhs, .. } => {
+        // A thunky operator (`//=`) is no operand's priming scope: its RHS is
+        // a scope of its own, as in `$a // *`.
+        Expr::CompoundAssign {
+            target, op, rhs, ..
+        } => {
             // A bare `*` target keeps its own one-parameter expansion
             // (`build_compound_assign_expr`); only a compound one (`*.name`,
             // `*[0]`) primes the expression.
-            (!is_whatever(target) && contains_whatever(target))
-                || contains_whatever(rhs)
-                || is_wrapped_whatevercode(rhs)
+            (!is_whatever(target) && contains_whatever(target)) || compound_source_primes(op, rhs)
         }
         e if is_whatever(e) || matches!(e, Expr::HyperWhatever) => true,
         // Thunk barriers (`&&`, `||`, `//`, `and`, `or`, `andthen`, `orelse`,
