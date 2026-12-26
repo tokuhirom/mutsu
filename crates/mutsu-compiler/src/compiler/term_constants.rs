@@ -182,6 +182,7 @@ impl Compiler {
     // Cost: O(|name|).
     pub(super) fn shadow_constant_with_lexical_type(&mut self, name: &str) {
         if self.hide_term(name) {
+            self.types_over_terms.insert(name.to_string());
             self.lexical_type_shadows.insert(name.to_string());
         }
     }
