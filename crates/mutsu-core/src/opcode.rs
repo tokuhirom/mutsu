@@ -6633,6 +6633,8 @@ impl CompiledDeclExpr {
                 | OpCode::MetaAssignIdentity(_)
                 | OpCode::IndexInvocantRef { .. }
                 | OpCode::IndexAutovivifyLazyTerminal { .. }
+                // A Proxy key is fetched.
+                | OpCode::MakePair
                 | OpCode::ReadonlyParamCell
                 | OpCode::ReadonlyParamLocal(_) => false,
                 op => crate::light_closure_shape::LightClosureShape::op_is_pure(op),
