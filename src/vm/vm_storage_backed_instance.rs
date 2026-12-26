@@ -184,6 +184,79 @@ impl Interpreter {
         storage_backed_write_target(target, positional)
     }
 
+    /// A subscript with a slice adverb (`$h<a>:p`, `$a[1]:delete:kv`) on an
+    /// `is Array` / `is Hash` instance: that of its storage. `None` for another
+    /// target, and where the class has subscript methods of its own that the
+    /// general path has to call. `args` are those of
+    /// `__mutsu_subscript_adverb`.
+    // Cost: O(a), a = arguments, plus that of the subscript on the storage.
+    pub(crate) fn storage_adverbs(
+        &mut self,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        let target = args[0].unwrap_varref().deref_container();
+        let target = target.descalarize();
+        if !is_storage_backed_instance(target) {
+            return None;
+        }
+        let ValueView::Instance { class_name, .. } = target.view() else {
+            return None;
+        };
+        let positional = args.iter().skip(4).any(|arg| {
+            matches!(arg.view(), ValueView::Str(s)
+                if s.as_ref() == crate::ast::SUBSCRIPT_POSITIONAL_MARKER)
+        });
+        let is_delete = |arg: &Value| match arg.view() {
+            ValueView::Pair(key, value) => key == "delete" && value.truthy(),
+            ValueView::ValuePair(key, value) => key.to_string_value() == "delete" && value.truthy(),
+            _ => false,
+        };
+        let deletes = args.iter().skip(4).any(is_delete);
+        let (read, exists, delete) = if positional {
+            ("AT-POS", "EXISTS-POS", "DELETE-POS")
+        } else {
+            ("AT-KEY", "EXISTS-KEY", "DELETE-KEY")
+        };
+        if self.has_user_method(class_name.as_str(), exists) {
+            return None;
+        }
+        let storage = self.storage_behind_subscript(target, positional, read)?;
+        if deletes && storage.is_immutable_map() {
+            return Some(Err(RuntimeError::new(format!(
+                "Can not remove values from a {}",
+                crate::value::types::what_type_name(target)
+            ))));
+        }
+        let mut args = args.to_vec();
+        args[0] = storage;
+        // The storage has no name to delete through.
+        if let Some(name) = args.get_mut(3) {
+            *name = Value::NIL;
+        }
+        if !deletes || !self.has_user_method(class_name.as_str(), delete) {
+            return Some(self.builtin_subscript_adverb(&args));
+        }
+        // The class deletes the elements itself.
+        args.retain(|arg| !is_delete(arg));
+        let answer = match self.builtin_subscript_adverb(&args) {
+            Ok(answer) => answer,
+            Err(err) => return Some(Err(err)),
+        };
+        let index = if positional {
+            self.storage_store_index(args[1].clone(), target)
+        } else {
+            args[1].clone()
+        };
+        for key in slice_keys(&index).unwrap_or_else(|| vec![index]) {
+            if let Err(err) =
+                self.try_compiled_method_or_interpret(target.clone(), delete, vec![key])
+            {
+                return Some(Err(err));
+            }
+        }
+        Some(Ok(answer))
+    }
+
     /// The index of a store into `target`, resolved against the number of
     /// elements when `target` is an `is Array` instance: `*-1`, `*`, a Range.
     /// Any other target's index comes back as it is.

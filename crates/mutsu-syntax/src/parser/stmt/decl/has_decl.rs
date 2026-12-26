@@ -9,6 +9,7 @@ use super::helpers::{
 };
 use super::method_decl_body;
 use super::parse_decl_type_constraint;
+use super::refused_variable::{refuse_match_variable, refuse_reserved_shape};
 use crate::ast::attr_trait::AttrTrait;
 use crate::ast::{Expr, Stmt};
 use crate::symbol::Symbol;
@@ -465,6 +466,7 @@ fn attribute<'a>(
     let mut hash_key_type_expr = None;
 
     let declared = rest;
+    refuse_match_variable(rest)?;
     let sigil = rest.as_bytes().first().copied().unwrap_or(0);
     let (rest, _) = if sigil == b'$' || sigil == b'@' || sigil == b'%' || sigil == b'&' {
         (&rest[1..], ())
@@ -551,6 +553,10 @@ fn attribute<'a>(
     // discards it (`%.b(Int)` keeps the `Str(Any)` key type). It is still
     // parsed as an expression list, so its brackets and quotes balance
     // (#20552).
+    // One without a twigil is refused as a lexical's.
+    if is_alias || !rest.starts_with('(') {
+        refuse_reserved_shape(declared, rest)?;
+    }
     let rest = match rest.strip_prefix('(') {
         Some(inner) => super::attr_paren_suffix::end(inner)?,
         None => rest,

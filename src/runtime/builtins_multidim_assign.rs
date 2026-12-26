@@ -575,6 +575,25 @@ impl Interpreter {
         // The accessor returned an `is Array` / `is Hash` subclass instance
         // (`$a.self[1] = 1`, `$o.arr[0] = 7`): store into its backing storage
         // in place, through the attribute cell every alias shares.
+        // An `is Hash[V, K]` instance files the element by its key object.
+        if let ValueView::Instance { attributes, .. } = current.view()
+            && attributes
+                .as_map()
+                .get(crate::symbol::wk::hash_storage())
+                .is_some_and(|held| matches!(held.view(), ValueView::Hash(map) if map.key_type.is_some()))
+            && let Some(key) = (match index.view() {
+                ValueView::Array(keys, _) => (keys.len() == 1).then(|| keys[0].clone()),
+                ValueView::Seq(_) | ValueView::Slip(_) => None,
+                _ => Some(index.clone()),
+            })
+            && let Some(stored) = self.try_hash_storage_delegate_qualified(
+                &current,
+                "ASSIGN-KEY",
+                &[key, value.clone()],
+            )
+        {
+            return stored;
+        }
         if crate::runtime::builtins_multidim_assign_storage::store_into_storage_instance_element(&current, &index, &value) {
             return Ok(value);
         }

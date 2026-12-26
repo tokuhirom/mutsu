@@ -106,29 +106,9 @@ fn loop_item_expr(input: &str) -> PResult<'_, Expr> {
     Ok((rest, expr))
 }
 
-/// Build a typed X::Syntax::Malformed error for a bad C-style loop spec.
-/// `what` is the `loop spec (...)` description matched by the roast tests.
-fn malformed_loop_spec_error(what: &str) -> PError {
-    let message = format!("X::Syntax::Malformed: Malformed {}.", what);
-    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
-    attrs.insert(
-        "message",
-        crate::ast::compile_error::ErrAttr::str(message.clone()),
-    );
-    attrs.insert(
-        "what",
-        crate::ast::compile_error::ErrAttr::str(what.to_string()),
-    );
-    let exception = crate::ast::compile_error::CompileError::make_instance(
-        Symbol::intern("X::Syntax::Malformed"),
-        attrs,
-    );
-    PError::fatal_with_exception(message, Box::new(exception))
-}
-
-/// Return the slice from just-after `loop (` up to (excluding) the matching `)`,
+/// The slice from just after an opening `(` (`loop (`) up to (excluding) the matching `)`,
 /// honoring nested brackets and quotes, or None if unbalanced.
-fn loop_spec_content(after_open_paren: &str) -> Option<&str> {
+pub(in crate::parser::stmt) fn bracketed_content(after_open_paren: &str) -> Option<&str> {
     let bytes = after_open_paren.as_bytes();
     let mut depth = 0i32;
     let mut quote: Option<u8> = None;
@@ -162,13 +142,13 @@ fn loop_spec_content(after_open_paren: &str) -> Option<&str> {
     None
 }
 
-/// Count the top-level `;`-separated groups in a C-style loop spec (respecting
-/// nested brackets/quotes). A valid spec has exactly 3.
-fn loop_spec_semicolon_groups(spec: &str) -> usize {
+/// The offsets of the top-level `;` in a C-style loop spec (respecting nested
+/// brackets/quotes). A valid spec has exactly 2.
+fn loop_spec_semicolons(spec: &str) -> Vec<usize> {
     let bytes = spec.as_bytes();
     let mut depth = 0i32;
     let mut quote: Option<u8> = None;
-    let mut semis = 0usize;
+    let mut semis = Vec::new();
     let mut i = 0;
     while i < bytes.len() {
         let c = bytes[i];
@@ -185,33 +165,31 @@ fn loop_spec_semicolon_groups(spec: &str) -> usize {
                 b'\'' | b'"' => quote = Some(c),
                 b'(' | b'[' | b'{' => depth += 1,
                 b')' | b']' | b'}' => depth -= 1,
-                b';' if depth == 0 => semis += 1,
+                b';' if depth == 0 => semis.push(i),
                 _ => {}
             }
         }
         i += 1;
     }
-    semis + 1
+    semis
 }
 
 /// Validate a C-style loop spec: exactly 3 semicolon-separated expressions.
 /// Returns an X::Syntax::Malformed error (with the right `what`) otherwise.
-fn check_loop_spec(spec: &str) -> Option<PError> {
-    if spec.trim().is_empty() {
-        return Some(malformed_loop_spec_error(
-            "loop spec (expected 3 semicolon-separated expressions)",
-        ));
-    }
-    let groups = loop_spec_semicolon_groups(spec);
-    if groups == 3 {
+/// `spec` is what `rest` starts with.
+fn check_loop_spec(spec: &str, rest: &str) -> Option<PError> {
+    let semicolons = loop_spec_semicolons(spec);
+    if semicolons.len() == 2 {
         return None;
     }
-    let what = if groups > 3 {
-        "loop spec (expected 3 semicolon-separated expressions but got more)".to_string()
-    } else {
-        format!("loop spec (expected 3 semicolon-separated expressions but got {groups})")
+    // Behind the third expression, or else ahead of the `)`.
+    let (got, at) = match semicolons.get(2) {
+        Some(&third) => (" but got more".to_string(), spec[..third].trim_end().len()),
+        None if spec.trim().is_empty() => (String::new(), spec.len()),
+        None => (format!(" but got {}", semicolons.len() + 1), spec.len()),
     };
-    Some(malformed_loop_spec_error(&what))
+    let what = format!("loop spec (expected 3 semicolon-separated expressions{got})");
+    Some(PError::malformed(&what, &rest[at..]))
 }
 
 /// Parse C-style `loop` or infinite loop.
@@ -227,8 +205,8 @@ pub fn loop_stmt(input: &str) -> PResult<'_, Stmt> {
         // Reject a malformed loop spec (not exactly 3 `;`-separated expressions)
         // with a typed X::Syntax::Malformed before the lenient parse below.
         if had_space_before_paren
-            && let Some(spec) = loop_spec_content(rest)
-            && let Some(err) = check_loop_spec(spec)
+            && let Some(spec) = bracketed_content(rest)
+            && let Some(err) = check_loop_spec(spec, rest)
         {
             return Err(err);
         }

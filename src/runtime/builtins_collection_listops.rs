@@ -64,6 +64,9 @@ impl Interpreter {
         name: &str,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
+        if let Some(answer) = self.routine_by_its_method(name, args) {
+            return Some(answer);
+        }
         let (list, method_args) = match (name, args) {
             ("sum" | "reverse" | "list" | "sort", [list]) => (list, Vec::new()),
             ("produce", [with, list]) => (list, vec![with.clone()]),
