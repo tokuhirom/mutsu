@@ -6,7 +6,7 @@ use crate::symbol::Symbol;
 
 use super::package_unit_meta::{header_adverbs, name_only_spans, with_header};
 use crate::parser::helpers::{skip_balanced_parens, ws, ws1};
-use crate::parser::parse_result::{PError, PResult, opt_char};
+use crate::parser::parse_result::{PError, PResult};
 use crate::parser::stmt::{keyword, qualified_ident};
 
 /// Build an X::Export::NameClash parse error for a symbol exported twice.
@@ -31,6 +31,9 @@ pub use super::package_syntax::check_pseudo_package_in_decl;
 /// Parse `unit module` or `unit class` statement.
 pub fn unit_module_stmt(input: &str) -> PResult<'_, Stmt> {
     let rest = keyword("unit", input).ok_or_else(|| PError::expected("unit statement"))?;
+    if let Some(error) = crate::parser::stmt::decl::malformed_declarator::refusal(input) {
+        return Err(error);
+    }
     let (rest, _) = ws1(rest)?;
     // `unit sub f($a) { ... }`: with a block, `unit` scopes the routine as
     // `our` does (#23182). A `MAIN` without one is read before this.
@@ -109,6 +112,7 @@ pub fn unit_module_stmt(input: &str) -> PResult<'_, Stmt> {
                 continue;
             }
             if let Some(r2) = keyword("does", r) {
+                crate::parser::stmt::decl::malformed_declarator::require_role_name(r2)?;
                 let (r2, _) = ws1(r2)?;
                 let (r2, role_name) = qualified_ident(r2)?;
                 let (r2, _) = ws(r2)?;
@@ -167,7 +171,7 @@ pub fn unit_module_stmt(input: &str) -> PResult<'_, Stmt> {
         // `unit class A::B::C is export;` publishes the short name `C` to the
         // importer; carry the marker the module loader reads.
         let export_tags = (is_export && name.contains("::")).then_some(export_tags);
-        let (r, _) = opt_char(r, ';');
+        let r = super::package_syntax::end_of_unit_header(r, input)?;
         let mut body: Vec<Stmt> = Vec::new();
         crate::ast::routine_trait::attach(&mut body, written);
         let declarator =
@@ -268,6 +272,7 @@ pub fn unit_module_stmt(input: &str) -> PResult<'_, Stmt> {
             }
             crate::parser::stmt::will_complain::refuse(r, "role", &name)?;
             if let Some(r2) = keyword("does", r) {
+                crate::parser::stmt::decl::malformed_declarator::require_role_name(r2)?;
                 let (r2, _) = ws1(r2)?;
                 let (r2, role_name) = qualified_ident(r2)?;
                 let (r2, _) = ws(r2)?;
@@ -354,7 +359,7 @@ pub fn unit_module_stmt(input: &str) -> PResult<'_, Stmt> {
             }
             break;
         }
-        let (r, _) = opt_char(r, ';');
+        let r = super::package_syntax::end_of_unit_header(r, input)?;
         // `stmt_list` parses the rest of a `unit role` as this declaration's
         // body, so make the declaration visible before that parsing starts.
         super::super::simple::register_user_type(&name);
@@ -442,6 +447,7 @@ pub fn unit_module_stmt(input: &str) -> PResult<'_, Stmt> {
                 continue;
             }
             if let Some(r2) = keyword("does", r) {
+                crate::parser::stmt::decl::malformed_declarator::require_role_name(r2)?;
                 let (r2, _) = ws1(r2)?;
                 let (r2, role_name) = qualified_ident(r2)?;
                 super::class_decl::note_parent(
@@ -482,7 +488,7 @@ pub fn unit_module_stmt(input: &str) -> PResult<'_, Stmt> {
             parents.push("Grammar".to_string());
         }
         parents.extend(does_parents.iter().cloned());
-        let (r, _) = opt_char(r, ';');
+        let r = super::package_syntax::end_of_unit_header(r, input)?;
         // A `unit grammar` also captures the remainder of the compilation unit
         // as its body; register its name before that body is parsed.
         super::super::simple::register_user_type(&name);
@@ -542,7 +548,7 @@ pub fn unit_module_stmt(input: &str) -> PResult<'_, Stmt> {
     // `is Foo(...)` before the terminating semicolon, e.g.
     // `unit module App::Racoco::ConfigFile is export;`.
     let (rest, traits) = parse_package_is_traits(rest)?;
-    let (rest, _) = opt_char(rest, ';');
+    let rest = super::package_syntax::end_of_unit_header(rest, input)?;
     // The rest of the unit is this package's: its `use`s import into it.
     super::super::simple::note_unit_package(&name, true);
     let mut body = Vec::new();

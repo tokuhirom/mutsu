@@ -96,9 +96,11 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
     let mut rest = rest;
     let mut group_default_expr: Option<Expr> = None;
     let mut group_traits = crate::ast::GroupTraits::default();
-    while let Some(r) = keyword("is", rest)
-        && let Ok((r, _)) = ws1(r)
-    {
+    while let Some(after_is) = keyword("is", rest) {
+        crate::parser::stmt::decl::malformed_declarator::require_trait_name(after_is)?;
+        let Ok((r, _)) = ws1(after_is) else {
+            break;
+        };
         if let Some(r) = keyword("default", r) {
             let (r, _) = ws(r)?;
             let Some(inner) = r.strip_prefix('(') else {

@@ -646,6 +646,7 @@ fn parse_variable_traits<'a>(
     let mut rest = {
         let mut r = input;
         while let Some(after_is) = keyword("is", r) {
+            crate::parser::stmt::decl::malformed_declarator::require_trait_name(after_is)?;
             let (r2, _) = ws1(after_is)?;
             // Use a `::`-aware parser so a qualified class trait like
             // `my %h is Hash::str` keeps its full name (plain `ident` would
@@ -960,6 +961,7 @@ fn parse_variable_traits<'a>(
             progressed = true;
         }
         while let Some(after_is) = keyword("is", rest) {
+            crate::parser::stmt::decl::malformed_declarator::require_trait_name(after_is)?;
             let (r2, _) = ws1(after_is)?;
             let (r2, trait_name) = ident(r2)?;
             let r2 = strip_variable_trait_smiley(r2);

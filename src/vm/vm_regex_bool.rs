@@ -7,7 +7,8 @@
 //! (`RegexClosure::topic`, filled by `OpCode::LoadRegexClosure` through
 //! [`Interpreter::topic_container_cell`]), so a later assignment to it is seen
 //! and a rebind (a `for` loop, a routine's own `$_`) is not; any other regex
-//! falls back to the `$_` visible where it is boolified.
+//! falls back to the `$_` visible where it is boolified. A regex declared with
+//! `token`, `regex` or `rule` has no topic and is always `False`.
 //!
 //! Every boolification site — `?$re` / `if $re` (`eval_truthy`), and the
 //! `Regex.Bool` method row (`method_table::instances::regex_bool`) that
@@ -29,11 +30,24 @@ impl Interpreter {
         )
     }
 
+    /// Whether `val` was declared with `token`, `regex` or `rule`, named or
+    /// not. Such a regex has no topic: rakudo's `Regex.Bool` is `False` for it.
+    // Cost: O(1).
+    fn is_declared_regex(val: &Value) -> bool {
+        matches!(val.view(), ValueView::Routine { is_regex: true, .. })
+            || val
+                .regex_source_tree()
+                .is_some_and(|tree| tree.declaration_kind.is_some())
+    }
+
     /// Boolify a regex value (see the module doc). `quiet` coerces an
     /// undefined *implicit* topic silently, as a bare `/regex/` does (see
     /// `quiet_topic_for_regex_match`).
     // Cost: O(m), m = one regex match against the topic.
     pub(crate) fn regex_bool(&mut self, regex: &Value, quiet: bool) -> Result<bool, RuntimeError> {
+        if Self::is_declared_regex(regex) {
+            return Ok(false);
+        }
         let topic = regex
             .regex_captured_topic()
             .or_else(|| self.env().get("_").cloned())

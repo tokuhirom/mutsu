@@ -65,12 +65,29 @@ pub(super) fn require_definition(header: &str, rest: &str, kind: &str) -> Result
     ))
 }
 
-pub(super) fn require_block(rest: &str, what: &str) -> Result<(), PError> {
+/// Skips the `;` of the `unit` declaration `input` starts with; `rest` follows
+/// its header. The end of the text is no substitute for it.
+// Cost: O(1).
+pub(super) fn end_of_unit_header<'a>(rest: &'a str, input: &str) -> Result<&'a str, PError> {
+    if rest.is_empty() {
+        let kind = input.split_whitespace().nth(1).unwrap_or("package");
+        let message = format!("Unable to parse {kind} definition");
+        return Err(PError::comp_adhoc_at(message, rest));
+    }
+    Ok(rest.strip_prefix(';').unwrap_or(rest))
+}
+
+/// Refuses the `;` that `rest` may start with where the block of a `what`
+/// belongs.
+// Cost: O(d), d = enclosing package depth.
+pub(in crate::parser::stmt) fn require_block(rest: &str, what: &str) -> Result<(), PError> {
     if !rest.starts_with(';') {
         return Ok(());
     }
-    let nested = !crate::parser::stmt::simple::snapshot_package_path().is_empty();
-    let (class, message) = if nested {
+    let late = !crate::parser::stmt::simple::snapshot_package_path().is_empty()
+        || crate::parser::stmt::simple::package_declared()
+        || crate::parser::stmt::simple::statement_package().is_some();
+    let (class, message) = if late {
         (
             "X::UnitScope::TooLate",
             format!("Too late for unit-scoped {what} definition;\nPlease use the block form."),
@@ -82,6 +99,15 @@ pub(super) fn require_block(rest: &str, what: &str) -> Result<(), PError> {
                 "Semicolon form of '{what}' without 'unit' is illegal. You probably want to use 'unit {what}'"
             ),
         )
+    };
+    // Reported after the `;`, and at the end of a block or of the unit after
+    // the white space too.
+    let after = &rest[1..];
+    let next = after.trim_start();
+    let rest = if next.is_empty() || next.starts_with('}') {
+        next
+    } else {
+        after
     };
     let mut error = PError::raw_with_what(message.clone(), Some(rest.len()), class, what);
     let exception = error

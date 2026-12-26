@@ -167,8 +167,8 @@ pub(in crate::parser) use pragma_preseed::{
     set_fatal_pragma, set_nqp_pragma, set_variables_pragma,
 };
 pub(in crate::parser) use pragma_preseed::{
-    in_package_body, in_unit_module_body, note_package_declared, note_unit_package,
-    package_declared, statement_package, take_package_body_next,
+    in_package_body, in_unit_module_body, note_anonymous_package, note_package_declared,
+    note_unit_package, package_declared, statement_package, take_package_body_next,
 };
 pub use pragma_preseed::{
     is_extended_user_sub_base, is_user_declared_sub, parse_scope_declares,
