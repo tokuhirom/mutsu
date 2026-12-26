@@ -284,10 +284,7 @@ impl crate::runtime::type_state::TypeState {
                 matches!(isa_arg.view(), ValueView::Str(_)) && class_name == target_name,
             );
         }
-        if self
-            .class_mro(class_name)
-            .contains(&crate::symbol::Symbol::intern(&target_name))
-        {
+        if self.class_mro(class_name).contains(&crate::symbol::Symbol::intern(&target_name)) {
             return Value::TRUE;
         }
         if let ValueView::Str(shown) = isa_arg.view()
@@ -370,12 +367,12 @@ impl crate::runtime::type_state::TypeState {
                 &target_name,
             )));
         }
-        if let Some(mut base) = self
+        let refined = self
             .registry()
             .subsets
             .get(&pkg_name)
-            .map(|s| s.base.clone())
-        {
+            .map(|s| s.base.clone());
+        if let Some(mut base) = refined {
             loop {
                 if base == target_name {
                     return Some(Value::TRUE);
@@ -389,6 +386,9 @@ impl crate::runtime::type_state::TypeState {
                 }
                 base = parent_base;
             }
+            // The chain of the type the subset refines in the end.
+            let base = Value::package(crate::symbol::Symbol::intern(&base));
+            return self.mu_isa_late(&base, isa_arg);
         }
         // A role type object has no class MRO of its own — `class_mro` on a
         // role name yields just that name, so every probe answered False. raku
@@ -402,8 +402,7 @@ impl crate::runtime::type_state::TypeState {
             return Some(Value::truth(target_name == "Any" || target_name == "Mu"));
         }
         Some(Value::truth(
-            self.class_mro(&pkg_name)
-                .contains(&crate::symbol::Symbol::intern(&target_name)),
+            self.class_mro(&pkg_name).contains(&crate::symbol::Symbol::intern(&target_name)),
         ))
     }
 }
