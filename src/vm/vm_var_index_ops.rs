@@ -2196,6 +2196,10 @@ impl Interpreter {
                     let mut out = Vec::with_capacity(indices.len());
                     let len = items.len() as i64;
                     for idx in indices.iter() {
+                        // A range that comes in its variable's container; one in a
+                        // `$` is one index, its number of elements.
+                        let held_range = held_range_index(idx)?;
+                        let idx = held_range.as_ref().unwrap_or(idx);
                         // Resolve WhateverCode indices (e.g. *-1, *-3)
                         let resolved_idx = self.eval_whatever_code_index(idx, len);
                         let effective_idx = resolved_idx.as_ref().unwrap_or(idx);
@@ -4237,6 +4241,19 @@ impl Interpreter {
 }
 
 /// Create a Failure for "Type X does not support associative indexing."
+/// The index that a range among the indices of a slice stands for when it
+/// arrives in a container (`@a[$range, 4]`). `None` for any other index.
+// Cost: O(1).
+fn held_range_index(index: &Value) -> Result<Option<Value>, RuntimeError> {
+    let held = index.deref_container();
+    match held.view() {
+        ValueView::Scalar(inner) if inner.is_range() => {
+            Interpreter::itemized_range_index(inner).map(Some)
+        }
+        _ => Ok(held.is_range().then_some(held)),
+    }
+}
+
 pub(super) fn make_assoc_indexing_failure(type_name: &str) -> Value {
     RuntimeError::assoc_indexing_failure(type_name)
 }
