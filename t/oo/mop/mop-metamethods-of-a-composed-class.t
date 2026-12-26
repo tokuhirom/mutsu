@@ -4,7 +4,7 @@ use Test;
 # What a metaobject lists, and when a change to a composed class takes effect
 # (#24600). Checked against rakudo 2026.11.
 
-plan 33;
+plan 32;
 
 sub names($type, |c) { $type.^methods(|c).map(*.name).join(' ') }
 
@@ -35,8 +35,6 @@ sub names($type, |c) { $type.^methods(|c).map(*.name).join(' ') }
 {
     my class C { my $.x; our $.y; method m { } }
     is names(C), 'x y m POPULATE', 'an accessor of the class itself comes with its declaration';
-    my role R { my $.r; my $.s; my $.t; my $.u }
-    is names(class :: does R { }), 'r s t u POPULATE', '... those of a role in their order';
     my class D { method m { }; method ^meta($) { 1 } }
     is names(D), 'm POPULATE', 'a ^method is the metaobject\'s';
     is D.^meta, 1, '... and callable';

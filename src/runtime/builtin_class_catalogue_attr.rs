@@ -17,6 +17,7 @@
 use std::sync::OnceLock;
 
 use super::*;
+use crate::value::ValueMap;
 
 /// The classes [`build_all`] registers, one `name<TAB><TAB>` row each, sorted
 /// by name (the catalogue checks this at compile time). A unit test keeps this
@@ -85,7 +86,7 @@ fn build_all() -> rustc_hash::FxHashMap<String, ClassDef> {
             attribute_built: HashMap::new(),
             embedded_attributes: HashSet::new(),
             wildcard_handles: Vec::new(),
-            class_level_attrs: Default::default(),
+            class_level_attrs: ValueMap::default(),
         },
     );
     classes.insert("Proc".to_string(), {
@@ -144,7 +145,7 @@ fn build_all() -> rustc_hash::FxHashMap<String, ClassDef> {
             attribute_built: HashMap::new(),
             embedded_attributes: HashSet::new(),
             wildcard_handles: Vec::new(),
-            class_level_attrs: Default::default(),
+            class_level_attrs: ValueMap::default(),
         }
     });
     classes.insert(
@@ -223,7 +224,7 @@ fn build_all() -> rustc_hash::FxHashMap<String, ClassDef> {
             attribute_built: HashMap::new(),
             embedded_attributes: HashSet::new(),
             wildcard_handles: Vec::new(),
-            class_level_attrs: Default::default(),
+            class_level_attrs: ValueMap::default(),
         },
     );
     classes.insert(
@@ -292,7 +293,7 @@ fn build_all() -> rustc_hash::FxHashMap<String, ClassDef> {
             attribute_built: HashMap::new(),
             embedded_attributes: HashSet::new(),
             wildcard_handles: Vec::new(),
-            class_level_attrs: Default::default(),
+            class_level_attrs: ValueMap::default(),
         },
     );
     // `IO::ArgFiles` is a cat handle over the program's arguments
@@ -325,7 +326,7 @@ fn build_all() -> rustc_hash::FxHashMap<String, ClassDef> {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                class_level_attrs: Default::default(),
+                class_level_attrs: ValueMap::default(),
             },
         );
     }
@@ -343,7 +344,7 @@ fn build_all() -> rustc_hash::FxHashMap<String, ClassDef> {
             attribute_built: HashMap::new(),
             embedded_attributes: HashSet::new(),
             wildcard_handles: Vec::new(),
-            class_level_attrs: Default::default(),
+            class_level_attrs: ValueMap::default(),
         },
     );
     // The compiler-identity object is `Raku` (`$*RAKU.^name` is `Raku`, and
@@ -366,7 +367,7 @@ fn build_all() -> rustc_hash::FxHashMap<String, ClassDef> {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                class_level_attrs: Default::default(),
+                class_level_attrs: ValueMap::default(),
             },
         );
     }
@@ -391,7 +392,7 @@ fn build_all() -> rustc_hash::FxHashMap<String, ClassDef> {
             attribute_built: HashMap::new(),
             embedded_attributes: HashSet::new(),
             wildcard_handles: Vec::new(),
-            class_level_attrs: Default::default(),
+            class_level_attrs: ValueMap::default(),
         },
     );
     classes.insert(
@@ -408,7 +409,7 @@ fn build_all() -> rustc_hash::FxHashMap<String, ClassDef> {
             attribute_built: HashMap::new(),
             embedded_attributes: HashSet::new(),
             wildcard_handles: Vec::new(),
-            class_level_attrs: Default::default(),
+            class_level_attrs: ValueMap::default(),
         },
     );
     classes.insert(
@@ -425,7 +426,7 @@ fn build_all() -> rustc_hash::FxHashMap<String, ClassDef> {
             attribute_built: HashMap::new(),
             embedded_attributes: HashSet::new(),
             wildcard_handles: Vec::new(),
-            class_level_attrs: Default::default(),
+            class_level_attrs: ValueMap::default(),
         },
     );
     // One datagram of a UDP socket's `Supply(:datagram)`.
@@ -446,7 +447,7 @@ fn build_all() -> rustc_hash::FxHashMap<String, ClassDef> {
             attribute_built: HashMap::new(),
             embedded_attributes: HashSet::new(),
             wildcard_handles: Vec::new(),
-            class_level_attrs: Default::default(),
+            class_level_attrs: ValueMap::default(),
         },
     );
     classes.insert(
@@ -463,7 +464,7 @@ fn build_all() -> rustc_hash::FxHashMap<String, ClassDef> {
             attribute_built: HashMap::new(),
             embedded_attributes: HashSet::new(),
             wildcard_handles: Vec::new(),
-            class_level_attrs: Default::default(),
+            class_level_attrs: ValueMap::default(),
         },
     );
     // Pod object model (rakudo `src/core.c/Pod.pm6`). The declared
@@ -603,7 +604,7 @@ fn build_all() -> rustc_hash::FxHashMap<String, ClassDef> {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                class_level_attrs: Default::default(),
+                class_level_attrs: ValueMap::default(),
             },
         );
     }

@@ -855,7 +855,7 @@ impl Interpreter {
                         attribute_built: HashMap::new(),
                         embedded_attributes: HashSet::new(),
                         wildcard_handles: Vec::new(),
-                        class_level_attrs: Default::default(),
+                        class_level_attrs: ValueMap::default(),
                     }.into(),
                 );
             }

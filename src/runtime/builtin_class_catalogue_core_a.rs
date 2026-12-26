@@ -3,6 +3,7 @@
 //! See `builtin_class_catalogue_core`.
 
 use super::*;
+use crate::value::ValueMap;
 
 /// The class of core row `index` (one of rows 0..20).
 // Cost: O(s), s = the size of the class's literal sets.
@@ -19,7 +20,7 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                class_level_attrs: Default::default(),
+                class_level_attrs: ValueMap::default(),
             },
         // Backtrace
         1 => ClassDef {
@@ -32,7 +33,7 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                class_level_attrs: Default::default(),
+                class_level_attrs: ValueMap::default(),
             },
         // Blob
         2 => ClassDef {
@@ -45,7 +46,7 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                class_level_attrs: Default::default(),
+                class_level_attrs: ValueMap::default(),
             },
         // Buf
         3 => ClassDef {
@@ -58,7 +59,7 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                class_level_attrs: Default::default(),
+                class_level_attrs: ValueMap::default(),
             },
         // Cancellation
         4 => ClassDef {
@@ -73,7 +74,7 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                class_level_attrs: Default::default(),
+                class_level_attrs: ValueMap::default(),
             },
         // Channel
         5 => ClassDef {
@@ -89,7 +90,7 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                class_level_attrs: Default::default(),
+                class_level_attrs: ValueMap::default(),
             },
         // Collation
         6 => ClassDef {
@@ -102,7 +103,7 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                class_level_attrs: Default::default(),
+                class_level_attrs: ValueMap::default(),
             },
         // CompUnit::Repository::FileSystem
         7 => ClassDef {
@@ -115,7 +116,7 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                class_level_attrs: Default::default(),
+                class_level_attrs: ValueMap::default(),
             },
         // CurrentThreadScheduler
         8 => ClassDef {
@@ -131,7 +132,7 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                class_level_attrs: Default::default(),
+                class_level_attrs: ValueMap::default(),
             },
         // Encoding::Decoder::Builtin
         9 => ClassDef {
@@ -148,7 +149,7 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                class_level_attrs: Default::default(),
+                class_level_attrs: ValueMap::default(),
             },
         // Encoding::Encoder::Builtin
         10 => ClassDef {
@@ -163,7 +164,7 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                class_level_attrs: Default::default(),
+                class_level_attrs: ValueMap::default(),
             },
         // Encoding::Registry
         11 => ClassDef {
@@ -176,7 +177,7 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                class_level_attrs: Default::default(),
+                class_level_attrs: ValueMap::default(),
             },
         // Exception
         12 => ClassDef {
@@ -189,7 +190,7 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                class_level_attrs: Default::default(),
+                class_level_attrs: ValueMap::default(),
             },
         // FakeScheduler
         13 => ClassDef {
@@ -205,7 +206,7 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                class_level_attrs: Default::default(),
+                class_level_attrs: ValueMap::default(),
             },
         // IO::Path
         14 => ClassDef {
@@ -300,7 +301,7 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                class_level_attrs: Default::default(),
+                class_level_attrs: ValueMap::default(),
             },
         // IO::Pipe
         15 => ClassDef {
@@ -318,7 +319,7 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                class_level_attrs: Default::default(),
+                class_level_attrs: ValueMap::default(),
             },
         // IO::Socket::Async
         16 => ClassDef {
@@ -333,7 +334,7 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                class_level_attrs: Default::default(),
+                class_level_attrs: ValueMap::default(),
             },
         // IO::Socket::Async::ListenSocket
         // The `Tap` a listening socket's supply answers (ADR-11276 §9.157).
@@ -349,7 +350,7 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                class_level_attrs: Default::default(),
+                class_level_attrs: ValueMap::default(),
             },
         // IO::Socket::Async::Listener
         18 => ClassDef {
@@ -380,7 +381,7 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                class_level_attrs: Default::default(),
+                class_level_attrs: ValueMap::default(),
             },
         // IO::Socket::INET
         19 => ClassDef {
@@ -395,7 +396,7 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                class_level_attrs: Default::default(),
+                class_level_attrs: ValueMap::default(),
             },
         _ => ClassDef::default(),
     }

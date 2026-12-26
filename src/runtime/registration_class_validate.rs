@@ -153,7 +153,7 @@ impl crate::runtime::type_state::TypeState {
             native_methods: HashSet::new(),
             mro: [].into(),
             wildcard_handles: Vec::new(),
-            class_level_attrs: Default::default(),
+            class_level_attrs: ValueMap::default(),
         };
         if is_hidden {
             self.registry_mut().hidden_classes.insert(name.to_string());

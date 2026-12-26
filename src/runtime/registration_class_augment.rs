@@ -4,6 +4,7 @@ use super::registration_class::{
 use super::registration_class_body_method_forms::method_sub_form_body;
 use super::*;
 use crate::symbol::Symbol;
+use crate::value::ValueMap;
 
 impl Interpreter {
     pub(crate) fn augment_role_error(&self, name: &str) -> RuntimeError {
@@ -1221,7 +1222,7 @@ impl Interpreter {
                 (None, None) => super::sym_mro(&[role_name, "Any", "Mu"]),
             },
             wildcard_handles: all_wildcard_handles,
-            class_level_attrs: Default::default(),
+            class_level_attrs: ValueMap::default(),
         };
         self.types.registry_mut()
             .classes
