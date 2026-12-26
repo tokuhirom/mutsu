@@ -165,7 +165,8 @@ impl Interpreter {
     /// binds as its own `$/` (see `Compiler::compile_subst_replacement_thunk`).
     ///
     /// The variables the pattern declares are the thunk's further parameters:
-    /// each gets the value it had when the match ended.
+    /// each gets the value it had when the match ended. What the thunk assigns
+    /// to one stays in the scope around the substitution, as the variable does.
     // Cost: O(p) plus the thunk's own run, p = the thunk's parameters.
     pub(super) fn call_subst_thunk(
         &mut self,
@@ -175,20 +176,35 @@ impl Interpreter {
     ) -> Result<String, RuntimeError> {
         let saved_topic = self.env().get("_").cloned();
         let mut args = vec![match_obj];
+        let mut cells: Vec<(String, Value)> = Vec::new();
         if let ValueView::Sub(data) = thunk.view() {
             args.extend(data.params.iter().skip(1).map(|name| {
-                let vars = caps.spans.as_ref().map(crate::runtime::RegexCaptures::regex_vars);
+                let vars = caps
+                    .spans
+                    .as_ref()
+                    .map(crate::runtime::RegexCaptures::regex_vars);
                 // A constant is kept under its spelling.
                 vars.and_then(|vars| {
                     vars.get(name).or_else(|| {
                         crate::term_names::term_spelling(name).and_then(|term| vars.get(term))
                     })
                 })
-                    .cloned()
-                    .unwrap_or_else(|| Value::package(crate::sym!("Any")))
+                .cloned()
+                .unwrap_or_else(|| Value::package(crate::sym!("Any")))
             }));
+            for (name, arg) in data.params.iter().zip(&mut args).skip(1) {
+                if crate::env::is_plain_user_lexical(name)
+                    && !name.starts_with(['@', '%', '&', '\\'])
+                {
+                    *arg = std::mem::replace(arg, Value::NIL).into_container_ref();
+                    cells.push((name.clone(), arg.clone()));
+                }
+            }
         }
         let result = self.call_value(thunk.clone(), args);
+        for (name, cell) in cells {
+            self.persist_regex_variable(&name, cell.deref_container());
+        }
         if let Some(topic) = saved_topic {
             self.env_mut().insert("_".to_string(), topic);
         }
