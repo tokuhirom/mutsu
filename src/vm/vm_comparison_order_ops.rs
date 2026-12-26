@@ -202,6 +202,11 @@ impl Interpreter {
             // Complex <=> Real: check $*TOLERANCE for imaginary part
             let l = vm.coerce_complex_to_real_if_tolerant(&l)?;
             let r = vm.coerce_complex_to_real_if_tolerant(&r)?;
+            if temporal_beside_another(&l, &r)
+                && let Some(failure) = crate::runtime::utils::operand_pair_failure(&l, &r)
+            {
+                return Ok(failure);
+            }
             let (l, r) = moments_as_numbers(l, r);
             let count = |v: Value| match v.descalarize().view() {
                 ValueView::Hash(_) => crate::runtime::coerce_to_numeric(v),

@@ -96,9 +96,9 @@ impl Interpreter {
                 "~&" | "~|" | "~^" => {
                     let bitwise: fn(&mut Interpreter, Value, Value) -> Result<Value, RuntimeError> =
                         match name {
-                            "~&" => |_, l, r| Self::str_bitwise_op(&l, &r, |a, b| a & b, false),
-                            "~|" => |_, l, r| Self::str_bitwise_op(&l, &r, |a, b| a | b, true),
-                            _ => |_, l, r| Self::str_bitwise_op(&l, &r, |a, b| a ^ b, true),
+                            "~&" => |vm, l, r| vm.str_bitwise_values("~&", l, r),
+                            "~|" => |vm, l, r| vm.str_bitwise_values("~|", l, r),
+                            _ => |vm, l, r| vm.str_bitwise_values("~^", l, r),
                         };
                     return self.eval_binary_with_junctions(
                         call_args[0].clone(),

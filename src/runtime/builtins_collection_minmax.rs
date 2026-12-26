@@ -1,94 +1,72 @@
 use super::*;
 
 impl Interpreter {
-    /// Apply :k, :v, :kv, :p adverbs to min/max result.
-    /// These return index/value/both/pair information about the extremum.
-    pub(crate) fn apply_extrema_adverb(
+    /// `.min`/`.max` with one of `:k`, `:v`, `:kv`, `:p`: every place that
+    /// holds the extremum, not only the first. `entries` are the candidates
+    /// with their places: an index for a list, a key for an associative or a
+    /// Pair, whose VALUES are what is compared.
+    // Cost: O(e) comparisons (and `:by` calls), e = entries.
+    pub(crate) fn extremum_places(
         &mut self,
-        args: &[Value],
-        result: Value,
-        _want_max: bool,
-        adverb: Option<&str>,
+        entries: Vec<(Value, Value)>,
+        by: Option<&Value>,
+        want_max: bool,
+        adverb: &str,
     ) -> Result<Value, RuntimeError> {
-        let adverb = match adverb {
-            Some(a) => a,
-            None => return Ok(result),
-        };
-
-        // Get the list items from the first positional arg. (Ranges are routed to
-        // the Range-aware scalar path in `dispatch_min_max_method` /
-        // `range_extrema_sub_form` and never reach here, so a plain List's
-        // min/max with adverbs reports ALL matching indices as a list.)
-        let positional: Vec<Value> = args
-            .iter()
-            .filter(|arg| {
-                !matches!(arg.view(), ValueView::Pair(_, _))
-                    && !matches!(arg.view(), ValueView::ValuePair(_, _))
-            })
-            .cloned()
-            .collect();
-
-        // Flatten list items
-        let items: Vec<Value> = if positional.len() == 1 {
-            if let Some(list) = positional[0].as_list_items() {
-                list.to_vec()
-            } else {
-                positional
+        let maps_key = by.is_some_and(|by| self.extrema_callable_arity(by) == 1);
+        let mut best_rank: Option<Value> = None;
+        let mut best: Vec<(Value, Value)> = Vec::new();
+        for (place, value) in entries {
+            if !crate::runtime::types::value_is_defined(&value) {
+                continue;
             }
-        } else {
-            positional
-        };
-
-        if items.is_empty() {
-            return Ok(Value::array(vec![]));
-        }
-
-        // Find all indices matching the extremum
-        let mut matching_indices = Vec::new();
-        for (i, item) in items.iter().enumerate() {
-            if self.order_by_cmp(item, &result)? == 0 {
-                matching_indices.push(i);
-            }
-        }
-
-        match adverb {
-            "k" => {
-                let keys: Vec<Value> = matching_indices
-                    .iter()
-                    .map(|&i| Value::int(i as i64))
-                    .collect();
-                Ok(Value::array(keys))
-            }
-            "v" => {
-                let vals: Vec<Value> = matching_indices.iter().map(|&i| items[i].clone()).collect();
-                Ok(Value::array(vals))
-            }
-            "kv" => {
-                let mut kvs = Vec::new();
-                for &i in &matching_indices {
-                    kvs.push(Value::int(i as i64));
-                    kvs.push(items[i].clone());
+            let rank = match by {
+                Some(by) if maps_key => self.call_sub_value(by.clone(), vec![value.clone()])?,
+                _ => value.clone(),
+            };
+            let order = match (&best_rank, by) {
+                (None, _) => None,
+                (Some(current), Some(by)) if !maps_key => {
+                    let order =
+                        self.call_sub_value(by.clone(), vec![rank.clone(), current.clone()])?;
+                    Some(order_to_int(&order))
                 }
-                Ok(Value::array(kvs))
+                (Some(current), _) => {
+                    if by.is_none()
+                        && let Some(err) =
+                            crate::runtime::cmp_candidate_tie::cmp_candidate_tie(&rank, current)
+                    {
+                        return Err(err);
+                    }
+                    Some(self.order_by_cmp(&rank, current)?)
+                }
+            };
+            match order {
+                Some(0) => best.push((place, value)),
+                Some(order) if (order > 0) != want_max => {}
+                _ => {
+                    best_rank = Some(rank);
+                    best.clear();
+                    best.push((place, value));
+                }
             }
-            "p" => {
-                let pairs: Vec<Value> = matching_indices
-                    .iter()
-                    .map(|&i| Value::value_pair(Value::int(i as i64), items[i].clone()))
-                    .collect();
-                Ok(Value::array(pairs))
-            }
-            _ => Ok(result),
         }
+        let mut out = Vec::with_capacity(best.len());
+        for (place, value) in best {
+            match adverb {
+                "k" => out.push(place),
+                "v" => out.push(value),
+                "kv" => out.extend([place, value]),
+                _ => out.push(Value::value_pair(place, value)),
+            }
+        }
+        Ok(Value::array(out))
     }
-
-
-
 
     /// Cost: O(e) comparisons (or `:by` calls), e = elements of the flattened
     /// arguments (a Range argument contributes its two endpoints).
     pub(super) fn builtin_minmax(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
-        let (by, mut positional) = super::builtins_collection_extrema::split_by(args);
+        let (by, mut positional) = super::builtins_collection_extrema::split_by_argument(args);
         // A lone `Seq` is the list of the values, one of several is a value.
         if let [only] = positional.as_slice()
             && only.is_seq_value()

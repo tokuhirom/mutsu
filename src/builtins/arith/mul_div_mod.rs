@@ -7,9 +7,11 @@ use super::rat::{
     plain_rat_pair, rat_mul_checked, real_to_rat, to_big_rat_parts,
 };
 use super::temporal::{instance_duration_raw_value, is_duration, make_duration_from_value};
-use crate::value::{RuntimeError, Value, ValueView, make_big_fat_rat, make_big_rat_arith};
+use crate::value::{
+    RuntimeError, Value, ValueView, make_big_fat_rat, make_big_rat_arith, make_rat,
+};
 use num_bigint::BigInt as NumBigInt;
-use num_traits::Zero;
+use num_traits::{Signed, Zero};
 
 pub(crate) fn arith_mul(left: Value, right: Value) -> Value {
     let (left, right) = (left.into_deref(), right.into_deref());
@@ -192,7 +194,8 @@ pub(crate) fn arith_div(left: Value, right: Value) -> Result<Value, RuntimeError
             && let (Some(a), Some(b)) = (as_bigint(&l), as_bigint(&r))
         {
             if b.is_zero() {
-                return Err(RuntimeError::numeric_divide_by_zero());
+                // Refused when it is used, as `5 / 0` is.
+                return Ok(make_rat(if a.is_negative() { -1 } else { 1 }, 0));
             }
             // `/` on integers always yields a Rat, even when it divides evenly:
             // `555…555 / 5` is `Rat 111…111/1`, not an Int. Collapsing an

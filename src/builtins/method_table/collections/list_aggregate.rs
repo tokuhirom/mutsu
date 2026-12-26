@@ -225,6 +225,8 @@ pub(crate) fn is_dispatched_addend(value: &Value) -> bool {
             || crate::runtime::require_numeric_candidate(v).is_err()
             || matches!(v.view(), ValueView::Str(s)
                 if crate::runtime::str_numeric::parse_raku_str_to_numeric(&s).is_none())
+            || matches!(v.view(), ValueView::Enum { value: crate::value::EnumValue::Str(s), .. }
+                if crate::runtime::str_numeric::parse_raku_str_to_numeric(s).is_none())
     };
     dispatched(value) || (value.is_container_ref() && dispatched(&value.deref_container()))
 }
