@@ -15209,11 +15209,12 @@ impl CompiledCode {
             }
         }
         // The code variables a regex literal's code calls (`{ v() }` under a
-        // `my &v`) are named by the capture list only.
+        // `my &v`) and the terms it reads (`<{ c }>` under a `my \c`) are named
+        // by the capture list only.
         for op in &self.ops {
             if let OpCode::LoadRegexClosure { captures, .. } = op {
                 for (sym, slot) in captures.iter() {
-                    if *slot == LEXSUB_BINDING || !sym.with_str(|s| s.starts_with('&')) {
+                    if *slot == LEXSUB_BINDING || !sym.with_str(|s| s.starts_with(['&', '\\'])) {
                         continue;
                     }
                     if sym.with_str(|s| own.contains(s)) {
