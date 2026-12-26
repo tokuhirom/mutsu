@@ -57,7 +57,16 @@ class GLOBAL::CompUnit::PrecompilationStore::File does CompUnit::PrecompilationS
 class GLOBAL::CompUnit::PrecompilationStore::FileSystem is CompUnit::PrecompilationStore::File {
 }
 
-class GLOBAL::CompUnit::PrecompilationRepository::Default {
+role GLOBAL::CompUnit::PrecompilationRepository {
+    method try-load(|) { Nil }
+    method load(|) { Nil }
+    method may-precomp { True }
+}
+
+class GLOBAL::CompUnit::PrecompilationRepository::None does CompUnit::PrecompilationRepository {
+}
+
+class GLOBAL::CompUnit::PrecompilationRepository::Default does CompUnit::PrecompilationRepository {
     has $.store;
     my %units;
     method load(CompUnit::PrecompilationId $id, |) { Nil }
@@ -105,13 +114,15 @@ const PRECOMP_API_TYPES: &[&str] = &[
     "CompUnit::PrecompilationStore",
     "CompUnit::PrecompilationStore::File",
     "CompUnit::PrecompilationStore::FileSystem",
+    "CompUnit::PrecompilationRepository",
+    "CompUnit::PrecompilationRepository::None",
     "CompUnit::PrecompilationRepository::Default",
 ];
 
 
 /// Prepend [`PRECOMP_API_PRELUDE`] to a program (or module) that names
 /// the precompilation API. Skipped when it declares its own.
-// Cost: O(n * t), n = source bytes, t = the 7 prelude types (substring
+// Cost: O(n * t), n = source bytes, t = the 9 prelude types (substring
 // searches; one search when the unit names no precompilation type).
 pub(super) fn inject_precomp_api_prelude(source: &CodeText<'_>, stmts: &mut Vec<Stmt>) {
     if !source.contains("CompUnit::Precompilation")

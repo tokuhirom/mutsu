@@ -19,6 +19,8 @@ use mutsu::{Interpreter, RuntimeError, Value};
 static JEMALLOC: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
 mod cli_options;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod huge_text;
 
 // The linker reads the startup text layout (see `build.rs`, #19197), so cargo
 // would not notice an edit to it. Including it here makes the file a source
@@ -88,6 +90,9 @@ fn main() {
     // malloc arenas so they cannot eat the address space the heap and the
     // worker stacks share (ADR-0123 §5).
     mutsu::cap_malloc_arenas();
+    // A program that runs for more than a moment gets its code on 2 MiB pages.
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    huge_text::spawn();
 
     // Spawn the real entry point on a thread with a larger stack to avoid
     // stack overflows during deeply-recursive grammar matching and deep user

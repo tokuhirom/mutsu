@@ -115,6 +115,18 @@ impl Interpreter {
         self.consume_seq_as_list(value)
     }
 
+    /// The value a `for` loop iterates for `value`: a `Seq` somebody else can
+    /// still read gives its elements to the loop and is consumed. An itemized
+    /// `Seq` is one iteration of its own and stays.
+    // Cost: as `own_seq_for_store`.
+    #[inline]
+    pub(super) fn own_seq_for_loop(&mut self, value: Value) -> Result<Value, RuntimeError> {
+        if !value.is_seq_value() {
+            return Ok(value);
+        }
+        self.own_shared_seq(value, '@')
+    }
+
     #[inline(never)]
     fn own_shared_seq(&mut self, value: Value, sigil: char) -> Result<Value, RuntimeError> {
         let ValueView::Seq(body) = value.view() else {
@@ -138,6 +150,9 @@ impl Interpreter {
         let (items, outcome) = self.take_seq_body(&body)?;
         Ok(match outcome {
             SeqTaken::Taken if body.has_bare_values() => Value::seq_bare_values(items),
+            SeqTaken::Taken if body.has_element_containers() => {
+                Value::seq_element_containers(items)
+            }
             SeqTaken::Taken => Value::seq(items),
             // Cached or already read: every reader gets the kept elements.
             SeqTaken::Served => value,

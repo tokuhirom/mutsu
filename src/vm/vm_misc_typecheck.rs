@@ -732,7 +732,7 @@ impl Interpreter {
             | ("num" | "num64", ValueView::Num(_)) => None,
             _ => return false,
         };
-        if !(self.types.registry().subsets.is_empty()
+        if !(self.types.subsets_keep_core_names()
             && self.type_decl_constraint_is_plain_builtin(code, tc_idx, constraint))
         {
             return false;

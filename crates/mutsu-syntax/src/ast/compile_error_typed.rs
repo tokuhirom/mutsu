@@ -118,12 +118,23 @@ impl CompileError {
     /// constant.
     // Cost: O(n), n = length of `trait_name`.
     pub fn unknown_variable_trait(trait_name: &str) -> Self {
+        Self::unknown_trait(trait_name, " variable")
+    }
+
+    /// The same for a parameter of a declared signature.
+    // Cost: O(n), n = length of `trait_name`.
+    pub fn unknown_parameter_trait(trait_name: &str) -> Self {
+        Self::unknown_trait(trait_name, "a parameter")
+    }
+
+    // Cost: O(n), n = length of the names.
+    fn unknown_trait(trait_name: &str, declaring: &str) -> Self {
         let msg =
-            format!("Can't use unknown trait 'is' -> '{trait_name}' in  variable declaration.");
+            format!("Can't use unknown trait 'is' -> '{trait_name}' in {declaring} declaration.");
         let mut attrs = ErrAttrs::new();
         attrs.insert("type", ErrAttr::str_from("is"));
         attrs.insert("subtype", ErrAttr::str_from(trait_name));
-        attrs.insert("declaring", ErrAttr::str_from(" variable"));
+        attrs.insert("declaring", ErrAttr::str_from(declaring));
         CompileError::typed("X::Comp::Trait::Unknown", attrs, msg)
     }
 
