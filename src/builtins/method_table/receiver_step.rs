@@ -319,10 +319,12 @@ pub(crate) fn step_in(
     }
     // `Junction.Bool` (and `Mu.so`/`Mu.not` through it) collapses the
     // junction through each eigenstate's own `Bool`, a user method included,
-    // which only the interpreter can call (#17513).
+    // which only the interpreter can call (#17513). So does `Mu.so` through
+    // the `Bool` of a role mixed into the receiver.
     if argc == 0
         && matches!(method, "Bool" | "so" | "not")
-        && matches!(target.view(), ValueView::Junction { .. })
+        && (matches!(target.view(), ValueView::Junction { .. })
+            || (method != "Bool" && interp.types.mixin_composes_method(target, "Bool")))
     {
         let negate = method == "not";
         return Some(Step::Answer(
