@@ -119,7 +119,7 @@ impl Interpreter {
     /// class Node { has Node %.children }`) is recorded while the class is
     /// still being composed.
     // Cost: O(1) expected, one env walk of the type-only key.
-    fn lexical_type_binding_storage(&self, name: Symbol) -> Option<Symbol> {
+    pub(crate) fn lexical_type_binding_storage(&self, name: Symbol) -> Option<Symbol> {
         if !crate::symbol::may_have_lexical_storage(name) || crate::qualified::is_qualified(name) {
             return None;
         }
@@ -217,7 +217,12 @@ impl Interpreter {
                     || self.class_does_role(class_text, storage.as_str()));
             }
         }
-        self.type_matches_value_memo(constraint, value, memo)
+        // A name that a type of the running scope hides (`P::I` beside a `my
+        // package P`) is the declaring scope's.
+        match self.type_object_spelling(constraint) {
+            Some(own) => self.type_matches_value_checked(&own, value),
+            None => self.type_matches_value_memo(constraint, value, memo),
+        }
     }
 
     /// Debug builds: a memo answer for a recorded element type agrees with

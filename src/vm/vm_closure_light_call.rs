@@ -882,6 +882,8 @@ impl Interpreter {
             && shape.written_params == 0
             && !admitted.runs_wheres
             && !shape.uses_capture_env()
+            // Nor does it load what a `state` variable kept.
+            && cc.state_locals.is_empty()
             && (shape.declares(cc)
                 || !shape.lexical_calls.is_empty()
                 || !shape.code_var_upvalues.is_empty());
@@ -1006,6 +1008,7 @@ impl Interpreter {
 
         // Restore everything above on every exit, a Rust panic in the body
         // included (as the positional light call does).
+        let state_scope = self.enter_closure_state(data, cc);
         let frame_caller_code = self.current_code;
         let entry_given_depth = self.topic_state.inline_given_scopes.len();
         let entry_call_depth = self.call_frames.len();
@@ -1075,6 +1078,10 @@ impl Interpreter {
                 std::panic::resume_unwind(payload);
             }
         };
+        if let Some(scope) = state_scope {
+            self.sync_closure_state_locals(cc);
+            drop(scope);
+        }
         if let Some(caller) = making_frame {
             self.leave_closure_making_frame(*caller);
         }

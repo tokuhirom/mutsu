@@ -15,8 +15,13 @@ enum ObjectArg {
     Reads(&'static [&'static str]),
     /// Takes a `Cool` only, as one of its candidates.
     CoolCandidate,
+    /// Searches for its string. A `Cool` is one of its candidates, and nothing
+    /// else unless the row says `any`.
+    Needle { any: bool },
     /// Matches against it: it takes a `Cool` for its string, and nothing else.
     Matcher,
+    /// Takes an `Int` only.
+    IntOnly,
     /// Takes a `Cool` only, in the parameter of this name.
     CoolParameter(&'static str),
 }
@@ -28,7 +33,7 @@ const LIMIT: &[&str] = &["Real", "Numeric", "Int"];
 /// argument `at`; `None` when it is no count or position.
 // Cost: O(1).
 fn object_arg(method: Symbol, at: usize) -> Option<ObjectArg> {
-    use ObjectArg::{CoolCandidate, CoolParameter, Matcher, Reads};
+    use ObjectArg::{CoolCandidate, CoolParameter, IntOnly, Matcher, Needle, Reads};
     if crate::sym_in!(method, "substr") {
         return match at {
             0 => Some(Reads(&["Int"])),
@@ -57,10 +62,27 @@ fn object_arg(method: Symbol, at: usize) -> Option<ObjectArg> {
         return Some(Reads(&["Real"]));
     }
     if crate::sym_in!(method, "index" | "rindex" | "contains" | "indices") {
-        return (at == 1).then_some(CoolCandidate);
+        return match at {
+            0 => Some(Needle { any: false }),
+            1 => Some(CoolCandidate),
+            _ => None,
+        };
+    }
+    if crate::sym_in!(method, "substr-eq") {
+        return match at {
+            0 => Some(Needle { any: true }),
+            1 => Some(Reads(&["Int"])),
+            _ => None,
+        };
     }
     if at > 0 {
         return None;
+    }
+    if crate::sym_in!(
+        method,
+        "starts-with" | "ends-with" | "subst" | "subst-mutate" | "match"
+    ) {
+        return Some(Needle { any: false });
     }
     if crate::sym_in!(
         method,
@@ -77,6 +99,8 @@ fn object_arg(method: Symbol, at: usize) -> Option<ObjectArg> {
         Some(Reads(&["Numeric", "Int"]))
     } else if crate::sym_in!(method, "rotate") {
         Some(CoolParameter("$rotate"))
+    } else if crate::sym_in!(method, "batch") {
+        Some(IntOnly)
     } else {
         None
     }
@@ -99,6 +123,16 @@ pub(super) fn is_object(value: &Value) -> bool {
         ValueView::ValuePair(count, gap) => is_object(count) || is_object(gap),
         _ => false,
     }
+}
+
+/// Whether the built-in method `method` reads something from the argument
+/// `arg`: an object, or for `split` a list of strings with one.
+// Cost: O(1), but O(n) for the n strings of `split`.
+pub(super) fn is_read(method: Symbol, arg: &Value) -> bool {
+    if let ValueView::Array(items, _) = arg.view() {
+        return crate::sym_in!(method, "split") && holds_object(&items);
+    }
+    is_object(arg) && reads_objects(method)
 }
 
 /// Whether a list subscript has an object in it, at any depth.
@@ -125,7 +159,7 @@ impl Interpreter {
         args: &[Value],
         skip: usize,
     ) -> Result<Option<Vec<Value>>, RuntimeError> {
-        if !args.iter().any(is_object) {
+        if !args.iter().any(|arg| is_read(method, arg)) {
             return Ok(None);
         }
         let mut read: Option<Vec<Value>> = None;
@@ -136,27 +170,63 @@ impl Interpreter {
             }
             let known = object_arg(method, position);
             position += 1;
+            // The strings `split` takes in a list.
+            if known == Some(ObjectArg::Matcher)
+                && let ValueView::Array(items, _) = arg.view()
+                && holds_object(&items)
+            {
+                let mut texts = Vec::with_capacity(items.len());
+                for item in items.iter() {
+                    texts.push(if is_object(item) {
+                        self.text_of_object(item)?
+                    } else {
+                        item.clone()
+                    });
+                }
+                read.get_or_insert_with(|| args.to_vec())[at] = Value::array(texts);
+                continue;
+            }
             let Some(known) = known.filter(|_| is_object(arg)) else {
                 continue;
             };
             let number = match known {
-                ObjectArg::Reads(readers) => self.number_of_object(arg, readers)?,
-                ObjectArg::Matcher
-                    if self.type_matches_value("Cool", arg)
-                        || self.type_matches_value("Iterable", arg)
-                        || self.type_matches_value("Callable", arg) =>
+                // A list is its elements, and a routine is called.
+                ObjectArg::Needle { .. } | ObjectArg::Matcher
+                    if self.type_matches_value("Iterable", arg)
+                        || self.type_matches_value("Callable", arg)
+                        || crate::value::failure_class::is_failure_value(arg) =>
                 {
                     continue;
                 }
+                ObjectArg::Needle { any: true } => self.text_of_object(arg)?,
+                ObjectArg::Needle { any: false } | ObjectArg::Matcher
+                    if self.type_matches_value("Cool", arg) =>
+                {
+                    self.text_of_object(arg)?
+                }
+                // The object of a class derived from `Int`; others are refused.
+                ObjectArg::IntOnly => {
+                    match crate::value::numeric_payload::numeric_subclass_payload(arg) {
+                        Some(number) => number,
+                        None => continue,
+                    }
+                }
+                ObjectArg::Reads(readers) => self.number_of_object(arg, readers)?,
                 _ if self.type_matches_value("Cool", arg) => self.number_of_object(arg, &["Int"])?,
                 ObjectArg::CoolParameter(name) => {
                     return Err(self.typecheck_binding_parameter_failure(name, "Int(Cool)", arg));
                 }
-                ObjectArg::CoolCandidate | ObjectArg::Matcher => {
-                    let profile = self.format_call_arg_profile(args);
+                ObjectArg::CoolCandidate | ObjectArg::Needle { .. } | ObjectArg::Matcher => {
+                    // `subst` hands its matcher to `match`.
+                    let is_subst = crate::sym_in!(method, "subst" | "subst-mutate");
+                    let profile = if is_subst {
+                        self.format_call_arg_profile(&args[at..=at]) + ", :g(Any)"
+                    } else {
+                        self.format_call_arg_profile(args)
+                    };
                     return Err(methods_signature_errors::make_builtin_method_no_match_error(
                         target,
-                        method.as_str(),
+                        if is_subst { "match" } else { method.as_str() },
                         &profile,
                     ));
                 }
@@ -168,6 +238,21 @@ impl Interpreter {
             read.get_or_insert_with(|| args.to_vec())[at] = number;
         }
         Ok(read)
+    }
+
+    /// The string the object `value` stands for as something to search for: an
+    /// object of a class derived from `Str` is one, and any other gives its
+    /// `.Str`.
+    // Cost: O(1) besides the `Str` method.
+    pub(crate) fn text_of_object(&mut self, value: &Value) -> Result<Value, RuntimeError> {
+        if value.is_container_ref() {
+            return self.text_of_object(&value.deref_container());
+        }
+        if let Some(text) = super::str_subclass_payload(value) {
+            return Ok(text);
+        }
+        let text = self.call_reader(value, "Str")?;
+        Ok(super::str_subclass_payload(&text).unwrap_or(text))
     }
 
     /// The number the object `value` stands for: what the last of its methods

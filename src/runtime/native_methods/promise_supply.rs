@@ -185,7 +185,7 @@ impl Interpreter {
             self.call_method_with_values(emitter.clone(), "emit", vec![result])?;
             self.call_method_with_values(emitter, "done", vec![])?;
         } else {
-            let cause = Self::promise_cause(promise)?;
+            let cause = self.promise_cause(promise)?;
             self.call_method_with_values(emitter, "quit", vec![cause])?;
         }
         Ok(Value::NIL)

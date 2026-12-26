@@ -267,7 +267,7 @@ impl Interpreter {
     /// `Promise.cause`: the exception a broken promise holds;
     /// X::Promise::CauseOnlyValidOnBroken for any other status.
     // Cost: O(1).
-    pub(crate) fn promise_cause(shared: &SharedPromise) -> Result<Value, RuntimeError> {
+    pub(crate) fn promise_cause(&mut self, shared: &SharedPromise) -> Result<Value, RuntimeError> {
         let status = shared.status();
         if status != "Broken" {
             let mut attrs = HashMap::new();
@@ -285,7 +285,7 @@ impl Interpreter {
             return Err(err);
         }
         let (result, _, _) = shared.wait();
-        Ok(crate::runtime::promise_errors::promise_cause_value(result))
+        Ok(self.broken_promise_cause(result))
     }
 
     /// `Promise.vow`: a promise has exactly one vow to give away. Taking it

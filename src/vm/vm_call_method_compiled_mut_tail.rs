@@ -57,7 +57,7 @@ impl Interpreter {
         {
             // Ambiguous multi dispatch: two or more candidates matched equally
             // well. Raise X::Multi::Ambiguous instead of silently picking one.
-            self.take_dispatch_ambiguity(cn, method)?;
+            self.take_dispatch_ambiguity(cn, method, &args)?;
             if let Some(result) = self.check_method_wrap_chain(
                 cn,
                 owner_class,

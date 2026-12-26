@@ -133,6 +133,19 @@ impl Interpreter {
         let left = self.seq_operand_count(left)?;
         let right = self.seq_operand_count(right)?;
         for operand in [&left, &right] {
+            let parsed = imaginary_text(operand);
+            let operand = parsed.as_ref().unwrap_or(operand);
+            // `NaN` and the infinities have no `.Int`.
+            if let ValueView::Num(number) = operand.view()
+                && !number.is_finite()
+                && !matches!(op, "%%" | "mod")
+            {
+                crate::vm::vm_var_ops::throw_if_failure(
+                    &crate::builtins::method_table::scalars::coerce::cannot_convert_to_int_failure(
+                        operand, number,
+                    ),
+                )?;
+            }
             // Every integer infix asks for `.Int`, `%%` and `mod` for `.Real`.
             if let ValueView::Complex(re, im) = operand.view()
                 && im != 0.0
@@ -226,9 +239,23 @@ impl Interpreter {
         value: &Value,
         coercion: &str,
     ) -> Result<(), RuntimeError> {
-        let ValueView::Instance { class_name, .. } = value.view() else {
+        let ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } = value.view()
+        else {
             return Ok(());
         };
+        // `Dateish` has a `Real` and an `Int`, which a derived class inherits.
+        let is_dateish = {
+            let attributes = attributes.as_map();
+            crate::value::temporal_core::is_date(&attributes)
+                || crate::value::temporal_core::is_datetime(&attributes)
+        };
+        if is_dateish {
+            return Ok(());
+        }
         let class = class_name.resolve();
         if !self.types.user_declared_classes.contains(class.as_str())
             || self.has_user_method(&class, coercion)
@@ -547,4 +574,19 @@ pub(crate) fn refuse_lazy_operand(value: &Value) -> Result<(), RuntimeError> {
 pub(super) fn fails_as_number(operand: &Value) -> bool {
     matches!(operand.view(), ValueView::Complex(_, im) if im != 0.0)
         || crate::runtime::utils::str_numeric_operand_failure(operand).is_some()
+}
+
+/// The `Complex` a string that ends in `i` spells (`"3i"`), which an integer
+/// operator refuses like the number itself; `None` for any other operand.
+// Cost: O(n), n = length of such a string; O(1) otherwise.
+pub(super) fn imaginary_text(operand: &Value) -> Option<Value> {
+    let ValueView::Str(text) = operand.view() else {
+        return None;
+    };
+    let text = text.trim();
+    if !text.ends_with('i') {
+        return None;
+    }
+    crate::runtime::str_numeric::parse_raku_str_to_numeric(text)
+        .filter(|number| matches!(number.view(), ValueView::Complex(..)))
 }

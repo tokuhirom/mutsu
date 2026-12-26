@@ -263,6 +263,12 @@ impl Interpreter {
                 return Ok(result);
             }
             let (l, r) = vm.defined_integer_operands("mod", l, r)?;
+            // Text that is no number throws here, where `%` answers a Failure.
+            for operand in [&l, &r] {
+                if let Some(failure) = crate::runtime::utils::str_numeric_operand_failure(operand) {
+                    crate::vm::vm_var_ops::throw_if_failure(&failure)?;
+                }
+            }
             // `mod` is `%` on the operands' numeric values: floored for
             // integers, exact for rationals (`7.5 mod 2` is 1.5), with the same
             // `using %` Failure for a zero divisor; an `Int` over a non-`Int`

@@ -16,7 +16,7 @@ use crate::ast::Stmt;
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast_visit::Visit;
 
-use super::fatal_worries::{self, PragmaScopes, Worry};
+use super::fatal_worries::{self, Kind, PragmaScopes, Worry};
 use super::outer_redecl::{ScopeDiagnostic, UnitScan};
 use super::sink_bodies;
 use super::sink_warn;
@@ -36,16 +36,20 @@ pub(super) struct UnitPasses {
     sink: Option<UnitSink>,
     /// A top-level `CHECK` phaser defers the grammar's soft sorries.
     has_check: bool,
+    /// The unit is not in the body of a class: a file, or an `EVAL` outside
+    /// of every class.
+    takes_no_methods: bool,
 }
 
 impl UnitPasses {
     // Cost: O(1).
-    pub(super) fn new(value_tail: bool, suppress_sink: bool) -> Self {
+    pub(super) fn new(value_tail: bool, suppress_sink: bool, takes_no_methods: bool) -> Self {
         UnitPasses {
             whenever: WheneverScope::default(),
             redecl: UnitScan::new(),
             sink: (!suppress_sink).then(|| UnitSink::new(value_tail)),
             has_check: false,
+            takes_no_methods,
         }
     }
 
@@ -122,8 +126,7 @@ impl UnitPasses {
     pub(super) fn publish_warnings(mut self, stmts: &[Stmt]) -> Option<ParseFailure> {
         let mut redeclared = self.redecl.take_worries();
         let mut tied = self.redecl.take_equivalent_multis();
-        let is_eval = self.sink.as_ref().is_some_and(|sink| sink.is_eval);
-        let mut useless = super::useless_has::take(is_eval);
+        let mut useless = super::useless_has::take(self.takes_no_methods);
         let mut sunk = self.sink.map(UnitSink::into_warnings).unwrap_or_default();
         if !(redeclared.is_empty() && tied.is_empty() && sunk.is_empty() && useless.is_empty()) {
             let fatal = PragmaScopes::of("fatal", stmts);
@@ -181,7 +184,7 @@ fn redeclaration(worry: &super::outer_redecl::RedeclarationWorry) -> Worry {
         message: format!("Redeclaration of symbol '{}'.", worry.symbol),
         line: worry.line,
         at: worry.at,
-        redeclared: Some(worry.symbol.clone()),
+        kind: Kind::Redeclared(worry.symbol.clone()),
     }
 }
 
@@ -192,7 +195,7 @@ fn equivalent_multi(worry: &super::outer_redecl::EquivalentMulti) -> Worry {
         message: worry.message.clone(),
         line: worry.line,
         at: worry.at,
-        redeclared: None,
+        kind: Kind::Plain,
     }
 }
 
@@ -206,7 +209,7 @@ fn sunk_worry(((line, at), (_, text)): &Placed) -> Worry {
         message: message.trim_start().replace("\n    ", "\n"),
         line: *line,
         at: *at,
-        redeclared: None,
+        kind: Kind::Plain,
     }
 }
 
@@ -215,7 +218,6 @@ fn sunk_worry(((line, at), (_, text)): &Placed) -> Worry {
 /// held until the unit is settled, then published in source order together
 /// with those of the bodies nested in it (`sink_bodies`).
 struct UnitSink {
-    is_eval: bool,
     /// An `EVAL` unit: its last real statement is its value, not sunk.
     value_tail: bool,
     /// The value statement was named when it was committed, so what is
@@ -238,7 +240,6 @@ impl UnitSink {
     // Cost: O(1).
     fn new(value_tail: bool) -> Self {
         UnitSink {
-            is_eval: value_tail,
             value_tail,
             value_known: false,
             line: Cell::new(1),

@@ -415,6 +415,21 @@ pub(super) fn collect_export_hook_type_keys(stmts: &[Stmt]) -> Vec<String> {
     keys.names
 }
 
+/// The subsets and classes the compunit's outer scope declares under a native
+/// type's name (Native::Overflow's `my subset int8 of Int where ...`). A hook
+/// can hand them out under keys it computes, so an importer's declaration must
+/// not take the name for the native type (#24726).
+// Cost: O(s), s = statements of the outer scope.
+pub(super) fn collect_own_native_named_types(stmts: &[Stmt]) -> Vec<String> {
+    crate::ast::scope_members(stmts)
+        .filter_map(|stmt| match stmt {
+            Stmt::SubsetDecl { name, .. } | Stmt::ClassDecl { name, .. } => Some(name.resolve()),
+            _ => None,
+        })
+        .filter(|name| crate::native_types::is_core_native_type_name(name))
+        .collect()
+}
+
 /// Types re-exported through a qualified `Pkg::EXPORT::TAG::` stash reference.
 /// Look through the module's methods too: a hook may return `Exporter.exports`,
 /// whose method body contains the stash reference.

@@ -5,9 +5,9 @@
 //! receiver through [`numify`] and calls the numeric types' implementation
 //! (`real::abs_of` and friends, which the `Int`/`Num`/`Rat`/`Complex` rows use
 //! too). A `Str` parses, a `List`, `Array` or `Hash` is its element count, and
-//! a non-numeric `Str` is the `X::Str::Numeric` `Failure`.
+//! a non-numeric `Str` throws `X::Str::Numeric`.
 
-use super::numify::numify;
+use super::numify::{numify, thrown};
 use super::{Handler, MethodRow, RowFlags};
 use crate::value::{RuntimeError, Value, ValueView};
 
@@ -98,7 +98,7 @@ fn with_number(
         Ok(number) => {
             f(&number).unwrap_or_else(|| Err(RuntimeError::new(format!("{method}: not a number"))))
         }
-        Err(failure) => Ok(failure),
+        Err(failure) => Err(thrown(failure)),
     }
 }
 
@@ -164,7 +164,7 @@ pub(crate) fn round_to(target: &Value, args: &[Value]) -> Option<Result<Value, R
     let scale_val = unwrap_allomorph(&scale_number);
     let number = match numify(target) {
         Ok(number) => number,
-        Err(failure) => return Some(Ok(failure)),
+        Err(failure) => return Some(Err(thrown(failure))),
     };
     let exact_target = unwrap_allomorph(&number);
     // Integer and rational rounding stays exact (Rakudo's `Real.round(Real)`):
@@ -209,6 +209,8 @@ pub(crate) fn round_to(target: &Value, args: &[Value]) -> Option<Result<Value, R
             }
         }
         ScaleType::Num => Value::num(result),
+        // `NaN` and the infinities are no Rational.
+        ScaleType::Rat if !result.is_finite() => Value::num(result),
         ScaleType::Rat => {
             let (n, d) = crate::builtins::methods_narg::f64_to_rat(result);
             Value::rat_raw(n, d)

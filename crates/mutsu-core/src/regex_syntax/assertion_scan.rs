@@ -95,6 +95,16 @@ pub fn scan_angle_assertion_body(rest: &[char], honor_quotes: bool) -> AngleBody
             && rest
                 .get(idx)
                 .is_some_and(|n| n.is_alphanumeric() || *n == '_');
+        // The quoted value of a colon pair in the rule's name (`x:sym«>»`,
+        // `x:sym<(>`) has no nesting.
+        if matches!(ch, '<' | '\u{ab}')
+            && let Some(len) =
+                crate::regex_named_lookup::name_colonpair_value_len(&name, &rest[idx - 1..])
+        {
+            name.extend(&rest[idx - 1..idx - 1 + len]);
+            idx += len - 1;
+            continue;
+        }
         match ch {
             '\'' if apostrophe_in_ident => {
                 name.push(ch);

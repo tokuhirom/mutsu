@@ -287,7 +287,7 @@ impl Interpreter {
                 self.reify_map_grep_seq(&acc)?;
                 self.reify_map_grep_seq(&rhs)?;
                 if name == "minmax" {
-                    acc = crate::runtime::minmax_bounds::minmax_of([&acc, &rhs].into_iter())?;
+                    acc = self.minmax_of([&acc, &rhs].into_iter())?;
                     continue;
                 }
                 match crate::runtime::Interpreter::apply_reduction_op(name, &acc, &rhs) {
