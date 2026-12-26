@@ -200,6 +200,28 @@ impl Interpreter {
         )))
     }
 
+    /// [`Self::decode_with_encoding`] of a buffer that is there as a whole
+    /// (`Blob.decode`, `IO::Path.slurp`), not read off a handle: rakudo reads
+    /// a byte ASCII has no character for as signed there, and says so.
+    // Cost: O(n), n = bytes.
+    pub(super) fn decode_whole_with_encoding(
+        &self,
+        bytes: &[u8],
+        encoding_name: &str,
+    ) -> Result<String, RuntimeError> {
+        let ascii = self
+            .io.find_encoding(encoding_name)
+            .map_or(encoding_name, |e| e.name.as_str())
+            .eq_ignore_ascii_case("ascii");
+        if ascii && let Some(byte) = bytes.iter().find(|b| !b.is_ascii()) {
+            return Err(RuntimeError::new(format!(
+                "Will not decode invalid ASCII (code point ({}) < 0 found)",
+                byte.cast_signed()
+            )));
+        }
+        self.decode_with_encoding(bytes, encoding_name)
+    }
+
     /// Decode bytes with an optional replacement string for unmappable/invalid
     /// sequences.  When `replacement` is `None` and the input contains errors,
     /// a `RuntimeError` is raised (Raku strict-decode semantics).  When
@@ -212,7 +234,7 @@ impl Interpreter {
     ) -> Result<String, RuntimeError> {
         // Without a replacement this IS the strict decode.
         let Some(repl) = replacement else {
-            return self.decode_with_encoding(bytes, encoding_name);
+            return self.decode_whole_with_encoding(bytes, encoding_name);
         };
         let c8 = self
             .io.find_encoding(encoding_name)

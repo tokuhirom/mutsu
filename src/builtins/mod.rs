@@ -337,10 +337,8 @@ fn decode_bytes_unnormalized(bytes: &[u8], encoding_name: &str) -> Result<String
             // Strict ASCII decode: Raku throws on any byte > 127 rather than
             // substituting a replacement character.
             if let Some(b) = bytes.iter().find(|b| **b > 0x7F) {
-                // Rakudo reads the byte as signed here.
                 return Err(RuntimeError::new(format!(
-                    "Will not decode invalid ASCII (code point ({}) < 0 found)",
-                    b.cast_signed()
+                    "Will not decode invalid ASCII (code point ({b}) > 127 found)"
                 )));
             }
             Ok(bytes.iter().map(|b| *b as char).collect())

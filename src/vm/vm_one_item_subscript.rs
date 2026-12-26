@@ -272,7 +272,7 @@ impl Interpreter {
     /// item, a string of codepoints or a buffer.
     // Cost: O(1) for a core value; O(m) for an instance, m = classes and
     // roles of its type.
-    pub(super) fn refuse_positional_delete(
+    pub(crate) fn refuse_positional_delete(
         &mut self,
         target: &Value,
         index: Option<&Value>,
