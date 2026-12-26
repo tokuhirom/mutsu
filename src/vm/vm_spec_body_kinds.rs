@@ -131,7 +131,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::AttrPushValue(_)
         | SOp::AttrClear(_)
         | SOp::AttrHashAssign(_)
-        | SOp::AccessorElemStore(_)
+        | SOp::AccessorElemStore { .. }
         | SOp::HashRowStore(_)
         | SOp::AttrElemStore(_)
         | SOp::AggAccessor(..)

@@ -365,7 +365,7 @@ impl Registry {
             // Keyed by short name and filled only by an `is repr('VMArray')`
             // / `is repr('VMHash')` declaration, which a minted type is not.
             vmarray_classes: _,
-            async_repr_classes,
+            named_repr_classes,
             vmhash_classes: _,
             hidden_classes,
             implementation_detail_types,
@@ -533,7 +533,7 @@ impl Registry {
         copy(native_decls, &mut dst.native_decls, names);
         copy(array_types, &mut dst.array_types, names);
         copy(role_array_type_args, &mut dst.role_array_type_args, names);
-        copy(async_repr_classes, &mut dst.async_repr_classes, names);
+        copy(named_repr_classes, &mut dst.named_repr_classes, names);
         copy(hidden_classes, &mut dst.hidden_classes, names);
         copy(
             implementation_detail_types,

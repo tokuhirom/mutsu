@@ -480,21 +480,25 @@ pub(in crate::parser) fn listop_arg_expr(input: &str) -> PResult<'_, Expr> {
     // source marker as the parenthesized call-argument path.
     if let Some((after_op, op)) = crate::parser::stmt::assign::parse_compound_assign_op(r) {
         let (after_ws, _) = ws(after_op)?;
-        if let Ok((r2, rhs)) = precedence::ternary_mode(after_ws, operators::ExprMode::ListopArg)
-            && let Ok(compound) = crate::parser::stmt::assign::written_compound_assignment(
-                expr.clone(),
-                op,
-                crate::ast::parsed::CompoundMeta::Plain,
-                rhs,
-            )
-        {
+        if let Some((r2, rhs)) = crate::parser::parse_result::matched(precedence::ternary_mode(
+            after_ws,
+            operators::ExprMode::ListopArg,
+        ))? && let Ok(compound) = crate::parser::stmt::assign::written_compound_assignment(
+            expr.clone(),
+            op,
+            crate::ast::parsed::CompoundMeta::Plain,
+            rhs,
+        ) {
             return Ok((r2, wrap_finished_expr(compound)));
         }
     }
     if let Some((after_op, spelling)) = crate::parser::stmt::assign::parse_set_compound_assign_op(r)
     {
         let (after_ws, _) = ws(after_op)?;
-        if let Ok((r2, rhs)) = precedence::ternary_mode(after_ws, operators::ExprMode::ListopArg) {
+        if let Some((r2, rhs)) = crate::parser::parse_result::matched(precedence::ternary_mode(
+            after_ws,
+            operators::ExprMode::ListopArg,
+        ))? {
             return Ok((
                 r2,
                 wrap_finished_expr(crate::parser::stmt::assign::written_set_assignment(

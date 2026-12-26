@@ -350,6 +350,36 @@ impl UndeclaredName<'_> {
     }
 }
 
+/// Whether an undeclared `name` is judged with the type names: a capitalised
+/// one, or a C constant (`__FILE__`). Other names with two underscores in
+/// front are the compiler's.
+// Cost: O(l), l = length of the name.
+fn reads_as_type(name: &str) -> bool {
+    let inner = name
+        .strip_prefix("__")
+        .and_then(|rest| rest.strip_suffix("__"))
+        .filter(|inner| !inner.contains('_') && *inner != "DYNAMIC");
+    inner.unwrap_or(name).starts_with(|c: char| c.is_ascii_uppercase())
+}
+
+impl UndeclaredName<'_> {
+    /// Records an undeclared name at the line the walk is on.
+    // Cost: O(u), u = the names recorded.
+    fn note(&mut self, name: &str) {
+        if self.found.is_none() {
+            self.found = Some(name.to_string());
+            self.found_line = self.line;
+        }
+        // rakudo reports a term at its last use.
+        if self.collect_all {
+            match self.all.iter_mut().find(|(n, _)| n == name) {
+                Some(seen) => seen.1 = self.line,
+                None => self.all.push((name.to_string(), self.line)),
+            }
+        }
+    }
+}
+
 impl<'ast> Visit<'ast> for UndeclaredName<'_> {
     fn visit_stmts(&mut self, body: &'ast [Stmt]) {
         if self.opaque.is_some_and(|opaque| opaque(body)) {
@@ -389,23 +419,31 @@ impl<'ast> Visit<'ast> for UndeclaredName<'_> {
             return;
         }
         if let Expr::BareWord(name) = expr
-            && (!self.type_like_only || name.starts_with(|c: char| c.is_ascii_uppercase()))
+            && (!self.type_like_only || reads_as_type(name))
             && !self.is_known(name)
         {
-            if self.found.is_none() {
-                self.found = Some(name.clone());
-                self.found_line = self.line;
-            }
-            // rakudo reports a term at its last use.
-            if self.collect_all {
-                match self.all.iter_mut().find(|(n, _)| n == name) {
-                    Some(seen) => seen.1 = self.line,
-                    None => self.all.push((name.clone(), self.line)),
-                }
-            }
+            self.note(name);
             return;
         }
         walk_expr(self, expr);
+    }
+
+    fn visit_name(&mut self, name: &str, kind: crate::ast_visit::NameKind) {
+        // `FOO(1)`, `say FOO "a"`: the routine scan of a mainline leaves the
+        // capitalised callees, most of which are coercions to a type.
+        if self.type_like_only
+            && self.collect_all
+            && matches!(
+                kind,
+                crate::ast_visit::NameKind::Call | crate::ast_visit::NameKind::CodeVar
+            )
+            && reads_as_type(name)
+            && !name.contains([':', '[', '?', '*', '!', '.'])
+            && !crate::ast::PhaserKind::is_phaser_keyword(name)
+            && !self.is_known(name)
+        {
+            self.note(name);
+        }
     }
 
     fn visit_regex_node(&mut self, node: &'ast crate::regex_tree::RegexNode) {

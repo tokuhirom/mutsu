@@ -79,12 +79,12 @@ plan 11;
 {
     my @h = 1, 2;
     my $e;
-    for @h -> \p { my \q = p; $e := q }
+    for @h -> \p { my \alias = p; $e := alias }
     @h[1] = 5;
-    is $e, 5, '`my \q = p` aliases the element';
+    is $e, 5, '`my \alias = p` aliases the element';
     my @k = 1, 2;
     my $f;
-    for @k -> \p { my \q := p; $f := q }
+    for @k -> \p { my \alias := p; $f := alias }
     @k[1] = 5;
-    is $f, 5, '`my \q := p` aliases the element';
+    is $f, 5, 'a sigilless `:= p` aliases the element';
 }

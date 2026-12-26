@@ -1338,6 +1338,8 @@ impl RegexParser<'_> {
             }
             None => interpolated,
         };
+        let blanked = mutsu_syntax::regex_comments::blank_comments(unmarked);
+        let unmarked = blanked.as_ref();
         let mut source = unmarked.trim_start();
         let mut ignore_case = false;
         let mut ignore_mark = false;
@@ -4714,7 +4716,9 @@ impl RegexParser<'_> {
                         // `(:!m …)` inside `:m`: a mark-exact level (#18847).
                         let mark_exact =
                             ignore_mark && RegexParser::group_opens_mark_exact(&group_pattern);
-                        if alternatives.len() > 1 {
+                        if alternatives.len() > 1
+                            && !RegexParser::group_opens_sigspace(&group_pattern)
+                        {
                             let mut alt_patterns = Vec::new();
                             for (alt_idx, alt) in alternatives.iter().enumerate() {
                                 // A leading null alternative is ignored in Raku: `( || X )`
@@ -4738,11 +4742,7 @@ impl RegexParser<'_> {
                                     if ignore_mark && !mark_exact {
                                         scoped.push_str(":m ");
                                     }
-                                    if sigspace {
-                                        scoped.push_str(alt);
-                                    } else {
-                                        scoped.push_str(alt.trim_end());
-                                    }
+                                    scoped.push_str(alt);
                                     self.parse_regex_with_mode(&scoped, mode)
                                 } else {
                                     self.parse_regex_with_mode(alt, mode)
@@ -4805,11 +4805,7 @@ impl RegexParser<'_> {
                                 if ignore_mark {
                                     scoped.push_str(":m ");
                                 }
-                                if sigspace {
-                                    scoped.push_str(&group_pattern);
-                                } else {
-                                    scoped.push_str(group_pattern.trim_end());
-                                }
+                                scoped.push_str(&group_pattern);
                                 self.parse_regex_with_mode(&scoped, mode)
                             } else {
                                 self.parse_regex_with_mode(&group_pattern, mode)
@@ -4885,7 +4881,9 @@ impl RegexParser<'_> {
                         // whose branches compare marks (#18847).
                         let mark_exact =
                             ignore_mark && RegexParser::group_opens_mark_exact(&group_pattern);
-                        if alternatives.len() > 1 {
+                        if alternatives.len() > 1
+                            && !RegexParser::group_opens_sigspace(&group_pattern)
+                        {
                             let mut alt_patterns = Vec::new();
                             for (alt_idx, alt) in alternatives.iter().enumerate() {
                                 // A leading null alternative is ignored in Raku: `[ || X ]`
@@ -4909,13 +4907,9 @@ impl RegexParser<'_> {
                                     if ignore_mark && !mark_exact {
                                         scoped.push_str(":m ");
                                     }
-                                    // In sigspace mode, preserve trailing whitespace so it
-                                    // becomes \s* — needed for quantified groups.
-                                    if sigspace {
-                                        scoped.push_str(alt);
-                                    } else {
-                                        scoped.push_str(alt.trim_end());
-                                    }
+                                    // A trailing blank counts under `:s`, which the
+                                    // branch may switch on itself.
+                                    scoped.push_str(alt);
                                     self.parse_regex_with_mode(&scoped, mode)
                                 } else {
                                     self.parse_regex_with_mode(alt, mode)
@@ -4966,11 +4960,7 @@ impl RegexParser<'_> {
                                 if ignore_mark {
                                     scoped.push_str(":m ");
                                 }
-                                if sigspace {
-                                    scoped.push_str(&group_pattern);
-                                } else {
-                                    scoped.push_str(group_pattern.trim_end());
-                                }
+                                scoped.push_str(&group_pattern);
                                 self.parse_regex_with_mode(&scoped, mode)
                             } else {
                                 self.parse_regex_with_mode(&group_pattern, mode)

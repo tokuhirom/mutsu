@@ -783,8 +783,14 @@ impl Interpreter {
             SOp::Pop => {
                 stack.pop()?;
             }
-            SOp::AccessorElemStore(at) => {
-                return self.spec_accessor_elem_store(run, at, stack, stores, effected);
+            SOp::AccessorElemStore { at, positional } => {
+                return self.spec_accessor_elem_store(
+                    run,
+                    (at, positional),
+                    stack,
+                    stores,
+                    effected,
+                );
             }
             SOp::PosArg => {
                 // As the frame's `ContainerizePair`: a Pair is passed as a

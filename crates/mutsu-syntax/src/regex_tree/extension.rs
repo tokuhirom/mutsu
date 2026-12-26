@@ -403,7 +403,7 @@ fn join_operands(operands: &[RegexNode], operator: &str) -> String {
     let mut source = String::new();
     for (index, operand) in operands.iter().enumerate() {
         if index > 0 {
-            if matches!(operands[index - 1], RegexNode::WithWhitespace(_)) {
+            if super::has_whitespace_after(&operands[index - 1]) {
                 source.push(' ');
             }
             source.push_str(operator);

@@ -104,13 +104,24 @@ pub fn smart_single_quoted_string(input: &str) -> PResult<'_, Expr> {
             ));
         }
         let ch = rest.chars().next().unwrap();
+        if ch == '\\' {
+            // A backslash keeps the next character out of the count, as in
+            // `q` (`‘a\’b’`).
+            let mut escaped = rest[1..].chars();
+            escaped.next();
+            rest = escaped.as_str();
+            continue;
+        }
         if closers.contains(&ch) {
             if depth == 0 {
                 let content = &start[..start.len() - rest.len()];
-                return Ok((
-                    &rest[ch.len_utf8()..],
-                    Expr::Literal(literal_str(content.to_string())),
-                ));
+                let mut flags = crate::parser::primary::quote_adverbs::QuoteFlags::q_single();
+                flags.quote_open = Some(first);
+                flags.quote_close = Some(ch);
+                let string = crate::parser::primary::quote_adverbs::process_content_with_flags(
+                    content, &flags,
+                )?;
+                return Ok((&rest[ch.len_utf8()..], string));
             }
             depth -= 1;
         } else if nests && ch == first {
@@ -238,8 +249,8 @@ pub fn double_quoted_string(input: &str) -> PResult<'_, Expr> {
             }
             continue;
         }
-        if has_malformed_angle_interpolation(rest) {
-            return Err(PError::expected("closing '>' in interpolated index"));
+        if let Some(error) = unclosed_angle_index(rest) {
+            return Err(error);
         }
         if let Some(r) =
             interpolate_var(rest, &mut parts, &mut current).map_err(|e| e.or_at(rest))?
@@ -252,108 +263,9 @@ pub fn double_quoted_string(input: &str) -> PResult<'_, Expr> {
             if !current.is_empty() {
                 parts.push(Expr::Literal(literal_str(std::mem::take(&mut current))));
             }
-            // Find matching close brace (tracking nesting). Braces inside a
-            // quoted string within the block must NOT count — e.g.
-            // `"{ $x.subst(/'{' .+? $/, '') }"` carries a literal `{` inside a
-            // single-quoted string (here nested in a regex), and `"{ '}' }"`
-            // a literal `}`. Skip over `'...'` and `"..."` (honoring `\`
-            // escapes) so their braces don't unbalance the scan. `｢...｣`
-            // (corner-bracket strings, e.g. `"{ ｢'｣ }"`) nest and never
-            // escape, so they need their own counter — otherwise a `'`
-            // inside one wrongly starts single-quote tracking and swallows
-            // the block's closing `}`.
-            let mut depth = 0;
-            let mut end = 0;
-            let mut in_quote: Option<char> = None;
-            let mut escaped = false;
-            let mut corner_depth: u32 = 0;
-            for (i, c) in rest.char_indices() {
-                if corner_depth > 0 {
-                    match c {
-                        '｢' => corner_depth += 1,
-                        '｣' => corner_depth -= 1,
-                        _ => {}
-                    }
-                    continue;
-                }
-                if let Some(q) = in_quote {
-                    if escaped {
-                        escaped = false;
-                    } else if c == '\\' {
-                        escaped = true;
-                    } else if c == q {
-                        in_quote = None;
-                    }
-                    continue;
-                }
-                match c {
-                    '｢' => corner_depth = 1,
-                    '\'' | '"' => in_quote = Some(c),
-                    // Curly quotes are strings too (`"{ ‘a}’ }"`, #22962).
-                    '‘' | '‚' => in_quote = Some('’'),
-                    '“' | '„' => in_quote = Some('”'),
-                    '{' => depth += 1,
-                    '}' => {
-                        depth -= 1;
-                        if depth == 0 {
-                            end = i;
-                            break;
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            if end == 0 {
-                // The count lost the closer inside what it took for a quoted
-                // string (`"{ <'> }"`): parse the closure in place instead.
-                end = super::interp_content::closure_end_in_place(rest).unwrap_or(0);
-            }
-            if end > 0 {
-                // The body of a heredoc the closure starts follows the line
-                // the closure is on (`"{q:to/E/}"`), outside its braces.
-                let pulled = crate::parser::stmt::class::token_heredoc::pull_closure_heredocs(
-                    &rest[1..end],
-                    &rest[end + 1..],
-                );
-                if let Some((code, tail)) = pulled
-                    && let Ok(block) = crate::parser::primary::string::parse_interpolation_block(
-                        Box::leak(code.into_boxed_str()),
-                    )
-                {
-                    parts.push(block);
-                    rest = tail;
-                    continue;
-                }
-                let block_src = rest[1..end].trim();
-                // DoStmt(Block) for scope isolation — block-local `my` doesn't
-                // leak, and a bare `$` is a `state` of THIS block (see
-                // `parse_interpolation_block`). An empty `{ }` is still a block
-                // (rakudo: `Block`, and `Nil` in string context).
-                let block =
-                    match crate::parser::primary::string::parse_interpolation_block(block_src) {
-                        Ok(block) => block,
-                        Err(error) => {
-                            // The body did not parse as sliced at the brace that
-                            // matched by count. rakudo parses the closure in place,
-                            // so its first error is the one the unsliced text gives
-                            // (`"a { inside string" }"`: "Two terms in a row" at the
-                            // quote, #19957). Report that one when it is fatal.
-                            if let Err(in_place) = crate::parser::stmt::stmt_list_pub(&rest[1..])
-                                && in_place.is_fatal()
-                            {
-                                return Err(in_place);
-                            }
-                            return Err(error.within(rest, block_src));
-                        }
-                    };
-                // Where the block is written: the statement its terms
-                // belong to in the RakuAST view.
-                crate::parser::term_origins::note(
-                    &block,
-                    crate::parser::primary::source_span(rest, &rest[end + 1..]),
-                );
+            if let Some((after, block)) = super::interp_closure::closure(rest)? {
                 parts.push(block);
-                rest = &rest[end + 1..];
+                rest = after;
                 continue;
             }
             // A `{` with no matching `}` anywhere in the remaining source is an
@@ -463,8 +375,8 @@ pub fn smart_double_quoted_string(input: &str) -> PResult<'_, Expr> {
             }
             continue;
         }
-        if has_malformed_angle_interpolation(rest) {
-            return Err(PError::expected("closing '>' in interpolated index"));
+        if let Some(error) = unclosed_angle_index(rest) {
+            return Err(error);
         }
         if let Some(r) =
             interpolate_var(rest, &mut parts, &mut current).map_err(|e| e.or_at(rest))?
@@ -476,52 +388,9 @@ pub fn smart_double_quoted_string(input: &str) -> PResult<'_, Expr> {
             if !current.is_empty() {
                 parts.push(Expr::Literal(literal_str(std::mem::take(&mut current))));
             }
-            let mut depth = 0;
-            let mut end = 0;
-            for (i, c) in rest.char_indices() {
-                match c {
-                    '{' => depth += 1,
-                    '}' => {
-                        depth -= 1;
-                        if depth == 0 {
-                            end = i;
-                            break;
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            if end > 0 {
-                // The body of a heredoc the closure starts follows the line
-                // the closure is on (`"{q:to/E/}"`), outside its braces.
-                let pulled = crate::parser::stmt::class::token_heredoc::pull_closure_heredocs(
-                    &rest[1..end],
-                    &rest[end + 1..],
-                );
-                if let Some((code, tail)) = pulled
-                    && let Ok(block) = crate::parser::primary::string::parse_interpolation_block(
-                        Box::leak(code.into_boxed_str()),
-                    )
-                {
-                    parts.push(block);
-                    rest = tail;
-                    continue;
-                }
-                let block_src = rest[1..end].trim();
-                // DoStmt(Block) for scope isolation — block-local `my` doesn't
-                // leak, and a bare `$` is a `state` of THIS block (see
-                // `parse_interpolation_block`). An empty `{ }` is still a block
-                // (rakudo: `Block`, and `Nil` in string context).
-                let block = crate::parser::primary::string::parse_interpolation_block(block_src)
-                    .map_err(|error| error.within(rest, block_src))?;
-                // Where the block is written: the statement its terms
-                // belong to in the RakuAST view.
-                crate::parser::term_origins::note(
-                    &block,
-                    crate::parser::primary::source_span(rest, &rest[end + 1..]),
-                );
+            if let Some((after, block)) = super::interp_closure::closure(rest)? {
                 parts.push(block);
-                rest = &rest[end + 1..];
+                rest = after;
                 continue;
             }
         }

@@ -10,12 +10,12 @@ use super::interp_error::refuse;
 use super::interp_helpers::{try_parse_interp_call, try_parse_interp_method_call};
 use super::interp_var::index::parse_postcircumfix_index;
 
-/// Whether `rest` starts with a term this file reads. A `$` run that names
+/// Whether `rest` starts with a sigil over another sigiled term. A `$` run that names
 /// nothing (`"cost $%"`, `"$@-"`) is a bare dollar, but `$$` always is a term:
 /// without a name it is the PID variable of Perl 5, which the term parser
 /// refuses.
 // Cost: O(n), n = the sigils in a row.
-fn starts_item_context(rest: &str) -> bool {
+pub(super) fn starts_item_context(rest: &str) -> bool {
     if rest.starts_with("$[") {
         return true;
     }

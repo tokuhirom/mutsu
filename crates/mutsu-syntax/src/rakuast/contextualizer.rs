@@ -252,7 +252,15 @@ pub(super) fn lower(
         // keeps it the re-reading contextualizer.
         // `%$h`: the hash contextualizer over a bare scalar, the parser's
         // sugared `.hash` call.
-        RakuAstClass::VarLexical if kind == ContextKind::Hash => {
+        RakuAstClass::VarLexical
+        | RakuAstClass::VarDynamic
+        | RakuAstClass::VarPackage
+        | RakuAstClass::VarAttribute
+        | RakuAstClass::VarAttributePublic
+        | RakuAstClass::VarDeclarationPlaceholderPositional
+        | RakuAstClass::VarDeclarationPlaceholderNamed
+            if kind == ContextKind::Hash =>
+        {
             let term = lower_expr(names, target)?;
             if !matches!(term, Expr::Var(_)) {
                 return Err(unsupported(node));

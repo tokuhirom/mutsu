@@ -476,8 +476,24 @@ fn attribute<'a>(
         return Err(PError::expected("sigil ($, @, %, &)"));
     };
 
+    // `has $!` and `has $/` declare an attribute named like the variable. Its
+    // methods still read the variable.
+    let special = match rest.as_bytes() {
+        [mark @ (b'!' | b'/'), next @ ..]
+            if sigil == b'$'
+                && next
+                    .first()
+                    .is_none_or(|c| c.is_ascii_whitespace() || b";})=,".contains(c)) =>
+        {
+            Some(if *mark == b'!' { "!" } else { "/" })
+        }
+        _ => None,
+    };
+
     // Check for public accessor marker '.'
-    let (rest, is_public, is_alias) = if let Some(stripped) = rest.strip_prefix('.') {
+    let (rest, is_public, is_alias) = if special.is_some() {
+        (rest, false, false)
+    } else if let Some(stripped) = rest.strip_prefix('.') {
         (stripped, true, false)
     } else if let Some(stripped) = rest.strip_prefix('!') {
         (stripped, false, false)
@@ -488,7 +504,10 @@ fn attribute<'a>(
 
     // `has $.a'b`: an apostrophe joins the name's parts, as in any
     // identifier (#22962).
-    let (rest, name) = crate::parser::primary::var::parse_ident_with_hyphens(rest)?;
+    let (rest, name) = match special {
+        Some(name) => (&rest[1..], name),
+        None => crate::parser::primary::var::parse_ident_with_hyphens(rest)?,
+    };
     // An extended name (`has $.b:<x>`, App::Platform::Output's `$.box:<│>`),
     // canonicalized as a lexical's is (#20465). `has $.x: ARGLIST` keeps its
     // space after the colon, which no colonpair starts with.
