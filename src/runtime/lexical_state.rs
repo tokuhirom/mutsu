@@ -48,6 +48,33 @@ impl MainlineLexicalOwner {
     }
 }
 
+impl LexicalState {
+    /// Record that the compiled body `cf` of the sub `name` captured its free
+    /// variables in the `unit_lexicals` bucket `bucket`.
+    // Cost: O(b), b = the bodies recorded for `name`.
+    pub(crate) fn note_bucket_owner(
+        &mut self,
+        name: &str,
+        bucket: &str,
+        cf: &crate::opcode::CompiledFunction,
+    ) {
+        let addr = std::sync::Arc::as_ptr(&cf.code) as usize;
+        let known = self
+            .mainline_lexical_subs
+            .get(name)
+            .and_then(|owners| owners.iter().find(|owner| owner.runs_code(addr)))
+            .is_some_and(|owner| owner.bucket == bucket);
+        if known {
+            return;
+        }
+        let owners = crate::runtime::cow_table_mut(&mut self.mainline_lexical_subs)
+            .entry(name.to_string())
+            .or_default();
+        owners.retain(|owner| !owner.runs_code(addr));
+        owners.push(MainlineLexicalOwner::new(bucket.to_string(), cf));
+    }
+}
+
 pub(crate) struct LexicalState {
     /// The class or role whose package body (or role body, re-run at a
     /// composition) is running, innermost last. A block's

@@ -19,7 +19,10 @@ use crate::value::{RuntimeError, Value, ValueView};
 /// reaches an object inside a list value or further down a Pair chain).
 fn is_object_element(v: &Value) -> bool {
     match v.view() {
-        ValueView::Instance { .. } | ValueView::Mixin(..) => true,
+        ValueView::Instance { .. }
+        | ValueView::Mixin(..)
+        | ValueView::Sub(_)
+        | ValueView::Routine { .. } => true,
         ValueView::Pair(_, value) => {
             is_object_element(value) || crate::Interpreter::list_str_needs_interpreter(v)
         }

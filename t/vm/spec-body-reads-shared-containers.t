@@ -1,0 +1,50 @@
+use Test;
+
+# Routines called often run specialized bodies. Such a body reads an array or
+# a hash that other threads restructure under the container's lock, as the
+# ordinary path does. Unsynchronized concurrent mutation has no defined answer
+# in Raku, so this pins mutsu's guarantee, not a Raku one: every round
+# finishes, with no panic and no corrupted heap.
+
+plan 7;
+
+sub has-key(%h, $k)  { my $x = $k; %h{$x}:exists }
+sub count-keys(%h)   { my $n = 0; for %h.keys -> $k { $n++ }; $n }
+sub hash-elems(%h)   { my $n = %h.elems; $n + 0 }
+sub array-elems(@a)  { my $n = @a.elems; $n + 0 }
+sub array-true(@a)   { my $n = 0; $n++ if @a; $n }
+sub mapped(@a)       { my @b = @a.map({ $_ + 1 }); @b.elems }
+
+my %warm = a => 1;
+my @warm = 1, 2, 3;
+my @seen;
+for ^400 {
+    @seen = has-key(%warm, 'a'), count-keys(%warm), hash-elems(%warm),
+        array-elems(@warm), array-true(@warm), mapped(@warm);
+}
+is @seen[0], True, ':exists';
+is @seen[1], 1, 'for over .keys';
+is @seen[2], 1, '.elems of a hash';
+is @seen[3], 3, '.elems of an array';
+is @seen[4], 1, 'an array as a condition';
+is @seen[5], 3, '.map into an array';
+
+for ^20 {
+    my %h = (^40).map({ "k$_" => 1 });
+    my @a = ^20;
+    await (^6).map: -> $i {
+        start {
+            for ^300 -> $k {
+                if $i == 0    { %h{"n$k"} = 1 }
+                elsif $i == 1 { %h{"n$k"}:delete; @a.push($k); @a.pop }
+                elsif $i == 2 { @a.unshift($k); @a.shift }
+                elsif $i == 3 { @a.append(1, 2); @a.splice(0, 2) }
+                else {
+                    has-key(%h, "n$k"); count-keys(%h); hash-elems(%h);
+                    array-elems(@a); array-true(@a); mapped(@a);
+                }
+            }
+        }
+    }
+}
+pass 'readers and writers on six threads finish';

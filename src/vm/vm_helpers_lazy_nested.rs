@@ -12,6 +12,21 @@ impl Interpreter {
         self.pull_nested_lists(value, false, &mut Default::default())
     }
 
+    /// [`Self::reify_nested_map_grep_for_read`] for a reader that renders
+    /// `value` as text by `.gist` or `.Str`: a `Seq` in it whose elements an
+    /// earlier read took away has none to show, so it throws
+    /// `X::Seq::Consumed`, as Rakudo's `Seq.gist` and `Seq.Str` do. (`.raku`
+    /// shows such a Seq as `Seq.new()`.)
+    // Cost: as `reify_nested_map_grep_for_read`.
+    pub(crate) fn reify_nested_for_text(&mut self, value: &Value) -> Result<(), RuntimeError> {
+        let mut seen = SeenNodes {
+            for_text: true,
+            ..SeenNodes::default()
+        };
+        self.reify_nested_map_grep_for_read_inner(value, false, &mut seen)?;
+        self.pull_nested_lists(value, false, &mut Default::default())
+    }
+
     /// [`Self::reify_nested_map_grep_for_read`] for the elements `method`
     /// reads. `.flat` stays lazy, so it pulls no list.
     // Cost: as `reify_nested_map_grep_for_read`.
@@ -23,6 +38,9 @@ impl Interpreter {
         if method == "flat" {
             let mut seen = SeenNodes::default();
             return self.reify_nested_map_grep_for_read_inner(value, false, &mut seen);
+        }
+        if matches!(method, "gist" | "Str") {
+            return self.reify_nested_for_text(value);
         }
         self.reify_nested_map_grep_for_read(value)
     }
@@ -127,6 +145,15 @@ impl Interpreter {
         }
         match value.view() {
             ValueView::Seq(body) => {
+                if seen.for_text {
+                    if body.is_consumed() && !body.is_cached() {
+                        return Err(crate::value::seq_consumed_error());
+                    }
+                    // `Seq.gist` and `Seq.Str` read through the cache.
+                    if !body.is_lazy() {
+                        body.mark_cache_requested();
+                    }
+                }
                 // A plain gather nested in a collection (ADR-11678): run it so
                 // pure readers see its elements. The value itself is left to
                 // its reader (`nested`).
@@ -243,6 +270,9 @@ struct SeenNodes {
     few: [(u8, usize); Self::FEW],
     len: usize,
     rest: rustc_hash::FxHashSet<(u8, usize)>,
+    /// Whether the walk reads for a text: it throws at a `Seq` that was read
+    /// before and kept nothing, and caches the others.
+    for_text: bool,
 }
 
 impl SeenNodes {

@@ -81,10 +81,15 @@ impl Interpreter {
             // Cost: runs the gather body to completion (ADR-11678).
             SeqSource::Gather(list) => {
                 if let ValueView::LazyList(ll) = list.view() {
-                    self.async_state.next_gather_reads_values = out.reads_values;
-                    let items = self.force_lazy_list_vm(&ll);
-                    self.async_state.next_gather_reads_values = false;
-                    let items = items?;
+                    let items = match self.whole_stage_call(&ll) {
+                        Some(items) => items?,
+                        None => {
+                            self.async_state.next_gather_reads_values = out.reads_values;
+                            let items = self.force_lazy_list_vm(&ll);
+                            self.async_state.next_gather_reads_values = false;
+                            items?
+                        }
+                    };
                     out.produced.extend(items);
                 }
                 Ok(())
@@ -698,7 +703,7 @@ impl Interpreter {
             };
         }
         if let Some(body) = value.seq_body_of()
-            && body.is_map_grep_source()
+            && body.is_map_grep_or_stage()
         {
             self.pull_seq_body(&body)?;
         }
@@ -852,7 +857,7 @@ impl Interpreter {
     /// `.map`/`.grep` Seq (docs/adr/0058).
     pub(crate) fn sink_map_grep_seq(&mut self, value: &Value) -> Result<(), RuntimeError> {
         if let Some(body) = value.seq_body_of()
-            && body.is_map_grep_source()
+            && body.is_map_grep_or_stage()
         {
             self.sink_seq_body(&body)?;
         }
@@ -1321,6 +1326,15 @@ impl Interpreter {
         {
             return Ok(self.gather_stream(target));
         }
+        // On a `.map` / `.grep` nothing has read yet they stage over it as
+        // well: the callback runs as the stage is read (#24307).
+        if body.has_map_grep_stream_source()
+            && !body.is_hyper_stage()
+            && crate::builtins::method_table::lazy_stream::stream_names(method)
+            && let Some(stream) = self.map_grep_stream(&body)
+        {
+            return Ok(stream);
+        }
         // `.pairs` / `.antipairs` / `.rotor` / ... on a `Seq.new($iterator)`
         // nothing has pulled are lazy stages over it as well (#16132): the
         // iterator is pulled by the stage's consumer, not by the call.
@@ -1617,6 +1631,7 @@ impl Interpreter {
         // The body runs under its OWN readonly context, not the consumer
         // frame's (see take_readonly_state).
         let saved_readonly = self.lexicals.take_readonly_state();
+        self.lexicals.enter_gather_readonly(list);
         // A `samewith` in the body means the routine the gather was WRITTEN in,
         // not whichever routine is forcing it now — re-push the context the
         // gather captured at creation.
@@ -1625,6 +1640,7 @@ impl Interpreter {
         // the consuming caller's unit.
         let saved_unit = list
             .origin
+            .as_ref()
             .map(|origin| std::mem::replace(&mut self.current_unit, origin.unit));
         // A bare (unqualified) call in the body resolves against
         // `current_package` at run time — restore it to the package the
@@ -1983,7 +1999,7 @@ impl Interpreter {
         // case relied solely on the blanket `env_dirty` reconcile (the surface
         // docs/captured-outer-cell-sharing.md is retiring).
         self.coherence
-            .record_eager_block_free_var_writeback(cc.as_ref(), &[]);
+            .record_gather_free_var_writeback(cc.as_ref(), &list.env);
 
         // Restore Interpreter state
         self.lexicals.state_scope_id.set(saved_state_scope);

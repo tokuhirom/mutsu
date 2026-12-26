@@ -22,7 +22,9 @@ pub(super) struct Predeclared {
 
 /// The targets [`predeclarations`] declares ahead of the RHS: plain,
 /// unconstrained `my` targets of an assignment or a bind
-/// (`my ($a, $b) := (1, { $a })`, #23615).
+/// (`my ($a, $b) := (1, { $a })`, #23615). A nameless `$` is not among them:
+/// nothing can read it, and all of them have one name, so a second one would
+/// be stored in the first one's container and checked against its type.
 // Cost: O(v), v = targets of the declaration.
 pub(super) fn predeclared_names(decl: &SignatureDecl) -> Vec<Predeclared> {
     let marked = decl.group_traits.is_dynamic || decl.group_traits.is_export;
@@ -39,6 +41,7 @@ pub(super) fn predeclared_names(decl: &SignatureDecl) -> Vec<Predeclared> {
                 && dvar.complaint.is_none()
                 && !dvar.is_slurpy
                 && !dvar.name.starts_with('&')
+                && !crate::ast::is_anonymous_param_name(&dvar.name)
         })
         .map(|dvar| Predeclared {
             name: dvar.name.clone(),

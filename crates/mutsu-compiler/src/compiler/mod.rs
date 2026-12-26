@@ -2255,6 +2255,9 @@ pub struct Compiler {
     /// lexical block like `constant_vars_in_scope`, and handed to nested
     /// closure compilers by `inherit_enclosing_scopes`.
     lexical_type_shadows: std::collections::HashSet<String>,
+    /// The sigil-less bindings (`my \x`) and constants that a type or an enum
+    /// key declared in an open block hides. Leaving the block brings them back.
+    hidden_terms: Vec<(String, term_constants::HiddenTerm)>,
     /// Names a `use X` of this scope (the unit's own, or the enclosing block's)
     /// declares as the package `X`: a bareword `X` after it names that package,
     /// not a sigilless `\X` of an outer scope (#15806). A later `my \X` of the
@@ -2902,6 +2905,7 @@ impl Compiler {
             enclosing_readonly_scalar_params: std::collections::HashSet::new(),
             constant_vars_in_scope: std::collections::HashSet::new(),
             lexical_type_shadows: std::collections::HashSet::new(),
+            hidden_terms: Vec::new(),
             use_declared_names: std::collections::HashSet::new(),
             in_eval_unit: false,
             in_eval_lineage: false,
@@ -3407,6 +3411,21 @@ impl Compiler {
                 if let Some(slot) = sym.with_str(|s| self.local_map.get(s).copied()) {
                     out.push((sym, slot));
                 }
+            }
+        }
+        // A closure this frame makes before the sub is registered captures a
+        // variable the sub rebinds with `:=`: the frame gives that capture a
+        // binding cell, as for a rebind in a sibling closure (#24390).
+        for key in keys {
+            let rebound: Vec<u32> = self
+                .compiled_functions
+                .get(key)
+                .into_iter()
+                .flat_map(|cf| &cf.code.free_var_rebinds)
+                .filter_map(|sym| sym.with_str(|s| self.local_map.get(s).copied()))
+                .collect();
+            for slot in rebound {
+                self.code.note_rebound_slot(Some(slot));
             }
         }
         // A body that names lexicals by string (`EVAL`, `::('$x')`) may read any
@@ -6688,6 +6707,9 @@ impl Compiler {
     /// [`Self::decont_scalar_params`] (see [`crate::vm::ScalarParamBind`]).
     fn note_decont_scalar_params(&mut self, param_defs: &[crate::ast::ParamDef]) {
         for pd in param_defs {
+            if let Some(parts) = &pd.sub_signature {
+                self.note_scalar_parts(parts, renamed_as_writable(pd));
+            }
             // An `is raw` `$` parameter binds the argument itself (#21427):
             // a Scalar argument keeps its item, but an Array, Range, Seq or
             // Set argument has no Scalar around it, so the bound value's own
@@ -6715,6 +6737,31 @@ impl Compiler {
                     .any(|t| matches!(t.as_str(), "rw" | "raw" | "copy"))
             {
                 self.readonly_scalar_params.insert(pd.name.clone());
+            }
+        }
+    }
+
+    /// Record how the `$` parts of a destructured parameter are bound: an
+    /// `is raw` part (`($a is raw, $b)`) as an `is raw` parameter is, a part
+    /// without a trait as a read-only one. `writable`: the parts are the new
+    /// name of a named parameter whose own trait makes it writable.
+    // Cost: O(p * t), p = parts, nested ones included, t = traits of each.
+    fn note_scalar_parts(&mut self, parts: &[crate::ast::ParamDef], writable: bool) {
+        for pd in parts {
+            let scalar = !pd.name.is_empty()
+                && !pd.sigilless
+                && !pd.slurpy
+                && !pd.double_slurpy
+                && !pd.name.starts_with(['@', '%', '&']);
+            let has = |names: &[&str]| pd.traits.iter().any(|t| names.contains(&t.as_str()));
+            if scalar && has(&["raw"]) {
+                self.decont_scalar_params.insert(pd.name.clone());
+            }
+            if scalar && !writable && !has(&["rw", "raw", "copy"]) {
+                self.readonly_scalar_params.insert(pd.name.clone());
+            }
+            if let Some(nested) = &pd.sub_signature {
+                self.note_scalar_parts(nested, writable || renamed_as_writable(pd));
             }
         }
     }
@@ -7553,4 +7600,15 @@ impl Compiler {
         }
         self.local_map.get(name).map(|&slot| (name.clone(), slot))
     }
+}
+
+/// Whether `pd` is a renamed named parameter (`:from($lang) is copy`) with a
+/// trait that makes the variable of the new name writable.
+// Cost: O(t), t = traits.
+fn renamed_as_writable(pd: &crate::ast::ParamDef) -> bool {
+    pd.named
+        && pd
+            .traits
+            .iter()
+            .any(|t| matches!(t.as_str(), "rw" | "raw" | "copy"))
 }
