@@ -902,6 +902,11 @@ impl Compiler {
                 }
                 continue;
             }
+            if let Stmt::TokenDecl { body, .. } | Stmt::RuleDecl { body, .. } = stmt
+                && !is_hoisted_shell
+            {
+                self.note_token_reads(body);
+            }
             let Stmt::MethodDecl {
                 name,
                 params,
