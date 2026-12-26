@@ -12,6 +12,12 @@ pub(super) struct ProvidedAttr {
     pub(super) from_nil: bool,
 }
 
+/// Whether `value` is a type object.
+// Cost: O(1).
+pub(super) fn is_type_object(value: &Value) -> bool {
+    matches!(value.view(), ValueView::Package(_))
+}
+
 impl Interpreter {
     /// The value each attribute gets from the named arguments, coerced as the
     /// attribute's store coerces it: for every attribute, the last argument
@@ -96,9 +102,9 @@ impl Interpreter {
             // to the container's declared type default, exactly
             // like `has $.x = Nil` and plain `$x = Nil` do — not
             // the provided `Nil` itself.
-            let from_nil = attr.sigil == '$' && coerced.is_nil();
+            let from_nil = matches!(attr.sigil, '$' | '&') && coerced.is_nil();
             let coerced = if from_nil {
-                self.attr_store_nil_default(cn_resolved, &attr.name, '$', coerced)
+                self.attr_store_nil_default(cn_resolved, &attr.name, attr.sigil, coerced)
             } else {
                 coerced
             };
@@ -174,26 +180,23 @@ impl Interpreter {
             self.coerce_value_to_is_type(&type_name, sigil, value, true)?
         } else {
             let value = self.attr_assignment_source(class_key, key, sigil, value)?;
-            let coerced =
-                crate::runtime::methods_signature::coerce_provided_attr_value_by_sigil(value, sigil);
-            // A `%`-sigil attribute bound to a non-Hash
-            // object list-contextualizes it (Raku's
-            // Hash.STORE): an object with a custom
-            // `.iterator`/`.list` (e.g. `handles`)
-            // contributes its pairs.
-            if sigil == '%'
-                && matches!(coerced.view(), ValueView::Instance { .. })
-            {
-                self.coerce_object_to_hash(coerced)
-            } else {
-                coerced
-            }
+            crate::runtime::methods_signature::coerce_provided_attr_value_by_sigil(value, sigil)
         };
         // Assigning `Nil` to a scalar attribute resets it to its declared
         // type's default (`has T $.value` built with `value => Nil` holds
         // `Any`/`Int`, not `Nil`), as the native constructor path does.
-        let coerced = if sigil == '$' && coerced.is_nil() {
-            self.attr_store_nil_default(class_key, key, '$', coerced)
+        let coerced = if matches!(sigil, '$' | '&') && coerced.is_nil() {
+            self.attr_store_nil_default(class_key, key, sigil, coerced)
+        } else if sigil == '&' {
+            self.check_attr_store_type(class_key, key, sigil, coerced)?
+        } else if is_type_object(&coerced)
+            && class_attrs_info
+                .iter()
+                .any(|attr| attr.name == key && attr.sigil == sigil && attr.where_constraint.is_some())
+        {
+            // The check of the finished object takes a type object for an
+            // attribute nobody set.
+            self.check_attr_store_type(class_key, key, sigil, coerced)?
         } else {
             coerced
         };

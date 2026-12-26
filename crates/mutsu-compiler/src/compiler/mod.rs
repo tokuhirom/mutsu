@@ -7560,7 +7560,7 @@ impl Compiler {
                 // compiled (extracted from the enclosing block's statement
                 // list before `compile_stmt` ever sees the wrapping
                 // `Stmt::Phaser`), so the check lives here.
-                if self.emit_block_placeholder_die(body) {
+                if !bare && self.emit_block_placeholder_die(body) {
                     continue;
                 }
                 if last_is_enter && i == last_idx {

@@ -34,6 +34,7 @@ pub(super) fn parse<'a>(declared: &str, mut rest: &'a str) -> PResult<'a, Header
     loop {
         crate::parser::stmt::will_complain::refuse(rest, "role", &name)?;
         if let Some(r) = keyword("does", rest) {
+            crate::parser::stmt::decl::malformed_declarator::require_role_name(r)?;
             let (r, _) = ws1(r)?;
             let (r, role_name) = qualified_ident(r)?;
             let (r, _) = ws(r)?;
@@ -62,6 +63,7 @@ pub(super) fn parse<'a>(declared: &str, mut rest: &'a str) -> PResult<'a, Header
             continue;
         }
         if let Some(r) = keyword("is", rest) {
+            crate::parser::stmt::decl::malformed_declarator::require_trait_name(r)?;
             let (r, _) = ws1(r)?;
             // `is` may name an inherited type with a qualified name, as in
             // `role SubModelHOW is Metamodel::SubsetHOW`.  Reading only the

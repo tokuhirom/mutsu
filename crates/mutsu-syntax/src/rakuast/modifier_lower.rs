@@ -380,16 +380,19 @@ fn for_modifier(iterable: Expr, stmt: Stmt) -> Stmt {
     let (hoisted_decl, stmt) = crate::ast::modifier_decl_hoist::split(stmt);
     let no_signature =
         || -> ForParamShape { (None, Box::new(None), Vec::new(), Vec::new(), false, false) };
+    // Whether the modified statement is a block, which is the loop's own.
+    let mut has_block = true;
     let ((param, param_def, params, params_def, rw_block, explicit_zero_params), body) = match stmt
     {
-        // `{ ... } for LIST` is the very same loop as `for LIST { ... }`,
-        // so the bare block gives the loop its implicit placeholder
-        // signature exactly as a `for LIST { ... }` body block does.
-        Stmt::Block(_) => {
-            let (param, params) = loop_params(&stmt);
+        // `{ ... } for LIST` is the very same loop as `for LIST { ... }`: the
+        // block's placeholders are the loop's signature, and its phasers and
+        // `state` variables are the loop's.
+        Stmt::Block(body) => {
+            let (param, params, params_def) =
+                crate::parser::placeholder_loop_params(&body).unwrap_or_default();
             (
-                (param, Box::new(None), params, Vec::new(), false, false),
-                vec![stmt],
+                (param, Box::new(None), params, params_def, false, false),
+                body,
             )
         }
         // A Whatever-curried statement (`* + 1 for @a`) is an ordinary
@@ -397,16 +400,24 @@ fn for_modifier(iterable: Expr, stmt: Stmt) -> Stmt {
         // WhateverCode per element and calls nothing (#13308); it falls
         // through to the generic arm below. A pointy block is the
         // statement itself and is called per element.
-        Stmt::Expr(
-            expr @ Expr::Lambda {
-                is_whatever_code: false,
-                ..
-            },
-        ) => (no_signature(), vec![call_with_topic(expr)]),
+        Stmt::Expr(Expr::Lambda {
+            param,
+            body,
+            is_whatever_code: false,
+            param_sigilless,
+        }) => {
+            let mut def = make_param(param.clone());
+            def.sigilless = param_sigilless;
+            (
+                closure_signature_as_for_params(vec![param], vec![def], false),
+                body,
+            )
+        }
         // A routine (`sub (...) { ... }`, `method (...) { ... }`) is a value
         // like any other expression: the loop builds it once per element
         // and calls nothing (rakudo 2026.09).
         routine @ Stmt::Expr(Expr::AnonSubParams { declarator, .. }) if declarator.is_routine() => {
+            has_block = false;
             (no_signature(), vec![routine])
         }
         // A multi-/zero-/slurpy-param signature written as a pointy block:
@@ -430,10 +441,15 @@ fn for_modifier(iterable: Expr, stmt: Stmt) -> Stmt {
             )
         }
         Stmt::Expr(expr @ Expr::AnonSubParams { .. }) => {
+            has_block = false;
             (no_signature(), vec![call_with_topic(expr)])
         }
-        other => (no_signature(), vec![other]),
+        other => {
+            has_block = false;
+            (no_signature(), vec![other])
+        }
     };
+    let uses_block_magic = has_block && super::callable_context::uses_block(&body);
     let loop_stmt = Stmt::For {
         iterable,
         param,
@@ -445,8 +461,8 @@ fn for_modifier(iterable: Expr, stmt: Stmt) -> Stmt {
         mode: ForMode::Normal,
         rw_block,
         explicit_zero_params,
-        is_statement_modifier: true,
-        uses_block_magic: false,
+        is_statement_modifier: !has_block,
+        uses_block_magic,
     };
     crate::ast::modifier_decl_hoist::around_loop(hoisted_decl, loop_stmt)
 }
@@ -536,18 +552,6 @@ fn call_with_topic(closure: Expr) -> Stmt {
         target: Box::new(closure),
         args: vec![Expr::Var("_".to_string())],
     })
-}
-
-/// The loop signature `S for LIST` gives `stmt` as its own: a bare block's
-/// placeholders (`{ $^a ~ $^b } for ...`), none for any other statement.
-// Cost: O(n), n = size of the block.
-fn loop_params(stmt: &Stmt) -> (Option<String>, Vec<String>) {
-    match stmt {
-        Stmt::Block(body) => {
-            crate::parser::placeholder_loop_params(body).unwrap_or((None, Vec::new()))
-        }
-        _ => (None, Vec::new()),
-    }
 }
 
 /// A closure's own explicit signature in the shape `Stmt::For` uses: one

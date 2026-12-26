@@ -237,6 +237,9 @@ impl Compiler {
         if let Some(key) = self.written_enum_key(name) {
             return Some(key);
         }
+        if let Some(key) = self.written_enum_key(name) {
+            return Some(key);
+        }
         let registered = self.written_param_type(name).filter(|registered| {
             crate::qualified::is_qualified_str(registered)
                 || !self

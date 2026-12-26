@@ -35,6 +35,7 @@ pub(super) fn parse_enum_trait_clauses<'a>(
     let mut rest = input;
     loop {
         if let Some(r) = keyword("is", rest) {
+            crate::parser::stmt::decl::malformed_declarator::require_trait_name(r)?;
             let (r, _) = ws1(r)?;
             let (r, trait_name) = ident(r)?;
             if trait_name == "export" {

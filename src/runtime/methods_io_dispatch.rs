@@ -4,11 +4,137 @@ use crate::value::value_buf::{buf_bytes_or_empty, with_buf_elems};
 
 impl Interpreter {
     pub(crate) fn dispatch_say(&mut self, target: &Value) -> Result<Value, RuntimeError> {
+        if let Some(written) = self.write_via_own_print(target) {
+            return written;
+        }
         let gist = self.render_gist_value(target)?;
         self.write_to_named_handle("$*OUT", &gist, true)?;
         // `Mu.say` is `say(self)`: its value is what `$*OUT`'s own `print`
         // answered (a sandbox's `$*OUT` returns a marker it later tests for).
         Ok(self.io.take_output_handle_result().unwrap_or(Value::TRUE))
+    }
+
+    /// `.say`, `.put` and `.note` of an object that has a `print` of its own:
+    /// Rakudo calls that `print` and ends the line on `$*OUT` (for `.note`
+    /// too), so the object's gist plays no part. A `Match` is the built-in
+    /// class with such a `print` (its text); `None` for every other value
+    /// whose class declares none.
+    // Cost: O(d) to find the `print` of an object, d = MRO depth, O(1) for a
+    // value of a built-in type; plus the call of it.
+    fn write_via_own_print(&mut self, target: &Value) -> Option<Result<Value, RuntimeError>> {
+        if self.user_print_takes_say(target) {
+            return Some((|| {
+                let printed =
+                    self.call_method_with_values(target.clone(), "print", Vec::new())?;
+                Self::sink_failure_to_error(printed)?;
+                self.end_line_for(target)
+            })());
+        }
+        if let ValueView::Package(name) = target.view()
+            && self
+                .types
+                .mro_readonly(name.as_str())
+                .iter()
+                .any(|class| class == "Match")
+        {
+            // `Match.print` reads the match's own text, which a type object
+            // does not have.
+            return Some(Err(crate::runtime::undefined_numeric::no_attributes(
+                name.as_str(),
+            )));
+        }
+        if target.is_match_instance() {
+            return Some((|| {
+                let text = self.render_str_value_checked(target)?;
+                self.write_to_named_handle("$*OUT", &text, false)?;
+                self.end_line_for(target)
+            })());
+        }
+        None
+    }
+
+    /// Writes the line end after an object's own `print`: the object's
+    /// `nl-out` when its class declares one, `$*OUT`'s otherwise.
+    // Cost: O(d), d = MRO depth, plus the call of `nl-out`.
+    fn end_line_for(&mut self, target: &Value) -> Result<Value, RuntimeError> {
+        if self.has_own_public_method(target, "nl-out") {
+            let end = self.call_method_with_values(target.clone(), "nl-out", Vec::new())?;
+            let end = self.render_str_value_checked(&end)?;
+            self.write_to_named_handle("$*OUT", &end, false)?;
+        } else {
+            self.write_to_named_handle("$*OUT", "", true)?;
+        }
+        Ok(Value::TRUE)
+    }
+
+    /// Whether `method` is a line writer of a class with a `print` of its
+    /// own: the object answers it, not the storage behind an `is Array`.
+    // Cost: O(1) for any other method; a memoized probe otherwise.
+    pub(crate) fn writes_via_class_print(&mut self, class: &str, method: &str) -> bool {
+        matches!(method, "say" | "put" | "note")
+            && self.has_user_method_sym(class, crate::sym!("print"))
+    }
+
+    /// Whether `target` has a user-declared `print` that stands in for
+    /// `Mu.print`. A class whose `print`s are all `multi`s without a `proto`
+    /// only adds candidates to `Mu.print`, and its `.say` stays `Mu`'s.
+    // Cost: O(d), d = MRO depth.
+    fn user_print_takes_say(&mut self, target: &Value) -> bool {
+        if !self.has_own_public_method(target, "print") {
+            return false;
+        }
+        let owner = match target.descalarize().view() {
+            ValueView::Instance { class_name, .. } => class_name,
+            ValueView::Package(name) => name,
+            _ => return true,
+        };
+        let mro = self.types.mro_readonly(owner.as_str());
+        // A handle writes through its own `say`.
+        if mro.iter().any(|class| class == "IO::Handle") {
+            return false;
+        }
+        // The nearest class whose `print` the object has: an ancestor's
+        // `submethod` is not one.
+        let candidates = {
+            let registry = self.types.registry();
+            mro.iter().find_map(|class| {
+                registry
+                    .user_method_overloads(class, "print")
+                    .filter(|defs| {
+                        class == owner.as_str() || !defs.iter().all(|def| def.is_submethod)
+                    })
+            })
+        };
+        match candidates {
+            Some(defs) if defs.iter().all(|def| def.is_multi) => {
+                self.lookup_proto_method(owner.as_str(), "print").is_some()
+            }
+            Some(_) => true,
+            // A role's type object: its methods are in the role registry.
+            None => self
+                .types
+                .role_declares_public_method(owner.as_str(), "print"),
+        }
+    }
+
+    /// Whether the class of `target`, or a role mixed into it, declares a
+    /// public method `name`.
+    // Cost: O(d), d = MRO depth.
+    fn has_own_public_method(&mut self, target: &Value, name: &str) -> bool {
+        let target = target.descalarize();
+        if target.is_mixin_value() {
+            if self.types.mixin_role_has_method(target, name) {
+                return true;
+            }
+            return matches!(target.view(), ValueView::Mixin(inner, _)
+                if self.has_own_public_method(inner, name));
+        }
+        let owner = match target.view() {
+            ValueView::Instance { class_name, .. } => class_name,
+            ValueView::Package(name) => name,
+            _ => Symbol::intern_static(crate::runtime::utils::value_type_name(target)),
+        };
+        self.has_user_method_including_role_of(owner, Symbol::intern(name))
     }
 
     pub(crate) fn dispatch_print(&mut self, target: &Value) -> Result<Value, RuntimeError> {
@@ -48,6 +174,9 @@ impl Interpreter {
     }
 
     pub(crate) fn dispatch_put(&mut self, target: &Value) -> Result<Value, RuntimeError> {
+        if let Some(written) = self.write_via_own_print(target) {
+            return written;
+        }
         // `put` is `print` plus a newline, so it must go through the same
         // string-context rendering: `render_str_value` honors a user-defined or
         // native `.Str` method, while the raw `to_string_value()` this used to
@@ -60,6 +189,16 @@ impl Interpreter {
     }
 
     pub(crate) fn dispatch_note(&mut self, target: &Value) -> Result<Value, RuntimeError> {
+        if let Some(written) = self.write_via_own_print(target) {
+            return written;
+        }
+        self.note_gist(target)
+    }
+
+    /// The `note(target)` routine: the gist to `$*ERR`, whatever methods the
+    /// value has.
+    // Cost: O(n), n = characters of the gist.
+    fn note_gist(&mut self, target: &Value) -> Result<Value, RuntimeError> {
         let content = format!("{}\n", self.render_gist_value(target)?);
         self.write_to_named_handle("$*ERR", &content, false)?;
         // `note` returns True (like the `note LIST` sub form), not Nil.
@@ -93,7 +232,7 @@ impl Interpreter {
         let logged = match args.first() {
             None => {
                 let shown = target.deref_container();
-                self.dispatch_note(&shown)
+                self.note_gist(&shown)
             }
             Some(snitcher) => {
                 let shown = target.deref_container();

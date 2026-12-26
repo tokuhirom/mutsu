@@ -381,6 +381,14 @@ impl Compiler {
         captures
     }
 
+    /// Whether a regex written here holds the rule `name` it calls
+    /// ([`Self::regex_rule_captures`]).
+    // Cost: O(r), r = the rules noted, plus `lexsubs_in_scope` for a block's.
+    pub(super) fn is_scope_rule(&self, name: Symbol) -> bool {
+        self.enclosing_rules.contains(&name)
+            || (self.lexical_rules.contains(&name) && self.lexsubs_in_scope().contains(&name))
+    }
+
     /// The `captures` of the rule `name`'s declaration, minus its own binding
     /// and its `params`.
     // Cost: O(c * p), c = the captures, p = the parameters.

@@ -34,7 +34,8 @@ fn stack_effect(op: &OpCode) -> Option<(usize, usize)> {
         | OpCode::MakeListSlip(0)
         | OpCode::IndexUpvalue { .. }
         | OpCode::KeyUpvalue { .. } => (1, 1),
-        OpCode::Add
+        OpCode::MakePair
+        | OpCode::Add
         | OpCode::Sub
         | OpCode::Mul
         | OpCode::Div
@@ -66,7 +67,8 @@ fn stack_effect(op: &OpCode) -> Option<(usize, usize)> {
 }
 
 /// Whether the value the op at `ip` leaves on the stack becomes an element of
-/// a list literal, untouched by anything before it.
+/// a list literal, or the value of a pair (`{ $_ => $k }`), untouched by
+/// anything before it. Both hold the variable's container.
 // Cost: O(e), e = the ops of the elements after it.
 pub(crate) fn feeds_list(code: &CompiledCode, ip: usize) -> bool {
     let mut above = 0usize;
@@ -75,7 +77,8 @@ pub(crate) fn feeds_list(code: &CompiledCode, ip: usize) -> bool {
             return false;
         };
         if takes > above {
-            return matches!(op, OpCode::MakeArray(_));
+            return matches!(op, OpCode::MakeArray(_))
+                || matches!(op, OpCode::MakePair) && above == 0;
         }
         above = above - takes + leaves;
     }
