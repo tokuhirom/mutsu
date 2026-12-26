@@ -106,6 +106,7 @@ impl Interpreter {
                 cf.param_itemize_on_bind.get(pos),
                 Some(
                     super::vm_scalar_param_bind::ScalarParamBind::Itemize
+                        | super::vm_scalar_param_bind::ScalarParamBind::Copy
                         | super::vm_scalar_param_bind::ScalarParamBind::Decont
                 )
             )

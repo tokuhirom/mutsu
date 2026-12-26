@@ -63,7 +63,7 @@ impl Interpreter {
         };
         // A user `subset` can redirect a constraint's name (`subset Int of ...`),
         // which the layout's kind cannot see.
-        let allow_typed = self.types.registry().subsets.is_empty();
+        let allow_typed = self.types.subsets_keep_core_names();
         let Some(v) = self.stack.pop() else {
             return false;
         };

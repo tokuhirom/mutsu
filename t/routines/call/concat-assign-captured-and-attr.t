@@ -9,7 +9,7 @@ use Test;
 # undefined and non-Str operands behave as before, and concurrent appends
 # through one captured cell lose nothing.
 
-plan 18;
+plan 25;
 
 # -- closure-captured ---------------------------------------------------------
 
@@ -110,4 +110,43 @@ plan 18;
 {
     my class N { has $!s = ""; method go { $!s ~= "n" for ^3; $!s } }
     is N.new.go, 'nnn', 'attribute: a private attribute with no accessor';
+}
+
+# -- the first append to an attribute with no value yet ------------------------
+
+{
+    my class A {
+        has Str $.s is rw;
+        method go(Str $c) { $!s ~= $c; self }
+        method read-both { "$!s|{self.s}" }
+    }
+    my $a = A.new;
+    my $chunk = "ab";
+    $a.go($chunk);
+    is $a.read-both, 'ab|ab', 'undefined Str attribute: both readers see the first append';
+    $a.go("cd");
+    is "$chunk|{$a.s}", 'ab|abcd', 'undefined Str attribute: the operand keeps its value';
+    $a.s = Nil;
+    is $a.go("e").s, 'e', 'undefined Str attribute: an attribute reset to Nil starts again';
+}
+
+{
+    my subset Tiny of Str where { !.defined || .chars < 3 };
+    my class W { has Tiny $.s; method go { $!s ~= "abc"; self } }
+    my $w = W.new;
+    dies-ok { $w.go }, 'undefined attribute: a subset constraint rejects the first append';
+    nok $w.s.defined, 'undefined attribute: and it stays undefined';
+}
+
+{
+    my class I { has Int $.n; method go { $!n ~= "1"; self } }
+    dies-ok { I.new.go }, 'undefined Int attribute: a Str result is rejected';
+}
+
+{
+    my class P {
+        has Str $.s is rw;
+        method go { my $before := $!s; $!s ~= "x"; $before }
+    }
+    is P.new.go, 'x', 'undefined attribute: a name bound to it sees the append';
 }

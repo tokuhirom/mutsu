@@ -1071,6 +1071,7 @@ pub fn code_var(input: &str) -> PResult<'_, Expr> {
     } else {
         (rest, full_name)
     };
+    crate::rakuast::inline_block_var::note_code_var(&full_name);
     Ok((rest, Expr::CodeVar(full_name)))
 }
 

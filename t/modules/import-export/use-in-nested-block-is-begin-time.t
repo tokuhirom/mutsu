@@ -12,7 +12,7 @@
 use lib 't/lib';
 use Test;
 
-plan 5;
+plan 13;
 
 # The issue's repro: the `use` is earlier in FILE order but later in RUN order.
 my &later = { use BeginUseFixture; };
@@ -37,10 +37,15 @@ throws-like {
     die X::BeginUse::Marker.new,
 }, X::BeginUse::Marker;
 
-# Raku rejects an unresolvable `use` at BEGIN time whatever block it sits in;
-# mutsu deliberately does not (a missing module only fails where the `use`
-# actually runs). The preload must not quietly change that: it discards its own
-# load failure, so hoisting cannot turn a program that used to run into one that
-# dies before its first statement.
-my &never = { use No::Such::Module::For::BeginUse::Preload; };
-ok &never.defined, 'a preload that cannot resolve its module does not abort the unit';
+# A module that cannot be found refuses the unit before it runs anything,
+# whatever block names it (#24339).
+for 'my &never = { use No::Such::Module; }', 'sub never { use No::Such::Module }',
+    'if 0 { need No::Such::Module }', 'need No::Such::Module' -> $code {
+    my $p = run $*EXECUTABLE, '-e', "say 'ran'; $code", :out, :err;
+    is $p.out.slurp(:close), '', "nothing runs: $code";
+    like $p.err.slurp(:close), /'===SORRY!===' .* 'Could not find No::Such::Module in'/, 'the error';
+}
+{
+    my $p = run $*EXECUTABLE, '-e', 'say "ran"; if 0 { require No::Such::Module }', :out, :err;
+    is $p.out.slurp(:close), "ran\n", '`require` looks for its module when it runs';
+}

@@ -593,6 +593,7 @@ impl Value {
         Value::from_repr(ValueRepr::GenericRange {
             start: Arc::new(start),
             end: Arc::new(end),
+            written: None,
             excl_start,
             excl_end,
         })
@@ -1117,6 +1118,16 @@ impl Value {
     /// `Value::Hash(Value::hash_arc(x))` while the variant moved to `HashData`.
     pub fn hash_arc(map: impl Into<HashData>) -> Gc<HashData> {
         Gc::new(map.into())
+    }
+
+    /// What `$(value)`, `item(value)` and `value.item` answer: the value in a
+    /// Scalar of its own. `Nil` assigned to a Scalar leaves its default, `Any`.
+    // Cost: O(1), as `item`.
+    pub fn item_of(value: &Value) -> Value {
+        if value.is_nil() {
+            return Value::package(crate::symbol::wk::any());
+        }
+        value.clone().item()
     }
 
     /// Coerce a value into item context (`.item` method).

@@ -106,6 +106,8 @@ impl Interpreter {
         {
             return None;
         }
+        // Another thread may be growing the map under the probe (ADR-0068).
+        let _structure = LaneGuard::node(container_node_addr(target)?)?;
         super::vm_decimal_key::with_plain_key_text(index, |key| match map.get(key) {
             None => Some(false),
             // An element in its own container (a typed Hash's store).

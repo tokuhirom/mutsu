@@ -137,6 +137,14 @@ impl Interpreter {
         if let Some(value) = self.env().get_sym_in_frame(sym) {
             return Some(value.clone());
         }
+        // Every call records the frame it is made from while some code names
+        // `DYNAMIC::` (`deep_caller_read_possible`), the light ones too, which
+        // are on no `call_frames`.
+        if let Some(value) = self.caller_frame_value(sym) {
+            return Some(value.clone());
+        }
+        // The frames that were running when that code was first compiled (an
+        // `EVAL`) have no such record.
         let slots = self.locals.all_slots();
         let mut region_end = self.locals.base();
         for frame in self.call_frames.iter().rev() {

@@ -245,8 +245,21 @@ impl Interpreter {
         if depth > MAX_DEPTH {
             return Ok(());
         }
+        // An itemized Seq (`my @a = 1, $seq`) is one element, rendered by its
+        // `.Str`, which reads it.
+        let held;
+        let v = if v.is_container_ref() {
+            held = v.deref_container();
+            &held
+        } else {
+            v
+        };
+        let v = if v.holds_seq_body() { v.descalarize() } else { v };
         let children: Vec<Value> = match v.view() {
             ValueView::Seq(body) | ValueView::HyperSeq(body) | ValueView::RaceSeq(body) => {
+                if body.is_consumed() && !body.is_cached() {
+                    return Err(crate::value::seq_consumed_error());
+                }
                 if body.awaits_vm_reify() {
                     self.reify_seq_body(&body)?
                 } else {

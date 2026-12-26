@@ -1364,6 +1364,15 @@ pub(in crate::runtime) fn bind_sub_signature_from_value(
             // caller's array.
             let bound = if sub_pd.traits.iter().any(|t| t == "copy") {
                 interpreter.param_container_copy(&sub_pd.name, candidate.deref_container())?
+            } else if !candidate.is_container_ref()
+                && matches!(
+                    crate::param_bind_shape::scalar_param_bind(sub_pd),
+                    crate::param_bind_shape::ScalarParamBind::Itemize
+                )
+            {
+                // A `$` part holds its value as one item, as any `$`
+                // parameter does (`-> ($a, $b) { $a.raku }` is `$(1, 2)`).
+                Interpreter::itemize_scalar_store_value(candidate.clone())
             } else {
                 candidate.clone()
             };

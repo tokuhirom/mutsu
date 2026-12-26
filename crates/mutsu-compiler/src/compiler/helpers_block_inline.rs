@@ -723,7 +723,7 @@ impl Compiler {
                                 && !name.starts_with('%')
                                 && !matches!(expr, Expr::Literal(lit) if lit.is_nil())
                             {
-                                let tc_idx = self.code.add_constant(Value::str(tc.clone()));
+                                let tc_idx = self.checked_type_constant(tc);
                                 let display_name = format!("${}", name);
                                 let var_name_idx = self.code.add_constant(Value::str(display_name));
                                 let is_bind =
