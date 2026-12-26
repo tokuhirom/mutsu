@@ -593,7 +593,7 @@ pub(crate) fn builtin_encodings() -> Vec<EncodingEntry> {
         },
         EncodingEntry {
             name: "utf8-c8".to_string(),
-            alternative_names: vec!["utf-8-c8".to_string()],
+            alternative_names: vec!["utf8c8".to_string(), "utf-8-c8".to_string()],
             user_type: None,
             object: Default::default(),
         },
@@ -606,11 +606,15 @@ pub(crate) fn builtin_encodings() -> Vec<EncodingEntry> {
         EncodingEntry {
             name: "iso-8859-1".to_string(),
             alternative_names: vec![
-                "latin-1".to_string(),
+                "iso_8859-1:1987".to_string(),
+                "iso_8859-1".to_string(),
+                "iso-ir-100".to_string(),
                 "latin1".to_string(),
-                "iso88591".to_string(),
-                "iso-88591".to_string(),
-                "iso_8859_1".to_string(),
+                "latin-1".to_string(),
+                "csisolatin1".to_string(),
+                "l1".to_string(),
+                "ibm819".to_string(),
+                "cp819".to_string(),
             ],
             user_type: None,
             object: Default::default(),
@@ -656,6 +660,18 @@ pub(crate) fn builtin_encodings() -> Vec<EncodingEntry> {
         EncodingEntry {
             name: "windows-1252".to_string(),
             alternative_names: vec!["windows1252".to_string()],
+            user_type: None,
+            object: Default::default(),
+        },
+        EncodingEntry {
+            name: "gb2312".to_string(),
+            alternative_names: vec!["gb2312".to_string()],
+            user_type: None,
+            object: Default::default(),
+        },
+        EncodingEntry {
+            name: "gb18030".to_string(),
+            alternative_names: vec!["gb18030".to_string()],
             user_type: None,
             object: Default::default(),
         },
