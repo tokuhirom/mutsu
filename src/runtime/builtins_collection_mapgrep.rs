@@ -145,7 +145,18 @@ impl Interpreter {
         if args.len() == 1 {
             return Ok(Value::seq(Vec::new()));
         }
-        if args.len() == 2 && crate::runtime::comb_regex_lazy::routes_to_method_form(&args[1]) {
+        // With an index adverb the whole list is one argument to the method,
+        // which defers the matcher.
+        let one_indexed_list = !matches!(form, GrepAdverb::V)
+            && args.len() == 2
+            && matches!(
+                args[1].view(),
+                ValueView::Array(_, crate::value::ArrayKind::List | crate::value::ArrayKind::Array)
+            );
+        if args.len() == 2
+            && (one_indexed_list
+                || crate::runtime::comb_regex_lazy::routes_to_method_form(&args[1]))
+        {
             let mut method_args: Vec<Value> = func.into_iter().collect();
             let adverb = match form {
                 GrepAdverb::V => None,

@@ -34,11 +34,18 @@ pub fn parse_colonpair_paren_value(input: &str) -> Option<(&str, String)> {
     if let Some(rest) = r.strip_prefix(')').filter(|_| close == ')') {
         return Some((rest, String::new()));
     }
-    let (r, expr) = expression(r).ok()?;
-    let (r, _) = ws(r).ok()?;
-    let rest = r.strip_prefix(close)?;
-    let text = colonpair_value_text(expr)?;
-    Some((rest, text))
+    let mut texts = Vec::new();
+    let mut r = r;
+    loop {
+        let (after, expr) = expression(r).ok()?;
+        let (after, _) = ws(after).ok()?;
+        texts.push(colonpair_value_text(expr)?);
+        if let Some(rest) = after.strip_prefix(close) {
+            // `:sym["a", "b"]` is `:sym<a b>`.
+            return Some((rest, texts.join(" ")));
+        }
+        r = ws(after.strip_prefix(',')?).ok()?.0;
+    }
 }
 
 /// The declared sub that `base` with a parenthesized colon pair at `rest`

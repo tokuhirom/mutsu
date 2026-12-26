@@ -138,6 +138,52 @@ impl Interpreter {
         }
     }
 
+    /// Frame entry of a light closure call for the closure's `state` variables:
+    /// open the scope their keys resolve in, which is this clone's own, and load
+    /// the values it kept. `None` for a body without any.
+    // Cost: O(s), s = state slots of `code`; O(1) without any.
+    #[inline]
+    pub(super) fn enter_closure_state(
+        &mut self,
+        data: &crate::value::SubData,
+        code: &CompiledCode,
+    ) -> Option<crate::vm::vm_call_state_guard::StateScopeGuard> {
+        if code.state_locals.is_empty() {
+            return None;
+        }
+        let scope = self.callable_state_scope(data);
+        let guard = crate::vm::vm_call_state_guard::StateScopeGuard::new(self, Some(scope));
+        for (slot, key) in &code.state_locals {
+            let scoped_key = self.lexicals.scoped_state_key(*key);
+            if let Some(val) = self.lexicals.get_state_var(scoped_key) {
+                self.locals[*slot] = val.clone();
+            }
+        }
+        Some(guard)
+    }
+
+    /// The exit of [`Self::enter_closure_state`], while the closure's slots are
+    /// in place and its scope is open: hand the value of each slot back. A
+    /// variable whose declaration has not run keeps none.
+    // Cost: O(s), s = state slots of `code`.
+    pub(super) fn sync_closure_state_locals(&mut self, code: &CompiledCode) {
+        for (slot, key) in &code.state_locals {
+            let scoped_key = self.lexicals.scoped_state_key(*key);
+            let Some(held) = self.locals.get(*slot) else {
+                continue;
+            };
+            let kept = match self.lexicals.get_state_var(scoped_key) {
+                None => true,
+                Some(stored) => stored.is_container_ref() && stored.same_binding(held),
+            };
+            if kept || self.lexicals.state_var_holds(scoped_key, held) {
+                continue;
+            }
+            let val = held.clone();
+            self.sync_state_var(scoped_key, val);
+        }
+    }
+
     /// Frame exit for a routine with `state` variables: persist each `state`
     /// slot back into the store. The env copy is preferred over the slot,
     /// because a method such as `.push` may have mutated the env's value in

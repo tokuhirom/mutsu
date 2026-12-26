@@ -479,17 +479,31 @@ fn take_logical_tail<'a>(
     parse_statement_modifier(rest, Stmt::Expr(expr))
 }
 
+/// The block of `CATCH`, `CONTROL` or `QUIT`, which take no statement, after
+/// the keyword of `input` that ends at `rest`. A type or a term of that name is
+/// no keyword.
+// Cost: O(w + d), w = white space at `rest`, d = the open scopes.
+fn block_of_keyword<'a>(input: &'a str, rest: &'a str) -> Result<&'a str, PError> {
+    let (next, _) = ws(rest)?;
+    let spaced = next.len() < rest.len() || next.is_empty();
+    let name = &input[..input.len() - rest.len()];
+    if spaced && !super::is_declared_symbol_name(name) && !next.starts_with(['{', '-', '<', '=']) {
+        return Err(crate::parser::stmt::missing_block_error(None, next));
+    }
+    Ok(next)
+}
+
 /// Parse CATCH/CONTROL blocks.
 pub fn catch_stmt(input: &str) -> PResult<'_, Stmt> {
     let rest = keyword("CATCH", input).ok_or_else(|| PError::expected("CATCH block"))?;
-    let (rest, _) = ws(rest)?;
+    let rest = block_of_keyword(input, rest)?;
     let (rest, body) = block(rest)?;
     Ok((rest, Stmt::Catch(body)))
 }
 
 pub fn control_stmt(input: &str) -> PResult<'_, Stmt> {
     let rest = keyword("CONTROL", input).ok_or_else(|| PError::expected("CONTROL block"))?;
-    let (rest, _) = ws(rest)?;
+    let rest = block_of_keyword(input, rest)?;
     let (rest, body) = block(rest)?;
     Ok((rest, Stmt::Control(body)))
 }
@@ -606,7 +620,15 @@ fn unmodified_phaser(input: &str, as_term: bool) -> PResult<'_, (bool, Stmt)> {
     if rest.starts_with('(') {
         return Err(PError::expected("phaser keyword"));
     }
-    let (rest, _) = ws(rest)?;
+    crate::parser::primary::ident::lone_keyword::refuse_glued(
+        &input[..input.len() - rest.len()],
+        rest,
+    )?;
+    let (rest, _) = if kind == PhaserKind::Quit {
+        (block_of_keyword(input, rest)?, ())
+    } else {
+        ws(rest)?
+    };
     // `X::Phaser::PrePost.condition` is the *verbatim source text* of the
     // phaser's argument — the block with its braces (`{ $x ~~ Int }`), or the
     // bare statement of the `PRE 0` form, exactly as written across however

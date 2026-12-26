@@ -20,7 +20,8 @@
 //! ([`NfaNode::Sub`]).
 
 use super::super::*;
-use super::regex_helpers::{bounded_declarative_max, named_lookup_is_ws};
+use super::regex_helpers::named_lookup_is_ws;
+use crate::core_ext::RegexPatternRegexEngineCachesExt;
 use super::regex_ltm_litend::{open_after_token, open_at_pattern_start, token_keeps_open};
 use super::regex_ltm_nfa::{LeafKind, LtmNfa, NfaNode, NfaRoot, SubKind};
 use super::regex_ltm_nfa_deps::{record_body_stable, record_candidates, record_method_overload};
@@ -199,12 +200,38 @@ impl<'a> NfaBuilder<'a> {
         if self.sub_depth >= MAX_SUB_DEPTH {
             return self.fate();
         }
-        let nfa = NfaBuilder::new(self.interp, self.sub_depth + 1).build(pattern, pkg, ic);
-        self.push(NfaNode::Sub {
-            nfa: Arc::new(nfa),
-            kind,
-            next,
-        })
+        let nfa = match kind {
+            SubKind::StripMarks => self.stripped_region_nfa(pattern, pkg, ic),
+            SubKind::Scoped(_) => self.region_nfa(pattern, pkg, ic),
+        };
+        self.push(NfaNode::Sub { nfa, kind, next })
+    }
+
+    fn region_nfa(&mut self, pattern: &RegexPattern, pkg: Symbol, ic: bool) -> Arc<LtmNfa> {
+        Arc::new(NfaBuilder::new(self.interp, self.sub_depth + 1).build(pattern, pkg, ic))
+    }
+
+    /// The NFA of a `:m` region, kept on its mark-stripped `pattern` when that
+    /// calls no rule: every new composition of a grammar builds its protos'
+    /// NFAs again, and the regions of their `:m` candidates are the same.
+    // Cost: O(1) for a kept NFA; else as `build`.
+    fn stripped_region_nfa(
+        &mut self,
+        pattern: &RegexPattern,
+        pkg: Symbol,
+        ic: bool,
+    ) -> Arc<LtmNfa> {
+        if super::regex_prefilter_memo::mentions_subrule(pattern) {
+            return self.region_nfa(pattern, pkg, ic);
+        }
+        let slot = &pattern.engine().stripped_region_nfa;
+        if let Some((_, _, nfa)) = slot.get().filter(|(p, i, _)| (*p, *i) == (pkg, ic)) {
+            return Arc::clone(nfa);
+        }
+        let nfa = self.region_nfa(pattern, pkg, ic);
+        // A slot another package filled first stays its own.
+        let _ = slot.set((pkg, ic, Arc::clone(&nfa)));
+        nfa
     }
 
     fn build_token(
@@ -220,7 +247,6 @@ impl<'a> NfaBuilder<'a> {
         if token.from_runtime_interpolation || matches!(token.quant, RegexQuant::RepeatCode(_)) {
             return self.fate();
         }
-        let mut capped = false;
         let (min, max) = match token.quant {
             RegexQuant::One if token.separator.is_none() => {
                 let open = open && token_keeps_open(token);
@@ -230,33 +256,25 @@ impl<'a> NfaBuilder<'a> {
             RegexQuant::ZeroOrOne => (0, Some(1)),
             RegexQuant::ZeroOrMore => (0, None),
             RegexQuant::OneOrMore => (1, None),
-            RegexQuant::Repeat(min, max) => (
-                min,
-                max.map(|max| {
-                    let bounded = bounded_declarative_max(min, max);
-                    capped = bounded < max;
-                    bounded
-                }),
-            ),
+            RegexQuant::Repeat(min, max) => (min, max),
             RegexQuant::RepeatCode(_) => unreachable!("handled above"),
         };
-        // `** 2..1` throws when matched for real; it has no prefix.
-        if max.is_some_and(|max| min > max) {
+        // `** 2..1` throws when matched for real; it has no prefix. Neither
+        // has `** 0`: raku's prefix ends there.
+        if max.is_some_and(|max| max == 0 || min > max) {
             return self.fate();
         }
-        self.build_counted(token, pkg, ic, (min, max, capped), next)
+        self.build_counted(token, pkg, ic, (min, max), next)
     }
 
     /// `min..max` iterations of `token`'s atom, with its separator between
     /// iterations and, for `%%`, optionally after the last one.
-    /// `(min, max, capped)`: `capped` marks a `max` cut short by
-    /// `bounded_declarative_max`.
     fn build_counted(
         &mut self,
         token: &RegexToken,
         pkg: Symbol,
         ic: bool,
-        (min, max, capped): (usize, Option<usize>, bool),
+        (min, max): (usize, Option<usize>),
         next: u32,
     ) -> u32 {
         let (min, max, cut_short) =
@@ -296,11 +314,7 @@ impl<'a> NfaBuilder<'a> {
         match max {
             Some(max) => {
                 // `after[i]`: the node reached after `i` iterations.
-                // A maximum capped by `bounded_declarative_max` is not the real
-                // one: the path after the last built copy may still repeat, so
-                // the prefix ends there (a fate) instead of continuing into
-                // `next`, which the unbuilt copies would stand in front of.
-                let mut after = if capped { self.fate() } else { exit(max) };
+                let mut after = exit(max);
                 for i in (0..max).rev() {
                     let unit = if i == 0 { Unit::Atom } else { later };
                     let more = self.build_unit(unit, token, pkg, ic, after);

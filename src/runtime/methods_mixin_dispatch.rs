@@ -429,13 +429,22 @@ impl Interpreter {
         } else {
             method
         };
+        // The older role whose candidate is the narrowest, if one is.
+        let first = if role_names.len() > 1 && !is_private_call {
+            match self.narrowest_mixin_layer(target, mixins, role_names, method, &args) {
+                Ok(first) => first,
+                Err(e) => return Some(Err(e)),
+            }
+        } else {
+            None
+        };
         let mut role_has_method = false;
         // Whether every candidate the roles supply is a `multi`: those join
         // the mixed-in value's own multi candidates, as a subclass's do, so a
         // call none of them accepts falls through to the value's dispatch
         // (`$driver but LiteralSQL` adding one `translate` candidate).
         let mut role_candidates_all_multi = true;
-        for role_name in role_names {
+        for role_name in first.iter().chain(role_names) {
             // Only what the call reads, copied out of the borrowed def: the
             // whole `RoleDef` (every method) cost ~19k Ir per call (#16215).
             // The candidates themselves are cloned only when the winner memo
@@ -471,6 +480,12 @@ impl Interpreter {
             };
             if bodies.is_empty() {
                 continue;
+            }
+            // A `multi` of a later mixin hides an only method below it, as a
+            // subclass's does.
+            if role_has_method && sole_non_multi && role_candidates_all_multi && !is_private_call {
+                role_candidates_all_multi = false;
+                break;
             }
             role_has_method = true;
             role_candidates_all_multi &= !sole_non_multi;
@@ -555,6 +570,13 @@ impl Interpreter {
                         self.env.insert(marker, flag);
                     }
                 }
+            }
+            if !is_private_call
+                && !matches!(roles, MixinRoles::Behind(_))
+                && let Some(result) = self.run_mixin_role_proto(target, role_name, method, &args)
+            {
+                self.restore_role_params(saved_role_params);
+                return Some(result);
             }
             // A lone non-multi private method has nothing to fall through to:
             // run it so a failed parameter bind raises its own
@@ -665,6 +687,7 @@ impl Interpreter {
                         .filter(|def| def.is_multi)
                         .map(|def| (owner, Rival::owned(def)))
                         .collect();
+                    self.dispatch.dispatch_ambiguous = false;
                     let winner = self.pick_method_winner(
                         &[Symbol::intern(role_name)],
                         &args,
@@ -672,6 +695,29 @@ impl Interpreter {
                         matching,
                         rivals,
                     );
+                    let ambiguous = if self.dispatch.dispatch_ambiguous {
+                        let type_name = crate::value::what_type_name(target);
+                        let layer = super::method_ambiguity::mixin_layer_name(&type_name, role_name);
+                        for (owner, _) in &mut self.dispatch.ambiguous_candidates {
+                            *owner = Symbol::intern(layer);
+                        }
+                        self.take_dispatch_ambiguity(&type_name, method, &args)
+                    } else {
+                        Ok(())
+                    };
+                    if let Err(e) = ambiguous {
+                        for (name, previous) in saved_role_params.into_iter().rev() {
+                            match previous {
+                                Some(previous) => {
+                                    self.env.insert(name, previous);
+                                }
+                                None => {
+                                    self.env.remove(&name);
+                                }
+                            }
+                        }
+                        return Some(Err(e));
+                    }
                     if let Some(key) = memo_key {
                         let memo = &mut self.caches.mixin_method_winner;
                         if memo.len() >= MIXIN_WINNER_MEMO_CAP {
@@ -759,13 +805,31 @@ impl Interpreter {
                 return Some(result);
             }
             // Where this composition keeps the body's lexicals, when not in the
-            // role's own package (`keep_mixin_body_lexicals`).
-            let home = mixins
+            // role's own package (`keep_mixin_body_lexicals`; the pun's, for a
+            // role with arguments beside a composition without).
+            let pun_home = match mixins
+                .get(MetaNs::RoleTypeargs.str_key_for_str(role_name))
+                .map(Value::view)
+            {
+                Some(ValueView::Array(type_args, _)) if !light => {
+                    let (_, pun) = crate::runtime::registration_class_augment::parametric_role_pun_name(
+                        role_name,
+                        type_args.as_slice(),
+                    );
+                    let statics = self.lexicals.package_lexicals.read();
+                    let shared = statics.get(pun.as_str()).zip(statics.get(role_name.as_str())).is_some_and(
+                        |(own, plain)| own.keys().any(|name| plain.contains_key(name)),
+                    );
+                    shared.then(|| Symbol::intern(&pun))
+                }
+                _ => None,
+            };
+            let home = pun_home.or_else(|| mixins
                 .get(MetaNs::RoleBodyHome.str_key_for_str(role_name))
                 .and_then(|home| match home.view() {
                     ValueView::Package(home) => Some(home),
                     _ => None,
-                });
+                }));
             if !light {
                 // Match ordinary signature binding: a callable parameter is
                 // installed under `&name`, while the bare `name` entry is absent
@@ -800,7 +864,11 @@ impl Interpreter {
                         Arc::new(Value::package(class_name)),
                         mixins.clone(),
                     )),
-                    _ => None,
+                    _ if inner.is_nil() => None,
+                    _ => Some(Value::mixin_parts(
+                        Arc::new(Value::package(Symbol::intern(&crate::value::what_type_name(inner)))),
+                        mixins.clone(),
+                    )),
                 };
                 if let Some(class_type) = class_type {
                     method_role_bindings.push(("?CLASS".to_string(), class_type));
@@ -908,11 +976,16 @@ impl Interpreter {
                 self.mixin_role_base_deferral(mixins, method, ranked)
             } else {
                 // A native inner value has no `MethodDef`s: the builtin on it
-                // is the one candidate behind the role's method.
-                vec![super::DeferralEntry::Native {
-                    name: lookup_name.to_string(),
-                    base: super::NativeBase::Value,
-                }]
+                // is the one candidate behind the role's method, unless a class
+                // the roles inherit from has the method.
+                match self.mixed_in_class_deferral(target, method, &args) {
+                    Ok(behind) if !behind.is_empty() => behind,
+                    Ok(_) => vec![super::DeferralEntry::Native {
+                        name: lookup_name.to_string(),
+                        base: super::NativeBase::Value,
+                    }],
+                    Err(e) => return Some(Err(e)),
+                }
             };
             // An open handle or a cat (`$*ARGFILES does R[:reset]`) is a
             // native class instance with no `MethodDef`s either: the native
@@ -1061,8 +1134,11 @@ impl Interpreter {
             // rakudo lists the roles' candidates on the mixin type
             // (`(Int+{R} $:: Int $x, *%_)`).
             let type_name = crate::value::what_type_name(target);
-            let mut sigs = Vec::new();
+            // The oldest layer first, down to an only method a later `multi`
+            // hides.
+            let mut layers = Vec::new();
             for role_name in role_names {
+                let layer = super::method_ambiguity::mixin_layer_name(&type_name, role_name);
                 let role_sigs = self.types.with_mixin_role_def(mixins, role_name, |role| {
                     role.methods
                         .get(lookup_name)
@@ -1070,13 +1146,15 @@ impl Interpreter {
                             overloads
                                 .iter()
                                 .filter(|def| !Self::is_runtime_stub_method_def(def))
-                                .map(|def| crate::runtime::class::format_method_def_signature(def, &type_name, None))
+                                .filter(|def| def.is_multi || layers.is_empty())
+                                .map(|def| crate::runtime::class::format_method_def_signature(def, layer, None))
                                 .collect::<Vec<_>>()
                         })
                         .unwrap_or_default()
                 });
-                sigs.extend(role_sigs.unwrap_or_default());
+                layers.extend(role_sigs.filter(|sigs| !sigs.is_empty()));
             }
+            let sigs: Vec<_> = layers.into_iter().rev().flatten().collect();
             let profile = self.format_call_arg_profile(&args);
             return Some(Err(
                 super::methods_signature_errors::make_multi_no_match_error_detailed(
@@ -1086,6 +1164,14 @@ impl Interpreter {
         }
         if !matches!(roles, MixinRoles::All) {
             return None;
+        }
+        if let Some(class) = self.mixed_in_class_answering(target, method) {
+            return Some(self.call_method_of_mixed_in_class(target, class, method, args));
+        }
+        if let Some(name) = method.strip_prefix('!')
+            && let Some(result) = self.call_private_method_of_mixed_in_class(target, name, &args)
+        {
+            return Some(result);
         }
         // The base class's own `Str`/`Stringy` answers its mixed type object,
         // as `gist` does below (`(C but R).Str` is `C.Str`, #21589).
@@ -1209,6 +1295,9 @@ pub(super) enum MixinRoles<'a> {
     After(&'a str),
     /// This one alone.
     Only(&'a str),
+    /// The candidates of this one, behind the role's `proto method`: the `{*}`
+    /// of its body.
+    Behind(&'a str),
 }
 
 impl MixinRoles<'_> {
@@ -1218,7 +1307,7 @@ impl MixinRoles<'_> {
         match self {
             Self::All => newest_first,
             Self::After(role) => at(role).map_or(&[], |i| &newest_first[i + 1..]),
-            Self::Only(role) => at(role).map_or(&[], |i| &newest_first[i..=i]),
+            Self::Only(role) | Self::Behind(role) => at(role).map_or(&[], |i| &newest_first[i..=i]),
         }
     }
 }

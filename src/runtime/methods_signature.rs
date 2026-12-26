@@ -240,7 +240,11 @@ pub(crate) fn coerce_attr_value_by_sigil(val: Value, sigil: char) -> Value {
                     Err(_) => val.clone(),
                 }
             }
-            _ => val.clone(),
+            // `h => 1..4` is `h => (1, 2, 3, 4)`.
+            _ => match crate::runtime::utils::finite_range_list(&val) {
+                Some(items) => coerce_attr_value_by_sigil(items, '%'),
+                None => val.clone(),
+            },
         },
         _ => val,
     }

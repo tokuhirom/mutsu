@@ -125,6 +125,26 @@ impl Interpreter {
         } else {
             self.exec_make_slip_at_op(depth)?;
         }
+        // `|%h` slips the Pairs of the hash as items, which bind positionally.
+        let items = match self.stack[at].view() {
+            ValueView::Slip(items)
+                if items
+                    .iter()
+                    .any(|item| matches!(item.view(), ValueView::Pair(..))) =>
+            {
+                Some(
+                    items
+                        .iter()
+                        .cloned()
+                        .map(Self::containerize_pair_item)
+                        .collect(),
+                )
+            }
+            _ => None,
+        };
+        if let Some(items) = items {
+            self.stack[at] = Value::slip(items);
+        }
         Ok(())
     }
 
@@ -394,6 +414,11 @@ impl Interpreter {
             }
         {
             self.stack.push(storage);
+            return self.exec_make_slip_op();
+        }
+        // An object of a class derived from `Pair` slips as the Pair it is.
+        if let Some(pair) = crate::builtins::map_hash_coerce::subclass_pair(&val) {
+            self.stack.push(pair);
             return self.exec_make_slip_op();
         }
         // A gather, or a sequence generated as it is read, may never end.
@@ -975,8 +1000,8 @@ impl Interpreter {
         if storage_backed
             || self.has_user_method(&cn, "Str")
             || self.is_native_method(&cn, "Str")
-            // A user exception's inherited Str reads its message on demand.
-            || (v.instance_is_exception_by_name() && self.has_user_method(&cn, "message"))
+            // An exception's inherited `Str` is its message.
+            || self.types.value_is_exception_instance(&v)
             || (!is_type_object
                 && crate::builtins::method_table::composed_roles::role_declares(
                     self,

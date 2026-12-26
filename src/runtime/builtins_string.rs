@@ -28,10 +28,14 @@ impl Interpreter {
 
         let splitter = positional[0].clone();
         if positional.len() > 1 {
+            opts.limited = true;
             opts.limit = parse_split_limit(positional[1])?;
         }
 
         let base = crate::value::str_iter::shared_text(&target);
+        if let Some(uncut) = Self::uncut_text(&splitter, &opts, &base) {
+            return Ok(uncut);
+        }
         let mut sink = SplitSink::new(&opts, &base);
         let split = self.with_regex_closure_scope(Some(splitter.clone()), |me| {
             me.split_with_splitter(&base, &splitter, &opts, &mut sink)
@@ -62,15 +66,27 @@ impl Interpreter {
         if let Some(done) = self.method_through_regex_wrappers(&target, "split", &call, 0) {
             return done;
         }
-        let splitter = self.splitter_regexes(positional[0]);
+        let splitter = self.splitter_elements(positional[0])?;
+        let splitter = self.splitter_regexes(&splitter);
         if positional.len() > 2 {
+            opts.limited = true;
             opts.limit = parse_split_limit(positional[2])?;
         }
 
         let base = crate::value::str_iter::shared_text(&target);
+        if let Some(uncut) = Self::uncut_text(&splitter, &opts, &base) {
+            return Ok(uncut);
+        }
         let mut sink = SplitSink::new(&opts, &base);
         crate::runtime::runtime_init::surface_regex_error(self.split_with_splitter(&base, &splitter, &opts, &mut sink))?;
         Ok(Value::seq(sink.finish()))
+    }
+
+    /// [`SplitOpts::uncut`] for a `splitter` that is a single string.
+    // Cost: O(1).
+    fn uncut_text(splitter: &Value, opts: &SplitOpts, base: &std::sync::Arc<crate::value::StrBody>) -> Option<Value> {
+        let single = !Self::is_regex_like_value(splitter) && !matches!(splitter.view(), ValueView::Array(..));
+        single.then(|| opts.uncut(splitter, base)).flatten()
     }
 
     /// Core split implementation that handles string, regex, and list
@@ -287,8 +303,10 @@ impl Interpreter {
 
         let max_splits = limit.map(|l| if l > 0 { l - 1 } else { 0 });
         let mut splits_done = 0;
+        // Where the current piece starts, and where the next separator is
+        // looked for: past an empty one, so that it is not found again.
         let mut pos = 0;
-        let mut byte_pos = 0;
+        let mut search = SplitCursor { char_pos: 0, byte_pos: 0 };
         // Per splitter: `None` = not searched yet, `Some(None)` = no match at
         // or after the last search start (so none ever again), `Some(Some(m))`
         // = its first match at or after an earlier cursor, still valid while
@@ -311,21 +329,24 @@ impl Interpreter {
 
             for (idx, splitter) in splitters.iter().enumerate() {
                 let stale = match &next[idx] {
-                    Some(Some(m)) => m.from < pos,
+                    Some(Some(m)) => m.from < search.char_pos,
                     Some(None) => false,
                     None => true,
                 };
-                if stale {
+                if stale && search.char_pos <= chars.len() {
                     next[idx] = Some(self.split_list_find(
                         splitter,
                         &target,
                         text,
                         &grapheme_index,
                         &chars,
-                        SplitCursor { char_pos: pos, byte_pos },
+                        search,
                     ));
                 }
                 let Some(Some(m)) = &next[idx] else { continue };
+                if m.from < search.char_pos {
+                    continue;
+                }
                 let is_better = match best {
                     None => true,
                     // A regex splitter wins a tie on length; a string splitter
@@ -355,9 +376,13 @@ impl Interpreter {
                 )) => {
                     let segment: String = chars[pos..from].iter().collect();
                     let is_regex = caps.is_some();
-                    let match_obj = caps
-                        .filter(|_| want_matches)
-                        .map(|c| self.split_separator_match(c, text));
+                    // A list reports the text of every separator, also of
+                    // one a regex found.
+                    let matched = if want_matches && is_regex {
+                        Value::str(chars[from..to].iter().collect())
+                    } else {
+                        matched
+                    };
                     result.push((
                         Piece::Owned(segment),
                         Some(SplitMatch {
@@ -366,17 +391,19 @@ impl Interpreter {
                             matched,
                             splitter_index: idx,
                             is_regex,
-                            match_obj,
+                            match_obj: None,
                         }),
                     ));
                     pos = to;
-                    byte_pos = byte_to;
-                    if pos == from {
-                        // Zero-width match: advance by one codepoint.
-                        pos += 1;
-                        if let Some(ch) = chars.get(from) {
-                            byte_pos += ch.len_utf8();
-                        }
+                    search = SplitCursor { char_pos: to, byte_pos: byte_to };
+                    if to == from {
+                        let here = grapheme_index.grapheme_at(text, byte_to);
+                        let after = grapheme_index.byte_at(text, here + 1);
+                        search = SplitCursor {
+                            // Past the end when nothing follows.
+                            char_pos: to + text[byte_to..after].chars().count().max(1),
+                            byte_pos: after,
+                        };
                     }
                     splits_done += 1;
                 }
@@ -403,6 +430,7 @@ struct CachedSplitMatch {
 }
 
 /// Character and byte offsets at the same split cursor.
+#[derive(Clone, Copy)]
 struct SplitCursor {
     char_pos: usize,
     byte_pos: usize,

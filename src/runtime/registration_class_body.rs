@@ -394,8 +394,9 @@ impl Interpreter {
                             .as_deref()
                             .or(captured_body.as_deref())
                             .unwrap_or(&plan.raw_body);
-                        // A body's `my token` is its lexical, not a method.
-                        let register = if plan.is_my {
+                        // A body's `my token` is its lexical, not a method, and
+                        // so is its `our token` (#24695).
+                        let register = if plan.is_my || plan.is_our {
                             Self::register_lexical_token_decl
                         } else {
                             Self::register_token_decl
@@ -422,7 +423,6 @@ impl Interpreter {
                         }
                         self.apply_regex_is_traits(super::regex_traits::TraitedRegex {
                             name: plan.name.as_str(),
-                            param_defs: &plan.param_defs,
                             body: &plan.raw_body,
                             source_line: plan.source_line,
                             traits: &plan.custom_traits,
@@ -724,42 +724,29 @@ impl Interpreter {
         Ok(())
     }
 
-    /// Install a `proto method` as the dispatcher of `owner`'s `NAME`
-    /// candidates -- the class's own, or a composed role's (the composing
-    /// class owns the copy).
-    pub(super) fn register_proto_method_decl(
-        &mut self,
-        owner: &str,
-        // The package whose lexicals the proto body sees: the class itself for
-        // its own proto, the declaring ROLE for a proto composed from one (its
-        // `sub helper`s live there).
-        lexical_package: &str,
-        stmt: &Stmt,
-        compiled_fns: Option<&crate::opcode::CompiledFns>,
-    ) -> Result<(), RuntimeError> {
+    /// The routine a `proto method` declaration `stmt` makes, whose body sees
+    /// the lexicals of `lexical_package`.
+    // Cost: O(p + b), p = parameters, b = size of the body.
+    pub(super) fn proto_method_def(&self, lexical_package: &str, stmt: &Stmt) -> Option<FunctionDef> {
         let Stmt::ProtoDecl {
             name: proto_name,
             param_defs,
             return_type,
             body: proto_body,
-            is_export,
-            export_tags,
             trait_args,
-            is_hidden_from_backtrace,
             is_method: true,
             ..
         } = stmt
         else {
-            unreachable!("class_body_proto_method_decl called on a non-proto-method statement");
+            return None;
         };
-        let method_name = proto_name.resolve();
         let effective_param_defs =
             crate::method_signature_shared::effective_method_param_defs(param_defs, false);
         let effective_params: Vec<String> = effective_param_defs
             .iter()
             .map(|p| p.name.clone())
             .collect();
-        let fdef = FunctionDef {
+        Some(FunctionDef {
             is_cached: false,
             package: Symbol::intern(lexical_package),
             name: *proto_name,
@@ -793,7 +780,39 @@ impl Interpreter {
             composed_role: None,
             routine_host: crate::value::routine_cell_slot(crate::runtime::minted_meta_objects::adopted_routine_cell(trait_args)
                 .unwrap_or_default()),
+        })
+    }
+
+    /// Install a `proto method` as the dispatcher of `owner`'s `NAME`
+    /// candidates -- the class's own, or a composed role's (the composing
+    /// class owns the copy).
+    pub(super) fn register_proto_method_decl(
+        &mut self,
+        owner: &str,
+        // The package whose lexicals the proto body sees: the class itself for
+        // its own proto, the declaring ROLE for a proto composed from one (its
+        // `sub helper`s live there).
+        lexical_package: &str,
+        stmt: &Stmt,
+        compiled_fns: Option<&crate::opcode::CompiledFns>,
+    ) -> Result<(), RuntimeError> {
+        let fdef = self.proto_method_def(lexical_package, stmt);
+        let (Some(fdef), Stmt::ProtoDecl {
+            name: proto_name,
+            param_defs,
+            return_type,
+            body: proto_body,
+            is_export,
+            export_tags,
+            trait_args,
+            is_hidden_from_backtrace,
+            is_method: true,
+            ..
+        }) = (fdef, stmt)
+        else {
+            unreachable!("class_body_proto_method_decl called on a non-proto-method statement");
         };
+        let method_name = proto_name.resolve();
         let proto_params = fdef.params.clone();
         let proto_param_defs = fdef.param_defs.clone();
         let proto_cell = fdef.routine_cell().clone();

@@ -1667,7 +1667,7 @@ impl Interpreter {
             arg_sources_idx,
             decoded_sources,
         );
-        let args = self.normalize_call_args_for_target(&name, name_sym, args);
+        let args = self.normalize_call_args_for_target(code, &name, name_sym, args);
         let (args, callsite_line) = self.sanitize_call_args_owned(args);
         // Don't auto-FETCH Proxy args for callees that take their arguments as
         // CONTAINERS by contract, or when in lvalue assignment context
@@ -3321,27 +3321,7 @@ impl Interpreter {
                     self.dispatch.set_pending_call_arg_sources(None);
                     let result = result?;
                     loan_env!(self, maybe_fetch_rw_proxy(result, fetches_proxy))
-                } else if let Some(result) = self.try_trait_mod_does_apply(name, &args) {
-                    // The mixin + writeback behind the `trait_mod:<does>`
-                    // prelude candidates (see vm::vm_trait_mod_does_ops).
-                    result
-                } else if let Some(result) = self.try_repl_compiler_builtin(name, &args) {
-                    // `Perl6::Compiler.eval`'s primitive (see
-                    // runtime::repl_compiler).
-                    result
-                } else if let Some(result) = self.try_routine_export(name, &args) {
-                    // The export registration behind the `trait_mod:<is>
-                    // (Routine, :$export!)` prelude candidate (see
-                    // vm::vm_trait_mod_export_ops).
-                    result
-                } else if let Some(result) = self.try_routine_set_returns(name, &args) {
-                    // The return-type writeback behind the `trait_mod:<of>`
-                    // prelude candidates (see vm::vm_trait_mod_of_ops).
-                    result
-                } else if let Some(result) = self.try_trait_mod_set_default(name, &args) {
-                    // The writeback behind the `trait_mod:<is>(Attribute,
-                    // :$default!)` prelude candidate (see
-                    // vm::vm_trait_mod_does_ops).
+                } else if let Some(result) = self.try_prelude_primitive(name, &args) {
                     result
                 } else if let Some(callable) = self.lexical_amp_var_callable(Some(code), name) {
                     // Pure lexical `&name` callable (a `&code` parameter or

@@ -275,7 +275,7 @@ impl Interpreter {
                     };
                     let is_new_min = match &best_key {
                         None => true,
-                        Some(current) => compare_values(&key, current) < 0,
+                        Some(current) => self.order_by_cmp(&key, current)? < 0,
                     };
                     if is_new_min {
                         best_key = Some(key);

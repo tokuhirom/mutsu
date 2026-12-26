@@ -207,6 +207,11 @@ impl Compiler {
         if crate::with_desugar::is_tmp_name(&source) {
             return false;
         }
+        // The temporary that holds what a call returned tells a container from
+        // an Array by whether it holds a cell (`@$r &&= 7`).
+        if crate::ast::call_result::is_call_result_name(&source) {
+            return false;
+        }
         // A slot-only loop parameter (#19625) is readonly and has no env
         // binding of its own name, so there is no source binding to promote:
         // the target takes the value, whose aggregate is the element's own.
@@ -355,137 +360,6 @@ impl Compiler {
             });
             self.code.emit(OpCode::SinkPop(false, true));
         }
-    }
-
-    /// Does `expr` ultimately root at a variable, so an `Index` over it is an
-    /// assignable lvalue (e.g. `%h<k>`, `@a[i]`, `%h<a><b>`)? Function-call and
-    /// other non-lvalue roots are excluded so we never synthesize a writeback
-    /// assignment into a temporary (which would error where Raku is silent).
-    // Cost: O(d), d = subscript depth.
-    fn for_element_container_is_lvalue(expr: &Expr) -> bool {
-        matches!(
-            expr.index_root(),
-            Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_) | Expr::BareWord(_)
-        )
-    }
-
-    /// Rewrite `for <ELEM>.values { ... }`, where `<ELEM>` is a var-rooted
-    /// `Index` lvalue (`%h<k>` / `@a[i]` / `%h<a><b>`), into:
-    ///
-    /// ```text
-    /// my @tmp = <ELEM>;          # copy the element array into a temp
-    /// for @tmp.values { ... };   # reuse the array-source per-element writeback
-    /// <ELEM> = @tmp;             # write the temp back into the element
-    /// ```
-    ///
-    /// Returns `None` for anything but this exact shape (plain `@a`/`%h` sources
-    /// are already handled by `for_iterable_source_name`).
-    fn desugar_for_element_source(&mut self, stmt: &Stmt) -> Option<Vec<Stmt>> {
-        let Stmt::For { iterable, .. } = stmt else {
-            return None;
-        };
-        let Expr::MethodCall {
-            target, name, args, ..
-        } = iterable
-        else {
-            return None;
-        };
-        if !args.is_empty() || name.resolve() != "values" {
-            return None;
-        }
-        let Expr::Index {
-            target: container,
-            index,
-            is_positional,
-            ..
-        } = target.as_ref()
-        else {
-            return None;
-        };
-        if !Self::for_element_container_is_lvalue(container) {
-            return None;
-        }
-
-        let tmp = format!("__for_elem_src_{}", self.code.constants.len());
-        let element = target.as_ref().clone();
-
-        // Copy the element's `.values` (not the element itself): for a
-        // Positional element the two are the same list, but for a value whose
-        // `.values` has its own semantics — a Match's Capture view
-        // (`$m.<array>.values` over a quantified group) — assigning the bare
-        // element to `@tmp` would wrap it as a one-element array and iterate
-        // the wrong thing.
-        let decl = Stmt::VarDecl {
-            marks: Default::default(),
-            anonymous: false,
-            name: format!("@{}", tmp),
-            expr: Expr::MethodCall {
-                target: Box::new(element.clone()),
-                name: crate::symbol::Symbol::intern("values"),
-                args: Vec::new(),
-                modifier: None,
-                quoted: false,
-                sugar: false,
-            },
-            type_constraint: None,
-            is_state: false,
-            is_our: false,
-            is_dynamic: false,
-            is_export: false,
-            export_tags: Vec::new(),
-            custom_traits: Vec::new(),
-            has_initializer: true,
-            constant: None,
-            bind: None,
-            where_constraint: None,
-        };
-
-        // The rewritten for-loop iterates `@tmp.values`; cloning the original
-        // For and swapping only its iterable preserves params/body/label/mode.
-        let mut for_stmt = stmt.clone();
-        if let Stmt::For {
-            iterable: new_iterable,
-            ..
-        } = &mut for_stmt
-        {
-            *new_iterable = Expr::MethodCall {
-                target: Box::new(Expr::ArrayVar(tmp.clone())),
-                name: crate::symbol::Symbol::intern("values"),
-                args: Vec::new(),
-                modifier: None,
-                quoted: false,
-                sugar: false,
-            };
-        }
-
-        // Write the temp back only when the element actually is an Array —
-        // the one case where `@tmp = <ELEM>.values` copies and mutations
-        // would otherwise be lost. An unconditional write turned a
-        // non-container element (`$match.<array>`, a Match — note Match does
-        // Positional, so that role is not a usable guard) into a one-element
-        // Array as a silent side effect of merely looping over its values.
-        let writeback = Stmt::If {
-            cond: Expr::Binary {
-                op: crate::token_kind::TokenKind::SmartMatch,
-                left: Box::new(element),
-                right: Box::new(Expr::BareWord("Array".to_string())),
-                form: Default::default(),
-            },
-            then_branch: vec![Stmt::Expr(Expr::IndexAssign {
-                target: container.clone(),
-                index: index.clone(),
-                value: Box::new(Expr::ArrayVar(tmp)),
-                is_positional: *is_positional,
-                spelling: Default::default(),
-            })],
-            else_branch: Vec::new(),
-            binding_var: None,
-            is_statement_modifier: false,
-            is_unless: false,
-            with_kind: None,
-        };
-
-        Some(vec![decl, for_stmt, writeback])
     }
 
     /// Whether an `Index` expression's index is a syntactic shape that
@@ -1058,12 +932,12 @@ impl Compiler {
                 self.code
                     .patch_loop_exit_guard(idx, LoopExitGuardField::BodyEnd);
                 for s in &next_ph {
-                    self.compile_stmt(s);
+                    self.compile_stmt_sunk(s);
                 }
                 self.code
                     .patch_loop_exit_guard(idx, LoopExitGuardField::ExitStart);
                 for s in &exit_ph {
-                    self.compile_stmt(s);
+                    self.compile_stmt_sunk(s);
                 }
                 self.code
                     .patch_loop_exit_guard(idx, LoopExitGuardField::End);
@@ -3017,7 +2891,7 @@ impl Compiler {
                 let (pre_stmts, loop_body, post_stmts) =
                     self.expand_loop_phasers(body, label.as_deref(), false, &[], false);
                 for s in &pre_stmts {
-                    self.compile_stmt(s);
+                    self.compile_stmt_sunk(s);
                 }
                 // When the loop body contains `$_ := expr` (topic rebind via `:=`), wrap
                 // the body in a BlockScope so the rebind is lexically scoped per iteration.
@@ -3116,7 +2990,7 @@ impl Compiler {
                     self.end_own_args(outer);
                 }
                 for s in &post_stmts {
-                    self.compile_stmt(s);
+                    self.compile_stmt_sunk(s);
                 }
             }
             Stmt::For {
@@ -3155,18 +3029,6 @@ impl Compiler {
                         };
                     }
                     self.compile_stmt(&rewritten);
-                    return;
-                }
-                // Element-source writeback: `for %h<k>.values { $_ *= 2 }` /
-                // `for @a[i].values { ... }`. The plain @/%-source writeback only
-                // handles named container variables, so an element source (an
-                // Index expression) is rewritten to copy the element into a temp
-                // array, iterate that (reusing the array-source writeback), then
-                // write the temp back into the element after the loop.
-                if let Some(desugared) = self.desugar_for_element_source(stmt) {
-                    for s in &desugared {
-                        self.compile_stmt(s);
-                    }
                     return;
                 }
                 // `-> |c` / `-> $a, |c`: the capture is declared in the body
@@ -3226,7 +3088,7 @@ impl Compiler {
                     self.compile_stmt(init_stmt);
                 }
                 for s in &pre_stmts {
-                    self.compile_stmt(s);
+                    self.compile_stmt_sunk(s);
                 }
                 // Layout: [CStyleLoop] [cond..] [body..] [step..]
                 let routine_scope = self.open_routine_scope(&loop_body);
@@ -3270,7 +3132,7 @@ impl Compiler {
                 self.code.patch_loop_end(loop_idx);
                 self.close_routine_scope(routine_scope);
                 for s in &post_stmts {
-                    self.compile_stmt(s);
+                    self.compile_stmt_sunk(s);
                 }
             }
             Stmt::Call { name, args, .. } => {
@@ -3977,7 +3839,7 @@ impl Compiler {
                                 self.compile_stmt(s);
                             }
                         } else {
-                            self.compile_stmt(s);
+                            self.compile_stmt_sunk(s);
                         }
                         self.rw_tail_branch = false;
                     }
@@ -4054,7 +3916,7 @@ impl Compiler {
                             }
                             self.rw_tail_branch = false;
                         } else {
-                            self.compile_stmt(s);
+                            self.compile_stmt_sunk(s);
                         }
                     }
                 }
@@ -4103,7 +3965,7 @@ impl Compiler {
                             }
                             self.rw_tail_branch = false;
                         } else {
-                            self.compile_stmt(s);
+                            self.compile_stmt_sunk(s);
                         }
                     }
                 }
@@ -4246,7 +4108,7 @@ impl Compiler {
                 } else {
                     let saved_scope = self.push_dynamic_scope_lexical();
                     for s in body {
-                        self.compile_stmt(s);
+                        self.compile_stmt_sunk(s);
                     }
                     self.pop_dynamic_scope_lexical(saved_scope);
                 }
@@ -4482,7 +4344,7 @@ impl Compiler {
                     );
                 }
                 for s in replay.as_ref().unwrap_or(body) {
-                    self.compile_stmt(s);
+                    self.compile_stmt_sunk(s);
                 }
             }
             Stmt::Phaser {
@@ -5751,8 +5613,11 @@ impl Compiler {
                     is_temp: *is_temp,
                     slot,
                 });
-                // A read-only variable refuses the new value (`temp $x = 3`).
-                if value.is_some() && name.starts_with(|c: char| c.is_alphabetic() || c == '_') {
+                // A read-only variable refuses the new value (`temp $x = 3`),
+                // or the old one that a bare `temp $x` stores back at the end.
+                if (value.is_some() || *is_temp)
+                    && name.starts_with(|c: char| c.is_alphabetic() || c == '_')
+                {
                     self.code.emit(OpCode::CheckReadOnly(name_idx));
                 }
                 // Compile the assignment if value is provided
@@ -5928,6 +5793,11 @@ impl Compiler {
                 } else {
                     self.emit_assigned_by_name(name);
                 }
+            }
+            // A `die` is only completed by a `.resume`, which gives it `Nil`.
+            Stmt::Die(_) => {
+                self.compile_stmt(stmt);
+                self.code.emit(OpCode::LoadNil);
             }
             _ => {
                 // For genuinely valueless statements (loops, say, etc.),

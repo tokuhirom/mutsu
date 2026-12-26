@@ -504,8 +504,8 @@ pub(crate) struct Registry {
     /// registers `Holder::Item\0<id>`). Such a type is the method's own: the
     /// package's attribute types do not resolve to it (#22996).
     pub(crate) method_local_types: CowTable<HashSet<String>>,
-    /// The package a class is lexically declared in, recorded only for a
-    /// class whose compound name puts it under a package it is not declared
+    /// The package a class or package is lexically declared in, recorded only
+    /// for one whose compound name puts it under a package it is not declared
     /// inside (`module M { }` then `class M::Q { }` records `M::Q` ->
     /// `GLOBAL`). Its methods see the class-body statics of only the
     /// enclosing packages they are lexically inside (#22972).
@@ -1589,7 +1589,13 @@ impl Registry {
                 if !ordered.contains(p) {
                     ordered.push(p.clone());
                 }
-                if let Some(rps) = self.role_parents.get(p) {
+                // A role the class only does has its classes behind the parents
+                // already (`place_role_parents`).
+                let does_only = self
+                    .class_does_only_roles
+                    .get(class_name)
+                    .is_some_and(|roles| roles.contains(p));
+                if !does_only && let Some(rps) = self.role_parents.get(p) {
                     for rp in rps {
                         let rp_base = rp.split_once('[').map(|(b, _)| b).unwrap_or(rp).to_string();
                         if self.classes.contains_key(&rp_base) && !ordered.contains(&rp_base) {

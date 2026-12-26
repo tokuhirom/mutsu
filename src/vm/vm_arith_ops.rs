@@ -963,6 +963,7 @@ impl Interpreter {
             self.stack.push(crate::builtins::arith_negate(val)?);
             return Ok(());
         }
+        let val = crate::builtins::arith::datetime_as_num(val);
         let val = self.coerce_numeric_bridge_value(val)?;
         crate::vm::vm_var_ops::throw_if_failure(&val)?;
         self.stack.push(crate::builtins::arith_negate(val)?);
@@ -1010,7 +1011,8 @@ impl Interpreter {
             }
             val = self.numify_undefined_operand(val, "Numeric", None)?;
         }
-        if let ValueView::Complex(re, im) = val.view()
+        let parsed = super::vm_undefined_operands::imaginary_text(&val);
+        if let ValueView::Complex(re, im) = parsed.as_ref().unwrap_or(&val).view()
             && im != 0.0
         {
             return Err(crate::builtins::methods_0arg::complex_not_real_error(

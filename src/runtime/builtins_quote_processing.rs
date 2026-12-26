@@ -41,7 +41,7 @@ impl Interpreter {
             self.pull_nested_slurpy_seqs(arg, true)?;
         }
         crate::runtime::types::flatten_into_slurpy(rest, &mut actual_args);
-        super::sprintf::validate_sprintf_directives(&fmt, actual_args.len())?;
+        super::sprintf::validate_sprintf_call(&fmt, &actual_args)?;
         super::sprintf::validate_sprintf_arg_types(&fmt, &actual_args)?;
         self.coerce_sprintf_args(&fmt, &mut actual_args)?;
         let rendered = if z_mode {
@@ -85,6 +85,12 @@ impl Interpreter {
                 if let Some(number) = self.sprintf_number(&arg, spec, fmt, actual_args)? {
                     actual_args[idx] = number;
                 }
+                continue;
+            }
+            if arg.is_nil() {
+                let word = self
+                    .raise_resumable_warning("Use of Nil in string context", Value::str_from(""))?;
+                actual_args[idx] = Value::str(word.to_string_value());
                 continue;
             }
             // A role-mixed value is neither an `Instance` nor a `Package` view,

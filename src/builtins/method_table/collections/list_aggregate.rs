@@ -2,6 +2,7 @@
 
 use super::{Handler, MethodRow, RowFlags};
 use crate::runtime;
+use crate::value::compare::may_hold_object;
 use crate::value::{RuntimeError, Value, ValueView, const_str_eq};
 use num_bigint::BigInt as NumBigInt;
 
@@ -118,6 +119,10 @@ fn extrema(target: &Value, args: &[Value], want_max: bool) -> Option<Result<Valu
         let mut best: Option<(Value, Value)> = None;
         for (key, value) in map.iter() {
             let typed_key = map.typed_key(key);
+            // Its class may say how it is ordered.
+            if may_hold_object(&typed_key) {
+                return None;
+            }
             if best.as_ref().is_none_or(|(current, _)| {
                 let ordering = crate::runtime::compare_values(&typed_key, current);
                 (want_max && ordering > 0) || (!want_max && ordering < 0)
@@ -178,6 +183,9 @@ pub(crate) fn minmax(target: &Value, args: &[Value]) -> Option<Result<Value, Run
         ValueView::Array(items, ..) => items.to_vec(),
         _ => crate::runtime::utils::value_to_list_for_receiver(&list_target),
     };
+    if items.iter().any(may_hold_object) {
+        return None;
+    }
     Some(crate::runtime::minmax_bounds::minmax_of(items.iter()))
 }
 
@@ -217,6 +225,8 @@ pub(crate) fn is_dispatched_addend(value: &Value) -> bool {
             || crate::runtime::require_numeric_candidate(v).is_err()
             || matches!(v.view(), ValueView::Str(s)
                 if crate::runtime::str_numeric::parse_raku_str_to_numeric(&s).is_none())
+            || matches!(v.view(), ValueView::Enum { value: crate::value::EnumValue::Str(s), .. }
+                if crate::runtime::str_numeric::parse_raku_str_to_numeric(s).is_none())
     };
     dispatched(value) || (value.is_container_ref() && dispatched(&value.deref_container()))
 }

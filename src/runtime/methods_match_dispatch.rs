@@ -34,9 +34,9 @@ impl Interpreter {
                 } else if (key == "ex" || key == "exhaustive") && value.truthy() {
                     exhaustive = true;
                 } else if key == "p" || key == "pos" {
-                    anchored_pos = Some(value.to_f64() as usize);
+                    anchored_pos = Some(crate::builtins::grapheme_index::char_position(&text, value.to_f64() as usize));
                 } else if key == "c" || key == "continue" {
-                    continue_pos = Some(value.to_f64() as usize);
+                    continue_pos = Some(crate::builtins::grapheme_index::char_position(&text, value.to_f64() as usize));
                 } else if (key == "g" || key == "global") && value.truthy() {
                     global = true;
                 } else if key == "x" {
@@ -54,9 +54,12 @@ impl Interpreter {
                 }
                 continue;
             }
-            if pattern_arg.is_none() {
-                pattern_arg = Some(arg);
+            if pattern_arg.is_some() {
+                return Err(super::methods_signature_errors::builtin_method_no_match(
+                    &target, "match", args,
+                ));
             }
+            pattern_arg = Some(arg);
         }
         let Some(pattern) = pattern_arg else {
             return Ok(Value::NIL);
@@ -228,7 +231,7 @@ impl Interpreter {
             let matches: Vec<Value> = selected
                 .iter()
                 .map(|c| {
-                    Value::make_match_object_full(
+                    Value::make_match_object_full_visible(
                         c.from as i64,
                         c.to as i64,
                         &c.positional,

@@ -1,0 +1,78 @@
+//! The order `sort`, `min`, `max` and `minmax` use when the call names none:
+//! `cmp`. The pure `compare_values` is that order for built-in values; an
+//! object that stringifies or numifies through a method of its class is
+//! ordered by `Interpreter::cmp_value`, which calls the method.
+
+use crate::runtime::Interpreter;
+use crate::value::compare::may_hold_object;
+use crate::value::{RuntimeError, Value, ValueView};
+
+impl Interpreter {
+    /// Whether `value` is, or holds in a pair or a list, an object that only
+    /// `cmp_value` can order.
+    // Cost: O(n), n = nested values, with one memoized method probe an object.
+    pub(crate) fn needs_dispatched_order(&mut self, value: &Value) -> bool {
+        if !may_hold_object(value) {
+            return false;
+        }
+        let value = value.deref_container();
+        let value = value.descalarize();
+        match value.view() {
+            ValueView::Instance { class_name, .. } => {
+                self.has_user_stringifier_operand(value)
+                    || ["Bridge", "Numeric", "Num"]
+                        .into_iter()
+                        .any(|name| self.has_user_method(class_name.as_str(), name))
+                        && self.is_real_role_object(value)
+            }
+            ValueView::Pair(_, held) => self.needs_dispatched_order(held),
+            ValueView::ValuePair(key, held) => {
+                self.needs_dispatched_order(key) || self.needs_dispatched_order(held)
+            }
+            _ => value
+                .as_list_items()
+                .is_some_and(|items| items.iter().any(|item| self.needs_dispatched_order(item))),
+        }
+    }
+
+    /// `left cmp right` as a sign, or the ambiguity of a `Real` and a `Code`.
+    // Cost: that of the comparison, plus `needs_dispatched_order`'s.
+    pub(crate) fn default_order(
+        &mut self,
+        left: &Value,
+        right: &Value,
+    ) -> Result<i32, RuntimeError> {
+        if let Some(err) = crate::runtime::cmp_candidate_tie::cmp_candidate_tie(left, right) {
+            return Err(err);
+        }
+        self.order_by_cmp(left, right)
+    }
+
+    /// [`Self::default_order`] for values that no such ambiguity can meet: the
+    /// keys a `:by` answers.
+    // Cost: that of the comparison, plus `needs_dispatched_order`'s.
+    pub(crate) fn order_by_cmp(
+        &mut self,
+        left: &Value,
+        right: &Value,
+    ) -> Result<i32, RuntimeError> {
+        if self.needs_dispatched_order(left) || self.needs_dispatched_order(right) {
+            return crate::runtime::methods_collection_ops::sort::dispatched_cmp_ordering(
+                self, left, right,
+            )
+            .map(|order| order as i32);
+        }
+        Ok(crate::runtime::compare_values(left, right))
+    }
+
+    /// The Range `minmax` answers for `values`; `Inf..-Inf` for none.
+    // Cost: O(e) comparisons, e = elements, nested lists included.
+    pub(crate) fn minmax_of<'a>(
+        &mut self,
+        values: impl Iterator<Item = &'a Value>,
+    ) -> Result<Value, RuntimeError> {
+        crate::runtime::minmax_bounds::minmax_by(values, &mut |left, right| {
+            self.default_order(left, right)
+        })
+    }
+}

@@ -656,6 +656,7 @@ impl Interpreter {
         } else {
             value
         };
+        self.note_imported_core_type_name(&key, &value);
         // An exported `&EXPORT` imported *by a module being loaded* becomes
         // that module's own EXPORT for its importers (the Slangify pattern),
         // not an env-visible callable — EXPORT is special and never leaks.

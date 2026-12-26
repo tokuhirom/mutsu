@@ -89,6 +89,7 @@ fn proto_decl_named(
     is_my: bool,
     is_our: bool,
 ) -> PResult<'_, Stmt> {
+    let rest = crate::parser::stmt::sub::after_leading_name_colons(rest);
     let name_start = rest;
     // A proto rule's name takes the colon pairs a rule's does
     // (`proto token tok:sym("ab")`, #22962).

@@ -12,15 +12,17 @@ use crate::value::{SubData, Value, ValueView};
 /// Whether `data`, the callback of a `.map` over an Array, binds a sigilless
 /// parameter or a capture (`-> \x`, `-> |c`) whose container its body may
 /// write or hand on, or a `$x is rw` / `$x is raw` one it hands on: what such
-/// a body only writes goes back to the array by value
+/// a body with one parameter only writes goes back to the array by value
 /// (`eval_map_over_items_rw_into`).
 // Cost: O(p * n), p = parameters, n = AST nodes of the body.
 pub(crate) fn callback_needs_element_cells(data: &SubData) -> bool {
+    // Only a lone parameter has its value read back after the call.
+    let lone = data.param_defs.len() == 1;
     data.param_defs.iter().any(|pd| {
         let writable = pd.traits.iter().any(|t| t == "rw" || t == "raw");
         !pd.named
             && (pd.sigilless || writable && !pd.name.starts_with(['@', '%', '&']))
-            && uses_container(&data.body, &pd.name, pd.sigilless)
+            && uses_container(&data.body, &pd.name, pd.sigilless, lone)
     })
 }
 
@@ -80,12 +82,13 @@ pub(crate) fn bare_chunk(immutable: bool, chunk: &[Value]) -> crate::opcode::Bar
 }
 
 /// Whether `body` uses the parameter `name` for anything but its value; a
-/// write to a `$x` counts as a use of the value.
+/// write to a `$x` counts as a use of the value if it is the `lone` parameter.
 // Cost: O(n), n = AST nodes of the body.
-fn uses_container(body: &[Stmt], name: &str, sigilless: bool) -> bool {
+fn uses_container(body: &[Stmt], name: &str, sigilless: bool, lone: bool) -> bool {
     let mut scan = ContainerUse {
         name: name.trim_start_matches('\\'),
         sigilless,
+        writes_count: sigilless || !lone,
         in_closure: false,
         found: false,
         value_reads: Vec::new(),
@@ -103,6 +106,8 @@ struct ContainerUse<'a> {
     name: &'a str,
     /// `\x`, spelled as a bare word; else `$x`, a variable.
     sigilless: bool,
+    /// A write is a use of the container.
+    writes_count: bool,
     /// Inside a closure the body makes, which may outlive the call: any use
     /// there is one of the container.
     in_closure: bool,
@@ -227,7 +232,7 @@ impl<'ast> Visit<'ast> for ContainerUse<'_> {
                 self.note_value_read(right);
             }
             Expr::Unary { expr: operand, .. } | Expr::PostfixOp { expr: operand, .. }
-                if !self.sigilless =>
+                if !self.writes_count =>
             {
                 self.note_value_read(operand);
             }
@@ -240,7 +245,7 @@ impl<'ast> Visit<'ast> for ContainerUse<'_> {
     }
 
     fn visit_name(&mut self, name: &str, kind: NameKind) {
-        self.found |= (self.sigilless || self.in_closure)
+        self.found |= (self.writes_count || self.in_closure)
             && matches!(kind, NameKind::AssignTarget | NameKind::Term)
             && name.trim_start_matches('\\') == self.name;
     }

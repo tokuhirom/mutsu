@@ -696,7 +696,7 @@ impl Interpreter {
                     } else {
                         self.lexical_env_remap_name(p)
                     };
-                    (mapped, pre_args)
+                    (mapped, pre_args, core_default)
                 })
                 // Qualify a bare parent that names a sibling class in the current
                 // package but collides with a built-in namespace (`class X::Decode
@@ -704,7 +704,11 @@ impl Interpreter {
                 // `X::` exception namespace). Must run here, where `current_package`
                 // is the enclosing module — the child class name reaches
                 // `register_class_decl` without its module prefix.
-                .map(|(p, pre_args)| {
+                .map(|(p, pre_args, core_default)| {
+                    // No declaration or import of the name replaces it.
+                    if core_default {
+                        return (p, pre_args);
+                    }
                     let p =
                         self.qualify_class_header_parent_name(&qualified_name, &p, does_parents);
                     let p = enum_roles
@@ -1019,24 +1023,8 @@ impl Interpreter {
             // A compound name that puts the class under a package it is not
             // declared inside keeps that package's body statics out of its
             // methods (#22972).
-            let foreign_parent = crate::qualified::package_parent(qualified_sym)
-                .is_some_and(|parent| parent != current_package_sym);
-            if foreign_parent {
-                self.types
-                    .registry_mut()
-                    .class_decl_packages
-                    .insert(storage_name.clone(), current_package_sym);
-            } else if self
-                .types
-                .registry()
-                .class_decl_packages
-                .contains_key(storage_name.as_str())
-            {
-                self.types
-                    .registry_mut()
-                    .class_decl_packages
-                    .remove(&storage_name);
-            }
+            self.types
+                .note_declaring_package(&storage_name, qualified_sym, current_package_sym);
             let modifiers = crate::runtime::ClassDeclModifiers {
                 class_is_rw: *class_is_rw,
                 is_hidden: *is_hidden,
@@ -1462,7 +1450,9 @@ impl Interpreter {
                 // in-place pass keeps (it re-registers the class and composes it
                 // again), so a HOW accumulating state in `compose` would see the
                 // class composed twice (#15022).
-                if declare_how_has_compose && !is_hoisted_shell {
+                // A stub (`model Child { ... }`) only announces the name: rakudo
+                // composes the type once, at its definition (#24730).
+                if declare_how_has_compose && !is_hoisted_shell && !*is_stub {
                     self.types
                         .registry_mut()
                         .pending_class_compose

@@ -105,6 +105,7 @@ impl Interpreter {
             }
             ValueView::Array(items, ..) => Ok(Some(items.len() as i64)),
             ValueView::Seq(items) => Ok(Some(items.len() as i64)),
+            ValueView::Slip(items) => Ok(Some(items.len() as i64)),
             ValueView::LazyList(ll) => Ok(Some(
                 ll.cache
                     .lock()
@@ -131,6 +132,13 @@ impl Interpreter {
                 &crate::value::radix_numeric::coerce_to_numeric(current.clone()),
             ),
             ValueView::Package(_) => Ok(Some(0)),
+            // An object of a class derived from `Int`, `Num`, ... is its number.
+            ValueView::Instance { .. } => {
+                match crate::value::numeric_payload::numeric_subclass_payload(current) {
+                    Some(number) => Self::parse_repeat_count(&number),
+                    None => Ok(Some(0)),
+                }
+            }
             _ => Ok(Some(0)),
         }
     }

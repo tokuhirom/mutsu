@@ -324,6 +324,9 @@ pub(crate) struct MethodDef {
 #[derive(Debug, Clone)]
 pub(crate) struct ProtoMethodCtx {
     pub(crate) invocant: Value,
+    /// The class `{*}` looks for candidates from: the invocant's, or an
+    /// ancestor when `callsame`, `.*m` or `.Parent::m` reached its proto.
+    pub(crate) receiver_class: crate::symbol::Symbol,
     /// The caller's `pending_call_arg_sources` as seen at the original call
     /// site, captured before the proto body runs. `{*}` restores it so the
     /// multi-candidate selection can still tell that an argument came from a
@@ -565,6 +568,14 @@ pub(crate) enum DeferralEntry {
     /// CURRENT invocant and args (a wrapper's `callwith($other, |c)` may have
     /// replaced both), skipping only the dispatcher chain itself.
     Redispatch { name: String },
+    /// The candidates of an ancestor whose `proto method` has a body of its
+    /// own, not the proto the running method was reached through: advancing
+    /// here runs that body, and its `{*}` picks among them.
+    Proto {
+        class: crate::symbol::Symbol,
+        name: String,
+        candidates: Vec<DeferralEntry>,
+    },
     /// The method `name` of the newest role older than `after` on a value
     /// several roles are mixed into (`((5 but A) but B).m` out of `B.m`).
     /// Advancing here walks those roles on the frame's current invocant.

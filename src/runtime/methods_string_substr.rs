@@ -46,6 +46,17 @@ fn substr_cool_to_i64(val: &Value) -> Result<i64, RuntimeError> {
     )))
 }
 
+/// Whether the argument `arg` of `substr` limits the length: it is no adverb,
+/// and neither `*` nor `Inf`.
+// Cost: O(1).
+pub(super) fn is_length(arg: &Value) -> bool {
+    match arg.view() {
+        ValueView::Pair(..) | ValueView::Whatever => false,
+        ValueView::Num(length) => length != f64::INFINITY,
+        _ => true,
+    }
+}
+
 impl Interpreter {
     // Cost: O(m) amortized, m = chars of the needle, once the invocant's
     // grapheme index is cached (`$pos` is resolved through it).
@@ -84,7 +95,10 @@ impl Interpreter {
         // Positions are graphemes, like `substr` (codepoints used to be
         // counted here, so `"q\x[301]a".substr-eq("a", 1)` was False).
         let (text, idx) = crate::builtins::grapheme_index::str_and_index(&target);
-        let needle = positional[0].to_string_value();
+        let needle = match self.regex_str_coercion(&positional[0]) {
+            Some(text) => text?.to_string_value(),
+            None => positional[0].to_string_value(),
+        };
         let start = match positional.get(1) {
             None => 0,
             Some(pos) => {
@@ -130,8 +144,12 @@ impl Interpreter {
             Value::str_from_body(crate::value::StrBody::slice_of(&s, b0, b1))
         };
 
-        // Check if first arg is a Range — handle substr($str, 6..8) form
+        // Check if first arg is a Range — handle substr($str, 6..8) form.
+        // Beside a length it is a count, as any other list (`*` and `Inf` are
+        // no length).
+        let has_length = args.get(1).is_some_and(is_length);
         if let Some(first_arg) = args.first()
+            && !has_length
             && let Some((range_start, range_end)) =
                 self.substr_extract_range(first_arg, total_len)?
         {
@@ -198,13 +216,15 @@ impl Interpreter {
                     };
                     let result =
                         self.eval_call_on_value(len_val.clone(), vec![Value::int(remaining)])?;
-                    let len = match result.view() {
-                        ValueView::Int(i) => i.max(0) as usize,
-                        ValueView::Num(f) => (f as i64).max(0) as usize,
-                        ValueView::Rat(n, d) if d != 0 => (n / d).max(0) as usize,
-                        _ => 0,
-                    };
-                    (start + len).min(total_len)
+                    let len = substr_cool_to_i64(&result.deref_container())?;
+                    if len < 0 {
+                        return Ok(substr_out_of_range_failure(
+                            "Number of characters argument to substr",
+                            len,
+                            "0..^Inf",
+                        ));
+                    }
+                    start.saturating_add(len as usize).min(total_len)
                 }
                 // A `Cool` length (`"3"`, `True`, an Int-valued enum) is numified
                 // the way rakudo's `Cool.substr` candidate does. This is what
@@ -249,12 +269,7 @@ impl Interpreter {
                 // WhateverCode/Callable: call with total_len to resolve position
                 let result =
                     self.eval_call_on_value(pos.clone(), vec![Value::int(total_len as i64)])?;
-                match result.view() {
-                    ValueView::Int(i) => Ok(i),
-                    ValueView::Num(f) => Ok(f as i64),
-                    ValueView::Rat(n, d) if d != 0 => Ok(n / d),
-                    _ => Ok(0),
-                }
+                substr_cool_to_i64(&result.deref_container())
             }
             // A `Cool` offset is numified like rakudo's `Cool.substr`: `"3.7"`
             // truncates to 3 and `" 4 "` is 4, rather than failing a strict
@@ -265,6 +280,15 @@ impl Interpreter {
             | ValueView::Enum { .. }
             | ValueView::Array(..)
             | ValueView::Hash(_) => substr_cool_to_i64(pos),
+            _ if pos.is_range() => {
+                let count = crate::runtime::coerce_to_numeric(pos.clone());
+                if !count.to_f64().is_finite()
+                    || crate::builtins::methods_0arg::is_lazy_count_source(pos)
+                {
+                    return Err(RuntimeError::cannot_convert_number(f64::INFINITY, "Int"));
+                }
+                Ok(numeric_value_to_i64(&count))
+            }
             _ => Ok(pos.to_string_value().parse::<i64>().unwrap_or(0)),
         }
     }

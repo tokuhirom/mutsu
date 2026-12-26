@@ -93,8 +93,8 @@ impl Compiler {
 
     /// The target, index and kind of a slice the loop source `iterable` takes
     /// of a value (`$x[0, 1]`, `(@a[1..2])`, `$h{*}`), whose elements the loop
-    /// may write. Not a type name's parameterization, nor `%h{*}` and
-    /// `%h<a b>`, which have their own lanes.
+    /// may write. Not a type name's parameterization, nor `%h<a b>`, which has
+    /// its own lane.
     // Cost: O(d), d = parentheses around `iterable`.
     fn loop_slice_through_expression<'e>(
         &self,
@@ -114,7 +114,7 @@ impl Compiler {
         let is_slice = if *is_positional {
             Self::for_index_is_slice(index)
         } else {
-            matches!(index.as_ref(), Expr::Whatever) && !matches!(target.as_ref(), Expr::HashVar(_))
+            matches!(index.as_ref(), Expr::Whatever)
         };
         (is_slice && !names_type).then_some((target, index, *is_positional))
     }
@@ -400,7 +400,7 @@ impl Compiler {
         let (pre_stmts, loop_body, post_stmts) =
             self.expand_loop_phasers(body, label.as_deref(), collect, last_params, owns_topic);
         for s in &pre_stmts {
-            self.compile_stmt(s);
+            self.compile_stmt_sunk(s);
         }
 
         // A sigilless loop parameter is a term, stored under its term key
@@ -697,6 +697,12 @@ impl Compiler {
                             )
                         })
                         .flatten()
+                })
+                .or_else(|| {
+                    self.unit_writes
+                        .pair_values
+                        .then(|| super::list_item_cells::slipped_pairs(&normalized_iterable))
+                        .flatten()
                 });
             // `for do { $x } { $_++ }`: the variable the block answers.
             let through_block = writes_items
@@ -769,12 +775,12 @@ impl Compiler {
             }
         }
         self.suppress_list_var_alias = saved_suppress;
-        // The topic of `for @a.kv { }` is an index or an element, by turns: the
-        // items are not the source's, one for one.
-        let source_name = (has_rw
-            || !(param.is_none() && params.is_empty() && Self::for_iterable_is_kv(iterable)))
-        .then(|| Self::for_iterable_source_name(iterable))
-        .flatten();
+        // The topic of `for @a.kv { }`, or the one parameter of
+        // `for @a.kv -> \v { }`, is an index or an element, by turns: the items
+        // are not the source's, one for one, and an element is its container.
+        let source_name = (!params.is_empty() || !Self::for_iterable_is_kv(iterable))
+            .then(|| Self::for_iterable_source_name(iterable))
+            .flatten();
         if let Some(source_name) = source_name {
             // `for $b` in a block that declares `$^b` iterates the placeholder,
             // which lives under `^b`: tag that name and its slot, as the read
@@ -791,6 +797,22 @@ impl Compiler {
                 self.code
                     .emit(OpCode::TagContainerRef(source_idx, source_slot));
             }
+        }
+        // `$l := [1, 2]` after the declaration: only the binding knows whether
+        // a container is around the value.
+        if synthetic_scalar_wrap
+            && let Expr::Var(name) = iterable.peel_parens()
+            && !self.rebound_scalars.keeps_binding(name)
+        {
+            let name_idx = self.code.add_constant(Value::str(name.clone()));
+            let slot = self.local_map.get(name).copied();
+            // The tag of `for @$l`: the elements belong to what `$l` holds.
+            let tag_idx = self.code.add_constant(Value::str(format!("${name}")));
+            self.code.emit(OpCode::ForReboundSource {
+                name_idx,
+                tag_idx,
+                slot,
+            });
         }
         // If the for-loop parameter name already has a local slot (a free
         // variable's, say), tell the VM so it can keep the local in sync with
@@ -1484,7 +1506,7 @@ impl Compiler {
             self.pop_local_scope();
         }
         for s in &post_stmts {
-            self.compile_stmt(s);
+            self.compile_stmt_sunk(s);
         }
         for name in &fresh_param_names {
             if let Some(slot) = self.local_map.remove(name) {

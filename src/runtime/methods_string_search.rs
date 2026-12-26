@@ -114,6 +114,19 @@ impl Interpreter {
         } else {
             "ends-with"
         };
+        // A `Regex` is no `Cool`: no candidate takes it.
+        if args.iter().any(|arg| {
+            matches!(
+                arg.view(),
+                ValueView::Regex(..) | ValueView::RegexWithAdverbs(..)
+            )
+        }) {
+            return Err(crate::runtime::methods_signature_errors::builtin_method_no_match(
+                &target,
+                method_name,
+                args,
+            ));
+        }
         // Separate positional and named args first
         let mut positional: Vec<Value> = Vec::new();
         let mut ignore_case = false;
@@ -135,6 +148,14 @@ impl Interpreter {
                 "Cannot resolve caller {}({}:U)",
                 method_name, type_name
             )));
+        }
+        // A regex is no `Cool`, and no candidate takes one.
+        if positional.first().is_some_and(Self::is_regex_like_value) {
+            return Err(super::methods_signature_errors::builtin_method_no_match(
+                &target,
+                method_name,
+                args,
+            ));
         }
         let needle = positional
             .first()

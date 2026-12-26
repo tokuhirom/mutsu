@@ -58,7 +58,7 @@ impl Interpreter {
     /// to the classes behind `owner`, as they do in a plain call that reached
     /// `owner`'s method.
     // Cost: as `push_method_dispatch_frame` plus the method's own body.
-    fn run_method_of_mro_level(
+    pub(super) fn run_method_of_mro_level(
         &mut self,
         receiver_class: &str,
         (owner, def): (Symbol, MethodDef),
@@ -72,6 +72,16 @@ impl Interpreter {
         } else {
             receiver_class
         };
+        if def.is_multi
+            && let Some(result) =
+                self.run_proto_from_class(&invocant, deferral_class, method, &args)
+        {
+            let attrs = match invocant.view() {
+                ValueView::Instance { attributes, .. } => attributes.to_map(),
+                _ => attrs,
+            };
+            return result.map(|value| (value, attrs));
+        }
         let pushed = self.push_method_dispatch_frame(
             deferral_class,
             method,
@@ -217,6 +227,12 @@ impl Interpreter {
             });
             if method_exists {
                 return Err(self.user_method_no_match(&target, &own_class, method, &args));
+            }
+            // A `FALLBACK` is no candidate of `.+` and `.*`.
+            if self.has_user_method(&own_class, "FALLBACK")
+                && !self.value_can_method(&target, method)
+            {
+                return Err(make_method_not_found_error(method, &own_class, false));
             }
         }
 
@@ -380,6 +396,8 @@ impl crate::runtime::type_state::TypeState {
             None => return Ok(None),
         };
         super::Interpreter::unhandled_failure_error(&shape_val)?;
+        let shape_val =
+            crate::value::numeric_payload::numeric_subclass_payload(&shape_val).unwrap_or(shape_val);
         let dims_vals = if let Some(items) = shape_val.as_list_items() {
             items.to_vec()
         } else {
@@ -420,6 +438,7 @@ impl crate::runtime::type_state::TypeState {
             // and native-array element type-checking dies "Cannot unbox a Pair").
             let dim = dim.deref_container();
             super::Interpreter::unhandled_failure_error(&dim)?;
+            let dim = crate::value::numeric_payload::numeric_subclass_payload(&dim).unwrap_or(dim);
             let dim = super::count_argument::count_as_real(&dim)?.unwrap_or(dim);
             let n = match dim.view() {
                 ValueView::Int(i) if i > 0 => i as usize,

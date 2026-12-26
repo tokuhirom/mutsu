@@ -1995,7 +1995,7 @@ impl Interpreter {
                 // (`my Bool @a = Nil` -> `Array[Bool].new(Bool)`). Rewrite the
                 // bare Nil into a single-element `[Nil]` so the element coercion
                 // below turns it into that type object.
-                if self.is_definite_constraint(&constraint) {
+                if self.constraint_refuses_nil(&constraint) {
                     let err = runtime::utils::type_check_assignment_typed_error(
                         name,
                         &constraint,
@@ -2316,7 +2316,7 @@ impl Interpreter {
                         if crate::vm::vm_var_assign_nil_decay::is_destructure_staging_temp(name) {
                             runtime::utils::coerce_to_staging_array(other)
                         } else {
-                            runtime::coerce_to_array(other)
+                            crate::vm::vm_var_assign_ops::array_for_target(&current, other)
                         }
                     }
                 }
@@ -2431,7 +2431,7 @@ impl Interpreter {
                 && !assigned_has_own_shape
             {
                 let lhs_current = self.locals[idx].deref_container();
-                let items = runtime::value_to_list(&assigned);
+                let items = crate::vm::vm_var_assign_ops::shaped_source_items(&assigned);
                 let item_count = items.len();
                 let mut shaped_items: Vec<Value> =
                     crate::vm::vm_var_assign_ops::shaped_assign_items(items, shape[0])?;
@@ -2570,7 +2570,7 @@ impl Interpreter {
             && name_is_attr_twigil(&code.locals[idx])
             && self
                 .self_attr_bound_cell_constraint(&code.locals[idx])
-                .is_some_and(|tc| self.is_definite_constraint(&tc));
+                .is_some_and(|tc| self.constraint_refuses_nil(&tc));
         // A container with a custom descriptor (ADR-20492) maps the `Nil` to
         // `$desc.default` itself, in its store protocol
         // (`cell_store_descriptor_hook`), so none of the resets below apply.
@@ -2712,7 +2712,7 @@ impl Interpreter {
                     })
                 })
                 .flatten()
-                .filter(|tc| !val.is_nil() || self.is_definite_constraint(tc)),
+                .filter(|tc| !val.is_nil() || self.constraint_refuses_nil(tc)),
         };
         let constraint: Option<&str> = match &declared_view {
             Some(ValueView::Str(tc)) => Some(tc.as_str()),
@@ -2750,7 +2750,7 @@ impl Interpreter {
             {
                 val = stored?;
             }
-            if val.is_nil() && self.is_definite_constraint(constraint) {
+            if val.is_nil() && self.constraint_refuses_nil(constraint) {
                 // A plain reassignment (not a `my` declaration at all) or a `my`
                 // declaration whose explicit initializer evaluated to Nil is a
                 // genuine failing assignment, not a missing initializer — only a
@@ -3964,9 +3964,14 @@ impl Interpreter {
                     None
                 },
                 value_type,
+                // A bound container keeps the key type it came with.
                 key_type: if name.starts_with('%') {
-                    old_hash_key_type
-                        .or_else(|| self.slot_hash_key_constraint(code, idx, name, name_sym))
+                    let key_type = if is_bind {
+                        crate::runtime::hash_key_type_of(&self.locals[idx])
+                    } else {
+                        old_hash_key_type
+                    };
+                    key_type.or_else(|| self.slot_hash_key_constraint(code, idx, name, name_sym))
                 } else {
                     None
                 },

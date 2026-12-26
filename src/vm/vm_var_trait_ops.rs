@@ -620,6 +620,18 @@ impl Interpreter {
                 if let Some(v) = current_val.as_ref() {
                     self.reify_map_grep_seq(v)?;
                 }
+                // `my %s is SetHash = Int`: no `STORE` takes an undefined list.
+                if let Some(init) = stashed_init
+                    .as_ref()
+                    .filter(|init| matches!(init.view(), ValueView::Nil | ValueView::Package(_)))
+                {
+                    let empty = self.try_compiled_method_or_interpret(
+                        Value::array(Vec::new()),
+                        base_trait,
+                        Vec::new(),
+                    )?;
+                    crate::runtime::quanthash_store::refuse_undefined_store(Some(&empty), init)?;
+                }
                 let has_init_values = match current_val.as_ref().map(Value::view) {
                     Some(ValueView::Hash(h)) => !h.is_empty(),
                     Some(ValueView::Array(a, _)) => !a.is_empty(),
@@ -1283,10 +1295,7 @@ impl Interpreter {
         init_source: Option<Value>,
     ) -> Result<(), RuntimeError> {
         let init_values: Vec<Value> = match init_source.as_ref().map(Value::view) {
-            Some(ValueView::Hash(h)) if !h.is_empty() => h
-                .iter()
-                .map(|(k, v)| Value::pair(k.clone(), v.clone()))
-                .collect(),
+            Some(ValueView::Hash(h)) if !h.is_empty() => hash_items_as_pairs(&h),
             Some(ValueView::Array(a, _)) if !a.is_empty() => a.iter().cloned().collect(),
             Some(ValueView::Seq(s)) if !s.is_empty() => s.iter().cloned().collect(),
             Some(ValueView::Slip(s)) if !s.is_empty() => s.iter().cloned().collect(),
@@ -1492,18 +1501,23 @@ fn custom_container_store_arg(raw: Option<Value>, coerced: Option<Value>) -> Opt
         // its own identity so a typed single-positional `STORE(Str $x)`
         // binds the scalar rather than a 1-element list.
         // An object hash (`:{ $obj => 1 }`) keeps its key objects.
-        ValueView::Hash(h) => Some(Value::array(
-            h.iter()
-                .map(
-                    |(k, v)| match h.original_keys.as_ref().and_then(|o| o.get(k.as_str())) {
-                        Some(key) => Value::value_pair(key.clone(), v.clone()),
-                        None => Value::pair(k.clone(), v.clone()),
-                    },
-                )
-                .collect(),
-        )),
+        ValueView::Hash(h) => Some(Value::array(hash_items_as_pairs(&h))),
         ValueView::Seq(s) => Some(Value::array(s.iter().cloned().collect())),
         ValueView::Slip(s) => Some(Value::array(s.iter().cloned().collect())),
         _ => Some(value),
     }
+}
+
+/// The entries of `hash` as the Pairs that would build it. An object hash
+/// (`my %h{Any}`) gives its key objects, not the names it files them under.
+// Cost: O(n), n = entries.
+fn hash_items_as_pairs(hash: &crate::value::HashData) -> Vec<Value> {
+    hash.iter()
+        .map(
+            |(k, v)| match hash.original_keys.as_ref().and_then(|o| o.get(k.as_str())) {
+                Some(key) => Value::value_pair(key.clone(), v.clone()),
+                None => Value::pair(k.clone(), v.clone()),
+            },
+        )
+        .collect()
 }

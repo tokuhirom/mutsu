@@ -92,6 +92,34 @@ thread_local! {
         RefCell::new(HashMap::new());
 }
 
+thread_local! {
+    /// A module's own types spelled like a native one (`my subset int8 of
+    /// Int`) that its `sub EXPORT` hook may hand out, by module name.
+    static SCANNED_HOOK_NATIVE_NAMED_TYPES: RefCell<HashMap<String, Rc<[String]>>> =
+        RefCell::new(HashMap::new());
+}
+
+/// Record the native-named types of its own the scan of `module` found
+/// beside a `sub EXPORT` hook.
+// Cost: O(n), n = length of `module`.
+pub(super) fn record_hook_native_named_types(module: &str, names: &[String]) {
+    SCANNED_HOOK_NATIVE_NAMED_TYPES.with(|m| {
+        let mut map = m.borrow_mut();
+        if names.is_empty() {
+            map.remove(module);
+        } else {
+            map.insert(module.to_string(), names.into());
+        }
+    });
+}
+
+/// `module`'s own types spelled like a native one that its `sub EXPORT` hook
+/// may hand out, when a `use` of it was parsed.
+// Cost: O(n), n = length of `module`.
+pub fn scanned_hook_native_named_types(module: &str) -> Option<Rc<[String]>> {
+    SCANNED_HOOK_NATIVE_NAMED_TYPES.with(|m| m.borrow().get(module).cloned())
+}
+
 /// Record the hook type keys the scan of `module` found.
 // Cost: O(n), n = length of `module`.
 pub(super) fn record_hook_type_keys(module: &str, keys: &[String]) {

@@ -454,6 +454,7 @@ impl Interpreter {
         // gate, not whether any module imported any alias at all.
         if self.has_type_capture_binding(constraint)
             || self.types.package_type_aliases.contains_name(constraint)
+            || self.types.core_type_name_is_imported(constraint)
         {
             return false;
         }

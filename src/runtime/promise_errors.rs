@@ -38,6 +38,19 @@ impl Interpreter {
             .unwrap_or(ex)
     }
 
+    /// [`promise_cause_value`], with an object that is no exception wrapped in
+    /// the `X::AdHoc` whose message is the object's `Str`.
+    // Cost: O(m), m = the class's MRO length; else as `promise_cause_value`.
+    pub(crate) fn broken_promise_cause(&mut self, reason: Value) -> Value {
+        if !matches!(reason.view(), ValueView::Instance { .. })
+            || self.types.value_is_exception_instance(&reason)
+        {
+            return promise_cause_value(reason);
+        }
+        let attrs = HashMap::from([("payload".to_string(), reason)]);
+        Value::make_instance(crate::sym!("X::AdHoc"), attrs)
+    }
+
     /// Give `ex` the current throw-site backtrace if it does not already have
     /// one. Returns a copy; the original instance is left untouched so an
     /// alias (here: the promise's stored cause) does not gain a backtrace.
@@ -85,9 +98,15 @@ pub(crate) fn promise_cause_value(reason: Value) -> Value {
     if is_exception_object(&reason) {
         return reason;
     }
-    let text = reason.to_string_value();
+    adhoc_of(reason)
+}
+
+/// An `X::AdHoc` whose payload is `payload`.
+// Cost: O(n), n = the payload's string length.
+pub(crate) fn adhoc_of(payload: Value) -> Value {
+    let text = payload.to_string_value();
     let mut attrs = HashMap::new();
-    attrs.insert("payload".to_string(), reason);
+    attrs.insert("payload".to_string(), payload);
     attrs.insert("message".to_string(), Value::str(text));
     Value::make_instance(crate::sym!("X::AdHoc"), attrs)
 }

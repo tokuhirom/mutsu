@@ -130,10 +130,7 @@ pub fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
                 }
                 // `:($x = 1 X 5)`
                 if !param_defs.is_empty() && !r3.is_empty() {
-                    return Err(PError::fatal_at(
-                        "X::Syntax::Malformed: Malformed parameter".to_string(),
-                        r3,
-                    ));
+                    return Err(PError::malformed("parameter", r3));
                 }
             }
             Err(err) if err.is_fatal() => return Err(err),
@@ -377,7 +374,7 @@ pub fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
         // A negated pair may not carry an argument: `:!foo(3)` is
         // X::Syntax::NegatedPair ("Argument not allowed on negated pair").
         if rest.starts_with(['(', '<', '[', '{']) {
-            return Err(negated_pair_value(name));
+            return Err(negated_pair_value(name).or_at(&rest[1..]));
         }
         return Ok((
             rest,

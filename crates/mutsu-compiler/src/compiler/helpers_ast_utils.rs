@@ -186,7 +186,7 @@ impl Compiler {
     ) -> bool {
         let method = method_name.resolve();
         if !crate::compile_shared::vivifies_undefined_receiver(method.as_str())
-            || matches!(method.as_str(), "ASSIGN-KEY" | "BIND-KEY")
+            || matches!(method.as_str(), "ASSIGN-KEY" | "BIND-KEY" | "ASSIGN-POS")
         {
             return false;
         }
@@ -214,7 +214,7 @@ impl Compiler {
     ) -> bool {
         let method = method_name.resolve();
         if !crate::compile_shared::vivifies_undefined_receiver(method.as_str())
-            || matches!(method.as_str(), "ASSIGN-KEY" | "BIND-KEY")
+            || matches!(method.as_str(), "ASSIGN-KEY" | "BIND-KEY" | "ASSIGN-POS")
         {
             return false;
         }
@@ -819,12 +819,14 @@ impl Compiler {
             }) = crate::ast::package_header::declaration(stmt)
                 && !crate::qualified::is_qualified(*name)
             {
-                // Inside another package the storage name has that one's too.
-                let storage = (*is_my
-                    && *decl_id != 0
-                    && self.runtime_current_package() == "GLOBAL"
-                    && !self.in_unit_package)
-                    .then(|| format!("{name}\u{0}{decl_id}"));
+                // The export machinery finds `EXPORT` by its plain name.
+                let plain = name.with_str(|name| matches!(name, "EXPORT" | "EXPORTHOW"));
+                let storage = (*is_my && *decl_id != 0 && !plain).then(|| {
+                    let qualified = self.qualify_package_name(name.as_str());
+                    format!("{qualified}\u{0}{decl_id}")
+                });
+                let full = (!*is_my && !self.current_package.contains("::&"))
+                    .then(|| self.declared_type_name(name.as_str(), false));
                 let frame = match self.pending_scope_frame.as_mut() {
                     Some(frame) => frame,
                     None => std::rc::Rc::make_mut(&mut self.local_scopes[scope]),
@@ -833,6 +835,9 @@ impl Compiler {
                     frame.note_type_ahead(name.as_str(), None);
                     if let Some(storage) = storage {
                         frame.note_lexical_package(name.as_str(), storage);
+                    }
+                    if let Some(full) = full {
+                        frame.note_open_package(name.as_str(), full);
                     }
                 }
             }

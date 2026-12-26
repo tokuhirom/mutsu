@@ -85,7 +85,11 @@ impl Interpreter {
                 keep.retain(|&i| char_indices[i].0 >= c);
             }
             if let Some(p) = pos_start {
-                keep.retain(|&i| char_indices[i].0 == p);
+                // With `:g` the ones after it count too.
+                keep.retain(|&i| char_indices[i].0 >= p);
+                if keep.first().is_none_or(|&i| char_indices[i].0 != p) {
+                    keep.clear();
+                }
             }
             if !global && nth.is_none() && x_count.is_none() {
                 keep.truncate(1);

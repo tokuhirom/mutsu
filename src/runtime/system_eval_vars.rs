@@ -245,6 +245,9 @@ pub(crate) fn place_undeclared_variable(
     else {
         return err;
     };
+    if class_name.as_str() == "X::Syntax::InfixInTermPosition" {
+        return super::type_name_place::place_type_name(err, Some(source));
+    }
     if class_name.as_str() != "X::Undeclared" || attributes.contains_key("pre") {
         return err;
     }
@@ -253,10 +256,16 @@ pub(crate) fn place_undeclared_variable(
     };
     let from = err.line().map_or(0, |line| super::type_name_place::line_offset(source, line));
     let used = first_use(&source[from..], &symbol).map(|at| from + at);
-    let Some(at) = used.or_else(|| first_use(source, &symbol)) else {
+    // `$::x` is the variable `$x`.
+    let qualified = || {
+        let (sigil, name) = symbol.split_at_checked(1)?;
+        first_use(source, &[sigil, "::", name].concat())
+    };
+    let Some(at) = used.or_else(|| first_use(source, &symbol)).or_else(qualified) else {
         return err;
     };
     let line = 1 + source[..at].matches('\n').count();
+    let at = super::undeclared_place::shown(source, at);
     let pos = source[..at].chars().count();
     let (pre, post) = crate::source_excerpt::prepost_of_pos(source, pos);
     attributes.store_through_container("line", Value::int(line as i64));
@@ -267,7 +276,13 @@ pub(crate) fn place_undeclared_variable(
     err.set_code(Some(crate::value::RuntimeErrorCode::ParseGeneric));
     err.set_line(Some(line));
     let line_start = source[..at].rfind('\n').map_or(0, |nl| nl + 1);
-    err.set_column(Some(source[line_start..at].chars().count() + 1));
+    let column = source[line_start..at].chars().count() + 1;
+    err.set_column(Some(column));
+    // The end of the line before: `say 1,` and the variable on the next one.
+    let shown = 1 + source[..at].matches('\n').count();
+    if shown != line {
+        err.set_echo_position(shown, column);
+    }
     err.set_parse_pos(pos);
     err
 }

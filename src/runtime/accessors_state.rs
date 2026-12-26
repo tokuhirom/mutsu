@@ -12,10 +12,14 @@ impl Interpreter {
             // `SubData` shares these behind an `Arc` (see `SubData::params`);
             // this accessor hands back an owned, caller-mutable pair.
             ValueView::Sub(data) => (data.params.to_vec(), data.param_defs.to_vec()),
-            ValueView::Routine { name, is_regex: true, .. }
+            ValueView::Routine { package, name, is_regex: true, .. }
                 if let Some(declared) = self
-                    .resolve_token_defs(name.as_str())
-                    .and_then(|defs| defs.first().map(|def| def.param_defs.clone())) =>
+                    .types
+                    .regex_routine_defs(package, name)
+                    .or_else(|| self.resolve_token_defs(name.as_str()))
+                    .and_then(|defs| defs.first().map(|def| def.param_defs.clone()))
+                    // A `proto token` declares no parameters of its own here.
+                    .or_else(|| Some(Vec::new().into())) =>
             {
                 let defs = crate::runtime::methods_regex_routine::regex_routine_param_defs(&declared);
                 (defs.iter().map(|def| def.name.clone()).collect(), defs)
@@ -143,6 +147,11 @@ impl Interpreter {
             }
         }
 
+        // `.count` of a routine with a slurpy is `Inf`, a Num.
+        let slurps = param_defs
+            .iter()
+            .any(|pd| crate::value::signature::is_capture_param(pd) || pd.slurpy && pd.name.starts_with('@'));
+        let count = if slurps { "Num" } else { "Int" };
         let left_return_type = self.callable_return_type(&left);
         let mut env = crate::env::Env::new();
         env.insert("__mutsu_compose_left".to_string(), left);
@@ -157,7 +166,7 @@ impl Interpreter {
 
         let composed = Value::make_sub_with_id(
             crate::sym!(""),
-            crate::sym!("<composed>"),
+            crate::sym!(""),
             params,
             param_defs,
             Vec::new(),
@@ -169,7 +178,7 @@ impl Interpreter {
         // Its exposed signature accepts a capture; arity and count still come
         // from the right operand's actual call parameters.
         let role_name = format!(
-            "FakeSignature[Int,Int,{}]",
+            "FakeSignature[Int,{count},{}]",
             left_return_type.as_deref().unwrap_or("Mu")
         );
         let signature = crate::value::signature::make_signature_value_with_owner(
@@ -1669,11 +1678,11 @@ impl Interpreter {
         let (all_candidates, unmatched) =
             self.matched_deferral_candidates(receiver_class, method_name, args, invocant, None)?;
         let mut remaining = Vec::new();
-        let mut skipped = false;
+        let mut winner = None;
         for (owner, def) in all_candidates {
             let fp = self.caches.method_def_fingerprint(&def);
-            if !skipped && fp == chosen_fp {
-                skipped = true;
+            if winner.is_none() && fp == chosen_fp {
+                winner = Some((owner, def));
                 continue;
             }
             if self.types.should_skip_defer_method_candidate(receiver_class, owner.as_str()) {
@@ -1686,7 +1695,7 @@ impl Interpreter {
                 wraps_spliced: false,
             });
         }
-        Ok(remaining)
+        Ok(self.put_candidates_behind_protos(winner.as_ref(), method_name, remaining))
     }
 
     /// ADR-0019 E9b-2: build and push the SINGLE wrap-prefixed

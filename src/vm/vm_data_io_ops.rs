@@ -15,7 +15,12 @@ fn needs_method_dispatch(v: &Value) -> bool {
         // (`sub f(\x) is raw { x }; say f($obj)` printed `Thing()`).
         ValueView::ContainerRef(_) | ValueView::ContainerView(_) => true,
         // `for $seq { print $_ }` binds the itemized Seq (#24074).
-        ValueView::Scalar(inner) if inner.is_seq_value() => needs_method_dispatch(inner),
+        // `my @b := $obj` holds the item `$obj` is.
+        ValueView::Scalar(inner)
+            if inner.is_seq_value() || matches!(inner.view(), ValueView::Instance { .. }) =>
+        {
+            needs_method_dispatch(inner)
+        }
         ValueView::Instance { .. }
         | ValueView::CustomType { .. }
         | ValueView::CustomTypeInstance(_)
@@ -163,6 +168,7 @@ fn element_needs_method_dispatch_seen(
         }
         ValueView::Slip(items) => items.iter().any(&mut probe),
         ValueView::Hash(map) => map.values().any(&mut probe),
+        ValueView::Junction { values, .. } => values.iter().any(&mut probe),
         ValueView::Pair(_, val) => probe(val),
         ValueView::ValuePair(k, val) => probe(k) || probe(val),
         // A Range element gists its endpoints: an object endpoint

@@ -318,6 +318,17 @@ impl Interpreter {
         )
     }
 
+    /// The container behind the `is rw` accessor `method` of the object `item`.
+    // Cost: as [`Self::rw_accessor_container`].
+    fn hyper_accessor_cell(&mut self, item: &Value, method: &str) -> Option<Value> {
+        let object = item.deref_container();
+        let ValueView::Instance { class_name, .. } = object.view() else {
+            return None;
+        };
+        let class_name = class_name.resolve();
+        self.rw_accessor_container(&object, &class_name, method)
+    }
+
     /// The `HyperMethodCall` body for an already-resolved method name;
     /// `HyperMethodCallDynamic` delegates a run-time method name here and owns
     /// only the Callable form (#9454). Stack: `[.., target, args...]`.
@@ -546,7 +557,15 @@ impl Interpreter {
         // `>>++` / `>>--` steps each element's container (#23155).
         let steps_container = matches!(method.as_str(), "postfix:<++>" | "postfix:<-->");
         let bare_elements = steps_container && hash_keys.is_none() && holds_bare_elements(&target);
+        // An Array of the results has containers of its own.
+        let wants_accessors = wants_cells
+            && args.is_empty()
+            && !matches!(target.view(), ValueView::Array(_, kind) if kind.is_real_array());
         for (idx, item) in items.iter_mut().enumerate() {
+            if wants_accessors && let Some(cell) = self.hyper_accessor_cell(item, &method) {
+                results.push(cell);
+                continue;
+            }
             // A missing element (`@a»[2]»++`): the step creates it.
             if steps_container && item.is_hash_entry_ref_value() {
                 let old = Self::normalize_incdec_source(item.hash_entry_read());
@@ -1183,16 +1202,14 @@ impl Interpreter {
         // Preserve the container type of the target: Array->Array, List->List.
         // Nodal methods (applied at the node level) always yield a List, even
         // when hypered over an Array (e.g. `[[2,3],[4,5]]>>.reverse` is a List).
-        let result_kind = match target.view() {
-            ValueView::Array(_, kind) if kind.is_real_array() && !method_is_nodal => {
-                ArrayKind::Array
-            }
-            _ => ArrayKind::List,
+        let result = self.hyper_array_answer(&target, results, method_is_nodal)?;
+        // `@objects».size` is an Array of its own: a store in it leaves the
+        // attributes alone.
+        let result = if wants_cells {
+            result.own_element_containers()
+        } else {
+            result
         };
-        let result = Value::array_with_kind(
-            crate::gc::Gc::new(crate::value::ArrayData::new(results)),
-            result_kind,
-        );
         // A per-element native method raised a resumable warn: re-raise it once,
         // carrying the whole hyper result as the resume value, so an enclosing
         // `CONTROL { .resume }` (or the default warn handler) resumes the entire
@@ -1781,17 +1798,45 @@ impl Interpreter {
             return Ok(());
         }
         // Preserve the container type of the target: Array->Array, List->List
-        let result_kind = match target.view() {
-            ValueView::Array(_, kind) if kind.is_real_array() && !callable_is_nodal => {
-                ArrayKind::Array
+        let result = self.hyper_array_answer(&target, results, callable_is_nodal)?;
+        self.stack.push(result);
+        Ok(())
+    }
+
+    /// The list of `results` a hyper over `target` answers: an Array for an
+    /// Array, a List for a List or a `nodal` call. An `Array[T]` gives an
+    /// `Array[T]` when it can hold every result, and a List otherwise.
+    // Cost: O(1) for an untyped target; else O(n) type checks, n = results.
+    fn hyper_array_answer(
+        &mut self,
+        target: &Value,
+        results: Vec<Value>,
+        nodal: bool,
+    ) -> Result<Value, RuntimeError> {
+        let mut data = crate::value::ArrayData::new(results);
+        let kind = match target.view() {
+            ValueView::Array(source, kind) if kind.is_real_array() && !nodal => {
+                match source.value_type.as_deref() {
+                    Some(of) if !crate::native_types::is_native_type_name(of) => {
+                        let mut fits = true;
+                        for result in data.iter() {
+                            fits = fits
+                                && self.declared_type_accepts(of, &result.deref_container())?;
+                        }
+                        if fits {
+                            data.value_type = source.value_type.clone();
+                            data.declared_type = source.declared_type.clone();
+                            ArrayKind::Array
+                        } else {
+                            ArrayKind::List
+                        }
+                    }
+                    _ => ArrayKind::Array,
+                }
             }
             _ => ArrayKind::List,
         };
-        self.stack.push(Value::array_with_kind(
-            crate::gc::Gc::new(crate::value::ArrayData::new(results)),
-            result_kind,
-        ));
-        Ok(())
+        Ok(Value::array_with_kind(crate::gc::Gc::new(data), kind))
     }
 }
 

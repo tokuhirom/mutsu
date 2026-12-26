@@ -391,6 +391,7 @@ impl Interpreter {
                 Ok(None)
             }
             ValueView::Package(_) | ValueView::Nil => self.undefined_element_str(value),
+            _ if value.is_regex_shape() => self.regex_str_coercion(value).transpose(),
             // A nested itemized list, hash or pair renders its own elements.
             ValueView::Array(..)
             | ValueView::Hash(_)
@@ -524,6 +525,9 @@ impl Interpreter {
     // Cost: O(n), n = elements reached through the descended Seqs and Lists.
     pub(crate) fn touch_flat_operand(&mut self, v: &Value) -> Result<(), RuntimeError> {
         match v.view() {
+            // A list of containers (`$x, (1, 2).map: ...`) hands `.grep` and
+            // `.flat` its elements in cells, which `flat_val` looks through.
+            ValueView::ContainerRef(_) => self.touch_flat_operand(&v.deref_container())?,
             ValueView::Seq(body) | ValueView::HyperSeq(body) | ValueView::RaceSeq(body) => {
                 if matches!(
                     body.view(),

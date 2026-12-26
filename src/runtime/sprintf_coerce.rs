@@ -136,7 +136,7 @@ impl Interpreter {
 
 /// The character `%c` prints for the number `n`.
 // Cost: O(1).
-fn code_point(n: &Value) -> Option<char> {
+pub(super) fn code_point(n: &Value) -> Option<char> {
     let n = n.to_f64().trunc();
     (0.0..=f64::from(u32::from(char::MAX)))
         .contains(&n)

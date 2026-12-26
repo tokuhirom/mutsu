@@ -75,6 +75,10 @@ impl Compiler {
             if let Some(constraint) = &pd.type_constraint {
                 if let Some(registered) = self.written_param_type(constraint) {
                     pd.code.set_written_type(registered);
+                } else if let Some(qualified) = self.written_qualified_type(
+                    crate::value::missing_param::strip_type_smiley(constraint).0,
+                ) {
+                    pd.code.set_written_type(&qualified);
                 } else if constraint.contains('[')
                     && let Some(written) = self.written_type_text(constraint, true)
                 {
@@ -98,7 +102,7 @@ impl Compiler {
         // A role body's types may be per composition, and a type capture
         // binds the spelling itself.
         // `P::I` is a type a scope declares by that spelling (#24689).
-        let compound = base.contains("::");
+        let head = base.split_once("::").map(|(head, _)| head);
         if self.in_role_body
             || base.contains(['\u{0}', '[', '(', '{', ' '])
             || base.replace("::", "").contains(':')
@@ -117,9 +121,11 @@ impl Compiler {
             // The scopes around a declaration's own chunk (the default of an
             // attribute or a parameter).
             .chain(self.declaring_scopes.iter().rev())
-            .find_map(|frame| match compound {
-                true => frame.names_type(base).then(|| frame.declared_type(base)),
-                false => frame.type_in_scope(base),
+            .find_map(|frame| match head {
+                Some(_) if frame.names_type(base) => Some(frame.declared_type(base)),
+                // A nearer `P` hides the one the outer `P::I` is in.
+                Some(head) => frame.names_type(head).then_some(None),
+                None => frame.type_in_scope(base),
             })
             .flatten()
     }
@@ -153,21 +159,17 @@ impl Compiler {
 
     /// The registered name of the qualified `name` (`P::I`) in code nested in
     /// the unit, when its head is nothing a scope around it declares as a
-    /// lexical: the type the scope declares by that spelling, or the one of
-    /// that name in `GLOBAL`. The caller may have a `my package P` (#24689).
+    /// lexical: the type the scope declares by that spelling, the one of the
+    /// plain package `P` it declares, or the one of that name in `GLOBAL`. The caller may have a `my package P` (#24689).
     // Cost: O(s * |name|), s = scope frames.
     fn written_qualified_type(&self, name: &str) -> Option<String> {
         let (head, _) = name.split_once("::")?;
-        let nested = !self.enclosing_scopes.is_empty() || !self.declaring_scopes.is_empty();
         // The `::` of `term:<Foo::Bar>` qualifies nothing.
         let identifiers = name
             .chars()
             .all(|c| c.is_alphanumeric() || matches!(c, ':' | '_' | '-' | '\''));
-        if !nested
-            || !identifiers
+        if !identifiers
             || head.is_empty()
-            || self.runtime_current_package() != "GLOBAL"
-            || self.in_unit_package
             || self.names_sigilless_binding(head)
             || self.class_body_types.contains_key(head)
         {
@@ -179,16 +181,27 @@ impl Compiler {
             .rev()
             .chain(self.enclosing_scopes.iter().rev())
             .chain(self.declaring_scopes.iter().rev());
-        if let Some(frame) = frames.clone().find(|frame| frame.names_type(name)) {
-            return frame.declared_type(name).map(str::to_string);
-        }
         let term = crate::term_names::term_key(head);
-        let lexical = frames.any(|frame| {
-            frame.names_type(head)
+        // The nearest scope that declares `P::I` or `P`.
+        let Some(frame) = frames.find(|frame| {
+            frame.names_type(name)
+                || frame.names_type(head)
                 || frame.lexical_package(head).is_some()
                 || frame.contains_key(&term)
-        });
-        (!lexical).then(|| name.to_string())
+        }) else {
+            // The running package may have its own under a longer name.
+            let in_global = self.runtime_current_package() == "GLOBAL" && !self.in_unit_package;
+            return in_global.then(|| name.to_string());
+        };
+        if let Some(registered) = frame.declared_type(name) {
+            return Some(registered.to_string());
+        }
+        // A plain `package P` has its types under its full name, a lexical one
+        // under its storage name.
+        let package = frame
+            .lexical_package(head)
+            .or_else(|| frame.package_named(head))?;
+        Some(format!("{package}{}", &name[head.len()..]))
     }
 
     /// Seed a recompile of `origin`'s body with the types its bare words, and
@@ -217,6 +230,11 @@ impl Compiler {
             }
             let owner = match self.written_type_word(head) {
                 Some(owner) => format!("{owner}::{member}"),
+                // A word of the mainline is read where nothing but its own
+                // scopes can hide `A`.
+                None if self.enclosing_scopes.is_empty() && self.declaring_scopes.is_empty() => {
+                    return None;
+                }
                 None => self.written_qualified_type(base)?,
             };
             return Some(format!("{owner}{}", smiley.unwrap_or_default()));
@@ -287,7 +305,30 @@ impl Compiler {
         if spec.contains('[') {
             return self.written_type_text(spec, true);
         }
-        self.written_param_type(spec).map(str::to_string)
+        self.written_param_type(spec)
+            .map(str::to_string)
+            .or_else(|| {
+                let (base, _) = crate::value::missing_param::strip_type_smiley(spec);
+                self.written_qualified_type(base)
+            })
+    }
+
+    /// The registered name of the type `name` (`P::I`) names when the nearest
+    /// scope that declares `P` has a `my package P`.
+    // Cost: O(s), s = scope frames.
+    pub(super) fn written_lexical_member(&self, name: &str) -> Option<String> {
+        let (head, member) = name.split_once("::")?;
+        if head.is_empty() || member.contains(':') && !member.contains("::") {
+            return None;
+        }
+        let frame = self
+            .local_scopes
+            .iter()
+            .rev()
+            .chain(self.enclosing_scopes.iter().rev())
+            .chain(self.declaring_scopes.iter().rev())
+            .find(|frame| frame.names_type(head) || frame.lexical_package(head).is_some())?;
+        Some(format!("{}::{member}", frame.lexical_package(head)?))
     }
 
     /// Declare, in the unit's root scope, the types a declaration composed
@@ -693,7 +734,7 @@ impl Compiler {
 }
 
 /// Record in `frame` each type a bare word of `code`, or of a closure in it,
-/// names, and in `over_terms` those spelled like a variable or a constant
+/// names, each package its qualified names start with, and in `over_terms` those spelled like a variable or a constant
 /// around it.
 // Cost: O(w + o), w = such words, o = ops of the code.
 fn note_written_types(
@@ -716,6 +757,10 @@ fn note_written_types(
                 over_terms.insert(word.to_string());
             }
         }
+    }
+    for (head, full) in &code.written_packages {
+        frame.note_type_ahead(head.as_str(), None);
+        frame.note_open_package(head.as_str(), full.as_str().to_string());
     }
     for closure in &code.closure_compiled_codes {
         note_written_types(closure, frame, over_terms);

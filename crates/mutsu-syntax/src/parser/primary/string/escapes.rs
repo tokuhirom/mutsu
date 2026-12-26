@@ -41,7 +41,8 @@ pub fn process_escape_sequence<'a>(
         'x' | 'o' | 'c' => {
             let escape = crate::char_escape::read(c, after_escape)
                 .and_then(|escape| Ok((escape.text()?, escape.len)));
-            let (text, len) = escape.map_err(|error| super::helpers::char_escape_perror(&error))?;
+            let (text, len) = escape
+                .map_err(|error| super::helpers::char_escape_perror(&error, after_backslash))?;
             current.push_str(&text);
             // A combining character composes with what precedes it
             // (`"a\c[COMBINING DIAERESIS]"` is `ä`).
@@ -52,7 +53,9 @@ pub fn process_escape_sequence<'a>(
             return Ok(Some((&after_escape[len..], true)));
         }
         // \1 through \9 is no longer valid in Raku
-        '1'..='9' => return Err(super::helpers::unrecognized_backslash_perror(c)),
+        '1'..='9' => {
+            return Err(super::helpers::unrecognized_backslash_perror(c).or_at(after_backslash));
+        }
         _ => {
             if extra_escapes.contains(&c) {
                 current.push(c);

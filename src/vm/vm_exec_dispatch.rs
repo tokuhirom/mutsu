@@ -99,13 +99,29 @@ impl Interpreter {
                             p == "Exception" || p.starts_with("X::") || p.starts_with("CX::")
                         }))
             }) && matches!(value.view(), ValueView::Instance { .. });
+        let is_exception = underlying_class.is_some_and(|class_name| {
+            !value.is_match_instance()
+                && (value.instance_is_exception_by_name()
+                    || self
+                        .types
+                        .mro_readonly(&class_name.resolve())
+                        .iter()
+                        .any(|p| p == "Exception" || p.starts_with("X::") || p.starts_with("CX::")))
+        });
         let message = if defer_user_message {
             format!(
                 "Died with {}",
                 underlying_class.map(|c| c.resolve()).unwrap_or_default()
             )
         } else if matches!(value.view(), ValueView::Instance { .. }) {
-            self.exception_message_text(&value).unwrap_or_else(|| {
+            // Only an exception is asked for its `message`: another object is
+            // the payload of an `X::AdHoc`, whose message is its `Str`.
+            let message = if is_exception {
+                self.exception_message_text(&value)
+            } else {
+                None
+            };
+            message.unwrap_or_else(|| {
                 // A non-exception instance, or an exception without a message,
                 // may still supply its own .Str method.
                 self.try_compiled_method_or_interpret(value.clone(), "Str", vec![])
@@ -143,13 +159,7 @@ impl Interpreter {
         if is_fail {
             err.control = Some(crate::value::Control::Fail);
         }
-        if let Some(class_name) = underlying_class {
-            let cn = class_name.resolve();
-            let is_exception = !value.is_match_instance()
-                && (value.instance_is_exception_by_name()
-                    || self.types.mro_readonly(&cn).iter().any(|p| {
-                        p == "Exception" || p.starts_with("X::") || p.starts_with("CX::")
-                    }));
+        if underlying_class.is_some() {
             if is_exception {
                 // Preserve the value verbatim (including a `but role` mixin) so its
                 // type still matches `when X::Foo` and any overridden `.message`
@@ -968,7 +978,10 @@ impl Interpreter {
                 }
                 // A qualified variable of a package not merged here stores
                 // into its own, autovivified store (#13942).
-                if let Some(key) = self.unmerged_package_var_key(code.const_sym(*name_idx)) {
+                if let Some(key) = self
+                    .unmerged_package_var_key(code.const_sym(*name_idx))
+                    .or_else(|| self.nested_package_var_key(code.const_sym(*name_idx)))
+                {
                     name = key.as_str().to_string();
                 }
                 // Outer-lexical write fallback (symmetric with the GetGlobal read
@@ -1864,7 +1877,7 @@ impl Interpreter {
                         && constraint != "Nil"
                         && self.var_default(&name).is_none()
                     {
-                        if !self.vardecl_context().get() && self.is_definite_constraint(&constraint)
+                        if !self.vardecl_context().get() && self.constraint_refuses_nil(&constraint)
                         {
                             let nominal = loan_env!(
                                 self,
@@ -1973,7 +1986,19 @@ impl Interpreter {
                 if let Some(source_name) = bind_source.as_ref() {
                     let mut resolved_source = source_name.clone();
                     let mut seen = std::collections::HashSet::new();
-                    while seen.insert(resolved_source.clone()) {
+                    // A source slot that holds a cell is bound by that cell. The
+                    // alias record names the variable it was bound FROM, which may
+                    // have been rebound since: `my $old := $x; $x := 5; $x := $old`
+                    // would bind `$x` to itself (#24704).
+                    let source_slot_holds_cell =
+                        crate::vm::vm_local_cell_adoption::bind_source_local_slot(
+                            code,
+                            bind_source_slot,
+                            source_name,
+                        )
+                        .and_then(|idx| self.locals.get(idx))
+                        .is_some_and(Value::is_container_ref);
+                    while !source_slot_holds_cell && seen.insert(resolved_source.clone()) {
                         let key = crate::runtime::sigilless_alias_key(&resolved_source);
                         let Some(ValueView::Str(next)) = self.env().get_sym(key).map(Value::view)
                         else {
@@ -3402,6 +3427,36 @@ impl Interpreter {
                 self.stack.push(deitemized);
                 *ip += 1;
             }
+            // Cost: O(1) (one slot read or one env probe).
+            OpCode::ForReboundSource {
+                name_idx,
+                tag_idx,
+                slot,
+            } => {
+                if self.variable_has_no_container(code, *name_idx, *slot)
+                    && let Some(ValueView::Array(items, _)) = self.stack.last().map(Value::view)
+                    && let [item] = items.items()
+                {
+                    let held = item.deref_container().deitemize_element();
+                    self.stack.pop();
+                    if held.is_array_view_value() {
+                        self.topic_state.container_ref_var = Some((
+                            code.const_sym(*tag_idx),
+                            *slot,
+                            crate::vm::vm_run_loop::resume_code_fp(code),
+                        ));
+                    }
+                    self.stack.push(held);
+                }
+                *ip += 1;
+            }
+            // Cost: O(1) (one slot read or one env probe).
+            OpCode::ListInfixItem { variable, slot } => {
+                let list = self.stack.pop().unwrap_or(Value::NIL);
+                let operand = self.list_infix_item(code, *variable, *slot, list);
+                self.stack.push(operand);
+                *ip += 1;
+            }
             // Cost: O(1) (one slot-tag or env probe; an Instance/Mixin operand adds a method-table probe).
             OpCode::ItemizeVar { name_idx, slot } => {
                 // Itemize a scalar variable's value for `@a = $var`, UNLESS the
@@ -3413,14 +3468,7 @@ impl Interpreter {
                 // unitemized. The tag travels with snapshots and cross-frame
                 // writes, so no second mutable cache can go stale. Other
                 // value kinds and names still use the env marker.
-                let is_bound_decont = self.itemize_var_reads_bound_decont(code, *name_idx, *slot)
-                    || {
-                        // A process-level dynamic bound with `PROCESS::<$X> := v`
-                        // has no container, from whichever frame it is read.
-                        let var_name = code.constants[*name_idx as usize].as_str().unwrap_or("");
-                        var_name.trim_start_matches('$').starts_with('*')
-                            && self.scalar_name_has_no_container(var_name)
-                    };
+                let is_bound_decont = self.variable_has_no_container(code, *name_idx, *slot);
                 let result = if is_bound_decont {
                     val
                 } else {
@@ -5580,6 +5628,7 @@ impl Interpreter {
                 is_positional,
                 raw_list_elem,
             } => {
+                self.view_composed_aggregate_operand(1);
                 self.with_key_site(code, *ip, 0, |vm| {
                     vm.exec_index_autovivify_lazy_op_raw_list_elem(
                         true,
@@ -5591,6 +5640,7 @@ impl Interpreter {
             }
             // Cost: O(1) for a single index/key; O(k) for a slice, k = indices.
             OpCode::IndexTailElem { is_positional } => {
+                self.view_composed_aggregate_operand(1);
                 if *is_positional {
                     self.note_bare_type_object_target(code, *ip);
                 }
@@ -5609,20 +5659,33 @@ impl Interpreter {
                 if !lean {
                     self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                     let pre = self.attr_elem_env_snapshot(code, *name_idx);
-                    self.with_package_lexical_seeded(code, *name_idx, |vm| {
+                    let below = self.stack.len().saturating_sub(1);
+                    let count = self
+                        .stack
+                        .last()
+                        .and_then(super::vm_one_item_subscript::slice_length);
+                    let deleted = self.with_package_lexical_seeded(code, *name_idx, |vm| {
                         vm.with_slip_root_as_list(code, *name_idx, *slot, |vm| {
                             vm.with_key_site(code, *ip, 0, |vm| {
                                 vm.exec_delete_index_named_op(code, *name_idx, *slot, *kind)
                             })
                         })
-                    })?;
+                    });
+                    self.answer_refused_removal(deleted, below, count)?;
                     self.mirror_attr_elem_env_to_cell(code, *name_idx, pre);
                 }
                 *ip += 1;
             }
             // Cost: O(1) amortized for a single index/key; O(k) for a slice, k = indices.
             OpCode::DeleteIndexExpr(kind) => {
-                self.with_key_site(code, *ip, 0, |vm| vm.exec_delete_index_expr_op(*kind))?;
+                let below = self.stack.len().saturating_sub(2);
+                let count = self
+                    .stack
+                    .last()
+                    .and_then(super::vm_one_item_subscript::slice_length);
+                let deleted =
+                    self.with_key_site(code, *ip, 0, |vm| vm.exec_delete_index_expr_op(*kind));
+                self.answer_refused_removal(deleted, below, count)?;
                 *ip += 1;
             }
             // Cost: O(d), d = indices (a shaped array's shape lookup is O(d) too, see array_depth).
@@ -7232,6 +7295,11 @@ impl Interpreter {
             // Cost: O(m), m = package name bytes.
             OpCode::RegisterPackage { name_idx } => {
                 let name = crate::vm::vm_value_helpers::const_str(code, *name_idx).to_string();
+                self.types.note_declaring_package(
+                    &name,
+                    Symbol::intern(&name),
+                    self.current_package_sym(),
+                );
                 self.types.shadow_suppressed_type_with_package(&name);
                 let pkg_val = Value::package(Symbol::intern(&name));
                 if !self.qualified_identity_binding_is_redundant(&name, &name) {

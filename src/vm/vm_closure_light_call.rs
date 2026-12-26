@@ -168,7 +168,7 @@ impl Interpreter {
     /// `loop_item`: the caller is a loop, which runs a body that calls methods
     /// itself for less than a frame costs.
     // Cost: O(p + u), p = parameters, u = upvalues the body reads; plus the
-    // body itself.
+    // body itself, and O(e) for the e elements a slurpy packs.
     pub(super) fn try_call_closure_light(
         &mut self,
         data: &crate::gc::Gc<crate::value::SubData>,
@@ -209,9 +209,19 @@ impl Interpreter {
             Some(slurpy) => Some(SpreadArgs::capture_values(slurpy, args)?),
             None => spread,
         };
+        // And those a `+@x` or `*@x` packs. Whether each came bare is the call
+        // site's to know, so a `*@x` body that can observe it declines.
+        let packed = param_syms
+            .light_slurpy_params
+            .as_ref()
+            .filter(|slurpy| !slurpy.capture && (slurpy.onearg || !slurpy.exposed));
+        let spread = match packed {
+            Some(slurpy) => Some(SpreadArgs::slurp(self, slurpy, args, false)?),
+            None => spread,
+        };
         let laid_out = parts
             .map(|parts| &*parts.params)
-            .or(capture.map(|slurpy| &*slurpy.params));
+            .or(capture.or(packed).map(|slurpy| &*slurpy.params));
         let args = spread.as_deref().unwrap_or(args);
         let admitted =
             self.closure_light_admits(data, cc, shape, param_syms, (args, laid_out), sources_any)?;
@@ -688,6 +698,9 @@ impl Interpreter {
                     if p.capture() {
                         return true;
                     }
+                    if p.callable() {
+                        return a.is_sub_value();
+                    }
                     if let Some(sigil) = p.aggregate() {
                         return self.light_call_takes_aggregate(p, sigil, a);
                     }
@@ -869,6 +882,8 @@ impl Interpreter {
             && shape.written_params == 0
             && !admitted.runs_wheres
             && !shape.uses_capture_env()
+            // Nor does it load what a `state` variable kept.
+            && cc.state_locals.is_empty()
             && (shape.declares(cc)
                 || !shape.lexical_calls.is_empty()
                 || !shape.code_var_upvalues.is_empty());
@@ -993,6 +1008,7 @@ impl Interpreter {
 
         // Restore everything above on every exit, a Rust panic in the body
         // included (as the positional light call does).
+        let state_scope = self.enter_closure_state(data, cc);
         let frame_caller_code = self.current_code;
         let entry_given_depth = self.topic_state.inline_given_scopes.len();
         let entry_call_depth = self.call_frames.len();
@@ -1062,6 +1078,10 @@ impl Interpreter {
                 std::panic::resume_unwind(payload);
             }
         };
+        if let Some(scope) = state_scope {
+            self.sync_closure_state_locals(cc);
+            drop(scope);
+        }
         if let Some(caller) = making_frame {
             self.leave_closure_making_frame(*caller);
         }

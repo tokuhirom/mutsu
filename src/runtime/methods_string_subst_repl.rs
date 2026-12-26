@@ -197,7 +197,7 @@ impl Interpreter {
                 return Ok(cased(replacement_str.to_string()));
             };
             let match_value = if let Some(captures) = captures {
-                Value::make_match_object_full(
+                Value::make_match_object_full_visible(
                     captures.from as i64,
                     captures.to as i64,
                     &captures.positional,
@@ -214,7 +214,7 @@ impl Interpreter {
                 Vec::new()
             };
             let result = self.call_sub_value(replacement.clone(), args)?;
-            return Ok(cased(self.stringify_value(result)?));
+            return Ok(cased(self.stringify_value(result.into_deref())?));
         }
         let Some(replacement) = replacement_val.as_ref() else {
             return Ok(cased(replacement_str.to_string()));
@@ -252,7 +252,7 @@ impl Interpreter {
                 result
             }
         }?;
-        Ok(cased(self.stringify_value(result)?))
+        Ok(cased(self.stringify_value(result.into_deref())?))
     }
 
     /// Whether a replacement callable is called with the match: Rakudo's
@@ -434,7 +434,7 @@ fn subst_match_context(
         let match_val = Value::str(matched_text.to_string());
         return (match_val.clone(), vec![(match_sym, match_val)]);
     };
-    let match_obj = Value::make_match_object_full(
+    let match_obj = Value::make_match_object_full_visible(
         captures.from as i64,
         captures.to as i64,
         &captures.positional,

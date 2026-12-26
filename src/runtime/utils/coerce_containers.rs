@@ -154,6 +154,7 @@ pub(crate) fn shape_value_for_sigiled_target(target: &str, val: &Value) -> Value
 pub(crate) fn coerce_to_hash(value: Value) -> Value {
     let mix_weight_value = crate::value::mix_weight_to_value;
     let value = value.into_descalarized();
+    let value = crate::runtime::utils::finite_range_list(&value).unwrap_or(value);
     match value.view() {
         ValueView::Hash(_) => value.clone(),
         ValueView::Array(items, ..) => {

@@ -143,7 +143,10 @@ pub fn leading_modifier_keyword(input: &str) -> Option<&'static str> {
 /// (`say if;`).
 // Cost: O(s) for such a call, s = enclosing scopes; else O(1).
 pub(in crate::parser) fn calls_sub_named_like_keyword(kw: &str, input: &str) -> bool {
-    input[kw.len()..].starts_with([';', ')', ']', '}', ','])
+    // A localized keyword (`ако`) stands in `input` with a length of its own.
+    input
+        .get(kw.len()..)
+        .is_some_and(|rest| rest.starts_with([';', ')', ']', '}', ',']))
         && crate::parser::stmt::simple::is_user_declared_sub(kw)
 }
 
@@ -415,6 +418,11 @@ fn parse_statement_modifier_inner(input: &str, stmt: Stmt) -> PResult<'_, Stmt> 
         }
 
         let kw = leading_modifier_keyword(rest);
+        if let Some(kw) = kw
+            && let Some(after) = keyword(kw, rest)
+        {
+            crate::parser::primary::ident::lone_keyword::refuse_glued(kw, after)?;
+        }
         let Some((r, modifier)) = parse_single_modifier(rest, &mut written)? else {
             break;
         };

@@ -331,6 +331,19 @@ pub(crate) fn validate_sprintf_directives(fmt: &str, arg_count: usize) -> Result
     Ok(())
 }
 
+/// The checks of a call that formats `args`: the directives, their number, and
+/// the arguments' types. Rakudo reads the format from left to right and counts
+/// at the end, so an argument that a directive before the mistake refuses is
+/// reported first.
+// Cost: O(f + a), f = length of the format, a = size of the Str arguments.
+pub(crate) fn validate_sprintf_call(fmt: &str, args: &[Value]) -> Result<(), RuntimeError> {
+    let directives = validate_sprintf_directives(fmt, args.len());
+    if directives.is_err() && args.iter().any(Value::is_str_value) {
+        validate_sprintf_arg_types(fmt, args)?;
+    }
+    directives
+}
+
 /// Validate that argument types are compatible with their corresponding directives.
 /// Throws X::Str::Sprintf::Directives::BadType for incompatible types (e.g., Junction with %d).
 pub(crate) fn validate_sprintf_arg_types(fmt: &str, args: &[Value]) -> Result<(), RuntimeError> {
@@ -405,8 +418,11 @@ pub(crate) fn validate_sprintf_arg_types(fmt: &str, args: &[Value]) -> Result<()
         if spec == '%' {
             continue;
         }
-        // A negative `*` precision has no meaning; rakudo dies on it too.
-        if negative_precision {
+        // A negative `*` precision is none for a string or an integer; a float
+        // directive has no meaning for it.
+        if negative_precision
+            && !matches!(spec, 's' | 'd' | 'i' | 'b' | 'B' | 'o' | 'x' | 'X')
+        {
             let message = format!("Directive %{spec} does not take a negative precision");
             let mut attrs = std::collections::HashMap::new();
             attrs.insert("directive".to_string(), Value::str(spec.to_string()));
@@ -417,6 +433,10 @@ pub(crate) fn validate_sprintf_arg_types(fmt: &str, args: &[Value]) -> Result<()
                 attrs,
             )));
             return Err(err);
+        }
+        // Nothing after a letter that is no directive is read.
+        if !matches!(spec, 's' | 'a' | 'A') && numeric_directive_base(spec).is_none() {
+            break;
         }
         let effective_index = positional_arg.unwrap_or(arg_index);
         if let Some(arg) = args.get(effective_index)
@@ -458,6 +478,15 @@ pub(crate) fn validate_sprintf_arg_types(fmt: &str, args: &[Value]) -> Result<()
             // The probe's Failure is consumed here, not left to warn on drop.
             numeric.mark_failure_handled();
             return Err(directive_bad_type(base, "Str", arg, fmt, args));
+        }
+        if spec == 'c'
+            && let Some(arg) = args.get(effective_index)
+            && matches!(arg.view(), ValueView::Int(_) | ValueView::BigInt(_) | ValueView::Num(_)
+                | ValueView::Rat(..) | ValueView::FatRat(..) | ValueView::BigRat(..))
+            && super::sprintf_coerce::code_point(arg).is_none()
+        {
+            let type_name = crate::value::what_type_name(arg);
+            return Err(directive_bad_type('c', &type_name, arg, fmt, args));
         }
         // `%u` has no way to write a negative number.
         if spec == 'u'

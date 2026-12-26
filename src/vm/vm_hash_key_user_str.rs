@@ -147,8 +147,8 @@ impl Interpreter {
             _ => return Ok(self.coerced_hash_key(&index)?.map_or(index, Value::str)),
         };
         let mut words = Vec::with_capacity(keys.len());
-        for key in keys.iter() {
-            let key = key.deref_container();
+        for held in keys.iter() {
+            let key = held.deref_container();
             words.push(if !element_runs_str(&key) {
                 key
             } else if matches!(key.descalarize().view(), ValueView::Array(..)) {
@@ -156,7 +156,7 @@ impl Interpreter {
                 let word = self.try_compiled_method_or_interpret(key, "Str", vec![])?;
                 Value::str(word.to_string_value())
             } else {
-                Value::str(self.plain_hash_key(&key)?)
+                Value::str(self.plain_hash_key_of(held, None)?)
             });
         }
         Ok(Value::array(words))
@@ -364,7 +364,13 @@ impl Interpreter {
                 }
             }
             ValueView::Instance { class_name, .. } => {
-                if !self.has_user_method(&class_name.resolve(), "Str") {
+                // So is an object of a class derived from `Str`.
+                if let Some(text) = crate::runtime::str_subclass_payload(key) {
+                    return Ok(Some(text));
+                }
+                if !self.has_user_method(&class_name.resolve(), "Str")
+                    && !self.types.value_is_exception_instance(key)
+                {
                     return Ok(None);
                 }
             }

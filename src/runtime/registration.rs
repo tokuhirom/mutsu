@@ -651,6 +651,11 @@ impl Interpreter {
                 .world.module_visibility.read()
                 .module_routine_providers
                 .is_empty();
+        // A package-less module's own `my sub uc` left the registry when the
+        // module was loaded; it still hides the builtin inside its unit.
+        if self.unit_private_routine(name).is_some() {
+            return true;
+        }
         self.bare_name_packages_syms().iter().any(|pkg| {
             self.types.routines().has_declared_function(pkg.as_str(), name)
                 && (!gate || {
@@ -993,6 +998,19 @@ pub(super) fn method_signatures_match(required: &MethodDef, candidate: &MethodDe
                 .collect()
         };
         if where_clauses(required) != where_clauses(candidate) {
+            return false;
+        }
+        // An optional parameter takes calls that a required one does not:
+        // `multi method m(Int $x)` of a class leaves the role's
+        // `multi method m(Int $x = 1)`.
+        let optionals = |def: &MethodDef| -> Vec<bool> {
+            def.param_defs
+                .iter()
+                .filter(|pd| !(pd.named || pd.slurpy || pd.is_invocant))
+                .map(|pd| pd.optional_marker || pd.default.is_some())
+                .collect()
+        };
+        if optionals(required) != optionals(candidate) {
             return false;
         }
         // So is `is item`, which tells the arguments apart.

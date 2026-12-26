@@ -537,6 +537,11 @@ impl Interpreter {
             if let Some(own) = Self::positional_subclass_as_list(&target, method, &args) {
                 return Ok(own);
             }
+            if let Some(number) =
+                self.number_by_own_elems(&target, class_name.as_str(), method, &args)
+            {
+                return number;
+            }
             // A subclass that overrides `iterator` decides every method raku
             // defines through the Iterable protocol, so those delegate to what
             // the override yields rather than to the raw storage.
@@ -1070,6 +1075,9 @@ impl Interpreter {
             // If mixin dispatch didn't handle it, check for mixin __mutsu_attr__ and
             // delegate to inner value at the end (handled later in this function)
         }
+        if let Some(result) = self.try_mixin_fallback(&target, method, &args) {
+            return result;
+        }
         // `Nil but R` answers a method that neither has as `Nil` does.
         if let ValueView::Mixin(inner, _) = target.view()
             && inner.is_nil()
@@ -1159,7 +1167,12 @@ impl Interpreter {
                 // Punning registers a class under the same name, so the retry
                 // falls through to ordinary class dispatch rather than
                 // re-entering here.
-                if has_role_method || has_public_accessor {
+                // A role's `FALLBACK` is asked for what `Any` and `Mu` lack.
+                let asks_fallback = !has_role_method
+                    && !has_public_accessor
+                    && self.types.role_or_parent_has_method(&role_name_resolved, "FALLBACK")
+                    && !super::mixin_role_classes::object_answers(method);
+                if has_role_method || has_public_accessor || asks_fallback {
                     // Already punned: fall through to ordinary class dispatch,
                     // which is what makes the retry below terminate.
                     let needs_pun = !self.types.registry().classes.contains_key(&role_name_resolved);
@@ -1202,7 +1215,11 @@ impl Interpreter {
                         .attributes
                         .iter()
                         .any(|a| a.is_public && a.name == method);
-                if (role.methods.contains_key(method) || has_public_accessor)
+                let asks_fallback = !has_public_accessor
+                    && role.methods.contains_key("FALLBACK")
+                    && !role.methods.contains_key(method)
+                    && !super::mixin_role_classes::object_answers(method);
+                if (role.methods.contains_key(method) || has_public_accessor || asks_fallback)
                     && let Some(punned) = self.ensure_parametric_role_pun_class(&base, type_args)?
                 {
                     let punned = Symbol::intern(&punned);

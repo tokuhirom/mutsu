@@ -352,7 +352,7 @@ impl Interpreter {
                     if val.is_nil() {
                         if let Some(default) = self.var_default(var_name) {
                             default.clone()
-                        } else if explicit_initializer && self.is_definite_constraint(constraint) {
+                        } else if explicit_initializer && self.constraint_refuses_nil(constraint) {
                             return Err(self.type_check_element_failure(var_name, constraint, val));
                         } else {
                             val.clone()
@@ -536,7 +536,7 @@ impl Interpreter {
             if item.is_nil() {
                 if let Some(default) = self.var_default(var_name) {
                     coerced_items.push(default.clone());
-                } else if explicit_initializer && self.is_definite_constraint(constraint) {
+                } else if explicit_initializer && self.constraint_refuses_nil(constraint) {
                     return Err(self.type_check_element_failure(var_name, constraint, item));
                 } else if native_constraint {
                     // A native element type has no type object; Nil reverts to the
@@ -898,7 +898,10 @@ impl Interpreter {
                 // As for prefix `~`: only a missing method falls back to the
                 // default rendering; a user `Stringy`/`Str` that dies makes
                 // the interpolation die.
-                if self.probes_stringy_before_str(&cn) {
+                // A `Stringy` that is only inherited calls the class's own `Str`.
+                if self.probes_stringy_before_str(&cn)
+                    && (!self.has_user_method(&cn, "Str") || self.has_user_method(&cn, "Stringy"))
+                {
                     match self.try_compiled_method_or_interpret(v.clone(), "Stringy", Vec::new()) {
                         Ok(str_result) => {
                             push_user_answer!(self, result, str_result, n, caller_code);

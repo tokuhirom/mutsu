@@ -327,14 +327,35 @@ pub enum ShortCircuitKeep {
     True,
     /// `&&=` keeps a FALSE LHS.
     False,
+    /// `andthen=` keeps an UNDEFINED LHS, and answers `Empty`.
+    Undefined,
+    /// `notandthen=` keeps a DEFINED LHS, and answers `Empty`.
+    DefinedAsEmpty,
+}
+
+impl ShortCircuitKeep {
+    /// What the assignment answers when it keeps the LHS `kept`.
+    // Cost: O(1).
+    pub fn answer(self, kept: Expr) -> Expr {
+        match self {
+            Self::Undefined | Self::DefinedAsEmpty => {
+                Expr::Literal(crate::ast::Literal::empty_slip())
+            }
+            Self::Defined | Self::True | Self::False => kept,
+        }
+    }
 }
 
 /// The short-circuit rule for an op, or `None` when the op always stores.
 pub fn short_circuit_keep(op: CompoundAssignOp) -> Option<ShortCircuitKeep> {
     match op {
-        CompoundAssignOp::DefinedOr => Some(ShortCircuitKeep::Defined),
-        CompoundAssignOp::LogicalOr => Some(ShortCircuitKeep::True),
-        CompoundAssignOp::LogicalAnd => Some(ShortCircuitKeep::False),
+        CompoundAssignOp::DefinedOr | CompoundAssignOp::Orelse => Some(ShortCircuitKeep::Defined),
+        CompoundAssignOp::LogicalOr | CompoundAssignOp::KeywordOr => Some(ShortCircuitKeep::True),
+        CompoundAssignOp::LogicalAnd | CompoundAssignOp::KeywordAnd => {
+            Some(ShortCircuitKeep::False)
+        }
+        CompoundAssignOp::Andthen => Some(ShortCircuitKeep::Undefined),
+        CompoundAssignOp::Notandthen => Some(ShortCircuitKeep::DefinedAsEmpty),
         _ => None,
     }
 }
@@ -343,13 +364,15 @@ pub fn short_circuit_keep(op: CompoundAssignOp) -> Option<ShortCircuitKeep> {
 /// evaluated) LHS, and whether a TRUE test means KEEP.
 pub fn short_circuit_test(keep: ShortCircuitKeep, lhs: Expr) -> (Expr, bool) {
     match keep {
-        ShortCircuitKeep::Defined => (
+        ShortCircuitKeep::Defined
+        | ShortCircuitKeep::DefinedAsEmpty
+        | ShortCircuitKeep::Undefined => (
             Expr::Call {
                 name: Symbol::intern("defined"),
                 args: vec![lhs],
                 listop: false,
             },
-            true,
+            !matches!(keep, ShortCircuitKeep::Undefined),
         ),
         ShortCircuitKeep::True => (lhs, true),
         // `&&=` STORES when the LHS is true.
@@ -385,14 +408,7 @@ pub fn short_circuit_compound_assign_expr(
     );
     let tmp_var = Expr::Var(tmp_name.clone());
     // Evaluate the LHS exactly once into a temp, then test the temp.
-    let test = match keep {
-        ShortCircuitKeep::Defined => Expr::Call {
-            name: Symbol::intern("defined"),
-            args: vec![tmp_var.clone()],
-            listop: false,
-        },
-        ShortCircuitKeep::True | ShortCircuitKeep::False => tmp_var.clone(),
-    };
+    let (test, true_means_keep) = short_circuit_test(keep, tmp_var.clone());
     let cond = Expr::desugar_block(vec![
         Stmt::VarDecl {
             marks: Default::default(),
@@ -440,10 +456,11 @@ pub fn short_circuit_compound_assign_expr(
         then_expr: Box::new(Expr::Var(name.to_string())),
         else_expr: Box::new(Expr::desugar_block(vec![Stmt::Expr(tmp_var)])),
     };
-    let (then_expr, else_expr) = match keep {
-        // `&&=` stores when the LHS is TRUE, keeps it otherwise.
-        ShortCircuitKeep::False => (store, keep_value),
-        ShortCircuitKeep::Defined | ShortCircuitKeep::True => (keep_value, store),
+    let kept = keep.answer(keep_value);
+    let (then_expr, else_expr) = if true_means_keep {
+        (kept, store)
+    } else {
+        (store, kept)
     };
     Some(Expr::Ternary {
         cond: Box::new(cond),

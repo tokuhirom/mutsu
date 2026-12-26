@@ -29,10 +29,9 @@ impl Interpreter {
                             || self.declared_type_matches(constraint, item)
                     })
                 } else {
-                    // Recurse into sub-arrays for simple element types
                     items.iter().all(|item| {
                         (shaped && item.is_any_type_object())
-                            || self.array_elements_match_constraint(constraint, item)
+                            || self.element_matches_constraint(constraint, item)
                     })
                 }
             }
@@ -43,10 +42,9 @@ impl Interpreter {
                         .iter()
                         .all(|item| self.declared_type_matches(constraint, item))
                 } else {
-                    // Recurse into sub-arrays for simple element types
                     items
                         .iter()
-                        .all(|item| self.array_elements_match_constraint(constraint, item))
+                        .all(|item| self.element_matches_constraint(constraint, item))
                 }
             }
             ValueView::Nil => true,
@@ -59,6 +57,16 @@ impl Interpreter {
             }
             _ => self.declared_type_matches(constraint, value),
         }
+    }
+
+    /// Whether one element fits: a list that is itself of the element type
+    /// (`subset Row of Array`, `Iterable`), else a row of a shaped array, whose
+    /// own elements are checked.
+    // Cost: one type match, and as `array_elements_match_constraint` for a row.
+    fn element_matches_constraint(&mut self, constraint: &str, item: &Value) -> bool {
+        (matches!(item.view(), ValueView::Array(..) | ValueView::Seq(_))
+            && self.declared_type_matches(constraint, item))
+            || self.array_elements_match_constraint(constraint, item)
     }
 
     /// Build the appropriate error for a typed-array initializer whose elements
@@ -100,7 +108,9 @@ impl Interpreter {
                         if !self.declared_type_matches(constraint, item) {
                             return Some(item.clone());
                         }
-                    } else if let Some(bad) = self.first_array_element_mismatch(constraint, item) {
+                    } else if !self.element_matches_constraint(constraint, item)
+                        && let Some(bad) = self.first_array_element_mismatch(constraint, item)
+                    {
                         return Some(bad);
                     }
                 }
@@ -112,7 +122,9 @@ impl Interpreter {
                         if !self.declared_type_matches(constraint, item) {
                             return Some(item.clone());
                         }
-                    } else if let Some(bad) = self.first_array_element_mismatch(constraint, item) {
+                    } else if !self.element_matches_constraint(constraint, item)
+                        && let Some(bad) = self.first_array_element_mismatch(constraint, item)
+                    {
                         return Some(bad);
                     }
                 }
@@ -187,11 +199,24 @@ impl Interpreter {
     }
 }
 
-/// The allomorphs among the ends a range is built from; `None` when there is
-/// none, which is told from the tags.
+/// The number an end that is an object of a class derived from `Int`, `Num`,
+/// `Rat` or `FatRat` counts as.
+// Cost: O(1).
+pub(super) fn number_of_subclass(end: &Value) -> Option<Value> {
+    crate::value::numeric_payload::numeric_subclass_payload(end)
+        .filter(|number| !matches!(number.view(), ValueView::Complex(..)))
+}
+
+/// The ends a range shows other than it computes with: allomorphs, and
+/// objects of a class derived from a number type. `None` when there is none,
+/// which is told from the tags.
 // Cost: O(1).
 fn written_ends(left: &Value, right: &Value) -> Option<(Option<Value>, Option<Value>)> {
-    let ends = (left.as_mixed_in_number(), right.as_mixed_in_number());
+    let written = |end: &Value| {
+        end.as_mixed_in_number()
+            .or_else(|| number_of_subclass(end).map(|_| end.clone()))
+    };
+    let ends = (written(left), written(right));
     (ends.0.is_some() || ends.1.is_some()).then_some(ends)
 }
 
@@ -284,6 +309,7 @@ pub(super) fn settled_range(
         ValueView::Mixin(inner, _) if crate::value::types::is_built_in_number(inner) => {
             runtime::coerce_to_numeric(end)
         }
+        ValueView::Instance { .. } => number_of_subclass(&end).unwrap_or(end),
         _ => end,
     };
     with_written_ends(

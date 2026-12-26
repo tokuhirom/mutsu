@@ -603,7 +603,7 @@ impl Interpreter {
     /// entry there under its bare name, so probing it would make this answer
     /// `false` for every core name and the guard would never fire.
     pub(crate) fn unshadowed_builtin_type_name(&self, name: &str) -> bool {
-        if !Self::is_builtin_type(name) {
+        if !Self::is_builtin_type(name) || self.types.core_type_name_is_imported(name) {
             return false;
         }
         let reg = self.types.registry();
@@ -1232,6 +1232,22 @@ impl Interpreter {
             return owner.to_string();
         }
         self.resolve_type_name_for_owner(owner, name.to_string())
+    }
+
+    /// Whether storing `Nil` in a container of type `constraint` is an error: a
+    /// `:D` written on the type itself has no type object to reset to. A subset
+    /// of a definite type resets to the subset (`subset P of Int:D; my P $x =
+    /// Nil` leaves `P`), unless its declaration requires an initializer too.
+    // Cost: O(1) hashed probes per level of the subset chain.
+    pub(crate) fn constraint_refuses_nil(&self, constraint: &str) -> bool {
+        let (base, smiley) = strip_type_smiley(constraint);
+        if smiley == Some(":D") {
+            return true;
+        }
+        match parse_coercion_type(base) {
+            Some((target, _)) => self.is_definite_constraint(target),
+            None => self.constraint_requires_initializer(base),
+        }
     }
 
     /// Whether declaring `my <constraint> $x;` without an initializer is refused

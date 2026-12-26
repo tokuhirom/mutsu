@@ -31,47 +31,137 @@ pub(crate) fn zip_operand_list(v: &Value) -> Vec<Value> {
         _ if is_item_seq(v) => vec![v.clone()],
         // The mark of a Set in a `$` variable stays out of the row.
         ValueView::Scalar(inner) if inner.is_quanthash() => vec![inner.clone()],
+        // An object of an `Array` or `Hash` subclass keeps its own mark.
+        ValueView::Scalar(inner) if inner.is_iterable_instance() => {
+            vec![inner.clone().with_instance_itemized(true)]
+        }
         _ => crate::runtime::value_to_list(v),
     }
 }
 
+/// Whether the core routine `name` takes its arguments as the columns of a
+/// table.
+// Cost: O(1).
+pub(super) fn reads_columns(name: &str) -> bool {
+    matches!(name, "zip" | "cross" | "roundrobin")
+}
+
+/// Whether `value` is the container of one item: a Scalar's, not the cell that
+/// shares an `@` or `%` variable.
+// Cost: O(1).
+pub(crate) fn holds_an_item(value: &Value) -> bool {
+    value.is_container_ref()
+        && match value.deref_container().view() {
+            ValueView::Array(_, kind) => kind.is_itemized(),
+            ValueView::Hash(..) => value.deref_container().hash_is_itemized(),
+            _ => true,
+        }
+}
+
 impl Interpreter {
-    /// `raw_args` as the core routine `name` takes them: each variable
-    /// reference as its value. `zip` reads a Set, a Bag or a Mix in a `$`
-    /// variable as one item, which only the reference tells from a bare one:
-    /// it is marked with a `Scalar`, as `@a = $set` marks it.
-    // Cost: O(a), a = arguments.
-    pub(super) fn plain_call_args(&self, name: Symbol, raw_args: &[Value]) -> Vec<Value> {
-        let marks_sets = raw_args.len() > 1 && name == crate::sym!("zip");
-        raw_args
-            .iter()
-            .map(|arg| {
-                marks_sets
-                    .then(|| self.item_of_set_variable(arg))
-                    .flatten()
-                    .unwrap_or_else(|| super::vm_call_helpers::unwrap_var_ref_arg(arg.clone()))
-            })
-            .collect()
+    /// Whether the `$` variable `name_idx` was bound to something that is not a
+    /// Scalar (`my $x := (1, 2)`), so it reads as that and not as one item.
+    // Cost: O(1): one slot read or one env probe.
+    pub(super) fn variable_has_no_container(
+        &self,
+        code: &CompiledCode,
+        name_idx: u32,
+        slot: Option<u32>,
+    ) -> bool {
+        self.itemize_var_reads_bound_decont(code, name_idx, slot) || {
+            // A process-level dynamic bound with `PROCESS::<$X> := v`
+            // has no container, from whichever frame it is read.
+            let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
+            name.trim_start_matches('$').starts_with('*') && self.scalar_name_has_no_container(name)
+        }
     }
 
-    /// The marked item of [`Self::plain_call_args`], or `None` when `arg` is
-    /// no reference to a `$` variable that holds a Set, a Bag or a Mix in a
-    /// container of its own.
+    /// [`Self::variable_has_no_container`] for the variable `name` of a
+    /// reference, whose slot is `slot` when it is a local.
     // Cost: O(1): one slot read or one env probe.
-    fn item_of_set_variable(&self, arg: &Value) -> Option<Value> {
-        let (name, value, slot) = arg.as_varref()?;
-        let value = value.deref_container();
-        if !value.is_quanthash() || name.as_str().starts_with(['@', '%', '&', '\\']) {
-            return None;
-        }
-        let is_bound = match slot.and_then(|slot| self.locals.get(slot as usize)) {
+    pub(super) fn varref_has_no_container(&self, name: Symbol, slot: Option<u32>) -> bool {
+        match slot.and_then(|slot| self.locals.get(slot as usize)) {
             Some(holder) => Self::binding_reads_bound_decont(holder),
             None => self
                 .env()
                 .get(name.as_str())
                 .is_some_and(Self::binding_reads_bound_decont),
+        }
+    }
+
+    /// [`OpCode::ListInfixItem`] for `list`.
+    // Cost: O(1).
+    pub(super) fn list_infix_item(
+        &self,
+        code: &CompiledCode,
+        variable: Option<u32>,
+        slot: Option<u32>,
+        list: Value,
+    ) -> Value {
+        let ValueView::Array(items, _) = list.view() else {
+            return list;
         };
-        (!is_bound).then(|| Value::scalar(value))
+        // A Slip was spliced into the list, which is what the operand gives.
+        let [item] = items.items() else {
+            return list.clone();
+        };
+        let is_item = match variable {
+            Some(name_idx) => !self.variable_has_no_container(code, name_idx, slot),
+            None => holds_an_item(item),
+        };
+        // A user's `infix:<X>` or `infix:<Z>` takes the operand itself.
+        if is_item
+            && !self.user_infix_override("infix:<X>")
+            && !self.user_infix_override("infix:<Z>")
+        {
+            list.clone()
+        } else {
+            item.deref_container()
+        }
+    }
+
+    /// `raw_args` as the core routine `name` takes them: each variable
+    /// reference as its value. `zip`, `cross` and `roundrobin` read a `$`
+    /// variable or an element as one item, whose container the rows hold:
+    /// it becomes the List of that container.
+    // Cost: O(a), a = arguments.
+    pub(super) fn plain_call_args(
+        &mut self,
+        code: &CompiledCode,
+        name: Symbol,
+        raw_args: Vec<Value>,
+    ) -> Vec<Value> {
+        let lists_items = reads_columns(name.as_str())
+            && raw_args.iter().filter(|a| !a.is_any_pair_value()).count() > 1;
+        raw_args
+            .into_iter()
+            .map(|arg| {
+                lists_items
+                    .then(|| self.item_column(code, &arg))
+                    .flatten()
+                    .unwrap_or_else(|| super::vm_call_helpers::unwrap_var_ref_arg(arg))
+            })
+            .collect()
+    }
+
+    /// The one-item List of [`Self::plain_call_args`], or `None` when `arg` is
+    /// neither a `$` variable with a container of its own nor the container
+    /// of an element.
+    // Cost: O(1): one slot read or one env probe.
+    fn item_column(&mut self, code: &CompiledCode, arg: &Value) -> Option<Value> {
+        let Some((name, value, _)) = arg.as_varref() else {
+            return holds_an_item(arg).then(|| Value::array(vec![arg.clone()]));
+        };
+        if name.as_str().starts_with(['@', '%', '&', '\\']) {
+            return None;
+        }
+        let is_bound = self.varref_has_no_container(name, arg.varref_slot());
+        if is_bound || matches!(value.deref_container().view(), ValueView::Slip(..)) {
+            return None;
+        }
+        self.stack.push(arg.clone());
+        self.exec_make_array_op(code, 1, false).ok()?;
+        self.stack.pop()
     }
 
     /// The first `rows` rows of a zip whose shortest column is the finite one
@@ -150,6 +240,32 @@ impl Interpreter {
             })
             .collect();
         self.zip_column_rows(columns)
+    }
+
+    /// The columns of `zip(@a)` and `roundrobin(@a)`: the elements of `arg`,
+    /// each in its container unless it was bound to a list (`@a[0] := (1, 2)`).
+    /// `None` when `arg` is no Array.
+    // Cost: O(e), e = elements of the Array.
+    pub(crate) fn columns_of_one_array(arg: &Value) -> Option<Vec<Value>> {
+        // Read before the slots are promoted, which itemizes a bound list.
+        let values = match arg.view() {
+            ValueView::Array(..) => crate::runtime::value_to_list(arg),
+            _ => return None,
+        };
+        let cells = Self::zip_column_element_cells(arg)?;
+        if values.len() != cells.len() {
+            return Some(values);
+        }
+        Some(
+            cells
+                .into_iter()
+                .zip(values)
+                .map(|(cell, value)| match value.deref_container().view() {
+                    ValueView::Array(_, kind) if !kind.is_itemized() => value.deref_container(),
+                    _ => cell,
+                })
+                .collect(),
+        )
     }
 
     /// The element containers a zip column hands out: those of a mutable,

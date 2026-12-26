@@ -1159,6 +1159,7 @@ pub mod frame_lexical_routines;
 mod gather_body;
 mod given_topic_slot;
 mod given_when_ladder;
+
 mod helpers;
 mod helpers_ast_utils;
 mod helpers_block_inline;
@@ -1189,6 +1190,7 @@ mod str_eq_local_const;
 mod type_beside_scalar;
 mod with_defined;
 mod with_topic_alias;
+mod written_packages;
 pub use helpers_method_body::method_body_key;
 pub use mutsu_syntax::op_names as helpers_ops;
 mod helpers_phaser_try;
@@ -1270,6 +1272,7 @@ mod stmt_synthetic;
 mod subscript_target;
 mod subset_decl;
 mod subst_thunk;
+mod sunk_clause_regex;
 mod take_stmt;
 mod temp_method;
 mod term_constants;
@@ -4297,6 +4300,7 @@ impl Compiler {
     // Cost: O(f), f = the code's free variables.
     pub fn record_routine_scoped_free(&mut self) {
         self.record_my_over_our();
+        self.code.written_packages = self.written_packages(&self.code);
         self.record_writable_free_scalars();
         if self.routine_scoped_names.is_empty() {
             return;
@@ -6814,8 +6818,11 @@ impl Compiler {
     /// `$=pod` is an `Array` bound to the collected document, so `for $=pod`
     /// iterates the `Pod::*` blocks rather than yielding the whole document
     /// once (`todo/tickets/dollar-equals-pod-item-not-iterable-block-object`).
+    /// `$0` is `$/[0]`, which is a list when its group is repeated:
+    /// `for $0` runs once per repeat.
     pub(super) fn scalar_var_is_item_container(&self, name: &str) -> bool {
         !name.starts_with('=')
+            && !name.bytes().all(|b| b.is_ascii_digit())
             && !self.constant_vars.contains(name)
             && !self.noncontainer_bound_vars.contains(name)
             && !self.decont_scalar_params.contains(name)
@@ -6826,7 +6833,9 @@ impl Compiler {
     /// the container-less bound scalars, so the bind inherits its item container.
     // Cost: O(1).
     pub(super) fn scalar_var_is_bound_item(&self, rhs: &str) -> bool {
-        !self.noncontainer_bound_vars.contains(rhs) && !self.captured_noncontainer_bound_var(rhs)
+        !rhs.bytes().all(|b| b.is_ascii_digit())
+            && !self.noncontainer_bound_vars.contains(rhs)
+            && !self.captured_noncontainer_bound_var(rhs)
     }
 
     /// Whether `name` is a free variable here that an enclosing scope `:=`-bound
@@ -7148,7 +7157,7 @@ impl Compiler {
                 .filter(|_| self.in_eval_unit)
                 .map_or(0, |end| end + 1);
             for stmt in &stmts[..split] {
-                self.compile_stmt(stmt);
+                self.compile_stmt_sunk(stmt);
             }
             // An EVAL'd unit returns its tail value on the VM stack
             // (`unit_tail_on_stack`), not through the topic: routing it through
@@ -7183,11 +7192,13 @@ impl Compiler {
                     stmt
                 };
                 let sunk_tail = self.unit_tail_sinks
-                    && matches!(stmt, Stmt::Expr(_) | Stmt::Call { .. } | Stmt::Block(_));
+                    && (matches!(stmt, Stmt::Expr(_) | Stmt::Call { .. } | Stmt::Block(_))
+                        || sunk_clause_regex::evaluates_to_regex(stmt));
+                let is_last = is_last && !sunk_tail;
                 // `also is TRAIT;` of a unit package applies a trait; it has no value.
                 let declares_trait =
                     self.in_unit_package && crate::parser::stmt_also_is(stmt).is_some();
-                if is_last && !sunk_tail && !declares_trait {
+                if is_last && !declares_trait {
                     match stmt {
                         Stmt::Expr(expr) => {
                             // Tail expression becomes the body value -> escapes.
@@ -7394,6 +7405,7 @@ impl Compiler {
         // routines.
         self.trir_forward_finish();
         self.code.compute_needs_env_sync();
+        self.code.written_packages = self.written_packages(&self.code);
         // The statement after this one is another chunk: it reads the body's
         // variable from the env.
         if self.body_statement_unit {
@@ -7603,7 +7615,7 @@ impl Compiler {
             // (earlier) non-phaser body statements provide the value; compile them
             // all in sink context and materialize the captured ENTER value.
             for s in body_stmts.iter() {
-                self.compile_stmt(s);
+                self.compile_stmt_sunk(s);
             }
             self.code.emit(OpCode::LoadEnterResult);
             // `Discard` behaves like `Push` here (the value stays on the VM
@@ -7683,7 +7695,7 @@ impl Compiler {
                         }
                     }
                 } else {
-                    self.compile_stmt(s);
+                    self.compile_stmt_sunk(s);
                     // ADR-0052: a non-tail `given`/`when`/`default` statement
                     // nets one stack value; drop it so it cannot shadow the
                     // block's real tail value.

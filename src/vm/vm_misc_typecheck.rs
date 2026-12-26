@@ -74,7 +74,9 @@ impl Interpreter {
             // declaration, even where a same-named package type is
             // registered -- also in a closure that captured it from the block
             // that declared it, after the block exited (#18177).
-            let lexical = if runtime::is_known_type_constraint(base) || is_core_raku_type(base) {
+            let lexical = if (runtime::is_known_type_constraint(base) || is_core_raku_type(base))
+                && !self.types.core_type_name_is_imported(base)
+            {
                 None
             } else {
                 self.bound_lexical_type_storage(base)
@@ -417,7 +419,7 @@ impl Interpreter {
         {
             return Ok(());
         }
-        if value.is_nil() && self.is_definite_constraint(constraint) {
+        if value.is_nil() && self.constraint_refuses_nil(constraint) {
             if has_explicit_initializer {
                 // The declaration DID write an initializer expression — it just
                 // evaluated to Nil at runtime (`my Int:D $i = f()` where `f`

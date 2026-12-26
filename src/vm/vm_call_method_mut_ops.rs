@@ -1159,9 +1159,14 @@ impl Interpreter {
         // ADR-0067 slice 3b arrival channel is armed around it here: a candidate
         // that binds its invocant raw (`multi method m(::?ROLE:U $self is rw:
         // ...)`) must reach the caller's variable, as it does without a proto.
-        let proto_armed = self.proto_method_declared_for(&target, method)
+        // `.*` and `.+` run the proto of each class they visit themselves.
+        let one_method = !matches!(modifier, Some("*" | "+"));
+        let proto_armed = one_method
+            && self.proto_method_declared_for(&target, method)
             && self.arm_raw_invocant_arrival(code, target_name, &target, method_sym, &args);
-        let proto_result = self.try_proto_method_body(&target, method, &args);
+        let proto_result = one_method
+            .then(|| self.try_proto_method_body(&target, method, &args))
+            .flatten();
         self.dispatch.disarm_raw_invocant_arrival(proto_armed);
         if let Some(result) = proto_result {
             crate::vm::vm_stats::record_dispatch_entry_intercept("callmethodmut", "proto");
@@ -1443,8 +1448,8 @@ impl Interpreter {
                 // array reified, an undefined one vivified, a user method of the
                 // same name on an instance already answered.
                 if modifier.is_none() {
-                    let topic = self.topic_to_vivify(code, target_slot, target_name, method);
-                    let mut place = match &topic {
+                    let holder = self.receiver_to_vivify(code, target_slot, target_name, method);
+                    let mut place = match &holder {
                         Some(cell) => {
                             crate::builtins::method_table::ReceiverPlace::cell(cell, &target)
                         }
@@ -1466,6 +1471,10 @@ impl Interpreter {
                             "callmethodmut",
                             "native",
                         );
+                        self.stack.push(result?);
+                        return Ok(());
+                    }
+                    if let Some(result) = self.assign_to_one_item(&place, method, &args) {
                         self.stack.push(result?);
                         return Ok(());
                     }
@@ -1503,6 +1512,7 @@ impl Interpreter {
                             | "prepend"
                             | "splice"
                             | "join"
+                            | "fmt"
                             | "elems"
                             | "end"
                             | "List"
@@ -1574,6 +1584,10 @@ impl Interpreter {
                         if let Some(own) = Self::positional_subclass_as_list(&target, method, &args)
                         {
                             self.stack.push(own);
+                            return Ok(());
+                        }
+                        if let Some(number) = self.number_by_own_elems(&target, cn, method, &args) {
+                            self.stack.push(number?);
                             return Ok(());
                         }
                         // A subclass that overrides `iterator` decides every
@@ -2086,6 +2100,7 @@ fn is_array_storage_native_safe(method: &str) -> bool {
             | "squish"
             | "flat"
             | "join"
+            | "fmt"
             | "elems"
             | "end"
             | "List"
