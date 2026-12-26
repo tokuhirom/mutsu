@@ -14,3 +14,4 @@ program's own `trait_mod:<is>` or class of such a name is used (#24573).
 - The code of an `EVAL` is judged too, before it starts. It used to accept
   `method f is foo { }` in a class, and to refuse the other unknown traits and
   parents only when their declaration ran (#24578).
+- `my class A { class B { }; also is B }` finds its own `B`.
