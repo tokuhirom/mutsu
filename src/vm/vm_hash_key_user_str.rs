@@ -118,7 +118,7 @@ impl Interpreter {
     // Cost: O(1), or O(n) for the n keys of a slice.
     pub(crate) fn index_runs_str(index: &Value) -> bool {
         match index.view() {
-            ValueView::Instance { .. } | ValueView::Mixin(..) => true,
+            ValueView::Instance { .. } | ValueView::Mixin(..) | ValueView::Nil => true,
             ValueView::Array(keys, kind) => {
                 !kind.is_itemized() && keys.iter().any(element_runs_str)
             }

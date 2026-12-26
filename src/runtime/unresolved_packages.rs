@@ -7,7 +7,7 @@
 //! (`check_unresolved_stubs`, `registration_class_parents.rs`).
 
 use super::*;
-use crate::ast::stub::is_stub_body;
+use crate::ast::stub::is_stub_package_body;
 use crate::ast_visit::{Visit, walk_stmt};
 
 /// The packages of a unit, by the last part of their names.
@@ -61,7 +61,7 @@ impl<'ast> Visit<'ast> for UnitPackages<'ast> {
 impl<'ast> UnitPackages<'ast> {
     // Cost: O(n), n = the length of `name`.
     fn declare(&mut self, name: &'ast str, body: &[Stmt]) {
-        if is_stub_body(body) {
+        if is_stub_package_body(body) {
             self.stubs.push(name);
         } else {
             *self.defined.entry(last_part(name)).or_default() += 1;

@@ -313,6 +313,8 @@ impl UndeclaredName<'_> {
             // declared (env), or a loaded module's top-level key visible from
             // the running package (`module_toplevel.enum_keys`, #11818).
             || interp.enum_bare_value(name).is_some()
+            // A key a loaded module declares; which one is not asked.
+            || self.type_like_only && interp.module.module_toplevel.enum_keys.read().contains_name(name)
             // A variant of a core enum (`Same`) reads in every scope, a module
             // routine's `EVAL` included, whose env is not the caller's.
             || Interpreter::is_builtin_enum_variant(name)

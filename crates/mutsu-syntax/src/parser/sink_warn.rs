@@ -251,6 +251,12 @@ pub(super) fn warn_expr_sink(expr: &Expr, nil_hint: bool, line: i64) {
             if matches!(inner.as_ref(), Expr::ArrayLiteral(elems) if elems.is_empty()) {
                 emit("()".to_string(), nil_hint, line);
             }
+            // The clause of `(default { 43 })` leaves the block around it.
+            if let Expr::DoStmt(stmt) = inner.as_ref()
+                && let Some(body) = super::sink_bodies::when_clause(stmt)
+            {
+                super::sink_bodies::walk_sunk_value(body, nil_hint, line);
+            }
         }
         // A term whose spelling the parse kept (`<42i>`): the wrapper only
         // records how it was written, never what it is.
@@ -557,6 +563,14 @@ fn literal_statement(expr: &Expr, text: impl Fn() -> Option<String>) -> Option<O
             Some(src) => describe_literal_with_src(v, &src),
             None => describe_literal(v),
         }),
+        // `:16($n)` and `:16[1, 2]` compute a number, and are named as written.
+        Expr::Call { name, .. } if name.with_str(|n| matches!(n, "UNBASE" | "RADIX_LIST")) => {
+            let written = text().filter(|t| {
+                t.strip_prefix(':')
+                    .is_some_and(|radix| radix.starts_with(|c: char| c.is_ascii_digit()))
+            })?;
+            Some(Some(written))
+        }
         _ => None,
     }
 }

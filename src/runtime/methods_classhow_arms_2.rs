@@ -333,6 +333,20 @@ impl Interpreter {
             ))
     }
 
+    /// The class of the metaobject of `target`, without what is mixed into it.
+    // Cost: O(1) once the type's metaobject is made.
+    pub(crate) fn metaclass_of(&mut self, target: &Value) -> Result<Symbol, RuntimeError> {
+        let mut how = self.dispatch_how(target, &[])?;
+        while let ValueView::Mixin(inner, _) = how.view() {
+            let inner = inner.as_ref().clone();
+            how = inner;
+        }
+        Ok(match how.view() {
+            ValueView::Instance { class_name, .. } => class_name,
+            _ => Symbol::intern("Metamodel::ClassHOW"),
+        })
+    }
+
     // Cost: O(m), m = the members (methods, attributes, parents) of the type the call reads.
     pub(crate) fn mop_archetypes(&mut self, args: Vec<Value>) -> Result<Value, RuntimeError> {
             let invocant_name = self.mop_receiver_owner(&args[0]);
@@ -357,20 +371,41 @@ impl Interpreter {
                 && crate::type_captures::is_capture(base_name)
                 || (invocant_name.len() > base_name.len()
                     && crate::type_captures::mentions_capture(&invocant_name));
+            // What the metaobject itself says; a wrapper (`Int:D`, `Str(Int)`)
+            // and a capture have the flags read off their name alone.
+            let how = if is_subset || is_coercive || is_definite || is_generic {
+                None
+            } else {
+                Some(self.metaclass_of(&args[0])?)
+            };
+            let kind = how.map_or("", |how| how.as_str().trim_start_matches("Metamodel::"));
+            let is_role = kind.contains("Role") || is_role && !is_definite && !is_coercive;
+            let is_enum = kind == "EnumHOW";
+            let is_subset = is_subset || kind == "SubsetHOW";
+            let is_package = matches!(kind, "PackageHOW" | "ModuleHOW");
+            // A class, a grammar, or a type of the program's own metaclass.
+            let is_class =
+                how.is_some() && !is_role && !is_enum && !is_subset && !is_package && kind != "NativeHOW";
             // In `HOW_FLAGS` order: composable, nominal, nominalizable,
-            // generic, coercive, definite.
+            // generic, coercive, definite, inheritable, inheritalizable,
+            // composalizable, parametric, augmentable.
             Ok(crate::builtins::method_table::shared_how_archetypes([
                 is_role,
                 // Classes, enums, and roles are nominal; subsets, coercion
                 // types, and definite types are not (JSON::Unmarshal's
                 // ClassLike subset — rakudo reports roles as nominal too).
-                !is_subset && !is_coercive && !is_definite,
+                !is_subset && !is_coercive && !is_definite && !is_package,
                 // Subsets, coercion types, and definite types can be
                 // nominalized (^nominalize).
                 is_subset || is_coercive || is_definite,
                 is_generic,
                 is_coercive,
                 is_definite,
+                is_class,
+                is_role,
+                is_enum,
+                is_role,
+                is_class || is_enum,
             ]))
     }
 
