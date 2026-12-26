@@ -1037,7 +1037,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                             return Err(PError::obsolete_at(
                                 &format!("do...{kw}"),
                                 "repeat...while or repeat...until",
-                                r_ws,
+                                end_of_modified(r)?,
                             ));
                         }
                     }
@@ -3571,4 +3571,23 @@ fn type_term(name: String) -> Expr {
         return Expr::BareWord(name);
     }
     Expr::Literal(crate::ast::Literal::package(Symbol::intern(&name)))
+}
+
+/// Where a statement that ends at `input` ends together with the modifiers
+/// after it: before a `;`, or at whatever else follows the blanks. An error in
+/// a modifier itself comes first.
+// Cost: O(n), n = length of the modifiers.
+fn end_of_modified(input: &str) -> Result<&str, PError> {
+    let nothing = Stmt::Expr(Expr::Literal(crate::ast::Literal::NIL));
+    let Some((rest, _)) = crate::parser::parse_result::matched(
+        crate::parser::stmt::modifier::parse_statement_modifier(input, nothing),
+    )?
+    else {
+        return Ok(ws(input)?.0);
+    };
+    let (next, _) = ws(rest)?;
+    Ok(match next.starts_with(';') {
+        true => &input[input[..input.len() - next.len()].trim_end().len()..],
+        false => next,
+    })
 }

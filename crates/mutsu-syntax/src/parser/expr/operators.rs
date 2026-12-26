@@ -617,7 +617,7 @@ pub(super) fn parse_prefix_unary_op(input: &str) -> Option<(PrefixUnaryOp, usize
     let glued_slip = |s: &str| {
         s.strip_prefix('|')
             .and_then(|rest| rest.chars().next())
-            .is_some_and(|c| matches!(c, '(' | '@' | '$' | '%' | '['))
+            .is_some_and(unary_term_start)
     };
     let glued_word_is_infix_op = |s: &str| {
         let word_len = s.bytes().take_while(|&b| is_ident_char(Some(b))).count();
