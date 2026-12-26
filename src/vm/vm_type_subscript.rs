@@ -138,7 +138,9 @@ impl Interpreter {
         } else {
             Symbol::intern(bare)
         };
-        (self.env().contains_key_sym(crate::symbol::amp_sym(bare_sym))
+        (self
+            .env()
+            .contains_key_sym(crate::symbol::amp_sym(bare_sym))
             || self.has_declared_function_cached_sym(bare, bare_sym)
             || self.has_multi_function_cached_sym(bare, bare_sym))
             && !self.has_type(bare)
