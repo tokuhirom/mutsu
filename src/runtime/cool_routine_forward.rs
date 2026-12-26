@@ -60,8 +60,10 @@ fn method_judges(name: &str, args: &[Value]) -> bool {
                 | ValueView::Set(..)
                 | ValueView::Bag(..)
                 | ValueView::Mix(..)
-        ) || matches!(value.view(), ValueView::Instance { class_name, .. }
-            if matches!(class_name.as_str(), "Date" | "DateTime"))
+        ) || matches!(value.view(), ValueView::Instance { class_name, attributes, .. }
+            if matches!(class_name.as_str(), "Date" | "DateTime")
+                // The method makes an object of the `is Str` class.
+                || attributes.contains_key(crate::symbol::wk::str_payload()))
     };
     let undefined =
         |value: &Value| matches!(value.view(), ValueView::Package(_) | ValueView::Nil);

@@ -174,10 +174,18 @@ impl Interpreter {
         method: &str,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        let ValueView::Instance { class_name, .. } = target.view() else {
+        let ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } = target.view()
+        else {
             return None;
         };
-        if !crate::builtins::method_table::cool_text_for_shapeless(method) {
+        // The methods of an `is Str` object read the text it holds.
+        if !crate::builtins::method_table::cool_text_for_shapeless(method)
+            || attributes.contains_key(crate::symbol::wk::str_payload())
+        {
             return None;
         }
         let class_name = class_name.resolve();

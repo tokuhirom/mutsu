@@ -156,4 +156,78 @@ impl Interpreter {
         }
         Ok(instance)
     }
+
+    /// `method` of an object that holds a number or a text, for the methods
+    /// that hand the object on in a list
+    /// ([`lists_the_instance`](crate::builtins::native_base::lists_the_instance))
+    /// and, of an `is Str` class, those whose texts are objects of that class
+    /// too ([`keeps_the_text_class`](crate::builtins::native_base::keeps_the_text_class)).
+    /// `None` for any other receiver or method, and for one the class declares.
+    // Cost: O(1) to decline; else the method's own cost, plus O(t), t = texts
+    // it answers.
+    pub(super) fn scalar_subclass_answer(
+        &mut self,
+        target: &Value,
+        method: &str,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        let payload = crate::value::numeric_payload::native_base_payload(target)?;
+        let lists = crate::builtins::native_base::lists_the_instance(&payload, method);
+        if !lists && !crate::builtins::native_base::keeps_the_text_class(&payload, method) {
+            return None;
+        }
+        let class = target.plain_instance_class()?;
+        if self
+            .resolve_user_method_or_accessor(class.as_str(), method)
+            .is_some()
+        {
+            return None;
+        }
+        if lists {
+            // A class with elements of its own lists those.
+            if ["list", "iterator"]
+                .into_iter()
+                .any(|own| self.has_user_method(class.as_str(), own))
+            {
+                return None;
+            }
+            let one = Value::array(vec![target.clone()]);
+            if method == "list" {
+                return Some(Ok(one));
+            }
+            return Some(self.call_method_with_values(one, method, args.to_vec()));
+        }
+        // The empty separator and one that keeps its matches make plain texts.
+        let plain = method == "split"
+            && (args.iter().any(Value::is_string_pair_value)
+                || args
+                    .first()
+                    .is_some_and(|by| by.is_str_value() && by.to_string_value().is_empty()));
+        let answer = match self.call_method_with_values(payload, method, args.to_vec()) {
+            Ok(answer) if !plain => answer,
+            other => return Some(other),
+        };
+        if matches!(method, "words" | "lines" | "comb" | "split") {
+            if matches!(answer.view(), ValueView::Seq(_)) {
+                let texts = crate::runtime::utils::value_to_list(&answer)
+                    .into_iter()
+                    .map(|text| self.box_text(class, text))
+                    .collect();
+                return Some(Ok(Value::seq(texts)));
+            }
+            return Some(Ok(answer));
+        }
+        Some(Ok(self.box_text(class, answer)))
+    }
+
+    /// `text` as an object of the `is Str` class `class`; a value that is no
+    /// plain text as it is.
+    // Cost: as `create_instance`.
+    fn box_text(&mut self, class: Symbol, text: Value) -> Value {
+        if text.is_str_value() {
+            self.box_payload(class, crate::value::numeric_payload::STR_PAYLOAD, text)
+        } else {
+            text
+        }
+    }
 }

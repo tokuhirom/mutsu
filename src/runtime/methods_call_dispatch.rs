@@ -527,6 +527,9 @@ impl Interpreter {
         {
             return Ok(Value::str(rendered));
         }
+        if let Some(answer) = self.scalar_subclass_answer(&target, method, &args) {
+            return answer;
+        }
         if self.delegates_to_array_storage(&target, method)
             && let ValueView::Instance {
                 class_name,

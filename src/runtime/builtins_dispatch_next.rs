@@ -818,6 +818,18 @@ impl Interpreter {
             if name == "Proxy" && class_name != "Proxy" {
                 return Some(self.construct_proxy_subclass(&class_name, args));
             }
+            // `callsame` in a `new` of an `is Failure` class.
+            if name == "Failure" && class_name != "Failure" {
+                return Some(self.build_native_failure_of(
+                    crate::symbol::Symbol::intern(&class_name),
+                    args,
+                ));
+            }
+            // An `is Match` object is built by `bless`, which seeds the match
+            // state beside the class's own attributes.
+            if name == "Match" && class_name != "Match" {
+                return Some(self.dispatch_bless(invocant, args.to_vec()));
+            }
             if name.starts_with("RakuAST::") && name != class_name {
                 match crate::rakuast_model::construct::construct(&crate::scope::NameScope::default(), &name, "new", args) {
                     Ok(Some(node)) => {

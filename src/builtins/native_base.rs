@@ -216,7 +216,10 @@ pub(crate) fn redirect(target: &Value, method: &str) -> Option<Value> {
     if answered_by_the_instance(method) && !stringifies_as_payload(&payload, method) {
         return None;
     }
-    if prints_the_instance(&payload, method) {
+    if prints_the_instance(&payload, method)
+        || keeps_the_text_class(&payload, method)
+        || lists_the_instance(&payload, method)
+    {
         return None;
     }
     (!returns_the_instance(&payload, method)).then_some(payload)
@@ -233,7 +236,7 @@ fn stringifies_as_payload(payload: &Value, method: &str) -> bool {
             payload.is_range()
                 || matches!(
                     payload.view(),
-                    ValueView::Pair(..) | ValueView::ValuePair(..)
+                    ValueView::Pair(..) | ValueView::ValuePair(..) | ValueView::Capture { .. }
                 )
         }
         // An `is Range` subclass renders as its range (`Q.new(1,5).raku` is
@@ -282,6 +285,85 @@ fn prints_the_instance(payload: &Value, method: &str) -> bool {
         )
 }
 
+/// Whether `method` of an object that holds a number or a text is `Any`'s on
+/// `self.list`, the list of that one object: its elements are the object, not
+/// the value it holds (`scalar_subclass_answer`).
+// Cost: O(1), one match on the name.
+pub(crate) fn lists_the_instance(payload: &Value, method: &str) -> bool {
+    matches!(
+        method,
+        "list"
+            | "pairs"
+            | "kv"
+            | "antipairs"
+            | "values"
+            | "Slip"
+            | "flat"
+            | "cache"
+            | "eager"
+            | "pick"
+            | "roll"
+            | "head"
+            | "tail"
+            | "batch"
+            | "rotor"
+            | "combinations"
+            | "permutations"
+            | "unique"
+            | "squish"
+            | "sum"
+            | "produce"
+            | "reduce"
+            | "classify"
+            | "categorize"
+            | "reverse"
+    ) && matches!(
+        payload.view(),
+        ValueView::Str(_)
+            | ValueView::Int(_)
+            | ValueView::BigInt(_)
+            | ValueView::Num(_)
+            | ValueView::Rat(..)
+            | ValueView::BigRat(..)
+            | ValueView::Complex(..)
+    )
+}
+
+/// Whether `method` of an object of an `is Str` class makes its texts objects
+/// of that class: Rakudo boxes them as `self` is (`nqp::box_s($text, self)`).
+/// The interpreter answers those (`scalar_subclass_answer`).
+// Cost: O(1), one match on the name.
+pub(crate) fn keeps_the_text_class(payload: &Value, method: &str) -> bool {
+    payload.is_str_value()
+        && matches!(
+            method,
+            "uc" | "lc"
+                | "tc"
+                | "tclc"
+                | "fc"
+                | "flip"
+                | "trim"
+                | "trim-leading"
+                | "trim-trailing"
+                | "chop"
+                | "chomp"
+                | "substr"
+                | "wordcase"
+                | "samecase"
+                | "samemark"
+                | "samespace"
+                | "subst"
+                | "trans"
+                | "indent"
+                | "succ"
+                | "pred"
+                | "words"
+                | "lines"
+                | "comb"
+                | "split"
+        )
+}
+
 /// Answer a native method called on an instance with a native base, in the
 /// cascades: the coercers that return the instance itself, and every other
 /// method the payload answers natively, on the payload. `None` leaves the call
@@ -302,6 +384,8 @@ pub(crate) fn dispatch(
     }
     if answered_by_the_instance(method)
         || prints_the_instance(&payload, method)
+        || keeps_the_text_class(&payload, method)
+        || lists_the_instance(&payload, method)
         || own_row_answers(target, method_sym, args.len())
     {
         return None;

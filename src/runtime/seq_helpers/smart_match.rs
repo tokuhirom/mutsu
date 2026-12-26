@@ -101,6 +101,12 @@ impl Interpreter {
                 .map(|v| v.to_string_value())
                 .unwrap_or_default();
         }
+        // The matcher reads the text that an `is Str` object holds.
+        if let Some(payload) = crate::value::numeric_payload::native_base_payload(left)
+            && payload.is_str_value()
+        {
+            return payload.to_string_value();
+        }
         if let ValueView::Instance { class_name, .. } = left.view()
             && (self.has_user_method(class_name.as_str(), "Str")
                 || Self::is_systemic_class(class_name.as_str())
