@@ -55,7 +55,7 @@ impl Interpreter {
         let call_args = if call_args.len() == 2 && crate::runtime::is_set_operator(name) {
             let mut walked = Vec::with_capacity(2);
             for arg in call_args {
-                let arg = self.iterable_instance_elements(arg)?;
+                let arg = self.iterable_instance_elements(unwrap_operand_value(arg))?;
                 walked.push(
                     crate::value::shaped_array::shaped_array_leaves_list(&arg).unwrap_or(arg),
                 );

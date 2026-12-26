@@ -3680,8 +3680,7 @@ fn lower_var_decl_plain(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, P
             match sigil.as_str() {
                 "@" => Expr::Literal(crate::ast::Literal::empty_array()),
                 "%" => Expr::Hash(Vec::new(), crate::ast::HashSpelling::Composer),
-                _ => type_constraint
-                    .as_deref()
+                _ => crate::parser::seed_type(type_constraint.as_deref(), &custom_traits)
                     .map(crate::parser::typed_default_expr)
                     .unwrap_or_else(|| Expr::Literal(crate::ast::Literal::NIL)),
             },
