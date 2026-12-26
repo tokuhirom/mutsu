@@ -360,7 +360,7 @@ impl Interpreter {
             self.note_element_operands(op, [left, right], [source, source], at);
         }
         let result = self.reduction_step_with_args(op, callable, args);
-        self.element_operand_names = None;
+        self.io.element_operand_names = None;
         result
     }
 

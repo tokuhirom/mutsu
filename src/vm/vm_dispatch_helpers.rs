@@ -194,7 +194,7 @@ impl Interpreter {
         {
             let (left, right) = (&left.deref_container(), &right.deref_container());
             // Taken first: a user's candidate runs operators of its own.
-            let names = self.element_operand_names.take();
+            let names = self.io.element_operand_names.take();
             let infix_name = format!("infix:<{normalized_op}>");
             if let Some(v) = self.try_user_infix(&infix_name, left, right)? {
                 return Ok(v);

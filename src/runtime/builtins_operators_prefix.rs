@@ -64,7 +64,7 @@ impl Interpreter {
     /// as a routine: the element a hyper is at, or the variable passed.
     // Cost: O(1) for a defined operand, else `named_operand_container`.
     fn core_prefix_operand_name(&mut self, arg: &Value) -> Option<String> {
-        if let Some(names) = self.element_operand_names.take() {
+        if let Some(names) = self.io.element_operand_names.take() {
             let [name, _] = *names;
             return name;
         }

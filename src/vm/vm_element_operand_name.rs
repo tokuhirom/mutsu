@@ -142,12 +142,12 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         self.note_element_operands(op, pair, sources, at);
         let result = self.eval_infix_shape(op, pair[0], pair[1]);
-        self.element_operand_names = None;
+        self.io.element_operand_names = None;
         result
     }
 
     /// Note the names of the elements `pair` for the operator that numifies
-    /// them, when one is undefined (`Interpreter::element_operand_names`). The
+    /// them, when one is undefined (`IoState::element_operand_names`). The
     /// caller clears the note once the operator has run.
     // Cost: O(1).
     #[inline]
@@ -168,7 +168,7 @@ impl Interpreter {
             return;
         }
         let name = |side: usize| list_element_name(sources[side], pair[side], at[side]);
-        self.element_operand_names = Some(Box::new([name(0), name(1)]));
+        self.io.element_operand_names = Some(Box::new([name(0), name(1)]));
     }
 
     /// `value` out of its containers.

@@ -2175,10 +2175,6 @@ pub struct Interpreter {
     /// (#9359); the reader checks `code` against `current_code`, so code a
     /// nested call runs meanwhile cannot misread it.
     pub(crate) numeric_op_site: (usize, usize),
-    /// The names of the two elements a hyper, `Z`, `X` or reduction step is
-    /// about to combine, for the same warning. Set only when one of them is
-    /// undefined, taken by the operator that numifies them.
-    pub(crate) element_operand_names: Option<Box<[Option<String>; 2]>>,
     /// Resume point for a `.resume`d control signal: `(code_fp, ip)` where
     /// `code_fp` identifies the CompiledCode the ip belongs to (see
     /// `Interpreter::resume_code_fp`). Consumers must verify the fp matches the

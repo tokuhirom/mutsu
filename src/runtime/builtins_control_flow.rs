@@ -671,10 +671,10 @@ impl Interpreter {
             if item.with_deref(Value::is_package_value) {
                 let name =
                     crate::vm::vm_element_operand_name::list_element_name(source, item, at);
-                interp.element_operand_names = Some(Box::new([name, None]));
+                interp.io.element_operand_names = Some(Box::new([name, None]));
             }
             let result = apply_hyper_prefix(interp, routine, item.clone());
-            interp.element_operand_names = None;
+            interp.io.element_operand_names = None;
             result
         }
         // Auto-increment/decrement prefix hyper ops mutate the operand in place,
