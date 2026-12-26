@@ -210,12 +210,7 @@ impl Interpreter {
         // misses, so the name is interned only for a suppressed short name.
         // A type of that short name the running code's file imported is
         // another type, and stays visible (#23078).
-        // A core type is in scope everywhere, also after a scope that hid it
-        // (#24373).
-        if self.types.is_name_suppressed(name)
-            && !crate::qualified::is_qualified(Symbol::intern(name))
-            && !crate::ast::core_named_type::is_core_type_name(name)
-        {
+        if self.types.hides_type_name(name) {
             return self.package_type_alias(name).is_some();
         }
         if self.has_type_direct(name) {
@@ -1330,12 +1325,8 @@ impl Interpreter {
             base
         };
         // A `my`-scoped user type whose enclosing block has exited is suppressed
-        // and no longer resolvable under its bare short name (a core type is
-        // visible again there). Mirrors `has_type`.
-        if self.types.is_name_suppressed(base)
-            && !crate::qualified::is_qualified(Symbol::intern(base))
-            && !crate::ast::core_named_type::is_core_type_name(base)
-        {
+        // and no longer resolvable under its bare short name. Mirrors `has_type`.
+        if self.types.hides_type_name(base) {
             return self.package_type_alias(base).is_some();
         }
         // Check built-in types

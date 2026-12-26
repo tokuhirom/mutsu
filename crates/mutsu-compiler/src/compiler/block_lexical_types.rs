@@ -265,6 +265,59 @@ impl Compiler {
         Some((spelled, registered))
     }
 
+    /// [`Self::scope_type_ahead`] of the types `stmt` declares; an exported
+    /// type is wrapped with its export.
+    // Cost: O(t * n), t = types declared, n = length of a name.
+    pub(super) fn scope_types_ahead(
+        &self,
+        stmt: &crate::ast::Stmt,
+    ) -> Vec<(String, Option<String>)> {
+        let types = match stmt {
+            crate::ast::sequence!(inner) => inner.as_slice(),
+            _ => std::slice::from_ref(stmt),
+        };
+        types
+            .iter()
+            .filter_map(|ty| self.scope_type_ahead(ty))
+            .collect()
+    }
+
+    /// Emit the hoist-pass registrations of the routines `stmts` declare. A
+    /// signature names a type of the scope from the type's declaration on, in
+    /// this pass as in the source-order one: were a `multi` candidate spelled
+    /// two ways, it would be registered twice.
+    // Cost: O(n) plus that of `hoist_one_sub_decl` for each routine.
+    pub(super) fn hoist_subs_in_order(&mut self, stmts: &[crate::ast::Stmt], lexical_hoist: bool) {
+        use crate::ast::Stmt;
+        let outer = (self.current_package.clone(), self.in_unit_package);
+        let outer_types = std::mem::take(&mut self.hoist_types_seen);
+        for stmt in stmts {
+            if let Stmt::SubDecl { .. } = stmt {
+                let inside = (
+                    std::mem::replace(&mut self.current_package, outer.0.clone()),
+                    std::mem::replace(&mut self.in_unit_package, outer.1),
+                );
+                self.hoist_one_sub_decl(stmt, lexical_hoist);
+                (self.current_package, self.in_unit_package) = inside;
+                continue;
+            }
+            // What follows a `unit module` is that package's.
+            if let Some(Stmt::Package {
+                name,
+                is_unit: true,
+                ..
+            }) = crate::ast::package_header::declaration(stmt)
+            {
+                self.current_package = self.qualify_package_name(&name.resolve());
+                self.in_unit_package = true;
+            }
+            let seen = self.scope_types_ahead(stmt);
+            self.hoist_types_seen.extend(seen);
+        }
+        self.hoist_types_seen = outer_types;
+        (self.current_package, self.in_unit_package) = outer;
+    }
+
     /// The registered name of a lexical type that shadows a core type's
     /// spelling in the scopes around this point (`my class Int { }; my Int
     /// $x`), with the constraint's smiley kept. The run-time lexical type
@@ -278,12 +331,18 @@ impl Compiler {
         if !is_core_type_name(base) {
             return None;
         }
-        let registered = self
-            .local_scopes
+        let hoisting = self
+            .hoist_types_seen
             .iter()
-            .rev()
-            .chain(self.enclosing_scopes.iter().rev())
-            .find_map(|frame| frame.declared_type(base))?;
+            .rfind(|(spelled, _)| spelled == base)
+            .and_then(|(_, registered)| registered.as_deref());
+        let registered = hoisting.or_else(|| {
+            self.local_scopes
+                .iter()
+                .rev()
+                .chain(self.enclosing_scopes.iter().rev())
+                .find_map(|frame| frame.declared_type(base))
+        })?;
         registered
             .contains('\u{0}')
             .then(|| format!("{registered}{}", smiley.unwrap_or("")))
