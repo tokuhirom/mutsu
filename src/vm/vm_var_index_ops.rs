@@ -2013,21 +2013,7 @@ impl Interpreter {
         // `Regex:D` AT-KEY candidate is how Map::Match answers `$m{/^wh/}`). In particular,
         // the inherited Any.AT-POS must not intercept an integer key, and a
         // fractional key must reach AT-KEY without positional truncation.
-        if !is_positional
-            && let ValueView::Instance { class_name, .. } = target.view()
-            && (matches!(
-                index.view(),
-                ValueView::Int(_)
-                    | ValueView::Num(_)
-                    | ValueView::Rat(..)
-                    | ValueView::FatRat(..)
-                    | ValueView::Regex(_)
-                    | ValueView::RegexWithAdverbs(_)
-                    | ValueView::Sub(_)
-            ) || index.is_regex_code_payload())
-            && self.has_user_method_including_role(class_name.as_str(), "AT-KEY")
-        {
-            let result = self.try_compiled_method_or_interpret(target, "AT-KEY", vec![index])?;
+        if !is_positional && let Some(result) = self.object_key_subscript(&target, &index)? {
             self.stack.push(result);
             return Ok(());
         }
@@ -3215,11 +3201,18 @@ impl Interpreter {
                             }
                             Value::array(all)
                         }
+                        // Any other index of an object with its own `AT-POS`
+                        // is a subscript of its own.
+                        _ if is_positional && self.is_user_at_pos_instance(&target) => {
+                            self.stack.push(target.clone());
+                            self.stack.push(k.clone());
+                            self.exec_index_op_with_positional(true)?;
+                            self.stack.pop().unwrap_or(Value::NIL)
+                        }
                         // A WhateverCode among a Blob/Buf slice's indices
                         // (`$buf[1, *-1]`) resolves against the buffer's
                         // length, as the single-index form does. A nested
-                        // list (`$buf[(1, 0), 0]`) selects a nested list. So
-                        // does an object with its own `AT-POS`.
+                        // list (`$buf[(1, 0), 0]`) selects a nested list.
                         ValueView::Sub(_)
                         | ValueView::Array(..)
                         | ValueView::Whatever
@@ -3231,8 +3224,7 @@ impl Interpreter {
                                 && (matches!(target.view(), ValueView::Instance { class_name, .. }
                                     if crate::runtime::utils::is_native_elems_class(class_name.as_str()))
                                     || matches!(target.view(), ValueView::Instance { attributes, .. }
-                                        if attributes.contains_key(crate::symbol::wk::array_storage()))
-                                    || self.is_user_at_pos_instance(&target)) =>
+                                        if attributes.contains_key(crate::symbol::wk::array_storage()))) =>
                         {
                             self.stack.push(target.clone());
                             self.stack.push(k.clone());
@@ -4240,7 +4232,7 @@ impl Interpreter {
 }
 
 /// Create a Failure for "Type X does not support associative indexing."
-fn make_assoc_indexing_failure(type_name: &str) -> Value {
+pub(super) fn make_assoc_indexing_failure(type_name: &str) -> Value {
     RuntimeError::assoc_indexing_failure(type_name)
 }
 

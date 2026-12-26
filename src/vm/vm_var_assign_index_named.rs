@@ -2490,7 +2490,14 @@ impl Interpreter {
                 let slice_constraint =
                     self.subscripted_element_constraint(decl, &var_name, &index_target_deref);
                 let slice_constraint = slice_constraint.filter(|c| !self.is_container_subclass(c));
-                let key_constraint = self.decl_hash_key_constraint(decl, &var_name);
+                // An object hash held by a `$` declares nothing for the
+                // variable: the hash carries its key type.
+                let key_constraint = self.decl_hash_key_constraint(decl, &var_name).or_else(|| {
+                    match index_target_deref.as_ref().map(Value::view) {
+                        Some(ValueView::Hash(h)) => h.key_type.clone(),
+                        _ => None,
+                    }
+                });
                 // A slice invokes the key parameter before storing each value.
                 // Validate in that order so a later bad key does not hide an
                 // earlier value failure, or vice versa.
@@ -2543,7 +2550,7 @@ impl Interpreter {
                     self.place_env_insert(place, &var_name, Value::hash(ValueMap::default()));
                 }
                 let mut celled_inner = celled_hash.as_ref().map(|cell| cell.load());
-                let slice_is_object_hash = self.decl_hash_key_constraint(decl, &var_name).is_some();
+                let slice_is_object_hash = key_constraint.is_some();
                 // Phase 2 Stage 2 (hash slice bind): pre-read each bind source
                 // before the mutable container borrow, reusing an existing
                 // `ContainerRef` cell binding or creating a fresh cell to
@@ -6884,6 +6891,8 @@ hash.insert(
         let raw_val = self.fetch_proxy_for_store(raw_val)?;
         if is_positional {
             self.positional_store_index_on_top(None)?;
+        } else {
+            self.range_keys_on_top();
         }
         self.seq_subscript_on_top()?;
         let idx = self.stack.pop().unwrap_or(Value::NIL);
