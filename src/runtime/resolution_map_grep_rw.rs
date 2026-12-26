@@ -165,7 +165,7 @@ impl Interpreter {
                         // them, never to `$_`, so nothing is read back from it.
                         // Any other block's `$_` is the element's container.
                         let callable = Value::sub_value(data.clone());
-                        let v = if keeps_outer_topic {
+                        if keeps_outer_topic {
                             let v = self.vm_call_on_value(callable.clone(), chunk, None)?;
                             super::callback_containers::kept_result(&callable, v)
                         } else if arity == 1 {
@@ -178,8 +178,7 @@ impl Interpreter {
                             v?
                         } else {
                             self.call_sub_value(callable, chunk)?
-                        };
-                        v
+                        }
                     }) })();
                     // `next`/`last` in a signature-bearing block (`-> (:$key, :$value)
                     // { next if ... }`) end the item / the map, as the inline loop
