@@ -45,7 +45,10 @@ use crate::ast_visit::{
 /// it (`$OUTER::_`), which `outer_topic` then names.
 // Cost: O(n), n = size of the tree.
 pub fn hoist(stmts: &mut Vec<Stmt>) {
-    let mut hoist = Hoist::default();
+    let mut hoist = Hoist {
+        dynamic_is_lexical: !crate::parser::current_language_version_starts_with("6.e"),
+        ..Default::default()
+    };
     hoist.visit_stmts_mut(stmts);
     if hoist.outer_topic {
         super::outer_topic::name_topics(stmts);
@@ -236,6 +239,8 @@ struct Hoist {
     keep_enter: bool,
     /// Whether only `ENTER` terms are moved.
     enter_only: bool,
+    /// Whether `DYNAMIC::<$x>` is `LEXICAL::<$x>` ([`super::plain_dynamic_names`]).
+    dynamic_is_lexical: bool,
     /// Whether the walk met an `$OUTER::_`.
     outer_topic: bool,
     /// The names a `BEGIN` cannot reach where the walk is
@@ -696,6 +701,9 @@ impl Hoist {
     /// The body of [`VisitMut::visit_stmt_mut`].
     // Cost: O(n), n = size of `stmt`.
     fn visit_scope_stmt(&mut self, stmt: &mut Stmt) {
+        if self.dynamic_is_lexical {
+            super::plain_dynamic_names::rename_target(stmt);
+        }
         if let Stmt::Assign { name, .. } = stmt {
             self.outer_topic |= is_outer_topic(name);
         }
@@ -802,6 +810,9 @@ impl Hoist {
     /// The body of [`VisitMut::visit_expr_mut`].
     // Cost: O(n), n = size of `expr`.
     fn visit_scope_expr(&mut self, expr: &mut Expr) {
+        if self.dynamic_is_lexical {
+            super::plain_dynamic_names::rename(expr);
+        }
         self.outer_topic |= match expr {
             Expr::AssignExpr { name, .. } => is_outer_topic(name),
             _ => outer_topic_name(expr).is_some(),

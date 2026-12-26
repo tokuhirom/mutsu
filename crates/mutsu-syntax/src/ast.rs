@@ -4224,6 +4224,7 @@ pub mod parsed;
 mod placeholder_kind;
 pub mod placeholder_names;
 pub mod placeholders;
+mod plain_dynamic_names;
 pub mod prefix_phaser_decls;
 pub mod react_close;
 pub mod role_our_scope;

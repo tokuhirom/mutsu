@@ -2393,6 +2393,9 @@ impl Compiler {
                 self.code.emit(OpCode::IndirectCodeLookup(name_idx));
             }
             Expr::SymbolicDeref { sigil, expr } => {
+                if self.compile_declared_symbolic_name(sigil, expr) {
+                    return;
+                }
                 self.note_eval_site_chain();
                 self.compile_expr(expr);
                 let sigil_idx = self.code.add_constant(Value::str(sigil.clone()));

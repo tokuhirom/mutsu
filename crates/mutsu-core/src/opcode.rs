@@ -9717,6 +9717,11 @@ pub struct CompiledCode {
     /// builds (`build_closure`), because `&?ROUTINE` is a lexical: a block that
     /// runs after its routine returned (a lazy `map`) still means THAT routine.
     pub reads_routine_magical: bool,
+    /// True if this code, or a closure nested in it, names a scope around it
+    /// (`OUTER::<$x>`, `LEXICAL::<$x>`). Such a name was resolved in the scope
+    /// chain the code is written in: compiling the body again on its own, as
+    /// the inline `.map` loops do, would find no scope there.
+    pub names_enclosing_scope: bool,
     /// True if this code is the body of a `supply { … }` block — the lambda
     /// `Supply.on-demand` is handed, recognised by its generated emitter
     /// parameter (`__mutsu_supply_emitter_N`, see `rakuast::supply_lower`).
@@ -10982,6 +10987,7 @@ impl CompiledCode {
             uses_dispatcher: false,
             may_observe_named_slurpy: false,
             reads_routine_magical: false,
+            names_enclosing_scope: false,
             source_line: None,
             is_pointy_block: false,
             is_whatever_code: false,
@@ -16138,6 +16144,7 @@ impl CompiledCode {
         // env, so its mention counts as this code's.
         self.may_observe_named_slurpy |= code.may_observe_named_slurpy;
         self.reads_routine_magical |= code.reads_routine_magical;
+        self.names_enclosing_scope |= code.names_enclosing_scope;
         let idx = self.closure_compiled_codes.len() as u32;
         self.closure_compiled_codes.push(Arc::new(code));
         self.closure_escapes.push(escapes);

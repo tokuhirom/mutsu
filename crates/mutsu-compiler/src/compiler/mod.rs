@@ -1123,6 +1123,7 @@ mod dd_call;
 mod decl_plan;
 mod decl_reset;
 mod destructure_lane;
+mod dynamic_key_choice;
 mod elsif_condition_decls;
 mod enclosing_names;
 mod enter_phaser_exprs;
@@ -1508,6 +1509,9 @@ pub struct Compiler {
     /// declare further down and share from their entry
     /// ([`OpCode::ShareLaterDecl`]).
     keys_shared_ahead: std::collections::HashSet<String>,
+    /// The `LEXICAL::{$key}` being compiled is the one for a key that names no
+    /// variable declared further down (`compile_later_lexical_choice`).
+    later_keys_ruled_out: bool,
     /// The names the unit looks up through `CALLERS::` or in a caller's scopes
     /// (`CALLER::LEXICAL::<$x>`): a closure keeps the enclosing scopes' ones it
     /// does not mention itself, as its own frame may be the one that is asked.
@@ -2767,6 +2771,7 @@ impl Compiler {
             eval_caller_vars: Default::default(),
             outer_write_names: Default::default(),
             keys_shared_ahead: Default::default(),
+            later_keys_ruled_out: false,
             caller_scope_names: Default::default(),
             role_param_scope: None,
             in_role_body: false,
@@ -4515,6 +4520,7 @@ impl Compiler {
     /// Emit a read of `bare` from the scope `depth` levels out (`$OUTER::x`,
     /// `OUTER::<$x>`, and their `OUTER::OUTER::` chains).
     fn emit_outer_var_access(&mut self, bare: String, depth: usize) {
+        self.code.names_enclosing_scope = true;
         let depth = self.written_outer_depth(&bare, depth);
         self.emit_outer_scope_read(bare, depth);
     }
@@ -4572,6 +4578,7 @@ impl Compiler {
     }
 
     pub(super) fn emit_outers_var_access(&mut self, bare: String) {
+        self.code.names_enclosing_scope = true;
         // The nearest enclosing scope that declares the name is an `OUTER::`
         // at that depth, so a binding of an enclosing frame that this frame
         // shadows is read through the same capture `OUTER::` uses.

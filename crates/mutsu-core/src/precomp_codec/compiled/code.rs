@@ -192,6 +192,7 @@ impl Encode for CompiledCode {
             uses_dispatcher,
             may_observe_named_slurpy,
             reads_routine_magical,
+            names_enclosing_scope,
             is_supply_block_body,
             eval_context_target_callable_id,
             supply_emitter_sym,
@@ -422,6 +423,7 @@ impl Encode for CompiledCode {
         uses_dispatcher.encode(encoder)?;
         may_observe_named_slurpy.encode(encoder)?;
         reads_routine_magical.encode(encoder)?;
+        names_enclosing_scope.encode(encoder)?;
         is_supply_block_body.encode(encoder)?;
         eval_context_target_callable_id.encode(encoder)?;
         supply_emitter_sym.encode(encoder)?;
@@ -625,6 +627,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             uses_dispatcher: Decode::decode(decoder)?,
             may_observe_named_slurpy: Decode::decode(decoder)?,
             reads_routine_magical: Decode::decode(decoder)?,
+            names_enclosing_scope: Decode::decode(decoder)?,
             is_supply_block_body: Decode::decode(decoder)?,
             eval_context_target_callable_id: Decode::decode(decoder)?,
             supply_emitter_sym: Decode::decode(decoder)?,
