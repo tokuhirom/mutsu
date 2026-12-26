@@ -211,7 +211,8 @@ impl Interpreter {
             if !constraint.is_empty()
                 && !matches!(constraint, "Mu" | "Any")
                 && elem_tc.as_deref() != Some(constraint)
-                && !self.declared_type_matches(constraint, value)
+                && (crate::runtime::types::is_coercion_constraint(constraint)
+                    || !self.declared_type_matches(constraint, value))
             {
                 return None;
             }
@@ -227,7 +228,8 @@ impl Interpreter {
     /// behind the accessor `method`: `Some(None)` when the elements are
     /// untyped (or the attribute is a `$` one, whose type constrains the
     /// attribute itself), `Some(Some(t))` for a typed one, `None` when no
-    /// plain public attribute answers or it is an object hash.
+    /// plain public attribute answers, it is an object hash or its elements
+    /// have a coercion type.
     // Cost: O(1) expected after the first call per (class, accessor) and
     // registry generation; O(m) to resolve, m = the class's MRO.
     pub(super) fn accessor_elements_constraint(
@@ -263,7 +265,12 @@ impl Interpreter {
             }
             Some(attr) if attr.sigil == '$' => Some(None),
             _ => None,
-        };
+        }
+        // A coercion type converts what it stores: the general path's.
+        .filter(|tc| {
+            !tc.as_deref()
+                .is_some_and(crate::runtime::types::is_coercion_constraint)
+        });
         self.caches
             .accessor_elem_constraint
             .insert((class, method), (generation, aliases, answer.clone()));

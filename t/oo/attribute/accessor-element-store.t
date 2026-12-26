@@ -2,7 +2,7 @@
 # store, and the shapes it must leave to the general one.
 use Test;
 
-plan 35;
+plan 40;
 
 class O { has @.a = 1, 2, 3; has Int @.i = 1, 2, 3; has $.s = [1, 2]; has $.l = (1, 2);
           has @.d is default(9); has @.sh[2]; has int @.n = 1, 2; }
@@ -94,3 +94,18 @@ my @plain = 1;
 @plain[1] = 2;
 @plain[4] = 5;
 is-deeply (^5).grep({ @plain[$_]:!exists }), (2, 3), 'and so does a plain variable';
+
+# A coercion type converts what is stored, whoever holds the container.
+class K { has Int() @.a; has Int() %.h; has $.s is rw }
+my $k = K.new;
+$k.a[$_] = ~$_ for ^3;
+is-deeply $k.a.List, (0, 1, 2), 'elements of an array attribute';
+$k.h{$_} = "7" for <x y>;
+is-deeply $k.h<x>, 7, 'values of a hash attribute';
+dies-ok { $k.a[0] = 'no' }, 'a value that cannot be converted';
+my Int() @ints = 1;
+$k.s = @ints; $k.s[0] = "8";
+is-deeply @ints[0], 8, 'a coercing array in a scalar attribute';
+my Int() %ints;
+$k.s = %ints; $k.s<x> = "9";
+is-deeply %ints<x>, 9, 'a coercing hash in a scalar attribute';
