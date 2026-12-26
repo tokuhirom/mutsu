@@ -80,7 +80,10 @@ impl Interpreter {
         // depending on which unit is asking; this cache is keyed by
         // (name, package, arity, types) only, so such a name must bypass it
         // (`runtime/unit_private_routines.rs`).
-        let cache_key = (!is_multi && !self.module.is_unit_scoped_routine_name(name)).then(|| {
+        let cache_key = (!is_multi
+            && !self.module.is_unit_scoped_routine_name(name)
+            && !self.head_is_module_lexical(name_sym))
+        .then(|| {
             (
                 name_sym,
                 self.current_package_sym(),
@@ -126,6 +129,11 @@ impl Interpreter {
         // If runtime resolution fails, avoid reusing stale compiled cache entries.
         // This can happen across repeated EVAL calls that redefine the same routine name.
         let expected_fingerprint = expected_fingerprint?;
+        // The keys probed below spell the name as written, which in another unit
+        // may be a routine of the same body in another package of that name.
+        if self.head_is_module_lexical(name_sym) {
+            return None;
+        }
         let def_arity = resolved_def
             .as_ref()
             .map(|def| {

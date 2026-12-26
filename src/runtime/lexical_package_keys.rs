@@ -37,13 +37,18 @@ impl Interpreter {
     }
 
     /// The storage name (`tmp\0<id>`) of the lexical package `head` is bound
-    /// to in the running scope, or in the block of the running package or one
-    /// around it, when it is one.
+    /// to in the running scope, in the block of the running package or one
+    /// around it, or at the top level of the running module, when it is one.
     // Cost: O(1) expected, one env probe; without a binding O(d), d = depth of
     // the running package.
     pub(crate) fn lexical_package_storage(&self, head: Symbol) -> Option<Symbol> {
         self.bound_lexical_package(head)
             .or_else(|| self.resolve_package_block_type(head.as_str()))
+            // A module's routine called from another unit: the module's own.
+            .or_else(|| {
+                crate::symbol::may_have_lexical_storage(head)
+                    .then(|| self.module.unit_lexical_type(self.current_unit, head))?
+            })
     }
 
     /// The storage name of the lexical package `head` that the environment
