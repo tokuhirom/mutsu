@@ -625,22 +625,37 @@ impl Interpreter {
         } = idx.view()
         {
             let len = array_len as i64;
-            let resolve_endpoint = |vm: &mut Self, val: &Value| -> i64 {
-                match val.view() {
-                    ValueView::Int(i) => i,
-                    ValueView::Sub(data) => {
-                        let result = vm.call_subscript_code(&data, len);
-                        match result.view() {
-                            ValueView::Int(i) => i,
-                            _ => 0,
-                        }
-                    }
-                    ValueView::Num(f) => f as i64,
-                    _ => 0,
+            let mut endpoint = |val: &Value| match val.view() {
+                ValueView::Sub(data) => self.call_subscript_code(&data, len),
+                _ => val.clone(),
+            };
+            let (start, end) = (endpoint(start), endpoint(end));
+            let (s, e) = match (start.view(), end.view()) {
+                (ValueView::Int(s), ValueView::Int(e)) => (s, e),
+                _ => {
+                    let number = |v: &Value| match v.view() {
+                        ValueView::Whatever => f64::INFINITY,
+                        _ => crate::runtime::utils::to_float_value(v).unwrap_or(0.0),
+                    };
+                    let (from, to) = (number(&start), number(&end));
+                    // `1.2..2.5` counts 1.2, 2.2: each element names the
+                    // position its `Int` does, and an end that no element
+                    // reaches is no position.
+                    let steps = (to - from).floor();
+                    let first = from as i64;
+                    // An unbounded range stops where the array does.
+                    let last = if to == f64::INFINITY {
+                        len - 1
+                    } else {
+                        first.saturating_add(steps as i64)
+                    };
+                    let reaches_end = to != f64::INFINITY && steps == to - from;
+                    (
+                        first,
+                        last.saturating_add((excl_end && !reaches_end) as i64),
+                    )
                 }
             };
-            let s = resolve_endpoint(self, start);
-            let e = resolve_endpoint(self, end);
             let resolved = if excl_start && excl_end {
                 Value::range_excl_both(s, e)
             } else if excl_start {

@@ -128,6 +128,42 @@ impl Interpreter {
         Some(reference)
     }
 
+    /// [`OpCode::ListOfVariable`]: the receiver of `$x.list`.
+    // Cost: O(1) with the compiler's slot hint; O(L) by-name locals fallback,
+    // L = locals of the frame.
+    pub(super) fn exec_list_of_variable_op(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        slot: u32,
+    ) -> Result<(), RuntimeError> {
+        let plain = self.stack.last().is_some_and(|value| {
+            matches!(
+                value.view(),
+                ValueView::Int(_)
+                    | ValueView::BigInt(_)
+                    | ValueView::Num(_)
+                    | ValueView::Rat(..)
+                    | ValueView::Str(_)
+                    | ValueView::Bool(_)
+            )
+        });
+        if !plain {
+            return Ok(());
+        }
+        self.exec_wrap_var_ref_op_fetching(
+            code,
+            (name_idx, slot, crate::opcode::NOT_A_LOCAL),
+            false,
+            false,
+            false,
+        )?;
+        self.exec_capture_var_cell_op(code);
+        let item = self.stack.pop().unwrap_or(Value::NIL);
+        self.stack.push(Value::array(vec![item]));
+        Ok(())
+    }
+
     /// `OpCode::HeldCells`: the value on top of the stack read for the
     /// containers of its elements.
     // Cost: O(1); O(n) for a Buf of n elements, for the Pairs of a Hash of n,

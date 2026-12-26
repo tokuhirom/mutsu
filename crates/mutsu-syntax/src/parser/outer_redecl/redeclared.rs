@@ -22,10 +22,50 @@ pub(super) enum Declared {
     Implied,
     /// A variable declaration, by its place in the source.
     Variable(DeclSite),
-    /// A routine; `family` for a `multi` or a `proto`. `site` is where the
-    /// name of one with a body stands: a stub has none, and neither has a
-    /// declaration the parser made.
-    Routine { family: bool, site: Option<SrcSpan> },
+    /// A routine. `site` is where its name stands, `None` for a declaration
+    /// the parser made.
+    Routine {
+        kind: RoutineKind,
+        site: Option<SrcSpan>,
+    },
+}
+
+/// How a routine shares its name with others.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum RoutineKind {
+    /// The only one of its name.
+    Only,
+    /// `sub f { ... }`: the same, and a later one with a body completes it.
+    Stub,
+    Multi,
+    Proto,
+}
+
+impl RoutineKind {
+    // Cost: O(1).
+    pub(super) fn of(multi: bool, stub: bool) -> Self {
+        match (multi, stub) {
+            (true, _) => RoutineKind::Multi,
+            (false, true) => RoutineKind::Stub,
+            (false, false) => RoutineKind::Only,
+        }
+    }
+
+    // Cost: O(1).
+    fn is_family(self) -> bool {
+        matches!(self, RoutineKind::Multi | RoutineKind::Proto)
+    }
+
+    /// Whether a routine of this kind may be declared after one of the kind
+    /// `earlier` in the same scope.
+    // Cost: O(1).
+    fn may_follow(self, earlier: Self) -> bool {
+        match self {
+            RoutineKind::Multi => earlier.is_family(),
+            RoutineKind::Proto => false,
+            RoutineKind::Only | RoutineKind::Stub => earlier == RoutineKind::Stub,
+        }
+    }
 }
 
 /// A "Redeclaration of symbol" worry.
@@ -82,11 +122,33 @@ impl Ctx {
     /// has none before it is named: `my ($a, @_)` repeats nothing.
     // Cost: O(1).
     fn is_unread_slurpy(&self, symbol: &str, earlier: Option<Declared>) -> bool {
-        let routine = self
-            .scopes
-            .last()
-            .is_some_and(|scope| scope.kind == super::ScopeKind::Sub);
+        let routine = self.scopes.last().is_some_and(|scope| match scope.kind {
+            super::ScopeKind::Sub => true,
+            super::ScopeKind::Method => symbol == "%_",
+            _ => false,
+        });
         !routine && earlier == Some(Declared::Implied) && is_slurpy(symbol)
+    }
+
+    // Cost: O(1).
+    fn in_method(&self) -> bool {
+        self.scopes
+            .last()
+            .is_some_and(|scope| scope.kind == super::ScopeKind::Method)
+    }
+
+    /// Whether `symbol` is an `@_` or `%_` the innermost scope cannot take as a
+    /// parameter: a pointy block has the ones it wrote, a method only `%_`.
+    // Cost: O(1).
+    fn lacks_slurpy(&self, symbol: &str) -> bool {
+        self.scopes.last().is_some_and(|scope| {
+            let refused = match scope.kind {
+                super::ScopeKind::Pointy => is_slurpy(symbol),
+                super::ScopeKind::Method => symbol == "@_",
+                _ => false,
+            };
+            refused && !scope.symbols.contains_key(symbol)
+        })
     }
 
     // Cost: O(n), n = the names.
@@ -125,8 +187,12 @@ impl Ctx {
         match params {
             BlockParams::None if topic => self.imply_topic(),
             BlockParams::None => {}
-            BlockParams::List(defs) => self.note_params(param_rebinds(defs)),
+            BlockParams::List(defs) => {
+                self.mark_kind(super::ScopeKind::Pointy);
+                self.note_params(param_rebinds(defs));
+            }
             BlockParams::Topic { name, def } => {
+                self.mark_kind(super::ScopeKind::Pointy);
                 if let Some(name) = name {
                     self.imply_param(name, name.starts_with('\\'));
                 }
@@ -210,8 +276,11 @@ impl Ctx {
         let renames = *constant == Some(ConstantSigil::Code) && matches!(value, Expr::CodeVar(_));
         let now = match written {
             _ if renames => Declared::Routine {
-                family: true,
-                site: None,
+                kind: RoutineKind::Multi,
+                site: site.is_some().then_some(SrcSpan {
+                    from: site.at,
+                    to: site.at,
+                }),
             },
             true => Declared::Variable(site),
             false => Declared::Implied,
@@ -224,6 +293,10 @@ impl Ctx {
         {
             self.found = Some(ScopeDiagnostic::RedeclaredSymbol(term.to_string(), line));
         }
+        if !fatal && written && self.found.is_none() && self.lacks_slurpy(&symbol) {
+            self.found = Some(ScopeDiagnostic::RedeclaredByPlaceholder(symbol, line));
+            return;
+        }
         // A routine or a block has an `@_` and a `%_` as soon as they are named.
         let implied = (!fatal && is_slurpy(&symbol)).then_some(Declared::Implied);
         let Some(earlier) = self.declare_symbol(symbol.clone(), now).or(implied) else {
@@ -234,12 +307,12 @@ impl Ctx {
         if !written || same_declaration || generated || free {
             return;
         }
-        let family = matches!(earlier, Declared::Routine { family: true, .. });
+        let family = matches!(earlier, Declared::Routine { kind, .. } if kind.is_family());
         if fatal || family {
             if self.found.is_none() {
                 self.found = Some(match symbol.strip_prefix('&') {
                     Some(routine) if family => {
-                        ScopeDiagnostic::RedeclaredRoutine(routine.to_string(), line)
+                        ScopeDiagnostic::RedeclaredRoutine(routine.to_string(), line, None)
                     }
                     _ => ScopeDiagnostic::RedeclaredSymbol(
                         symbol.trim_start_matches('\\').to_string(),
@@ -275,7 +348,9 @@ impl Ctx {
                 group.declared_at.is_some() && !seen.contains(&symbol) && earlier == Some(now);
             seen.insert(symbol.clone());
             let free = self.is_unread_slurpy(&symbol, earlier);
-            if earlier.is_some() && !free && !repeated && self.found.is_none() {
+            // A method has a `%_` of its own.
+            let taken = earlier.is_some() || (symbol == "%_" && self.in_method());
+            if taken && !free && !repeated && self.found.is_none() {
                 let symbol = symbol.trim_start_matches('\\').to_string();
                 self.found = Some(ScopeDiagnostic::RedeclaredSymbol(symbol, self.line));
             }
@@ -296,7 +371,10 @@ impl Ctx {
         let Some(symbol) = symbol(&format!("&{name}"), false) else {
             return;
         };
-        let now = Declared::Routine { family, site };
+        let now = Declared::Routine {
+            kind: RoutineKind::of(family, false),
+            site,
+        };
         let earlier = if is_my {
             self.declare_symbol(symbol, now)
         } else {
@@ -307,7 +385,8 @@ impl Ctx {
                 .find(|s| s.kind != super::ScopeKind::Header);
             scope.and_then(|scope| scope.symbols.get(symbol.as_str()).copied())
         };
-        let joins = family && matches!(earlier, Some(Declared::Routine { family: true, .. }));
+        let joins =
+            family && matches!(earlier, Some(Declared::Routine { kind, .. }) if kind.is_family());
         if earlier.is_some() && !joins && !self.repeats_declaration && self.found.is_none() {
             self.found = Some(ScopeDiagnostic::RedeclaredMethod(
                 name.to_string(),
@@ -318,31 +397,38 @@ impl Ctx {
 
     /// Checks the lexical routine `name` against what its scope has already
     /// under that name, and records it: a `&` variable or parameter, or
-    /// another routine with a body when neither is a `multi`.
+    /// another routine that it may not stand beside.
     // Cost: O(|name|).
     pub(super) fn check_redeclared_routine(
         &mut self,
         name: &str,
-        family: bool,
+        kind: RoutineKind,
         site: Option<SrcSpan>,
     ) {
         let Some(symbol) = symbol(&format!("&{name}"), false) else {
             return;
         };
-        let line = self.line;
-        let earlier = self.declare_symbol(symbol, Declared::Routine { family, site });
+        let earlier = self.declare_symbol(symbol, Declared::Routine { kind, site });
         let refused = match earlier {
             Some(Declared::Implied | Declared::Variable(_)) => true,
             // The same declaration may be met twice: a `BEGIN` is beside its
             // replay.
             Some(Declared::Routine {
-                family: false,
-                site: Some(first),
-            }) => !family && !self.repeats_declaration && site.is_some_and(|site| site != first),
+                kind: first,
+                site: Some(at),
+            }) => {
+                !kind.may_follow(first)
+                    && !self.repeats_declaration
+                    && site.is_some_and(|site| site != at)
+            }
             _ => false,
         };
         if refused && self.found.is_none() {
-            self.found = Some(ScopeDiagnostic::RedeclaredRoutine(name.to_string(), line));
+            self.found = Some(ScopeDiagnostic::RedeclaredRoutine(
+                name.to_string(),
+                self.line,
+                site.map(|site| site.to),
+            ));
         }
     }
 }

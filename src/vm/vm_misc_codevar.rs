@@ -177,6 +177,7 @@ impl Interpreter {
             self.refuse_type_object_attribute(code.const_sym(name_idx))?;
         }
         if let Some(val) = self.frame_amp_callable_at(code, name, slot) {
+            let val = self.keep_composition_scope(val);
             self.stack.push(val);
             return Ok(());
         }
@@ -210,6 +211,7 @@ impl Interpreter {
         {
             // The code object closes over this activation (#12692).
             let own = self.capture_lexsub_activation(code, own);
+            let own = self.keep_composition_scope(own);
             self.stack.push(own);
             return Ok(());
         }

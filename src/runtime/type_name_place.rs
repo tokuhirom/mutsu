@@ -14,6 +14,8 @@ enum Ahead<'a> {
     Arrow,
     /// The `(`, `,` or `->` a parameter follows, which the error points behind.
     Parameter,
+    /// Anything but a part of the name; the error points at the name.
+    Use,
 }
 
 /// `err` with the position of the type name it is about, when `source`, the
@@ -57,6 +59,25 @@ pub(crate) fn place_type_name(mut err: RuntimeError, source: Option<&str>) -> Ru
             let at = find(source, from, &name, &Ahead::Word(&["trusts"]))
                 .or_else(|| find(source, from, &name, &Ahead::Arrow));
             if let Some(at) = at {
+                place(&mut err, &exception, source, at);
+            }
+        }
+        Some("X::Syntax::NoSelf" | "X::Attribute::Undeclared" | "X::Syntax::Self::WithoutObject") => {
+            let name = text("variable").or_else(|| text("symbol")).unwrap_or_else(|| "self".to_string());
+            // `$.x` is a call on `self`, for which rakudo gives no place.
+            if name.starts_with("$.") {
+                return err;
+            }
+            if let Some(at) = find(source, from, &name, &Ahead::Use) {
+                place(&mut err, &exception, source, at);
+            }
+        }
+        Some("X::Parameter::Default::TypeCheck") => {
+            let expected = attribute(&exception, "expected");
+            let Some(ValueView::Package(name)) = expected.as_ref().map(Value::view) else {
+                return err;
+            };
+            if let Some(at) = find_defaulted(source, from, &name.resolve()) {
                 place(&mut err, &exception, source, at);
             }
         }
@@ -187,6 +208,21 @@ pub(crate) fn line_offset(source: &str, line: usize) -> usize {
         .sum()
 }
 
+/// The byte offset of the first parameter from byte `from` on that has the type
+/// `name` and a default.
+// Cost: O(s), s = length of `source`, for each parameter of the type.
+fn find_defaulted(source: &str, mut from: usize, name: &str) -> Option<usize> {
+    loop {
+        let behind = find(source, from, name, &Ahead::Parameter)?;
+        let parameter = source[behind..].trim_start();
+        let written = parameter.split([',', ')', '{']).next()?;
+        if written.contains('=') {
+            return Some(source.len() - parameter.len());
+        }
+        from = source.len() - parameter.len() + name.len();
+    }
+}
+
 /// The byte offset an error about `name` points at: the first use of the name
 /// from byte `from` on that `ahead` introduces.
 // Cost: O(s), s = length of `source`, plus O(l) per use, l = its line.
@@ -225,6 +261,9 @@ fn find(source: &str, from: usize, name: &str, ahead: &Ahead<'_>) -> Option<usiz
                 }))
             .then_some(end),
             Ahead::Arrow => lead.ends_with("-->").then_some(end),
+            Ahead::Use => {
+                (name.starts_with(['$', '@', '%', '&']) || !before.ends_with(name_char)).then_some(at)
+            }
             Ahead::Parameter => {
                 (lead.ends_with(['(', ',']) || lead.ends_with("->")).then_some(lead.len())
             }
