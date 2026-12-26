@@ -105,7 +105,7 @@ impl Interpreter {
     ) -> Option<Value> {
         let source = arg_sources_idx
             .and_then(|idx| code.constants[idx as usize].as_array_data())
-            .and_then(|sources| sources.iter().nth(position))
+            .and_then(|sources| sources.get(position))
             .filter(|source| !source.is_nil());
         let Some(source) = source else {
             return self.element_is_bound(code, arg).then(|| arg.clone());
