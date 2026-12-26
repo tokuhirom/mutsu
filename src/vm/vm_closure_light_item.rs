@@ -59,6 +59,25 @@ impl LightItemBlock {
     }
 }
 
+/// The argument the element `item` is to the block `data`: its value when the
+/// element is a cell and every parameter takes the value alone. An aggregate
+/// in a cell keeps it, which itemizes it, unless the parameter takes it apart.
+// Cost: O(p), p = the block's parameters and their traits.
+fn element_value(data: &SubData, item: &Value) -> Value {
+    if !item.is_container_ref()
+        || data.param_defs.iter().any(|pd| {
+            pd.sigilless && !pd.slurpy || pd.traits.iter().any(|t| t == "rw" || t == "raw")
+        })
+    {
+        return item.clone();
+    }
+    let value = crate::runtime::resolution_map_grep::unobservable_topic(item);
+    if value.needs_element_itemization() && data.param_name_syms().light_parts_params.is_none() {
+        return item.clone();
+    }
+    value
+}
+
 impl Interpreter {
     /// The door of a built-in that calls the block it was handed
     /// (`@a.max({ .value })`, `call_sub_value`): the value of the call, or
@@ -100,8 +119,10 @@ impl Interpreter {
         let fns = data.compiled_fns.clone().unwrap_or_default();
         let start = self.stack.len();
         // A Pair is an element here, no named argument.
-        self.stack
-            .extend(args.iter().map(crate::runtime::utils::pair_as_positional));
+        self.stack.extend(
+            args.iter()
+                .map(|arg| crate::runtime::utils::pair_as_positional(&element_value(&data, arg))),
+        );
         let code = cc.clone();
         let out = self.call_closure_light_at(&code, data, cc, (start, start), None, &fns);
         if out.is_none() {
@@ -284,9 +305,18 @@ impl Interpreter {
             block.live = out.is_some();
             return out.map(|result| result.map(|v| Self::light_item_value(&block.cc, v)));
         }
+        let mut values = Vec::new();
+        let items = if items.iter().any(Value::is_container_ref) {
+            values.extend(items.iter().map(|item| element_value(&block.data, item)));
+            values.as_slice()
+        } else {
+            items
+        };
+        // A destructured element is taken apart, whatever container holds it.
+        let taken_apart = block.data.param_name_syms().light_parts_params.is_some();
         let out = if items
             .iter()
-            .any(|v| v.is_container_ref() || v.needs_element_itemization())
+            .any(|v| v.is_container_ref() || !taken_apart && v.needs_element_itemization())
         {
             None
         } else {
