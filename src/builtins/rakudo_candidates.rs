@@ -160,7 +160,7 @@ pub(crate) fn core_sub_candidates(name: &str) -> &'static [CoreCandidate] {
 /// name whose symbol contains `<` or `>`, or `None` for any other name.
 // Cost: O(n), n = name length.
 fn french_quoted_operator_name(name: &str) -> Option<String> {
-    let (category, rest) = name.split_once(":<")?;
+    let (category, rest) = mutsu_syntax::op_names::split_category(name)?;
     let symbol = rest.strip_suffix('>')?;
     (!category.is_empty() && symbol.contains(['<', '>'])).then(|| format!("{category}:«{symbol}»"))
 }

@@ -185,6 +185,10 @@ pub fn dispatcher_possible() -> bool {
 // Cost: O(k log k), k = symbols in the set.
 pub fn sorted_by_name(set: impl IntoIterator<Item = Symbol>) -> Vec<Symbol> {
     let mut out: Vec<Symbol> = set.into_iter().collect();
+    // The usual case: a chunk has few of the kinds of name its analysis lists.
+    if out.len() < 2 {
+        return out;
+    }
     out.sort_by(|a, b| a.as_str().cmp(b.as_str()));
     out
 }
@@ -9954,6 +9958,8 @@ pub struct CompiledCode {
     /// Memo of [`Self::declares_inner_routines`]: a function of the ops
     /// alone, asked on every method call (`call_compiled_method_fast`).
     pub declares_inner_routines_memo: std::sync::OnceLock<bool>,
+    /// Memo of [`Self::body_takes_positional_args`].
+    pub takes_positional_args_memo: std::sync::OnceLock<bool>,
     /// Memo of the chunk's plain `my` declarations as (op position, slot), in
     /// op order: what a loop entry releases once a `DESTROY` exists
     /// (`vm_loop_body_release`).
@@ -10379,6 +10385,17 @@ impl CompiledCode {
     // Cost: O(1).
     pub fn lets_succeed_through(&self, err: &crate::value::RuntimeError) -> bool {
         err.is_succeed_call() || self.succeed_passes_through && err.is_succeed()
+    }
+
+    /// Whether the body reads the implicit `@_`
+    /// (`implicit_args::auto_signature_uses`). `body` is the source this code
+    /// was compiled from.
+    // Cost: O(n) on the first call per code, n = size of the body; O(1) after
+    // (memoized).
+    pub fn body_takes_positional_args(&self, body: &[crate::ast::Stmt]) -> bool {
+        *self
+            .takes_positional_args_memo
+            .get_or_init(|| crate::ast::implicit_args::auto_signature_uses(body).0)
     }
 
     /// True when this body declares a routine (`sub`/`subset`) directly in its
@@ -11124,6 +11141,7 @@ impl CompiledCode {
             capture_hidden_set: std::sync::OnceLock::new(),
             capture_probe_keys: std::sync::OnceLock::new(),
             declares_inner_routines_memo: std::sync::OnceLock::new(),
+            takes_positional_args_memo: std::sync::OnceLock::new(),
             plain_decl_ops_memo: std::sync::OnceLock::new(),
             body_name_tokens: std::sync::OnceLock::new(),
             free_enum_bare_keys: std::sync::OnceLock::new(),
@@ -14495,45 +14513,43 @@ impl CompiledCode {
     }
 
     pub fn compute_free_vars(&mut self) {
-        let own: std::collections::HashSet<&str> = self.locals.iter().map(|s| s.as_str()).collect();
-        let mut free: std::collections::HashSet<Symbol> = std::collections::HashSet::new();
+        let own: rustc_hash::FxHashSet<&str> = self.locals.iter().map(|s| s.as_str()).collect();
+        let mut free: rustc_hash::FxHashSet<Symbol> = rustc_hash::FxHashSet::default();
         // Free variables this code (or a nested closure) *writes*.
-        let mut free_writes: std::collections::HashSet<Symbol> = std::collections::HashSet::new();
+        let mut free_writes: rustc_hash::FxHashSet<Symbol> = rustc_hash::FxHashSet::default();
         // Own locals that are mutated *after* declaration within this code
         // (reassigned, or inc/dec by name). Both a `my $x = e` declaration and a
         // plain `$x = e` reassignment compile to `SetLocal(slot)`; the ONLY
         // distinguisher is a preceding `MarkVarDeclContext` (declaration). A
         // `SetLocal` without a pending decl marker is a mutation.
-        let mut self_mutated: std::collections::HashSet<Symbol> = std::collections::HashSet::new();
+        let mut self_mutated: rustc_hash::FxHashSet<Symbol> = rustc_hash::FxHashSet::default();
         // Free `@`/`%` containers mutated in place (push/append/element-assign).
-        let mut free_container_writes: std::collections::HashSet<Symbol> =
-            std::collections::HashSet::new();
+        let mut free_container_writes: rustc_hash::FxHashSet<Symbol> =
+            rustc_hash::FxHashSet::default();
         // OWN `@`/`%` containers mutated in place. A container write is not a
         // name-write, so `self_mutated` never sees it — but it still makes a
         // closure's by-value capture go stale (a `BagHash` element-assign
         // copy-on-writes, so the captured Gc stops tracking the local). Tracked
         // separately so `authoritative_free_vars` can refuse to vouch for them.
-        let mut own_container_writes: std::collections::HashSet<Symbol> =
-            std::collections::HashSet::new();
+        let mut own_container_writes: rustc_hash::FxHashSet<Symbol> =
+            rustc_hash::FxHashSet::default();
         // Own locals that reach a call as an argument, and so may be written
         // through an `is rw` / `is raw` parameter (`cas($x, ...)`). See
         // `op_arg_sources_idx`.
-        let mut own_call_arg_sources: std::collections::HashSet<Symbol> =
-            std::collections::HashSet::new();
+        let mut own_call_arg_sources: rustc_hash::FxHashSet<Symbol> =
+            rustc_hash::FxHashSet::default();
         // The same, for names this code does NOT declare (captured scalars), here
         // and in every closure nested in it. See `free_var_call_arg_syms`.
-        let mut free_call_arg_syms: std::collections::HashSet<Symbol> =
-            std::collections::HashSet::new();
+        let mut free_call_arg_syms: rustc_hash::FxHashSet<Symbol> =
+            rustc_hash::FxHashSet::default();
         // Bare names read via `$OUTER::` (order-preserving, de-duplicated).
         let mut outer_ref_names: Vec<String> = Vec::new();
         // Own locals captured by a closure created since the last store/decl
         // marker — i.e. by the initializer currently being evaluated. Consumed by
         // the store that ends it (see the self-capture rule below).
-        let mut captured_in_decl: std::collections::HashSet<Symbol> =
-            std::collections::HashSet::new();
+        let mut captured_in_decl: rustc_hash::FxHashSet<Symbol> = rustc_hash::FxHashSet::default();
         // Own locals whose declaration's own initializer captured them.
-        let mut self_capture_decl: std::collections::HashSet<Symbol> =
-            std::collections::HashSet::new();
+        let mut self_capture_decl: rustc_hash::FxHashSet<Symbol> = rustc_hash::FxHashSet::default();
         // `(closure code index, own local)` for each capture recorded in
         // `captured_in_decl`, and the ones a store turned into self-captures:
         // they become the closures' `captures_own_declaration`.
@@ -14942,8 +14958,8 @@ impl CompiledCode {
         // we can compute which own regex-captured names are also mutated after
         // the regex is constructed — those need a shared cell (bug 1 of
         // `todo/tickets/stored-regex-loses-its-defining-scope-lexicals.md`).
-        let mut regex_captured_own: std::collections::HashSet<Symbol> =
-            std::collections::HashSet::new();
+        let mut regex_captured_own: rustc_hash::FxHashSet<Symbol> =
+            rustc_hash::FxHashSet::default();
         for c in &self.constants {
             let pattern = match c.view() {
                 ValueView::Regex(s) => Some(s.clone()),
@@ -15010,7 +15026,7 @@ impl CompiledCode {
             .filter(|sym| sym.with_str(|s| own.contains(s)))
             .copied()
             .collect();
-        let mut free_rebinds: std::collections::HashSet<Symbol> = std::collections::HashSet::new();
+        let mut free_rebinds: rustc_hash::FxHashSet<Symbol> = rustc_hash::FxHashSet::default();
         let mut own_rebinds: Vec<Symbol> = Vec::new();
         for sym in self.rebound_free_names.iter().chain(
             self.closure_compiled_codes
@@ -15115,7 +15131,7 @@ impl CompiledCode {
         // (raku-verified: `my $x = 1; my $re = rx/ abc <?{ $x == 2 }> /; $x =
         // 2; "abc" ~~ $re` matches). Purely additive — does not touch `free`,
         // `free_var_writes`, `captured_mutated`, or `needs_cell_locals`.
-        let needs_cell_regex: std::collections::HashSet<Symbol> = regex_captured_own
+        let needs_cell_regex: rustc_hash::FxHashSet<Symbol> = regex_captured_own
             .iter()
             .filter(|sym| self_mutated.contains(*sym))
             .copied()
@@ -15127,21 +15143,19 @@ impl CompiledCode {
         // least one child closure whose value ESCAPES the frame
         // (`closure_escapes[i]` — stored/returned/bound, not immediately
         // invoked). This replaces the old `>=2 distinct sibling closures` proxy.
-        let mut captured_mutated: std::collections::HashSet<Symbol> =
-            std::collections::HashSet::new();
-        let mut needs_cell: std::collections::HashSet<Symbol> = std::collections::HashSet::new();
+        let mut captured_mutated: rustc_hash::FxHashSet<Symbol> = rustc_hash::FxHashSet::default();
+        let mut needs_cell: rustc_hash::FxHashSet<Symbol> = rustc_hash::FxHashSet::default();
         // The slots behind `needs_cell`'s names, as each closure resolved them
         // (ADR-21433 D1 intersects them with `var_reflected_slots`).
-        let mut needs_cell_slots: std::collections::HashSet<u32> = std::collections::HashSet::new();
+        let mut needs_cell_slots: rustc_hash::FxHashSet<u32> = rustc_hash::FxHashSet::default();
         // Free vars that must be cells in an ancestor (escape bubbling up through
         // this frame's NON-escaping closures — see `needs_cell_free_vars`).
-        let mut needs_cell_free: std::collections::HashSet<Symbol> =
-            std::collections::HashSet::new();
+        let mut needs_cell_free: rustc_hash::FxHashSet<Symbol> = rustc_hash::FxHashSet::default();
         // Every own local an ESCAPING child closure captures, mutated or not.
         // The vouch computed at the end of this function is subtracted from it to
         // produce `needs_cell_unvouched_locals` — see that field's doc comment.
-        let mut escaping_captured_own: std::collections::HashSet<Symbol> =
-            std::collections::HashSet::new();
+        let mut escaping_captured_own: rustc_hash::FxHashSet<Symbol> =
+            rustc_hash::FxHashSet::default();
         for (i, nested) in self.closure_compiled_codes.iter().enumerate() {
             let escapes = self.closure_escapes.get(i).copied().unwrap_or(false);
             for (fv_i, sym) in nested.free_var_syms.iter().enumerate() {
@@ -15307,8 +15321,8 @@ impl CompiledCode {
         }
         // Escaping-our-sub cell requirements bubbled up from nested scopes (an
         // `our sub` declared inside a nested block whose captured lexical we own).
-        let mut nceos: std::collections::HashSet<Symbol> = std::collections::HashSet::new();
-        let mut nceos_free: std::collections::HashSet<Symbol> = std::collections::HashSet::new();
+        let mut nceos: rustc_hash::FxHashSet<Symbol> = rustc_hash::FxHashSet::default();
+        let mut nceos_free: rustc_hash::FxHashSet<Symbol> = rustc_hash::FxHashSet::default();
         for nested in &self.closure_compiled_codes {
             for sym in &nested.needs_cell_escaping_our_sub_free {
                 if sym.with_str(|s| own.contains(s)) {
@@ -15327,8 +15341,8 @@ impl CompiledCode {
         // `needs_cell_named_sub_free`. This never touches `needs_cell`/closures, so
         // it cannot over-box an unrelated same-named local (e.g. a `let`-restored
         // var in a sibling block).
-        let mut ncns: std::collections::HashSet<Symbol> = std::collections::HashSet::new();
-        let mut ncns_free: std::collections::HashSet<Symbol> = std::collections::HashSet::new();
+        let mut ncns: rustc_hash::FxHashSet<Symbol> = rustc_hash::FxHashSet::default();
+        let mut ncns_free: rustc_hash::FxHashSet<Symbol> = rustc_hash::FxHashSet::default();
         for (nf_cell_requirements, nf_ncns_free) in &self.named_sub_captures {
             for sym in nf_cell_requirements {
                 if sym.with_str(|s| own.contains(s)) {
@@ -15378,7 +15392,7 @@ impl CompiledCode {
         // same package block resolves it through the package/our store (handled by
         // the existing `GetGlobal` fallbacks), NOT the escaping-my-lexical cell. The
         // captured name maps to a local slot that is also recorded in `our_locals`.
-        let our_slots: std::collections::HashSet<usize> =
+        let our_slots: rustc_hash::FxHashSet<usize> =
             self.our_locals.iter().map(|(slot, _)| *slot).collect();
         for syms in &self.escaping_our_sub_captures {
             for sym in syms {
@@ -15522,7 +15536,7 @@ impl CompiledCode {
             .filter(|bare| !bare.is_empty())
             .map(Symbol::intern)
             .collect();
-        let mut vouched: std::collections::HashSet<Symbol> = self
+        let mut vouched: rustc_hash::FxHashSet<Symbol> = self
             .locals
             .iter()
             .filter(|name| crate::env::is_user_lexical_or_term_key(name))
@@ -15626,7 +15640,7 @@ impl CompiledCode {
         // reseats and this frame's slot shares. Without it the rebind landed
         // in the closure's env alone, and only the call's return merge carried
         // it back (ADR-12529 §3, slice 25).
-        let mut decl_cell_containers: std::collections::HashSet<Symbol> =
+        let mut decl_cell_containers: rustc_hash::FxHashSet<Symbol> =
             escaping_captured_own.into_iter().collect();
         decl_cell_containers.extend(nested_rebound_own);
         self.needs_cell_captured_containers =

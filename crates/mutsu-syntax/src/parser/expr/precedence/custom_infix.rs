@@ -16,11 +16,16 @@ pub fn parse_custom_infix_word(input: &str) -> Option<(String, usize)> {
         }
         return Some((canonical, len));
     }
+    let first = input.chars().next()?;
+    let word_like = first.is_alphabetic() || first == '_';
+    // Only a declared operator can be spelled with a symbol here.
+    if !word_like && !crate::parser::expr::USER_INFIX_STARTS.may_start(input) {
+        return None;
+    }
     let mut word_match: Option<(String, usize)> = None;
 
     // Try word-like operators (alphabetic/underscore start)
-    let first = input.chars().next()?;
-    if first.is_alphabetic() || first == '_' {
+    if word_like {
         let mut end = first.len_utf8();
         for ch in input[end..].chars() {
             if ch.is_alphanumeric() || ch == '_' || ch == '-' {
