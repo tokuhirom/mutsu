@@ -81,7 +81,7 @@ impl Interpreter {
     /// Turn the element behind the topic into a container holding `current`,
     /// what the block has assigned to `$_` so far.
     // Cost: O(1).
-    fn promote_topic_element(&mut self, current: Value) -> Option<Value> {
+    pub(super) fn promote_topic_element(&mut self, current: Value) -> Option<Value> {
         if current.is_container_ref() {
             return None;
         }

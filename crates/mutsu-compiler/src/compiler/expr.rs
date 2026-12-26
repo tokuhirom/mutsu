@@ -942,6 +942,16 @@ impl Compiler {
                             })
                             && !c.suppress_list_var_alias
                         {
+                            // A readonly `$` variable has no container: the
+                            // list holds its value, and `(...)[0] = 1` dies.
+                            if dollar_scalar
+                                && !is_arg_list
+                                && !code_arg_list
+                                && name != "_"
+                                && c.is_readonly_scalar_param(&name)
+                            {
+                                continue;
+                            }
                             c.emit_wrap_var_ref(&name);
                             // A relayed lvalue-call argument binds the `$`
                             // variable's Scalar even when it holds an
