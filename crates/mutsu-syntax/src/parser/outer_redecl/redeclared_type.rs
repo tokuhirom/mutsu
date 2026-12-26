@@ -237,7 +237,7 @@ impl Ctx {
             if !seen.insert(value) || earlier.is_some_and(|t| t.site == 0 || t.site != site) {
                 taken.push(value);
             }
-            if scope.symbols.contains_key(&format!("\\{value}")) {
+            if scope.symbols.contains_key(format!("\\{value}").as_str()) {
                 constant.get_or_insert(value);
             }
         }

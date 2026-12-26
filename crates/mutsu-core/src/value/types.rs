@@ -503,6 +503,13 @@ fn role_application_group(
         .unwrap_or(fallback)
 }
 
+/// The `but`/`does` application that composed `role_name`: roles with the same
+/// number joined in one, and a later one has a higher number.
+// Cost: O(1).
+pub fn role_application(mixins: &crate::value::MixinOverrides, role_name: &str) -> i64 {
+    role_application_group(mixins, role_name, role_application_seq(mixins, role_name))
+}
+
 /// The monotonic application-order stamp recorded for `role_name` at
 /// composition time (`__mutsu_role_seq__{name}`), or `i64::MIN` when the marker
 /// is absent (a value built before the stamp existed, or by a path that does

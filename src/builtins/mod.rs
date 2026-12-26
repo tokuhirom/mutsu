@@ -202,23 +202,22 @@ pub(crate) fn decode_utf8_code_point(bytes: &[u8]) -> Result<String, RuntimeErro
 pub(crate) fn normalize_builtin_encoding_label(name: &str) -> Option<String> {
     let lowered = name.to_lowercase();
     let normalized = match lowered.as_str() {
-        "utf8-c8" => "utf8-c8",
+        "utf8-c8" | "utf8c8" | "utf-8-c8" => "utf8-c8",
         "utf8" | "utf-8" => "utf-8",
         "utf16" | "utf-16" => "utf-16",
         "utf16le" | "utf-16le" => "utf-16le",
         "utf16be" | "utf-16be" => "utf-16be",
         "ascii" => "ascii",
-        "latin-1" | "latin1" | "iso-8859-1" => "iso-8859-1",
+        "latin-1" | "latin1" | "iso-8859-1" | "iso_8859-1:1987" | "iso_8859-1" | "iso-ir-100"
+        | "csisolatin1" | "l1" | "ibm819" | "cp819" => "iso-8859-1",
         "windows932" | "windows-932" => "windows-932",
         "windows1251" | "windows-1251" => "windows-1251",
         "windows1252" | "windows-1252" => "windows-1252",
-        other => {
-            if encoding_rs::Encoding::for_label(other.as_bytes()).is_some() {
-                other
-            } else {
-                return None;
-            }
-        }
+        // The rest of `encoding_rs`'s labels (`big5`, `koi8-r`, ...) are
+        // unknown to rakudo.
+        "gb2312" => "gb2312",
+        "gb18030" => "gb18030",
+        _ => return None,
     };
     Some(normalized.to_string())
 }

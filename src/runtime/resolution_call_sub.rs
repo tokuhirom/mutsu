@@ -949,6 +949,21 @@ impl Interpreter {
                 {
                     return result;
                 }
+                // The wrappers of a routine primed by `.assuming` receive the
+                // whole argument list, and so does the original: its primers
+                // are used up here.
+                let mut data = data.clone();
+                let sanitized_args = if data.assumed_positional.is_empty()
+                    && data.assumed_named.is_empty()
+                {
+                    sanitized_args
+                } else {
+                    let merged = Self::merge_assumed_args(&data, sanitized_args);
+                    let unprimed = crate::gc::Gc::make_mut(&mut data);
+                    unprimed.assumed_positional.clear();
+                    unprimed.assumed_named.clear();
+                    merged
+                };
                 // Build remaining list: inner wrappers then original sub
                 // chain is ordered inner-to-outer (last = outermost), so:
                 // outermost is last, we call it; remaining = [inner..., original]

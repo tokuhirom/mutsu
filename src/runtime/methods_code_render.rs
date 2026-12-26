@@ -245,9 +245,12 @@ impl Interpreter {
             } else {
                 format!("{} ", sig_text)
             };
+            // With the roles mixed into it: `Sub+{Callable[Int]}` for a sub
+            // declared `--> Int`, `Sub+{Routine::Wrapped}` for a wrapped one.
+            let class = self.code_class_name(target);
             if is_anon {
                 return Some(Ok(Value::str(format!(
-                    "sub {sig_part}{{ #`(Sub|{id}) ... }}"
+                    "sub {sig_part}{{ #`({class}|{id}) ... }}"
                 ))));
             }
             // A `multi` candidate (an entry of a dispatcher's `.candidates`)
@@ -257,7 +260,7 @@ impl Interpreter {
             } else {
                 ""
             };
-            let (declarator, class) = declarator_and_class(data.name);
+            let (declarator, _) = declarator_and_class(data.name);
             return Some(Ok(Value::str(format!(
                 "{multi}{declarator} {name} {sig_part}{{ #`({class}|{id}) ... }}"
             ))));
