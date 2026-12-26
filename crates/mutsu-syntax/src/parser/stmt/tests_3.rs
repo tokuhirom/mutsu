@@ -317,10 +317,11 @@ fn parse_my_no_space() {
 #[test]
 fn statement_memo_hits_on_reparse() {
     reset_statement_memo();
-    let input = "say 42";
     // A memo key exists only for text inside the buffer of a parse, as under
-    // `parse_program`.
-    let _parse = crate::parser::memo::begin_buffer_generation(input);
+    // `parse_program`; a statement that is the whole buffer is not kept.
+    let buffer = "say 41; say 42";
+    let _parse = crate::parser::memo::begin_buffer_generation(buffer);
+    let input = &buffer[8..];
     let _ = statement_pub(input).unwrap();
     let (hits1, misses1, stores1) = statement_memo_stats();
     assert_eq!(hits1, 0);
@@ -331,6 +332,16 @@ fn statement_memo_hits_on_reparse() {
     let (hits2, _misses2, stores2) = statement_memo_stats();
     assert!(hits2 >= 1);
     assert!(stores2 >= stores1);
+}
+
+#[test]
+fn statement_memo_keeps_no_copy_of_the_whole_text() {
+    reset_statement_memo();
+    let input = "say 42";
+    let _parse = crate::parser::memo::begin_buffer_generation(input);
+    let _ = statement_pub(input).unwrap();
+    let (_, _, stores) = statement_memo_stats();
+    assert_eq!(stores, 0);
 }
 
 #[test]
