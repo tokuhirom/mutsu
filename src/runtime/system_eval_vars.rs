@@ -63,10 +63,13 @@ impl Interpreter {
             attrs.insert("placeholder".to_string(), Value::str(ph));
             // `X::AdHoc` holds its message as the payload.
             let text = if class == "X::AdHoc" { "payload" } else { "message" };
-            attrs.insert(text.to_string(), Value::str(message));
-            return Err(RuntimeError::typed(class, attrs));
+            attrs.insert(text.to_string(), Value::str(message.clone()));
+            let mut err = RuntimeError::typed(class, attrs);
+            err.message = message.into();
+            err.set_code(Some(crate::value::RuntimeErrorCode::ParseGeneric));
+            return Err(err);
         }
-        if let Some(ph) = crate::ast::collect_unattached_placeholders(stmts)
+        if let Some(ph) = crate::ast::collect_undeclared_placeholders(stmts)
             .into_iter()
             .next()
         {
@@ -97,7 +100,7 @@ impl Interpreter {
         // Code of a package that calls `EVAL` hands its own variables on.
         let class = self.frame_fixture_value(crate::symbol::wk::class_decl());
         let inside_package = !self.current_package_is_global_name() || class.is_some();
-        Self::check_scope_variables(stmts, inside_package)?;
+        self.check_scope_variables(stmts, inside_package)?;
         match super::eval_var_scan::first_undeclared_var(self, stmts) {
             Some((found, line)) => Err(undeclared_var_error(found, line)),
             None => Ok(()),
@@ -107,12 +110,16 @@ impl Interpreter {
     /// Reject a `$?NAME` the language does not have (#24018), and a
     /// `$?MODULE`, `$?CLASS` or `$?ROLE` with no module, class or role around
     /// it (#23566), unless the code runs `inside_package`.
+    /// A name that a `sub EXPORT` brought into the scope is a variable (#24545).
     // Cost: O(n), n = size of the unit's AST.
     pub(crate) fn check_scope_variables(
+        &self,
         stmts: &[Stmt],
         inside_package: bool,
     ) -> Result<(), RuntimeError> {
-        let Some(symbol) = crate::compiler::undeclared_scope_variable(stmts, inside_package)
+        let Some(symbol) = crate::compiler::undeclared_scope_variable(stmts, inside_package, &|name| {
+            self.env().contains_key(name)
+        })
         else {
             return Ok(());
         };

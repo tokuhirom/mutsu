@@ -1773,6 +1773,7 @@ impl Parser {
                     sigil: '@',
                     name,
                     sequential,
+                    assertion: false,
                 },
             ));
         }
@@ -1892,12 +1893,18 @@ impl Parser {
             // expression (Raku: `Assertion::Alias` over an `InterpolatedVar`).
             if is_simple_subrule_name(alias)
                 && capturing
-                && matches!(target.as_bytes(), [b'$' | b'@' | b'%', b'(', ..])
+                && matches!(
+                    target.as_bytes(),
+                    [b'$' | b'@' | b'%', b'(', ..] | [b'$' | b'@', b'$', ..]
+                )
                 && let Some(tree) =
                     RegexTree::parse_lookaround_body(&format!("<{target}>"), self.in_unit_parse)
                 && matches!(
                     tree.body,
-                    RegexNode::Extension(RegexExtension::ContextualizedInterpolation { .. })
+                    RegexNode::Extension(
+                        RegexExtension::ContextualizedInterpolation { .. }
+                            | RegexExtension::ContextualizedVariable { .. }
+                    )
                 )
             {
                 return Some(RegexNode::Extension(RegexExtension::Alias {
@@ -2266,6 +2273,7 @@ impl Parser {
                 self.pos += 1;
             }
         }
+        crate::rakuast::pattern_declarations::note_clause();
         Some(RegexNode::Extension(RegexExtension::Statement(Box::new(
             RegexCode { code, body },
         ))))

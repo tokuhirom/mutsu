@@ -1,7 +1,7 @@
 use crate::ast::{Expr, Stmt};
 use crate::parser::expr::precedence::{
-    declared_sequence_call, declared_sequence_op, join_inside_loose, non_list_associative_error,
-    top_list_infix,
+    declared_sequence_call, declared_sequence_op, excludes_an_end, join_inside_loose,
+    non_list_associative_error, sequence_operands, top_list_infix,
 };
 use crate::parser::expr::{contains_whatever, expression_no_feed, expression_no_sequence_or_feed};
 use crate::parser::helpers::ws;
@@ -35,7 +35,7 @@ pub fn try_parse_sequence_in_paren<'a>(
         } else {
             sequence_endpoint(rest, written, Operands::Whole)?
         };
-        let (rest, waypoints) = sequence_waypoints(rest, is_excl || is_left_excl, Operands::Whole)?;
+        let (rest, waypoints) = sequence_waypoints(rest, written, Operands::Whole)?;
         // There may be more comma items after the endpoint
         let (rest, _) = ws(rest)?;
         let mut extra_items = Vec::new();
@@ -48,11 +48,17 @@ pub fn try_parse_sequence_in_paren<'a>(
                 break;
             }
             let (r2, item) = expression_no_feed(r2)?;
+            refuse_other_sequence_op(&item, written)?;
             // A nested `a ... b` stays a sequence term: the chain is lowered
             // as a whole (`sequence_chain_call`), which needs the operator.
             extra_items.push(item);
             let (r2, _) = ws(r2)?;
             r = r2;
+        }
+        if let Some(chain) =
+            exclusive_sequence_chain(written, seeds, &endpoint, &waypoints, &extra_items)
+        {
+            return feed_then_paren(r, chain);
         }
         if let Some(name) = declared_sequence_op(written) {
             let operands = std::iter::once(endpoint).chain(waypoints).collect();
@@ -177,6 +183,32 @@ pub(super) fn refuse_list_infix_seed(input: &str, expr: &Expr, at: &str) -> Resu
         return Err(non_list_associative_error(&other, written));
     }
     Ok(())
+}
+
+/// `Err` when `item`, behind a comma after the sequence operator `written`, is
+/// a sequence of another operator: `1 ... 3, 5 ...^ 7`.
+// Cost: O(1).
+fn refuse_other_sequence_op(item: &Expr, written: &str) -> Result<(), PError> {
+    let other = match item {
+        Expr::Binary {
+            op: TokenKind::DotDotDot,
+            ..
+        } => "...",
+        Expr::Binary {
+            op: TokenKind::DotDotDotCaret,
+            ..
+        } => "...^",
+        Expr::Spelled(spelled) => match &spelled.spelling {
+            crate::ast::spelled::Spelling::LeftExclusiveSequence(other) => other,
+            _ => return Ok(()),
+        },
+        _ => return Ok(()),
+    };
+    // The tree does not keep the spelling of `…` and `…^`.
+    if other.replace('…', "...") == written.replace('…', "...") {
+        return Ok(());
+    }
+    Err(non_list_associative_error(written, other))
 }
 
 pub fn starts_with_sequence_op(input: &str) -> bool {
@@ -346,7 +378,7 @@ pub(super) fn build_sequence_from_seeds(
     } else {
         sequence_endpoint(rest, written, operands)?
     };
-    let (after, waypoints) = sequence_waypoints(rest, is_excl || is_left_excl, operands)?;
+    let (after, waypoints) = sequence_waypoints(rest, written, operands)?;
     rest = after;
     // Extra endpoint items after the first (`a ... limit, extra1, extra2`) are
     // absorbed into the sequence, since the operator owns the whole comma level.
@@ -371,10 +403,16 @@ pub(super) fn build_sequence_from_seeds(
             break;
         }
         let (r2, item) = operands.read_extra(after_ws)?;
+        refuse_other_sequence_op(&item, written)?;
         // A nested `a ... b` stays a sequence term: the chain is lowered as a
         // whole (`sequence_chain_call`), which needs to see the operator.
         extra_items.push(item);
         rest = r2;
+    }
+    if let Some(chain) =
+        exclusive_sequence_chain(written, &seeds, &endpoint, &waypoints, &extra_items)
+    {
+        return Ok((rest, chain));
     }
     if let Some(name) = declared_sequence_op(written) {
         let operands = std::iter::once(endpoint).chain(waypoints).collect();
@@ -402,19 +440,21 @@ pub(super) fn build_sequence_from_seeds(
 }
 
 /// The operands of the `...` operators that follow a sequence's first end
-/// (`1, 2 ... 5 ... 9`), each up to its first comma. Only `...` chains with
-/// itself, so there are none after an operator that `excludes` an end.
+/// (`1, 2 ... 5 ... 9`), each up to its first comma. `written` is the operator
+/// in front of the first end: the ones that follow have to be the same.
 // Cost: O(n), n = length of the operands.
-fn sequence_waypoints(
-    mut input: &str,
-    excludes: bool,
+fn sequence_waypoints<'a>(
+    mut input: &'a str,
+    written: &str,
     operands: Operands,
-) -> PResult<'_, Vec<Expr>> {
+) -> PResult<'a, Vec<Expr>> {
     let mut waypoints = Vec::new();
-    while !excludes
-        && let (r, _) = ws(input)?
-        && let Some((false, false, after, _)) = sequence_prefix(r)
+    while let (r, _) = ws(input)?
+        && let Some((_, _, after, other)) = sequence_prefix(r)
     {
+        if other != written {
+            return Err(non_list_associative_error(written, other));
+        }
         let (after, _) = ws(after)?;
         let star_end = after.strip_prefix('*').filter(|r| {
             r.trim_start().is_empty() || r.trim_start().starts_with([')', ',', ';', '}'])
@@ -427,6 +467,54 @@ fn sequence_waypoints(
         input = r;
     }
     Ok((input, waypoints))
+}
+
+/// `seeds ^... endpoint ^... w1, extra` as one call of the operator `written`,
+/// which excludes an end. `None` when it is written once: a sequence of its own.
+// Cost: O(n), n = operands.
+fn exclusive_sequence_chain(
+    written: &str,
+    seeds: &[Expr],
+    endpoint: &Expr,
+    waypoints: &[Expr],
+    extra_items: &[Expr],
+) -> Option<Expr> {
+    if !excludes_an_end(written) {
+        return None;
+    }
+    let mut groups = vec![seeds.to_vec(), vec![endpoint.clone()]];
+    groups.extend(waypoints.iter().map(|w| vec![w.clone()]));
+    for item in extra_items {
+        // `1 ^... 3, 5 ^... 7`: the operator is looser than the comma.
+        let (first, ends) = match item {
+            Expr::InfixFunc {
+                name, left, right, ..
+            } if name == written => (left.as_ref().clone(), right.clone()),
+            _ => match sequence_operands(written, item.clone()) {
+                Ok((left, right)) => (left, vec![right]),
+                Err(single) => (*single, Vec::new()),
+            },
+        };
+        groups.last_mut()?.push(first);
+        groups.extend(ends.into_iter().map(|end| vec![end]));
+    }
+    if groups.len() < 3 {
+        return None;
+    }
+    let mut operands = groups.into_iter().map(|group| {
+        let mut items: Vec<Expr> = group.into_iter().map(maybe_wrap_whatever).collect();
+        if items.len() == 1 {
+            items.remove(0)
+        } else {
+            Expr::ArrayLiteral(items)
+        }
+    });
+    Some(Expr::InfixFunc {
+        name: written.to_string(),
+        left: Box::new(operands.next()?),
+        right: operands.collect(),
+        modifier: None,
+    })
 }
 
 /// `seeds ... endpoint ... w1 ... w2, extra`: the list-associative call over

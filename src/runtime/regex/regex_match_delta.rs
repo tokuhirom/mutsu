@@ -18,7 +18,7 @@ pub(super) fn group_merge_delta(mut inner_caps: RegexCaptures) -> RegexCaptures 
     new_caps.extend_capture_alias_map(inner_caps.take_capture_alias_map());
     new_caps.positional.append(&mut inner_caps.positional);
     super::regex_helpers::adopt_inline_ast(&mut new_caps, &mut inner_caps);
-    new_caps.extend_regex_vars(inner_caps.take_regex_vars());
+    new_caps.set_regex_vars_shared(inner_caps.regex_vars_shared().cloned());
     if inner_caps.capture_start.is_some() {
         new_caps.capture_start = inner_caps.capture_start;
     }
@@ -38,7 +38,7 @@ pub(super) fn capture_group_delta(
     inner_caps: RegexCaptures,
 ) -> RegexCaptures {
     let mut new_caps = RegexCaptures::default();
-    new_caps.extend_regex_vars(inner_caps.regex_vars().clone());
+    new_caps.set_regex_vars_shared(inner_caps.regex_vars_shared().cloned());
     let mut subcap = inner_caps;
     let (from, to) = capture_group_span(&mut subcap, pos, end);
     new_caps.positional.push(PosSlot {

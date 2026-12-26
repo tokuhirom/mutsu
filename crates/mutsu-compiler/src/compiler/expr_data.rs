@@ -327,6 +327,17 @@ impl Compiler {
     /// Compile Hash literal.
     pub(super) fn compile_expr_hash(&mut self, pairs: &[(String, Option<Expr>)]) {
         let n = pairs.len() as u32;
+        let values: Vec<&Expr> = pairs
+            .iter()
+            .filter_map(|(_, value)| value.as_ref())
+            .collect();
+        // `{ a => $x, b => ($x = 2) }` reads `$x` once the entries ran.
+        let whole = values.len() == pairs.len();
+        let late = if whole {
+            self.expect_late_writes(&values)
+        } else {
+            Vec::new()
+        };
         for (key, val_opt) in pairs {
             // Push key as string constant
             let key_idx = self.code.add_constant(Value::str(key.clone()));
@@ -339,6 +350,12 @@ impl Compiler {
                 self.code.emit(OpCode::LoadTrue);
             }
         }
+        if whole {
+            self.with_escape(true, |c| {
+                c.reread_late_written_entries(&values, 2, |c, value, _| c.compile_expr(value));
+            });
+            self.emit_late_entry_values(&late, values.len(), 2);
+        }
         self.code.emit(OpCode::MakeHash(n));
     }
 
@@ -347,11 +364,12 @@ impl Compiler {
         &mut self,
         target: &Expr,
         negated: bool,
-        delete: bool,
+        delete_adverb: crate::ast::DeleteAdverb,
         arg: &Option<Box<Expr>>,
         adverb: &crate::ast::ExistsAdverb,
     ) {
-        use crate::ast::ExistsAdverb;
+        use crate::ast::{DeleteAdverb, ExistsAdverb};
+        let delete = delete_adverb == DeleteAdverb::On;
         if let Expr::Index {
             target: stash,
             index,
@@ -361,7 +379,7 @@ impl Compiler {
             && self.compile_dynamic_key_choice(stash, index, |entry| Expr::Exists {
                 target: Box::new(entry),
                 negated,
-                delete,
+                delete: delete_adverb,
                 arg: arg.clone(),
                 adverb: *adverb,
             })
@@ -462,6 +480,8 @@ impl Compiler {
         flags |= adverb_bits << 4;
         if delete {
             flags |= crate::opcode::EXISTS_THEN_DELETE;
+        } else if delete_adverb == DeleteAdverb::Off {
+            flags |= crate::opcode::EXISTS_BESIDE_DELETE;
         }
         // The delete half reads the index the `:exists` half evaluated.
         let mut index_slot = None;

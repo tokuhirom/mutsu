@@ -141,7 +141,10 @@ impl Interpreter {
         self.check_eval_undeclared_trusts(stmts)?;
         crate::runtime::dynamic_postdeclaration::check_dynamic_postdeclaration(stmts)?;
         self.check_eval_undeclared_types(stmts, !imports_unseen)?;
-        super::undeclared_attributes::check_undeclared_attributes(stmts)?;
+        super::undeclared_attributes::check_undeclared_attributes(
+            stmts,
+            self.get_env_self().is_some(),
+        )?;
         if self.get_env_self().is_none() {
             super::objectless_self::check_objectless_self(stmts)?;
         }
@@ -522,9 +525,11 @@ impl Interpreter {
         source: Option<&str>,
     ) -> Result<Value, RuntimeError> {
         // A lowered tree was not parsed here: when its imports follow a
-        // `use lib` they are unknown until it runs.
+        // `use lib` they are unknown until it runs. So are those of a `use`
+        // in a block after one, which no pre-run lifts.
         let imports_unseen = (lowered
             && super::undeclared_routines::imports_follow_use_lib(&stmts))
+            || super::undeclared_routines::nested_imports_follow_use_lib(&stmts)
             || crate::unit_source_file::recompiling_unit_declaration();
         // The hook maps the pre-run recorded are replayed by the
         // unit's own `use`s and end with the unit.

@@ -60,9 +60,9 @@ pub use stmt::decl::leading_version_pragma_end;
 pub use stmt::simple::begin_scope_multis::ScopeFamily;
 pub use stmt::simple::superseded_declarator;
 pub use stmt::simple::{
-    CanonicalScans, ExportedVar, TEST_EXPORTS, canonical_export_scans, scanned_exported_types,
-    scanned_exported_vars, scanned_exported_vars_complete, scanned_hook_reexport_type_keys,
-    scanned_hook_type_keys,
+    CanonicalScans, ExportedVar, TEST_EXPORTS, canonical_export_scans, exports_unlisted_vars,
+    scanned_exported_types, scanned_exported_vars, scanned_exported_vars_complete,
+    scanned_hook_reexport_type_keys, scanned_hook_type_keys,
 };
 pub use stmt::sub::placeholder_signature_exception;
 pub use stmt::sub::{DEFERRED_NAME_MARK, resolve_deferred_name};
@@ -129,6 +129,7 @@ pub fn register_rakuast_user_sub_binding(stmt: &crate::ast::Stmt) {
 }
 pub mod forward_code_vars;
 pub mod helpers;
+pub use helpers::split_angle_words;
 pub mod infix_stopper;
 pub mod later_vars;
 pub(in crate::parser) mod memo;

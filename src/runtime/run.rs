@@ -756,7 +756,7 @@ impl Interpreter {
             .check_mainline_undeclared_types(&stmts)
             .map_err(|err| super::type_name_place::place_type_name(err, Some(&preprocessed)))
             .and(unknown_traits)
-            .and(crate::runtime::undeclared_attributes::check_undeclared_attributes(&stmts))
+            .and(crate::runtime::undeclared_attributes::check_undeclared_attributes(&stmts, false))
             .and(crate::runtime::objectless_self::check_objectless_self(&stmts))
             .and(crate::runtime::static_default_check::check_static_defaults(&stmts));
         // `my $x will leave { ... }` expands to a scopeless `SyntheticBlock`
@@ -853,7 +853,8 @@ impl Interpreter {
         // reorder below moves BEGIN-time declarations (a `sub`, a `class`)
         // to the head, ahead of the lexicals they use. Its verdict is
         // reported with the other CHECK-time ones below.
-        let forward_vars = Self::check_scope_variables(&body_main, false)
+        let forward_vars = self
+            .check_scope_variables(&body_main, false)
             .and_then(|()| self.check_routine_forward_vars(&body_main))
             .map_err(|err| {
                 super::system_eval_vars::place_undeclared_variable(err, Some(&preprocessed))

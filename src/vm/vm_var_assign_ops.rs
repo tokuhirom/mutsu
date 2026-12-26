@@ -246,8 +246,8 @@ impl Interpreter {
             if self.types.mixin_role_has_method(target, "ASSIGN-KEY") {
                 let key = if hash.key_type.is_some() {
                     idx.clone()
-                } else if matches!(idx.view(), ValueView::Package(_)) {
-                    Value::str(self.coerce_type_object_hash_key(idx)?)
+                } else if Self::key_runs_str(idx) {
+                    Value::str(self.plain_hash_key(idx)?)
                 } else {
                     idx.clone()
                 };
@@ -261,8 +261,8 @@ impl Interpreter {
             let object_hash = hash.key_type.is_some();
             let key = if object_hash {
                 crate::runtime::utils::value_which_key(idx)
-            } else if matches!(idx.view(), ValueView::Package(_)) {
-                self.coerce_type_object_hash_key(idx)?
+            } else if Self::key_runs_str(idx) {
+                self.plain_hash_key(idx)?
             } else {
                 idx.to_string_value()
             };
@@ -370,7 +370,7 @@ impl Interpreter {
                     Some(Value::str(crate::runtime::utils::value_which_key(idx)))
                 }
                 Some(ValueView::Hash(_)) if !matches!(idx.view(), ValueView::Str(_)) => {
-                    Some(Value::str(self.coerce_type_object_hash_key(idx)?))
+                    Some(Value::str(self.plain_hash_key(idx)?))
                 }
                 _ => None,
             };
@@ -1502,6 +1502,17 @@ pub(super) fn cell_store_preserving_container_identity(
     val: &Value,
 ) {
     cell_store_keeping_identity(name, arc, CellContents::Shared(val));
+}
+
+/// Store what a match gave the variable `name`, which its regex declares
+/// (`:my $x = 1;`), into the cell the regex shares with the block around it.
+// Cost: as `cell_store_preserving_container_identity`.
+pub(crate) fn store_declared_by_regex(
+    name: &str,
+    cell: &crate::gc::Gc<crate::value::ContainerCell>,
+    val: &Value,
+) {
+    cell_store_preserving_container_identity(name, cell, val);
 }
 
 /// [`cell_store_preserving_container_identity`] of a value the caller gives

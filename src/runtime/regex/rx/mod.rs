@@ -44,6 +44,7 @@ mod rx_temporize;
 mod rx_vm;
 
 pub(super) use rx_entry::ignoremark_strips_subject;
+pub(super) use rx_compile::pattern_contains_code;
 use crate::runtime::regex_types::{RegexAtom, RegexToken};
 
 /// One instruction. Register operands index [`RxProgram::nregs`] registers;

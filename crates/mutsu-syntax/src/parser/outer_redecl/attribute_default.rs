@@ -36,13 +36,13 @@ pub struct MistypedDefault {
 }
 
 /// The type of a default.
-struct Given {
-    name: String,
+pub(super) struct Given {
+    pub(super) name: String,
     defined: bool,
     /// A class of the unit that has no parent and does no role.
     plain_class: bool,
     /// The value itself, for a constant.
-    value: Option<Literal>,
+    pub(super) value: Option<Literal>,
 }
 
 impl Given {
@@ -52,6 +52,16 @@ impl Given {
             defined: true,
             plain_class: false,
             value,
+        }
+    }
+
+    /// The type object `name` of the setting.
+    pub(super) fn type_object(name: &str) -> Self {
+        Given {
+            name: name.to_string(),
+            defined: false,
+            plain_class: false,
+            value: Some(Literal::package(crate::symbol::Symbol::intern(name))),
         }
     }
 
@@ -98,7 +108,7 @@ fn is_core_exception(name: &str) -> bool {
 
 /// The `.raku` of a constant, as far as this check spells it.
 // Cost: O(s), s = length of the value.
-fn raku(value: &Literal) -> Option<String> {
+pub(super) fn raku(value: &Literal) -> Option<String> {
     Some(match value.view() {
         LitView::Str(text) if !text.contains(char::is_control) => {
             let mut quoted = String::from("\"");
@@ -121,7 +131,7 @@ fn raku(value: &Literal) -> Option<String> {
 
 /// `text` as a message shows a value: cut when it is long.
 // Cost: O(s), s = length of `text`.
-fn shown(text: &str) -> String {
+pub(super) fn shown(text: &str) -> String {
     match text.char_indices().nth(SHOWN_WHOLE) {
         Some(_) => {
             let kept: String = text.chars().take(SHOWN_CUT).collect();
@@ -157,6 +167,25 @@ impl Ctx {
             Expr::BareWord(name) => self.given_type(name),
             _ => None,
         }
+    }
+
+    /// What `arg`, the argument of `is default(...)`, is.
+    // Cost: as `given`.
+    pub(super) fn trait_given(&self, arg: &Expr) -> Option<Given> {
+        if let Expr::Literal(literal) = arg {
+            match literal.view() {
+                LitView::Bool(_) => return Some(Given::value("Bool", Some(literal.clone()))),
+                // The type object of a `Cool`, not a missing value.
+                LitView::Nil => {
+                    return Some(Given {
+                        value: Some(literal.clone()),
+                        ..Given::type_object("Nil")
+                    });
+                }
+                _ => {}
+            }
+        }
+        self.given(arg)
     }
 
     /// The type object `name` as a default. `Mu` fits every attribute.
@@ -235,20 +264,7 @@ impl Ctx {
             .filter(|_| !default_is_seed && !default_is_trait);
         // `is default(...)` is applied before the initializer is.
         let by_trait = is_default.as_ref().and_then(|arg| {
-            let given = match arg {
-                Expr::Literal(literal) => match literal.view() {
-                    LitView::Bool(_) => Given::value("Bool", Some(literal.clone())),
-                    // The type object of a `Cool`, not a missing value.
-                    LitView::Nil => Given {
-                        name: "Nil".to_string(),
-                        defined: false,
-                        plain_class: false,
-                        value: Some(literal.clone()),
-                    },
-                    _ => self.given(arg)?,
-                },
-                _ => self.given(arg)?,
-            };
+            let given = self.trait_given(arg)?;
             if !refused(&given) {
                 return None;
             }

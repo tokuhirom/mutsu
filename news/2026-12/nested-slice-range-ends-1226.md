@@ -1,0 +1,1 @@
+- An assignment to a slice of a nested array stores its values when an end of the range is no `Int`: `@a[0][<1>..2] = 8, 9` and `@a[0][1.2 .. 2.5] = 8, 9` stored nothing, and neither did any range below two subscripts (`@a[0][0][1..2] = 8, 9`) (#24547).

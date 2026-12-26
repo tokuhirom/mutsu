@@ -173,9 +173,10 @@ pub(super) fn view_node(
             sigil,
             name,
             sequential,
+            assertion,
         } => RakuAstNode {
             origin: Default::default(),
-            class: RakuAstClass::RegexInterpolation,
+            class: interpolation_class(*assertion),
             fields: vec![
                 leaf_field(Some("sequential"), Item::truth(*sequential)),
                 node_field(
@@ -470,9 +471,6 @@ fn lower_contextualized(
         let assertion = node.class == RakuAstClass::RegexAssertionInterpolatedVar;
         // `@$ref`: the contextualizer holds the variable itself.
         if sequence.class == RakuAstClass::VarLexical {
-            if assertion {
-                return Err(super::lower::unsupported(node));
-            }
             let name = positional_leaf(sequence)?;
             return match name.view() {
                 ItemView::Str(name)
@@ -487,6 +485,7 @@ fn lower_contextualized(
                             sigil,
                             name: name[1..].to_string(),
                             sequential,
+                            assertion,
                         },
                     ))
                 }
@@ -692,6 +691,7 @@ fn lower_statement(names: &NameScope, node: &RakuAstNode) -> Result<RegexExtensi
             _ => None,
         })
         .ok_or_else(|| super::lower::unsupported(node))?;
+    super::pattern_declarations::note_clause();
     Ok(RegexExtension::Statement(Box::new(RegexCode {
         code: super::regex_code::source_of(node),
         body: vec![lower_stmt(names, statement)?],

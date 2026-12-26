@@ -486,7 +486,10 @@ impl Interpreter {
         if catalogued != base || crate::runtime::utils::is_known_type_constraint(base) {
             return (Symbol::intern(catalogued), false);
         }
-        let Some(bound) = self.type_name_binding(base) else {
+        let bound = self
+            .type_name_binding(base)
+            .or_else(|| self.constraint_value(base));
+        let Some(bound) = bound else {
             return (Symbol::intern(base), false);
         };
         match bound.view() {

@@ -27,6 +27,7 @@ pub fn scope_diagnostic_error(diag: ScopeDiagnostic) -> ParseFailure {
         }
         ScopeDiagnostic::LiteralType(literal) => build_literal_type_error(*literal),
         ScopeDiagnostic::AttributeDefault(default) => build_attribute_default_error(*default),
+        ScopeDiagnostic::NativeDefault(default) => build_native_default_error(*default),
         ScopeDiagnostic::RedeclaredSymbol(symbol, line) => {
             let message = format!("Redeclaration of symbol '{symbol}'.");
             build_redeclaration_error(&symbol, "symbol", "", message, line)
@@ -118,6 +119,33 @@ fn build_attribute_default_error(
     }
     point_at(&mut err, default.at);
     let class = crate::symbol::Symbol::intern("X::TypeCheck::Attribute::Default");
+    err.exception = Some(Box::new(CompileError::make_instance(class, attrs)));
+    err
+}
+
+/// The `X::Comp::Trait::NotOnNative` rakudo raises for `is default` on a
+/// native variable.
+// Cost: O(l), l = length of the line.
+fn build_native_default_error(default: super::native_default::NativeDefault) -> ParseFailure {
+    use crate::ast::compile_error::{CompileError, ErrAttr, ErrAttrs};
+    let mut attrs = ErrAttrs::new();
+    let mut message = "Can't use trait 'is default' on a native".to_string();
+    if let Some(array) = default.array {
+        message.push_str(&format!(" {array}"));
+        attrs.insert("native", ErrAttr::str(array));
+    }
+    message.push('.');
+    attrs.insert("type", ErrAttr::str_from("is"));
+    attrs.insert("subtype", ErrAttr::str_from("default"));
+    attrs.insert("message", ErrAttr::str(message.clone()));
+    let mut err = ParseFailure::new(message);
+    err.set_code(Some(RuntimeErrorCode::ParseGeneric));
+    if default.line > 0 {
+        attrs.insert("line", ErrAttr::int(default.line));
+        err.set_line(Some(default.line as usize));
+    }
+    point_at(&mut err, default.at);
+    let class = crate::symbol::Symbol::intern("X::Comp::Trait::NotOnNative");
     err.exception = Some(Box::new(CompileError::make_instance(class, attrs)));
     err
 }
