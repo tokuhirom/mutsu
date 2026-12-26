@@ -388,8 +388,6 @@ pub(super) fn pairs_source(list: &Expr, method: &str) -> Option<Expr> {
             | "skip"
             | "min"
             | "max"
-            | "minpairs"
-            | "maxpairs"
             | "rotate"
             | "rotor"
             | "batch"
@@ -399,7 +397,6 @@ pub(super) fn pairs_source(list: &Expr, method: &str) -> Option<Expr> {
             | "squish"
             | "map"
             | "flatmap"
-            | "grep"
             | "List"
             | "Seq"
             | "Slip"
@@ -416,6 +413,15 @@ pub(super) fn pairs_source(list: &Expr, method: &str) -> Option<Expr> {
     };
     (hands_out_items && matches!(held, Expr::HashVar(_) | Expr::Var(_) | Expr::Index { .. }))
         .then(|| cells_of(list, HeldCells::Pairs))
+}
+
+/// `target`, or the variable or element [`pairs_source`] made it of.
+// Cost: O(1).
+pub(super) fn behind_pairs(target: &Expr) -> &Expr {
+    match held_cells_call(target) {
+        Some((held, HeldCells::Pairs)) => held_cells_call(held).map_or(held, |(held, _)| held),
+        _ => target,
+    }
 }
 
 /// The value `held_cells_call` is compiled for, when `expr` is one of the calls
