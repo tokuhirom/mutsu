@@ -266,6 +266,9 @@ impl Interpreter {
         let (Some(kernel), Some(body)) = (&plan.kernel, plan.kernel_body.as_deref()) else {
             // The specializing tier's compiled body (ADR-22739) for a plan
             // with no kernel: its result, or where it stopped for the frame.
+            if plan.lean_but_slurpy {
+                return self.try_slurpy_method_spec((plan, method_sym), target, args, resume);
+            }
             return self.try_planned_method_spec(
                 (plan, method_sym),
                 target,
@@ -303,7 +306,7 @@ impl Interpreter {
         attrs_cell: Option<&crate::gc::Gc<crate::value::InstanceAttrs>>,
         args: Vec<Value>,
         target: Value,
-        (lean_args, resume): (Option<bool>, Option<Box<super::vm_spec_run::SpecResume>>),
+        (lean_args, mut resume): (Option<bool>, Option<Box<super::vm_spec_run::SpecResume>>),
     ) -> Result<(Value, Option<AttrMap>), RuntimeError> {
         let owner = plan.owner;
         let def = &*plan.def;
@@ -315,8 +318,20 @@ impl Interpreter {
         self.coherence.pending_rw_writeback_sources.clear();
         let empty_fns = CompiledFns::default();
         let fns_ref = def.compiled_fns.as_deref().unwrap_or(&empty_fns);
-        if plan.lean && lean_args.unwrap_or_else(|| self.lean_args_ok(def, &args)) {
-            let mut args = args;
+        // A `*@x` binds on the lean frame as the Array its arguments are
+        // packed into: the one a compiled body that stopped ran with.
+        let packed = if !plan.lean_but_slurpy {
+            None
+        } else if let Some(resume) = &mut resume {
+            resume.packed_args.take()
+        } else {
+            self.pack_method_slurpy(plan, &args)
+                .filter(|packed| self.lean_args_ok(def, packed))
+        };
+        let lean = packed.is_some()
+            || (plan.lean && lean_args.unwrap_or_else(|| self.lean_args_ok(def, &args)));
+        if lean {
+            let mut args = packed.unwrap_or(args);
             args.extend(plan.fills.iter().cloned());
             // The fast binder's attribute-default registration, for the
             // frames below (`vm_method_attr_defaults`).
