@@ -939,6 +939,32 @@ impl SeqBody {
         Ok((items, SeqTaken::Taken))
     }
 
+    /// Whether consuming this body and wrapping its elements in a new `Seq`
+    /// would give back what the caller already holds: the elements are there,
+    /// nothing was read or asked of the `Seq` yet, and the caller's `handles`
+    /// are the only ones, so nobody can find it consumed (or not) afterwards.
+    // Cost: O(1), except the first read of a `Pure` body, which pulls it whole
+    // as [`Self::take`] does.
+    pub fn is_sole_unread(self: &Arc<Self>, handles: usize) -> bool {
+        if Arc::strong_count(self) != handles
+            || Arc::strong_count(&self.core) != 1
+            || self.view != SeqView::Seq
+            || self.core.element_containers
+        {
+            return false;
+        }
+        self.settle_pure_source();
+        let state = self.lock_state();
+        matches!(state.source, SeqSource::Reified)
+            && !(state.cache_requested
+                || state.retained
+                || state.single_use_claimed
+                || state.lazy
+                || state.nondeterministic)
+            && state.hyper.is_none()
+            && state.hyper_source.is_none()
+    }
+
     /// Hand the original deferred iterator to `.iterator` without pulling it.
     /// Rakudo's `Seq.new($iterator).iterator` returns the stored iterator
     /// object itself, so an unbounded user iterator must remain lazy. Other

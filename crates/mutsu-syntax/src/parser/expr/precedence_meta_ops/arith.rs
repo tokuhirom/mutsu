@@ -544,8 +544,9 @@ fn autoincrement_expr(
 ) -> PResult<'_, Expr> {
     use crate::parser::expr::operators::PrefixUnaryOp;
     use crate::parser::expr::operators::parse_prefix_unary_op;
-    if let Some((op @ (PrefixUnaryOp::PreInc | PrefixUnaryOp::PreDec), len)) =
-        parse_prefix_unary_op(input)
+    if input.starts_with(['+', '-'])
+        && let Some((op @ (PrefixUnaryOp::PreInc | PrefixUnaryOp::PreDec), len)) =
+            parse_prefix_unary_op(input)
     {
         let rest = &input[len..];
         // Raku allows (but doesn't require) whitespace between a prefix

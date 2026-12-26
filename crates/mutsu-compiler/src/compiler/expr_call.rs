@@ -2865,7 +2865,7 @@ impl Compiler {
                         // (`f(:$!a)` into `:$a! is rw`, #20421).
                         if accessor_ref_invocant.is_none() && Self::may_hand_out_container(right) {
                             self.mark_arg_as_rw_container_candidate(
-                                &name.resolve(),
+                                name.as_str(),
                                 crate::opcode::RWARG_NAMED,
                                 right,
                             );
@@ -2933,7 +2933,7 @@ impl Compiler {
                             // synthetic helper's signature. The shape test is
                             // repeated here so the common argument pays no
                             // `Symbol::resolve` allocation.
-                            self.mark_arg_as_rw_container_candidate(&name.resolve(), i as u32, arg);
+                            self.mark_arg_as_rw_container_candidate(name.as_str(), i as u32, arg);
                         }
                     }
                 }
