@@ -153,10 +153,7 @@ pub fn parse_optional_role_type_params(input: &str) -> PResult<'_, (Vec<String>,
         && !after_params.starts_with('=')
     {
         let Ok((rest, _)) = parse_char(after_params, ']') else {
-            return Err(PError::fatal_at(
-                "X::Syntax::Malformed: Malformed parameter".to_string(),
-                after_params,
-            ));
+            return Err(PError::malformed("parameter", after_params));
         };
         for pd in &param_defs {
             if pd.target == crate::ast::ParamTarget::TypeOnly

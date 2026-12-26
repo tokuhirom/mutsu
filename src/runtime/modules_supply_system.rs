@@ -28,6 +28,7 @@ mod system_eval_source;
 mod eval_doc_pin;
 mod raku_bases;
 mod str_ast_actions;
+mod undeclared_place;
 mod system_eval_vars;
 mod system_introspect;
 mod tap_state;

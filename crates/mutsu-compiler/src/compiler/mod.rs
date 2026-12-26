@@ -7151,7 +7151,7 @@ impl Compiler {
                 .filter(|_| self.in_eval_unit)
                 .map_or(0, |end| end + 1);
             for stmt in &stmts[..split] {
-                self.compile_stmt(stmt);
+                self.compile_stmt_of_sunk_block(stmt);
             }
             // An EVAL'd unit returns its tail value on the VM stack
             // (`unit_tail_on_stack`), not through the topic: routing it through
@@ -7187,10 +7187,11 @@ impl Compiler {
                 };
                 let sunk_tail = self.unit_tail_sinks
                     && matches!(stmt, Stmt::Expr(_) | Stmt::Call { .. } | Stmt::Block(_));
+                let is_last = is_last && !sunk_tail;
                 // `also is TRAIT;` of a unit package applies a trait; it has no value.
                 let declares_trait =
                     self.in_unit_package && crate::parser::stmt_also_is(stmt).is_some();
-                if is_last && !sunk_tail && !declares_trait {
+                if is_last && !declares_trait {
                     match stmt {
                         Stmt::Expr(expr) => {
                             // Tail expression becomes the body value -> escapes.
@@ -7604,7 +7605,7 @@ impl Compiler {
             // (earlier) non-phaser body statements provide the value; compile them
             // all in sink context and materialize the captured ENTER value.
             for s in body_stmts.iter() {
-                self.compile_stmt(s);
+                self.compile_stmt_before_value(s);
             }
             self.code.emit(OpCode::LoadEnterResult);
             // `Discard` behaves like `Push` here (the value stays on the VM

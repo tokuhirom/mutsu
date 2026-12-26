@@ -2127,6 +2127,11 @@ impl Compiler {
                             sub_compiler.compile_tail_builtin_value(stmt);
                             continue;
                         }
+                        // What a `.resume` makes of the `die`: `Nil`.
+                        Stmt::Die(_) => {
+                            sub_compiler.compile_tail_stmt_value(stmt);
+                            continue;
+                        }
                         _ => {}
                     }
                 }

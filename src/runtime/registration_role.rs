@@ -130,6 +130,7 @@ impl Interpreter {
                 .map_err(RuntimeError::from)
                 .and_then(|(stmts, _)| self.eval_block_value(&stmts))
             {
+                Ok(value) if expr.trim_start().starts_with('|') => super::registration_role_arguments::push_flattened(&mut values, value),
                 Ok(value) => values.push(namify_reparsed_colonpair_role_arg(expr, value)),
                 Err(_) if looks_like_type_arg_expr(expr) => {
                     values.push(Value::package(Symbol::intern(expr.trim())));
@@ -464,6 +465,7 @@ impl Interpreter {
             pending_param_type_checks: Vec::new(),
         };
         let mut cx = RoleDeclCx {
+            language_version,
             name,
             type_params,
             is_hoisted_shell,
@@ -515,7 +517,6 @@ fn is_value_of_name(value: &Value, name: &str) -> bool {
         _ => !crate::runtime::types::is_failure_value(value),
     }
 }
-
 /// A role type/parameter argument (`R[:a(1)]`) is re-parsed and evaluated
 /// as a standalone source string, outside any argument-list AST node —
 /// so the compiler's call-site named-ness detection (ADR-0021 I3, keyed

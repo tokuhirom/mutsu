@@ -20,7 +20,7 @@ pub(crate) use ops_set::apply_set_equality;
 pub(crate) mod our_scoped_restore;
 mod output_sink;
 pub(crate) mod phasers;
-mod promise_errors;
+pub(crate) mod promise_errors;
 pub(crate) mod quanthash_key_type;
 pub(crate) mod quanthash_store;
 mod quanthash_subclass;

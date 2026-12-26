@@ -34,9 +34,14 @@ pub fn sunk_body(body: &[Stmt]) -> Option<Vec<Stmt>> {
 }
 
 /// The `given` `stmt`, whose value is dropped, with its block sunk; `None` for
-/// one that needs no change and for any other statement.
+/// one that needs no change and for any other statement. The `with` modifier is
+/// written as `do given`.
 // Cost: as `sunk_body`.
 fn sunk_given(stmt: &Stmt) -> Option<Stmt> {
+    let stmt = match stmt {
+        Stmt::Expr(Expr::DoStmt(inner)) => inner,
+        _ => stmt,
+    };
     let Stmt::Given { body, .. } = stmt else {
         return None;
     };
@@ -67,7 +72,8 @@ fn sunk_clause(stmt: &Stmt) -> Option<Stmt> {
 }
 
 /// Whether sinking the value of `stmt` can show: it may be a lazy `Seq`, a
-/// `Failure` or an object with a `sink` method.
+/// `Failure`, an object with a `sink` method or a regex literal, which is
+/// matched against `$_` in sink context (`/(\d+)/ given $line; say $0`).
 // ast-walkers: allow -- a spine: follows the statement that makes the value
 fn value_may_sink(stmt: &Stmt) -> bool {
     let tail_may_sink =
@@ -93,7 +99,8 @@ fn value_may_sink(stmt: &Stmt) -> bool {
 fn expr_may_sink(expr: &Expr) -> bool {
     match expr {
         Expr::Grouped(inner) => expr_may_sink(inner),
-        Expr::Literal(_) | Expr::PostfixOp { .. } | Expr::Unary { .. } => false,
+        Expr::Literal(lit) => lit.as_regex().is_some(),
+        Expr::PostfixOp { .. } | Expr::Unary { .. } => false,
         _ => {
             !Compiler::stmt_value_is_bare_container_read(expr)
                 && !Compiler::stmt_value_is_assignment(expr)
@@ -162,9 +169,22 @@ impl Compiler {
         self.compile_sunk_or(stmt, sunk_given(stmt).or_else(|| sunk_clause(stmt)));
     }
 
+    /// Compile `stmt`, which is not the last statement of a block that answers
+    /// a value. A `when`/`default` keeps its value on the stack: it may be the
+    /// one the block answers.
+    // Cost: O(n), n = size of `stmt`.
+    pub(super) fn compile_stmt_before_value(&mut self, stmt: &Stmt) {
+        if matches!(stmt, Stmt::When { .. } | Stmt::Default(_)) {
+            self.compile_stmt(stmt);
+        } else {
+            self.compile_stmt_discarding_value(stmt);
+        }
+    }
+
     // Cost: O(n), n = size of `stmt`.
     fn compile_sunk_or(&mut self, stmt: &Stmt, sunk: Option<Stmt>) {
-        self.compile_stmt(sunk.as_ref().unwrap_or(stmt));
+        let stmt = sunk.as_ref().unwrap_or(stmt);
+        self.compile_stmt(stmt);
         if Self::stmt_nets_a_stack_value(stmt) {
             self.code.emit(crate::opcode::OpCode::Pop);
         }

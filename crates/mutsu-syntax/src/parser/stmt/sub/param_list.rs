@@ -322,16 +322,17 @@ pub fn in_signature_scope<T>(parse: impl FnOnce() -> T) -> T {
 }
 
 /// What follows the `,` at the start of `r` and the whitespace after it. A
-/// second comma leaves a parameter out: `sub f($x,, $y)`.
+/// second comma leaves a parameter out: `sub f($x,, $y)`. So does the end of
+/// the source.
 // Cost: O(w), w = the whitespace after the comma.
 pub(in crate::parser) fn after_param_comma(r: &str) -> Result<&str, PError> {
     let (after, _) = parse_char(r, ',')?;
     let (after, _) = ws(after)?;
-    if after.starts_with(',') {
-        return Err(PError::fatal_at(
-            "X::Syntax::Malformed: Malformed parameter".to_string(),
-            r,
-        ));
+    if after.starts_with(',')
+        || after.starts_with(';') && !after.starts_with(";;")
+        || crate::parser::primary::at_end_of_source(after)
+    {
+        return Err(PError::malformed("parameter", r));
     }
     Ok(after)
 }

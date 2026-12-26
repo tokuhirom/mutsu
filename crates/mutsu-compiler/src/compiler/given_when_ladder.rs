@@ -170,7 +170,7 @@ impl super::Compiler {
                     self.compile_stmt(s);
                 }
             } else {
-                self.compile_stmt(s);
+                self.compile_stmt_before_value(s);
             }
         }
         self.patch_nested_block_state_reset(state_reset);

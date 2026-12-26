@@ -73,6 +73,7 @@ pub fn token_decl_scoped(input: &str, scoped: bool) -> PResult<'_, Stmt> {
         .or_else(|| keyword("regex", input))
         .ok_or_else(|| PError::expected("token/regex/rule declaration"))?;
     let (rest, _) = ws1(rest)?;
+    let rest = crate::parser::stmt::sub::after_leading_name_colons(rest);
     let name_start = rest;
     let (rest, name) = parse_token_like_name(rest)?;
     let written = &name_start[..name_start.len() - rest.len()];

@@ -22,6 +22,20 @@ use crate::symbol::Symbol;
 /// `Set`/`Bag`/`Mix` paths raise.
 pub(crate) const MAP_REMOVAL_REFUSED: &str = "Can not remove values from a Map";
 
+/// Refuse to remove an element of an immutable `Set`, `Bag` or `Mix`:
+/// `Cannot modify an immutable Bag (Bag(a(2) b))` (X::Assignment::RO).
+// Cost: O(1); O(n) for the gist of the refusal, n = elements.
+pub(crate) fn refuse_quanthash_removal(container: &Value) -> Result<(), RuntimeError> {
+    let name = match container.view() {
+        ValueView::Mix(_, false) => "Mix",
+        ValueView::Set(_, false) => "Set",
+        ValueView::Bag(_, false) => "Bag",
+        _ => return Ok(()),
+    };
+    let repr = crate::runtime::utils::gist_value(container);
+    Err(RuntimeError::assignment_ro_typename(name, &repr))
+}
+
 /// Refuse a removal when `target` is an immutable `Map`.
 ///
 /// raku refuses *every* removal from a Map, whatever route reaches it — the
