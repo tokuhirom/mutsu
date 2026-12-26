@@ -515,9 +515,7 @@ pub(super) fn pairs_source(list: &Expr, method: &str) -> Option<Expr> {
 // Cost: O(1), plus a copy of the operand.
 pub(super) fn slipped_pairs(source: &Expr) -> Option<Expr> {
     let operand = slip_operand(source.peel_parens())?;
-    matches!(operand.peel_parens(), Expr::HashVar(_))
-        .then(|| pairs_source(operand, "Slip"))
-        .flatten()
+    matches!(operand.peel_parens(), Expr::HashVar(_)).then(|| cells_of(operand, HeldCells::Pairs))
 }
 
 /// Whether `target` is a chain of method calls [`chained_items`] made read the
