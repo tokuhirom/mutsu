@@ -1,5 +1,6 @@
 //! Parent-role and parent-class composition for a role declaration.
 
+use super::registration::is_stub_method_def;
 use super::registration_class::{
     parse_role_type_args, should_treat_role_arg_as_type_expr, substitute_type_params_in_method,
     type_value_name,
@@ -216,6 +217,23 @@ impl Interpreter {
             || BUILTIN_PARENT_TYPES.contains(&base_role_name)
             || BUILTIN_INHERITABLE_TYPES.contains(&base_role_name)
         {
+            // What the core role requires, this role requires (`role R does
+            // Iterator`); the rest of its methods reach a class through
+            // `role_parents`.
+            if !op.from_is
+                && !cx.type_params.iter().any(|tp| tp == base_role_name)
+                && let Some(role) = self.types.registry().roles.get(base_role_name).cloned()
+            {
+                for (method, defs) in role.methods.iter() {
+                    for def in defs.iter().filter(|def| is_stub_method_def(def)) {
+                        let mut def = def.clone();
+                        def.original_role
+                            .get_or_insert_with(|| base_role_name.to_string());
+                        def.role_origin = Some(base_role_name.to_string());
+                        cx.role_def.methods.or_default(method).push(def);
+                    }
+                }
+            }
             self.types.registry_mut()
                 .role_parents
                 .entry(name.to_string())

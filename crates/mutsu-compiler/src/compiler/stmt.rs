@@ -4254,13 +4254,8 @@ impl Compiler {
             } => {
                 let qualified_name = self.qualify_package_name(name.as_str());
                 // Detect stub body: `module Foo { ... }` — body is a stub operator
-                // Filter out SetLine when checking, since the parser now emits
-                // line tracking statements in all block bodies.
-                let non_setline_body: Vec<_> = body.iter().filter(|s| !s.is_marker()).collect();
                 self.shadow_term_with_type(name.as_str(), *is_my);
-                let is_stub_body = non_setline_body.len() == 1
-                    && matches!(non_setline_body[0], Stmt::Expr(Expr::Call { name: fn_name, .. })
-                        if crate::ast::stub::is_marker(&fn_name.resolve()));
+                let is_stub_body = Self::is_stub_class_body(body);
                 if *is_unit {
                     // unit module/package — set package for the rest of the scope
                     self.current_package = qualified_name.clone();
