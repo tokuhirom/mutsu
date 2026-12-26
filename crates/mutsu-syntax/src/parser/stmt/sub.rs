@@ -53,9 +53,9 @@ pub use colonpair_value::{
     DEFERRED_NAME_MARK, declared_paren_name, parse_colonpair_paren_value, resolve_deferred_name,
 };
 pub use op_name::parse_bracket_op_name;
+pub(in crate::parser) use sub_name::after_leading_name_colons;
 pub(super) use sub_name::{
-    after_leading_name_colons, null_operator_group_error, parse_method_sub_name, parse_sub_name,
-    parse_sub_name_inner,
+    null_operator_group_error, parse_method_sub_name, parse_sub_name, parse_sub_name_inner,
 };
 pub use sub_name::{refuse_special_form, validate_categorical_parts};
 
