@@ -64,7 +64,10 @@ impl Compiler {
             self.compile_expr(&desugared);
             return true;
         }
-        if let Some(element) = super::list_item_cells::element_of_containers(expr.peel_parens()) {
+        if let Some(element) = self.core_list_cells(
+            expr.peel_parens(),
+            super::list_item_cells::element_of_containers,
+        ) {
             self.compile_expr(&Self::incdec_of(Box::new(element), &op, postfix));
             return true;
         }
