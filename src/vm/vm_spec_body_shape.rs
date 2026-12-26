@@ -110,7 +110,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         SOp::VarTarget => (1, 1),
         SOp::SubscriptAdverb(lexchain) => (5 + usize::from(lexchain), 1),
         SOp::AggAccessor(..) => (1, 1),
-        SOp::IndexArgKey => (2, 1),
+        SOp::IndexArgKey(_) => (2, 1),
         SOp::ForStart { takes, .. } => (usize::from(takes), 0),
         SOp::ForNext { .. } | SOp::ForLast(_) => (0, 0),
         SOp::JumpIfTrue(_) | SOp::JumpIfDefined(_) => (1, 1),
@@ -313,9 +313,12 @@ pub(super) fn guard_op(body: &CompiledCode, op: &OpCode, at: usize) -> Option<SO
                             crate::vm::vm_value_helpers::const_str(body, name_idx),
                             "BIND-POS" | "BIND-KEY" | "int-bounds"
                         )
+                        // `Pair.new($k, %h{$i})` keeps the element's container.
+                        && !(m.mark.positional == 1
+                            && body.const_sym(name_idx) == crate::symbol::wk::new_method())
                 ) =>
         {
-            SOp::IndexArgKey
+            SOp::IndexArgKey(u16::try_from(at).ok()?)
         }
         // The VarRef of `$v.acc{$k} = e`'s target, followed by the
         // accessor's name: only the element store's call consumes it.

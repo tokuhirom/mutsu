@@ -462,6 +462,9 @@ pub enum SmartMatchLhs {
         /// value is read as that native type. `None` for everything else.
         native_declared: Option<String>,
     },
+    /// `$x ~~ ($x = 2)` — the RHS writes the variable, which is read again
+    /// once it ran (#23342). `slot` is its local slot, if it has one.
+    Written { name: String, slot: Option<u32> },
     /// `$obj.meth ~~ s///` — the LHS is a zero-arg method call on a variable
     /// (an `is rw` accessor in Raku, whose returned container the substitution
     /// writes through). mutsu's method calls return plain values, so the VM
@@ -4724,6 +4727,10 @@ pub enum OpCode {
     /// something [`OpCode::AssignThroughLocal`] can store into. Stack:
     /// `[] → [Bool]`.
     LocalHoldsContainer(u32),
+    /// Whether an element of the array or hash in the local `slot` is a
+    /// container, which `(@a[0] = v)` answers. A native array has none: the
+    /// assignment answers `v`. Stack: `[] → [Bool]`.
+    LocalHasElementContainers(u32),
     /// `++`/`--` on what a call returned: step the container the local `slot`
     /// was bound to. `label_idx` is the operator (`postfix:<++>`), which a
     /// value that is no container is refused with. Stack: `[] → [answer]`.
@@ -10845,6 +10852,7 @@ impl CompiledCode {
                 | OpCode::AssignExprLocal(slot)
                 | OpCode::AssignThroughLocal(slot)
                 | OpCode::LocalHoldsContainer(slot)
+                | OpCode::LocalHasElementContainers(slot)
                 // Reads AND writes its slot, so it counts as an access on both
                 // halves of every scan that asks about one.
                 | OpCode::ConcatAssignLocal(slot, _)

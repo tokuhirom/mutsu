@@ -255,6 +255,14 @@ impl Interpreter {
             }
             return self.call_repeat_infix("x", &operands);
         }
+        // `1 ^... 3 ^... 1`: one call over all its operands.
+        if Self::is_sequence_infix(name) {
+            let mut operands = Vec::with_capacity(call_args.len());
+            for arg in call_args {
+                operands.push(self.fetch_proxy_for_store(unwrap_operand_value(arg))?);
+            }
+            return self.call_infix_routine(Self::normalize_unicode_infix(name), &operands);
+        }
         if call_args.len() >= 2 {
             // `apply_reduction_op` is always a NATIVE reduction (`+`, `mod`,
             // junctions, ...) — never a call that could bind an `is rw`
