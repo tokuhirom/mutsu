@@ -2580,9 +2580,16 @@ pub fn subrule_alias_inner_source(
 /// retain the same expression list here so RakuAST can expose the argument
 /// tree without changing that execution path.
 pub fn parse_subrule_target(source: &str) -> Option<(String, Option<Box<SubruleArgs>>)> {
+    let source = source.trim();
     // `<x:sym«a»>` names what `<x:sym<a>>` does.
-    let long_name = crate::regex_named_lookup::sym_long_name(source.trim());
-    let source = long_name.as_deref().unwrap_or(source).trim();
+    if let Some((name, rest)) = crate::regex_named_lookup::split_long_name(source) {
+        if rest.is_empty() {
+            return Some((name, None));
+        }
+        if let Some(args_source) = crate::regex_named_lookup::long_name_args(rest) {
+            return subrule_with_args(&name, args_source.trim());
+        }
+    }
     let colon = source.char_indices().find_map(|(index, ch)| {
         if ch != ':' || index > 0 && source[..index].ends_with(':') {
             return None;
@@ -2603,28 +2610,7 @@ pub fn parse_subrule_target(source: &str) -> Option<(String, Option<Box<SubruleA
         if !is_subrule_name(name) {
             return None;
         }
-        let args_source = source[open + 1..source.len() - 1].trim();
-        let args = if args_source.is_empty() {
-            Vec::new()
-        } else {
-            let (rest, args) = crate::parser::parse_regex_call_arg_list(args_source)?;
-            if !rest.trim().is_empty() {
-                return None;
-            }
-            args
-        };
-        return Some((
-            name.to_string(),
-            Some(Box::new(SubruleArgs {
-                literal_hash_indices: literal_hash_index_arguments(args_source, &args),
-                colonpair_values: colonpair_value_arguments(args_source, &args),
-                colonpair_variables: colonpair_variable_arguments(args_source, &args),
-                colonpair_trues: colonpair_true_arguments(args_source, &args),
-                colonpair_falses: colonpair_false_arguments(args_source, &args),
-                args,
-                source: Some(args_source.to_string()),
-            })),
-        ));
+        return subrule_with_args(name, source[open + 1..source.len() - 1].trim());
     }
 
     let Some(colon) = colon else {
@@ -2634,7 +2620,12 @@ pub fn parse_subrule_target(source: &str) -> Option<(String, Option<Box<SubruleA
     if !is_subrule_name(name) {
         return None;
     }
-    let args_source = source[colon + 1..].trim();
+    subrule_with_args(name, source[colon + 1..].trim())
+}
+
+/// The call of the rule `name` with the arguments written in `args_source`.
+// Cost: O(n) besides the parse of the arguments, n = their length.
+fn subrule_with_args(name: &str, args_source: &str) -> Option<(String, Option<Box<SubruleArgs>>)> {
     let args = if args_source.is_empty() {
         Vec::new()
     } else {

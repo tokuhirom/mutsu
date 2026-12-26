@@ -294,6 +294,17 @@ pub fn find_top_level_call_colon(text: &str) -> Option<usize> {
 
 pub fn parse_regex_lookup_target(text: &str) -> (String, Vec<String>) {
     let trimmed = text.trim();
+    // `<value:sym<number>>` names one candidate of a proto rule: the
+    // `:sym<…>` is part of the rule's long name, not a `<name: args>`
+    // argument colon.
+    if let Some((name, rest)) = split_long_name(trimmed) {
+        if rest.is_empty() {
+            return (name, Vec::new());
+        }
+        if let Some(args) = long_name_args(rest) {
+            return (name, split_regex_arg_list(args));
+        }
+    }
     if let Some(open) = trimmed.find('(')
         && trimmed.ends_with(')')
         && open < trimmed.len() - 1
@@ -306,12 +317,6 @@ pub fn parse_regex_lookup_target(text: &str) -> (String, Vec<String>) {
     // the rule's one argument (`<r a>` is `<r(/a/)>`; #22991).
     if let Some((name, arg)) = regex_arg_call(trimmed) {
         return (name.to_string(), vec![arg]);
-    }
-    // `<value:sym<number>>` names one candidate of a proto rule: the
-    // `:sym<…>` is part of the rule's long name, not a `<name: args>`
-    // argument colon.
-    if let Some(name) = sym_long_name(trimmed) {
-        return (name, Vec::new());
     }
     if let Some(colon_idx) = find_top_level_call_colon(trimmed) {
         // Don't split on colon that's part of a Unicode property prefix
@@ -327,6 +332,15 @@ pub fn parse_regex_lookup_target(text: &str) -> (String, Vec<String>) {
         }
     }
     (trimmed.to_string(), Vec::new())
+}
+
+/// The source of the arguments behind a long name: `("a")` and `: "a"`.
+// Cost: O(1).
+pub fn long_name_args(rest: &str) -> Option<&str> {
+    match rest.strip_prefix(':') {
+        Some(args) => Some(args.trim()).filter(|_| args.starts_with(char::is_whitespace)),
+        None => rest.strip_prefix('(')?.strip_suffix(')'),
+    }
 }
 
 /// `name regex` (`<r a>`): the rule's name and its argument as `rx`
@@ -409,20 +423,64 @@ pub fn quoted_sym_adverb(inner: &str) -> String {
 /// when `text` is no such name.
 // Cost: O(n), n = length of the text.
 pub fn sym_long_name(text: &str) -> Option<String> {
-    let word = |part: &str, colons: bool| {
-        part.chars()
-            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '\'') || (colons && c == ':'))
+    let (name, rest) = split_long_name(text)?;
+    rest.is_empty().then_some(name)
+}
+
+/// The name with a quoted colon pair (`value:sym<number>`) that `text` starts
+/// with, as its declaration spells it, and what follows the name: nothing, or
+/// the arguments of the call (`value:sym<number>("a")`).
+// Cost: O(n), n = length of the text, besides the parse of a value in
+// parentheses or brackets.
+pub fn split_long_name(text: &str) -> Option<(String, &str)> {
+    let word_end = |text: &str, colons: bool| {
+        text.find(|c: char| {
+            !(c.is_alphanumeric() || matches!(c, '_' | '-' | '\'') || (colons && c == ':'))
+        })
+        .unwrap_or(text.len())
     };
-    let (name, quoted) = text.split_at(text.find(['<', '\u{ab}'])?);
-    // The head may be qualified (`G::value`) or hold a colon pair itself.
-    let (head, key) = name.rsplit_once(':')?;
-    if head.is_empty() || head.ends_with(':') || !word(head, true) || !word(key, false) {
+    // The head may be qualified (`G::value`) or hold a bare colon pair itself.
+    let (head, mut rest) = text.split_at(word_end(text, true));
+    let (first, key) = head.rsplit_once(':')?;
+    if first.is_empty() || first.ends_with(':') {
         return None;
     }
-    let value = [("<<", ">>"), ("<", ">"), ("\u{ab}", "\u{bb}")]
-        .into_iter()
-        .find_map(|(open, close)| quoted.strip_prefix(open)?.strip_suffix(close))?;
-    Some(format!("{head}:{key}{}", quoted_sym_adverb(value)))
+    let mut name = head.to_string();
+    let mut key = key;
+    loop {
+        let (value, after) = split_colonpair_value(rest, key)?;
+        name.push_str(&quoted_sym_adverb(&value));
+        rest = after;
+        // `x:a<1>:b<2>`: one more colon pair with a value.
+        let Some(next) = rest.strip_prefix(':') else {
+            return Some((name, rest));
+        };
+        let (word, after) = next.split_at(word_end(next, false));
+        if word.is_empty() || split_colonpair_value(after, word).is_none() {
+            return Some((name, rest));
+        }
+        name.push(':');
+        name.push_str(word);
+        key = word;
+        rest = after;
+    }
+}
+
+/// The quoted value of the colon pair `key` at the start of `text`, and what
+/// follows it.
+// Cost: O(n), n = length of the value, besides the parse of a value in
+// parentheses or brackets.
+fn split_colonpair_value<'a>(text: &'a str, key: &str) -> Option<(String, &'a str)> {
+    for (open, close) in [("<<", ">>"), ("<", ">"), ("\u{ab}", "\u{bb}")] {
+        if let Some(inner) = text.strip_prefix(open) {
+            let (value, rest) = inner.split_once(close)?;
+            return Some((value.to_string(), rest));
+        }
+    }
+    if key.is_empty() || !text.starts_with(['(', '[']) {
+        return None;
+    }
+    crate::parser::name_colonpair_value(text).map(|(rest, value)| (value, rest))
 }
 
 fn parse_named_regex_lookup_spec_uncached(name: &str) -> NamedRegexLookupSpec {

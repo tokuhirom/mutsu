@@ -34,13 +34,22 @@ pub fn parse_declarator_traits(input: &str) -> PResult<'_, Vec<(String, Expr)>> 
         }
         rest = r;
         let mut value = Expr::Literal(crate::ast::Literal::TRUE);
-        if let Some(inner) = rest.strip_prefix('<') {
-            if let Some(end) = inner.find('>') {
-                value = Expr::Literal(crate::ast::Literal::str(inner[..end].to_string()));
-                rest = &inner[end + 1..];
+        let quoted = [("<<", ">>"), ("<", ">"), ("\u{ab}", "\u{bb}")]
+            .into_iter()
+            .find_map(|(open, close)| Some((rest.strip_prefix(open)?, close)));
+        if let Some((inner, close)) = quoted {
+            if let Some((text, after)) = inner.split_once(close) {
+                let text = if close == ">" { text } else { text.trim() };
+                value = Expr::Literal(crate::ast::Literal::str(text.to_string()));
+                rest = after;
             } else {
                 return Err(PError::expected("closing '>' in trait value"));
             }
+        } else if rest.starts_with('[')
+            && let Some((after, text)) = crate::parser::stmt::sub::parse_colonpair_paren_value(rest)
+        {
+            value = Expr::Literal(crate::ast::Literal::str(text));
+            rest = after;
         } else if rest.starts_with('(') {
             let Some((body, after)) = crate::parser::helpers::parenthesized(rest) else {
                 return Err(PError::expected("closing ')' in trait value"));

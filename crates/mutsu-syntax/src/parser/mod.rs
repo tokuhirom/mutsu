@@ -184,6 +184,13 @@ pub use stmt::simple::{
 };
 pub use stmt::simple_expr_stmt::predicates::index_bind_target_is_immutable;
 
+/// The compile-time value of a colon pair in a name, `("b")` or `["b"]`, as the
+/// name spells it, after what follows it.
+// Cost: O(n) besides a compile-time run of the value, n = the value's length.
+pub(crate) fn name_colonpair_value(input: &str) -> Option<(&str, String)> {
+    stmt::sub::parse_colonpair_paren_value(input)
+}
+
 /// Parse a regex callable's argument list without exposing the parser's
 /// private diagnostic type to the source-level regex tree.
 // Cost: O(n) in `input` plus the parse, n = its length (a rule body's text).
