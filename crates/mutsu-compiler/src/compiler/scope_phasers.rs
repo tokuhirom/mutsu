@@ -42,12 +42,8 @@ impl Compiler {
                 return;
             }
             for stmt in body {
-                c.compile_stmt(stmt);
-                // A statement `given` nets a stack value; a phaser body is
-                // sunk (#15613).
-                if Compiler::stmt_nets_a_stack_value(stmt) {
-                    c.code.emit(OpCode::Pop);
-                }
+                // A phaser body is sunk (#15613).
+                c.compile_stmt_discarding_value(stmt);
             }
         });
     }
@@ -65,10 +61,7 @@ impl Compiler {
                 return c.compile_implicit_try(body);
             }
             for stmt in rest {
-                c.compile_stmt(stmt);
-                if Compiler::stmt_nets_a_stack_value(stmt) {
-                    c.code.emit(OpCode::Pop);
-                }
+                c.compile_stmt_discarding_value(stmt);
             }
             match last {
                 // The value outlives the phaser's scope.

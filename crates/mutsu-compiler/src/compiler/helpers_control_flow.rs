@@ -410,13 +410,10 @@ impl Compiler {
                     }
                 }
             } else {
-                self.compile_stmt(stmt);
                 // A non-final statement `given` nets one stack value that would
-                // shadow the block's real tail value — pop it (the final one is
-                // the block value and is kept, see the `Stmt::Given` arm above).
-                if Self::stmt_nets_a_stack_value(stmt) {
-                    self.code.emit(OpCode::Pop);
-                }
+                // shadow the block's real tail value: it is popped (the final one
+                // is the block value and is kept, see the `Stmt::Given` arm above).
+                self.compile_stmt_discarding_value(stmt);
             }
         }
         self.pop_dynamic_scope_lexical(saved);
@@ -1236,11 +1233,6 @@ impl Compiler {
         )
     }
 
-    /// Compile `stmt` as one whose value nobody reads -- a statement of a
-    /// `package` / `module` body or of an `INIT` / `ENTER` phaser body. A statement that nets a stack value (see
-    /// [`Self::stmt_nets_a_stack_value`]) is popped, or it parks at the frame's
-    /// stack base and wins over the real tail value of the enclosing unit
-    /// (`EVAL 'package P { enum E <A B> }; 42'` answered the enum's `Map`).
     /// The goto target a statement label marks (`FOO: ...`).
     // Cost: O(1).
     pub(super) fn emit_label_marker(&mut self, name: &str) {
@@ -1258,13 +1250,6 @@ impl Compiler {
             stmt = inner;
         }
         stmt
-    }
-
-    pub(super) fn compile_stmt_discarding_value(&mut self, stmt: &Stmt) {
-        self.compile_stmt(stmt);
-        if Self::stmt_nets_a_stack_value(stmt) {
-            self.code.emit(OpCode::Pop);
-        }
     }
 
     /// Classify a `when` matcher by how it was *written*, which is what selects
@@ -1375,10 +1360,7 @@ impl Compiler {
         }
         self.with_succeed_barrier(stmts, false, |c| {
             for stmt in stmts {
-                c.compile_stmt(stmt);
-                if Self::stmt_nets_a_stack_value(stmt) {
-                    c.code.emit(OpCode::Pop);
-                }
+                c.compile_stmt_discarding_value(stmt);
             }
         });
     }
@@ -1427,16 +1409,13 @@ impl Compiler {
                     self.compile_last_stmt_as_value(s);
                     continue;
                 }
-                self.compile_stmt(s);
                 // A statement `given` always nets one stack value (see
                 // `exec_given_op`). This body is statement position — its value
-                // is never read — so pop it, or a `with $p { ... }` (lowered to
-                // `if .defined { given ... }`) leaks its block value past the
+                // is never read — so it is popped, or a `with $p { ... }` (lowered
+                // to `if .defined { given ... }`) leaks its block value past the
                 // `if`, shadowing the enclosing block's real tail value on the
                 // `eval_block_value` (stack.last()) call path.
-                if Self::stmt_nets_a_stack_value(s) {
-                    self.code.emit(OpCode::Pop);
-                }
+                self.compile_stmt_discarding_value(s);
             }
             if tail_as_value && stmts.is_empty() {
                 // An empty body still owes the frame a value to judge.
@@ -1817,11 +1796,8 @@ impl Compiler {
                         continue;
                     }
                 }
-                self.compile_stmt(stmt);
                 // A non-tail one must be popped, or it shadows the real tail.
-                if Self::stmt_nets_a_stack_value(stmt) {
-                    self.code.emit(OpCode::Pop);
-                }
+                self.compile_stmt_discarding_value(stmt);
             }
         }
         if !main_leaves_value {
@@ -1901,7 +1877,11 @@ impl Compiler {
                 }
             } else {
                 for stmt in catch_body {
-                    self.compile_stmt(stmt);
+                    if catch_value {
+                        self.compile_stmt(stmt);
+                    } else {
+                        self.compile_stmt_discarding_value(stmt);
+                    }
                 }
             }
             if control_stmts.is_some() {
@@ -1918,7 +1898,7 @@ impl Compiler {
         // Compile control block.
         if let Some(ref control_body) = control_stmts {
             for stmt in control_body {
-                self.compile_stmt(stmt);
+                self.compile_stmt_discarding_value(stmt);
             }
             // control result is Nil
             self.code.emit(OpCode::LoadNil);

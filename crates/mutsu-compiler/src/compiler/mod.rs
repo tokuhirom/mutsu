@@ -1270,6 +1270,7 @@ mod stmt_synthetic;
 mod subscript_target;
 mod subset_decl;
 mod subst_thunk;
+pub mod sunk_tail;
 mod take_stmt;
 mod temp_method;
 mod term_constants;
@@ -7374,15 +7375,12 @@ impl Compiler {
                         _ => {}
                     }
                 }
-                self.compile_routine_stmt(stmt, is_last);
                 // `given`/`when`/`default` leave their block value on the stack
                 // even in statement (sink) position — the tail-statement arms
-                // above rely on that leaked value being the block result. A
-                // *non-last* one must have it popped, or it would shadow the
-                // block's real tail value (the stack top wins over the topic).
-                if !is_last && Self::stmt_nets_a_stack_value(stmt) {
-                    self.code.emit(OpCode::Pop);
-                }
+                // above rely on that leaked value being the block result. That
+                // of a *non-last* one is popped, or it would shadow the block's
+                // real tail value (the stack top wins over the topic).
+                self.compile_routine_stmt(stmt, is_last);
             }
         }
         self.record_unit_hidden_lexicals();
@@ -7683,13 +7681,10 @@ impl Compiler {
                         }
                     }
                 } else {
-                    self.compile_stmt(s);
                     // ADR-0052: a non-tail `given`/`when`/`default` statement
                     // nets one stack value; drop it so it cannot shadow the
                     // block's real tail value.
-                    if Self::stmt_nets_a_stack_value(s) {
-                        self.code.emit(OpCode::Pop);
-                    }
+                    self.compile_stmt_discarding_value(s);
                 }
             }
             // A phaser-only block (no value-producing statement) still needs a

@@ -643,7 +643,7 @@ impl Compiler {
     /// (`%h{$k} = .UInt with "-1";` explodes in rakudo; the `if` form and the
     /// bare form do not — verified against raku 2026-08-09).
     // ast-walkers: allow -- a spine: follows the statement that makes the value
-    fn stmt_value_is_assignment(expr: &Expr) -> bool {
+    pub(super) fn stmt_value_is_assignment(expr: &Expr) -> bool {
         // ast-walkers: allow -- a spine: follows the statement that makes the value
         fn tail_is_assignment(stmts: &[Stmt]) -> bool {
             crate::ast::last_value_stmt(stmts, crate::ast::TailSkip::Markers).is_some_and(|s| {
@@ -3976,6 +3976,8 @@ impl Compiler {
                             if !self.compile_when_tail_stmt(s) {
                                 self.compile_stmt(s);
                             }
+                        } else if matches!(s, Stmt::Given { .. }) {
+                            self.compile_stmt_discarding_value(s);
                         } else {
                             self.compile_stmt(s);
                         }
@@ -4054,7 +4056,7 @@ impl Compiler {
                             }
                             self.rw_tail_branch = false;
                         } else {
-                            self.compile_stmt(s);
+                            self.compile_stmt_discarding_value(s);
                         }
                     }
                 }
@@ -4103,7 +4105,7 @@ impl Compiler {
                             }
                             self.rw_tail_branch = false;
                         } else {
-                            self.compile_stmt(s);
+                            self.compile_stmt_discarding_value(s);
                         }
                     }
                 }

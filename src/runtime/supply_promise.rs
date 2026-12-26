@@ -149,7 +149,7 @@ impl Interpreter {
             // `Buf.map({ ... })` runs its body before the callback returns.
             // This is observable in streaming decoders, where the callback's
             // map drives the parser but nobody consumes the returned Seq.
-            self.sink_discarded_call_value(&value)?;
+            self.sink_callback_value(&value)?;
             Ok(value)
         });
         drop(loop_handler);
@@ -285,7 +285,9 @@ impl Interpreter {
             .then(|| crate::runtime::whenever_end::whenever_end_marker_of(&tap))
             .flatten();
         let loop_handler = stamped.then(crate::runtime::loop_handler_depth::LoopHandlerGuard::new);
-        let res = self.call_sub_value(tap, args);
+        let res = self
+            .call_sub_value(tap, args)
+            .and_then(|value| self.sink_callback_value(&value).map(|()| value));
         drop(loop_handler);
         if emitter.is_some() {
             self.async_state.active_supply_emitters.pop();
@@ -393,7 +395,10 @@ impl Interpreter {
         let react_done_handler =
             crate::runtime::react_done_handler_depth::ReactDoneHandlerGuard::new();
         let mut result =
-            self.run_guarded_against_panic(|me| me.call_sub_value(on_demand_cb, vec![emitter.clone()]));
+            self.run_guarded_against_panic(|me| {
+                let value = me.call_sub_value(on_demand_cb, vec![emitter.clone()])?;
+                me.sink_callback_value(&value).map(|()| value)
+            });
         drop(react_done_handler);
         self.control.catch_handlers = saved_catch_handlers;
         self.async_state.active_supply_emitters.pop();
@@ -1326,7 +1331,7 @@ impl Interpreter {
             // body's dynamic extent — see `runtime::react_done_handler_depth`.
             let _react_done_handler =
                 crate::runtime::react_done_handler_depth::ReactDoneHandlerGuard::new();
-            let res = this.call_supply_callback(cb, args);
+            let res = this.call_sunk_supply_callback(cb, args);
             drop(_react_done_handler);
             let emitted = this
                 .async_state

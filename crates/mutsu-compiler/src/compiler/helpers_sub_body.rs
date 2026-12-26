@@ -1246,7 +1246,13 @@ impl Compiler {
             self.compile_expr_do_stmt(stmt);
             return;
         }
-        self.rw_tail_branch = is_tail && self.rw_tail && matches!(stmt, Stmt::Given { .. });
+        if !is_tail {
+            // A non-final `given` nets one stack value that would pollute the
+            // stack under the routine's real tail value.
+            self.rw_tail_branch = false;
+            return self.compile_stmt_discarding_value(stmt);
+        }
+        self.rw_tail_branch = self.rw_tail && matches!(stmt, Stmt::Given { .. });
         self.compile_stmt(stmt);
         self.rw_tail_branch = false;
     }
@@ -1258,12 +1264,9 @@ impl Compiler {
     ) {
         if sink_last_expr {
             for stmt in body {
-                sub_compiler.compile_stmt(stmt);
-                // A statement `given` nets one stack value; every statement is
-                // sunk here, so pop it to keep the stack clean for the Nil below.
-                if Compiler::stmt_nets_a_stack_value(stmt) {
-                    sub_compiler.code.emit(OpCode::Pop);
-                }
+                // Every statement is sunk here, which keeps the stack clean for
+                // the Nil below.
+                sub_compiler.compile_stmt_discarding_value(stmt);
             }
             let nil_idx = sub_compiler.code.add_constant(Value::NIL);
             sub_compiler.code.emit(OpCode::LoadConst(nil_idx));
@@ -1403,12 +1406,6 @@ impl Compiler {
                 }
             }
             sub_compiler.compile_routine_stmt(stmt, is_last);
-            // A non-final statement `given` nets one stack value that would
-            // pollute the stack under the routine's real tail value — pop it.
-            // (A final `given` falls through above and IS the implicit return.)
-            if !is_last && Compiler::stmt_nets_a_stack_value(stmt) {
-                sub_compiler.code.emit(OpCode::Pop);
-            }
         }
         sub_compiler.finish_routine_value(body);
     }
@@ -2012,11 +2009,6 @@ impl Compiler {
                     continue;
                 }
                 sub_compiler.compile_routine_stmt(stmt, is_value);
-                // A non-value statement `given` nets one stack value that would
-                // pollute the stack under the closure's real value — pop it.
-                if !is_value && Compiler::stmt_nets_a_stack_value(stmt) {
-                    sub_compiler.code.emit(OpCode::Pop);
-                }
             }
             if last_is_enter {
                 sub_compiler.code.emit(OpCode::LoadEnterResult);
@@ -2139,11 +2131,6 @@ impl Compiler {
                     }
                 }
                 sub_compiler.compile_routine_stmt(stmt, is_last);
-                // A non-final statement `given` nets one stack value that would
-                // pollute the stack under the closure's real tail value — pop it.
-                if !is_last && Compiler::stmt_nets_a_stack_value(stmt) {
-                    sub_compiler.code.emit(OpCode::Pop);
-                }
             }
             sub_compiler.finish_routine_value(body);
         }

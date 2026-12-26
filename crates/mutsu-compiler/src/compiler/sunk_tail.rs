@@ -1,0 +1,117 @@
+//! The last statement of a block whose value nobody takes is sunk like every
+//! other statement: a lazy `Seq` runs, an unhandled `Failure` throws and a
+//! user's `sink` method is called (#24766).
+//!
+//! A `given`/`when`/`default` nets its clause's value on the stack (ADR-0052),
+//! and the body of a `gather` or of a `whenever`'s `LAST` is a closure that
+//! answers one. Where that value is dropped, the block gets a `Nil` after a
+//! last statement whose value sinking can show, so that the statement is
+//! compiled as one in sink context.
+
+use super::Compiler;
+use crate::ast::{Expr, Literal, Stmt, TailSkip, last_value_stmt};
+
+/// `body` with its value sunk, or `None` when it is as it should be: it ends in
+/// a statement whose value has nothing to sink.
+// Cost: O(n), n = size of `body` when it changes, else its clauses.
+pub fn sunk_body(body: &[Stmt]) -> Option<Vec<Stmt>> {
+    let clauses: Vec<Option<Stmt>> = body.iter().map(sunk_clause).collect();
+    let sinks_tail = last_value_stmt(body, TailSkip::Markers).is_some_and(value_may_sink);
+    if !sinks_tail && clauses.iter().all(Option::is_none) {
+        return None;
+    }
+    let mut sunk: Vec<Stmt> = body
+        .iter()
+        .zip(clauses)
+        .map(|(stmt, clause)| clause.unwrap_or_else(|| stmt.clone()))
+        .collect();
+    if sinks_tail {
+        sunk.push(Stmt::Expr(Expr::Literal(Literal::NIL)));
+    }
+    Some(sunk)
+}
+
+/// `stmt`, a statement whose value is dropped, with the blocks that give it
+/// that value sunk; `None` for one that needs no change.
+// Cost: as `sunk_body`.
+fn sunk_stmt(stmt: &Stmt) -> Option<Stmt> {
+    if let Stmt::Given { body, .. } = stmt {
+        let sunk = sunk_body(body)?;
+        let mut stmt = stmt.clone();
+        if let Stmt::Given { body, .. } = &mut stmt {
+            *body = sunk;
+        }
+        return Some(stmt);
+    }
+    sunk_clause(stmt)
+}
+
+/// A `when`/`default` of a block whose value is dropped, wherever it stands: it
+/// ends that block with its own value. Also one inside an `if`.
+// ast-walkers: allow -- a spine: follows the statements that end the block
+fn sunk_clause(stmt: &Stmt) -> Option<Stmt> {
+    match stmt {
+        Stmt::When { body, .. } | Stmt::Default(body) => {
+            let sunk = sunk_body(body)?;
+            let mut stmt = stmt.clone();
+            if let Stmt::When { body, .. } | Stmt::Default(body) = &mut stmt {
+                *body = sunk;
+            }
+            Some(stmt)
+        }
+        _ => None,
+    }
+}
+
+/// Whether sinking the value of `stmt` can show: it may be a lazy `Seq`, a
+/// `Failure` or an object with a `sink` method.
+// ast-walkers: allow -- a spine: follows the statement that makes the value
+fn value_may_sink(stmt: &Stmt) -> bool {
+    let tail_may_sink =
+        |body: &[Stmt]| last_value_stmt(body, TailSkip::Markers).is_some_and(value_may_sink);
+    match stmt {
+        Stmt::Expr(expr) => expr_may_sink(expr),
+        Stmt::Call { .. } => true,
+        Stmt::If {
+            then_branch,
+            else_branch,
+            ..
+        } => tail_may_sink(then_branch) || tail_may_sink(else_branch),
+        Stmt::Given { body, .. } => {
+            tail_may_sink(body) || body.iter().any(|stmt| sunk_clause(stmt).is_some())
+        }
+        Stmt::Block(body) => tail_may_sink(body),
+        Stmt::Label { stmt, .. } => value_may_sink(stmt),
+        _ => false,
+    }
+}
+
+// ast-walkers: allow -- a spine: follows the expression that makes the value
+fn expr_may_sink(expr: &Expr) -> bool {
+    match expr {
+        Expr::Grouped(inner) => expr_may_sink(inner),
+        Expr::Literal(_) | Expr::PostfixOp { .. } | Expr::Unary { .. } => false,
+        _ => {
+            !Compiler::stmt_value_is_bare_container_read(expr)
+                && !Compiler::stmt_value_is_assignment(expr)
+        }
+    }
+}
+
+impl Compiler {
+    /// Compile `stmt` as one whose value nobody reads: sink it, and pop the
+    /// value of a statement that nets one (see
+    /// [`Compiler::stmt_nets_a_stack_value`]), or it parks at the frame's stack
+    /// base and wins over the real tail value of the enclosing unit
+    /// (`EVAL 'package P { enum E <A B> }; 42'` answered the enum's `Map`).
+    pub(super) fn compile_stmt_discarding_value(&mut self, stmt: &Stmt) {
+        if !Self::stmt_nets_a_stack_value(stmt) {
+            return self.compile_stmt(stmt);
+        }
+        match sunk_stmt(stmt) {
+            Some(sunk) => self.compile_stmt(&sunk),
+            None => self.compile_stmt(stmt),
+        }
+        self.code.emit(crate::opcode::OpCode::Pop);
+    }
+}

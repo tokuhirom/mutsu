@@ -212,7 +212,7 @@ impl Compiler {
     pub(super) fn emit_body_let_frame(&mut self, stmts: &[Stmt], let_frame: Option<LetFrame>) {
         let Some(frame) = let_frame else {
             for s in stmts {
-                self.compile_stmt(s);
+                self.compile_stmt_discarding_value(s);
             }
             return;
         };
@@ -227,7 +227,7 @@ impl Compiler {
                 // `exec_let_block_op` to test.
                 self.compile_last_stmt_as_topic(s);
             } else {
-                self.compile_stmt(s);
+                self.compile_stmt_discarding_value(s);
             }
         }
         self.code.patch_let_block_end(idx);
