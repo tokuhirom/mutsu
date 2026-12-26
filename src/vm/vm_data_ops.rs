@@ -154,7 +154,21 @@ impl Interpreter {
                     continue;
                 }
                 let slot_hint = val.varref_slot();
-                let cell = self.capture_var_cell_inner(code, &source_name, inner, true, slot_hint);
+                // A `$` variable is a container whatever it holds; one bound
+                // to a list or a hash has none.
+                let box_references = !source_name.starts_with(['@', '%', '&'])
+                    && !inner.is_scalar_leaf()
+                    && !self.varref_has_no_container(source_sym, slot_hint);
+                let cell = self
+                    .capture_var_cell_with(
+                        code,
+                        &source_name,
+                        inner,
+                        true,
+                        box_references,
+                        slot_hint,
+                    )
+                    .0;
                 // List aliasing promotes the scalar's storage into the cell
                 // that the loop will write through. Carry the scalar's
                 // declared constraint onto that promoted cell; other callers

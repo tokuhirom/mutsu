@@ -1667,7 +1667,7 @@ impl Interpreter {
             arg_sources_idx,
             decoded_sources,
         );
-        let args = self.normalize_call_args_for_target(&name, name_sym, args);
+        let args = self.normalize_call_args_for_target(code, &name, name_sym, args);
         let (args, callsite_line) = self.sanitize_call_args_owned(args);
         // Don't auto-FETCH Proxy args for callees that take their arguments as
         // CONTAINERS by contract, or when in lvalue assignment context
