@@ -34,27 +34,20 @@ impl crate::runtime::type_state::TypeState {
         if !is_my || decl_id == 0 || base.is_empty() {
             return base;
         }
-        if crate::ast::core_named_type::is_core_type_name(&base) {
-            return format!("{base}\u{0}{decl_id}");
-        }
-        let registry = self.registry();
-        let taken = match registry.enum_sites.get(base.as_str()) {
-            Some(site) => *site != decl_id,
-            None => registry.enum_types.contains_key(base.as_str()),
-        };
-        if taken {
-            format!("{base}\u{0}{decl_id}")
-        } else {
-            base
-        }
+        format!("{base}\u{0}{decl_id}")
     }
 
     /// Record that the `my enum` registered under `key` is declared at
     /// `decl_id`, or that `key` is a package's enum again.
     // Cost: O(1) amortized; writes nothing when it is recorded already.
     pub(crate) fn note_enum_site(&mut self, key: &str, is_my: bool, decl_id: u64) {
+        // A stash asks by the name a package's symbol would have.
+        let key = key.split_once('\u{0}').map_or(key, |(name, _)| name);
         let site = (is_my && decl_id != 0).then_some(decl_id);
-        if self.registry().enum_sites.get(key).copied() == site {
+        if self.registry().enum_sites.get(key).copied() == site
+            // The package's own enum of the name is what a stash lists.
+            || (site.is_some() && self.registry().enum_types.contains_key(key))
+        {
             return;
         }
         match site {

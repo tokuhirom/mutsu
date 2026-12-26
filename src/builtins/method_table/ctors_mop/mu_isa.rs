@@ -77,5 +77,13 @@ fn isa(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
                     == Some(type_name.as_str()),
         )));
     }
+    // The value alone answers for no ancestor of a built-in class (`Cool` of a
+    // `Duration`); the type catalog does.
+    if let ValueView::Instance { class_name, .. } = target.view()
+        && crate::builtin_types::catalog::builtin_type_info(class_name.as_str())
+            .is_some_and(|info| info.mro.contains(&type_name.as_str()))
+    {
+        return Some(Ok(Value::TRUE));
+    }
     Some(Ok(Value::truth(target.isa_check(&type_name))))
 }

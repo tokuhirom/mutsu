@@ -448,11 +448,7 @@ impl Interpreter {
         } else {
             // Text mode: the rest of the handle, in chunks of `size` chars.
             let content = self.read_chars_from_handle_value(target_val, None)?;
-            let chars: Vec<char> = content.chars().collect();
-            for chunk in chars.chunks(size) {
-                let s: String = chunk.iter().collect();
-                values.push(Value::str(s));
-            }
+            values = text_portions(&content, size);
         }
 
         let mut supply_attrs = HashMap::new();
@@ -460,4 +456,17 @@ impl Interpreter {
         supply_attrs.insert("values".to_string(), Value::array(values));
         Ok(Value::make_instance(crate::sym!("Supply"), supply_attrs))
     }
+}
+
+/// `text` in pieces of `size` characters as Raku counts them, the last one
+/// maybe shorter: what the `Supply` of a handle emits.
+// Cost: O(n), n = length of the text.
+pub(super) fn text_portions(text: &str, size: usize) -> Vec<Value> {
+    use crate::grapheme_break::UnicodeSegmentation;
+    let mut graphemes = text.graphemes(true);
+    std::iter::from_fn(|| {
+        let portion: String = graphemes.by_ref().take(size.max(1)).collect();
+        (!portion.is_empty()).then(|| Value::str(portion))
+    })
+    .collect()
 }

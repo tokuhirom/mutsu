@@ -6,6 +6,7 @@
 //! the assignment, with each subscript evaluated once, and then names the
 //! element.
 
+use super::list_item_cells::is_slice;
 use super::*;
 use crate::ast::call_result;
 
@@ -327,22 +328,45 @@ impl Compiler {
         })
     }
 
+    /// Read `expr`, just compiled, as the List of its elements' containers when
+    /// it is a slice.
+    // Cost: O(d), d = dimensions of the subscript.
+    pub(super) fn keep_slice_containers(&mut self, expr: &Expr) {
+        if !is_slice(expr) {
+            return;
+        }
+        if matches!(expr, Expr::MultiDimIndex { .. })
+            && let Some(at) = self.last_value_op()
+            && let last = &mut self.code.ops[at]
+            && let OpCode::MultiDimIndex {
+                ndims,
+                is_positional,
+            } = *last
+        {
+            *last = OpCode::MultiDimIndexBindRef {
+                ndims,
+                is_positional,
+            };
+            return;
+        }
+        self.mark_trailing_index_as_invocant_ref(expr, false, true, false);
+    }
+
     /// The value of a routine or block just compiled is `expr`: a slice of a
     /// variable from outside of it is the List of the elements' containers.
     /// Nothing else sees the containers of a variable of its own.
     // Cost: O(1), plus the parentheses around `expr`.
     pub(super) fn keep_returned_slice(&mut self, expr: &Expr) {
         let expr = expr.peel_parens();
-        if let Expr::Index { target, index, .. } = expr
+        if let Expr::Index { target, .. } | Expr::MultiDimIndex { target, .. } = expr
             && let Some(name) = match target.as_ref() {
                 Expr::ArrayVar(name) => Some(format!("@{name}")),
                 Expr::HashVar(name) => Some(format!("%{name}")),
                 _ => None,
             }
             && !self.local_map.contains_key(name.as_str())
-            && Self::for_index_is_slice(index.peel_parens())
         {
-            self.mark_trailing_index_as_invocant_ref(expr, false, true, false);
+            self.keep_slice_containers(expr);
         }
     }
 
@@ -376,11 +400,10 @@ impl Compiler {
     // Cost: O(1), plus the parentheses around `arg`.
     pub(super) fn keep_passed_slice(&mut self, arg: &Expr) {
         let arg = arg.peel_parens();
-        if let Expr::Index { target, index, .. } = arg
-            && Self::for_index_is_slice(index.peel_parens())
+        if let Expr::Index { target, .. } | Expr::MultiDimIndex { target, .. } = arg
             && self.is_written_by_callable(target)
         {
-            self.mark_trailing_index_as_invocant_ref(arg, false, true, false);
+            self.keep_slice_containers(arg);
         }
     }
 

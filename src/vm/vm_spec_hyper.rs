@@ -1,7 +1,10 @@
 //! `@a>>.name` in a compiled body (ADR-22989) for a pure method of plain
-//! scalars: the frame's own per-element call, without its preamble for
-//! elements that are lists, objects or stepped in place.
+//! scalars, or a user method of that name that only computes a value from its
+//! object: the frame's own per-element call, without its preamble for
+//! elements that are lists or stepped in place.
 
+use super::vm_spec_exec::SpecRun;
+use super::vm_spec_leaf_call::{Leaf, leaf_callee};
 use super::vm_spec_ops::SOp;
 use super::*;
 
@@ -60,12 +63,18 @@ impl Interpreter {
         self.try_native_method(v, which, &[])?.ok()
     }
 
-    /// `list>>.method` over plain scalars. `None`, having changed nothing,
-    /// for any other list or element, a warning or an error: the methods are
-    /// pure, so the frame runs the whole call again.
-    // Cost: O(n) native method calls, n = elements.
+    /// `list>>.method` over plain scalars and objects whose own `method` is a
+    /// pure leaf (`spec_leaf_call`). `None`, having changed nothing, for any
+    /// other list or element, a warning or an error: the methods are pure, so
+    /// the frame runs the whole call again.
+    // Cost: O(n) method calls, n = elements.
     #[inline(never)]
-    pub(super) fn spec_hyper_scalar(&mut self, method: Symbol, list: &Value) -> Option<Value> {
+    pub(super) fn spec_hyper_scalar(
+        &mut self,
+        run: &SpecRun<'_>,
+        method: Symbol,
+        list: &Value,
+    ) -> Option<Value> {
         let list = list.deref_container().into_descalarized();
         let ValueView::Array(source, kind) = list.view() else {
             return None;
@@ -80,6 +89,30 @@ impl Interpreter {
                 return None;
             }
             let item = item.deref_container();
+            if let Some(class) = item.plain_instance_class() {
+                // (An `Iterable` object is descended into.)
+                if item.is_iterable_instance() {
+                    return None;
+                }
+                // The plan the frame's own run of this call decided
+                // (`try_internal_method_plan_call`), under its conditions.
+                if self.types.find_method_on(class) || self.types.method_wrapped_on(class, method) {
+                    return None;
+                }
+                self.refresh_method_caches_for_generation();
+                let plan = self
+                    .method_call_plan_lookup(&(class, method, Vec::new()))
+                    .flatten()?;
+                if !matches!(leaf_callee(&plan, true)?, Leaf::Pure) {
+                    return None;
+                }
+                let (v, _) = self.spec_leaf_call(run, (&plan, method), &item, &[])?;
+                if !v.is_inert_scalar_store_payload() || v.is_nil() {
+                    return None;
+                }
+                out.push(v);
+                continue;
+            }
             if !super::vm_scalar_row_front::is_inert_scalar_receiver(&item)
                 || self.types.wrap_chains_may_reach(&item)
                 || self.native_lever_a_user_override_sym(&item, method)
