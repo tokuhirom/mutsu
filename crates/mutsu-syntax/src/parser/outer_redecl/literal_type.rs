@@ -359,7 +359,7 @@ impl Ctx {
             .scopes
             .iter()
             .rev()
-            .find(|scope| scope.symbols.contains_key(&varname));
+            .find(|scope| scope.symbols.contains_key(varname.as_str()));
         if let Some((wanted, smiley)) =
             declaring.and_then(|scope| scope.numeric_types.get(&varname))
         {

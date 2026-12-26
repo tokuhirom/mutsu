@@ -208,9 +208,13 @@ impl Interpreter {
             ProcStream::In => return Some(attributes.get("in").cloned().unwrap_or(Value::NIL)),
             // .out / .err on a live proc: return a "live" IO::Pipe
             ProcStream::Out | ProcStream::Err => {
+                let kind = if field == ProcStream::Out { "out" } else { "err" };
+                // Set only for a stream that is not captured.
+                if let Some(absent) = attributes.get(kind) {
+                    return Some(absent.clone());
+                }
                 let mut pipe_attrs = HashMap::new();
                 pipe_attrs.insert("live-pid".to_string(), Value::int(pid));
-                let kind = if field == ProcStream::Out { "out" } else { "err" };
                 pipe_attrs.insert("pipe-type".to_string(), Value::str_from(kind));
                 for key in ["nl", "enc", "chomp"] {
                     if let Some(v) = attributes.get(key) {

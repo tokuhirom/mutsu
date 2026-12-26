@@ -1335,7 +1335,10 @@ impl Interpreter {
         // the spelling is resolved against the registry instead -- but only
         // when exactly one lexical type carries that name, since which of
         // several same-named ones was meant is not recoverable here.
+        // A core type's name is that type outside the scope of a lexical one
+        // (#24384), and the core type has answered no above.
         if self.types.core_pin_depth > 0
+            || crate::ast::core_named_type::is_core_type_name(constraint)
             || constraint.contains(['\u{0}', ':', '[', '(', '{', ' '])
             || !self.types.registry().has_lexical_type_key_for(constraint)
             || self.has_type_direct(constraint)

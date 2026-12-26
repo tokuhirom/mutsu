@@ -42,7 +42,7 @@ impl Ctx {
             return;
         };
         let symbol = format!("{sigil}{plain}");
-        let earlier = self.scopes[owner].symbols.get(&symbol).copied();
+        let earlier = self.scopes[owner].symbols.get(symbol.as_str()).copied();
         let used = &self.scopes[owner].ref_outer;
         if self.found.is_some() {
             return;
@@ -69,7 +69,9 @@ impl Ctx {
             return;
         }
         let scope: &mut Scope = &mut self.scopes[owner];
-        scope.symbols.insert(symbol.clone(), Declared::Implied);
+        scope
+            .symbols
+            .insert(symbol.clone().into(), Declared::Implied);
         scope.declared.insert(symbol);
     }
 
@@ -80,10 +82,10 @@ impl Ctx {
         let Some((inner, outer)) = self.scopes.split_last_mut() else {
             return;
         };
-        if !inner.symbols.contains_key(&symbol)
+        if !inner.symbols.contains_key(symbol.as_str())
             && outer
                 .iter()
-                .any(|scope| scope.symbols.contains_key(&symbol))
+                .any(|scope| scope.symbols.contains_key(symbol.as_str()))
         {
             inner.ref_outer.insert(symbol);
         }

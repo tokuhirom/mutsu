@@ -93,7 +93,7 @@ impl Interpreter {
         for sym in stale_nested {
             self.env.remove(sym.as_str());
         }
-        let mut body_lexicals: Vec<(String, Value)> = self
+        let body_lexicals: Vec<(String, Value)> = self
             .env
             .iter()
             .filter_map(|(k, v)| {
@@ -128,29 +128,7 @@ impl Interpreter {
                 let qualified = crate::qualified::qualified_text(name, &bare)
                     .as_str()
                     .to_string();
-                // The qualified name is a nested scope's `our` variable of the
-                // same name: the static is the bare one (#23622).
-                if nested_decls.contains(bare.as_str()) && declared_statics.contains(bare.as_str())
-                {
-                    return Some((bare, v.clone()));
-                }
-                if declared_statics.contains(bare.as_str()) {
-                    // A declared `my` static reassigned by a LATER body
-                    // statement compiles the write package-qualified
-                    // (`emit_set_named_var`), and the SetGlobal handler mirrors
-                    // every package-qualified write into `our_vars` too (not
-                    // only genuine `our` declarations — see the `set_our_var`
-                    // call in vm_exec_dispatch.rs's SetGlobal arm), so check
-                    // both stores for the qualified key and prefer it over the
-                    // stale bare declaration-time snapshot.
-                    if let Some(qv) = self
-                        .get_our_var(&qualified)
-                        .or_else(|| self.env.get(&qualified).cloned())
-                        .filter(|v| !binds_own_type(&qualified, v))
-                    {
-                        return Some((bare, qv));
-                    }
-                } else {
+                if !declared_statics.contains(bare.as_str()) {
                     // Skip `our` package vars: their authoritative value lives
                     // in the qualified `our` store and can be set from outside
                     // the package; a bare declaration-time snapshot here would
@@ -178,48 +156,6 @@ impl Interpreter {
                 Some((bare, v.clone()))
             })
             .collect();
-        // A sigiled class-body static is stored under the sigil-leading
-        // package-qualified spelling (`&State::tzparse`, `@State::items`, ...),
-        // while the declaration's local name is `&tzparse`/`@items`. The
-        // ordinary body walk also leaves the declaration-time type object under
-        // the local key, so prefer the qualified store's final value here.
-        // Without this, a later `&name = sub {...}` assignment was persisted as
-        // the `Callable` type object and bare calls from the class's own subs
-        // resolved to an unusable placeholder.
-        for static_name in declared_static_names {
-            let static_name = static_name.resolve();
-            if nested_decls.contains(static_name.as_str()) {
-                continue;
-            }
-            let (sigil, bare_name) = match static_name.as_bytes().first() {
-                Some(b'$' | b'@' | b'%' | b'&') => static_name.split_at(1),
-                _ => ("", static_name.as_str()),
-            };
-            let qualified_symbol = crate::qualified::qualified(
-                crate::symbol::Symbol::intern(name),
-                crate::symbol::Symbol::intern(bare_name),
-            );
-            let qualified = if sigil.is_empty() {
-                qualified_symbol.as_str().to_string()
-            } else {
-                format!("{sigil}{}", qualified_symbol.as_str())
-            };
-            let Some(value) = self
-                .get_our_var(&qualified)
-                .or_else(|| self.env.get(&qualified).cloned())
-                .filter(|v| !binds_own_type(&qualified, v))
-            else {
-                continue;
-            };
-            if let Some((_, existing)) = body_lexicals
-                .iter_mut()
-                .find(|(bare, _)| bare == &static_name)
-            {
-                *existing = value;
-            } else {
-                body_lexicals.push((static_name.to_string(), value));
-            }
-        }
         if !body_lexicals.is_empty() {
             self.lexicals.class_body_static_names.write(|t| {
     let marks = t.entry(name.to_string()).or_default();

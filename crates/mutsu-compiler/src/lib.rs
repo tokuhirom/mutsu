@@ -37,7 +37,6 @@ use mutsu_syntax::ast;
 use mutsu_syntax::ast_visit;
 use mutsu_syntax::builtin_enum_consts;
 use mutsu_syntax::builtin_functions;
-use mutsu_syntax::builtin_types;
 use mutsu_syntax::chain_compare;
 use mutsu_syntax::decl_doc;
 use mutsu_syntax::known_types;
