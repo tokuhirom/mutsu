@@ -172,6 +172,11 @@ impl Compiler {
                 && left_op == op
                 && !matches!(op, TokenKind::Ident(name) if name == "does" || name == "but")
             {
+                if matches!(op, TokenKind::SetDiff | TokenKind::SetSymDiff)
+                    || matches!(op, TokenKind::Ident(name) if name == "∖" || name == "⊖")
+                {
+                    return self.compile_set_chain(op, left, right);
+                }
                 // Collect all operands from the left-recursive chain
                 let mut operands = Vec::new();
                 let mut current: &Expr = expr;
@@ -1121,7 +1126,7 @@ impl Compiler {
     /// user trait or `state`: the anonymous scalar whose container a Pair
     /// keeps. Internal `__` markers do not count.
     // Cost: O(1).
-    fn is_untyped_anon_scalar_decl(expr: &Expr) -> bool {
+    pub(super) fn is_untyped_anon_scalar_decl(expr: &Expr) -> bool {
         let Expr::DoStmt(stmt) = expr else {
             return false;
         };

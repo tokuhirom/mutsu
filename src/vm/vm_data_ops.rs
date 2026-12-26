@@ -190,6 +190,8 @@ impl Interpreter {
             // nothing until an element is read (#17749).
             let val = if let ValueView::Seq(body) = val.view()
                 && body.needs_touch()
+                // A `$` variable's Seq is one item of the List, unread.
+                && (is_real_array || !body.view().is_item())
                 && (is_real_array || !(body.is_gather_source() || body.is_map_grep_source()))
                 // A `Seq.new($iterator)` over a lazy iterator may never end:
                 // the element stays unread, as in Rakudo.

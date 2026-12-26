@@ -411,7 +411,12 @@ impl Interpreter {
         {
             return Some(all_matches.swap_remove(i));
         }
+        let (tied, item_ambiguous) =
+            self.tied_methods_by_item_traits(tied, &all_matches, arg_values);
         let (winner, still_tied) = method_owner_tiebreak(&tied, &all_matches, mro);
+        if item_ambiguous && invocant.is_some() {
+            self.dispatch.dispatch_ambiguous = true;
+        }
         // Ambiguous dispatch: two or more candidates remain equally specific
         // (same tiers and the same most-derived owner class) and none is
         // marked `is default`. Raku raises X::Multi::Ambiguous here.

@@ -1,7 +1,7 @@
 pub(crate) mod attribute_core_traits;
 pub(crate) mod attribute_handles_trait;
 mod attribute_identity;
-mod builtin_method_wrap;
+pub(crate) mod builtin_method_wrap;
 pub(crate) mod method_wrap_reach;
 mod class_methods_loader;
 mod container_store;
@@ -23,6 +23,7 @@ mod multi_rank_tiers;
 mod declared_index;
 mod multi_type_walk;
 pub(crate) mod dispatch_key;
+mod dispatch_item_traits;
 mod dispatch_narrow;
 mod dispatch_proto;
 mod dispatch_proto_call;

@@ -134,6 +134,11 @@ impl Interpreter {
             if pd.traits.iter().any(|t| t == "rw") {
                 return true;
             }
+            // `@a is item` is preferred by whether the argument is in a
+            // `Scalar`, which its type does not tell.
+            if pd.prefers_item() {
+                return true;
+            }
             if let Some(tc) = &pd.type_constraint
                 && self.type_constraint_is_value_dependent(tc)
             {

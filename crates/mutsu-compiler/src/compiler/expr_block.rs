@@ -1437,6 +1437,7 @@ impl Compiler {
                     // The value of a Pair (`k => my $ = v`): the container
                     // itself, writable (see `Compiler::anon_scalar_as_cell`).
                     let tc_idx = self.code.add_constant(Value::str("Mu".to_string()));
+                    self.code.emit(OpCode::Itemize);
                     self.code.emit(OpCode::WrapTypedContainer(tc_idx));
                 } else if anonymous_scalar && type_constraint.is_none() && !is_constant_decl {
                     // See `Compiler::anon_scalar_arg`.
@@ -1459,6 +1460,7 @@ impl Compiler {
                     // enforced on assignment. Native types stay unwrapped (their
                     // raw value is needed for numeric ops).
                     let tc_idx = self.code.add_constant(Value::str(tc.clone()));
+                    self.code.emit(OpCode::Itemize);
                     self.code.emit(OpCode::WrapTypedContainer(tc_idx));
                 }
                 // Apply custom traits (e.g. `is default(...)`) that were

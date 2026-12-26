@@ -55,40 +55,7 @@ impl RegexParser<'_> {
     /// trailing quantifier. Returns the matched prefix (the part to consume).
     pub fn split_separator_atom(s: &str) -> String {
         let chars: Vec<char> = s.chars().collect();
-        let mut prefix_len = 0usize;
-        // Optional sigil-alias prefix: `$<name>=`, `$name=`, `%<name>=`, `@<name>=`.
-        if let Some(&first) = chars.first()
-            && matches!(first, '$' | '%' | '@')
-        {
-            let mut j = 1;
-            if chars.get(j) == Some(&'<') {
-                // `<name>` — scan to closing '>'
-                while j < chars.len() && chars[j] != '>' {
-                    j += 1;
-                }
-                if j < chars.len() {
-                    j += 1; // consume '>'
-                }
-            } else {
-                // bare `name`
-                while j < chars.len() && (chars[j].is_alphanumeric() || chars[j] == '_') {
-                    j += 1;
-                }
-            }
-            let name_end = j;
-            while chars.get(j).is_some_and(|c| c.is_whitespace()) {
-                j += 1;
-            }
-            // Require a trailing `=` to treat this as an alias prefix.
-            // Retain whitespace around it in the consumed separator source.
-            if name_end > 1 && chars.get(j) == Some(&'=') {
-                j += 1;
-                while chars.get(j).is_some_and(|c| c.is_whitespace()) {
-                    j += 1;
-                }
-                prefix_len = j;
-            }
-        }
+        let prefix_len = crate::regex_atom_extent::alias_end(&chars, 0).unwrap_or(0);
         let rest: String = chars[prefix_len..].iter().collect();
         let (atom, after) = Self::split_first_atom(&rest);
         let prefix: String = chars[..prefix_len].iter().collect();
@@ -112,46 +79,6 @@ impl RegexParser<'_> {
         s.len() - trimmed.len() + 1 + modifier
     }
 
-    /// The characters of the interpolation or back-reference that `chars`
-    /// starts with: `$sep`, `$*sep`, `$!sep`, `$kebab-name`, `@seps`, `@$ref`,
-    /// `$(…)`, `@(…)`, `$<name>`, `$0`. `None` for a `$` that is an anchor.
-    // Cost: O(n), n = its length.
-    pub fn interpolation_len(chars: &[char]) -> Option<usize> {
-        let starts_name = |c: &char| c.is_alphabetic() || *c == '_';
-        let name_end = |mut j: usize| {
-            while let Some(c) = chars.get(j) {
-                let kebab = matches!(c, '-' | '\'') && chars.get(j + 1).is_some_and(starts_name);
-                if !(c.is_alphanumeric() || *c == '_' || kebab) {
-                    break;
-                }
-                j += 1;
-            }
-            j
-        };
-        match *chars.get(1)? {
-            '(' => {
-                let mut depth = 0usize;
-                let mut quote = None;
-                chars.iter().skip(1).enumerate().find_map(|(at, &c)| {
-                    match (quote, c) {
-                        (Some(open), _) if open == c => quote = None,
-                        (Some(_), _) => {}
-                        (None, '\'' | '"') => quote = Some(c),
-                        (None, '(') => depth += 1,
-                        (None, ')') => depth -= 1,
-                        _ => {}
-                    }
-                    (depth == 0 && quote.is_none()).then_some(at + 2)
-                })
-            }
-            '<' => chars.iter().position(|&c| c == '>').map(|at| at + 1),
-            c if starts_name(&c) || c.is_ascii_digit() => Some(name_end(2)),
-            '$' if chars[0] == '@' => Self::interpolation_len(&chars[1..]).map(|len| len + 1),
-            '*' | '?' | '!' | '.' if chars.get(2).is_some_and(starts_name) => Some(name_end(3)),
-            _ => None,
-        }
-    }
-
     /// Split a regex source into its first atom, quantifier included, and the
     /// rest: the separator of `%` / `%%` is a single atom.
     // Cost: O(n), n = length of `s`.
@@ -161,59 +88,13 @@ impl RegexParser<'_> {
         }
         let chars: Vec<char> = s.chars().collect();
         let end = match chars[0] {
-            // Balanced bracket groups
-            '[' | '(' | '<' => {
-                let (open, close) = match chars[0] {
-                    '[' => ('[', ']'),
-                    '(' => ('(', ')'),
-                    _ => ('<', '>'),
-                };
-                let mut depth = 1u32;
-                let mut j = 1;
-                while j < chars.len() {
-                    if chars[j] == open {
-                        depth += 1;
-                    } else if chars[j] == close {
-                        depth -= 1;
-                        if depth == 0 {
-                            j += 1;
-                            break;
-                        }
-                    }
-                    j += 1;
-                }
-                j
-            }
-            // Quoted strings: '...' / "..." and the unicode quote pairs.
-            c if super::regex_parse::regex_quote_closer(c).is_some() => {
-                let close = super::regex_parse::regex_quote_closer(chars[0]).unwrap_or(chars[0]);
-                let mut j = 1;
-                while j < chars.len() {
-                    if chars[j] == '\\' {
-                        j += 2;
-                        continue;
-                    }
-                    if chars[j] == close {
-                        j += 1;
-                        break;
-                    }
-                    j += 1;
-                }
-                j
-            }
-            // Backslash escape: \x
-            '\\' if chars.len() > 1 => 2,
             // A value the interpolation pre-pass spliced in (`$*sep`): the
             // whole span between its marks is the one atom it replaced.
             c if c == Self::NON_DECLARATIVE_INTERP_MARK => chars[1..]
                 .iter()
                 .position(|&m| m == Self::NON_DECLARATIVE_INTERP_MARK)
                 .map_or(chars.len(), |close| close + 2),
-            // An interpolation (`$sep`, `@seps`, `$(…)`) or a back-reference:
-            // one atom, not the `$` end anchor followed by a name.
-            '$' | '@' => Self::interpolation_len(&chars).unwrap_or(1),
-            // Single character atom
-            _ => 1,
+            _ => crate::regex_atom_extent::atom_end(&chars, 0).min(chars.len()),
         };
         // Also consume a trailing quantifier (+, *, ?) if present,
         // since it's part of the atom (e.g., \s+ is one quantified atom).

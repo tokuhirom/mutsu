@@ -296,7 +296,11 @@ impl Interpreter {
                     return Some(Ok(Value::str(crate::runtime::gist_value(target))));
                 }
                 let mut died = None;
+                // `callsame` of a wrapper renders the list itself; the lists in
+                // it answer to the wrapper again (`wrapped_element_gist`).
+                let bypass = self.dispatch.dispatcher_wrap_bypass.clone();
                 let text = gist_item(self, target, &mut died);
+                self.dispatch.dispatcher_wrap_bypass = bypass;
                 return Some(died.map_or(Ok(Value::str(text)), Err));
             }
         None
