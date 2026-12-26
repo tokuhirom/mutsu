@@ -849,8 +849,25 @@ impl Interpreter {
             }
         }
         let mro = self.types.class_mro(type_name);
+        // What Rakudo declares on the built-in classes and roles among them
+        // (`class A is Supply`, `does Positional`).
+        let mut built_in: rustc_hash::FxHashSet<&'static str> = rustc_hash::FxHashSet::default();
+        let mut offer_built_in = |owner: &str, names: &mut Vec<String>| {
+            let base = owner.split_once('[').map_or(owner, |(base, _)| base);
+            for &name in crate::builtins::method_introspection::snapshot_declared_base(base) {
+                if !name.starts_with('!')
+                    && built_in.insert(name)
+                    && !names.iter().any(|n| n == name)
+                {
+                    names.push(name.to_string());
+                }
+            }
+        };
         for class in mro.iter() {
             let class = class.resolve();
+            if !matches!(class.as_str(), "Any" | "Mu") {
+                offer_built_in(&class, &mut names);
+            }
             for name in self.types.collect_type_method_names(&class) {
                 if !names.contains(&name) {
                     names.push(name);
@@ -863,6 +880,7 @@ impl Interpreter {
                 .cloned()
                 .unwrap_or_default();
             for role in composed {
+                offer_built_in(&role, &mut names);
                 for name in self.types.collect_type_method_names(&role) {
                     if !names.contains(&name) {
                         names.push(name);
@@ -1209,6 +1227,8 @@ impl crate::runtime::type_state::TypeState {
                 }
             }
         }
+        // A metamethod (`method ^foo`) is the HOW's, not the type's.
+        names.retain(|name| !name.starts_with('^'));
         names
     }
 }

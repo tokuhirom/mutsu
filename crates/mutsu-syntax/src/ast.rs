@@ -4194,6 +4194,8 @@ pub enum AssignOp {
 }
 
 pub mod anon_state;
+mod attribute_refinement;
+pub mod closure_literals;
 pub mod compile_error;
 pub mod compile_error_typed;
 pub mod host_factory;

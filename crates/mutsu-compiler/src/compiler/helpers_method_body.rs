@@ -143,6 +143,9 @@ impl Compiler {
         // A routine of the block or routine body around the type is that
         // scope's `&name` binding for the method, as for a closure there.
         method_compiler.enclosing_lexsubs = self.lexsubs_for_methods();
+        method_compiler
+            .lexical_rules
+            .clone_from(&self.lexical_rules);
         method_compiler.outer_routine_names = self.routine_names_here();
         Self::note_param_chunk_lexsubs(&mut method_compiler, param_defs);
         // An enclosing `my &infix:<op>` is the operator a method body's `op`
@@ -200,6 +203,7 @@ impl Compiler {
         // A `my class NAME` shadowing an outer `constant NAME` is what a bare
         // `NAME` in its own methods means too (#11517).
         method_compiler.lexical_type_shadows = self.lexical_type_shadows.clone();
+        method_compiler.types_over_terms = self.types_over_terms.clone();
         // So is every lexical type of an enclosing scope: the method reads it
         // by name, which puts it in its declaration-time capture (#13014).
         method_compiler

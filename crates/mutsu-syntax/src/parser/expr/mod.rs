@@ -64,8 +64,8 @@ use precedence::ternary;
 // out of the parser per ADR-0033) also calls them.
 use whatever::fat_arrow_curries;
 pub use whatever::{
-    contains_whatever, contains_xx_with_bare_whatever, is_frozen_whatever, is_whatever,
-    is_whatever_operand, operator_call_operands, prime_before_non_currying,
+    compound_source_primes, contains_whatever, contains_xx_with_bare_whatever, is_frozen_whatever,
+    is_whatever, is_whatever_operand, operator_call_operands, prime_before_non_currying,
     should_wrap_whatevercode,
 };
 
@@ -489,6 +489,8 @@ pub(in crate::parser) fn listop_arg_expr(input: &str) -> PResult<'_, Expr> {
             crate::ast::parsed::CompoundMeta::Plain,
             rhs,
         ) {
+            let sigil = precedence::operand_sigil(&expr, input);
+            precedence::check_self_referential_assign(input, sigil, op)?;
             return Ok((r2, wrap_finished_expr(compound)));
         }
     }

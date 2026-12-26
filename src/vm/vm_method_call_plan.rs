@@ -110,8 +110,9 @@ pub(crate) struct MethodCallPlan {
     /// (`MethodDef::has_light_array_slurpy`), its ordinary positional parameter
     /// count: a replay checks the arguments past those.
     pub(crate) array_slurpy: Option<usize>,
-    /// Only its `*@x` keeps the plan off the lean frame: the callee looks at
-    /// nothing of its caller, so a compiled body may make the call
+    /// Only its `*@x` keeps the plan off the lean frame, which takes a call
+    /// once its arguments are packed (`pack_method_slurpy`); the callee looks
+    /// at nothing of its caller, so a compiled body may make the call
     /// (`spec_call`).
     pub(crate) lean_but_slurpy: bool,
     /// The lean frame binds every parameter without reading where its

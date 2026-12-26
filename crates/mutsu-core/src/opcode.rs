@@ -993,15 +993,15 @@ pub const LEXSUB_BINDING: u32 = u32::MAX - 2;
 /// (`raku-doc/doc/Language/control.rakudoc`), and Rakudo's answer there is an
 /// artifact of the *lowering* it chose for that particular matcher syntax, not
 /// of the comparison's runtime result — `(Any ~~ 2)` written as an ordinary
-/// expression is `Bool::False`, yet `given Any { when 2 {…} }` is `Int 0`.
-/// Measured against Rakudo v2026.06 (ADR-0052 §2.4):
+/// expression is `Bool::False`, yet `given 2 { when Str {…} }` is `Int 0`.
+/// Measured against Rakudo v2026.11 (ADR-0052 §2.4; v2026.06 also answered
+/// `0` for a literal constant against a type object):
 ///
 /// | matcher syntax | topic | Rakudo |
 /// |---|---|---|
 /// | literal type object (`when Str`, `when Nil`) | anything | `0` |
-/// | literal constant (`when 2`, `when "y"`) | type object | `0` |
-/// | literal constant | defined | `Bool::False` |
-/// | anything else (`when $m`, `when /x/`, `when 1..2`, `when {…}`, `when CONSTANT`) | anything | `Bool::False` |
+/// | a regex (`when /x/`, `when $regex`) | anything | `Nil` |
+/// | anything else (`when 2`, `when "y"`, `when $m`, `when 1..2`, `when {…}`, `when CONSTANT`) | anything | `Bool::False` |
 ///
 /// So the clause needs to know how its matcher was spelled; the runtime value
 /// alone cannot tell `when Str` from `when $mt` (both are the `Str` type
@@ -1009,15 +1009,15 @@ pub const LEXSUB_BINDING: u32 = u32::MAX - 2;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
 #[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
 pub enum WhenMatcherKind {
-    /// A literal token (`when 2`, `when "y"`, `when Nil`): `Int 0` when either
-    /// the matcher or the topic is a type object, `Bool::False` otherwise.
+    /// A literal token (`when 2`, `when "y"`, `when Nil`): `Int 0` when the
+    /// matcher is a type object, `Bool::False` otherwise.
     Literal,
     /// A bare name (`when Str`, `when Foo`, `when C2`): `Int 0` only when the
     /// name resolved to a type object. A named `constant` reaches here too and
     /// is `Bool::False`, which is why this is not merged with `Literal`.
     BareName,
     /// Anything the source had to evaluate (a variable, a call, a regex, a
-    /// range, a block): always `Bool::False`.
+    /// range, a block): `Nil` for a regex, else `Bool::False`.
     Computed,
 }
 
@@ -1122,6 +1122,20 @@ pub enum ControlOffer {
     Takes,
     /// Only running the handler tells.
     Unknown,
+}
+
+/// What the region of an [`OpCode::TryCatch`] does with a live Failure that is
+/// its value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
+pub enum FailureValue {
+    /// It is the value: a block that is no `try`, or a `try` block with a
+    /// `no fatal` of its own.
+    Kept,
+    /// A `try` caught it: it is handled, and `$!` is its exception.
+    Caught,
+    /// Caught, and the value is `Nil`: the `try` is the initializer of a scalar
+    /// declaration (`my $x = try %*DYN`).
+    Decays,
 }
 
 /// See `control_offers` of [`OpCode::TryCatch`].
@@ -1845,8 +1859,9 @@ pub enum OpCode {
     /// Coerce top-of-stack value to a List (ArrayKind::List).
     /// Used for `constant @x = ...` where the @-sigil should produce a List, not an Array.
     CoerceToList,
-    /// Turn a top-of-stack `Seq` into a List; any other value is left alone.
-    /// Used by the unrolled `LHS xx N`, whose repetitions are Lists, not Seqs.
+    /// Turn the top of the stack into what a repetition of the unrolled
+    /// `LHS xx N` holds: a `Seq` as a List, any other value without its
+    /// container.
     SeqToList,
     /// Turn a top-of-stack List (not an Array) into a `Seq` of the same
     /// elements; any other value is left alone. Used by the unrolled
@@ -2969,6 +2984,9 @@ pub enum OpCode {
     ListRepeat {
         /// Each repetition of a list is a list of its own (`(@a, 2) xx 2`).
         fresh: bool,
+        /// The item is a thunk to call once per repetition. Any other code
+        /// object is a value (`$code xx 2` holds it twice).
+        thunk: bool,
     },
     /// Infix `o` / `∘` (function composition). Stack: `[f, g] → [f∘g]`.
     ///
@@ -5671,9 +5689,7 @@ pub enum OpCode {
         /// body that merely contains a `CATCH`/`CONTROL` phaser; such a region
         /// does not trap, so `{ die "x"; CONTROL { } }` must propagate.
         traps: bool,
-        /// A `try` that is the initializer of a scalar declaration (`my $x = try
-        /// %*DYN`): a Failure it caught leaves `Any`, not the Failure.
-        decay_failure: bool,
+        failure_value: FailureValue,
     },
 
     /// Bracket `[ip+1..body_end)` with a routine-registry save/restore, so a
@@ -7453,6 +7469,11 @@ pub struct CompiledClassDeclPlan {
     /// before its declaration is reached considers only top-scope ones
     /// (`Interpreter::running_code_lexical_type`, #22010).
     pub in_nested_scope: bool,
+    /// The types of enclosing routines and of the unit that the declaration
+    /// names, each with its registered name (`Compiler::outer_types_named`).
+    /// The routine that runs the declaration may be called from a block with
+    /// a type of the same spelling (#24597).
+    pub outer_types: Vec<(String, String)>,
     /// The export tags of an `is export` class published without an export statement
     /// (`ast::Stmt::ClassDecl::export_tags`).
     pub export_tags: Option<Vec<String>>,
@@ -8176,6 +8197,11 @@ pub struct CompiledRoleDeclPlan {
     pub is_rw: bool,
     /// A `my role`: stored under its declaration-site storage name.
     pub is_lexical: bool,
+    /// The types of enclosing routines and of the unit that the declaration
+    /// names, each with its registered name (`Compiler::outer_types_named`).
+    /// The routine that runs the declaration may be called from a block with
+    /// a type of the same spelling (#24597).
+    pub outer_types: Vec<(String, String)>,
     pub language_version: String,
     /// The `EXPORTHOW` declarator keyword (`ast::PackageMarks::declarator`).
     pub declarator: Option<String>,
@@ -8804,10 +8830,11 @@ pub struct CompiledCode {
     /// (#23111). `None` for every other chunk.
     pub return_written_type: Option<String>,
     /// The type a bare word of this chunk names where it is written, by the
-    /// index of the word's constant, for a type the unit declares in a package:
-    /// `R` in `unit module M; class R { }` is `M::R`, whatever `R` the program
-    /// around the running call declares (#24231).
-    pub package_type_words: Vec<(u32, String)>,
+    /// index of the word's constant, for a type the unit declares in a package
+    /// or in a scope around this chunk's frame: `R` in
+    /// `unit module M; class R { }` is `M::R`, whatever `R` the program around
+    /// the running call declares (#24231, #24597).
+    pub written_type_words: Vec<(u32, String)>,
     /// ADR-21102 §2.2-§2.3 for a METHOD body whose
     /// [`Self::return_spec_capture_free`] is set: its resolved return spec
     /// and the instance memo's type key, for one owner and registry
@@ -11123,7 +11150,7 @@ impl CompiledCode {
             lexically_in_routine: false,
             method_fatal_pragma: false,
             return_written_type: None,
-            package_type_words: Vec::new(),
+            written_type_words: Vec::new(),
             return_spec_capture_free: false,
             return_spec_cache: Default::default(),
             param_types_capture_free: false,
@@ -11748,6 +11775,12 @@ impl CompiledCode {
                 for name in &self.outer_ref_names {
                     set.insert(Symbol::intern(name));
                 }
+                // A `my regex` that a regex literal here calls.
+                set.extend(
+                    self.lexsub_refs
+                        .iter()
+                        .map(|name| crate::symbol::amp_sym(*name)),
+                );
                 Some(set)
             })
             .as_ref()
@@ -17142,27 +17175,27 @@ impl CompiledCode {
         }
     }
 
-    /// The constant of the bare word `name` that names the package's type
-    /// `registered` ([`Self::package_type_words`]).
+    /// The constant of the bare word `name` that names, where it is written, the type
+    /// `registered` ([`Self::written_type_words`]).
     // Cost: O(w), w = such words of the chunk.
-    pub fn add_package_type_word(&mut self, name: &str, registered: &str) -> u32 {
+    pub fn add_written_type_word(&mut self, name: &str, registered: &str) -> u32 {
         let known = self
-            .package_type_words
+            .written_type_words
             .iter()
             .find(|(_, own)| own == registered);
         if let Some((idx, _)) = known {
             return *idx;
         }
         let idx = self.add_unshared_constant(Value::str(name.to_string()));
-        self.package_type_words.push((idx, registered.to_string()));
+        self.written_type_words.push((idx, registered.to_string()));
         idx
     }
 
-    /// The package's type the bare word of the constant `name_idx` names.
+    /// The type the bare word of the constant `name_idx` names.
     // Cost: O(w), w = such words of the chunk.
-    pub fn package_type_word(&self, name_idx: u32) -> Option<&str> {
+    pub fn written_type_word(&self, name_idx: u32) -> Option<&str> {
         let (_, registered) = self
-            .package_type_words
+            .written_type_words
             .iter()
             .find(|(idx, _)| *idx == name_idx)?;
         Some(registered)
@@ -17499,7 +17532,7 @@ impl CompiledCode {
         };
         debug_assert_eq!(name_chunk.is_some(), name_expr.is_some());
         let plan_traits = zip_decl_trait_args(custom_traits, trait_args);
-        let is_stub = is_stub_routine_body(body);
+        let is_stub = crate::ast::stub::is_stub_package_body(body);
         let trusts = body
             .iter()
             .filter_map(|s| match s {
@@ -17544,6 +17577,7 @@ impl CompiledCode {
             is_grammar: *is_grammar,
             implicit_grammar_parent: *implicit_grammar_parent,
             in_nested_scope: false,
+            outer_types: Vec::new(),
             export_tags: export_tags.clone(),
             declarator: marks.declarator.clone(),
             parent_spellings: marks.parent_spellings.clone(),
@@ -17642,6 +17676,7 @@ impl CompiledCode {
         }
         let plan_idx = self.role_decl_plans.len() as u32;
         self.role_decl_plans.push(CompiledRoleDeclPlan {
+            outer_types: Vec::new(),
             name: *name,
             name_is_prequalified,
             type_params: type_params.clone(),

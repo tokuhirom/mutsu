@@ -160,6 +160,27 @@ impl Interpreter {
         capture_element(target.descalarize(), idx, is_positional)?
     }
 
+    /// Replace an index `*-1` on top of the stack with its position in the
+    /// Capture `target`, which counts its positionals.
+    // Cost: O(1); O(p) for such an index, p = the Capture's positionals.
+    pub(super) fn place_whatever_capture_index(&mut self, target: &Value) {
+        let Some(idx) = self.stack.last() else {
+            return;
+        };
+        if !matches!(idx.view(), ValueView::Sub(_)) {
+            return;
+        }
+        let list = match target.deref_container().descalarize().view() {
+            ValueView::Capture { positional, .. } => Value::array(positional.clone()),
+            _ => return,
+        };
+        let idx = idx.clone();
+        let position = self.resolve_whatever_index_for_target(idx, Some(&list));
+        if let Some(top) = self.stack.last_mut() {
+            *top = position;
+        }
+    }
+
     /// Store the value below the index on the stack into the element of the
     /// Capture `target`.
     // Cost: as `try_capture_subscript_store`.
@@ -169,14 +190,8 @@ impl Interpreter {
         is_positional: bool,
     ) -> Option<Result<(), RuntimeError>> {
         let depth = self.stack.len().checked_sub(2)?;
-        // `$c[*-1]`: a Capture counts its positionals.
-        if is_positional && matches!(self.stack[depth + 1].view(), ValueView::Sub(_)) {
-            let list = match target.descalarize().view() {
-                ValueView::Capture { positional, .. } => Value::array(positional.clone()),
-                _ => return None,
-            };
-            let idx = self.stack[depth + 1].clone();
-            self.stack[depth + 1] = self.resolve_whatever_index_for_target(idx, Some(&list));
+        if is_positional {
+            self.place_whatever_capture_index(target);
         }
         let idx = &self.stack[depth + 1];
         if !matches!(idx.view(), ValueView::Int(_) | ValueView::Str(_)) {

@@ -591,7 +591,7 @@ impl Compiler {
                         let idx = self.code.add_constant(ty);
                         self.code.emit(OpCode::LoadConst(idx));
                     } else {
-                        let name_idx = self.code.add_package_type_word(name, &registered);
+                        let name_idx = self.code.add_written_type_word(name, &registered);
                         self.emit_bare_word(name_idx);
                     }
                     return;
@@ -602,6 +602,9 @@ impl Compiler {
                             .code
                             .add_constant(Value::package(Symbol::intern(&registered)));
                         self.code.emit(OpCode::LoadConst(idx));
+                        return;
+                    }
+                    if self.emit_written_type(name) {
                         return;
                     }
                     let key = crate::term_names::lexical_type_key(name);
@@ -616,6 +619,9 @@ impl Compiler {
                     && !self.sigilless_locals.contains(name.as_str())
                     && !self.enclosing_sigilless.contains(name.as_str())
                 {
+                    if self.emit_written_type(name) {
+                        return;
+                    }
                     let name_idx = self.code.add_constant(Value::str(name.clone()));
                     self.emit_lexical_type_read(name_idx);
                     return;
@@ -747,12 +753,12 @@ impl Compiler {
                     // so the same-named local of an ENCLOSING frame is a
                     // `$`-sigiled variable: the bare word is not that variable
                     // (`my $bar = 3; sub f { bar }`).
-                    let name_idx = self.code.add_constant(Value::str(name.clone()));
+                    let name_idx = match self.written_type_word(name) {
+                        Some(registered) => self.code.add_written_type_word(name, &registered),
+                        None => self.code.add_constant(Value::str(name.clone())),
+                    };
                     self.emit_bare_word_over_scalar(name_idx);
-                } else if let Some(registered) = self.package_type_word(name) {
-                    let name_idx = self.code.add_package_type_word(name, &registered);
-                    self.emit_bare_word(name_idx);
-                } else {
+                } else if !self.emit_written_type(name) {
                     let name_idx = self.code.add_constant(Value::str(name.clone()));
                     // A bare `g` naming a routine a block-scoped `use` bound is
                     // a call of it (ADR-8751); the RakuAST lowering spells an
@@ -869,8 +875,11 @@ impl Compiler {
                         // sinks each of its elements: an `nqp::while` there runs eagerly
                         // (Math::Combinatorics' `(my $j := $!k), nqp::while(...), ...`)
                         // instead of building a lazy Seq nobody pulls.
+                        // The line marker of `use Test` is no named argument of a
+                        // called block: it stays the plain Pair it was.
                         if named_arg_list
                             && matches!(elem, Expr::Binary { op, .. } if *op == crate::token_kind::TokenKind::FatArrow)
+                            && !(code_arg_list && Self::is_callsite_line_marker(elem))
                         {
                             c.mint_named_pair = true;
                         }

@@ -503,6 +503,14 @@ impl VisitMut for Ctx {
                         self.check_redeclared_group(group);
                         crate::ast_visit::walk_parsed_mut(self, node)
                     }
+                    // `my Int $x .= new`
+                    ParsedStmt::MethodAssignDecl(form) => {
+                        let expanded = crate::ast::method_assign_decl::expanded_declaration(form);
+                        if let Some(declaration) = expanded.first() {
+                            self.check_redeclared_variable(declaration);
+                        }
+                        crate::ast_visit::walk_parsed_mut(self, node)
+                    }
                     ParsedStmt::DeclTail { .. }
                     | ParsedStmt::DeclCompound { .. }
                     | ParsedStmt::SigillessDecl(_)
@@ -511,7 +519,6 @@ impl VisitMut for Ctx {
                     | ParsedStmt::CommaDecls(_)
                     | ParsedStmt::AttributeGroup { .. }
                     | ParsedStmt::AttributeColonArglist(_)
-                    | ParsedStmt::MethodAssignDecl(_)
                     | ParsedStmt::SignatureBind { .. }
                     | ParsedStmt::Temporize(_)
                     | ParsedStmt::DoneValue(_)
@@ -677,6 +684,20 @@ impl VisitMut for Ctx {
             } => self.in_begin(|c| c.topic_scoped(|c| walk_expr_mut(c, expr))),
             // A desugaring's block: a placeholder in it is the enclosing
             // block's.
+            // The statements of `$( ... )` stand in the scope around it.
+            Expr::Contextualizer { inner, .. }
+                if matches!(
+                    inner.as_ref(),
+                    Expr::DoBlock {
+                        origin: crate::ast::DoBlockOrigin::Desugar,
+                        ..
+                    }
+                ) =>
+            {
+                if let Expr::DoBlock { body, .. } = inner.as_mut() {
+                    self.visit_stmts_mut(body);
+                }
+            }
             Expr::DoBlock {
                 origin: crate::ast::DoBlockOrigin::Desugar,
                 ..
