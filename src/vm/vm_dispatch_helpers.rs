@@ -1099,6 +1099,12 @@ impl Interpreter {
         if let Some(result) = self.call_coercion_type(&target, &args) {
             return result;
         }
+        // `(Int:D)("5")` coerces as `Int("5")` does.
+        if let ValueView::Package(name) = target.view()
+            && let Some(result) = self.call_definite_type(name.as_str(), &args)
+        {
+            return result;
+        }
         // A routine a trait composed a CALL-ME role into is called through
         // that role, whichever code object of it is called (ADR-11827).
         if let Some(current) = self.routine_call_me_view(&target) {
