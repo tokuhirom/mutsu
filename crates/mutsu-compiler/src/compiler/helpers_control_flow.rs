@@ -1990,7 +1990,7 @@ impl Compiler {
             self.compile_expr(&method_call);
             return;
         }
-        let rewritten_args = Self::rewrite_stmt_call_args(&name.resolve(), args);
+        let rewritten_args = Self::rewrite_stmt_call_args(name.as_str(), args);
         self.compile_expr(&Expr::Call {
             name: self.fatal_call_name(name),
             args: Self::call_args_to_expr_args(&rewritten_args),

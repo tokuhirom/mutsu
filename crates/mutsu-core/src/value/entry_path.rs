@@ -356,8 +356,14 @@ impl Value {
     /// container: a missing element of a mutable `Hash`/`Array` does (rakudo
     /// hands back the auto-vivifying container), a missing key of an
     /// immutable `Map` does not (the lookup is a plain value there).
-    // Cost: O(1).
+    // Cost: O(1), a tag probe for any other value.
+    #[inline]
     pub fn hash_entry_ref_denotes_container(&self) -> bool {
+        self.is_hash_entry_ref_value() && self.missing_element_is_writable()
+    }
+
+    // Cost: O(1).
+    fn missing_element_is_writable(&self) -> bool {
         match self.view() {
             ValueView::HashEntryRef { root, .. } => match root {
                 EntryRoot::Hash(h) => h.declared_type.as_deref() != Some("Map"),

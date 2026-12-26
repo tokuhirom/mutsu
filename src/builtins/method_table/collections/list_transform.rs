@@ -276,7 +276,12 @@ pub(crate) fn flat_plain(target: &Value, _args: &[Value]) -> Option<Result<Value
                     false,
                 )));
             }
-            let mut result = Vec::new();
+            // A list worth flattening holds lists, so expect more elements
+            // than the receiver has.
+            let mut result = match operand.view() {
+                ValueView::Seq(body) => Vec::with_capacity(body.len() * 2),
+                _ => Vec::new(),
+            };
             crate::builtins::flat_val(&operand, &mut result, true);
             Some(Ok(Value::seq(result)))
         }

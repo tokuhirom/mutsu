@@ -1867,6 +1867,28 @@ impl Interpreter {
                     _ => false,
                 }
             }
+            // An enum value matches as the value it stands for, also a topic of
+            // another enum: `1 ~~ External` in a parameter's `where` and in
+            // `.grep(External)`, as the `~~` operator has it.
+            (_, ValueView::Enum { value, .. }) => {
+                let matcher = value.to_value();
+                let topic = match left.view() {
+                    ValueView::Enum { value, .. } => value.to_value(),
+                    _ => left.clone(),
+                };
+                crate::vm::vm_smart_match::pure_smart_match(&topic, &matcher)
+                    .unwrap_or_else(|| self.smart_match_inner(&topic, &matcher, err))
+            }
+            (
+                ValueView::Enum { value, .. },
+                ValueView::Int(_)
+                | ValueView::BigInt(_)
+                | ValueView::Num(_)
+                | ValueView::Rat(..)
+                | ValueView::FatRat(..)
+                | ValueView::BigRat(..)
+                | ValueView::Complex(..),
+            ) => self.smart_match_inner(&value.to_value(), right, err),
             (ValueView::Int(a), ValueView::Int(b)) => a == b,
             // A `Bool` is an `Int` (0/1), and `Numeric.ACCEPTS` compares
             // numerically: `True ~~ 1`, `False ~~ 0.0` (#21468).

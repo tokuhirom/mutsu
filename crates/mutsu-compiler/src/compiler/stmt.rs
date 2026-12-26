@@ -4273,12 +4273,12 @@ impl Compiler {
                 decl_id,
                 ..
             } => {
-                let qualified_name = self.qualify_package_name(&name.resolve());
+                let qualified_name = self.qualify_package_name(name.as_str());
                 // Detect stub body: `module Foo { ... }` — body is a stub operator
                 // Filter out SetLine when checking, since the parser now emits
                 // line tracking statements in all block bodies.
                 let non_setline_body: Vec<_> = body.iter().filter(|s| !s.is_marker()).collect();
-                self.shadow_term_with_type(&name.resolve(), *is_my);
+                self.shadow_term_with_type(name.as_str(), *is_my);
                 let is_stub_body = non_setline_body.len() == 1
                     && matches!(non_setline_body[0], Stmt::Expr(Expr::Call { name: fn_name, .. })
                         if crate::ast::stub::is_marker(&fn_name.resolve()));
@@ -4336,7 +4336,7 @@ impl Compiler {
                     let export_stash = matches!(
                         name.resolve().split("::").next(),
                         Some("EXPORT" | "EXPORTHOW")
-                    ) || crate::qualified::is_qualified_str(&name.resolve());
+                    ) || crate::qualified::is_qualified_str(name.as_str());
                     let qualified_name = if *is_my && *decl_id != 0 && !export_stash {
                         format!("{qualified_name}\u{0}{decl_id}")
                     } else {
@@ -4681,7 +4681,7 @@ impl Compiler {
                 // A user-defined operator overrides even native `Int + Int`, so
                 // it disables constant folding for the whole unit (ADR-0006
                 // §2.1). A runtime-named sub (`sub ::($n)`) could be anything.
-                self.note_operator_decl(&name.resolve());
+                self.note_operator_decl(name.as_str());
                 if name_expr.is_some() {
                     self.fold_ctx.note_operator_decl();
                 }
@@ -4689,7 +4689,7 @@ impl Compiler {
                 // (`infix:<=>`, `infix:<:=>`, `infix:<::=>`, `infix:<~~>`,
                 // `prefix:<|>`) — these are handled directly by the compiler and
                 // cannot be user-defined (X::Syntax::Extension::SpecialForm).
-                if let Some(err_val) = Self::check_special_form_override(&name.resolve()) {
+                if let Some(err_val) = Self::check_special_form_override(name.as_str()) {
                     let idx = self.code.add_constant(err_val);
                     self.code.emit(OpCode::LoadConst(idx));
                     self.code.emit(OpCode::Die {
@@ -4730,7 +4730,7 @@ impl Compiler {
                 // time reports the *sibling* scope's routine of that name as a
                 // redeclaration.
                 let body_local =
-                    self.in_lexical_scope && !self.lexical_dup_routines.contains(&name.resolve());
+                    self.in_lexical_scope && !self.lexical_dup_routines.contains(name.as_str());
                 let mut pass = std::mem::take(&mut self.next_sub_decl_pass);
                 pass.lexical_hoist |= body_local;
                 pass.nested_scope |= self.decl_scope_depth > 0;
@@ -5047,7 +5047,7 @@ impl Compiler {
                     method_params.extend(params.iter().cloned());
                     let compiled_routine_keys = self
                         .compile_sub_body(
-                            &name.resolve(),
+                            name.as_str(),
                             &method_params,
                             param_defs,
                             return_type.as_ref(),
@@ -5426,7 +5426,7 @@ impl Compiler {
                 // same treatment. The type name of such an enum is a package
                 // symbol and is left alone.
                 let values = variants.iter().map(|(value, _)| value.clone()).collect();
-                if !self.claim_type_name(&name.resolve(), TypeDeclKind::Enum(values)) {
+                if !self.claim_type_name(name.as_str(), TypeDeclKind::Enum(values)) {
                     return;
                 }
                 if *is_my && !name.as_str().is_empty() {
@@ -5438,9 +5438,9 @@ impl Compiler {
                     // A closure reads the block's type (#17711).
                     self.note_block_lexical_type(*name);
                     self.record_block_lexical_type_decl(*name);
-                    self.shadow_constant_with_enum_or_subset(&name.resolve());
+                    self.shadow_constant_with_enum_or_subset(name.as_str());
                 } else {
-                    self.shadow_term_with_type(&name.resolve(), false);
+                    self.shadow_term_with_type(name.as_str(), false);
                 }
                 for (variant, _) in variants {
                     let sym = Symbol::intern(variant);
@@ -5532,7 +5532,7 @@ impl Compiler {
                 // `unit module`/`unit class` body so that the runtime
                 // registers it under the correct nested package
                 // (e.g. `class D` inside `unit module A::B` → `A::B::D`).
-                self.shadow_term_with_type(&name.resolve(), *is_lexical);
+                self.shadow_term_with_type(name.as_str(), *is_lexical);
                 if *is_lexical {
                     self.lexical_types_in_scope.insert(name.resolve());
                     self.note_block_lexical_type(*name);
@@ -5560,11 +5560,11 @@ impl Compiler {
                 }
             }
             Stmt::AugmentClass { name, body, .. } => {
-                let site_id = self.augment_site_id(&name.resolve(), body);
+                let site_id = self.augment_site_id(name.as_str(), body);
                 let installed = Self::with_expression_methods(stmt).unwrap_or_else(|| stmt.clone());
                 // The added methods write this frame's lexicals by name (#19795).
                 if let Stmt::AugmentClass { body, .. } = &installed {
-                    self.note_augment_method_captures(&name.resolve(), body);
+                    self.note_augment_method_captures(name.as_str(), body);
                 }
                 let idx = self.code.add_stmt(installed);
                 self.code.emit(OpCode::AugmentClass {
@@ -5595,12 +5595,12 @@ impl Compiler {
                 ..
             } => {
                 if !Self::is_stub_class_body(body)
-                    && !self.claim_type_name(&name.resolve(), TypeDeclKind::Role)
+                    && !self.claim_type_name(name.as_str(), TypeDeclKind::Role)
                     || !self.check_body_lexical_methods(body)
                 {
                     return;
                 }
-                self.shadow_term_with_type(&name.resolve(), *is_lexical);
+                self.shadow_term_with_type(name.as_str(), *is_lexical);
                 if *is_lexical {
                     self.lexical_types_in_scope.insert(name.resolve());
                     self.note_block_lexical_type(*name);

@@ -1062,6 +1062,22 @@ impl Interpreter {
                 &body_lexicals.union(&body_enum_keys).cloned().collect(),
             );
             self.persist_role_body_lexicals_except(home.as_str(), &declared, &bound);
+            // A `my subset` of the body is the same type in every composition
+            // of a role without parameters: it is kept under the role, where
+            // the default of an attribute of that type looks for it.
+            if role_arg_values.is_empty() {
+                let subsets: HashSet<String> = role
+                    .deferred_body
+                    .iter()
+                    .filter_map(|op| match &op.raw {
+                        Stmt::SubsetDecl { name, is_my: true, .. } => Some(name.resolve().to_string()),
+                        _ => None,
+                    })
+                    .collect();
+                if !subsets.is_empty() {
+                    self.persist_role_body_lexicals(base_role_name, &subsets);
+                }
+            }
             // A parametric composition re-declares the subs only when it has
             // parameters for them to close over; otherwise the declaration
             // under the role's lexical package serves. A type capture (`::T`)

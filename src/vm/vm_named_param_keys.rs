@@ -60,7 +60,15 @@ pub(crate) fn named_arg_value(pd: &crate::ast::ParamDef, args: &[Value]) -> Opti
         }
         match a.view() {
             ValueView::Pair(k, v) if k.as_str() == key || alias == Some(k.as_str()) => {
-                Some(v.clone())
+                // A variable bound to a missing element gives a parameter
+                // that binds values what it reads as (#24468).
+                Some(
+                    if v.is_hash_entry_ref_value() && !pd.binds_caller_container() {
+                        v.hash_entry_read()
+                    } else {
+                        v.clone()
+                    },
+                )
             }
             _ => None,
         }
