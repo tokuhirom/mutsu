@@ -2,6 +2,16 @@ use super::*;
 use crate::value::ValueMap;
 use crate::value::types::is_stash_class_name;
 
+/// Whether `target` is a hash with no role composed onto it that holds the
+/// plain key `index` with an ordinary value. `false` decides nothing: the
+/// general path answers a miss, a bound entry and every other target.
+// Cost: O(1) expected (one hash probe; an `Int` key is formatted first).
+fn holds_plain_key(target: &Value, index: &Value) -> bool {
+    target.is_hash_view_value()
+        && Interpreter::aggregate_current_view(target).is_none()
+        && super::vm_var_index_ops::hash_fast_path_element(target, index).is_some()
+}
+
 impl Interpreter {
     /// Rich :exists adverb handler supporting negation, parameterized arg,
     /// zen slice, and secondary adverbs (:kv, :!kv, :p, :!p, :!v).
@@ -12,6 +22,17 @@ impl Interpreter {
         flags: u32,
         array_var_name: Option<String>,
     ) -> Result<(), crate::value::RuntimeError> {
+        // `%h<k>:exists` of a plain hash that holds the key. A miss, and
+        // every form with an argument, a second adverb, a zen slice or a
+        // delete, goes on below.
+        if flags & !1 == SubscriptKind::Associative.to_flag_bits()
+            && let [.., target, index] = self.stack.as_slice()
+            && holds_plain_key(target, index)
+        {
+            self.stack.truncate(self.stack.len() - 2);
+            self.stack.push(Value::truth(flags & 1 == 0));
+            return Ok(());
+        }
         let negated_flag = flags & 1 != 0;
         let has_arg = flags & 2 != 0;
         let is_zen = flags & 4 != 0;

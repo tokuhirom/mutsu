@@ -717,7 +717,7 @@ impl Compiler {
     }
 
     fn is_start_call(expr: &Expr) -> bool {
-        matches!(expr, Expr::Call { name, .. } if name.resolve() == "start")
+        matches!(expr, Expr::Call { name, .. } if name.as_str() == "start")
     }
 
     pub(super) fn compile_stmt(&mut self, stmt: &Stmt) {
@@ -3146,7 +3146,7 @@ impl Compiler {
                 // values %r` writes through). Normalize it to the method form so
                 // it reuses the values-alias write-back path.
                 if let Expr::Call { name, args, .. } = iterable
-                    && name.resolve() == "values"
+                    && name.as_str() == "values"
                     && args.len() == 1
                     && matches!(args[0], Expr::HashVar(_) | Expr::ArrayVar(_))
                     && !self.routine_name_taken(*name, "values")

@@ -194,6 +194,12 @@ pub fn is_new(input: &str, rest: &str, expr: &Expr) -> bool {
     LAST.with(|last| last.replace(this) != this)
 }
 
+/// Whether the running parse keeps the origins of its terms.
+// Cost: O(1).
+pub(in crate::parser) fn noting() -> bool {
+    NOTES.with(|n| n.borrow().is_some())
+}
+
 /// Note that the parser read `expr` from `span`.
 // Cost: O(1) when not noting, O(n) otherwise, n = size of `expr`.
 pub fn note(expr: &Expr, span: SrcSpan) {

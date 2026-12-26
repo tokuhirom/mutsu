@@ -106,6 +106,15 @@ pub(in crate::parser) fn register_wrapper(name: &str) {
     });
 }
 
+/// Whether a slang is in force that adds a production or overrides an action.
+// Cost: O(1).
+pub(in crate::parser) fn slang_reads_terms() -> bool {
+    HOOKS.with(|h| {
+        let hooks = h.borrow();
+        !hooks.rules.is_empty() || !hooks.actions.is_empty()
+    })
+}
+
 /// The category and symbol of a hookable token name (`statement-control:sym<x>`,
 /// also spelled with an underscore), or `None` for any other rule.
 // Cost: O(n), n = name length.
