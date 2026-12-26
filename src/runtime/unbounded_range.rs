@@ -32,7 +32,7 @@ pub(crate) fn first(range: &Value) -> Option<Value> {
         } => (start.range_endpoint(), excl_start),
         _ => return None,
     };
-    if matches!(start.view(), ValueView::Num(f) if f == f64::INFINITY) {
+    if matches!(start.view(), ValueView::Num(f) if f == f64::INFINITY || f.is_nan()) {
         return None;
     }
     // A start without a successor (an instance, a type object) cannot be

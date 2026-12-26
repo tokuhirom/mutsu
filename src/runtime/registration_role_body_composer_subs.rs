@@ -110,6 +110,29 @@ impl Interpreter {
             .or(Some(package))
     }
 
+    /// The code object `routine` of a `sub` nested in a role's code, made while
+    /// a composition of the role runs: it keeps the composition's scope as its
+    /// package, so that a call from anywhere finds the body's subs (#24528).
+    // Cost: O(1).
+    pub(crate) fn keep_composition_scope(&mut self, routine: Value) -> Value {
+        if self.types.registry().role_composition_scopes.is_empty() {
+            return routine;
+        }
+        let running = self.current_package_sym();
+        let ValueView::Sub(data) = routine.view() else {
+            return routine;
+        };
+        let nested = data.package != running
+            && data.compiled_routine.as_ref().is_some_and(|cf| cf.code.declared_in_role)
+            && self.is_composition_scope(running);
+        if !nested {
+            return routine;
+        }
+        let mut data = data.clone();
+        data.make_mut().package = running;
+        Value::sub_value(data)
+    }
+
     /// Declare `role`'s (named `role_name`) plain body `sub`s again in the
     /// role's composition scope in `class` (`role_composition_scope`), closed
     /// over `class`'s statics for the names in `declared` (the body's
@@ -292,6 +315,86 @@ impl Interpreter {
             }
         }
         result
+    }
+
+    /// Take the variables `names` out of the env; what each was bound to.
+    // Cost: O(v), v = `names`.
+    pub(crate) fn set_aside_env_names(
+        &mut self,
+        names: &HashSet<String>,
+    ) -> Vec<(String, Option<Value>)> {
+        names
+            .iter()
+            .map(|name| (name.clone(), self.env.remove(name)))
+            .collect()
+    }
+
+    /// Take the variables `declared` of an earlier run of `role`'s body `ops`
+    /// out of the role's package, where a later run of `my $v` would find and
+    /// reuse them. The static containers of the body stay
+    /// (`bind_role_body_static_aggregates`).
+    // Cost: O(v + b), v = `declared`, b = the body's statements.
+    pub(crate) fn set_aside_role_statics(
+        &mut self,
+        role: &str,
+        ops: &[crate::opcode::DeferredBodyOp],
+        declared: &HashSet<String>,
+    ) -> Vec<(String, Value)> {
+        let mut taken = Vec::new();
+        self.lexicals.package_lexicals_write(|table| {
+            if let Some(statics) = table.get_mut(role) {
+                for name in declared {
+                    if let Some(value) = statics.remove(name) {
+                        taken.push((name.clone(), value));
+                    }
+                }
+            }
+        });
+        self.restore_role_body_statics(role, ops);
+        taken
+    }
+
+    /// Put back what [`Self::set_aside_role_statics`] took.
+    // Cost: O(v), v = `statics`.
+    pub(crate) fn put_back_role_statics(&mut self, role: &str, statics: Vec<(String, Value)>) {
+        if statics.is_empty() {
+            return;
+        }
+        self.lexicals.package_lexicals_write(|table| {
+            table.entry(role.to_string()).or_default().extend(statics);
+        });
+    }
+
+    /// Keep the lexicals `declared` that `role`'s body left in the env when it
+    /// ran for a mixin type (`Int+{R}`). The first such type uses the role's
+    /// own package. A `later` one gets the composition scope, with the body's
+    /// subs closed over it, so that `1 but R` and `"x" but R` do not share the
+    /// variables (#24528).
+    // Cost: O(v) for the first type, else `register_role_body_subs_per_composer`.
+    pub(crate) fn keep_mixin_body_lexicals(
+        &mut self,
+        role_name: &str,
+        later: Option<(Symbol, &RoleDef)>,
+        declared: &HashSet<String>,
+    ) -> Result<(), RuntimeError> {
+        let Some((mixin_type, role)) = later else {
+            self.persist_role_body_lexicals(role_name, declared);
+            return Ok(());
+        };
+        let scope = crate::runtime::registration_role_composition_scope::role_composition_scope(
+            mixin_type,
+            Symbol::intern(role_name),
+        );
+        self.types.registry_mut().role_composition_scopes.insert(scope);
+        self.persist_role_body_lexicals(scope.as_str(), declared);
+        self.register_role_body_subs_per_composer(
+            mixin_type.as_str(),
+            &Default::default(),
+            (role_name, role),
+            (scope, declared),
+            &[],
+            false,
+        )
     }
 
     /// The package that holds the lexicals `role`'s body leaves in `class`:

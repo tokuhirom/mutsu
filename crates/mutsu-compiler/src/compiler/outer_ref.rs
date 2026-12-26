@@ -223,6 +223,14 @@ impl<'ast> Visit<'ast> for OuterWriteScan {
     }
 }
 
+/// [`names_outer_scope`] of one expression.
+// Cost: O(n), n = size of the tree.
+pub(super) fn expr_names_outer_scope(expr: &Expr) -> bool {
+    let mut scan = OuterWriteScan::default();
+    scan.visit_expr(expr);
+    !scan.names.is_empty()
+}
+
 /// Whether `stmts` name a scope around them.
 // Cost: O(n), n = size of the tree.
 pub(super) fn names_outer_scope(stmts: &[Stmt]) -> bool {
@@ -494,8 +502,9 @@ impl Compiler {
         &mut self,
         stmts: &[Stmt],
     ) -> super::helpers_dynamic::LexicalScopeSnapshot {
+        let part_of_block = std::mem::take(&mut self.next_body_wraps_construct);
         let saved = self.push_dynamic_scope_lexical();
-        if Self::wraps_construct(stmts) {
+        if part_of_block || Self::wraps_construct(stmts) {
             self.mark_scope_no_block();
         }
         saved

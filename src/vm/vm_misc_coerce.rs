@@ -686,7 +686,10 @@ impl Interpreter {
         let value = crate::vm::vm_misc_typed_range::scalarize_range_endpoint(bound);
         // An object doing `Real` stays the endpoint (`(^$l).raku` is
         // `0..^EC.new(...)`); iteration reads its `.Bridge` (#20783).
-        if matches!(value.view(), ValueView::Bool(_))
+        if matches!(value.view(), ValueView::Bool(_) | ValueView::Enum { .. })
+            && super::vm_arith_ops::text_enum_failure(&value).is_none()
+            || matches!(value.view(), ValueView::Instance { class_name, .. }
+                if class_name == crate::sym!("Duration") || class_name == crate::sym!("Instant"))
             || matches!(value.view(), ValueView::Instance { .. }) && self.is_real_object(&value)
         {
             return Ok(Value::generic_range(Value::int(0), value, false, true));
@@ -696,10 +699,13 @@ impl Interpreter {
                 crate::vm::vm_misc_typed_range::parse_range_string_endpoint(&text)?
             }
             _ if value.is_numeric() => value,
-            ValueView::Pair(..) | ValueView::ValuePair(..) => {
-                return Err(crate::runtime::numeric_no_match_error("Pair"));
+            _ => {
+                self.stack.push(value);
+                self.exec_num_coerce_op()?;
+                let number = self.stack.pop().unwrap_or(Value::NIL);
+                Self::unhandled_failure_error(&number)?;
+                number
             }
-            _ => runtime::coerce_to_numeric(value),
         };
         if let Some(err) =
             crate::vm::vm_misc_typed_range::check_range_invalid_arg(&Value::int(0), &numeric)

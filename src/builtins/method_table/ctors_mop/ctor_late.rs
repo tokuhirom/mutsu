@@ -148,8 +148,8 @@ fn is_type(target: &Value, name: &str) -> bool {
 }
 
 // Cost: O(a), a = arguments of the call.
-fn range_new(_: &mut Interpreter, t: &Value, args: &[Value], named: Named<'_>) -> Answer {
-    (is_type(t, "Range") || t.is_range()).then(|| Interpreter::range_new_late(&joined(args, named)))
+fn range_new(i: &mut Interpreter, t: &Value, args: &[Value], named: Named<'_>) -> Answer {
+    (is_type(t, "Range") || t.is_range()).then(|| i.range_new_late(&joined(args, named)))
 }
 
 /// `Capture.from-args(|args)`: the arguments of the call.

@@ -12,7 +12,7 @@
 
 use super::vm_for_source_detach::ForSourceRegistration;
 use super::*;
-use crate::value::{SeqSource, live_lists};
+use crate::value::{PureCursor, SeqSource, live_lists};
 
 /// A `.map`/`.grep` source a `for` loop is streaming, with one slot per
 /// element pulled so the loop can resume at its current position.
@@ -77,7 +77,7 @@ impl MapGrepStream {
         }
         !matches!(
             self.source,
-            SeqSource::MapGrep { .. } | SeqSource::Iterator(_)
+            SeqSource::MapGrep { .. } | SeqSource::Iterator(_) | SeqSource::Pure(_)
         )
     }
 }
@@ -121,7 +121,16 @@ impl Interpreter {
         stream.follow_detached_source();
         while stream.buf.len() < want && !stream.exhausted() {
             let needed = want - stream.buf.len();
-            let pulled = match &stream.source {
+            let pulled = match &mut stream.source {
+                // `.batch`/`.rotor` of an Array: the sub-list is cut when the
+                // loop gets there.
+                SeqSource::Pure(PureCursor::List(list)) => {
+                    let items: Vec<Value> = std::iter::from_fn(|| list.pull_one())
+                        .take(needed)
+                        .collect();
+                    let ended = items.len() < needed;
+                    Ok((items, ended))
+                }
                 // `Seq.new($iterator)`: exactly `needed` `pull-one` calls, so
                 // the iterator's side effects interleave with the loop body.
                 SeqSource::Iterator(iterator) => self

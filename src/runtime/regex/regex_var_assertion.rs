@@ -47,7 +47,7 @@ impl Interpreter {
             return VarInterpTarget::End(None);
         }
         let text = if is_regex {
-            crate::runtime::regex::regex_code_interp::regex_alternation_sources(&val, false).swap_remove(0)
+            crate::runtime::regex::regex_code_interp::regex_alternation_sources(&val, false, Default::default()).swap_remove(0)
         } else {
             val.to_string_value()
         };

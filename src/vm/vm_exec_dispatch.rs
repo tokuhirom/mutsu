@@ -3647,6 +3647,11 @@ impl Interpreter {
                 *ip += 1;
             }
             // Cost: O(1) with the compiler's slot hint; O(L) by-name locals fallback.
+            OpCode::ListOfVariable { name_idx, slot } => {
+                self.exec_list_of_variable_op(code, *name_idx, *slot)?;
+                *ip += 1;
+            }
+            // Cost: O(1) with the compiler's slot hint; O(L) by-name locals fallback.
             OpCode::CaptureRwArgCell => {
                 self.exec_capture_rw_arg_cell_op(code);
                 *ip += 1;
@@ -4351,19 +4356,19 @@ impl Interpreter {
                 self.exec_bit_shift_right_op()?;
                 *ip += 1;
             }
-            // Cost: O(1).
+            // Cost: O(1), but an operand's own `Bool` or regex match.
             OpCode::BoolBitOr => {
-                self.exec_bool_bit_or_op();
+                self.exec_bool_bitop(crate::builtins::BitOp::Or)?;
                 *ip += 1;
             }
-            // Cost: O(1).
+            // Cost: O(1), but an operand's own `Bool` or regex match.
             OpCode::BoolBitAnd => {
-                self.exec_bool_bit_and_op();
+                self.exec_bool_bitop(crate::builtins::BitOp::And)?;
                 *ip += 1;
             }
-            // Cost: O(1).
+            // Cost: O(1), but an operand's own `Bool` or regex match.
             OpCode::BoolBitXor => {
-                self.exec_bool_bit_xor_op();
+                self.exec_bool_bitop(crate::builtins::BitOp::Xor)?;
                 *ip += 1;
             }
             // Cost: O(n1 + n2), n = chars (or bytes of a Buf) of each operand.
@@ -4556,12 +4561,12 @@ impl Interpreter {
             }
 
             // -- Stack manipulation --
-            // Cost: O(1).
+            // Cost: O(1), but an operand's own `Bool` or regex match.
             OpCode::XorXor => {
                 let b = self.stack.pop().unwrap();
                 let a = self.stack.pop().unwrap();
-                let a_truthy = a.truthy();
-                let b_truthy = b.truthy();
+                let a_truthy = self.eval_truthy_result(&a)?;
+                let b_truthy = self.eval_truthy_result(&b)?;
                 let result = if a_truthy && !b_truthy {
                     a
                 } else if !a_truthy && b_truthy {

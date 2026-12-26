@@ -9,7 +9,7 @@ pub use crate::regex_syntax::assertion_scan::scan_angle_assertion_consumed;
 use crate::regex_syntax::assertion_scan::{AngleBodyScan, scan_angle_assertion_body};
 
 use crate::regex_syntax::assertion_scan::{read_code_block_body, scan_code_assertion_body};
-use crate::regex_syntax::parse_state::{any_enclosing_regex_var, is_enclosing_regex_var};
+use crate::regex_syntax::parse_state::{is_enclosing_regex_my_var, is_enclosing_regex_var};
 
 /// True when `s` (the text after the `?`/`!` prefix of a `<?…>` / `<!…>`
 /// assertion) names a subrule that a general zero-width lookahead can wrap: an
@@ -573,9 +573,10 @@ impl RegexParser<'_> {
     ///   the alias stays on the token, which keeps its sigil (a forced List,
     ///   a positional slot) and is filed by both engines alike;
     /// - a Str-valued variable under a scalar named alias becomes `<a=$var>`,
-    ///   whose match-time lookup compiles the string as a pattern
-    ///   (`lookup_lexical_regex`). `<&$var>` cannot serve it: rakudo refuses
-    ///   to call a Str there.
+    ///   an interpolation that compiles the string as a pattern where the
+    ///   cursor reaches it. `<&$var>` cannot serve it: rakudo refuses to call
+    ///   a Str there.
+    /// - so does a variable the pattern itself declares, whatever it holds.
     ///
     /// The returned flag says whether the alias moved into the call (`true`,
     /// the `<a=$var>` form) or stays on the token.
@@ -591,6 +592,15 @@ impl RegexParser<'_> {
         if !crate::regex_named_lookup::is_interpolated_alias_target(call) {
             return None;
         }
+        let moves = !alias_is_array
+            && alias.starts_with(|c: char| c.is_alphabetic() || c == '_')
+            && alias
+                .chars()
+                .all(|c| c.is_alphanumeric() || c == '_' || c == '-' || c == '\'');
+        // Only the running match holds a variable of the pattern's own.
+        if is_enclosing_regex_my_var(var_name) {
+            return moves.then(|| (format!("{alias}={call}"), true));
+        }
         // Reads the variable's VALUE at parse time, like the `<$var>` arm.
         Self::note_regex_parse_ambient_read();
         let rt = self.rt()?;
@@ -603,18 +613,7 @@ impl RegexParser<'_> {
             ValueView::Regex(_) | ValueView::RegexWithAdverbs(_) => {
                 Some((format!("&{call}"), false))
             }
-            ValueView::Str(_)
-                if !alias_is_array
-                    && alias
-                        .chars()
-                        .next()
-                        .is_some_and(|c| c.is_alphabetic() || c == '_')
-                    && alias
-                        .chars()
-                        .all(|c| c.is_alphanumeric() || c == '_' || c == '-' || c == '\'') =>
-            {
-                Some((format!("{alias}={call}"), true))
-            }
+            ValueView::Str(_) if moves => Some((format!("{alias}={call}"), true)),
             _ => None,
         }
     }
@@ -1143,8 +1142,13 @@ impl RegexParser<'_> {
             char_class: bool,
             class_bracket_depth: u32,
             body_start: usize,
+            /// The parentheses open in it, those of a call's arguments or of a
+            /// contextualizer: `<f(1)>` in a group holds no `)>` token. A
+            /// lookaround's groups do hold it.
+            parens: u32,
         }
 
+        let is_lookaround = |body: &str| LOOKAROUND_PREFIXES.iter().any(|kw| body.starts_with(kw));
         let mut body = String::new();
         let mut depth = 1u32;
         let mut angles: Vec<AngleFrame> = Vec::new();
@@ -1178,7 +1182,22 @@ impl RegexParser<'_> {
                     char_class,
                     class_bracket_depth: 0,
                     body_start: body.len(),
+                    parens: 0,
                 });
+                continue;
+            }
+            if let Some(frame) = angles.last_mut()
+                && !frame.char_class
+                && !body[frame.body_start..].starts_with(char::is_whitespace)
+                && !is_lookaround(&body[frame.body_start..])
+                && (ch == '(' || (ch == ')' && frame.parens > 0))
+            {
+                if ch == '(' {
+                    frame.parens += 1;
+                } else {
+                    frame.parens -= 1;
+                }
+                body.push(ch);
                 continue;
             }
             if ch == '>'
@@ -1217,9 +1236,7 @@ impl RegexParser<'_> {
                 let opens_string = match angles.last() {
                     None => true,
                     Some(frame) if frame.char_class => false,
-                    Some(frame) => LOOKAROUND_PREFIXES
-                        .iter()
-                        .any(|kw| body[frame.body_start..].starts_with(kw)),
+                    Some(frame) => frame.parens > 0 || is_lookaround(&body[frame.body_start..]),
                 };
                 body.push(ch);
                 if opens_string {
@@ -1884,9 +1901,7 @@ impl RegexParser<'_> {
                         // a call does not read, so it stays a `VarInterp`.
                         if pending_named_capture.is_some()
                             && !pending_named_capture_is_angle_alias
-                            && !crate::regex_syntax::parse_state::is_enclosing_regex_my_var(
-                                &var_name,
-                            )
+                            && !is_enclosing_regex_my_var(&var_name)
                         {
                             alias_var_call = true;
                             backref_atom = Some(RegexAtom::Named(
@@ -2519,6 +2534,7 @@ impl RegexParser<'_> {
                             code: code.into(),
                             list: c == '@',
                             as_regex: false,
+                            markless: false,
                         }
                     }
                     '\\' => {
@@ -3268,12 +3284,16 @@ impl RegexParser<'_> {
                                         // The body is a nested nibbler: `:ratchet`
                                         // in force here holds inside it too, as in
                                         // rakudo (`rx:r/<?after ^^ \s*>/` does not
-                                        // backtrack into the `\s*`).
-                                        let body = if ratchet {
-                                            std::borrow::Cow::Owned(format!(":ratchet {inner}"))
-                                        } else {
-                                            std::borrow::Cow::Borrowed(inner.as_str())
-                                        };
+                                        // backtrack into the `\s*`), and so does the
+                                        // `:i` for a value it interpolates.
+                                        let body = with_adverbs(
+                                            &inner,
+                                            &[
+                                                (ratchet, ":ratchet "),
+                                                (ignore_case, ":i "),
+                                                (ignore_mark, ":m "),
+                                            ],
+                                        );
                                         let Some(parsed) = self.parse_regex_with_mode(&body, mode)
                                         else {
                                             continue;
@@ -3310,7 +3330,11 @@ impl RegexParser<'_> {
                                 }
                                 if is_closure_interp {
                                     crate::regex_syntax::parse_state::note_regex_code_lowered();
-                                    RegexAtom::ClosureInterpolation { code, body: None }
+                                    RegexAtom::ClosureInterpolation {
+                                        code,
+                                        body: None,
+                                        markless: false,
+                                    }
                                 } else {
                                     crate::regex_syntax::parse_state::note_regex_code_lowered();
                                     RegexAtom::CodeAssertion {
@@ -3455,24 +3479,12 @@ impl RegexParser<'_> {
                                                 // (`@(…)` is code: it runs at
                                                 // match time, see
                                                 // `contextualizer_alias_code`).
-                                                // unless it reads a variable the
-                                                // pattern declares, which only the
-                                                // running match knows).
                                                 || (rhs.starts_with('@')
-                                                    && !rhs.starts_with("@("))
-                                                || code_reads_declared(rhs);
+                                                    && !rhs.starts_with("@("));
                                             if lhs_is_ident && rhs_is_class_or_prop {
                                                 pending_named_capture = Some(lhs.to_string());
                                                 pending_named_capture_is_angle_alias = true;
-                                                // `<x={ code }>`: `<@( code )>` with
-                                                // the alias.
-                                                name = match rhs
-                                                    .strip_prefix('{')
-                                                    .and_then(|code| code.strip_suffix('}'))
-                                                {
-                                                    Some(code) => format!("@({code})"),
-                                                    None => rhs.to_string(),
-                                                };
+                                                name = rhs.to_string();
                                             }
                                         }
                                     }
@@ -3586,6 +3598,7 @@ impl RegexParser<'_> {
                                                 code: code.into(),
                                                 list,
                                                 as_regex: true,
+                                                markless: false,
                                             }
                                         }
                                     } else if trimmed == "?" {
@@ -3594,8 +3607,12 @@ impl RegexParser<'_> {
                                     } else if let Some(assertion) = value_lookahead(trimmed) {
                                         // `<?&foo>`, `<!$r>`, `<?::($name)>`: a lookahead
                                         // over the assertion without its marker.
-                                        let Some(pattern) = self
-                                            .parse_regex_with_mode(&format!("<{assertion}>"), mode)
+                                        let assertion = format!("<{assertion}>");
+                                        let body = with_adverbs(
+                                            &assertion,
+                                            &[(ignore_case, ":i "), (ignore_mark, ":m ")],
+                                        );
+                                        let Some(pattern) = self.parse_regex_with_mode(&body, mode)
                                         else {
                                             continue;
                                         };
@@ -5649,26 +5666,18 @@ fn quote_with_nested_quotes(
     None
 }
 
-/// Whether the assertion body `$x`, `{ code }`, `$( code )` or `@( code )` names
-/// a variable that the pattern being parsed declares.
-// Cost: O(n * d), n = length of the body, d = the declared names.
-fn code_reads_declared(body: &str) -> bool {
-    if let Some(name) = body.strip_prefix('$')
-        && is_enclosing_regex_var(name)
-    {
-        return true;
+/// The source `body` of a sub-pattern behind the `adverbs` in force around it.
+// Cost: O(n), n = length of the body; O(1) with no adverb in force.
+fn with_adverbs<'b>(body: &'b str, adverbs: &[(bool, &str)]) -> std::borrow::Cow<'b, str> {
+    if adverbs.iter().all(|(on, _)| !on) {
+        return std::borrow::Cow::Borrowed(body);
     }
-    ["{", "$(", "@("].iter().any(|open| body.starts_with(open))
-        && any_enclosing_regex_var(|name| {
-            let spelled = match name.strip_prefix('@') {
-                Some(_) => name.to_string(),
-                None => format!("${name}"),
-            };
-            body.match_indices(&spelled).any(|(at, _)| {
-                !body[at + spelled.len()..]
-                    .starts_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '-'))
-            })
-        })
+    let mut source: String = adverbs
+        .iter()
+        .filter_map(|(on, adverb)| on.then_some(*adverb))
+        .collect();
+    source.push_str(body);
+    std::borrow::Cow::Owned(source)
 }
 
 /// What a `?` / `!` assertion body looks ahead for when that is a routine, a

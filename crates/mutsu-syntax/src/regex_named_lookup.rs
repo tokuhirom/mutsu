@@ -18,6 +18,9 @@ thread_local! {
 
 pub const INTERP_CALL_MARK: char = '\u{4}';
 
+/// The start of the name a regex of an interpolated list is called by.
+pub const LISTED_REGEX: &str = "__mutsu_listed_regex_";
+
 const INTERP_CASE_PLAIN: char = '-';
 const INTERP_CASE_I: char = 'i';
 const INTERP_CASE_M: char = 'm';
@@ -32,21 +35,67 @@ pub struct InterpCallCase {
     pub ignore_mark: bool,
 }
 
+impl InterpCallCase {
+    // Cost: O(1).
+    fn flag(self) -> char {
+        match (self.ignore_case, self.ignore_mark) {
+            (false, false) => INTERP_CASE_PLAIN,
+            (true, false) => INTERP_CASE_I,
+            (false, true) => INTERP_CASE_M,
+            (true, true) => INTERP_CASE_IM,
+        }
+    }
+}
+
 /// The call atom text for `$name` under an alias (see the module doc).
 // Cost: O(n), n = the name's length.
 pub fn interp_call_text(name: &str, case: InterpCallCase) -> String {
-    let flag = match (case.ignore_case, case.ignore_mark) {
-        (false, false) => INTERP_CASE_PLAIN,
-        (true, false) => INTERP_CASE_I,
-        (false, true) => INTERP_CASE_M,
-        (true, true) => INTERP_CASE_IM,
-    };
     let mut text = String::with_capacity(name.len() + 3);
     text.push(INTERP_CALL_MARK);
-    text.push(flag);
+    text.push(case.flag());
     text.push('$');
     text.push_str(name);
     text
+}
+
+/// The atom text of the call `name` of an interpolated value
+/// (`NamedRegexLookupSpec::alias_case`) under `:ignoremark` as well.
+// Cost: O(n), n = the length of the text.
+pub fn markless_alias_text(name: &str) -> String {
+    let Some((lhs, rhs)) = name.split_once('=') else {
+        return name.to_string();
+    };
+    let (case, rhs) = split_alias_case(rhs.trim());
+    let case = InterpCallCase {
+        ignore_mark: true,
+        ..case
+    };
+    format!("{lhs}={INTERP_CALL_MARK}{}{rhs}", case.flag())
+}
+
+/// An alias target without its case mark ([`markless_alias_text`]).
+// Cost: O(1).
+fn split_alias_case(rhs: &str) -> (InterpCallCase, &str) {
+    let marked = rhs.strip_prefix(INTERP_CALL_MARK).and_then(|marked| {
+        let mut chars = marked.chars();
+        Some((case_of_flag(chars.next()?)?, chars.as_str()))
+    });
+    marked.unwrap_or((InterpCallCase::default(), rhs))
+}
+
+// Cost: O(1).
+fn case_of_flag(flag: char) -> Option<InterpCallCase> {
+    let (ignore_case, ignore_mark) = match flag {
+        INTERP_CASE_PLAIN => (false, false),
+        INTERP_CASE_I => (true, false),
+        INTERP_CASE_M => (false, true),
+        INTERP_CASE_IM => (true, true),
+        _ => return None,
+    };
+    Some(InterpCallCase {
+        ignore_case,
+        ignore_mark,
+    })
 }
 
 /// Split an interpolation call's atom text into its case flags and the
@@ -55,22 +104,7 @@ pub fn interp_call_text(name: &str, case: InterpCallCase) -> String {
 pub fn parse_interp_call_text(text: &str) -> Option<(InterpCallCase, &str)> {
     let rest = text.strip_prefix(INTERP_CALL_MARK)?;
     let mut chars = rest.chars();
-    let case = match chars.next()? {
-        INTERP_CASE_PLAIN => InterpCallCase::default(),
-        INTERP_CASE_I => InterpCallCase {
-            ignore_case: true,
-            ignore_mark: false,
-        },
-        INTERP_CASE_M => InterpCallCase {
-            ignore_case: false,
-            ignore_mark: true,
-        },
-        INTERP_CASE_IM => InterpCallCase {
-            ignore_case: true,
-            ignore_mark: true,
-        },
-        _ => return None,
-    };
+    let case = case_of_flag(chars.next()?)?;
     let name = chars.as_str();
     name.starts_with('$').then_some((case, name))
 }
@@ -111,6 +145,14 @@ pub struct NamedRegexLookupSpec {
     /// the variable's value, with the case flags its literal matches under
     /// (see `regex_alias_var_call`); `None` for every written call.
     pub interp_call: Option<InterpCallCase>,
+    /// For a call of an interpolated value under an alias (`<name=$var>`,
+    /// `<name={ code }>` and the contextualizers), what its text says of the
+    /// `:i` / `:m` around it ([`markless_alias_text`]); `None` for any other
+    /// call.
+    pub alias_case: Option<InterpCallCase>,
+    /// A call that stands for a regex of an interpolated list
+    /// ([`LISTED_REGEX`]): its captures are the list's own.
+    pub splices_captures: bool,
 }
 
 /// The rule name an action is dispatched under for a call spelled
@@ -333,7 +375,7 @@ pub fn contextualizer_alias_code(rhs: &str) -> Option<String> {
     Some(if rhs.starts_with('@') {
         format!("{{(do {{ {inner} }}).list}}")
     } else {
-        format!("{{{inner}}}")
+        format!("{{$({inner})}}")
     })
 }
 
@@ -370,6 +412,8 @@ fn parse_named_regex_lookup_spec_uncached(name: &str) -> NamedRegexLookupSpec {
             arg_exprs: Vec::new(),
             alias_replaces_original: false,
             interp_call: Some(case),
+            alias_case: None,
+            splices_captures: false,
         };
     }
     let mut raw = name.trim();
@@ -390,7 +434,7 @@ fn parse_named_regex_lookup_spec_uncached(name: &str) -> NamedRegexLookupSpec {
         && !raw[eq_pos + 1..].starts_with('>')
     {
         let lhs = raw[..eq_pos].trim();
-        let rhs = raw[eq_pos + 1..].trim();
+        let (alias_case, rhs) = split_alias_case(raw[eq_pos + 1..].trim());
         // LHS must be a simple identifier (no parens, commas, colons, etc.)
         if !lhs.is_empty() && !lhs.contains('(') && !lhs.contains(',') && !lhs.contains(':') {
             if let Some(stripped) = rhs.strip_prefix('&') {
@@ -431,6 +475,8 @@ fn parse_named_regex_lookup_spec_uncached(name: &str) -> NamedRegexLookupSpec {
                     arg_exprs: Vec::new(),
                     alias_replaces_original: true,
                     interp_call: None,
+                    alias_case: Some(alias_case),
+                    splices_captures: false,
                 };
             } else if let Some(stripped) = rhs.strip_prefix('.') {
                 // <name=.subrule> — call .subrule (non-capturing), capture under name
@@ -454,6 +500,7 @@ fn parse_named_regex_lookup_spec_uncached(name: &str) -> NamedRegexLookupSpec {
     }
 
     let (lookup_name, arg_exprs) = parse_regex_lookup_target(raw);
+    let splices_captures = lookup_name.starts_with(LISTED_REGEX);
     let lookup_sym = crate::symbol::Symbol::intern(&lookup_name);
     let silent_marker_sym =
         crate::symbol::Symbol::intern(&format!("{}{}", SILENT_ACTION_MARKER_PREFIX, lookup_name));
@@ -469,6 +516,8 @@ fn parse_named_regex_lookup_spec_uncached(name: &str) -> NamedRegexLookupSpec {
         arg_exprs,
         alias_replaces_original,
         interp_call: None,
+        alias_case: None,
+        splices_captures,
     }
 }
 

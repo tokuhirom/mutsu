@@ -34,11 +34,10 @@ impl Interpreter {
     /// path. The single decision point: both the candidate resolution and the
     /// closure-scope install must agree on whether the lexical is in play.
     fn resolve_lexical_regex(&mut self, spec: &NamedRegexLookupSpec, pkg: Symbol) -> Option<Value> {
-        if !may_name_lexical_regex(spec) {
+        // `<y=$x>` is an interpolation, which the engine evaluates where the
+        // cursor reaches it.
+        if !may_name_lexical_regex(spec) || spec.alias_case.is_some() {
             return None;
-        }
-        if spec.lookup_name.starts_with('{') {
-            return self.eval_alias_code_regex(&spec.lookup_name);
         }
         let value = self.lookup_lexical_regex(spec)?;
         // An aliased `$var` names the variable, never a rule.
@@ -54,14 +53,11 @@ impl Interpreter {
     /// the env key the reference's sigil implies (see
     /// [`crate::value::RegexClosure`] for the keying convention).
     ///
-    /// With `str_is_pattern`, a Str value is a pattern, as for `<{ code }>`:
-    /// an alias call `<a=$s>` interpolates it (#10673). A `<&$s>` call does
-    /// not -- rakudo refuses to call a Str. An aliased `$var` atom
+    /// A Str is no pattern: rakudo refuses to call one. An aliased `$var` atom
     /// (`spec.interp_call`) matches any value, as its interpolation would
     /// (`Interpreter::interp_call_value`).
     fn lookup_lexical_regex(&self, spec: &NamedRegexLookupSpec) -> Option<Value> {
         let lookup_name = spec.lookup_name.as_str();
-        let str_is_pattern = !spec.token_lookup;
         let bare = lookup_name.trim_start_matches(['&', '$']);
         // `$*dyn` is filed under its twigil-ful name (`*dyn`), which the
         // sigil-less scalar key below already spells.
@@ -106,84 +102,9 @@ impl Interpreter {
                 captured_regex: Some(regex),
                 ..
             } => Some((**regex).clone()),
-            ValueView::Str(s) if str_is_pattern => Some(Value::regex(s.to_string())),
             _ => None,
         }
     }
-
-    /// The Regex a `<name={ code }>` alias matches: `code` run at match time,
-    /// in the caller's env (where a rule's `$*` parameters are bound for its
-    /// match window). A Str result is a pattern, as for `<{ code }>`.
-    // Cost: one run of `code` (its parse is cached by text).
-    fn eval_alias_code_regex(&mut self, block: &str) -> Option<Value> {
-        // The code's result depends on the live env, which no memo key carries.
-        super::regex_arg_purity::note_opaque_read();
-        let code = block.strip_prefix('{')?.strip_suffix('}')?;
-        let (stmts, id) = self.parse_regex_code_cached_with_id(code)?;
-        let env = self.env.clone();
-        let value = match self.run_regex_sub_eval(env, None, |interp| {
-            interp.eval_block_value_cached(&stmts, id)
-        }) {
-            Ok(v) => v,
-            Err(e) => {
-                self.park_regex_code_error(e);
-                return None;
-            }
-        }
-        .into_deref();
-        // A List that reifies as it is read (`@(... .grep(...))`, the `.list`
-        // of a not-yet-run `.map`/`.grep`, #21063) is read whole first.
-        let value = match value.view() {
-            ValueView::Seq(body) => match self.reify_seq_body(&body) {
-                Ok(items) => Value::array(items),
-                Err(e) => {
-                    self.park_regex_code_error(e);
-                    return None;
-                }
-            },
-            _ => value.without_regex_roles(),
-        };
-        // A wrapped regex is a call of itself, which runs the wrappers.
-        let value = if self.regex_value_is_wrapped(&value) {
-            self.interpolated_regex_value(value)
-        } else {
-            value
-        };
-        match value.view() {
-            ValueView::Regex(_) | ValueView::RegexWithAdverbs(_) => Some(value),
-            ValueView::Routine {
-                is_regex: true,
-                captured_regex: Some(regex),
-                ..
-            } => Some((**regex).clone()),
-            ValueView::Str(s) => self
-                .admits_regex_source(&s)
-                .then(|| Value::regex(s.to_string())),
-            // `<x=@(@w)>` / `<x={ @w }>`: an array is an alternation of its
-            // elements, each a pattern; an empty one never matches.
-            ValueView::Array(..) => {
-                // A regex that is more than its source is called by a name
-                // that the pattern's scope binds.
-                let (list, scope) = match self.regexes_by_reference(&value) {
-                    Some((list, scope)) => (list, Some(scope)),
-                    None => (value.clone(), None),
-                };
-                if !self.admits_regex_sources(&list) {
-                    return None;
-                }
-                let pattern = alternation_pattern(
-                    list.as_list_items().unwrap_or_default().iter().map(|elt| match elt.view() {
-                        ValueView::Regex(pat) => pat.to_string(),
-                        ValueView::RegexWithAdverbs(a) => a.pattern.to_string(),
-                        _ => elt.to_string_value(),
-                    }),
-                );
-                Some(Value::regex_closure(std::sync::Arc::new(pattern), scope, None, None, None, None))
-            }
-            _ => None,
-        }
-    }
-
 
     /// Whether this reference actually resolves to a caller-scope Regex.
     /// Unqualified names are eligible for the lexical fallback because
@@ -205,18 +126,8 @@ impl Interpreter {
         arg_values: &[Value],
     ) -> Option<std::sync::Arc<super::regex_token_candidates::TokenCandidates>> {
         let value = self.resolve_lexical_regex(spec, pkg);
-        // `<x=$s>`: the string in `$s` is regex source.
-        let refused = value.is_some()
-            && spec.interp_call.is_none()
-            && spec.lookup_name.strip_prefix('$').is_some_and(|name| {
-                self.env.get(name).is_some_and(|held| {
-                    let held = held.clone().into_deref();
-                    matches!(held.view(), ValueView::Str(_))
-                        && !self.admits_regex_source(&held.to_string_value())
-                })
-            });
         let pattern = match value {
-            Some(value) if !refused => self.instantiate_regex_value_with_args(&value, arg_values),
+            Some(value) => self.instantiate_regex_value_with_args(&value, arg_values),
             _ => None,
         };
         if pattern.is_none()
@@ -474,15 +385,4 @@ impl Interpreter {
 /// nothing.
 pub(super) fn may_name_lexical_regex(spec: &NamedRegexLookupSpec) -> bool {
     spec.token_lookup || spec.lookup_name.starts_with(['$', '{'])
-}
-
-/// `[a|b|…]` over already-rendered patterns; `<!>` for none.
-// Cost: O(total pattern length).
-fn alternation_pattern(patterns: impl Iterator<Item = String>) -> String {
-    let patterns = patterns.collect::<Vec<_>>();
-    if patterns.is_empty() {
-        "<!>".to_string()
-    } else {
-        format!("[{}]", patterns.join("|"))
-    }
 }

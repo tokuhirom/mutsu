@@ -34,41 +34,18 @@ impl Interpreter {
         if !may_be_junction(left) && !may_be_junction(right) {
             return Ok(false);
         }
-        self.thread_infix_operands(name, op, true)
-    }
-
-    /// [`Self::thread_infix`] for an infix that takes its left operand whole.
-    // Cost: as `thread_infix`.
-    #[inline]
-    pub(super) fn thread_infix_right(
-        &mut self,
-        name: &str,
-        op: InfixOp,
-    ) -> Result<bool, RuntimeError> {
-        if !self.stack.last().is_some_and(may_be_junction) {
-            return Ok(false);
-        }
-        self.thread_infix_operands(name, op, false)
+        self.thread_infix_operands(name, op)
     }
 
     // Cost: e calls of `op`, e = eigenstates; O(c) with a user's infix, c = its
     // candidates.
     #[cold]
-    fn thread_infix_operands(
-        &mut self,
-        name: &str,
-        op: InfixOp,
-        left_too: bool,
-    ) -> Result<bool, RuntimeError> {
+    fn thread_infix_operands(&mut self, name: &str, op: InfixOp) -> Result<bool, RuntimeError> {
         let [.., left, right] = self.stack.as_slice() else {
             return Ok(false);
         };
         let (left, right) = (left.clone(), right.clone());
-        let of_left = if left_too {
-            unwrap_junction_value(&left)
-        } else {
-            None
-        };
+        let of_left = unwrap_junction_value(&left);
         let of_right = unwrap_junction_value(&right);
         let over_right = match (&of_left, &of_right) {
             (None, None) => return Ok(false),

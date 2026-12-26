@@ -263,6 +263,13 @@ pub(crate) fn arith_sub(left: Value, right: Value) -> Value {
     {
         return make_duration_real(&value_sub(a, right));
     }
+    // `Real - Duration` has no candidate of its own: both are `Num`s.
+    if let Some(b) = instance_duration_raw_value(&right)
+        && left.is_numeric()
+        && !matches!(left.view(), ValueView::Complex(..))
+    {
+        return Value::num(left.to_f64() - b.to_f64());
+    }
     // DateTime - DateTime => Duration
     if let (Some(l), Some(r)) = (
         instance_datetime_parts(&left),

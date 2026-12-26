@@ -2410,6 +2410,11 @@ pub enum OpCode {
     /// `MakeCapture`/`MakePair` consume the `VarRef` tag inline; this opcode is
     /// the standalone spelling for the one-value case.
     CaptureVarCell,
+    /// The receiver of `$x.list`: a plain number, string or Bool on top of the
+    /// stack becomes the one-item List of the variable's container, so a write
+    /// to the item reaches `$x` (#23413). Any other value stays: its `.list` is
+    /// its own list.
+    ListOfVariable { name_idx: u32, slot: u32 },
     /// Resolve a `WrapVarRef`-tagged top-of-stack `$`-scalar to the shared cell
     /// an `is rw` parameter binds (`capture_rw_arg_cell`): like
     /// [`Self::CaptureVarCell`], but a slot holding a Hash/Array/object is

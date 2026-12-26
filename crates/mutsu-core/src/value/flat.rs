@@ -9,8 +9,10 @@ pub fn is_infinite_range(value: &Value) -> bool {
         | ValueView::RangeExcl(_, end)
         | ValueView::RangeExclStart(_, end)
         | ValueView::RangeExclBoth(_, end) => end == i64::MAX,
-        ValueView::GenericRange { end, .. } => match end.as_ref().view() {
+        ValueView::GenericRange { start, end, .. } => match end.as_ref().view() {
             ValueView::HyperWhatever => true,
+            // No number reaches a `NaN` end.
+            ValueView::Num(n) if n.is_nan() => start.is_numeric(),
             ValueView::Num(n) => n.is_infinite() && n.is_sign_positive(),
             ValueView::Rat(n, d) => d == 0 && n > 0,
             ValueView::FatRat(n, d) => d == 0 && n > 0,

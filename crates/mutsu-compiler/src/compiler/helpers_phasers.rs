@@ -277,7 +277,7 @@ impl Compiler {
     }
 
     fn loop_phaser_body(body: &[Stmt], bare: bool) -> Stmt {
-        if bare {
+        if Self::phaser_shares_scope(body, bare) {
             Stmt::SyntheticBlock(body.to_vec())
         } else {
             Stmt::Block(body.to_vec())

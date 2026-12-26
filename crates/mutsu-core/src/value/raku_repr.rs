@@ -1295,6 +1295,21 @@ fn raku_value_node(v: &Value) -> String {
             {
                 return format!("^{n}");
             }
+            // So is one up to another kind of `Int`: `^True`, `^Less`.
+            if excl_end
+                && !excl_start
+                && plain.0.as_int() == Some(0)
+                && matches!(
+                    end.view(),
+                    ValueView::Bool(_)
+                        | ValueView::Enum {
+                            value: crate::value::EnumValue::Int(_),
+                            ..
+                        }
+                )
+            {
+                return format!("^{}", raku_value(end));
+            }
             let start_repr = match start.view() {
                 ValueView::Whatever | ValueView::HyperWhatever => "-Inf".to_string(),
                 _ => raku_value(start),

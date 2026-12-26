@@ -311,6 +311,9 @@ pub enum RegexAtom {
         /// Parser-produced bodies avoid reparsing the source string while
         /// retaining the existing scratch-interpreter execution model.
         body: Option<std::sync::Arc<Vec<crate::ast::Stmt>>>,
+        /// The atom stands under `:ignoremark`, which holds for a string the
+        /// code answers.
+        markless: bool,
     },
     UnicodeProp {
         name: String,
@@ -409,6 +412,8 @@ pub enum RegexAtom {
         /// result is parsed as regex source, as `<$x>` / `<@x>` do, instead of
         /// matched literally.
         as_regex: bool,
+        /// As for [`RegexAtom::ClosureInterpolation`].
+        markless: bool,
     },
     /// A double-quoted atom (`"x @a[0]"`) the compiler lowered to a qq
     /// thunk (`crate::regex_qq_atoms`) whose result was not installed when

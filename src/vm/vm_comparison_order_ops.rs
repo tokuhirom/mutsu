@@ -180,8 +180,7 @@ impl Interpreter {
             // operand throws X::Numeric::Uninitialized, matching rakudo.
             let (l, r) = version_operands(l, r);
             refuse_mu_operand("<=>", &l, &r)?;
-            crate::vm::vm_comparison_ops::check_type_object_in_ordering_context(&l)?;
-            crate::vm::vm_comparison_ops::check_type_object_in_ordering_context(&r)?;
+            crate::vm::vm_comparison_ops::check_numeric_operand_pair(&l, &r, "Real")?;
             if let Some(failure) = crate::runtime::utils::lazy_operand_failure(&l)
                 .or_else(|| crate::runtime::utils::lazy_operand_failure(&r))
             {
@@ -195,12 +194,20 @@ impl Interpreter {
             }
             // NaN <=> anything produces Nil (unordered)
             if is_nan_value(&l) || is_nan_value(&r) {
+                if let Some(failure) = crate::runtime::utils::operand_pair_failure(&l, &r) {
+                    return Ok(failure);
+                }
                 return Ok(Value::NIL);
             }
             // Complex <=> Real: check $*TOLERANCE for imaginary part
             let l = vm.coerce_complex_to_real_if_tolerant(&l)?;
             let r = vm.coerce_complex_to_real_if_tolerant(&r)?;
             let (l, r) = moments_as_numbers(l, r);
+            let count = |v: Value| match v.descalarize().view() {
+                ValueView::Hash(_) => crate::runtime::coerce_to_numeric(v),
+                _ => v,
+            };
+            let (l, r) = (count(l), count(r));
             let ord = crate::vm::vm_comparison_ops::numeric_spaceship_ordering(&l, &r)?;
             Ok(runtime::make_order(ord))
         })
@@ -408,6 +415,9 @@ impl Interpreter {
         if let Some(order) = self.cmp_lazy_lists(&left, &right)? {
             return Ok(order);
         }
+        if let Some(order) = crate::value::compare::compare_as_text(&left, &right) {
+            return Ok(runtime::make_order(order));
+        }
         // Two lists compare element by element with `cmp`, which warns about an
         // undefined element; the pure order below cannot.
         if let (Some(a), Some(b)) = (get_list_elements(&left), get_list_elements(&right))
@@ -576,18 +586,30 @@ impl Interpreter {
         Ok(runtime::make_order(ord))
     }
 
-    /// The refusal of a string-ordering operator whose every candidate wants
-    /// defined operands (`coll`, `unicmp`).
-    // Cost: O(1).
-    fn refuse_undefined_strings(op: &str, left: &Value, right: &Value) -> Result<(), RuntimeError> {
+    /// The refusal of a string-ordering operator (`coll`, `unicmp`) whose
+    /// candidates want two defined `Cool` operands or two `Pair`s.
+    // Cost: O(m), m = the MRO of an operand's class.
+    fn refuse_unordered_strings(
+        &mut self,
+        op: &str,
+        left: &Value,
+        right: &Value,
+    ) -> Result<(), RuntimeError> {
         use crate::vm::vm_undefined_operands::is_undefined_operand;
-        if is_undefined_operand(left) || is_undefined_operand(right) {
-            return Err(crate::runtime::undefined_numeric::routine_no_match(
-                &format!("infix:<{op}>"),
-                &[left.clone(), right.clone()],
-            ));
+        let is_pair =
+            |v: &Value| matches!(v.view(), ValueView::Pair(..) | ValueView::ValuePair(..));
+        let fits = !is_undefined_operand(left)
+            && !is_undefined_operand(right)
+            && ((is_pair(left) && is_pair(right))
+                || (self.type_matches_value("Cool", left)
+                    && self.type_matches_value("Cool", right)));
+        if fits {
+            return Ok(());
         }
-        Ok(())
+        Err(crate::runtime::undefined_numeric::routine_no_match(
+            &format!("infix:<{op}>"),
+            &[left.clone(), right.clone()],
+        ))
     }
 
     /// A concrete, non-`Real` user object whose class defines `Str` or
@@ -634,7 +656,8 @@ impl Interpreter {
             self.stack.push(value);
             return Ok(());
         }
-        Self::refuse_undefined_strings("coll", &left, &right)?;
+        let (left, right) = (left.into_deref(), right.into_deref());
+        self.refuse_unordered_strings("coll", &left, &right)?;
         self.reify_map_grep_seq(&left)?;
         self.reify_map_grep_seq(&right)?;
         let left_s = Self::stringify_compare_operand(&left)?;
@@ -658,7 +681,8 @@ impl Interpreter {
             self.stack.push(value);
             return Ok(());
         }
-        Self::refuse_undefined_strings("unicmp", &left, &right)?;
+        let (left, right) = (left.into_deref(), right.into_deref());
+        self.refuse_unordered_strings("unicmp", &left, &right)?;
         self.reify_map_grep_seq(&left)?;
         self.reify_map_grep_seq(&right)?;
         let left_s = Self::stringify_compare_operand(&left)?;
@@ -1046,6 +1070,15 @@ pub(super) fn moments_as_numbers(left: Value, right: Value) -> (Value, Value) {
     )
 }
 
+/// The number of an enum value; any other value as it is.
+// Cost: O(1).
+fn enum_number(value: &Value) -> Value {
+    match value.view() {
+        ValueView::Enum { value: number, .. } => number.to_value(),
+        _ => value.clone(),
+    }
+}
+
 pub(super) fn spaceship_ordering(left: &Value, right: &Value) -> std::cmp::Ordering {
     // Unwrap Mixin for comparison
     // The Mixin and Bool probes read the tag only (ADR-22594).
@@ -1215,7 +1248,8 @@ pub(super) fn spaceship_ordering(left: &Value, right: &Value) -> std::cmp::Order
                 && !is_range_value(left)
                 && get_list_elements(left).is_none() =>
         {
-            let as_range = Value::generic_range(left.clone(), left.clone(), false, false);
+            let left = enum_number(left);
+            let as_range = Value::generic_range(left.clone(), left, false, false);
             range_cmp(&as_range, right)
         }
         // Range cmp Real (where Real is not a list/range)
@@ -1224,7 +1258,8 @@ pub(super) fn spaceship_ordering(left: &Value, right: &Value) -> std::cmp::Order
                 && !is_range_value(right)
                 && get_list_elements(right).is_none() =>
         {
-            let as_range = Value::generic_range(right.clone(), right.clone(), false, false);
+            let right = enum_number(right);
+            let as_range = Value::generic_range(right.clone(), right, false, false);
             range_cmp(left, &as_range)
         }
         // List/Array cmp (including Range vs List: expand range to list)

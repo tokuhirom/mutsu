@@ -112,10 +112,12 @@ pub(crate) fn is_lazy_count_source(target: &Value) -> bool {
     }
 }
 
+/// Whether a Range with the end `v` runs on: `NaN` counts, since no number
+/// reaches it.
 fn is_infinite_endpoint(v: &Value) -> bool {
     match v.view() {
         ValueView::Whatever | ValueView::HyperWhatever => true,
-        ValueView::Num(n) => n.is_infinite(),
+        ValueView::Num(n) => n.is_infinite() || n.is_nan(),
         ValueView::Rat(n, d) => d == 0 && n != 0,
         ValueView::FatRat(n, d) => d == 0 && n != 0,
         _ => {
@@ -151,6 +153,17 @@ pub(crate) fn is_infinite_range(value: &Value) -> bool {
         | ValueView::RangeExclStart(start, end)
         | ValueView::RangeExclBoth(start, end) => end == i64::MAX || start == i64::MIN,
         ValueView::GenericRange { start, end, .. } => {
+            // The end of `"a" .. NaN` is no bound of numbers, nor is the start
+            // of `NaN .. v1`.
+            let nan = |v: &Value| matches!(v.view(), ValueView::Num(n) if n.is_nan());
+            let is_number = |v: &Value| {
+                v.is_numeric()
+                    || matches!(v.view(), ValueView::Bool(_) | ValueView::Enum { .. })
+                    || crate::builtins::arith::is_duration(v)
+            };
+            if nan(end) && !is_number(start) || nan(start) && !is_number(end) {
+                return false;
+            }
             if !(is_infinite_endpoint(start) || is_infinite_endpoint(end)) {
                 return false;
             }

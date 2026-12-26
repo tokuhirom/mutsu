@@ -1,4 +1,5 @@
 use super::vm_control_ops::ForLoopSpec;
+use super::vm_for_loop_growth::GrowingSource;
 use super::vm_for_loop_map_grep::MapGrepStream;
 use super::*;
 use crate::opcode::FailedSource;
@@ -447,6 +448,13 @@ impl Interpreter {
         {
             iterable = source;
         }
+        // `for @a.kv`, `for @a.values` and the like (the loops
+        // `ForItemIter::Live` does not read) go on with what the body pushed.
+        let mut growth = if spec.threaded || spec.collect {
+            None
+        } else {
+            GrowingSource::watch(&iterable)
+        };
         iterable = self.own_seq_for_loop(iterable)?;
         iterable = self.reify_or_consume_seq_target(iterable, "for")?;
         // A plain Array bound one element per iteration is iterated in place,
@@ -687,10 +695,24 @@ impl Interpreter {
                 compiled_fns,
                 resume,
             )?;
-            let Some(name) = live_src else { break };
             if !completed {
                 break;
             }
+            if let Some(growth) = &mut growth {
+                // The next iteration: a loop over several items at a time counts
+                // the groups.
+                let arity = if spec.chunks_items() {
+                    spec.arity.max(1) as usize
+                } else {
+                    1
+                };
+                resume = all_items.len().div_ceil(arity);
+                if !growth.extend(&mut all_items) {
+                    break;
+                }
+                continue;
+            }
+            let Some(name) = live_src else { break };
             // Re-read the live source array. In the single-store model `@a` is
             // authoritative in its local slot (the env copy can be stale), so try
             // the local slot first (the compiler-baked slot §1.5, else by name),

@@ -910,7 +910,7 @@ impl Interpreter {
             // `Range`'s constructor is not a native `new` row: build it the
             // way a Range subclass's own `.new` does.
             let built = if qualifier == "Range" {
-                Self::range_new_late(&args)
+                self.range_new_late(&args)
             } else {
                 self.dispatch_new(Value::package(Symbol::intern(qualifier)), args.clone())
             };
@@ -1421,7 +1421,7 @@ impl Interpreter {
                 // See the instance form: `Range`'s constructor is not a native
                 // `new` row.
                 let built = if qualifier == "Range" {
-                    Self::range_new_late(&args)
+                    self.range_new_late(&args)
                 } else {
                     self.dispatch_new(Value::package(Symbol::intern(qualifier)), args.clone())
                 };

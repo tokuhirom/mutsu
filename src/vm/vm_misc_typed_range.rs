@@ -129,218 +129,61 @@ impl Interpreter {
         }
     }
 
-    fn range_endpoints(&self, left: Value, right: Value) -> Result<(Value, Value), RuntimeError> {
-        // Rakudo throws a `Failure` at the end of a number's range here, and any
-        // other one when the range is first read.
-        Self::unhandled_failure_error(&left)?;
-        Self::unhandled_failure_error(&right)?;
-        let open = |v: &Value| matches!(v.view(), ValueView::Whatever | ValueView::HyperWhatever);
-        // `*..4` is the value `-Inf..4` is, and `*..*` is `-Inf..Inf`.
-        // The endpoints are checked with the star, which leaves a string end a
-        // string: `*.."5"` runs up to "5", where `-Inf.."5"` runs up to 5.
-        let from_star = open(&left);
-        let right = if from_star && open(&right) {
-            Value::num(f64::INFINITY)
-        } else {
-            right
-        };
-        let (left, right) =
-            checked_range_endpoints(left, right, |im| self.complex_im_is_negligible(im))?;
-        let left = if from_star {
-            Value::num(f64::NEG_INFINITY)
-        } else {
-            left
-        };
-        Ok((left, right))
-    }
-
-    /// Build a Range value from an operator name (`..`, `..^`, `^..`, `^..^`)
-    /// and already-evaluated endpoints. Shared by the dedicated range opcodes
-    /// (which pop `left`/`right` off the stack) and metaop bases like `Z..` /
-    /// `X..^`, which hand endpoints in directly.
+    /// The Range an operator name (`..`, `..^`, `^..`, `^..^`) builds from two
+    /// evaluated ends: the metaop bases `Z..`, `X..^`.
+    // Cost: that of `range_between`.
     pub(crate) fn build_range_value_for_op(
-        &self,
+        &mut self,
         op: &str,
         left: Value,
         right: Value,
     ) -> Result<Value, RuntimeError> {
-        match op {
-            ".." => self.build_range_value(left, right),
-            "..^" => self.build_range_excl_value(left, right),
-            "^.." => self.build_range_excl_start_value(left, right),
-            "^..^" => self.build_range_excl_both_value(left, right),
-            _ => unreachable!("build_range_value_for_op called with non-range op: {op}"),
-        }
+        self.range_between(left, right, op.starts_with('^'), op.ends_with('^'))
     }
 
-    fn build_range_value(&self, left: Value, right: Value) -> Result<Value, RuntimeError> {
-        let written = written_ends(&left, &right);
-        let (left, right) = self.range_endpoints(left, right)?;
-        let result = match (left.view(), right.view()) {
-            (ValueView::Int(a), ValueView::Int(b)) => int_range(a, b, false, false),
-            (ValueView::Int(a), ValueView::Num(b)) if b.is_infinite() && b.is_sign_positive() => {
-                Value::range(a, i64::MAX)
-            }
-            (ValueView::Int(a), ValueView::Whatever) => Value::range(a, i64::MAX),
-            (ValueView::Int(a), ValueView::HyperWhatever) => Value::range(a, i64::MAX),
-            // A `-Inf` start is NOT collapsed to the i64::MIN sentinel: such a
-            // range iterates its `-Inf` start ad infinitum (`-Inf+1 == -Inf`),
-            // so it must stay a GenericRange preserving the `Num` endpoint. The
-            // i64 sentinel would instead count up from i64::MIN, yielding bogus
-            // integers (`(-Inf..0).map` would give i64::MIN+n, not -Inf).
-            (ValueView::Num(a), ValueView::Int(_)) if a.is_infinite() && a.is_sign_negative() => {
-                Value::generic_range(left.clone(), right.clone(), false, false)
-            }
-            (ValueView::Str(a), ValueView::Whatever) => Value::generic_range(
-                Value::str_arc(a.clone()),
-                Value::HYPER_WHATEVER,
-                false,
-                false,
-            ),
-            (ValueView::Str(a), ValueView::HyperWhatever) => Value::generic_range(
-                Value::str_arc(a.clone()),
-                Value::HYPER_WHATEVER,
-                false,
-                false,
-            ),
-            (ValueView::Str(a), ValueView::Str(b)) => Value::generic_range(
-                Value::str_arc(a.clone()),
-                Value::str_arc(b.clone()),
-                false,
-                false,
-            ),
-            (_, _) if left.is_numeric() && right.is_numeric() => {
-                Value::generic_range(left.clone(), right.clone(), false, false)
-            }
-            (ValueView::Str(a), _) if right.is_numeric() => {
-                Value::generic_range(Value::str_arc(a.clone()), right.clone(), false, false)
-            }
-            // WhateverCode endpoint: e.g. 0..*-2
-            (_, ValueView::Sub(_)) | (ValueView::Sub(_), _) => {
-                Value::generic_range(left.clone(), right.clone(), false, false)
-            }
-            _ => Value::generic_range(left.clone(), right.clone(), false, false),
-        };
-        Ok(with_written_ends(result, written))
+    // Cost: that of `range_between`.
+    fn exec_range_op(
+        &mut self,
+        excludes_min: bool,
+        excludes_max: bool,
+    ) -> Result<(), RuntimeError> {
+        let right = self.stack.pop().unwrap();
+        let left = self.stack.pop().unwrap();
+        let range = self.range_between(left, right, excludes_min, excludes_max)?;
+        self.stack.push(range);
+        Ok(())
     }
 
-    fn build_range_excl_value(&self, left: Value, right: Value) -> Result<Value, RuntimeError> {
-        let written = written_ends(&left, &right);
-        let (left, right) = self.range_endpoints(left, right)?;
-        let result = match (left.view(), right.view()) {
-            (ValueView::Int(a), ValueView::Int(b)) => int_range(a, b, false, true),
-            (_, _) if left.is_numeric() || right.is_numeric() => {
-                Value::generic_range(left.clone(), right.clone(), false, true)
-            }
-            _ => Value::generic_range(left.clone(), right.clone(), false, true),
-        };
-        Ok(with_written_ends(result, written))
-    }
-
-    fn build_range_excl_start_value(
-        &self,
-        left: Value,
-        right: Value,
-    ) -> Result<Value, RuntimeError> {
-        let written = written_ends(&left, &right);
-        let (left, right) = self.range_endpoints(left, right)?;
-        let result = match (left.view(), right.view()) {
-            (ValueView::Int(a), ValueView::Int(b)) => int_range(a, b, true, false),
-            (_, _) if left.is_numeric() || right.is_numeric() => {
-                Value::generic_range(left.clone(), right.clone(), true, false)
-            }
-            _ => Value::generic_range(left.clone(), right.clone(), true, false),
-        };
-        Ok(with_written_ends(result, written))
-    }
-
-    fn build_range_excl_both_value(
-        &self,
-        left: Value,
-        right: Value,
-    ) -> Result<Value, RuntimeError> {
-        let written = written_ends(&left, &right);
-        let (left, right) = self.range_endpoints(left, right)?;
-        let result = match (left.view(), right.view()) {
-            (ValueView::Int(a), ValueView::Int(b)) => int_range(a, b, true, true),
-            (_, _) if left.is_numeric() || right.is_numeric() => {
-                Value::generic_range(left.clone(), right.clone(), true, true)
-            }
-            _ => Value::generic_range(left.clone(), right.clone(), true, true),
-        };
-        Ok(with_written_ends(result, written))
-    }
-
-    // Cost: O(s + d), s = string endpoint length; d = caller depth for Complex coercion.
+    // Cost: that of `range_between`, for each eigenstate of a Junction.
     pub(super) fn exec_make_range_op(&mut self) -> Result<(), RuntimeError> {
         if self.thread_infix("infix:<..>", Self::exec_make_range_op)? {
             return Ok(());
         }
-        let right = self.stack.pop().unwrap();
-        let left = self.stack.pop().unwrap();
-        let right = self.fetch_proxy_operand(right)?;
-        let left = self.fetch_proxy_operand(left)?;
-        let (left, right) = (
-            self.numify_container_endpoint(left)?,
-            self.numify_container_endpoint(right)?,
-        );
-        let result = self.build_range_value(left, right)?;
-        self.stack.push(result);
-        Ok(())
+        self.exec_range_op(false, false)
     }
 
-    // Cost: O(s + d), s = string endpoint length; d = caller depth for Complex coercion.
+    // Cost: as `exec_make_range_op`.
     pub(super) fn exec_make_range_excl_op(&mut self) -> Result<(), RuntimeError> {
         if self.thread_infix("infix:<..^>", Self::exec_make_range_excl_op)? {
             return Ok(());
         }
-        let right = self.stack.pop().unwrap();
-        let left = self.stack.pop().unwrap();
-        let right = self.fetch_proxy_operand(right)?;
-        let left = self.fetch_proxy_operand(left)?;
-        let (left, right) = (
-            self.numify_container_endpoint(left)?,
-            self.numify_container_endpoint(right)?,
-        );
-        let result = self.build_range_excl_value(left, right)?;
-        self.stack.push(result);
-        Ok(())
+        self.exec_range_op(false, true)
     }
 
-    // Cost: O(s + d), s = string endpoint length; d = caller depth for Complex coercion.
+    // Cost: as `exec_make_range_op`.
     pub(super) fn exec_make_range_excl_start_op(&mut self) -> Result<(), RuntimeError> {
         if self.thread_infix("infix:<^..>", Self::exec_make_range_excl_start_op)? {
             return Ok(());
         }
-        let right = self.stack.pop().unwrap();
-        let left = self.stack.pop().unwrap();
-        let right = self.fetch_proxy_operand(right)?;
-        let left = self.fetch_proxy_operand(left)?;
-        let (left, right) = (
-            self.numify_container_endpoint(left)?,
-            self.numify_container_endpoint(right)?,
-        );
-        let result = self.build_range_excl_start_value(left, right)?;
-        self.stack.push(result);
-        Ok(())
+        self.exec_range_op(true, false)
     }
 
-    // Cost: O(s + d), s = string endpoint length; d = caller depth for Complex coercion.
+    // Cost: as `exec_make_range_op`.
     pub(super) fn exec_make_range_excl_both_op(&mut self) -> Result<(), RuntimeError> {
         if self.thread_infix("infix:<^..^>", Self::exec_make_range_excl_both_op)? {
             return Ok(());
         }
-        let right = self.stack.pop().unwrap();
-        let left = self.stack.pop().unwrap();
-        let right = self.fetch_proxy_operand(right)?;
-        let left = self.fetch_proxy_operand(left)?;
-        let (left, right) = (
-            self.numify_container_endpoint(left)?,
-            self.numify_container_endpoint(right)?,
-        );
-        let result = self.build_range_excl_both_value(left, right)?;
-        self.stack.push(result);
-        Ok(())
+        self.exec_range_op(true, true)
     }
 }
 
@@ -421,16 +264,51 @@ pub(crate) fn range_of_endpoints(
 ) -> Result<Value, RuntimeError> {
     let written = written_ends(&left, &right);
     let (left, right) = checked_range_endpoints(left, right, |im| im == 0.0)?;
-    let range = match (left.view(), right.view()) {
+    Ok(with_written_ends(
+        plain_range(left, right, excludes_min, excludes_max),
+        written,
+    ))
+}
+
+/// The Range of two ends that are settled (`vm_range_ends`), an allomorph
+/// among them being the end it shows.
+// Cost: O(1).
+pub(super) fn settled_range(
+    left: Value,
+    right: Value,
+    excludes_min: bool,
+    excludes_max: bool,
+) -> Value {
+    let written = written_ends(&left, &right);
+    let number = |end: Value| match end.view() {
+        ValueView::Mixin(inner, _) if crate::value::types::is_built_in_number(inner) => {
+            runtime::coerce_to_numeric(end)
+        }
+        _ => end,
+    };
+    with_written_ends(
+        plain_range(number(left), number(right), excludes_min, excludes_max),
+        written,
+    )
+}
+
+/// The Range value of two ends, as compact as they allow.
+// Cost: O(1).
+fn plain_range(left: Value, right: Value, excludes_min: bool, excludes_max: bool) -> Value {
+    let inclusive = !excludes_min && !excludes_max;
+    match (left.view(), right.view()) {
         (ValueView::Int(a), ValueView::Int(b)) => int_range(a, b, excludes_min, excludes_max),
-        (ValueView::Int(a), ValueView::Num(b))
-            if b == f64::INFINITY && !excludes_min && !excludes_max =>
-        {
+        (ValueView::Int(a), ValueView::Num(b)) if b == f64::INFINITY && inclusive => {
             Value::range(a, i64::MAX)
         }
+        (ValueView::Int(a), ValueView::Whatever | ValueView::HyperWhatever) if inclusive => {
+            Value::range(a, i64::MAX)
+        }
+        (ValueView::Str(_), ValueView::Whatever) if inclusive => {
+            Value::generic_range(left, Value::HYPER_WHATEVER, false, false)
+        }
         _ => Value::generic_range(left, right, excludes_min, excludes_max),
-    };
-    Ok(with_written_ends(range, written))
+    }
 }
 
 /// Check if a range endpoint is invalid (Range, Complex, Seq, etc.) and return

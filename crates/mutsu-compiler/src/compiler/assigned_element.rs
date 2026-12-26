@@ -127,6 +127,71 @@ fn names_same_elements_again(index: &Expr) -> bool {
     })
 }
 
+/// Whether the value of `expr` may be a container that a call or the
+/// subscript of an object answered.
+// Cost: O(n), n = the expressions `expr` chooses from.
+// ast-walkers: allow -- it follows the operands that are the value of `expr`
+fn may_answer_container(expr: &Expr) -> bool {
+    match expr {
+        Expr::Call { .. }
+        | Expr::UserRoutineCall { .. }
+        | Expr::CallOn { .. }
+        | Expr::MethodCall { .. } => true,
+        Expr::Index { target, .. } => {
+            !matches!(target.as_ref(), Expr::ArrayVar(_) | Expr::HashVar(_))
+        }
+        Expr::Grouped(inner) => may_answer_container(inner),
+        Expr::Ternary {
+            then_expr,
+            else_expr,
+            ..
+        } => may_answer_container(then_expr) || may_answer_container(else_expr),
+        Expr::Binary {
+            left,
+            op:
+                TokenKind::OrOr
+                | TokenKind::SlashSlash
+                | TokenKind::AndAnd
+                | TokenKind::OrWord
+                | TokenKind::AndWord,
+            right,
+            ..
+        } => may_answer_container(left) || may_answer_container(right),
+        Expr::DoBlock { body, .. } | Expr::Try { body, .. } => body_may_answer_container(body),
+        Expr::DoStmt(stmt) => stmt_may_answer_container(stmt),
+        _ => false,
+    }
+}
+
+/// [`may_answer_container`] of the last statement of `body`.
+// Cost: O(n), n = the statements and expressions the value is chosen from.
+fn body_may_answer_container(body: &[Stmt]) -> bool {
+    crate::ast::last_value_stmt(body, crate::ast::TailSkip::Markers)
+        .is_some_and(stmt_may_answer_container)
+}
+
+/// [`may_answer_container`] of the value of `stmt`.
+// Cost: O(n), n = the statements and expressions the value is chosen from.
+// ast-walkers: allow -- the places a statement takes its value from
+fn stmt_may_answer_container(stmt: &Stmt) -> bool {
+    match stmt {
+        Stmt::Expr(expr) => may_answer_container(expr),
+        Stmt::Call { .. } => true,
+        Stmt::If {
+            then_branch,
+            else_branch,
+            ..
+        } => body_may_answer_container(then_branch) || body_may_answer_container(else_branch),
+        Stmt::Given { body, .. }
+        | Stmt::When { body, .. }
+        | Stmt::Default(body)
+        | Stmt::Block(body)
+        | crate::ast::sequence!(body) => body.iter().any(stmt_may_answer_container),
+        Stmt::Label { stmt, .. } => stmt_may_answer_container(stmt),
+        _ => false,
+    }
+}
+
 /// Whether `name` is the name of a public method, without a sigil.
 // Cost: O(1).
 fn is_method_name(name: &str) -> bool {
@@ -278,6 +343,30 @@ impl Compiler {
             && Self::for_index_is_slice(index.peel_parens())
         {
             self.mark_trailing_index_as_invocant_ref(expr, false, true, false);
+        }
+    }
+
+    /// The body of a routine just compiled: one that is neither `is rw` nor
+    /// `is raw` hands back the value of a container that its last statement
+    /// answers (#24580). An expression statement did so by itself
+    /// (`compile_routine_tail_expr`).
+    // Cost: O(n), n = the statements and expressions the value is chosen from.
+    pub(super) fn finish_routine_value(&mut self, body: &[Stmt]) {
+        if self.is_routine
+            && !self.rw_tail
+            && let Some(last) = crate::ast::last_value_stmt(body, crate::ast::TailSkip::Markers)
+            && !matches!(last, Stmt::Expr(_))
+            && stmt_may_answer_container(last)
+        {
+            self.code.emit(OpCode::DerefContainer);
+        }
+    }
+
+    /// Read the container the value on the stack, of `expr`, may be.
+    // Cost: O(n), n = the expressions `expr` chooses from.
+    pub(super) fn return_value_of(&mut self, expr: &Expr) {
+        if may_answer_container(expr) {
+            self.code.emit(OpCode::DerefContainer);
         }
     }
 

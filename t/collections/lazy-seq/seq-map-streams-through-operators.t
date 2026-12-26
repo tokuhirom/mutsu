@@ -3,7 +3,7 @@ use Test;
 # `Z`, `X` and the list routines read a `.map` nothing has read yet as their
 # result is read (#24307).
 
-plan 35;
+plan 44;
 
 my $n;
 sub counted($to) { $n = 0; (1..$to).map({ $n++; $_ }) }
@@ -74,4 +74,26 @@ is-deeply squish((1, 1, 2).map({ $n++; $_ })).List, (1, 2), 'squish';
     @log = ();
     @r = zip((1..3).map({ @log.push: $_; $_ }), 1..2, :with({ @log.push: 'w'; $^a + $^b }));
     is @log.join(' '), '1 w 2 w 3', 'a :with callable runs between the reads';
+}
+
+# A whole read builds the rows at once (#24570).
+{
+    my @log;
+    my sub logged(*@list) { @list.map({ @log.push: $_; $_ }) }
+    my @r = logged(1, 2) X <a b> X (7, 8);
+    is @r.elems, 8, 'X of three operands gives every row';
+    is-deeply @r[3], (1, 'b', 8), '... the last operand fastest';
+    @r = flat(logged(1, 2).map({ [$_, (3, 4)] }), [5, (6, 7)], $(8, 9));
+    is-deeply @r, [1, $(3, 4), 2, $(3, 4), 5, $(6, 7), $(8, 9)], 'flat keeps the itemized lists';
+    @r = <a b> X~ logged(1, 2);
+    is-deeply @r, [<a1 a2 b1 b2>], 'X~ combines the rows';
+    my %h = logged(<a b>) Z=> 1..2;
+    is-deeply %h, {:1a, :2b}, 'Z=> fills a hash';
+    @log = ();
+    my \rows = logged(1..5) Z 1..3;
+    is-deeply rows.cache[0], (1, 1), 'a row is read';
+    is-deeply @log, [1], '... which runs the callback once';
+    @r = rows;
+    is-deeply @r, [(1, 1), (2, 2), (3, 3)], '... and then all of them';
+    is-deeply @log, [1, 2, 3, 4], '... each element once';
 }

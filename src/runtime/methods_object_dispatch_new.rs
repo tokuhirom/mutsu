@@ -1129,7 +1129,7 @@ impl Interpreter {
                 let mut attrs = HashMap::new();
                 attrs.insert(
                     crate::builtins::native_base::RANGE_PAYLOAD.to_string(),
-                    Self::range_new_late(&args)?,
+                    self.range_new_late(&args)?,
                 );
                 return Ok(Value::make_instance(*class_name, attrs));
             }

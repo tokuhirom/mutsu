@@ -185,26 +185,14 @@ impl RuntimeError {
     /// Create a Failure value wrapping an X::Numeric::DivideByZero exception.
     /// In Raku, `div` and `%` by zero return a Failure (lazy exception)
     /// instead of throwing immediately.
+    // Cost: O(n), n = chars of the numerator.
     pub fn divide_by_zero_failure(numerator: Option<Value>, using: Option<&str>) -> Value {
+        let error = Self::numeric_divide_by_zero_build(numerator, using, None);
         let mut attrs = HashMap::new();
-        let mut msg = "Attempt to divide".to_string();
-        if let Some(ref n) = numerator {
-            msg.push_str(&format!(" {} by zero", n.to_string_value()));
-        } else {
-            msg.push_str(" by zero");
+        if let Some(exception) = error.exception {
+            attrs.insert("exception".to_string(), *exception);
         }
-        if let Some(u) = using {
-            msg.push_str(&format!(" using {}", u));
-            attrs.insert("using".to_string(), Value::str_from(u));
-        }
-        attrs.insert("message".to_string(), Value::str_from(&msg));
-        if let Some(n) = numerator {
-            attrs.insert("numerator".to_string(), n);
-        }
-        let ex = Value::make_instance(crate::sym!("X::Numeric::DivideByZero"), attrs);
-        let mut failure_attrs = HashMap::new();
-        failure_attrs.insert("exception".to_string(), ex);
-        Value::make_instance(crate::sym!("Failure"), failure_attrs)
+        Value::make_instance(crate::sym!("Failure"), attrs)
     }
 
     /// Split a message written in the `"X::Type: text"` convention into its

@@ -134,34 +134,20 @@ impl Interpreter {
         Ok(())
     }
 
-    pub(super) fn exec_bool_bit_or_op(&mut self) {
+    /// `?|`, `?&` and `?^`: the operator over the operands' `Bool`, a user
+    /// `Bool` method and a Regex's match against `$_` included.
+    // Cost: as `eval_truthy_result` of the two operands.
+    pub(super) fn exec_bool_bitop(
+        &mut self,
+        op: crate::builtins::BitOp,
+    ) -> Result<(), RuntimeError> {
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
-        self.stack.push(crate::builtins::bool_bitop(
-            &left,
-            &right,
-            crate::builtins::BitOp::Or,
-        ));
-    }
-
-    pub(super) fn exec_bool_bit_and_op(&mut self) {
-        let right = self.stack.pop().unwrap();
-        let left = self.stack.pop().unwrap();
-        self.stack.push(crate::builtins::bool_bitop(
-            &left,
-            &right,
-            crate::builtins::BitOp::And,
-        ));
-    }
-
-    pub(super) fn exec_bool_bit_xor_op(&mut self) {
-        let right = self.stack.pop().unwrap();
-        let left = self.stack.pop().unwrap();
-        self.stack.push(crate::builtins::bool_bitop(
-            &left,
-            &right,
-            crate::builtins::BitOp::Xor,
-        ));
+        let left = Value::truth(self.eval_truthy_result(&left)?);
+        let right = Value::truth(self.eval_truthy_result(&right)?);
+        self.stack
+            .push(crate::builtins::bool_bitop(&left, &right, op));
+        Ok(())
     }
 
     /// String bitwise AND (~&): AND corresponding codepoints of two strings.

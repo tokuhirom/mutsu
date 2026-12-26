@@ -11,7 +11,9 @@ use super::vm_zip_rows::zip_operand_list;
 use super::*;
 use crate::compiled_operator::MetaKind;
 use crate::core_ext::LazyListLazyPipeCtorsExt;
-use crate::value::{PipeAdaptor, PullOperand, RowCombine, SeqBody, SeqSource, SeqView};
+use crate::value::{
+    IndexTransform, PipeAdaptor, PullOperand, RowCombine, SeqBody, SeqSource, SeqView,
+};
 
 /// The body of `value`, a `.map` / `.grep` Seq nothing has read.
 // Cost: O(1).
@@ -157,68 +159,153 @@ impl Interpreter {
         }
     }
 
-    /// Before the row or `flat` stage `list` is read to its end: run a
-    /// `.map` / `.grep` it reads in one bulk loop, as far as the stage reads
-    /// it, where the order of the calls stays the same. The stage then steps
-    /// over the elements the Seq keeps.
-    // Cost: O(p) for p operands, plus the callback calls the stage would make.
-    pub(super) fn run_operands_ahead(&mut self, list: &LazyList) -> Result<(), RuntimeError> {
-        let (sources, rows) = {
-            let Some(spec) = &list.lazy_pipe else {
-                return Ok(());
-            };
-            let spec = spec
+    /// Every element of the unread row or `flat` stage `list`: the `.map` /
+    /// `.grep` it reads runs in one bulk loop, as far as the stage reads it,
+    /// and the elements are combined here. `None` when that would change the
+    /// order of the calls; the stage is then stepped (over the elements the
+    /// Seq keeps, when only the flattening declines).
+    // Cost: the callback calls the stage would make, plus O(e + r), e =
+    // elements of the operands, r = rows (one operator call each).
+    pub(super) fn whole_rows(
+        &mut self,
+        list: &LazyList,
+    ) -> Option<Result<Vec<Value>, RuntimeError>> {
+        let (operands, combine, zip) = {
+            let spec = list
+                .lazy_pipe
+                .as_ref()?
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            match spec.adaptor.as_deref() {
-                // The parts are read one after another.
-                Some(PipeAdaptor::Concat { parts, .. }) => (parts.clone(), None),
-                Some(PipeAdaptor::Zip { operands, combine }) => {
-                    let Some(sources) = sources_of(operands, combine) else {
-                        return Ok(());
-                    };
-                    (sources, Some(true))
-                }
-                Some(PipeAdaptor::Cross {
-                    operands, combine, ..
-                }) => {
-                    let Some(sources) = sources_of(operands, combine) else {
-                        return Ok(());
-                    };
-                    (sources, Some(false))
-                }
-                _ => return Ok(()),
+            if spec.source_idx != 0 || spec.done {
+                return None;
             }
-        };
-        let Some(zip) = rows else {
-            for body in sources.iter().filter_map(kept_body) {
-                self.pull_seq_body(&body)?;
+            match spec.adaptor.as_deref()? {
+                PipeAdaptor::Concat { parts, part: 0, .. } => {
+                    let parts = parts.clone();
+                    drop(spec);
+                    return self.whole_parts(&parts).transpose();
+                }
+                PipeAdaptor::Zip { operands, combine } => {
+                    (sources_of(operands, combine)?, combine.clone(), true)
+                }
+                PipeAdaptor::Cross {
+                    operands,
+                    combine,
+                    started: false,
+                    ..
+                } => (sources_of(operands, combine)?, combine.clone(), false),
+                _ => return None,
             }
-            return Ok(());
         };
         // Two callbacks take turns, and so does one with a gather.
-        let mut streams = sources
+        let mut streams = operands
             .iter()
-            .filter(|source| !matches!(source.view(), ValueView::Array(..)));
+            .filter(|operand| !matches!(operand.view(), ValueView::Array(..)));
         let (Some(stream), None) = (streams.next(), streams.next()) else {
-            return Ok(());
+            return None;
         };
-        let Some(body) = kept_body(stream) else {
-            return Ok(());
+        let (body, false) = kept_body(stream)? else {
+            return None;
         };
-        let shortest = sources
+        let shortest = operands
             .iter()
-            .filter_map(|source| match source.view() {
+            .filter_map(|operand| match operand.view() {
                 ValueView::Array(items, _) => Some(items.len()),
                 _ => None,
             })
-            .min();
-        match shortest {
-            // The round that ends the zip reads every column too.
-            Some(rows) if zip => self.reify_seq_body_prefix(&body, rows + 1),
-            Some(0) | None => Ok(()),
-            Some(_) => self.pull_seq_body(&body),
+            .min()?;
+        // The round that ends a zip reads every column too.
+        let read = match (zip, shortest) {
+            (true, rows) => self.reify_seq_body_prefix(&body, rows + 1),
+            (false, 0) => return None,
+            (false, _) => self.pull_seq_body(&body),
+        };
+        if let Err(e) = read {
+            return Some(Err(e));
         }
+        let columns: Vec<Vec<Value>> = operands
+            .iter()
+            .map(|operand| match operand.view() {
+                ValueView::Array(items, _) => items.to_vec(),
+                _ => body.to_vec(),
+            })
+            .collect();
+        Some(self.combine_columns(&columns, &combine, zip))
+    }
+
+    /// The rows of `columns`, zipped or as the cross product (the last column
+    /// fastest), each combined by `combine`.
+    // Cost: O(r * c), r = rows, c = columns, plus one operator call per row.
+    fn combine_columns(
+        &mut self,
+        columns: &[Vec<Value>],
+        combine: &RowCombine,
+        zip: bool,
+    ) -> Result<Vec<Value>, RuntimeError> {
+        let rows = if zip {
+            columns.iter().map(Vec::len).min().unwrap_or(0)
+        } else {
+            columns
+                .iter()
+                .fold(1usize, |rows, column| rows.saturating_mul(column.len()))
+        };
+        let mut out = Vec::new();
+        for row in 0..rows {
+            let mut cells = Vec::with_capacity(columns.len());
+            if zip {
+                cells.extend(columns.iter().map(|column| column[row].clone()));
+            } else {
+                let mut rest = row;
+                for column in columns.iter().rev() {
+                    cells.push(column[rest % column.len()].clone());
+                    rest /= column.len();
+                }
+                cells.reverse();
+            }
+            out.push(self.combine_row(combine, cells)?);
+        }
+        Ok(out)
+    }
+
+    /// The elements of `parts`, read one part after another; `None` when a
+    /// part is neither a list nor an unread `.map` / `.grep` of values whose
+    /// flattening runs no code.
+    // Cost: the callbacks' calls plus O(e), e = elements of the parts.
+    fn whole_parts(&mut self, parts: &[Value]) -> Result<Option<Vec<Value>>, RuntimeError> {
+        let bodies: Vec<_> = parts.iter().map(kept_body).collect();
+        let listed = |part: &Value| match part.view() {
+            ValueView::Array(..) => true,
+            ValueView::Seq(body) => body.holds_eager_elements(),
+            _ => false,
+        };
+        if !parts
+            .iter()
+            .zip(&bodies)
+            .all(|(part, body)| body.is_some() || listed(part))
+        {
+            return Ok(None);
+        }
+        let mut plain = true;
+        for (body, flat) in bodies.iter().flatten() {
+            self.pull_seq_body(body)?;
+            plain &= !*flat || body.iter().all(super::vm_map_grep_silent::flattens_plainly);
+        }
+        if !plain {
+            return Ok(None);
+        }
+        let mut out = Vec::new();
+        for (part, body) in parts.iter().zip(&bodies) {
+            match (body, part.view()) {
+                (Some((body, true)), _) => {
+                    crate::builtins::flat_val(&Value::array(body.to_vec()), &mut out, true)
+                }
+                (Some((body, false)), _) => out.extend(body.iter().cloned()),
+                (None, ValueView::Array(items, _)) => out.extend(items.iter().cloned()),
+                (None, ValueView::Seq(items)) => out.extend(items.iter().cloned()),
+                _ => return Ok(None),
+            }
+        }
+        Ok(Some(out))
     }
 
     /// `args` with every unread `.map` / `.grep` as a pipe that runs it an
@@ -273,10 +360,12 @@ fn sources_of(operands: &[PullOperand], combine: &RowCombine) -> Option<Vec<Valu
 }
 
 /// The body of the `.map` / `.grep` that `source`, a pipe of single-source
-/// stages, reads, when it keeps its elements and none was read.
+/// stages, reads, when it keeps its elements and none was read, and whether a
+/// stage flattens them. `None` when a stage does anything else.
 // Cost: O(p), p = pipe stages, one lock read each.
-fn kept_body(source: &Value) -> Option<std::sync::Arc<SeqBody>> {
+fn kept_body(source: &Value) -> Option<(std::sync::Arc<SeqBody>, bool)> {
     let mut source = source.clone();
+    let mut flat = false;
     loop {
         let below = match source.view() {
             ValueView::LazyList(list) => {
@@ -285,15 +374,19 @@ fn kept_body(source: &Value) -> Option<std::sync::Arc<SeqBody>> {
                     .as_ref()?
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
-                if spec.adaptor.is_some() || spec.index_transform.is_none() || spec.source_idx != 0
-                {
+                if spec.adaptor.is_some() || spec.source_idx != 0 {
                     return None;
+                }
+                match spec.index_transform? {
+                    IndexTransform::Identity => {}
+                    IndexTransform::Flat => flat = true,
+                    _ => return None,
                 }
                 spec.source.clone()
             }
             ValueView::Seq(body) => {
                 if body.is_cached_map_grep_source() && body.is_empty() {
-                    return Some(std::sync::Arc::clone(&body));
+                    return Some((std::sync::Arc::clone(&body), flat));
                 }
                 body.gather_source()?
             }

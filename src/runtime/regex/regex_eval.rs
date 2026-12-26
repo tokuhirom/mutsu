@@ -104,7 +104,8 @@ impl Interpreter {
 
     /// Evaluate a closure interpolation `<{ code }>` inside a regex.
     /// Returns the regex pattern string to match against, with the scope a
-    /// `Regex` value closed over.
+    /// `Regex` value closed over. The `case` around the atom holds for what is
+    /// no regex.
     pub(super) fn eval_regex_closure_interpolation(
         &mut self,
         code: &str,
@@ -112,6 +113,7 @@ impl Interpreter {
         caps: &RegexCaptures,
         target: &str,
         matched_so_far: &str,
+        case: super::regex_alias_var_call::InterpCallCase,
     ) -> Option<super::regex_code_interp::InterpolatedSource> {
         let mut env = self.regex_code_interp_env(code, caps, target);
         // Like a `{ … }` block, the code sees the match so far as `$/`.
@@ -150,6 +152,12 @@ impl Interpreter {
         // A reference that holds its declaration's regex stands for it: a
         // lexical rule has no name that is reachable from here. The wrappers of
         // an anonymous regex are on its code object.
+        // `$($rx)` is the regex, itemized.
+        let item = val.clone().into_deref().into_descalarized();
+        let val = match item.view() {
+            ValueView::Regex(_) | ValueView::RegexWithAdverbs(_) | ValueView::Routine { .. } => item,
+            _ => val,
+        };
         let val = val.without_regex_roles();
         let val = match val.view() {
             ValueView::Regex(_) | ValueView::RegexWithAdverbs(_) => {
@@ -187,7 +195,7 @@ impl Interpreter {
                     return None;
                 }
             };
-            return self.listed_interpolation_source(list, true);
+            return self.listed_interpolation_source(list, true, case);
         }
         let source = match val.view() {
             ValueView::Regex(pat) => Some(pat.to_string()),
@@ -209,7 +217,8 @@ impl Interpreter {
             }
             _ => {
                 let text = val.to_string_value();
-                self.admits_regex_source(&text).then_some(text)
+                self.admits_regex_source(&text)
+                    .then(|| super::regex_code_interp::under_case(text, case))
             }
         };
         Some((source?, val.regex_closure_scope()))

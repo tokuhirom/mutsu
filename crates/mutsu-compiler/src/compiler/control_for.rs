@@ -759,7 +759,13 @@ impl Compiler {
             }
         }
         self.suppress_list_var_alias = saved_suppress;
-        if let Some(source_name) = Self::for_iterable_source_name(iterable) {
+        // The topic of `for @a.kv { }` is an index or an element, by turns: the
+        // items are not the source's, one for one.
+        let source_name = (has_rw
+            || !(param.is_none() && params.is_empty() && Self::for_iterable_is_kv(iterable)))
+        .then(|| Self::for_iterable_source_name(iterable))
+        .flatten();
+        if let Some(source_name) = source_name {
             // `for $b` in a block that declares `$^b` iterates the placeholder,
             // which lives under `^b`: tag that name and its slot, as the read
             // of the iterable itself resolved it.
@@ -1225,6 +1231,7 @@ impl Compiler {
                 source_has_bare_items: Self::list_literal_has_bare_items(iterable)
                     || has_rw && !has_copy && Self::choice_has_bare_operand(iterable)
                     || self.is_element_loop_source(iterable)
+                    || Self::for_iterable_is_kv(iterable)
                     || Self::is_hyper_source(iterable),
                 param_sigilless: param_def.as_ref().is_some_and(|d| d.sigilless),
                 param_raw: !rw_block

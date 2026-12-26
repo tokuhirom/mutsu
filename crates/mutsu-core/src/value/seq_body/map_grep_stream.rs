@@ -190,6 +190,29 @@ impl SeqBody {
         }
     }
 
+    /// A copy of the cursor of this unread list, when it hands out the elements
+    /// of a live Array one by one (`.values`, `.pairs`, `.kv`, `.flat`): a loop
+    /// reads on with it once its body added elements.
+    // Cost: O(1).
+    pub fn unread_array_list(&self) -> Option<crate::value::ListGen> {
+        use crate::value::{ListGen, PositionalMode, PureCursor};
+        if !self.has_unread_pure_source() {
+            return None;
+        }
+        let state = self.lock_state();
+        match &state.source {
+            SeqSource::Pure(PureCursor::List(list)) if self.live_generation().is_empty() => {
+                match list {
+                    ListGen::Positional { mode, .. } if *mode != PositionalMode::Keys => {}
+                    ListGen::Flat { .. } => {}
+                    _ => return None,
+                }
+                Some(list.clone())
+            }
+            _ => None,
+        }
+    }
+
     /// Whether [`SeqBody::take_array_values_source`] would answer a source.
     // Cost: O(1).
     pub fn has_array_values_source(&self) -> bool {
@@ -231,9 +254,10 @@ impl SeqBody {
         Ok(Some(items))
     }
 
-    /// Claim a not-yet-finished `.map`/`.grep` source, or a `Seq.new($iterator)`
+    /// Claim a not-yet-finished `.map`/`.grep` source, a `Seq.new($iterator)`
     /// one (#15820: the iterator's `pull-one` must interleave with the loop
-    /// body), for a `for` loop to stream. Returns the elements an earlier
+    /// body), or a `.batch`/`.rotor` of a live Array, whose last sub-list takes
+    /// in what the body pushed, for a `for` loop to stream. Returns the elements an earlier
     /// prefix pull already stored (the loop iterates those first) and the
     /// source itself. The body stays `Taken`: a loop consumes the Seq's
     /// iterator, as a second read does in Rakudo.
@@ -247,7 +271,7 @@ impl SeqBody {
             || !matches!(
                 state.source,
                 SeqSource::MapGrep { .. } | SeqSource::Iterator(_)
-            )
+            ) && !is_array_sublists(&state.source)
             || matches!(&state.source, SeqSource::Iterator(it) if is_regex_comb_iterator(it))
         {
             return None;
@@ -265,6 +289,22 @@ impl SeqBody {
 pub fn is_regex_comb_iterator(iterator: &Value) -> bool {
     matches!(iterator.view(), crate::value::ValueView::Instance { class_name, .. }
         if class_name == crate::sym!("RegexCombIterator"))
+}
+
+/// Whether `source` is a `.batch` or a `.rotor` of a live Array.
+// Cost: O(1).
+fn is_array_sublists(source: &SeqSource) -> bool {
+    use crate::value::{ListGen, MapGrepItems, PureCursor};
+    matches!(
+        source,
+        SeqSource::Pure(PureCursor::List(
+            ListGen::Batch { .. }
+                | ListGen::Rotor {
+                    items: MapGrepItems::Live(_),
+                    ..
+                }
+        ))
+    )
 }
 
 /// Whether `source` is the elements of a live Array, in order.

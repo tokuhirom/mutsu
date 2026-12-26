@@ -78,6 +78,22 @@ pub fn is_callable_lvalue_target(target: &Expr) -> bool {
         // `@a[0;1]:!exists = 1` is an immutable `Bool`.
         | Expr::Exists { .. }
         | Expr::PositionalPair(_)
+        // `([,] @a) = 1, 2`, `(@a>>.Int) = 1, 2`, `($x++) = 1`, `"$x" = 1`:
+        // an operator's result, a composed value or a code object.
+        | Expr::Reduction { .. }
+        | Expr::HyperOp { .. }
+        | Expr::HyperFuncOp { .. }
+        | Expr::HyperMethodCall { .. }
+        | Expr::HyperMethodCallDynamic { .. }
+        | Expr::PostfixOp { .. }
+        | Expr::StringInterpolation(_)
+        | Expr::Hash(..)
+        | Expr::CaptureLiteral(..)
+        | Expr::RegexLiteral { .. }
+        | Expr::WhateverCurry(..)
+        | Expr::Lambda { .. }
+        | Expr::AnonSub { .. }
+        | Expr::AnonSubParams { .. }
         // `(do { $x }) = 1`: the block's last statement answers a container.
         | Expr::DoBlock { .. }
         | Expr::Try { .. } => true,

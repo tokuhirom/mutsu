@@ -94,6 +94,7 @@ impl Interpreter {
                 for ns in [
                     MetaNs::Role,
                     MetaNs::RoleId,
+                    MetaNs::RoleBodyHome,
                     MetaNs::RoleSeq,
                     MetaNs::RoleGroup,
                     MetaNs::RoleTypeargs,

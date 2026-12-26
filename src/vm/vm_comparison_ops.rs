@@ -3,23 +3,78 @@ use super::vm_small_real_order::small_real_order;
 use super::vm_undefined_operands::{refuse_mu_operand, version_operands};
 use super::*;
 
-/// Check if a value is a concrete numeric type object (undefined) used as an
-/// operand of an infix numeric operator. In Raku, the numeric infix multis
-/// (`+ - * / % **`, `== != < > <= >= <=>`) have no candidate accepting an
-/// undefined operand of a concrete numeric type, so they throw a fatal
-/// `X::Numeric::Uninitialized` (not suppressed by `quietly`). Non-concrete-numeric
-/// type objects (Any, Str, Cool, Numeric, Complex, ...) instead fall through to a
-/// generic candidate that warns and coerces to 0, so they must NOT be caught here.
-pub(crate) fn check_type_object_in_numeric_context(v: &Value) -> Result<(), RuntimeError> {
-    check_numberless_in_numeric_comparison(v, "Numeric")?;
-    check_type_object_in_numeric_context_inner(v)
+/// Refuse the operands that the numeric infixes have no candidate for.
+/// `coercion` is what the operator asks of an operand: `.Numeric` (`+`, `==`)
+/// or `.Real` (`<`, `<=>`, `%`).
+///
+/// A type object of a `Real` type (`Int`) beside another `Real` has no number:
+/// `X::Numeric::Uninitialized`, which `quietly` does not hide. Beside any other
+/// operand (`"12" + Int`, `Int == Any`) the generic candidate runs, which warns
+/// and counts it as 0, as it does with every other type object.
+// Cost: O(1).
+pub(crate) fn check_numeric_operand_pair(
+    left: &Value,
+    right: &Value,
+    coercion: &str,
+) -> Result<(), RuntimeError> {
+    let is_version = |v: &Value| matches!(v.view(), ValueView::Version { .. });
+    if is_version(left) && is_version(right) {
+        return Ok(());
+    }
+    check_numberless_in_numeric_comparison(left, coercion)?;
+    // The left operand fails first: `"abc" < v1.2` is about the string.
+    if coercion == "Numeric" && crate::runtime::utils::str_numeric_operand_failure(left).is_none()
+        || !super::vm_undefined_operands::fails_as_number(left)
+    {
+        check_numberless_in_numeric_comparison(right, coercion)?;
+    }
+    if !left.is_package_value() && !right.is_package_value() {
+        return Ok(());
+    }
+    for operand in [left, right] {
+        // `IO::Path` declares its `Numeric` for a path only (#9629).
+        if let ValueView::Package(name) = operand.view()
+            && let Some(err) =
+                crate::vm::vm_type_object_concreteness::io_path_numeric_concreteness_error(
+                    name.as_str(),
+                )
+        {
+            return Err(err);
+        }
+    }
+    let undefined = |v: &Value| match v.view() {
+        ValueView::Package(name)
+            if crate::runtime::undefined_numeric::is_real_type_name(name.as_str()) =>
+        {
+            Some(name)
+        }
+        _ => None,
+    };
+    let (of_left, of_right) = (undefined(left), undefined(right));
+    let refused = match (of_left, of_right) {
+        (Some(name), other) if other.is_some() || is_number(right) => name,
+        (None, Some(name)) if is_number(left) => name,
+        _ => return Ok(()),
+    };
+    Err(RuntimeError::numeric_uninitialized(refused.as_str()))
 }
 
-/// The ordering operators (`<`, `<=`, `>`, `>=`, `<=>`) coerce through `.Real`
-/// where `==` coerces through `.Numeric`; the type-object rules are shared.
-pub(crate) fn check_type_object_in_ordering_context(v: &Value) -> Result<(), RuntimeError> {
-    check_numberless_in_numeric_comparison(v, "Real")?;
-    check_type_object_in_numeric_context_inner(v)
+/// Whether `value` is a defined number: one of the built-in types, a moment, an
+/// enum value, or an object of a class that is a number.
+// Cost: O(1).
+pub(crate) fn is_number(value: &Value) -> bool {
+    match value.view() {
+        ValueView::Whatever | ValueView::HyperWhatever => false,
+        ValueView::Bool(_) | ValueView::Complex(..) => true,
+        ValueView::Enum { .. } => super::vm_arith_ops::text_enum_failure(value).is_none(),
+        ValueView::Mixin(inner, _) => is_number(inner),
+        ValueView::Instance { class_name, .. } => {
+            class_name == crate::sym!("Duration")
+                || class_name == crate::sym!("Instant")
+                || crate::builtins::native_base::numeric_subclass_payload(value).is_some()
+        }
+        _ => value.is_numeric(),
+    }
 }
 
 /// A `Pair` or a `Sub`/`Block`/`Method` has no `.Numeric` (nor `.Real`) candidate, so a
@@ -34,42 +89,12 @@ fn check_numberless_in_numeric_comparison(v: &Value, method: &str) -> Result<(),
     if crate::runtime::utils::value_type_name(v) == "WhateverCode" {
         return Ok(());
     }
-    crate::runtime::require_coercion_candidate(v, method)
-}
-
-fn check_type_object_in_numeric_context_inner(v: &Value) -> Result<(), RuntimeError> {
-    if let ValueView::Package(name) = v.view() {
-        let type_name = name.resolve();
-        // A built-in type whose `Numeric` is declared `:D:` (currently only
-        // `IO::Path`) dies with X::Parameter::InvalidConcreteness, not the
-        // generic numeric-uninitialized error below (#9629).
-        if let Some(err) =
-            crate::vm::vm_type_object_concreteness::io_path_numeric_concreteness_error(&type_name)
-        {
-            return Err(err);
-        }
-        // Rakudo hard-errors for these concrete numeric type objects. `Complex`
-        // is deliberately excluded — its infix candidates warn+coerce like the
-        // generic path (verified against rakudo).
-        let is_numeric_type = matches!(
-            type_name.as_ref(),
-            "Int"
-                | "Num"
-                | "Rat"
-                | "FatRat"
-                | "Real"
-                | "Bool"
-                | "Duration"
-                | "Instant"
-                | "IntStr"
-                | "NumStr"
-                | "RatStr"
-        );
-        if is_numeric_type {
-            return Err(RuntimeError::numeric_uninitialized(&type_name));
-        }
+    if matches!(v.view(), ValueView::Version { .. }) {
+        return Err(crate::runtime::mu_coercion_no_match_error(
+            method, "Version",
+        ));
     }
-    Ok(())
+    crate::runtime::require_coercion_candidate(v, method)
 }
 
 /// Extract (real, imaginary) parts from a value, treating non-Complex as having im=0.
@@ -271,6 +296,9 @@ pub(super) fn cmp_values(left: &Value, right: &Value) -> std::cmp::Ordering {
         return std::cmp::Ordering::Greater;
     }
 
+    if let Some(order) = crate::value::compare::compare_as_text(left, right) {
+        return order;
+    }
     crate::vm::vm_comparison_order_ops::spaceship_ordering(left, right)
 }
 
@@ -423,8 +451,7 @@ impl Interpreter {
             vm.read_hyper_seq(&r, crate::value::HyperRead::Cache)?;
             let (l, r) = version_operands(l, r);
             refuse_mu_operand("==", &l, &r)?;
-            check_type_object_in_numeric_context(&l)?;
-            check_type_object_in_numeric_context(&r)?;
+            check_numeric_operand_pair(&l, &r, "Numeric")?;
             if let Some(failure) = str_numeric_pair_failure(&l, &r) {
                 return Ok(failure);
             }
@@ -641,8 +668,7 @@ impl Interpreter {
             }
             let (l, r) = version_operands(l, r);
             refuse_mu_operand("<", &l, &r)?;
-            check_type_object_in_ordering_context(&l)?;
-            check_type_object_in_ordering_context(&r)?;
+            check_numeric_operand_pair(&l, &r, "Real")?;
             if let Some(failure) = str_numeric_pair_failure(&l, &r) {
                 return Ok(failure);
             }
@@ -700,8 +726,7 @@ impl Interpreter {
     fn num_le_leaf(&mut self, l: Value, r: Value) -> Result<Value, RuntimeError> {
         let (l, r) = version_operands(l, r);
         refuse_mu_operand("<=", &l, &r)?;
-        check_type_object_in_ordering_context(&l)?;
-        check_type_object_in_ordering_context(&r)?;
+        check_numeric_operand_pair(&l, &r, "Real")?;
         if let Some(failure) = str_numeric_pair_failure(&l, &r) {
             return Ok(failure);
         }
@@ -761,8 +786,7 @@ impl Interpreter {
             }
             let (l, r) = version_operands(l, r);
             refuse_mu_operand(">", &l, &r)?;
-            check_type_object_in_ordering_context(&l)?;
-            check_type_object_in_ordering_context(&r)?;
+            check_numeric_operand_pair(&l, &r, "Real")?;
             if let Some(failure) = str_numeric_pair_failure(&l, &r) {
                 return Ok(failure);
             }
@@ -820,8 +844,7 @@ impl Interpreter {
     fn num_ge_leaf(&mut self, l: Value, r: Value) -> Result<Value, RuntimeError> {
         let (l, r) = version_operands(l, r);
         refuse_mu_operand(">=", &l, &r)?;
-        check_type_object_in_ordering_context(&l)?;
-        check_type_object_in_ordering_context(&r)?;
+        check_numeric_operand_pair(&l, &r, "Real")?;
         if let Some(failure) = str_numeric_pair_failure(&l, &r) {
             return Ok(failure);
         }

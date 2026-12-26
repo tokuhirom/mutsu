@@ -277,6 +277,11 @@ impl Interpreter {
             Some(fetched) => fetched?,
             None => operand,
         };
+        // A `Capture` is the list of its positionals.
+        let operand = match operand.view() {
+            ValueView::Capture { positional, .. } => Value::array(positional.to_vec()),
+            _ => operand.clone(),
+        };
         // A `Blob` or a `Uni` is the list of its numbers.
         let operand = crate::builtins::map_hash_coerce::number_string_items(&operand)
             .map_or(operand, Value::array);
