@@ -194,14 +194,14 @@ pub(crate) fn is_list(value: &Value) -> bool {
 /// methods look for.
 // Cost: O(1).
 pub(super) fn has_no_text(value: &Value) -> bool {
-    matches!(
-        value.view(),
-        ValueView::Whatever
-            | ValueView::ValuePair(..)
-            | ValueView::Sub(_)
-            | ValueView::WeakSub(_)
-            | ValueView::Routine { .. }
-    )
+    match value.view() {
+        ValueView::Whatever | ValueView::ValuePair(..) => true,
+        // A named regex is a routine here too.
+        ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. } => {
+            !Interpreter::is_regex_like_value(value)
+        }
+        _ => false,
+    }
 }
 
 /// Whether the `Whatever` or the code `value` is one the built-in method
@@ -387,6 +387,13 @@ impl Interpreter {
     ) -> Option<RuntimeError> {
         let first = positional(args, 0)?.into_owned();
         if matches!(first.view(), ValueView::Junction { .. }) {
+            return None;
+        }
+        // `Bag.roll(* div 2)` calls the code with the total.
+        if crate::sym_in!(method, "roll")
+            && is_quant_hash(target)
+            && may_be_callable(&first)
+        {
             return None;
         }
         let unreadable = has_no_text(&first) && !reads_as_such(method, &first);
