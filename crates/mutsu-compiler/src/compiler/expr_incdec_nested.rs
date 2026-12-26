@@ -140,6 +140,18 @@ impl Compiler {
             ]));
             return true;
         }
+        // `%h{f()}{g()}++`: evaluate each subscript once, from left to right.
+        if let Expr::Index { index, .. } = expr
+            && let mut chain = expr.clone()
+            && let Expr::Index { target, .. } = &mut chain
+            && let mut body =
+                crate::rakuast::compound::expansion::hoist_inner_subscripts(target, index)
+            && !body.is_empty()
+        {
+            body.push(Stmt::Expr(wrap(chain)));
+            self.compile_expr(&Expr::desugar_block(body));
+            return true;
+        }
         // An element below a package stash's entry (`GLOBAL::<%Z><a>++`) is
         // an element of the package variable the entry names, incremented as
         // `%GLOBAL::Z<a>++` is (#18204).

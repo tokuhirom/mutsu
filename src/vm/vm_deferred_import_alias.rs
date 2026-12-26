@@ -178,13 +178,35 @@ impl Interpreter {
         self.current_unit = saved_unit;
         self.set_current_package_sym(saved_package);
         // A scope restore must not revert what the import installed: it is
-        // the importing program's, not the scope's (ADR-21203).
+        // the importing program's, not the scope's (ADR-21203). A file the
+        // scope loaded may have imported the same routines first; they are
+        // the program's all the same, so the scope's record of that import
+        // goes (#24344).
+        let imported = self
+            .types
+            .family_definitions(crate::qualified::qualified_text(
+                &alias.import.module,
+                &alias.name,
+            ));
         let installed: Vec<Symbol> = self
             .types
             .alias_installed_keys(alias.target_key)
             .into_iter()
-            .filter(|key| !before.contains(key))
+            .filter(|key| {
+                !before.contains(key)
+                    || self
+                        .types
+                        .routines()
+                        .functions
+                        .get_materialized(*key)
+                        .is_some_and(|def| imported.iter().any(|own| Arc::ptr_eq(own, def)))
+            })
             .collect();
+        for scope in &mut self.module.import_scope_stack {
+            scope.import_writes.retain(|write| {
+                !matches!(write, crate::runtime::ImportWrite::Function(key, _) if installed.contains(key))
+            });
+        }
         // An import inside a module load: its keys are the importing
         // module's routines, which every later scope restore puts back
         // (`reinstate_module_functions`), as the load epilogue records an
@@ -229,6 +251,17 @@ impl crate::runtime::type_state::TypeState {
         }
         let multi = entries.iter().all(|multi| *multi);
         (multi || entries.len() == 1).then_some(multi)
+    }
+
+    /// The materialized definitions of the family `key`: a plain routine's or
+    /// each candidate's.
+    // Cost: O(k), k = interned names spelled like a candidate of the family.
+    fn family_definitions(&self, key: Symbol) -> Vec<Arc<crate::ast::FunctionDef>> {
+        let keys = self.alias_installed_keys(key);
+        let routines = self.routines();
+        keys.iter()
+            .filter_map(|key| routines.functions.get_materialized(*key).cloned())
+            .collect()
     }
 
     /// The materialized importer keys of `target_key`: the key itself and

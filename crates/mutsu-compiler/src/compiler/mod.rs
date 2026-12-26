@@ -1182,6 +1182,7 @@ mod scope_phasers;
 mod self_reading_container_decl;
 mod short_circuit;
 mod stash_entry_var;
+mod store_order;
 mod str_eq_local_const;
 mod type_beside_scalar;
 mod with_defined;
