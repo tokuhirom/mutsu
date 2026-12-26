@@ -258,7 +258,21 @@ impl Compiler {
         // What a scalar gets here.
         let mut scalar = Takes::Values;
         for (at, (target, one_value)) in targets.iter().enumerate() {
-            let (target, width) = match target {
+            // `@a[f][g]`: the inner subscripts run here as well, once.
+            let mut target = target.clone();
+            if let Expr::Index {
+                target: container,
+                index,
+                ..
+            } = &mut target
+            {
+                for declaration in
+                    crate::rakuast::compound::expansion::hoist_inner_subscripts(container, index)
+                {
+                    self.compile_stmt(&declaration);
+                }
+            }
+            let (target, width) = match &target {
                 Expr::Index {
                     target: container,
                     index,
@@ -301,7 +315,7 @@ impl Compiler {
                     (target.clone(), Some(width))
                 }
                 Expr::BracketArray(..) => {
-                    self.compile_expr(target);
+                    self.compile_expr(&target);
                     let (_, array) = self.store_list_assign_temp("@", "array");
                     (Expr::ArrayVar(array), None)
                 }
