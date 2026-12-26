@@ -201,7 +201,13 @@ pub fn eval_scope(
     terms: Vec<String>,
     operators: &[String],
 ) -> crate::scope::NameScope {
+    let constants = terms
+        .iter()
+        .filter(|name| crate::parser::names_math_constant(name))
+        .cloned()
+        .collect();
     crate::scope::NameScope::default()
+        .with_caller_constants(constants)
         .with_caller_names(types, terms, is_setting_term)
         .with_caller_world(world)
         .with_caller_operators(operators)

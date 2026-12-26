@@ -208,7 +208,7 @@ fn declare_list(body: &mut Vec<Stmt>, params: &[String], outer: &[String]) {
     let mut early: Vec<(usize, String)> = Vec::new();
     for (i, stmt) in body.iter().enumerate().skip(1) {
         for name in declared_names(stmt) {
-            if !outer.contains(&name)
+            if !declared_outside(outer, &name)
                 || params.contains(&name)
                 || early.iter().any(|(_, known)| *known == name)
                 || body[..i]
@@ -238,7 +238,39 @@ fn declare_list(body: &mut Vec<Stmt>, params: &[String], outer: &[String]) {
 /// Add the variables that `stmt`, a statement of a list, declares there.
 // Cost: O(s), s = declarations `stmt` was lowered to.
 fn add_declared(stmt: &Stmt, names: &mut Vec<String>) {
-    names.extend(scope_members(slice::from_ref(stmt)).filter_map(declared_key));
+    for stmt in scope_members(slice::from_ref(stmt)) {
+        names.extend(declared_key(stmt).or_else(|| Some(type_mark(&declared_type(stmt)?))));
+    }
+}
+
+/// How the visible names note that a type hides the term of its name.
+// Cost: O(n), n = length of the name.
+fn type_mark(name: &str) -> String {
+    format!("type {name}")
+}
+
+/// The name of the type that `stmt` declares.
+// Cost: O(n), n = length of the name.
+fn declared_type(stmt: &Stmt) -> Option<String> {
+    match stmt {
+        Stmt::ClassDecl { name, .. }
+        | Stmt::RoleDecl { name, .. }
+        | Stmt::SubsetDecl { name, .. }
+        | Stmt::EnumDecl { name, .. } => Some(name.resolve()),
+        _ => None,
+    }
+}
+
+/// Whether `name` is a variable that the scopes around declare, not a term
+/// that a type of a nearer scope hides.
+// Cost: O(v), v = names of the scopes around.
+fn declared_outside(outer: &[String], name: &str) -> bool {
+    let hidden = crate::term_names::term_spelling(name).map(type_mark);
+    outer
+        .iter()
+        .rev()
+        .find(|known| *known == name || Some(*known) == hidden.as_ref())
+        .is_some_and(|known| known == name)
 }
 
 /// Whether `stmt`, a statement of a list, declares `name` in the list's scope.

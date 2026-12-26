@@ -220,9 +220,9 @@ pub(super) fn is_value_term(names: &NameScope, name: &str) -> bool {
 
 /// Whether the unit being lowered, or the code that called the `EVAL` it is,
 /// declares a term named `name`.
-// Cost: O(s), s = open parser scopes.
+// Cost: O(k), k = length of `name`.
 pub(super) fn is_shadowed(names: &NameScope, name: &str) -> bool {
-    names.unit().shadowed.contains(name) || crate::parser::is_user_declared_value_term(name)
+    names.unit().shadowed.contains(name) || names.caller_declares_constant(name)
 }
 
 fn is_term_declaration(class: RakuAstClass) -> bool {
