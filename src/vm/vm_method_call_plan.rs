@@ -320,7 +320,16 @@ impl Interpreter {
                     .private_method_declarers(class_sym.as_str(), private)
                     > 1
             });
-        let plan = if caller_dependent {
+        // The lanes read a plan's key before the call site's argument sources
+        // are at hand, and only its source tells a `my int $i` from a boxed
+        // `Int`: a multi with a native candidate resolves on every call, unless
+        // these argument types fit one candidate only.
+        let source_dependent = def.is_multi
+            && self
+                .method_candidate_shape_split(class_sym.as_str(), method_sym.as_str())
+                .multi_native
+            && !self.one_candidate_admits(class_sym.as_str(), method_sym.as_str(), args);
+        let plan = if caller_dependent || source_dependent {
             None
         } else {
             self.method_call_plan_for(method_sym, owner, def, target, args)

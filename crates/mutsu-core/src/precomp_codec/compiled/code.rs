@@ -41,6 +41,7 @@ impl Encode for CompiledCode {
             trir_call_sites,
             reduction_specs,
             locals,
+            native_method_args,
             locals_sym,
             binding_descs,
             pending_declared_constraints,
@@ -122,6 +123,7 @@ impl Encode for CompiledCode {
             enclosing_import_chain,
             enclosing_import_regions,
             enclosing_routine_decls,
+            own_rewritten_routines,
             enclosing_set_decl_marks,
             eval_site_chains,
             free_var_parent_slots,
@@ -271,6 +273,7 @@ impl Encode for CompiledCode {
         trir_call_sites.encode(encoder)?;
         reduction_specs.encode(encoder)?;
         locals.encode(encoder)?;
+        native_method_args.encode(encoder)?;
         locals_sym.encode(encoder)?;
         binding_descs.encode(encoder)?;
         require_empty(
@@ -354,6 +357,7 @@ impl Encode for CompiledCode {
         enclosing_import_chain.encode(encoder)?;
         enclosing_import_regions.encode(encoder)?;
         enclosing_routine_decls.encode(encoder)?;
+        own_rewritten_routines.encode(encoder)?;
         enclosing_set_decl_marks.encode(encoder)?;
         eval_site_chains.encode(encoder)?;
         free_var_parent_slots.encode(encoder)?;
@@ -465,6 +469,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             trir_call_sites: Decode::decode(decoder)?,
             reduction_specs: Decode::decode(decoder)?,
             locals: Decode::decode(decoder)?,
+            native_method_args: Decode::decode(decoder)?,
             locals_sym: Decode::decode(decoder)?,
             binding_descs: Decode::decode(decoder)?,
             pending_declared_constraints: Default::default(),
@@ -550,6 +555,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             enclosing_import_chain: Decode::decode(decoder)?,
             enclosing_import_regions: Decode::decode(decoder)?,
             enclosing_routine_decls: Decode::decode(decoder)?,
+            own_rewritten_routines: Decode::decode(decoder)?,
             enclosing_set_decl_marks: Decode::decode(decoder)?,
             eval_site_chains: Decode::decode(decoder)?,
             free_var_parent_slots: Decode::decode(decoder)?,

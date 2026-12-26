@@ -1,6 +1,6 @@
 use super::list_assign_slices::{
-    SizedTargets, declared_variable, flatten_variable_lists, is_list_assign_target,
-    is_variable_list, target_width,
+    Takes, declared_variable, flatten_variable_lists, is_list_assign_target, is_variable_list,
+    target_width,
 };
 use super::*;
 use crate::lvalue_call::LvalueCallForm;
@@ -397,7 +397,7 @@ impl Compiler {
             || self.compile_time_constant(name).is_some()
     }
 
-    fn emit_assign_local_or_name(&mut self, name: &str) {
+    pub(super) fn emit_assign_local_or_name(&mut self, name: &str) {
         if shadow_slots_active()
             && let Some(&slot) = self.local_map.get(name)
         {
@@ -406,41 +406,6 @@ impl Compiler {
             let name_idx = self.code.add_constant(Value::str(name.to_string()));
             self.code.emit(OpCode::AssignExpr(name_idx, false));
         }
-    }
-
-    /// Number of RHS elements consumed by the non-slurpy (scalar / index /
-    /// whatever) targets of a list assignment before the first greedy `@`/`%`
-    /// slurpy target. This is exactly the prefix that must be decontainerized
-    /// into a value buffer up front (see the snapshot note in the list-assign
-    /// branch); the slurpy tail is read lazily from the raw RHS.
-    fn list_assign_prefix_count(sized: &SizedTargets) -> usize {
-        let mut count = 0usize;
-        for (target, one_value) in sized.targets.iter().zip(&sized.one_value) {
-            // Resolve an inline `my $x` / `my @a` declaration to its sigil.
-            let sigil_is_aggregate = |t: &Expr| -> Option<bool> {
-                match t {
-                    Expr::ArrayVar(_) | Expr::HashVar(_) => Some(!one_value),
-                    Expr::Var(_) | Expr::Whatever | Expr::Index { .. } => Some(false),
-                    Expr::DoStmt(stmt) => match stmt.as_ref() {
-                        Stmt::VarDecl { name, .. } => {
-                            Some(!one_value && name.starts_with(['@', '%']))
-                        }
-                        _ => Some(false),
-                    },
-                    _ => Some(false),
-                }
-            };
-            match sigil_is_aggregate(target) {
-                Some(true) => break, // first slurpy: stop counting
-                _ => {
-                    count += match target {
-                        Expr::Index { index, .. } => target_width(index),
-                        _ => 1,
-                    };
-                }
-            }
-        }
-        count
     }
 
     /// True when `expr` is a `key => value` named argument whose key is the
@@ -639,7 +604,7 @@ impl Compiler {
             return;
         }
         // `WHAT(x)`, `DEFINITE(x)`, ...: the method call (mop_macro_call.rs).
-        if self.try_compile_mop_macro_call(name, args) {
+        if !suppress_listop_rewrite && self.try_compile_mop_macro_call(name, args) {
             return;
         }
         // An atomic routine on an array/hash element (#11812): see
@@ -895,6 +860,17 @@ impl Compiler {
             self.compile_expr(&result);
             return;
         }
+        // `(($x = 5) = 6) = 7`: the inner assignments run first.
+        if let Some(crate::lvalue_call::LvalueCall::AssignCallable(call)) =
+            crate::lvalue_call::classify(name.as_str(), args)
+            && args.len() == 3
+            && let Some(source) = self.run_assign_to_assigned(call.callable)
+        {
+            self.compile_expr(&crate::rakuast::lower_expression_assign(
+                crate::ast::parsed::Assign::written(source, call.value.clone()),
+            ));
+            return;
+        }
         // (state $x) = expr  /  (state @x) = expr  /  (state %x) = expr
         // The parser emits __mutsu_assign_callable_lvalue(DoStmt(VarDecl{..}), [], rhs).
         // We compile this as: declare the state var, then unconditionally assign the RHS.
@@ -1114,6 +1090,19 @@ impl Compiler {
             return;
         } else if let Some(crate::lvalue_call::LvalueCall::AssignCallable(call)) =
             crate::lvalue_call::classify(name.as_str(), args)
+            && !call.is_call
+            && let array @ Expr::BracketArray(..) = call.callable.peel_parens()
+        {
+            // `[$a, $b] = LIST` assigns to the array it composes.
+            self.compile_expr(array);
+            let (_, array) = self.store_list_assign_temp("@", "array");
+            self.compile_expr(&crate::parser::assign_to_target_expr(
+                Expr::ArrayVar(array),
+                call.value.clone(),
+            ));
+            return;
+        } else if let Some(crate::lvalue_call::LvalueCall::AssignCallable(call)) =
+            crate::lvalue_call::classify(name.as_str(), args)
             && args.len() == 3
             && let Expr::ArrayLiteral(targets) = call.callable
             && targets.iter().all(is_list_assign_target)
@@ -1164,7 +1153,7 @@ impl Compiler {
             // global up front; the write loop then reads scalar/index values
             // from `snap` while the greedy `@`/`%` slurpy still reads the raw
             // lazy tail from `tmp` (so `($a, $b) = 1..Inf` stays lazy).
-            let prefix_count = Self::list_assign_prefix_count(&sized);
+            let prefix_count = sized.value_count();
             let snap_name = format!("__mutsu_destructure_snap_{}", self.code.constants.len());
             let snap_idx = self.code.add_constant(Value::str(snap_name.clone()));
             // With a target only the run time can size, the values are taken
@@ -1199,10 +1188,12 @@ impl Compiler {
             // scalar target consumes one item; a positional *slice* target
             // (`@a[1,2]`) consumes as many items as its width, assigned as a
             // slice. The FIRST `@`/`%` target is greedy: it slurps all remaining
-            // RHS values via `.skip(offset)`, and every target after it receives
-            // an empty container / Nil (`(*, @b, $c) = 1..4` → `@b` is `[2,3,4]`,
-            // `$c` is undefined). `seen_slurpy` tracks that tail consumption.
-            let mut seen_slurpy = false;
+            // RHS values via `.skip(offset)`; what the targets after it receive
+            // is in `sized.takes` (`(*, @b, $c) = 1..4` → `@b` is `[2,3,4]`,
+            // `$c` is undefined). When one of them receives values, the greedy
+            // target is written last.
+            let rest_is_late = sized.rest_is_late();
+            let mut late_rest: Option<Expr> = None;
             let mut offset: usize = 0;
             for (at, target) in targets.iter().enumerate() {
                 // An inline `my $x` / `my @a` declaration in the LHS list
@@ -1220,15 +1211,39 @@ impl Compiler {
                 } else {
                     target
                 };
+                let takes = sized.takes[at];
+                let nothing = takes == Takes::Nothing;
                 let start = self.code.ops.len();
                 match target {
+                    _ if let Takes::ValueIfAny(width) = takes => {
+                        let values = self.take_list_assign_values(
+                            tmp_idx,
+                            width,
+                            std::mem::take(&mut offset),
+                            true,
+                        );
+                        if !matches!(target, Expr::Whatever) {
+                            let value = Expr::Index {
+                                target: Box::new(Expr::Var(values)),
+                                index: Box::new(Expr::Literal(crate::ast::Literal::int(0))),
+                                is_positional: true,
+                                spelling: Default::default(),
+                            };
+                            self.compile_expr(&crate::parser::assign_to_target_expr(
+                                target.clone(),
+                                value,
+                            ));
+                            self.code.emit(OpCode::Pop);
+                        }
+                    }
                     Expr::Index { .. } | Expr::MultiDimIndex { .. }
-                        if !seen_slurpy && let Some(width) = sized.widths[at] =>
+                        if let Some(width) = sized.widths[at] =>
                     {
                         let value = Expr::Var(self.take_list_assign_values(
                             tmp_idx,
                             width,
                             std::mem::take(&mut offset),
+                            false,
                         ));
                         self.compile_expr(&crate::parser::assign_to_target_expr(
                             target.clone(),
@@ -1237,7 +1252,7 @@ impl Compiler {
                         self.code.emit(OpCode::Pop);
                     }
                     Expr::Var(var_name) | Expr::CodeVar(var_name) => {
-                        if seen_slurpy {
+                        if nothing {
                             let nil_idx = self.code.add_constant(Value::NIL);
                             self.code.emit(OpCode::LoadConst(nil_idx));
                         } else {
@@ -1269,9 +1284,9 @@ impl Compiler {
                             self.emit_assign_local_or_name(var_name);
                         }
                         self.code.emit(OpCode::Pop);
-                        offset += 1;
+                        offset += usize::from(!nothing);
                     }
-                    Expr::ArrayVar(_) | Expr::HashVar(_) if sized.one_value[at] && !seen_slurpy => {
+                    Expr::ArrayVar(_) | Expr::HashVar(_) if sized.one_value[at] => {
                         let value = Expr::Index {
                             target: Box::new(Expr::Var(snap_name.clone())),
                             index: Box::new(Expr::Literal(crate::ast::Literal::int(offset as i64))),
@@ -1283,48 +1298,16 @@ impl Compiler {
                             value,
                         ));
                         self.code.emit(OpCode::Pop);
-                        offset += 1;
+                        offset += usize::from(!nothing);
                     }
-                    Expr::ArrayVar(var_name) => {
-                        let rhs_expr = if seen_slurpy {
-                            Expr::ArrayLiteral(Vec::new())
-                        } else if offset > 0 {
-                            Expr::MethodCall {
-                                target: Box::new(Expr::Var(tmp_name.clone())),
-                                name: crate::symbol::Symbol::intern("skip"),
-                                args: vec![Expr::Literal(crate::ast::Literal::int(offset as i64))],
-                                modifier: None,
-                                quoted: false,
-                                sugar: false,
-                            }
-                        } else {
-                            Expr::Var(tmp_name.clone())
-                        };
-                        self.compile_expr(&rhs_expr);
-                        self.emit_assign_local_or_name(&format!("@{}", var_name));
-                        self.code.emit(OpCode::Pop);
-                        seen_slurpy = true;
+                    Expr::ArrayVar(_) | Expr::HashVar(_) if nothing => {
+                        self.assign_list_rest(target, None);
                     }
-                    Expr::HashVar(var_name) => {
-                        // A hash target is greedy too: slurp the remaining pairs.
-                        let rhs_expr = if seen_slurpy {
-                            Expr::Hash(Vec::new(), crate::ast::HashSpelling::Composer)
-                        } else if offset > 0 {
-                            Expr::MethodCall {
-                                target: Box::new(Expr::Var(tmp_name.clone())),
-                                name: crate::symbol::Symbol::intern("skip"),
-                                args: vec![Expr::Literal(crate::ast::Literal::int(offset as i64))],
-                                modifier: None,
-                                quoted: false,
-                                sugar: false,
-                            }
-                        } else {
-                            Expr::Var(tmp_name.clone())
-                        };
-                        self.compile_expr(&rhs_expr);
-                        self.emit_assign_local_or_name(&format!("%{}", var_name));
-                        self.code.emit(OpCode::Pop);
-                        seen_slurpy = true;
+                    Expr::ArrayVar(_) | Expr::HashVar(_) if rest_is_late => {
+                        late_rest = Some(target.clone());
+                    }
+                    Expr::ArrayVar(_) | Expr::HashVar(_) => {
+                        self.assign_list_rest(target, Some((&tmp_name, offset)));
                     }
                     Expr::Index {
                         target,
@@ -1336,17 +1319,12 @@ impl Compiler {
                         // it consumes `width` RHS items and receives them as a
                         // slice. A single-index target consumes one item.
                         let width = target_width(index);
-                        // Read from the decontainerized prefix snapshot while in
-                        // the prefix; after a slurpy, keep the raw `tmp` (these
-                        // trailing positions are out of the snapshot's range).
-                        let src_name = if seen_slurpy {
-                            tmp_name.clone()
-                        } else {
-                            snap_name.clone()
-                        };
-                        let rhs_item = if width > 1 {
+                        // Read from the decontainerized prefix snapshot.
+                        let rhs_item = if nothing {
+                            Expr::Literal(crate::ast::Literal::NIL)
+                        } else if width > 1 {
                             Expr::Index {
-                                target: Box::new(Expr::Var(src_name.clone())),
+                                target: Box::new(Expr::Var(snap_name.clone())),
                                 index: Box::new(Expr::ArrayLiteral(
                                     (offset..offset + width)
                                         .map(|k| Expr::Literal(crate::ast::Literal::int(k as i64)))
@@ -1357,7 +1335,7 @@ impl Compiler {
                             }
                         } else {
                             Expr::Index {
-                                target: Box::new(Expr::Var(src_name.clone())),
+                                target: Box::new(Expr::Var(snap_name.clone())),
                                 index: Box::new(Expr::Literal(crate::ast::Literal::int(
                                     offset as i64,
                                 ))),
@@ -1373,7 +1351,7 @@ impl Compiler {
                             spelling: Default::default(),
                         });
                         self.code.emit(OpCode::Pop);
-                        offset += width;
+                        offset += if nothing { 0 } else { width };
                     }
                     // `($current, @lanes[$x;$y]) = @lanes[$x;$y], $rotated`
                     // (Digest::SHA3's `KeccakF1600`): a multi-dimensional
@@ -1386,16 +1364,17 @@ impl Compiler {
                         dimensions,
                         is_positional,
                     } => {
-                        let src_name = if seen_slurpy {
-                            tmp_name.clone()
+                        let rhs_item = if nothing {
+                            Expr::Literal(crate::ast::Literal::NIL)
                         } else {
-                            snap_name.clone()
-                        };
-                        let rhs_item = Expr::Index {
-                            target: Box::new(Expr::Var(src_name)),
-                            index: Box::new(Expr::Literal(crate::ast::Literal::int(offset as i64))),
-                            is_positional: true,
-                            spelling: Default::default(),
+                            Expr::Index {
+                                target: Box::new(Expr::Var(snap_name.clone())),
+                                index: Box::new(Expr::Literal(crate::ast::Literal::int(
+                                    offset as i64,
+                                ))),
+                                is_positional: true,
+                                spelling: Default::default(),
+                            }
                         };
                         self.compile_expr(&Expr::MultiDimIndexAssign {
                             target: target.clone(),
@@ -1404,7 +1383,7 @@ impl Compiler {
                             is_positional: *is_positional,
                         });
                         self.code.emit(OpCode::Pop);
-                        offset += 1;
+                        offset += usize::from(!nothing);
                     }
                     // `($o.x, $y) = 5, 6`: a method-call target (an `is rw`
                     // accessor, `$o.AT-POS(i)`, an indirect `$o."$n"()`) is a
@@ -1412,7 +1391,7 @@ impl Compiler {
                     // the item assignment `$o.x = v`, so the accessor's returned
                     // container receives the value.
                     Expr::MethodCall { .. } | Expr::DynamicMethodCall { .. } => {
-                        let rhs_item = if seen_slurpy {
+                        let rhs_item = if nothing {
                             Expr::Literal(crate::ast::Literal::NIL)
                         } else {
                             Expr::Index {
@@ -1429,11 +1408,11 @@ impl Compiler {
                             rhs_item,
                         ));
                         self.code.emit(OpCode::Pop);
-                        offset += 1;
+                        offset += usize::from(!nothing);
                     }
                     _ => {
                         // Whatever (`*`) discard slot consumes one item.
-                        offset += 1;
+                        offset += usize::from(!nothing);
                     }
                 }
                 // An element without a container refuses the list assignment as
@@ -1441,6 +1420,9 @@ impl Compiler {
                 if matches!(target, Expr::Index { .. }) {
                     self.code.mark_compound_store(start);
                 }
+            }
+            if let Some(target) = late_rest {
+                self.assign_list_rest(&target, Some((&tmp_name, offset)));
             }
             // The rvalue of a list assignment is the LHS list (the targets that
             // were assigned), read back after the assignment -- NOT the whole RHS.

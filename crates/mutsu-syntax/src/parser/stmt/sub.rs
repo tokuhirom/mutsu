@@ -32,7 +32,6 @@ pub use install_order::{is_operator_routine_name, note_proto_installed};
 
 // Signature/parameter validation (param_validate.rs).
 pub use outer_slurpy::enter_routine_body;
-pub use param_validate::validate_signature_params;
 pub use param_validate::{
     is_builtin_param_trait, placeholder_overrides_pointy_error,
     placeholder_overrides_signature_error, placeholder_signature_exception,
@@ -40,6 +39,7 @@ pub use param_validate::{
 pub(super) use param_validate::{
     literal_value_from_expr, param_trait_argument, typed_slurpy_error, validate_param_trait_pub,
 };
+pub use param_validate::{validate_pointy_params, validate_signature_params};
 pub use routine_spans::{
     mark_only, note_written_name, note_written_spans, package_spans, routine_spans,
 };

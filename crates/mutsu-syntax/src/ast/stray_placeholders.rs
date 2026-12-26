@@ -13,7 +13,7 @@
 use super::block_slurpies::{BlockSlurpies, key};
 use super::compile_error::{CompileError, ErrAttr};
 use super::parse_failure::{ParseFailure, RuntimeErrorCode};
-use super::parsed::{BlockParams, OuterArgs, ParsedBlock, ParsedStmt, RoutineSite};
+use super::parsed::{BlockParams, LoopKind, OuterArgs, ParsedBlock, ParsedStmt, RoutineSite};
 use super::placeholder_kind::{is_blockless_prefix, start_block_body};
 use super::placeholders::is_implicit_placeholder_block;
 use super::scope_scan::{is_code_object, is_scope_declaration};
@@ -411,11 +411,22 @@ impl<'ast> Visit<'ast> for StrayFinder {
             Stmt::Ast(node) if let ParsedStmt::Default(block) = &**node => {
                 self.signatureless(&block.body, |v| walk_stmt(v, stmt));
             }
+            Stmt::Ast(node)
+                if let ParsedStmt::Loop(node) = &**node
+                    && node.kind == LoopKind::Loop =>
+            {
+                self.signatureless(&node.block.body, |v| walk_stmt(v, stmt));
+            }
             // Runs only under `--doc`.
             Stmt::DocPhaser(_) => {}
             Stmt::Default(body)
             | Stmt::Catch(body)
             | Stmt::Control(body)
+            | Stmt::Loop {
+                body,
+                repeat: false,
+                ..
+            }
             | Stmt::React {
                 body,
                 blorst: false,

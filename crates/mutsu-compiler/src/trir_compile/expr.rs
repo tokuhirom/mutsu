@@ -397,6 +397,11 @@ impl TrirCompiler<'_> {
             || name == "¢"
             || crate::symbol::is_routine_scoped_implicit_var(name)
             || !Self::is_plain_outer_name(name)
+            // `(x = 5)` of a `\x` names the parameter or term, not a `$x`.
+            || self.binding_of(&super::params::sigilless_key(name)).is_some()
+            || self
+                .binding_of(&super::params::sigilless_local_key(name))
+                .is_some()
         {
             let n = name.to_string();
             self.note_decline(|| format!("assignment to non-local {n}"));

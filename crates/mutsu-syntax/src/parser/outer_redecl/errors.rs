@@ -25,6 +25,7 @@ pub fn scope_diagnostic_error(diag: ScopeDiagnostic) -> ParseFailure {
             build_heredoc_error("X::Syntax::Heredoc::AmbiguousName", &symbol, line)
         }
         ScopeDiagnostic::LiteralType(literal) => build_literal_type_error(*literal),
+        ScopeDiagnostic::AttributeDefault(default) => build_attribute_default_error(*default),
         ScopeDiagnostic::RedeclaredSymbol(symbol, line) => {
             let message = format!("Redeclaration of symbol '{symbol}'.");
             build_redeclaration_error(&symbol, "symbol", "", message, line)
@@ -55,6 +56,47 @@ pub fn scope_diagnostic_error(diag: ScopeDiagnostic) -> ParseFailure {
     }
 }
 
+/// Points `err` at unit offset `at`.
+// Cost: O(l), l = length of the line.
+fn point_at(err: &mut ParseFailure, at: Option<u32>) {
+    let around = at.and_then(crate::parser::primary::span_text::around);
+    if let Some((before, after)) = around {
+        err.set_column(Some(before.chars().count() + 1));
+        err.set_pre_post_context(before, after);
+    }
+}
+
+/// Build the `X::TypeCheck::Attribute::Default` rakudo raises for a default
+/// that can never fit its attribute. An initializer reports both types by
+/// name, the argument of `is default(...)` the value and the type.
+fn build_attribute_default_error(
+    default: super::attribute_default::MistypedDefault,
+) -> ParseFailure {
+    use crate::ast::compile_error::{CompileError, ErrAttr, ErrAttrs};
+    let mut attrs = ErrAttrs::new();
+    let (got, expected) = match default.trait_value {
+        Some(value) => {
+            let expected = crate::symbol::Symbol::intern(&default.expected);
+            (ErrAttr::Lit(value), ErrAttr::package(expected))
+        }
+        None => (ErrAttr::str(default.got), ErrAttr::str(default.expected)),
+    };
+    attrs.insert("name", ErrAttr::str(default.name));
+    attrs.insert("got", got);
+    attrs.insert("expected", expected);
+    attrs.insert("message", ErrAttr::str(default.message.clone()));
+    let mut err = ParseFailure::new(default.message);
+    err.set_code(Some(RuntimeErrorCode::ParseGeneric));
+    if default.line > 0 {
+        attrs.insert("line", ErrAttr::int(default.line));
+        err.set_line(Some(default.line as usize));
+    }
+    point_at(&mut err, default.at);
+    let class = crate::symbol::Symbol::intern("X::TypeCheck::Attribute::Default");
+    err.exception = Some(Box::new(CompileError::make_instance(class, attrs)));
+    err
+}
+
 /// Build the `X::Syntax::Number::LiteralType` rakudo raises for a number whose
 /// variable is of another numeric type.
 fn build_literal_type_error(literal: super::literal_type::MistypedLiteral) -> ParseFailure {
@@ -73,6 +115,7 @@ fn build_literal_type_error(literal: super::literal_type::MistypedLiteral) -> Pa
         attrs.insert("line", ErrAttr::int(literal.line));
         err.set_line(Some(literal.line as usize));
     }
+    point_at(&mut err, literal.at);
     let class = crate::symbol::Symbol::intern("X::Syntax::Number::LiteralType");
     err.exception = Some(Box::new(CompileError::make_instance(class, attrs)));
     err

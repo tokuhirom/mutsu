@@ -116,6 +116,16 @@ impl Interpreter {
         false
     }
 
+    /// Record that the absolute slot `slot` holds a newer value than the env
+    /// entry of its name (see [`Self::retain_inline_handler_slot_write`]).
+    // Cost: O(1).
+    pub(crate) fn note_inline_slot_write(&mut self, slot: usize) {
+        self.control.inline_slot_write_gen += 1;
+        self.control
+            .inline_slot_writes
+            .insert(slot, self.control.inline_slot_write_gen);
+    }
+
     /// Enter a block's env scope: run what follows over a fresh tier chained
     /// over the current env. Pair with [`Self::close_block_env_tier`].
     // Cost: O(1) (an `Env` handle clone and one `Arc` allocation).

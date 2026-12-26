@@ -63,9 +63,10 @@ impl Interpreter {
         if matches!(left.view(), ValueView::Junction { .. })
             || matches!(right.view(), ValueView::Junction { .. })
         {
-            let result = self.eval_binary_with_junctions(left, right, |vm, l, r| {
-                vm.not_divisible_by_values(l, r)
-            })?;
+            // `!%%` is the negation of `%%`: one Bool of the whole Junction.
+            let divisible = self
+                .eval_binary_with_junctions(left, right, |vm, l, r| vm.divisible_by_values(l, r))?;
+            let result = Value::truth(!divisible.truthy());
             self.stack.push(result);
             return Ok(());
         }

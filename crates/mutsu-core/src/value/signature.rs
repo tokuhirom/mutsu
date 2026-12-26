@@ -34,6 +34,27 @@ pub fn install_synth_compile(compile: SynthCompile) {
     let _ = SYNTH_COMPILE.set(compile);
 }
 
+/// The constant that the operator expression `expr` (`3 + 4`, `!True`) folds
+/// to: what the compiler leaves of it, when that is one value.
+// Cost: O(e) for the text key, e = size of the expression; the compile happens
+// once per distinct text.
+pub(super) fn folded_constant(expr: &Expr) -> Option<Value> {
+    use crate::opcode::OpCode;
+    if !matches!(expr, Expr::Unary { .. } | Expr::Binary { .. }) {
+        return None;
+    }
+    let mut expr = expr.clone();
+    crate::ast::spelled::strip_parse_marks(&mut expr);
+    let key = format!("folded-constant:{expr:?}");
+    let (code, _) = SYNTH_COMPILE.get()?(&key, &[], &[], &[Stmt::Expr(expr)]);
+    match code.ops.as_slice() {
+        [OpCode::LoadConst(idx)] | [OpCode::LoadConst(idx), OpCode::SetTopic] => {
+            code.constants.get(*idx as usize).cloned()
+        }
+        _ => None,
+    }
+}
+
 /// A zero-parameter code object running `body`: the shared compiled chunk for
 /// that text once the compiler is installed, else an AST body.
 // Cost: O(b) for the text key, b = size of the body; the compile happens once

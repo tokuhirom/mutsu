@@ -135,6 +135,24 @@ pub(crate) fn infinite_range_to_lazy_array(value: &Value) -> Option<Value> {
     Some(Value::lazy_tailed_array_of(ll))
 }
 
+/// The array that a list assignment of `value` makes when `value` stays lazy
+/// in an `@` variable: a list marked `lazy` or without an end, an unbounded
+/// range, or the Slip `|` makes of either. `None` for a value that is stored
+/// element by element.
+// Cost: O(1).
+pub(crate) fn stored_lazy_array(value: &Value) -> Option<Value> {
+    match value.view() {
+        ValueView::LazyList(list) => list
+            .preserve_lazy_on_array_assign()
+            .then(|| Value::lazy_tailed_array(value.clone())),
+        ValueView::Slip(items) => match &items[..] {
+            [only] if matches!(only.view(), ValueView::LazyList(_)) => stored_lazy_array(only),
+            _ => None,
+        },
+        _ => infinite_range_to_lazy_array(value),
+    }
+}
+
 /// [`infinite_range_to_lazy_array`] for the list-destructuring staging temp,
 /// which is the RHS list itself rather than a user `Array`: the sequence as
 /// the plain `LazyList` the destructure pulls from.

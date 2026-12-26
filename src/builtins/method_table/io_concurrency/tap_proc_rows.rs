@@ -120,7 +120,11 @@ fn stream(target: &Value, which: ProcStream, name: &str) -> Answer {
     let attrs = attrs(target)?;
     Some(Ok(Interpreter::proc_live_stream(&attrs, which)
         .unwrap_or_else(|| {
-            attrs.get(name).cloned().unwrap_or(Value::NIL)
+            attrs.get(name).cloned().unwrap_or_else(|| match which {
+                ProcStream::Exitcode | ProcStream::Signal => Value::NIL,
+                // A stream that was not asked for.
+                _ => Value::package(crate::sym!("IO::Pipe")),
+            })
         })))
 }
 

@@ -1294,7 +1294,9 @@ impl Interpreter {
             && captured.is_container_ref()
         {
             value = captured.clone();
-        } else if crate::runtime::term_names::term_spelling(sym.as_str()).is_some()
+        } else if (crate::runtime::term_names::term_spelling(sym.as_str()).is_some()
+            || scalar_bind_source
+            || self.scalar_bind_context().get())
             && let Some(token) = self
                 .locals
                 .get(slot as usize)
@@ -1304,7 +1306,8 @@ impl Interpreter {
             // (`my \y = %h<z>`) holds the deferred vivification token, which
             // `GetLocal` read through: the term denotes that element's
             // container, so a raw callee parameter must receive the token, not
-            // the `Any` it reads as (#17656).
+            // the `Any` it reads as (#17656). So does what is bound to a
+            // variable that holds one (`my $t := @a[3]; my $u := $t`).
             value = token.clone();
         }
         // Propagate the compile-time slot resolution verbatim, INCLUDING the
