@@ -165,6 +165,13 @@ impl Interpreter {
             (ValueView::Str(x), ValueView::Str(y)) => *x == *y,
             (ValueView::Bool(x), ValueView::Bool(y)) => x == y,
             (ValueView::Complex(..), ValueView::Complex(..)) => a == b,
+            // A real number equals a complex one without an imaginary part.
+            (ValueView::Complex(re, im), _) if !matches!(b.view(), ValueView::Str(_)) => {
+                im == 0.0 && Self::seq_value_to_f64(b) == Some(re)
+            }
+            (_, ValueView::Complex(re, im)) if !matches!(a.view(), ValueView::Str(_)) => {
+                im == 0.0 && Self::seq_value_to_f64(a) == Some(re)
+            }
             (ValueView::Package(x), ValueView::Package(y)) => x == y,
             // A Str endpoint smartmatches like `Str.ACCEPTS`: the generated
             // value's string form compared with `eq` (`0 ... "2"` stops at 2).
@@ -181,7 +188,8 @@ impl Interpreter {
                 {
                     (fa - fb).abs() < 1e-12
                 } else {
-                    false
+                    matches!((a.view(), b.view()), (ValueView::Version { .. }, ValueView::Version { .. }))
+                        && a == b
                 }
             }
         }

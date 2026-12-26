@@ -724,10 +724,10 @@ impl Interpreter {
             // A concrete operator sub bound in env — a `my &infix:<op>` binding or
             // one installed by a custom `sub EXPORT` (`Map.new: '&infix:<op>' =>
             // &infix:<op>`) — must win over the by-name GLOBAL routine ref.
-            let var_key = format!("&{}", normalized_name);
+            let var_key = crate::symbol::amp_sym(Symbol::intern(&normalized_name));
             // (Through a parse-time `BEGIN`'s copy of a scope's one, a
             // Scalar cell.)
-            if let Some(val) = self.env.get(&var_key).map(Value::deref_container) {
+            if let Some(val) = self.env.get_sym(var_key).map(Value::deref_container) {
                 match val.view() {
                     ValueView::WeakSub(weak) => {
                         return match weak.upgrade() {
@@ -833,16 +833,16 @@ impl Interpreter {
             return val;
         }
         // Check if stored as a variable first (my &f = ...)
-        let var_key = format!("&{}", bare_name);
+        let var_key = crate::symbol::amp_sym(Symbol::intern(bare_name));
         // A process-level `&*name` (`PROCESS::<&name> = ...`, possibly made in
         // a frame that has since returned, or on another thread) lives in the
         // process stash (ADR-11318, #9881).
         if bare_name.starts_with('*')
-            && let Some(val) = self.process_dynamic_read(&var_key)
+            && let Some(val) = self.process_dynamic_read(var_key.as_str())
         {
             return val.into_deref();
         }
-        if consult_env_amp && let Some(val) = self.env.get(&var_key) {
+        if consult_env_amp && let Some(val) = self.env.get_sym(var_key) {
             // An `&` lexical may be a shared cell (the unvouched-escaping
             // capture, ADR-0055 §7.3): read through it, never hand the cell to
             // a caller that expects a callable. Branch rather than calling
@@ -865,7 +865,7 @@ impl Interpreter {
         // A module's top-level `constant &Pkg::name` lives in the
         // package-symbol table, not the frame env (ADR-12529 phase 1).
         if crate::qualified::is_qualified_str(bare_name)
-            && let Some(val) = self.toplevel_package_symbol(&var_key)
+            && let Some(val) = self.toplevel_package_symbol(var_key.as_str())
         {
             return val;
         }
