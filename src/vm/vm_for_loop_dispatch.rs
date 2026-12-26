@@ -458,6 +458,7 @@ impl Interpreter {
         if for_iterates_array_in_place(spec, &iterable) {
             let body_start = *ip + 1;
             let loop_end = spec.body_end as usize;
+            self.topic_state.loop_source_is_values = holds_values_only(&iterable);
             self.exec_for_loop_body(
                 code,
                 spec,
@@ -657,8 +658,17 @@ impl Interpreter {
                 && matches!(iterable.view(), ValueView::Array(..))
         });
         let mut all_items = items;
+        // `for x -> \e` over a name bound to a `$` variable that holds a list:
+        // the one item is itemized still.
+        if (spec.param_sigilless || spec.param_raw)
+            && matches!(iterable.view(), ValueView::Array(_, kind) if kind.is_itemized())
+            && let [item] = all_items.as_mut_slice()
+        {
+            *item = iterable.clone();
+        }
         let mut resume = 0usize;
         loop {
+            self.topic_state.loop_source_is_values = holds_values_only(&iterable);
             let completed = self.exec_for_loop_body(
                 code,
                 spec,
@@ -1206,4 +1216,15 @@ fn array_subclass_element_cells(iterable: &Value) -> Option<Vec<Value>> {
         .get(crate::symbol::wk::array_storage())?
         .deref_container();
     crate::runtime::Interpreter::array_element_cells(&storage)
+}
+
+/// Whether `iterable` yields its items without a container around each, except
+/// those that carry one themselves.
+// Cost: O(1).
+fn holds_values_only(iterable: &Value) -> bool {
+    match iterable.view() {
+        ValueView::Array(_, kind) => kind.is_immutable_list(),
+        ValueView::Seq(_) | ValueView::Slip(_) | ValueView::LazyList(_) => true,
+        _ => iterable.is_range(),
+    }
 }

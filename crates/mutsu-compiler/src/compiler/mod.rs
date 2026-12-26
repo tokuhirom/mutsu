@@ -5815,7 +5815,7 @@ impl Compiler {
         params_def: &[crate::ast::ParamDef],
         rw_block: bool,
     ) -> Vec<Stmt> {
-        use crate::param_destructure::{bind_stmt, decl_stmt, destructure_binds};
+        use crate::param_destructure::{bind_stmt, bound_term_decl, decl_stmt, destructure_binds};
         // `rw_block` also holds for a block with a parameter that says `is rw`,
         // which makes the others no more writable than they were.
         let arrow_rw_block = rw_block
@@ -6090,7 +6090,10 @@ impl Compiler {
                     || params_def.get(i).is_some_and(|d| {
                         d.aliases_element() || d.traits.iter().any(|t| t == "rw")
                     }));
-            let stmt = if actual_name.starts_with(['@', '%']) || rw_scalar_alias {
+            let term = crate::term_names::term_spelling(&actual_name).filter(|_| rw_scalar_alias);
+            let stmt = if let Some(term) = term {
+                bound_term_decl(term.to_string(), value_expr)
+            } else if actual_name.starts_with(['@', '%']) || rw_scalar_alias {
                 crate::ast::var_marks::bound_decl_group(decl_stmt(actual_name.clone(), value_expr))
             } else if actual_name == "_" {
                 bind_stmt(actual_name.clone(), value_expr)

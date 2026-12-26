@@ -247,6 +247,7 @@ impl Interpreter {
         // would convert the signal into a thrown `X::ControlFlow` and silently
         // break this loop.
         let _loop_handler = crate::runtime::loop_handler_depth::LoopHandlerGuard::new();
+        let source_is_values = std::mem::take(&mut self.topic_state.loop_source_is_values);
         // A collecting loop resumed after a lazy `take` continues onto what
         // its earlier iterations gathered (#21727); dropping it kept only the
         // values collected after the last suspension. Taken first, so no
@@ -552,7 +553,20 @@ impl Interpreter {
         } else if spec.chunks_items() {
             items
                 .chunks(arity)
-                .map(|chunk| Value::array(chunk.to_vec()))
+                .map(|chunk| {
+                    let mut chunk = chunk.to_vec();
+                    // The weight of a mutable QuantHash is written back from
+                    // the parameter, which needs a container for it.
+                    if source_mutable_quant && spec.kv_mode {
+                        for weight in chunk.iter_mut().skip(1).step_by(2) {
+                            if !weight.is_container_ref() {
+                                *weight =
+                                    std::mem::replace(weight, Value::NIL).into_container_ref();
+                            }
+                        }
+                    }
+                    Value::array(chunk)
+                })
                 .collect()
         } else {
             items.to_vec()
@@ -795,6 +809,14 @@ impl Interpreter {
             });
         // Per item, not per loop: an immutable List's or VM-array object's slot
         // may still hold a container (see `for_source_is_value_sequence`).
+        let items_are_values = source_is_values
+            && container_binding
+                .iter()
+                .chain(&spec.source_var_names)
+                .all(|name| crate::term_names::term_spelling(name).is_some())
+            && !spec.values_mode
+            && !spec.kv_mode
+            && (spec.param_sigilless || spec.param_raw);
         let source_value_buffer = self.for_source_is_value_sequence(
             code,
             container_binding.as_deref(),
@@ -1251,6 +1273,7 @@ impl Interpreter {
                     && promoted.as_ref().unwrap_or(&item).is_immutable_element();
                 let bare_buffer_item = immutable_element
                     || ((source_value_buffer
+                        || items_are_values
                         || spec.source_has_bare_items
                         || self.loop_source_var_is_value(spec, idx))
                         && !aliased
