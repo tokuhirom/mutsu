@@ -154,21 +154,7 @@ impl Interpreter {
         // The arguments may still be as the call site pushed them: a
         // variable's `VarRef` or its scalar cell.
         let value = &call.value.unwrap_varref().deref_container();
-        if !matches!(
-            value.view(),
-            ValueView::Int(_)
-                | ValueView::BigInt(_)
-                | ValueView::Num(_)
-                | ValueView::Str(_)
-                | ValueView::Bool(_)
-                | ValueView::Rat(..)
-                | ValueView::FatRat(..)
-                | ValueView::BigRat(..)
-                | ValueView::Complex(..)
-                | ValueView::Enum { .. }
-                | ValueView::Instance { .. }
-                | ValueView::Version { .. }
-        ) {
+        if !super::builtins_accessor_array_elem::plain_element_value(value) {
             return None;
         }
         let target = &call.invocant.unwrap_varref().deref_container();
@@ -184,7 +170,7 @@ impl Interpreter {
             return None;
         };
         let method_sym = crate::symbol::Symbol::intern(&method);
-        let elem_tc = self.accessor_hash_elements_constraint(class_name, method_sym)?;
+        let elem_tc = self.accessor_elements_constraint(class_name, method_sym)?;
         // As the general path: the invocant's attribute cell is the one
         // address every thread storing through this object agrees on.
         let attrs_addr = crate::gc::Gc::as_ptr(&attributes) as usize;
@@ -225,7 +211,8 @@ impl Interpreter {
             if !constraint.is_empty()
                 && !matches!(constraint, "Mu" | "Any")
                 && elem_tc.as_deref() != Some(constraint)
-                && !self.declared_type_matches(constraint, value)
+                && (crate::runtime::types::is_coercion_constraint(constraint)
+                    || !self.declared_type_matches(constraint, value))
             {
                 return None;
             }
@@ -237,14 +224,15 @@ impl Interpreter {
         }
     }
 
-    /// The element type constraint of `class`'s public `%`-sigiled attribute
+    /// The element type constraint of `class`'s public `%` or `@` attribute
     /// behind the accessor `method`: `Some(None)` when the elements are
     /// untyped (or the attribute is a `$` one, whose type constrains the
     /// attribute itself), `Some(Some(t))` for a typed one, `None` when no
-    /// plain public attribute answers or it is an object hash.
+    /// plain public attribute answers, it is an object hash or its elements
+    /// have a coercion type.
     // Cost: O(1) expected after the first call per (class, accessor) and
     // registry generation; O(m) to resolve, m = the class's MRO.
-    fn accessor_hash_elements_constraint(
+    pub(super) fn accessor_elements_constraint(
         &mut self,
         class: crate::symbol::Symbol,
         method: crate::symbol::Symbol,
@@ -272,9 +260,17 @@ impl Interpreter {
                     }
                 }
             }
+            Some(attr) if attr.sigil == '@' => {
+                Some(self.get_attr_type_constraint(class.as_str(), method.as_str()))
+            }
             Some(attr) if attr.sigil == '$' => Some(None),
             _ => None,
-        };
+        }
+        // A coercion type converts what it stores: the general path's.
+        .filter(|tc| {
+            !tc.as_deref()
+                .is_some_and(crate::runtime::types::is_coercion_constraint)
+        });
         self.caches
             .accessor_elem_constraint
             .insert((class, method), (generation, aliases, answer.clone()));

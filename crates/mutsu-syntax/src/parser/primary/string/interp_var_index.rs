@@ -95,6 +95,9 @@ fn parse_one_postcircumfix_index(input: &str, target: Expr) -> (Expr, &str) {
             &after_guillemet[end + '\u{00BB}'.len_utf8()..],
         );
     }
+    if let Some(error) = interp_error::unclosed_words(input) {
+        interp_error::refuse(error);
+    }
     // Angle bracket indexing: $var<key>
     if let Some(after_lt) = input.strip_prefix('<')
         && let Some(end) = after_lt.find('>')

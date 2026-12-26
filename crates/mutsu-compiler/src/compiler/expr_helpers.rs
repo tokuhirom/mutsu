@@ -627,6 +627,19 @@ impl Compiler {
         scan.pure
     }
 
+    /// `a (-) b (-) c` and `a (^) b (^) c`: one call of the operator with all
+    /// the operands, which is what a reduction of them is. The other set
+    /// operators are associative, so their chains stay pairs.
+    // Cost: O(n), n = operands of the chain, plus compiling each once.
+    pub(super) fn compile_set_chain(&mut self, op: &TokenKind, left: &Expr, right: &Expr) {
+        let mut operands = left.flatten_binary_chain(op);
+        operands.push(right);
+        self.compile_expr(&Expr::Reduction {
+            op: mutsu_syntax::op_names::token_kind_to_op_name(op),
+            expr: Box::new(Expr::ArrayLiteral(operands.into_iter().cloned().collect())),
+        });
+    }
+
     pub(super) fn compile_xor_chain(&mut self, left: &Expr, right: &Expr) {
         let mut terms = left.flatten_binary_chain(&TokenKind::XorXor);
         terms.extend(right.flatten_binary_chain(&TokenKind::XorXor));

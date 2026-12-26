@@ -42,7 +42,8 @@ use assign::{
 };
 use class::class_decl_body;
 use lead::{digit_led_expression, statement_lead_word};
-use modifier::{is_stmt_modifier_keyword, parse_statement_modifier};
+pub(super) use modifier::is_stmt_modifier_keyword;
+use modifier::parse_statement_modifier;
 pub(in crate::parser) use sub::declared_paren_name;
 use sub::{
     expr_position_method_decl, method_decl_body, method_decl_body_my, parse_param_list,
@@ -361,6 +362,11 @@ fn statement_at(input: &str) -> PResult<'_, Stmt> {
     // ... and after a `multi`/`proto`/`only` keyword, as rakudo's
     // `multi-declarator` parses `<declarator>` (#16888).
     if let Some(result) = simple::multi_declarator_hook(input) {
+        STMT_MEMO.store(input, &result);
+        return result;
+    }
+    if let Some(refused) = decl::malformed_declarator::refusal(input) {
+        let result = Err(refused);
         STMT_MEMO.store(input, &result);
         return result;
     }

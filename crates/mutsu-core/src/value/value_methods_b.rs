@@ -349,16 +349,9 @@ impl Value {
                 return;
             }
             let hole = data.hole_value();
-            let old_len = data.len();
-            while data.len() <= idx {
-                data.push(hole.clone());
-            }
             // The grown slots are holes (`:exists` False, `.List` reads `Nil`)
-            // until something is stored there (#17778): record the slots that
-            // were present before.
-            if data.initialized.is_none() {
-                data.initialized = Some((0..old_len).collect());
-            }
+            // until something is stored there (#17778).
+            data.grow_with_holes(idx + 1, hole);
         }
     }
 
