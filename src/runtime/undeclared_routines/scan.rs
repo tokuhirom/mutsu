@@ -580,6 +580,16 @@ impl<'ast> Visit<'ast> for Scan<'_> {
             };
             self.record_call(base);
         }
+        // `f := 3`: a bare name is a term in scope, or a call.
+        if let Expr::AssignExpr {
+            name,
+            is_bind: true,
+            ..
+        } = expr
+            && let Some(term) = name.strip_prefix('\\')
+        {
+            self.record_call(term);
+        }
         // `&name` names the routine `name` as a value: rakudo rejects an
         // undeclared one at CHECK time like a call (`say &nosuch` is
         // "Undeclared routine"). Only a plain identifier: `&infix:<+>`,
@@ -682,6 +692,8 @@ impl<'ast> Visit<'ast> for Scan<'_> {
             // the safe (false-negative) direction. A callable parameter
             // (`&f`, also a role's `role R[&f]`) is in scope as the routine
             // `f`.
+            // The bare name of `f := 3` is judged as a call.
+            NameKind::AssignTarget if name.starts_with('\\') => {}
             NameKind::Decl
             | NameKind::AssignTarget
             | NameKind::Param

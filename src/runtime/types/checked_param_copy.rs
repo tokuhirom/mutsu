@@ -42,7 +42,8 @@ impl Interpreter {
             return Ok(value.into_param_copy(sigil));
         }
         if sigil == '%' {
-            return Ok(if crate::runtime::utils::is_quanthash_instance(&value) {
+            let pair = matches!(value.view(), ValueView::Pair(..) | ValueView::ValuePair(..));
+            return Ok(if pair || crate::runtime::utils::is_quanthash_instance(&value) {
                 crate::runtime::coerce_to_hash(value)
             } else {
                 value
@@ -66,6 +67,12 @@ impl Interpreter {
             }
             let body = std::sync::Arc::clone(&body);
             return Ok(Value::real_array(self.pulling_for_binding(|vm| vm.reify_seq_body(&body))?));
+        }
+        // The binder refuses what is no Positional, which must reach it as is.
+        if !self.type_matches_value("Positional", &value)
+            && !self.type_matches_value("PositionalBindFailover", &value)
+        {
+            return Ok(value);
         }
         if let Some(elements) = self.array_assign_decomposed_instance(&value)? {
             return Ok(elements);

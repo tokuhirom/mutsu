@@ -15,6 +15,7 @@ pub fn scope_diagnostic_error(diag: ScopeDiagnostic) -> ParseFailure {
             build_self_initializer_error(&symbol, line)
         }
         ScopeDiagnostic::Rebind(symbol, why, line) => build_rebind_error(&symbol, why, line),
+        ScopeDiagnostic::BindAfterRoutine(line) => build_bind_after_routine_error(line),
         ScopeDiagnostic::NoBindTarget(line) => {
             build_bind_error("X::Bind", NO_BIND_TARGET.to_string(), None, line)
         }
@@ -147,7 +148,7 @@ fn build_rebind_error(symbol: &str, why: Rebind, line: i64) -> ParseFailure {
         Rebind::Term => "it is a term and terms cannot be rebound",
         Rebind::Code => "Code items cannot be rebound",
         Rebind::Type => "Types cannot be rebound",
-        Rebind::Parameter | Rebind::Allowed | Rebind::NoTarget => {
+        Rebind::Parameter | Rebind::Allowed | Rebind::NoTarget | Rebind::RoutineName => {
             "it was bound in a signature and variables\n\
              bound in signatures cannot be rebound unless they were declared with the\n\
              'is rw' or 'is copy' traits"
@@ -155,6 +156,50 @@ fn build_rebind_error(symbol: &str, why: Rebind, line: i64) -> ParseFailure {
     };
     let message = format!("Cannot bind to '{symbol}' because {reason}");
     build_bind_error("X::Bind::Rebind", message, Some(symbol), line)
+}
+
+/// The refusal of a `:=` whose left side, the start of `input`, is a core term
+/// that has a name and reads as a value: `pi := 3`, `True := 3`.
+// Cost: O(|name|).
+pub fn core_term_rebind(input: &str) -> Option<ParseFailure> {
+    let end = input
+        .find(|c: char| !c.is_alphanumeric())
+        .unwrap_or(input.len());
+    let name = &input[..end];
+    let why = match name {
+        "pi" | "tau" | "e" | "i" | "π" | "τ" | "𝑒" | "True" | "False" | "Empty" => {
+            Rebind::Term
+        }
+        "Nil" => Rebind::Type,
+        _ if name.starts_with(|c: char| c.is_ascii_uppercase())
+            && !matches!(name, "Inf" | "NaN")
+            && crate::known_types::is_known_type_constraint(name) =>
+        {
+            Rebind::Type
+        }
+        _ => return None,
+    };
+    Some(build_rebind_error(name, why, 0))
+}
+
+/// The `X::Syntax::InfixInTermPosition` of a `:=` after the bare name of a
+/// routine, which is a call rakudo looks for an argument of.
+// Cost: O(1).
+fn build_bind_after_routine_error(line: i64) -> ParseFailure {
+    use crate::ast::compile_error::{CompileError, ErrAttr, ErrAttrs};
+    let message = "Preceding context expects a term, but found infix := instead.".to_string();
+    let mut attrs = ErrAttrs::new();
+    attrs.insert("infix", ErrAttr::str_from(":="));
+    attrs.insert("message", ErrAttr::str(message.clone()));
+    let mut err = ParseFailure::new(message);
+    err.set_code(Some(RuntimeErrorCode::ParseGeneric));
+    if line > 0 {
+        attrs.insert("line", ErrAttr::int(line));
+        err.set_line(Some(line as usize));
+    }
+    let class = crate::symbol::Symbol::intern("X::Syntax::InfixInTermPosition");
+    err.exception = Some(Box::new(CompileError::make_instance(class, attrs)));
+    err
 }
 
 /// A bind error of `class` with its `target`, if it names one.

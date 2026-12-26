@@ -80,6 +80,13 @@ pub(super) fn collects(def: &ParamDef) -> bool {
     def.slurpy || def.double_slurpy || def.onearg
 }
 
+/// Whether the `Mu` a `repeat` loop passes on its first pass may not bind to
+/// `def`, which the signature binder then refuses.
+// Cost: O(1).
+fn refuses_first_pass(def: &ParamDef) -> bool {
+    def.type_constraint.is_some() || def.name.starts_with(['@', '%', '&'])
+}
+
 /// Whether `body` may write its parameter `def`, a read-only scalar.
 // Cost: O(n), n = AST nodes of the body.
 fn writes_readonly_param(def: &ParamDef, body: &[Stmt]) -> bool {
@@ -102,7 +109,9 @@ pub(super) fn repeat_pointy_body(
     body: Vec<Stmt>,
 ) -> (Option<String>, Vec<Stmt>) {
     match def {
-        Some(def) if collects(&def) || writes_readonly_param(&def, &body) => {
+        Some(def)
+            if collects(&def) || refuses_first_pass(&def) || writes_readonly_param(&def, &body) =>
+        {
             let tmp = format!("mutsu-while-arg-{}", next_call_arg());
             let body = call_pointy(vec![def], body, vec![Expr::Var(tmp.clone())]);
             (Some(tmp), body)
