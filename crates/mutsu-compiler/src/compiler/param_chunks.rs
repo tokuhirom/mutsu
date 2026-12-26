@@ -75,6 +75,10 @@ impl Compiler {
             if let Some(constraint) = &pd.type_constraint {
                 if let Some(registered) = self.written_param_type(constraint) {
                     pd.code.set_written_type(registered);
+                } else if let Some(qualified) = self.written_qualified_type(
+                    crate::value::missing_param::strip_type_smiley(constraint).0,
+                ) {
+                    pd.code.set_written_type(&qualified);
                 } else if constraint.contains('[')
                     && let Some(written) = self.written_type_text(constraint, true)
                 {
@@ -702,7 +706,7 @@ impl Compiler {
 }
 
 /// Record in `frame` each type a bare word of `code`, or of a closure in it,
-/// names, and in `over_terms` those spelled like a variable or a constant
+/// names, each package its qualified names start with, and in `over_terms` those spelled like a variable or a constant
 /// around it.
 // Cost: O(w + o), w = such words, o = ops of the code.
 fn note_written_types(
@@ -725,6 +729,10 @@ fn note_written_types(
                 over_terms.insert(word.to_string());
             }
         }
+    }
+    for (head, full) in &code.written_packages {
+        frame.note_type_ahead(head.as_str(), None);
+        frame.note_open_package(head.as_str(), full.as_str().to_string());
     }
     for closure in &code.closure_compiled_codes {
         note_written_types(closure, frame, over_terms);
