@@ -246,8 +246,9 @@ impl Interpreter {
                 format!("{} ", sig_text)
             };
             if is_anon {
+                let class = self.code_class_name(target);
                 return Some(Ok(Value::str(format!(
-                    "sub {sig_part}{{ #`(Sub|{id}) ... }}"
+                    "sub {sig_part}{{ #`({class}|{id}) ... }}"
                 ))));
             }
             // A `multi` candidate (an entry of a dispatcher's `.candidates`)
@@ -257,7 +258,8 @@ impl Interpreter {
             } else {
                 ""
             };
-            let (declarator, class) = declarator_and_class(data.name);
+            let (declarator, _) = declarator_and_class(data.name);
+            let class = self.code_class_name(target);
             return Some(Ok(Value::str(format!(
                 "{multi}{declarator} {name} {sig_part}{{ #`({class}|{id}) ... }}"
             ))));

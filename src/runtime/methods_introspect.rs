@@ -96,14 +96,14 @@ impl Interpreter {
         }
         // A return type reblesses a code object into `Base+{Callable[T]}`
         // (#20251, #20260).
-        if matches!(target.view(), ValueView::Sub(_))
+        if matches!(target.view(), ValueView::Sub(_) | ValueView::Routine { is_regex: false, .. })
             && let base = value_type_name(target)
             && crate::runtime::methods_sub_return_type_what::return_type_composes_callable(base)
-            && let Some(what) = self.code_return_type_what(target, base, args.clone())
+            && let Some(what) = self.code_composed_what(target, base, args.clone())
         {
             return what;
         }
-        if let Some(what) = self.method_object_return_type_what(target, args.clone()) {
+        if let Some(what) = self.method_object_composed_what(target, args.clone()) {
             return what;
         }
         let type_name: &str = match target.view() {
@@ -1258,7 +1258,7 @@ impl Interpreter {
     pub(crate) fn dispatch_caret_name(&mut self, target: &Value) -> Result<Value, RuntimeError> {
         // A method object declared `--> T` is named by its composition
         // (`Method+{Callable[T]}`, #20260).
-        if let Some(Ok(what)) = self.method_object_return_type_what(target, Vec::new()) {
+        if let Some(Ok(what)) = self.method_object_composed_what(target, Vec::new()) {
             return self.dispatch_caret_name(&what);
         }
         Ok(Value::str(match target.view() {
@@ -1371,7 +1371,7 @@ impl Interpreter {
                 let composes = crate::runtime::methods_sub_return_type_what::return_type_composes_callable(base)
                     && !data.env.contains_key("__mutsu_compose_left");
                 if composes
-                    && let Some(Ok(what)) = self.code_return_type_what(target, base, Vec::new())
+                    && let Some(Ok(what)) = self.code_composed_what(target, base, Vec::new())
                 {
                     return self.dispatch_caret_name(&what);
                 } else if composes
@@ -1381,6 +1381,13 @@ impl Interpreter {
                     format!("{}+{{Callable[{}]}}", base, *ret)
                 } else {
                     base.to_string()
+                }
+            }
+            ValueView::Routine { is_regex: false, .. } => {
+                let base = value_type_name(target);
+                match self.code_composed_what(target, base, Vec::new()) {
+                    Some(Ok(what)) => return self.dispatch_caret_name(&what),
+                    _ => base.to_string(),
                 }
             }
             // A Proxy subclass is named like an ordinary instance of the class:

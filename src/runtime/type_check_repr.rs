@@ -130,6 +130,7 @@ impl Interpreter {
         expected: &str,
         val: &Value,
     ) -> RuntimeError {
+        let val = &utils::decont_for_repr(val);
         let kind = self.expected_container_kind(expected);
         let hint = self.container_binding_hint(expected, kind, val);
         // As for a binding, a value an Associative expectation refuses is
@@ -162,6 +163,8 @@ impl Interpreter {
         expected: &str,
         val: &Value,
     ) -> RuntimeError {
+        // A variable's container is named by the value in it.
+        let val = &utils::decont_for_repr(&val.unwrap_varref().deref_container());
         let repr = self.type_check_got_repr(val);
         let err = utils::type_check_binding_typed_error(expected, val, &repr);
         self.with_complaint(err)
@@ -281,7 +284,7 @@ impl Interpreter {
                 self.dispatch_caret_name(&held)
                     .map_or(plain_name, |name| name.to_string_value())
             }
-            _ => plain_name,
+            _ => self.composed_type_name(&held).unwrap_or(plain_name),
         };
         let kind = self.expected_container_kind(expected);
         let mut text = format!("expected {expected} but got {name}");
