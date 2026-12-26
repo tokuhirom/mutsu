@@ -188,9 +188,6 @@ pub enum MetaNs {
     /// `__mutsu_outer::<name>` — the enclosing scope's value of `name`, snapped
     /// at closure capture so `$OUTER::name` can still see it.
     Outer,
-    /// `__mutsu_repo_fs::<canonical-prefix>` — a `CompUnit::Repository::FileSystem`
-    /// object, cached per canonicalized prefix path.
-    RepoFs,
     /// `__mutsu_shared_dirty::<name>` — the shared-store entry for `name` has
     /// been written by another thread and the local mirror must re-read it.
     SharedDirty,
@@ -302,7 +299,6 @@ impl MetaNs {
         MetaNs::SharedState,
         MetaNs::MethodValue,
         MetaNs::Outer,
-        MetaNs::RepoFs,
         MetaNs::SharedDirty,
         MetaNs::VarMeta,
         MetaNs::VarDefault,
@@ -358,7 +354,6 @@ impl MetaNs {
             MetaNs::SharedState => "__mutsu_shared_state::",
             MetaNs::MethodValue => "__mutsu_method_value::",
             MetaNs::Outer => "__mutsu_outer::",
-            MetaNs::RepoFs => "__mutsu_repo_fs::",
             MetaNs::SharedDirty => "__mutsu_shared_dirty::",
             MetaNs::VarMeta => "__mutsu_var_meta::",
             MetaNs::VarDefault => crate::symbol::VAR_DEFAULT_KEY_PREFIX,
@@ -652,7 +647,6 @@ mod tests {
             (MetaNs::MethodValue, "__mutsu_method_value::@a"),
             (MetaNs::SharedState, "__mutsu_shared_state::@a"),
             (MetaNs::Outer, "__mutsu_outer::@a"),
-            (MetaNs::RepoFs, "__mutsu_repo_fs::@a"),
             (MetaNs::SharedDirty, "__mutsu_shared_dirty::@a"),
             (MetaNs::VarMeta, "__mutsu_var_meta::@a"),
             (MetaNs::VarDefault, "__mutsu_var_default::@a"),

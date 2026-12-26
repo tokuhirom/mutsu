@@ -22,6 +22,7 @@ pub use param_type_cache::{ParamTypeCache, ParamTypeKey, ParamTypeKeys};
 mod class_body_free_vars;
 mod compile_latches;
 mod control_reflection;
+mod enclosed_chunks;
 mod env_free_decl_slots;
 pub use env_free_decl_slots::{
     ENV_FREE_DECL_ARRAY, ENV_FREE_DECL_ARRAY_SYNCED, ENV_FREE_DECL_CELLED, ENV_FREE_DECL_HASH,
@@ -42,6 +43,7 @@ mod proto_decl;
 mod readonly_loop_params;
 mod reflective_names;
 mod regex_code_writes;
+pub use regex_code_writes::regex_code_scalar_names;
 pub mod spec_profile;
 mod state_slot_flags;
 mod stored_capture_tail;
@@ -947,6 +949,8 @@ pub const LITERAL_MASK_SHIFT: u32 = 16;
 
 /// The [`OpCode::ExistsIndexAdv`] flag of a subscript that also has `:delete`.
 pub const EXISTS_THEN_DELETE: u32 = 1 << 12;
+/// The [`OpCode::ExistsIndexAdv`] flag of a subscript with a false `:delete`.
+pub const EXISTS_BESIDE_DELETE: u32 = 1 << 13;
 pub const NOT_A_LOCAL: u32 = u32::MAX;
 
 /// Slot marker in [`OpCode::LoadRegexClosure`]'s capture list: a kebab-case
@@ -6880,6 +6884,9 @@ pub struct EvalScope {
     pub code_vars: Vec<Symbol>,
     /// The scopes themselves, outermost first, for the `OUTER::` of the unit.
     pub scopes: Vec<OutsideScope>,
+    /// The import sets around the call, innermost first
+    /// (`Interpreter::eval_call_import_chain`).
+    pub import_chain: Vec<Symbol>,
 }
 
 /// One scope around code that is compiled apart from it, at run time.
@@ -8669,6 +8676,9 @@ pub struct CompiledCode {
     /// lane — where an unrelated same-named lexical resets it. Folding these
     /// names into `free_var_writes` / `self_mutated` is what earns the binding a
     /// cell. Pin: `t/atomic-scalar-follows-its-binding.t`.
+    ///
+    /// The variables that the code of an `s///` pattern may write are here for
+    /// the same reason: the pattern is a string constant to the op scan.
     pub atomic_target_syms: rustc_hash::FxHashSet<Symbol>,
     /// Every variable NAME that reaches an rw-arg-sink builtin (`cas` and
     /// siblings) as its target, at ANY nesting depth — a dedicated side

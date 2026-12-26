@@ -4293,6 +4293,8 @@ impl Compiler {
                 if *is_unit {
                     // unit module/package — set package for the rest of the scope
                     self.current_package = qualified_name.clone();
+                    // An `EVAL`'d unit starts with its caller's package.
+                    self.enclosing_package = None;
                     self.in_unit_package = true;
                     self.enter_package_body_level(&[], false);
                     // A `grammar` body legitimately holds attributes; only

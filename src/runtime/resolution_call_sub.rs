@@ -408,16 +408,6 @@ impl Interpreter {
                 key_decided,
             );
         }
-        // Slurpy catch-all
-        for candidate in candidates {
-            if let ValueView::Sub(cand_data) = candidate.view()
-                && cand_data.param_defs.iter().any(|pd| pd.slurpy)
-            {
-                let candidate = self.caches.bind_family_dispatcher(candidate, family_name, func);
-                self.dispatch.set_pending_call_arg_sources_shared(arg_sources);
-                return self.call_sub_value(candidate, call_args);
-            }
-        }
         // User candidates of a built-in operator add to it: a call none of
         // them accepts is the operator's own (ADR-8751 stage 2).
         if let Some(family) = family_name

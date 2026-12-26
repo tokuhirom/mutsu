@@ -204,6 +204,37 @@ pub(crate) fn imports_follow_use_lib(stmts: &[Stmt]) -> bool {
     false
 }
 
+/// [`imports_follow_use_lib`] for a `use` inside a block, branch or routine
+/// body after a `use lib` of the unit.
+// Cost: O(n), n = size of the unit's AST.
+pub(crate) fn nested_imports_follow_use_lib(stmts: &[Stmt]) -> bool {
+    use crate::ast_visit::{Visit, walk_stmt};
+    #[derive(Default)]
+    struct Importing(bool);
+    impl<'ast> Visit<'ast> for Importing {
+        fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+            if matches!(stmt, Stmt::Use { module, .. }
+                if module != "lib" && !conditional::imports_no_routines(module))
+            {
+                self.0 = true;
+            }
+            if !self.0 {
+                walk_stmt(self, stmt);
+            }
+        }
+    }
+    let Some(first) =
+        stmts.iter().position(|stmt| contains_use_lib(std::slice::from_ref(stmt)))
+    else {
+        return false;
+    };
+    let mut importing = Importing::default();
+    for stmt in stmts[first..].iter().filter(|stmt| !matches!(stmt, Stmt::Use { .. })) {
+        importing.visit_stmt(stmt);
+    }
+    importing.0
+}
+
 /// Whether a `use lib` appears anywhere in the unit, nested blocks included.
 /// A `use` that follows one imports from a path nothing has added yet when the
 /// EVAL's pre-run looks at it, so the pre-run leaves such a unit to run in

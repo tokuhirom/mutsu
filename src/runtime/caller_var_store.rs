@@ -357,7 +357,7 @@ impl Interpreter {
 
     /// Whether the running code has a slot of its own for `name`.
     // Cost: O(1).
-    fn running_frame_declares(&self, name: Symbol) -> bool {
+    pub(crate) fn running_frame_declares(&self, name: Symbol) -> bool {
         if self.current_code == 0 {
             return false;
         }

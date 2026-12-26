@@ -43,8 +43,8 @@ pub(super) fn try_parse_interp_hyper_subscript<'a>(
     let inner = &after_hyper[open.len_utf8()..end];
     let after = &after_hyper[end + close.len_utf8()..];
     let index = if open == '<' {
-        let words: Vec<Expr> = inner
-            .split_whitespace()
+        let words: Vec<Expr> = crate::parser::helpers::split_angle_words(inner)
+            .into_iter()
             .map(|word| Expr::Literal(literal_str(word)))
             .collect();
         match words.len() {

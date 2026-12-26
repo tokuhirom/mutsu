@@ -14,7 +14,7 @@ fn holds_plain_key(target: &Value, index: &Value) -> bool {
 
 /// What `%h<key>:exists` with the adverb of `adverb_bits` answers for one key.
 /// Asked alone, a `:p` or `:kv` leaves out what the `:exists` denies; together
-/// with a `:delete`, a key that was not there.
+/// with a `:delete` or a `:!delete`, a key that was not there.
 // Cost: O(1).
 pub(super) fn single_key_exists(
     key: Value,
@@ -715,8 +715,14 @@ impl Interpreter {
                         };
                         let exists = map.contains_key(&lookup_key);
                         let key = idx.clone();
-                        let result =
-                            single_key_exists(key, exists, effective_negated, adverb_bits, deletes);
+                        let beside_delete = flags & crate::opcode::EXISTS_BESIDE_DELETE != 0;
+                        let result = single_key_exists(
+                            key,
+                            exists,
+                            effective_negated,
+                            adverb_bits,
+                            deletes || beside_delete,
+                        );
                         self.stack.push(result);
                         return Ok(());
                     }
