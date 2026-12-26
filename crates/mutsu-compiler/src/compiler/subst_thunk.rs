@@ -9,11 +9,23 @@ use crate::symbol::Symbol;
 /// The variables a pattern's own `:my` clauses declare, each under the name it
 /// is stored by: routines as `&name`, sigilless variables and constants as terms.
 #[derive(Default)]
-struct PatternVariables {
-    names: Vec<String>,
+pub(super) struct PatternVariables {
+    pub(super) names: Vec<String>,
 }
 
 impl PatternVariables {
+    /// Add what the statements of one `:my` clause declare.
+    // Cost: O(s), s = statements of the clause.
+    pub(super) fn add_clause(&mut self, body: &[Stmt]) {
+        for stmt in body {
+            if let crate::ast::sequence!(parts) = stmt {
+                parts.iter().for_each(|part| self.add(part));
+            } else {
+                self.add(stmt);
+            }
+        }
+    }
+
     fn add(&mut self, stmt: &Stmt) {
         let name = match stmt {
             Stmt::VarDecl { name, .. } => {
@@ -41,13 +53,7 @@ impl<'ast> Visit<'ast> for PatternVariables {
 
     fn visit_regex_node(&mut self, node: &'ast RegexNode) {
         if let RegexNode::Extension(RegexExtension::Statement(code)) = node {
-            for stmt in code.body.iter() {
-                if let crate::ast::sequence!(parts) = stmt {
-                    parts.iter().for_each(|part| self.add(part));
-                } else {
-                    self.add(stmt);
-                }
-            }
+            self.add_clause(&code.body);
             return;
         }
         walk_regex_node(self, node);
