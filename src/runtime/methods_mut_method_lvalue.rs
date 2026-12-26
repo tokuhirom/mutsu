@@ -522,7 +522,7 @@ impl Interpreter {
                 }
                 // `$o.C::at($k) = v`: the element that the method answers.
                 return self.store_into_method_answer(
-                    &target, method, method_args, target_var, class_name, &attributes, value,
+                    &target, method, method_args, target_var, value,
                 );
             } else {
                 // No explicit method found — try auto-accessor for public `is rw` attributes
@@ -1726,22 +1726,17 @@ impl Interpreter {
         }
 
         // The method body doesn't directly expose an attribute.
-        self.store_into_method_answer(
-            &target, method, method_args, target_var, class_name, &attributes, value,
-        )
+        self.store_into_method_answer(&target, method, method_args, target_var, value)
     }
 
     /// Run an instance's method and store `value` into the container it answers.
     // Cost: the method's dispatch and body, plus the store.
-    #[allow(clippy::too_many_arguments)]
     fn store_into_method_answer(
         &mut self,
         target: &Value,
         method: &str,
         method_args: Vec<Value>,
         target_var: Option<&str>,
-        class_name: Symbol,
-        attributes: &crate::gc::Gc<crate::value::InstanceAttrs>,
         value: Value,
     ) -> Result<Value, RuntimeError> {
         // Set in_lvalue_assignment so the VM skips Proxy auto-fetching on method call
@@ -1764,7 +1759,13 @@ impl Interpreter {
         self.dispatch.set_pending_call_arg_sources(saved_sources);
         self.in_lvalue_assignment = was_lvalue;
         let method_result = method_result?;
-        if matches!(method_result.view(), ValueView::Proxy { .. }) {
+        if matches!(method_result.view(), ValueView::Proxy { .. })
+            && let ValueView::Instance {
+                class_name,
+                attributes,
+                ..
+            } = target.view()
+        {
             // The method call above shares `attributes`' underlying cell with
             // `target`, so any self-mutation the method body made is already
             // visible here — re-snapshot rather than reuse a pre-call copy.
@@ -1774,7 +1775,7 @@ impl Interpreter {
                 target_var,
                 class_name,
                 &updated_attrs,
-                attributes,
+                &attributes,
                 value,
             );
         }
