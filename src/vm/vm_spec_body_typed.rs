@@ -15,6 +15,18 @@ const MAX_SPEC_MEMOS: u16 = 16;
 /// `SpecBody::match_nums`.
 pub(super) type MatchNumsTable = Box<[(u16, Box<[f64]>)]>;
 
+/// Whether a value's own magnitude, and not its kind alone, decides if type
+/// `constraint` takes it, or as what: `UInt` refuses a negative `Int`, and a
+/// sized native type wraps or rounds what is stored.
+// Cost: O(|constraint|).
+pub(super) fn value_decides_type(constraint: &str) -> bool {
+    let root = constraint.split(':').next().unwrap_or(constraint);
+    root == "UInt"
+        || root == "num32"
+        || (crate::runtime::native_types::is_native_int_type(root)
+            && !crate::runtime::native_types::is_atomic_int_target_type(root))
+}
+
 /// What the compiler knows of the body's `my` scalars while it compiles one
 /// op.
 pub(super) struct TypedScope<'a> {
@@ -228,7 +240,9 @@ pub(super) fn typed_op(
             if matches!(next, Some(OpCode::SetLocalDecl { slot, typechecked: true, .. })
                 if sc.typed.contains(slot)) =>
         {
-            body.constants.get(*tc as usize)?.as_str()?;
+            if value_decides_type(body.constants.get(*tc as usize)?.as_str()?) {
+                return None;
+            }
             let memo = sc.next_memo()?;
             (SOp::TypeCheck { tc: *tc, memo }, 1)
         }
@@ -243,6 +257,9 @@ pub(super) fn typed_op(
             if let Some(OpCode::SetLocal(idx)) = next
                 && let Some(tc) = scalar_decl_type(body, sc, *idx) =>
         {
+            if value_decides_type(body.constants.get(tc as usize)?.as_str()?) {
+                return None;
+            }
             let memo = sc.next_memo()?;
             (SOp::TypeCheck { tc, memo }, 1)
         }
