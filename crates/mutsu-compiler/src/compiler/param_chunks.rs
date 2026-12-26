@@ -117,10 +117,8 @@ impl Compiler {
         let registered = self
             .written_param_type(name)
             .filter(|registered| crate::qualified::is_qualified_str(registered))?;
-        let smiley = match crate::value::missing_param::strip_type_smiley(name).1 {
-            Some(smiley @ (":D" | ":U")) => smiley,
-            _ => "",
-        };
+        let (_, smiley) = crate::value::missing_param::strip_type_smiley(name);
+        let smiley = smiley.filter(|smiley| *smiley != ":_").unwrap_or_default();
         Some(format!("{registered}{smiley}"))
     }
 
