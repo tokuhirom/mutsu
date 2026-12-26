@@ -4,7 +4,7 @@ use Test;
 # `my regex g` is a lexical: a regex written in its scope keeps calling that
 # very `g`, wherever and whenever it is matched.
 
-plan 32;
+plan 37;
 
 {
     my $class;
@@ -108,3 +108,25 @@ plan 32;
     is C.parse("<c>a", :rule<quoted>), "<c>a", "a quoted string is text";
     is C.parse("a", :rule<assertion>), "a", "a declaration and an assertion are code";
 }
+
+# A regex declaration as a statement matches nothing.
+{
+    $_ = "a";
+    "x" ~~ /x/;
+    regex { a };
+    is $/, "x", "regex { a }; is no match against the topic";
+    if 1 { token { a } }
+    is $/, "x", "nor is a token in a block";
+}
+
+# A lexical token of a grammar takes part in the longest alternative.
+grammar Longest { my token c { a+ }; token TOP { [ a | <c> ] } }
+is Longest.subparse("aaab"), "aaa", "a grammar's my token in an alternation";
+
+# A `&g` outlives its block as the regex it names.
+my $kept;
+{ my regex g { a }; $kept = sub { &g } }
+is $kept().gist, 'regex g { a }', "&g shows its declaration after its block";
+
+# A parameter of the rule is its own, whatever the scope around it declares.
+{ my $x = 5; my regex g($x) { $x+ }; is "bbb" ~~ /<g("b")>/, "bbb", "a parameter hides an outer variable" }

@@ -16,3 +16,5 @@ The rules of a grammar declared inside the block do the same. `MY::<&g>` lists a
 In a grammar with a `my token c`, `<c>` was taken for a call of the token everywhere in the text of a
 rule. `$<c>` in a code block answered `Nil`, and `'<c>'` or `"<c>"` in a string became another
 string. Only a rule call is one now.
+
+`regex { a };` as a statement of its own matches nothing; it is a routine, not a match against `$_`.
