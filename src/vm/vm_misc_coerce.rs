@@ -42,6 +42,14 @@ impl Interpreter {
                 .push(crate::runtime::utils::cannot_lazy_failure("elems"));
             return Ok(());
         }
+        // `+@a` is `@a.elems`, which a program may have wrapped.
+        if self.types.has_any_wrap_chains()
+            && matches!(val.view(), ValueView::Array(..))
+            && let Some(count) = self.try_builtin_value_method_wrap(&val, crate::sym!("elems"), &[])
+        {
+            self.stack.push(count?);
+            return Ok(());
+        }
         // A Range numerifies to its element count via `.Numeric` semantics: an
         // infinite range (e.g. `Inf..Inf`, `-Inf..-Inf`, `1..Inf`) yields `Inf`,
         // not its capped backing length. Route to the same coercion `.Numeric`

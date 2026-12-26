@@ -864,6 +864,12 @@ impl Interpreter {
     }
 
     pub(super) fn exec_negate_op(&mut self) -> Result<(), RuntimeError> {
+        if let Some(wrapped) = self.wrapped_builtin_operator("prefix:<->") {
+            let operand = self.stack.pop().unwrap_or(Value::NIL);
+            let answer = self.call_sub_value(wrapped, vec![operand])?;
+            self.stack.push(answer);
+            return Ok(());
+        }
         let val = self.stack.pop().unwrap().hllize_operand().into_deref();
         let val = self.fetch_proxy_operand(val)?;
         crate::vm::vm_undefined_operands::refuse_lazy_operand(&val)?;

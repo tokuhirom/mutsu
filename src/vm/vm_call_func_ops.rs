@@ -1292,6 +1292,12 @@ impl Interpreter {
         {
             return result;
         }
+        if !call_has_named
+            && !call_has_slip
+            && let Some(result) = self.try_core_sub_over_wrapped_method(code, name_idx, arity)
+        {
+            return result;
+        }
         // A built-in routine this site already reached through the whole
         // ladder below (#18028).
         if !skip_name_caches

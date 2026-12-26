@@ -160,6 +160,9 @@ impl Interpreter {
             || !code.state_locals.is_empty()
             // The program is exiting, which the drivers unwind.
             || self.control.is_halted()
+            // `@a.push($v)` in the body would skip the wrapper.
+            || self.types.has_any_wrap_chains()
+                && self.types.registry().method_sym_ever_wrapped(crate::sym!("push"))
         {
             return Ok(LoopOutcome::Declined);
         }
