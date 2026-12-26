@@ -402,6 +402,9 @@ impl Interpreter {
         is_positional: bool,
         raw_list_elem: bool,
     ) -> Result<(), RuntimeError> {
+        if terminal && is_positional && self.take_array_element_cell() {
+            return Ok(());
+        }
         self.seq_subscript_on_top()?;
         if !is_positional {
             self.aggregate_key_on_top();
@@ -2018,21 +2021,7 @@ impl Interpreter {
         // `Regex:D` AT-KEY candidate is how Map::Match answers `$m{/^wh/}`). In particular,
         // the inherited Any.AT-POS must not intercept an integer key, and a
         // fractional key must reach AT-KEY without positional truncation.
-        if !is_positional
-            && let ValueView::Instance { class_name, .. } = target.view()
-            && (matches!(
-                index.view(),
-                ValueView::Int(_)
-                    | ValueView::Num(_)
-                    | ValueView::Rat(..)
-                    | ValueView::FatRat(..)
-                    | ValueView::Regex(_)
-                    | ValueView::RegexWithAdverbs(_)
-                    | ValueView::Sub(_)
-            ) || index.is_regex_code_payload())
-            && self.has_user_method_including_role(class_name.as_str(), "AT-KEY")
-        {
-            let result = self.try_compiled_method_or_interpret(target, "AT-KEY", vec![index])?;
+        if !is_positional && let Some(result) = self.object_key_subscript(&target, &index)? {
             self.stack.push(result);
             return Ok(());
         }
@@ -2210,6 +2199,10 @@ impl Interpreter {
                     let mut out = Vec::with_capacity(indices.len());
                     let len = items.len() as i64;
                     for idx in indices.iter() {
+                        // A range that comes in its variable's container; one in a
+                        // `$` is one index, its number of elements.
+                        let held_range = held_range_index(idx)?;
+                        let idx = held_range.as_ref().unwrap_or(idx);
                         // Resolve WhateverCode indices (e.g. *-1, *-3)
                         let resolved_idx = self.eval_whatever_code_index(idx, len);
                         let effective_idx = resolved_idx.as_ref().unwrap_or(idx);
@@ -3220,11 +3213,18 @@ impl Interpreter {
                             }
                             Value::array(all)
                         }
+                        // Any other index of an object with its own `AT-POS`
+                        // is a subscript of its own.
+                        _ if is_positional && self.is_user_at_pos_instance(&target) => {
+                            self.stack.push(target.clone());
+                            self.stack.push(k.clone());
+                            self.exec_index_op_with_positional(true)?;
+                            self.stack.pop().unwrap_or(Value::NIL)
+                        }
                         // A WhateverCode among a Blob/Buf slice's indices
                         // (`$buf[1, *-1]`) resolves against the buffer's
                         // length, as the single-index form does. A nested
-                        // list (`$buf[(1, 0), 0]`) selects a nested list. So
-                        // does an object with its own `AT-POS`.
+                        // list (`$buf[(1, 0), 0]`) selects a nested list.
                         ValueView::Sub(_)
                         | ValueView::Array(..)
                         | ValueView::Whatever
@@ -3236,8 +3236,7 @@ impl Interpreter {
                                 && (matches!(target.view(), ValueView::Instance { class_name, .. }
                                     if crate::runtime::utils::is_native_elems_class(class_name.as_str()))
                                     || matches!(target.view(), ValueView::Instance { attributes, .. }
-                                        if attributes.contains_key(crate::symbol::wk::array_storage()))
-                                    || self.is_user_at_pos_instance(&target)) =>
+                                        if attributes.contains_key(crate::symbol::wk::array_storage()))) =>
                         {
                             self.stack.push(target.clone());
                             self.stack.push(k.clone());
@@ -4245,7 +4244,20 @@ impl Interpreter {
 }
 
 /// Create a Failure for "Type X does not support associative indexing."
-fn make_assoc_indexing_failure(type_name: &str) -> Value {
+/// The index that a range among the indices of a slice stands for when it
+/// arrives in a container (`@a[$range, 4]`). `None` for any other index.
+// Cost: O(1).
+fn held_range_index(index: &Value) -> Result<Option<Value>, RuntimeError> {
+    let held = index.deref_container();
+    match held.view() {
+        ValueView::Scalar(inner) if inner.is_range() => {
+            Interpreter::itemized_range_index(inner).map(Some)
+        }
+        _ => Ok(held.is_range().then_some(held)),
+    }
+}
+
+pub(super) fn make_assoc_indexing_failure(type_name: &str) -> Value {
     RuntimeError::assoc_indexing_failure(type_name)
 }
 

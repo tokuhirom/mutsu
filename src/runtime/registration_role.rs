@@ -465,6 +465,7 @@ impl Interpreter {
             pending_param_type_checks: Vec::new(),
         };
         let mut cx = RoleDeclCx {
+            language_version,
             name,
             type_params,
             is_hoisted_shell,

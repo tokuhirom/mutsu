@@ -614,6 +614,19 @@ impl LightClosureShape {
                     arg_sources_idx,
                     ..
                 } if slot_in(declared, *slot) && call_args_unsourced(cc, *arg_sources_idx) => {}
+                // `f(...)` on a `&f` parameter, whose argument is a code value.
+                OpCode::CallOnCodeVar {
+                    upvalue: None,
+                    local_slot: Some(slot),
+                    arg_sources_idx,
+                    ..
+                } if names_code_slot(cc, *slot) && call_args_unsourced(cc, *arg_sources_idx) => {
+                    undeclared |= 1u64 << slot;
+                }
+                // `&f` itself.
+                OpCode::GetCodeVarLocal { slot, .. } if names_code_slot(cc, *slot) => {
+                    undeclared |= (1u64 << slot) & !declared;
+                }
                 // `&!name(...)` reads the attribute from the captured `self`.
                 OpCode::CallOnCodeVar {
                     name_idx,
@@ -672,6 +685,13 @@ impl LightClosureShape {
                     } => {
                         upvalues.push(*index);
                         code_var_upvalues.push((*index, *name_idx));
+                    }
+                    RwArgCallee::CodeVar {
+                        upvalue: None,
+                        local_slot: Some(slot),
+                        ..
+                    } if names_code_slot(cc, *slot) => {
+                        undeclared |= (1u64 << slot) & !declared;
                     }
                     _ => return None,
                 },
@@ -981,6 +1001,15 @@ fn private_code_attribute(name: &str) -> bool {
 // Cost: O(1).
 fn slot_in(slots: u64, slot: u32) -> bool {
     slot < 64 && slots & (1u64 << slot) != 0
+}
+
+/// Whether local `slot` is a plain `&f`.
+// Cost: O(n), n = the name's length.
+fn names_code_slot(cc: &CompiledCode, slot: u32) -> bool {
+    slot < 64
+        && cc.local_sym(slot as usize).is_some_and(|name| {
+            name.with_str(|n| n.strip_prefix('&').is_some_and(plain_scalar_name))
+        })
 }
 
 /// Whether the name constant `name_idx` is local `slot`'s own name.

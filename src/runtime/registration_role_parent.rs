@@ -534,13 +534,19 @@ impl Interpreter {
                 .pending_param_type_checks
                 .extend(role.pending_param_type_checks.iter().cloned());
         }
+        // A 6.e role takes no `multi submethod` from the roles it does.
+        let without_multi_submethods =
+            super::registration_class::language_revision_letter(cx.language_version).as_str()
+                >= "e";
         for (mname, overloads) in role.methods {
             // Skip methods declared with `my` scope -- role-private
             // Submethods (is_submethod=true) ARE composed even though
             // they have is_my=true.
             let non_my_overloads: Vec<MethodDef> = overloads
                 .into_iter()
-                .filter(|md| !md.is_my || md.is_submethod)
+                .filter(|md| {
+                    !md.is_my || md.is_submethod && !(md.is_multi && without_multi_submethods)
+                })
                 .collect();
             if non_my_overloads.is_empty() {
                 continue;

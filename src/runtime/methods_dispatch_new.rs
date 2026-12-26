@@ -1264,6 +1264,13 @@ impl Interpreter {
         {
             return Some(Err(err));
         }
+        if let ValueView::Package(name) = target.view()
+            && self.types.is_subset_type_name(name.as_str())
+        {
+            return Some(Err(RuntimeError::constrained_type_instantiation(
+                &crate::value::user_facing_type_name(name.as_str()),
+            )));
+        }
         let result = self.dispatch_create(target)?;
         if let Ok(instance) = &result {
             self.install_cstruct_storage(instance);

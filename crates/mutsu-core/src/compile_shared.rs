@@ -591,7 +591,7 @@ pub fn vivifies_as_hash(name: &str) -> bool {
 /// location even when the element does not exist yet (ADR-13823).
 // Cost: O(1), a short name compare.
 pub fn vivifies_undefined_receiver(name: &str) -> bool {
-    appends_elements(name) || vivifies_as_hash(name)
+    appends_elements(name) || vivifies_as_hash(name) || name == "ASSIGN-POS"
 }
 
 /// Whether a method of this name may write its receiver's *binding*: one of
@@ -601,7 +601,7 @@ pub fn vivifies_undefined_receiver(name: &str) -> bool {
 /// the by-name binding instead (`for_topic_alias::param_alias_unobservable`).
 // Cost: O(1), a short name compare.
 pub fn writes_undefined_receiver_binding(name: &str) -> bool {
-    vivifies_undefined_receiver(name) || name == "ASSIGN-POS"
+    vivifies_undefined_receiver(name)
 }
 
 pub fn term_symbol_from_name(name: &str) -> Option<&str> {

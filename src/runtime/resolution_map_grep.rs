@@ -397,7 +397,7 @@ pub(crate) fn push_map_value(result: &mut Vec<Value>, val: Value) {
 ///   `Stmt::Expr(AssignExpr)`, so `(1, 2, 3).map({ $x = 9 })` yields the assigned
 ///   value, not the topic. Using the assignment *expression* keeps the normal
 ///   store (readonly / type-constraint checks) intact.
-/// - a loop, which has no value → a `Nil` after it
+/// - a loop or a `die`, which has no value → a `Nil` after it
 pub(super) fn normalize_tail_stmt_for_value(body: &[crate::ast::Stmt]) -> Vec<crate::ast::Stmt> {
     use crate::ast::{AssignOp, Expr, PhaserKind, Stmt};
     let Some(last_idx) = crate::ast::last_value_stmt_index(body, crate::ast::TailSkip::Markers)
@@ -438,8 +438,10 @@ pub(super) fn normalize_tail_stmt_for_value(body: &[crate::ast::Stmt]) -> Vec<cr
             });
             out
         }
-        // A loop or a loop phaser has no value: the block answers Nil.
+        // A loop or a loop phaser has no value, nor has a `die` that a
+        // `.resume` completes: the block answers Nil.
         Stmt::For { .. }
+        | Stmt::Die(_)
         | Stmt::While { .. }
         | Stmt::Loop { .. }
         | Stmt::Use { .. }
@@ -850,6 +852,8 @@ impl Interpreter {
                         || pd.where_constraint.is_some()
                         || pd.sub_signature.is_some()
                         || pd.outer_sub_signature.is_some()
+                        // The binder refuses an element that is no code value.
+                        || pd.name.starts_with('&')
                         || pd.code_signature.is_some()
                         || pd.shape_constraints.is_some()
                         // `-> @x is copy`: the binder makes the copy; the

@@ -29,10 +29,9 @@ impl Interpreter {
                             || self.declared_type_matches(constraint, item)
                     })
                 } else {
-                    // Recurse into sub-arrays for simple element types
                     items.iter().all(|item| {
                         (shaped && item.is_any_type_object())
-                            || self.array_elements_match_constraint(constraint, item)
+                            || self.element_matches_constraint(constraint, item)
                     })
                 }
             }
@@ -43,10 +42,9 @@ impl Interpreter {
                         .iter()
                         .all(|item| self.declared_type_matches(constraint, item))
                 } else {
-                    // Recurse into sub-arrays for simple element types
                     items
                         .iter()
-                        .all(|item| self.array_elements_match_constraint(constraint, item))
+                        .all(|item| self.element_matches_constraint(constraint, item))
                 }
             }
             ValueView::Nil => true,
@@ -59,6 +57,16 @@ impl Interpreter {
             }
             _ => self.declared_type_matches(constraint, value),
         }
+    }
+
+    /// Whether one element fits: a list that is itself of the element type
+    /// (`subset Row of Array`, `Iterable`), else a row of a shaped array, whose
+    /// own elements are checked.
+    // Cost: one type match, and as `array_elements_match_constraint` for a row.
+    fn element_matches_constraint(&mut self, constraint: &str, item: &Value) -> bool {
+        (matches!(item.view(), ValueView::Array(..) | ValueView::Seq(_))
+            && self.declared_type_matches(constraint, item))
+            || self.array_elements_match_constraint(constraint, item)
     }
 
     /// Build the appropriate error for a typed-array initializer whose elements
@@ -100,7 +108,9 @@ impl Interpreter {
                         if !self.declared_type_matches(constraint, item) {
                             return Some(item.clone());
                         }
-                    } else if let Some(bad) = self.first_array_element_mismatch(constraint, item) {
+                    } else if !self.element_matches_constraint(constraint, item)
+                        && let Some(bad) = self.first_array_element_mismatch(constraint, item)
+                    {
                         return Some(bad);
                     }
                 }
@@ -112,7 +122,9 @@ impl Interpreter {
                         if !self.declared_type_matches(constraint, item) {
                             return Some(item.clone());
                         }
-                    } else if let Some(bad) = self.first_array_element_mismatch(constraint, item) {
+                    } else if !self.element_matches_constraint(constraint, item)
+                        && let Some(bad) = self.first_array_element_mismatch(constraint, item)
+                    {
                         return Some(bad);
                     }
                 }
