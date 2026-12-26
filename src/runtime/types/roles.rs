@@ -606,6 +606,15 @@ impl Interpreter {
             return Err(RuntimeError::new(format!("Unknown role: {}", role_name)));
         }
 
+        // A role mixed in without arguments is instantiated at its defaults,
+        // which its body reads too. A default that raises rejects the
+        // composition right here.
+        let default_bindings = if role.is_some() && (!is_parameterisation || role_args.is_empty()) {
+            self.role_default_type_param_bindings(role_name)?
+        } else {
+            Vec::new()
+        };
+
         // Mixing a role into a value is a composition, so the role's
         // non-declaration body runs — once per composed parameterisation, like
         // Rakudo (which memoises the resulting `Int+{R}` type). This is what
@@ -686,7 +695,13 @@ impl Interpreter {
                     // Each run of the body has variables of its own: a cell the
                     // env holds from an earlier one, or from the caller, is
                     // set aside.
-                    let outer_vars = self.set_aside_env_names(&declared);
+                    let mut outer_vars = self.set_aside_env_names(&declared);
+                    for (name, value) in &default_bindings {
+                        for key in role_param_spellings(name, role_type_param_defs.as_deref()) {
+                            outer_vars.push((key.clone(), self.env.get(&key).cloned()));
+                            self.env.insert(key, value.clone());
+                        }
+                    }
                     // The first mixin type uses the role's own package.
                     let first = declared.is_empty()
                         || self
@@ -715,7 +730,7 @@ impl Interpreter {
                         });
                     self.end_scoped_fixtures(class_scope);
                     self.put_back_role_statics(role_name, first_statics);
-                    for (name, prior) in outer_vars {
+                    for (name, prior) in outer_vars.into_iter().rev() {
                         crate::runtime::registration_class_compose_body::restore_env_entry(
                             &mut self.env,
                             &name,
@@ -820,9 +835,8 @@ impl Interpreter {
         } else if role.is_some() {
             // No explicit arguments: instantiate the role at its defaults. The
             // composed name stays the unparameterised `Int+{R}` (raku agrees),
-            // but the parameters ARE bound — and a default that raises rejects
-            // the composition right here.
-            for (param_name, value) in self.role_default_type_param_bindings(role_name)? {
+            // but the parameters ARE bound.
+            for (param_name, value) in default_bindings {
                 mixins.insert(
                     MetaNs::RoleParam.owned_key_for_str(&param_name),
                     value.clone(),
@@ -889,6 +903,8 @@ impl Interpreter {
             // split above, `R[42]` reached the attribute through the
             // initialiser path by accident and never needed the binding; the
             // defaulted spelling had no path at all.
+            // The names a default finds before those around the role.
+            let mut nearer: Vec<String> = Vec::new();
             let saved_env = if role.captured_env.is_some() || !param_bindings.is_empty() {
                 let saved = self.env.clone();
                 if let Some(captured) = &role.captured_env {
@@ -899,24 +915,9 @@ impl Interpreter {
                     }
                 }
                 for (name, value) in &param_bindings {
-                    // A declared parameter may be spelled with a sigil (`$v`) or
-                    // without (`T`, `::T`); env keys are sigil-less, so record
-                    // every spelling rather than guessing which the body reads.
-                    let bare = name
-                        .trim_start_matches(':')
-                        .trim_start_matches(['$', '@', '%', '&']);
-                    self.env.insert(name.clone(), value.clone());
-                    self.env.insert(bare.to_string(), value.clone());
-                    if let Some(param_defs) = &role_type_param_defs {
-                        for param_def in param_defs {
-                            let declared_bare = param_def
-                                .name
-                                .trim_start_matches(':')
-                                .trim_start_matches(['$', '@', '%', '&']);
-                            if declared_bare == bare {
-                                self.env.insert(param_def.name.clone(), value.clone());
-                            }
-                        }
+                    for key in role_param_spellings(name, role_type_param_defs.as_deref()) {
+                        nearer.push(key.clone());
+                        self.env.insert(key, value.clone());
                     }
                 }
                 Some(saved)
@@ -966,6 +967,17 @@ impl Interpreter {
                     self.inject_class_body_statics_saving(home, &mut saved_statics);
                 }
             }
+            nearer.extend(saved_statics.iter().map(|(key, _)| key.as_str().to_string()));
+            let nearer: crate::runtime::registration_role_arguments::RoleArguments =
+                std::sync::Arc::new(
+                    nearer
+                        .into_iter()
+                        .filter_map(|key| {
+                            let value = self.env.get(&key).cloned()?;
+                            Some((key, value))
+                        })
+                        .collect(),
+                );
             let mixed = Value::mixin_with_state(inner.clone(), mixins.clone());
             let mixin_class = Symbol::intern(&crate::value::types::what_type_name(&mixed));
             let fixtures_mark =
@@ -995,7 +1007,13 @@ impl Interpreter {
                         }
                     }
                 } else if let Some(default_arg) = default_expr {
-                    let raw = match self.eval_decl_trait_arg(default_arg) {
+                    // The names around the role are those of its declaration,
+                    // not of the frame that mixes it in.
+                    let raw = match self.eval_decl_trait_arg_with_captured_env(
+                        default_arg,
+                        attr.captured_env.as_ref(),
+                        Some(&nearer),
+                    ) {
                         Ok(raw) => raw,
                         Err(e) => {
                             refused = Some(e);
@@ -1491,4 +1509,22 @@ impl crate::runtime::type_state::TypeState {
         }
         None
     }
+}
+
+/// The env keys the role parameter `name` is read by. It may be declared with a
+/// sigil (`$v`) or without (`T`, `::T`), and its binding may be recorded either
+/// way: the name as given, the bare name, and each spelling in `defs`.
+// Cost: O(p), p = the role's parameters.
+fn role_param_spellings(name: &str, defs: Option<&[crate::ast::ParamDef]>) -> Vec<String> {
+    fn bare(name: &str) -> &str {
+        name.trim_start_matches(':').trim_start_matches(['$', '@', '%', '&'])
+    }
+    let mut keys = vec![name.to_string()];
+    let declared = defs.unwrap_or_default().iter().map(|def| def.name.as_str());
+    for key in std::iter::once(bare(name)).chain(declared.filter(|d| bare(d) == bare(name))) {
+        if !keys.iter().any(|k| k == key) {
+            keys.push(key.to_string());
+        }
+    }
+    keys
 }
