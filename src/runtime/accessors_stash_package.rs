@@ -138,7 +138,7 @@ impl Interpreter {
             let exports_anything = self.module.world.exported_subs.read().contains_key("GLOBAL")
                 || self.module.world.exported_vars.read().contains_key("GLOBAL");
             let tags = if exports_anything {
-                self.export_tag_packages("GLOBAL::EXPORT", "GLOBAL")
+                self.export_tag_packages(package, "GLOBAL")
             } else {
                 ValueMap::default()
             };
