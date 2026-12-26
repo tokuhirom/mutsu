@@ -215,6 +215,9 @@ fn push_positioned(out: &mut String, err: &RuntimeError, source: &str, program_n
             out.push_str(&format!("------>{}{}\n", before, after));
             let padding = " ".repeat(7 + col_idx);
             out.push_str(&format!("{}^", padding));
+        } else if echo_line == source_lines.len() + 1 {
+            // The end of the source, after its last newline.
+            out.push_str("------> <BOL><HERE><EOL>");
         }
     }
 }

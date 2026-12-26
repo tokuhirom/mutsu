@@ -432,13 +432,6 @@ pub fn parse_sub_traits_upto(mut input: &str, limit: Option<usize>) -> PResult<'
             input = r;
             continue;
         }
-        if let Some(r) = r.strip_prefix("-->") {
-            let (r, _) = ws(r)?;
-            let (r, type_name) = parse_trait_type_name(r)?;
-            return_type = Some(type_name);
-            input = r;
-            continue;
-        }
         return Ok((
             r,
             SubTraits {

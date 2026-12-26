@@ -1,7 +1,7 @@
 use super::consume_raw_braced_body;
 use crate::ast::Stmt;
 use crate::parser::helpers::{ws, ws1};
-use crate::parser::parse_result::{PError, PResult, opt_char, parse_char};
+use crate::parser::parse_result::{MISSING_BLOCK, PError, PResult, parse_char};
 use crate::parser::stmt::sub::parse_sub_name;
 use crate::parser::stmt::{block, keyword, parse_sub_traits};
 use crate::symbol::Symbol;
@@ -140,8 +140,6 @@ fn proto_decl_named(
         crate::parser::stmt::sub::register_parse_affecting_traits(&name, &traits);
     }
     let (rest, _) = ws(rest)?;
-    // May have body or just semicolon
-    let mut body = Vec::new();
     let brace = rest;
     if rest.starts_with('{') {
         // `{*}` is the proto's dispatcher, not a statement list, to rakudo.
@@ -185,7 +183,7 @@ fn proto_decl_named(
             Err(_) => consume_raw_braced_body(rest)?,
         };
         crate::parser::stmt::statement_boundary::require_proto_body_boundary(rest)?;
-        body = parsed_body;
+        let mut body = parsed_body;
         if is_regex_proto {
             return Ok((
                 rest,
@@ -232,41 +230,19 @@ fn proto_decl_named(
             },
         ));
     }
-    let (rest, _) = opt_char(rest, ';');
     if is_regex_proto {
-        return Ok((
-            rest,
-            Stmt::ProtoToken {
-                name: Symbol::intern(&name),
-                param_defs,
-                regex_kind,
-                is_my,
-                is_our,
-            },
-        ));
+        let word = match regex_kind {
+            crate::regex_tree::RegexDeclKind::Rule => "rule",
+            crate::regex_tree::RegexDeclKind::Regex => "regex",
+            crate::regex_tree::RegexDeclKind::Token => "token",
+        };
+        return Err(PError::malformed(word, name_start));
     }
-    crate::ast::routine_trait::attach(&mut body, traits.source_traits);
-    Ok((
-        rest,
-        Stmt::ProtoDecl {
-            spans: None,
-            is_hidden_from_backtrace: traits.is_hidden_from_backtrace,
-            is_hoisted_copy: false,
-            name: Symbol::intern(&name),
-            params,
-            param_defs,
-            return_type,
-            body,
-            is_export: traits.is_export,
-            export_tags: traits.export_tags.clone(),
-            custom_traits: traits
-                .custom_traits
-                .iter()
-                .map(|(n, _)| n.clone())
-                .collect(),
-            trait_args: traits.custom_traits.clone(),
-            is_method,
-            is_our,
-        },
-    ))
+    if !has_signature && crate::parser::stmt::sub::is_declarator_of(&name, rest) {
+        return Err(PError::expected("proto body '{*}'"));
+    }
+    match rest.strip_prefix(';') {
+        Some(after) if !is_method => Err(crate::parser::stmt::sub::unit_scoped_sub(after)),
+        _ => Err(PError::fatal_at(MISSING_BLOCK.to_string(), rest)),
+    }
 }

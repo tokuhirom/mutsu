@@ -1489,6 +1489,25 @@ fn symbol_after_term(source: &str, at: usize) -> Option<&'static str> {
     Some(if spaced { "Confused" } else { "Bogus postfix" })
 }
 
+/// Where rakudo reports the block that is missing at byte `at` of `source`: the
+/// place it shows and the place whose line it names. It shows the end of the
+/// header and names the line the parser got to. At the end of a block or of the
+/// source both are that point.
+// Cost: O(s), s = the white space and comments around `at`.
+fn place_of_missing_block(error: &PError, source: &str, at: usize) -> Option<(usize, usize)> {
+    let message = error.messages.first()?;
+    let block = message.ends_with("Missing block")
+        || message.contains("Unable to parse ") && message.ends_with(" definition");
+    // A modifier where the block belongs is what is wrong: `if True \u{23cf}if { }`.
+    if !block || stmt::is_stmt_modifier_keyword(&source[at..]) {
+        return None;
+    }
+    let header = source[..at].trim_end().len();
+    let next = helpers::ws(&source[header..]).map_or(at, |(rest, _)| source.len() - rest.len());
+    let ends = source[next..].is_empty() || source[next..].starts_with('}');
+    Some((if ends { next } else { header }, next))
+}
+
 /// Where rakudo reports the failure at byte `at` of `source`: what is missing
 /// after a term belongs right after the term, before the space that follows it
 /// (`say 1\u{23cf} 2`, `if 1\u{23cf} say 2`).
@@ -1497,7 +1516,6 @@ fn place_after_term(error: &PError, source: &str, at: usize) -> usize {
     let belongs_to_term = error.messages.first().is_some_and(|message| {
         [
             "Two terms in a row",
-            "Missing block",
             "Malformed initializer",
             "Malformed my",
             "Malformed our",
@@ -1553,12 +1571,18 @@ fn render_parse_error(source: &str, e: PError) -> ParseFailure {
         // A fatal raised with `fatal_at` carries the failure position;
         // surface it as line/column so the CLI/`is_run` render the
         // ===SORRY!=== snippet with the offending line.
+        let mut shown_elsewhere = false;
         if let Some(consumed) = e.consumed_from(source.len()) {
             // A failure in text the parser copied (an unescaped quote body)
             // counts from the end of the copy.
-            let consumed = place_after_term(&e, source, source.floor_char_boundary(consumed));
+            let consumed = source.floor_char_boundary(consumed);
+            let (consumed, named) =
+                place_of_missing_block(&e, source, consumed).unwrap_or_else(|| {
+                    let place = place_after_term(&e, source, consumed);
+                    (place, place)
+                });
             let near_offset = consumed;
-            let (line_num, col_num) = line_col_at_offset(source, near_offset);
+            let (line_num, col_num) = line_col_at_offset(source, named);
             err.set_line(Some(line_num));
             err.set_column(Some(col_num));
             let pos = source[..near_offset].chars().count();
@@ -1566,6 +1590,11 @@ fn render_parse_error(source: &str, e: PError) -> ParseFailure {
             if e.exception.is_none() {
                 let (pre, post) = crate::source_excerpt::prepost_of_pos(source, pos);
                 err.set_pre_post_context(pre, post);
+            }
+            shown_elsewhere = named != consumed;
+            if shown_elsewhere {
+                let (echo_line, echo_col) = line_col_at_offset(source, consumed);
+                err.set_echo_position(echo_line, echo_col);
             }
             // "Two terms in a row across lines" reports the failure at the
             // line that introduced the second term (matching rakudo's own
@@ -1611,6 +1640,12 @@ fn render_parse_error(source: &str, e: PError) -> ParseFailure {
             }
             if let Some(pos) = err.parse_pos() {
                 attrs.insert_if_absent("pos", crate::ast::compile_error::ErrAttr::int(pos as i64));
+                // The excerpt is otherwise derived from the line.
+                if shown_elsewhere {
+                    let (pre, post) = crate::source_excerpt::prepost_of_pos(source, pos);
+                    attrs.insert_if_absent("pre", crate::ast::compile_error::ErrAttr::str(pre));
+                    attrs.insert_if_absent("post", crate::ast::compile_error::ErrAttr::str(post));
+                }
             }
             err.exception = Some(ex);
         }
