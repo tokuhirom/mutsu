@@ -1985,7 +1985,7 @@ impl Interpreter {
         // case relied solely on the blanket `env_dirty` reconcile (the surface
         // docs/captured-outer-cell-sharing.md is retiring).
         self.coherence
-            .record_eager_block_free_var_writeback(cc.as_ref(), &[]);
+            .record_gather_free_var_writeback(cc.as_ref(), &list.env);
 
         // Restore Interpreter state
         self.lexicals.state_scope_id.set(saved_state_scope);

@@ -1262,4 +1262,26 @@ impl crate::runtime::slot_coherence::SlotCoherence {
             });
         }
     }
+
+    /// As [`Self::record_eager_block_free_var_writeback`], for a `gather` body
+    /// that captured `captured`. A variable captured as its cell is not
+    /// recorded: its own frame reads the write through the cell, and the frame
+    /// that pulls may have an unrelated variable of the name (#24395).
+    // Cost: O(w), w = the outer variables the body writes.
+    pub(crate) fn record_gather_free_var_writeback(
+        &mut self,
+        code: &crate::opcode::CompiledCode,
+        captured: &crate::env::Env,
+    ) {
+        for sym in &code.free_var_writes {
+            if captured.get_sym(*sym).is_some_and(Value::is_container_ref) {
+                continue;
+            }
+            sym.with_str(|name| {
+                if !matches!(name, "_" | "$_" | "@_" | "%_") {
+                    self.pending_rw_writeback_sources.push(name.to_string());
+                }
+            });
+        }
+    }
 }
