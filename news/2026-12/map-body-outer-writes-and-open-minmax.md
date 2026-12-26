@@ -17,3 +17,5 @@
 - `(my %x is SetHash = <a b c>)` as part of an expression holds the three
   elements; the list was read as keys and values. The same for `BagHash`,
   `MixHash`, `Set`, `Bag` and `Mix`.
+- `(my Int %h{Int} = 1 => 2)` as part of an expression keeps the key type; the
+  keys became strings.
