@@ -76,8 +76,25 @@ impl Interpreter {
     /// to in the running scope, in the block of the running package or one
     /// around it, or at the top level of the running module, when it is one.
     // Cost: O(1) expected, one env probe; without a binding O(d), d = depth of
-    // the running package.
+    // the running package; with one O(w), w = packages the chunk records.
     pub(crate) fn lexical_package_storage(&self, head: Symbol) -> Option<Symbol> {
+        let found = self.visible_lexical_package(head)?;
+        // What the env shows may be the package of the scope that calls the
+        // running code; the code knows the one it means (#24689).
+        match self.running_code().and_then(|code| {
+            code.written_packages
+                .iter()
+                .find(|(written, _)| *written == head)
+        }) {
+            Some((_, full)) => (*full != head).then_some(*full),
+            None => Some(found),
+        }
+    }
+
+    /// The storage name of the lexical package the env, the running package or
+    /// the running module binds `head` to.
+    // Cost: as `lexical_package_storage`.
+    fn visible_lexical_package(&self, head: Symbol) -> Option<Symbol> {
         self.bound_lexical_package(head)
             .or_else(|| self.resolve_package_block_type(head.as_str()))
             // A module's routine called from another unit: the module's own.

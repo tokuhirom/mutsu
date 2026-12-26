@@ -293,6 +293,7 @@ impl Compiler {
         self.absorb_outer_captures(&cc);
         cc.compute_may_capture_outer_vars();
         cc.compute_needs_env_sync();
+        cc.written_packages = method_compiler.written_packages(&cc);
         // Declaration metadata, the same channel `compile_sub_body` and the
         // closure paths use: `Code.line` reads it back off the `MethodDef`'s
         // installed `compiled_code`, so no separate per-method line field is

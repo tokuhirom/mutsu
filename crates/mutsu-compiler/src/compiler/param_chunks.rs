@@ -153,8 +153,8 @@ impl Compiler {
 
     /// The registered name of the qualified `name` (`P::I`) in code nested in
     /// the unit, when its head is nothing a scope around it declares as a
-    /// lexical: the type the scope declares by that spelling, or the one of
-    /// that name in `GLOBAL`. The caller may have a `my package P` (#24689).
+    /// lexical: the type the scope declares by that spelling, the one of the
+    /// plain package `P` it declares, or the one of that name in `GLOBAL`. The caller may have a `my package P` (#24689).
     // Cost: O(s * |name|), s = scope frames.
     fn written_qualified_type(&self, name: &str) -> Option<String> {
         let (head, _) = name.split_once("::")?;
@@ -183,12 +183,21 @@ impl Compiler {
             return frame.declared_type(name).map(str::to_string);
         }
         let term = crate::term_names::term_key(head);
-        let lexical = frames.any(|frame| {
+        let declares_head = |frame: &&std::rc::Rc<super::lex_scope::ScopeFrame>| {
             frame.names_type(head)
                 || frame.lexical_package(head).is_some()
                 || frame.contains_key(&term)
-        });
-        (!lexical).then(|| name.to_string())
+        };
+        match frames.find(declares_head) {
+            // A plain `package P` has its types under its full name.
+            Some(frame) if frame.lexical_package(head).is_none() => Some(format!(
+                "{}{}",
+                frame.package_named(head)?,
+                &name[head.len()..]
+            )),
+            Some(_) => None,
+            None => Some(name.to_string()),
+        }
     }
 
     /// Seed a recompile of `origin`'s body with the types its bare words, and
