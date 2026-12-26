@@ -13,6 +13,9 @@ use crate::symbol::Symbol;
 /// An attribute whose base is such a parameter keeps its clause, which is
 /// checked beside the type the role is composed with: no subset can refine a
 /// type that is not known yet.
+// ast-walkers: allow -- replaces the members of one type body in place, and only
+// the statements a declarator list groups belong to it: nested blocks and types
+// have their own bodies.
 // Cost: O(n * p), n = statements of the body, p = type parameters.
 pub(super) fn refine_members(body: &mut [Stmt], type_params: &[String]) {
     for stmt in body {

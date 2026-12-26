@@ -506,6 +506,7 @@ mod tests {
         assert!(std::sync::Arc::ptr_eq(&a, &b), "unlisted types share the Any/Mu table");
         assert!(a.contains(&"say"));
         assert_eq!(&*candidate_names("Int"), &*collect_candidate_names(
+            &[],
             crate::builtin_types::catalog::builtin_type_mro_strs("Int").unwrap()
         ));
     }
