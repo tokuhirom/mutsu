@@ -888,6 +888,9 @@ impl Interpreter {
                 if name == "_" || name == "$_" || name == "@_" || name == "%_" {
                     continue;
                 }
+                if self.owner_slot_shares_cell(*sym) {
+                    continue;
+                }
                 if is_eval_unit {
                     // An EVAL'd unit's write goes one step further than a `where`
                     // clause's: the target name exists only in the snippet's

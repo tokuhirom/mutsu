@@ -849,7 +849,7 @@ pub(super) fn is_word_space(c: char) -> bool {
 /// Split angle-list content into words, using breaking whitespace only.
 ///
 /// In Raku `<...>` list quotes, non-breaking spaces are not separators.
-pub(super) fn split_angle_words(content: &str) -> Vec<&str> {
+pub fn split_angle_words(content: &str) -> Vec<&str> {
     let mut words = Vec::new();
     let mut rest = content;
     loop {

@@ -201,7 +201,7 @@ fn quotewords_value_into(
         }
         _ => {
             let text = self.stringify_value(value.clone())?;
-            for word in text.split_whitespace() {
+            for word in crate::parser::split_angle_words(&text) {
                 if allomorphic {
                     out.push(crate::parser::angle_word_literal(word).into_value());
                 } else {

@@ -2918,6 +2918,14 @@ impl Interpreter {
         let Some(sym) = code.local_sym(slot) else {
             return;
         };
+        // This frame's env never had the variable's value, so no write by name
+        // reached it: the write is one to a variable of an outer frame.
+        if self.coherence.pending_caller_var_writeback.contains(&sym)
+            && !self.locals[slot].is_nil()
+            && self.env().overlay_get_sym(sym).is_some_and(Value::is_nil)
+        {
+            return;
+        }
         if !self.coherence.pending_caller_var_writeback.remove(&sym) {
             return;
         }
@@ -3053,6 +3061,7 @@ impl Interpreter {
                 None => continue,
             };
             if cur.is_container_ref() {
+                self.seat_cell_in_owner(Symbol::intern(&name), &cur);
                 continue;
             }
             if matches!(
@@ -3076,27 +3085,211 @@ impl Interpreter {
             if matches!(tc.as_deref(), Some(t) if t != "Mu") {
                 continue;
             }
+            let before = cur.clone();
             let container = cur.into_container_ref();
             self.set_env_with_main_alias(&name, container.clone());
             if let Some(idx) = code.locals.iter().rposition(|n| n == &name) {
                 self.locals[idx] = container.clone();
             }
+            // A variable of the running frame itself is in no other frame: what
+            // they hold under this name is another variable (#24533).
+            let name_sym = Symbol::intern(&name);
             let mut spliced = false;
-            for frame in self.call_frames.iter_mut().rev() {
-                if frame.saved_env.contains_key_own_tier(&name) {
-                    frame.saved_env.insert(name.clone(), container.clone());
+            let owner = if self.running_frame_declares(name_sym) {
+                Some(self.call_frames.len())
+            } else {
+                let (holding, owner) = self.frames_holding_variable(name_sym, &before);
+                for index in holding {
+                    self.call_frames[index]
+                        .saved_env
+                        .insert(name.clone(), container.clone());
                     spliced = true;
                 }
-            }
-            // The owning frame's slot is out of reach here; have its call site
-            // drain the cell into it (ADR-0097 §15 env/slot invariant).
-            if spliced {
+                owner
+            };
+            // The owner's slot takes the cell now. When the owner is not known,
+            // its call site drains the cell into it by name (ADR-0097 §15
+            // env/slot invariant).
+            let settled = owner
+                .and_then(|depth| self.slot_of_frame(depth, name_sym))
+                .is_some_and(|slot| self.seat_cell_in_slot(slot, &container));
+            if !settled && (spliced || owner.is_some()) {
                 self.record_caller_var_writeback(&name);
             }
             if self.threads.shared_vars_active {
                 loan_env!(self, set_shared_var(&name, container.clone()));
             }
         }
+    }
+
+    /// The call frames whose saved env holds the variable the running code
+    /// knows as `name`, which has the value `value`: up to the frame of the
+    /// routine that declares it, without a routine in between that merely has
+    /// a variable of the same name. With it, that last frame if it is known.
+    // Cost: O(f * n), f = live call frames, n = chunks nested in their code.
+    fn frames_holding_variable(&self, name: Symbol, value: &Value) -> (Vec<usize>, Option<usize>) {
+        let mut holding = Vec::new();
+        // The code whose lexical parent the walk looks for.
+        let mut inner = self.current_code;
+        for (index, frame) in self.call_frames.iter().enumerate().rev() {
+            let in_frame = frame.saved_env.overlay_get_sym(name).is_some();
+            if frame.caller_code == 0 {
+                holding.extend(in_frame.then_some(index));
+                continue;
+            }
+            // SAFETY: `caller_code` is the address of the calling frame's
+            // `CompiledCode`, which waits for the call this frame records.
+            let caller = unsafe { &*(frame.caller_code as *const CompiledCode) };
+            let encloses = frame.caller_code == inner || caller.encloses_chunk(inner);
+            if caller.local_slots_of(name).is_empty() {
+                if encloses {
+                    inner = frame.caller_code;
+                }
+                // The env of a routine called from here may still show the
+                // value of an outer tier it was made over.
+                let sees = |env: &crate::env::Env| {
+                    env.get_sym(name)
+                        .is_some_and(|seen| seen.same_binding(value))
+                };
+                if in_frame || sees(&frame.saved_env) {
+                    holding.push(index);
+                }
+                continue;
+            }
+            // A variable of `caller` itself. Unless the running code is known
+            // to be written inside `caller`, the value has to agree. The slot
+            // has it: the env may lack a value no by-name reader needs.
+            let agrees = || {
+                self.slot_of_frame(index, name)
+                    .and_then(|slot| self.locals.absolute_slot(slot))
+                    .or_else(|| frame.saved_env.overlay_get_sym(name))
+                    .is_some_and(|entry| entry.same_binding(value))
+            };
+            if encloses || (agrees() && !self.is_written_outside(inner, caller, index)) {
+                holding.push(index);
+                return (holding, Some(index));
+            }
+        }
+        (holding, None)
+    }
+
+    /// The one slot, from the start of the slot stack, that the code at
+    /// `depth` keeps `name` in: the caller of the frame at `call_frames[depth]`,
+    /// or the running code when `depth` is the number of frames.
+    // Cost: O(1).
+    fn slot_of_frame(&self, depth: usize, name: Symbol) -> Option<usize> {
+        let (code, base) = match self.call_frames.get(depth) {
+            Some(frame) => (frame.caller_code, frame.saved_locals_base.as_ref()?.base()),
+            None => (self.current_code, self.locals.base()),
+        };
+        if code == 0 {
+            return None;
+        }
+        // SAFETY: the running code, or the code of a frame that waits for a
+        // call: alive either way.
+        let code = unsafe { &*(code as *const CompiledCode) };
+        let &[slot] = code.local_slots_of(name) else {
+            return None;
+        };
+        let slot = base + slot as usize;
+        self.locals.absolute_slot(slot).is_some().then_some(slot)
+    }
+
+    /// Make the slot at `slot` hold `cell`, if it holds a plain value or that
+    /// cell already. `false` when it holds another container.
+    // Cost: O(1).
+    fn seat_cell_in_slot(&mut self, slot: usize, cell: &Value) -> bool {
+        let Some(current) = self.locals.absolute_slot(slot) else {
+            return false;
+        };
+        match current.view() {
+            ValueView::ContainerRef(_) => current.same_binding(cell),
+            ValueView::HashEntryRef { .. } | ValueView::Proxy { .. } => false,
+            _ => {
+                *self.locals.absolute_slot_mut(slot) = cell.clone();
+                true
+            }
+        }
+    }
+
+    /// Make the slot of the frame that declares `name` hold `cell`, which that
+    /// frame's env has for it already.
+    // Cost: O(f); O(f * n) when no env has the cell, as in
+    // `frames_holding_variable`.
+    fn seat_cell_in_owner(&mut self, name: Symbol, cell: &Value) {
+        let has_cell = |env: &crate::env::Env| {
+            env.overlay_get_sym(name)
+                .is_some_and(|entry| entry.same_binding(cell))
+        };
+        let slot = (0..=self.call_frames.len()).rev().find_map(|depth| {
+            let env = match self.call_frames.get(depth) {
+                Some(frame) => &frame.saved_env,
+                None => self.env(),
+            };
+            self.slot_of_frame(depth, name).filter(|_| has_cell(env))
+        });
+        if let Some(slot) = slot {
+            self.seat_cell_in_slot(slot, cell);
+            return;
+        }
+        // A closure captured the variable in a cell its routine's frame has
+        // not taken over yet.
+        let value = cell.deref_container();
+        if let (_, Some(owner)) = self.frames_holding_variable(name, &value)
+            && let Some(slot) = self.slot_of_frame(owner, name)
+            && self
+                .locals
+                .absolute_slot(slot)
+                .is_some_and(|current| current.same_binding(&value))
+            && self.seat_cell_in_slot(slot, cell)
+            && let Some(frame) = self.call_frames.get_mut(owner)
+        {
+            frame.saved_env.insert_sym(name, cell.clone());
+        }
+    }
+
+    /// Whether the variable the running code knows as `name` is a cell that
+    /// the frame declaring it holds in its slot: a write reaches that frame
+    /// through the cell, and nothing has to be carried back by name.
+    // Cost: O(f), f = live call frames.
+    pub(crate) fn owner_slot_shares_cell(&self, name: Symbol) -> bool {
+        let Some(cell) = self.env().get_sym(name).filter(|v| v.is_container_ref()) else {
+            return false;
+        };
+        (0..=self.call_frames.len()).rev().any(|depth| {
+            self.slot_of_frame(depth, name)
+                .and_then(|slot| self.locals.absolute_slot(slot))
+                .is_some_and(|value| value.same_binding(cell))
+        })
+    }
+
+    /// Whether the chunk at `inner` is known to be written outside `caller`,
+    /// the code that made the call of the frame at `index`: both are routines
+    /// of a unit, or an outer frame's code holds `inner`.
+    // Cost: O(f * n), as in `frames_holding_variable`.
+    fn is_written_outside(&self, inner: usize, caller: &CompiledCode, index: usize) -> bool {
+        if inner == 0 {
+            return false;
+        }
+        // SAFETY: `inner` is the running code or the code of a frame that
+        // waits for a call, alive either way.
+        let inner_code = unsafe { &*(inner as *const CompiledCode) };
+        if inner_code.outer_is_unit && caller.outer_is_unit {
+            return true;
+        }
+        // A block's code hangs on the chunk it is written in, and `caller`
+        // does not have it. One made by an EVAL'd unit hangs on that unit.
+        if !inner_code.is_routine
+            && !inner_code.unit_mainline
+            && !inner_code.eval_mainline_closure
+        {
+            return true;
+        }
+        self.call_frames[..index].iter().any(|frame| {
+            // SAFETY: as in `frames_holding_variable`.
+            frame.caller_code != 0
+                && unsafe { &*(frame.caller_code as *const CompiledCode) }.encloses_chunk(inner)
+        })
     }
 
     // Cost: O(1) amortized, one hash probe through the chunk's name index (built

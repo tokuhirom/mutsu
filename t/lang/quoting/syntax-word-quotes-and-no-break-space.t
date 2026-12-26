@@ -3,7 +3,7 @@ use Test;
 
 # #24491: a no-break space is part of a word in every word quote.
 
-plan 14;
+plan 17;
 
 my @spaces = "\x[A0]", "\x[2007]", "\x[202F]";
 for @spaces -> $s {
@@ -19,3 +19,6 @@ is EVAL("\%h<$w>"), 1, 'a subscript';
 is EVAL("\"\%h<$w>\""), '1', 'a subscript in a string';
 is EVAL("\"\%h«$w»\""), '1', 'a «» subscript in a string';
 is-deeply qw/a  b	c/, <a b c>, 'a space and a tab end a word';
+is-deeply «$w c», ($w, 'c'), 'an interpolated value in «»';
+is-deeply qqww/z$w c/, ("z", $w, 'c'), 'a value beside text in qqww';
+is-deeply qqw/$w c/, ($w, 'c'), 'an interpolated value in qqw';
