@@ -25,6 +25,8 @@ impl Interpreter {
         //     `readonly_vars()`.
         //  2. The legacy `__mutsu_topic_ro__` Mixin override carried on the
         //     topic value itself.
+        //  3. A topic bound to a value (`$_ := 'cab'`) holds a cell that is
+        //     read-only itself, which a closure sees as well.
         // A smartmatch RHS (`$x ~~ tr///`) writes through to the matched
         // variable, whose own mark `$_` carries for the match.
         if !non_destructive {
@@ -34,8 +36,16 @@ impl Interpreter {
                     target.view(),
                     ValueView::Mixin(_, overrides) if overrides.contains_key("__mutsu_topic_ro__")
                 );
-            if mixin_ro || self.lexicals.is_readonly("_") {
+            let bound_to_value = !in_smartmatch
+                && matches!(
+                    target.view(),
+                    ValueView::ContainerRef(cell)
+                        if matches!(cell.readonly_kind(), Some(kind) if kind != crate::ast::ReadonlyKind::Alias)
+                );
+            if mixin_ro || bound_to_value || self.lexicals.is_readonly("_") {
+                let target = target.into_deref();
                 if !mixin_ro
+                    && !bound_to_value
                     && matches!(
                         self.lexicals.readonly_kind("_"),
                         Some(crate::ast::ReadonlyKind::Alias)

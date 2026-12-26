@@ -28,7 +28,7 @@ impl Interpreter {
         &mut self,
         list: &LazyList,
     ) -> (usize, Option<(Option<Value>, crate::symbol::Symbol)>) {
-        let defining_unit = list.origin.map(|origin| origin.defining_unit);
+        let defining_unit = list.origin.as_ref().map(|origin| origin.defining_unit);
         let saved = defining_unit.map(|unit| self.enter_source_file_sym(unit));
         let frame_len = self.routine_stack().len();
         if let Some(unit) = defining_unit {
