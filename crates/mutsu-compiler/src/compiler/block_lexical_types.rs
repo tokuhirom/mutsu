@@ -80,6 +80,8 @@ impl Compiler {
             // A type capture parameter (`::T $x`) binds the spelling too.
             || self.type_capture_locals.contains(name)
             || self.enclosing_type_captures.contains(name)
+            // A type of the class or role body around the code is nearer.
+            || self.class_body_type(name).is_some()
             || self.local_map.contains_key(name)
             // A type a routine declares is registered on each entry of
             // that routine; a routine nested in it keeps the run-time lookup.

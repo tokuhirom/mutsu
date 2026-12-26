@@ -119,8 +119,12 @@ impl Compiler {
     // Cost: O(l), l = length of the name.
     pub(super) fn first_decl_in_this_body(&self, name: &str) -> Option<u64> {
         let declared = self.class_body_types.get(name)?;
-        // A statement of the body is compiled apart from the scopes around it.
-        let at_body_level = self.enclosing_scopes.len() <= declared.frames_around
+        // A statement of the body is compiled in a chunk of its own.
+        let scopes_around = self
+            .enclosing_scopes
+            .len()
+            .saturating_sub(usize::from(self.runs_in_type_body));
+        let at_body_level = scopes_around <= declared.frames_around
             && self.local_scopes.len() <= 1
             && !self.in_closure_body
             && !self.lexically_in_routine

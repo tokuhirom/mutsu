@@ -480,6 +480,8 @@ impl crate::runtime::type_state::TypeState {
         // `Foo\u{0}<decl-id>`) — show the user-facing bare name in the message
         // and every `child*` attribute.
         let name = crate::value::user_facing_type_name(name);
+        // The arguments of `is Foo[Int]` are no part of the name.
+        let parent_name = parent_name.split('[').next().unwrap_or(parent_name);
         // Suggest close known type names (Did-you-mean).
         let suggestions = self.suggest_type_names(parent_name);
         let mut msg = format!(

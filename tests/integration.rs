@@ -15,6 +15,7 @@
 //! a new test silently never run.
 
 mod my_enum_thread_registry_cow;
+mod object_lanes_engage;
 mod phase_step_kernel_engages;
 mod profile_doc;
 
