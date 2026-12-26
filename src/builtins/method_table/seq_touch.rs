@@ -290,6 +290,11 @@ fn lazy(
     {
         return Some(Ok(stream));
     }
+    // A `.map` / `.grep` nothing has read yet runs its callback as the lazy
+    // Seq is read (#24307).
+    if let Some(stream) = interp.map_grep_stream(body) {
+        return Some(Ok(stream));
+    }
     body.unpulled_iterator()
         .is_some()
         .then(|| Ok(target.clone()))

@@ -1152,6 +1152,7 @@ mod for_multi_slot;
 pub mod for_topic_alias;
 mod for_topic_mirror;
 mod frame_lexical_ast_scan;
+mod frame_lexical_hoist;
 pub mod frame_lexical_inherit;
 pub mod frame_lexical_routines;
 mod gather_body;
@@ -1723,6 +1724,10 @@ pub struct Compiler {
     /// Native storage and arithmetic need the target (`int64`), while runtime
     /// diagnostics retain the source alias (`time`).
     pub type_aliases: HashMap<String, String>,
+    /// While a scope's routines are hoisted: the types the scope declares
+    /// ahead of the routine at hand, spelled and registered
+    /// ([`Compiler::hoist_subs_in_order`]).
+    hoist_types_seen: Vec<(String, Option<String>)>,
     /// Type aliases visible from an enclosing compiler (routine/closure body).
     pub outer_type_aliases: HashMap<String, String>,
     /// When `Some`, every `my`/`state` variable declaration compiled while the
@@ -2255,6 +2260,9 @@ pub struct Compiler {
     /// lexical block like `constant_vars_in_scope`, and handed to nested
     /// closure compilers by `inherit_enclosing_scopes`.
     lexical_type_shadows: std::collections::HashSet<String>,
+    /// The sigil-less bindings (`my \x`) and constants that a type or an enum
+    /// key declared in an open block hides. Leaving the block brings them back.
+    hidden_terms: Vec<(String, term_constants::HiddenTerm)>,
     /// Names a `use X` of this scope (the unit's own, or the enclosing block's)
     /// declares as the package `X`: a bareword `X` after it names that package,
     /// not a sigilless `\X` of an outer scope (#15806). A later `my \X` of the
@@ -2645,6 +2653,9 @@ pub struct Compiler {
     /// Literal `use lib` specs replayed ahead of `begin_preloads` so a hoisted
     /// load resolves against the search path the unit sets up.
     begin_preload_lib_paths: Vec<String>,
+    /// A module of `begin_preloads` that cannot be found refuses the unit
+    /// ([`begin_use::search_path_is_known`]).
+    begin_preloads_required: bool,
     /// Compile-time values of in-scope `constant`s whose initializer is itself a
     /// constant scalar (ADR-0006 §2.2). Reads of these compile to `LoadConst`
     /// instead of a package lookup, and an `if`/`unless` on one resolves its
@@ -2798,6 +2809,7 @@ impl Compiler {
             static_class: None,
             static_class_hidden: false,
             type_aliases: HashMap::new(),
+            hoist_types_seen: Vec::new(),
             outer_type_aliases: HashMap::new(),
             block_decl_tracker: Vec::new(),
             decl_scope_depth: 0,
@@ -2899,6 +2911,7 @@ impl Compiler {
             enclosing_readonly_scalar_params: std::collections::HashSet::new(),
             constant_vars_in_scope: std::collections::HashSet::new(),
             lexical_type_shadows: std::collections::HashSet::new(),
+            hidden_terms: Vec::new(),
             use_declared_names: std::collections::HashSet::new(),
             in_eval_unit: false,
             in_eval_lineage: false,
@@ -2979,6 +2992,7 @@ impl Compiler {
             unit_use_ctx: std::sync::Arc::new(begin_use::UnitUseCtx::default()),
             begin_preloads: Vec::new(),
             begin_preload_lib_paths: Vec::new(),
+            begin_preloads_required: false,
             constant_values: ValueMap::default(),
             outer_constant_values: ValueMap::default(),
         }
@@ -3701,22 +3715,22 @@ impl Compiler {
         if name.contains("::") {
             return AmpBinding::None;
         }
-        let key = format!("&{name}");
+        let sym = Symbol::intern(name);
+        let key = crate::symbol::amp_sym(sym).as_str();
         // The innermost local scope frame binding `&name` (its depth, frame
         // index + 1); an enclosing compiler's frame is below every local one.
         let local_level = self
             .local_scopes
             .iter()
-            .rposition(|frame| frame.contains_key(&key))
+            .rposition(|frame| frame.contains_key(key))
             .map(|i| i + 1);
         let bound = local_level.is_some()
             || self
                 .enclosing_scopes
                 .iter()
-                .any(|frame| frame.contains_key(&key));
-        let sym = Symbol::intern(name);
+                .any(|frame| frame.contains_key(key));
         if !bound {
-            if self.param_chunk_visible_amps.contains(&key) {
+            if self.param_chunk_visible_amps.contains(key) {
                 return AmpBinding::Visible;
             }
             if let Some(state) = self.eval_caller_binding(sym) {
@@ -3726,11 +3740,11 @@ impl Compiler {
             // not a scope frame here, but the unit's own `sub name` shadows it
             // all the same (#13855).
             let declared_here = || self.scope_routine_decls.iter().any(|&(_, d)| d == sym);
-            if self.enclosing_local_names.contains(&key) && declared_here() {
+            if self.enclosing_local_names.contains(key) && declared_here() {
                 return AmpBinding::ShadowedByRoutine;
             }
             // A `my &name` another statement of the class body declares.
-            if self.class_body_static_code_vars.contains(&key) && !declared_here() {
+            if self.class_body_static_code_vars.contains(key) && !declared_here() {
                 return AmpBinding::Visible;
             }
             return AmpBinding::None;
@@ -6699,6 +6713,9 @@ impl Compiler {
     /// [`Self::decont_scalar_params`] (see [`crate::vm::ScalarParamBind`]).
     fn note_decont_scalar_params(&mut self, param_defs: &[crate::ast::ParamDef]) {
         for pd in param_defs {
+            if let Some(parts) = &pd.sub_signature {
+                self.note_scalar_parts(parts, renamed_as_writable(pd));
+            }
             // An `is raw` `$` parameter binds the argument itself (#21427):
             // a Scalar argument keeps its item, but an Array, Range, Seq or
             // Set argument has no Scalar around it, so the bound value's own
@@ -6726,6 +6743,31 @@ impl Compiler {
                     .any(|t| matches!(t.as_str(), "rw" | "raw" | "copy"))
             {
                 self.readonly_scalar_params.insert(pd.name.clone());
+            }
+        }
+    }
+
+    /// Record how the `$` parts of a destructured parameter are bound: an
+    /// `is raw` part (`($a is raw, $b)`) as an `is raw` parameter is, a part
+    /// without a trait as a read-only one. `writable`: the parts are the new
+    /// name of a named parameter whose own trait makes it writable.
+    // Cost: O(p * t), p = parts, nested ones included, t = traits of each.
+    fn note_scalar_parts(&mut self, parts: &[crate::ast::ParamDef], writable: bool) {
+        for pd in parts {
+            let scalar = !pd.name.is_empty()
+                && !pd.sigilless
+                && !pd.slurpy
+                && !pd.double_slurpy
+                && !pd.name.starts_with(['@', '%', '&']);
+            let has = |names: &[&str]| pd.traits.iter().any(|t| names.contains(&t.as_str()));
+            if scalar && has(&["raw"]) {
+                self.decont_scalar_params.insert(pd.name.clone());
+            }
+            if scalar && !writable && !has(&["rw", "raw", "copy"]) {
+                self.readonly_scalar_params.insert(pd.name.clone());
+            }
+            if let Some(nested) = &pd.sub_signature {
+                self.note_scalar_parts(nested, writable || renamed_as_writable(pd));
             }
         }
     }
@@ -6834,6 +6876,7 @@ impl Compiler {
         if !preloads.is_empty() {
             retry.begin_preload_lib_paths = begin_use::literal_lib_paths(stmts);
             retry.begin_preloads = preloads;
+            retry.begin_preloads_required = begin_use::search_path_is_known(stmts);
         }
         retry.compile_unit(stmts)
     }
@@ -7563,4 +7606,15 @@ impl Compiler {
         }
         self.local_map.get(name).map(|&slot| (name.clone(), slot))
     }
+}
+
+/// Whether `pd` is a renamed named parameter (`:from($lang) is copy`) with a
+/// trait that makes the variable of the new name writable.
+// Cost: O(t), t = traits.
+fn renamed_as_writable(pd: &crate::ast::ParamDef) -> bool {
+    pd.named
+        && pd
+            .traits
+            .iter()
+            .any(|t| matches!(t.as_str(), "rw" | "raw" | "copy"))
 }

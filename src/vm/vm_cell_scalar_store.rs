@@ -28,7 +28,7 @@ impl Interpreter {
     /// - a type constraint the slot's name might carry (the cell's own
     ///   constraint is checked by `coerce_container_cell_store`, as the
     ///   cascade does);
-    /// - a payload that is not inert (an aggregate to itemize, a Proxy to
+    /// - a payload that is not inert ([`is_inert_cell_payload`]: an aggregate to itemize, a Proxy to
     ///   fetch, a lazy value, `Nil` and its default);
     /// - an itemized holder (an `=` value share, replaced rather than written
     ///   through), or a cell whose content is itself a cell, Proxy or deferred
@@ -71,11 +71,7 @@ impl Interpreter {
             }
             _ => return Ok(false),
         };
-        if !self
-            .stack
-            .last()
-            .is_some_and(|v| v.is_plain_scalar_store_payload() && v.is_inert_scalar_store_payload())
-        {
+        if !self.stack.last().is_some_and(is_inert_cell_payload) {
             return Ok(false);
         }
         let Some(slot) = self.locals.get(idx) else {
@@ -195,6 +191,15 @@ impl Interpreter {
         self.flush_local_to_env(code, slot);
         Some(pair)
     }
+}
+
+/// Whether a `$` store writes `v` through its variable's cell as it is: a
+/// plain scalar, or an object that has nothing to itemize (`$f = X.new`).
+// Cost: O(1).
+#[inline]
+pub(super) fn is_inert_cell_payload(v: &Value) -> bool {
+    (v.is_plain_scalar_store_payload() && v.is_inert_scalar_store_payload())
+        || v.is_inert_instance_store_payload()
 }
 
 /// The descriptor of a slot whose plain stores this lane may serve: a

@@ -192,6 +192,12 @@ pub(crate) fn chrs(target: &Value, _args: &[Value]) -> Result<Value, RuntimeErro
                 return Ok(failure);
             }
         }
+        // A number that is no `Int` is refused as an element would be.
+        ValueView::Rat(..) | ValueView::FatRat(..) | ValueView::Num(_) => {
+            if let Some(failure) = refused(std::slice::from_ref(target)) {
+                return Ok(failure);
+            }
+        }
         _ => {
             if let Some(failure) = no_number(target) {
                 return Ok(failure);

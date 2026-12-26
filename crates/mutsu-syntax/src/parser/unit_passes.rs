@@ -120,28 +120,22 @@ impl UnitPasses {
     // Cost: O(w·l), w = warnings found, l = length of the line each is on; with
     // a warning also O(n), n = size of the unit.
     pub(super) fn publish_warnings(mut self, stmts: &[Stmt]) -> Option<ParseFailure> {
-        let redeclared = self.redecl.take_worries();
+        let mut redeclared = self.redecl.take_worries();
         let mut sunk = self.sink.map(UnitSink::into_warnings).unwrap_or_default();
         if !(redeclared.is_empty() && sunk.is_empty()) {
             let fatal = PragmaScopes::of("fatal", stmts);
             let all = sunk
                 .iter()
                 .map(sunk_worry)
-                .chain(redeclared.iter().map(|worry| Worry {
-                    message: format!("Redeclaration of symbol '{}'.", worry.symbol),
-                    line: worry.line,
-                    at: worry.at,
-                    redeclared: Some(worry.symbol.clone()),
-                }));
+                .chain(redeclared.iter().map(redeclaration));
             let (errors, worries): (Vec<_>, Vec<_>) =
                 all.partition(|worry| fatal.state(worry) == Some(true));
             if !errors.is_empty() {
                 return fatal_worries::failure(errors, &worries);
             }
-            if !sunk.is_empty() {
-                let worries = PragmaScopes::of("worries", stmts);
-                sunk.retain(|warning| worries.state(&sunk_worry(warning)) != Some(false));
-            }
+            let worries = PragmaScopes::of("worries", stmts);
+            sunk.retain(|warning| worries.state(&sunk_worry(warning)) != Some(false));
+            redeclared.retain(|worry| worries.state(&redeclaration(worry)) != Some(false));
         }
         for worry in redeclared {
             super::add_parse_worry(
@@ -153,6 +147,17 @@ impl UnitPasses {
         let warnings = sunk.into_iter().map(|(_, warning)| warning);
         super::PARSE_WARNINGS.with(|w| w.borrow_mut().extend(warnings));
         None
+    }
+}
+
+/// A name declared again as the worry it is.
+// Cost: O(l), l = length of the name.
+fn redeclaration(worry: &super::outer_redecl::RedeclarationWorry) -> Worry {
+    Worry {
+        message: format!("Redeclaration of symbol '{}'.", worry.symbol),
+        line: worry.line,
+        at: worry.at,
+        redeclared: Some(worry.symbol.clone()),
     }
 }
 

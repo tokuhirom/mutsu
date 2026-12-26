@@ -1331,7 +1331,10 @@ impl Interpreter {
         // the spelling is resolved against the registry instead -- but only
         // when exactly one lexical type carries that name, since which of
         // several same-named ones was meant is not recoverable here.
+        // A core type's name is that type outside the scope of a lexical one
+        // (#24384), and the core type has answered no above.
         if self.types.core_pin_depth > 0
+            || crate::ast::core_named_type::is_core_type_name(constraint)
             || constraint.contains(['\u{0}', ':', '[', '(', '{', ' '])
             || !self.types.registry().has_lexical_type_key_for(constraint)
             || self.has_type_direct(constraint)
@@ -2926,14 +2929,17 @@ impl Interpreter {
 // Cost: O(1), a match on the value's kind and the constraint's length.
 #[inline]
 /// Whether `name` is one the core scalar check ([`core_scalar_satisfies`])
-/// answers by itself.
+/// answers by itself, or a native type a typed store settles by the value's
+/// tag. A subset declared under one turns those answers off
+/// (`TypeState::subsets_keep_core_names`).
 // Cost: O(1).
 pub(crate) fn is_core_scalar_check_name(name: &str) -> bool {
     matches!(
         name,
         "Int" | "UInt" | "Num" | "Str" | "Bool" | "Rat" | "FatRat" | "Rational" | "Complex"
-            | "Numeric" | "Real" | "Cool" | "Any" | "Mu" | "int" | "num" | "Callable" | "Pair"
-    )
+            | "Numeric" | "Real" | "Cool" | "Any" | "Mu" | "num" | "num64" | "str" | "Callable"
+            | "Pair"
+    ) || crate::runtime::native_types::is_native_int_type(name)
 }
 
 fn core_scalar_satisfies(constraint: &str, value: &Value) -> bool {

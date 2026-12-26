@@ -993,18 +993,10 @@ impl SeqBody {
         self.core.gens.publish(items);
     }
 
-    /// A `for`-loop's own single-use gate (`vm_for_loop_dispatch.rs`):
-    /// unlike every other consumer, `for` does NOT go through `take` at all
-    /// (it is not a `seq_consumes` entry — reading a bare `for $s {}`
-    /// leaves `$s` fully reusable afterward, including for a further
-    /// `.List`/`.sort`/..., measured directly against raku), but a SECOND
-    /// `for`-loop over the exact same Seq value still throws
-    /// `X::Seq::Consumed` (also measured). This one-shot gate is what
-    /// enforces that second half without disturbing `take`/`reify`'s own
-    /// bookkeeping — `for`'s own data read still goes through the ordinary
-    /// non-consuming `reify` path (via `reify_or_consume_seq_target`, method
-    /// `"for"`, which is not in `seq_consumes`) and marks the body
-    /// `retained` like any other reifying touch.
+    /// A `for`-loop's own single-use gate (`vm_for_loop_dispatch.rs`): a
+    /// second `for` over the same Seq throws `X::Seq::Consumed`, whichever way
+    /// the first one read its elements. The loop itself takes the iterator
+    /// (`own_seq_for_loop`, [`SeqBody::consume`]), as Rakudo's does.
     pub fn claim_single_use_once(&self) -> Result<(), RuntimeError> {
         let mut state = self.lock_state();
         if state.single_use_claimed && !state.cache_requested {
@@ -1012,6 +1004,17 @@ impl SeqBody {
         }
         state.single_use_claimed = true;
         Ok(())
+    }
+
+    /// Hand the iterator away without reading it: the caller has pulled the
+    /// elements itself. A body that keeps its elements (`.cache`, or an
+    /// earlier read through the cache) stays readable.
+    // Cost: O(1).
+    pub fn consume(&self) {
+        let mut state = self.lock_state();
+        if !state.cache_requested && !state.retained {
+            state.source = SeqSource::Taken;
+        }
     }
 
     /// rakudo's `sink`: run the source to completion for side effects and

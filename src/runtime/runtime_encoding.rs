@@ -831,6 +831,20 @@ impl crate::runtime::type_state::TypeState {
         self.suppressed_names.contains(name)
     }
 
+    /// Whether the plain type name `name` is out of scope: it was `my`-scoped
+    /// and its block has ended, or it belongs to the program that is loading
+    /// this module. A core type's name then means the core type again (#24373),
+    /// unless the program registered a class or role of its own under it.
+    // Cost: O(1) expected; one intern more for a suppressed name.
+    pub(crate) fn hides_type_name(&self, name: &str) -> bool {
+        self.is_name_suppressed(name)
+            && !crate::qualified::is_qualified(Symbol::intern(name))
+            && (!crate::ast::core_named_type::is_core_type_name(name) || {
+                let registry = self.registry();
+                registry.classes.contains_key(name) || registry.roles.contains_key(name)
+            })
+    }
+
     /// Check if a bare enum variant name is poisoned (declared by multiple enums).
     pub(crate) fn is_poisoned_enum_alias(&self, name: &str) -> Option<&str> {
         self.poisoned_enum_aliases

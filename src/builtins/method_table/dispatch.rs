@@ -1192,7 +1192,7 @@ const COOL_SEARCH_FOR_SHAPELESS: [&str; 9] = [
 ];
 
 /// The names `shapeless_row` takes one positional argument for.
-const SHAPELESS_TAKES_ARG: [&str; 27] = [
+const SHAPELESS_TAKES_ARG: [&str; 28] = [
     "join",
     "pick",
     "roll",
@@ -1205,6 +1205,7 @@ const SHAPELESS_TAKES_ARG: [&str; 27] = [
     "unimatch",
     "samecase",
     "samemark",
+    "samespace",
     "indent",
     "words",
     "lines",

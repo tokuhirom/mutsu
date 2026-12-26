@@ -91,6 +91,7 @@ impl Interpreter {
             .module
             .eval_unit_capture_key
             .replace(unit_capture_key.clone());
+        let saved_package_capture_key = self.module.eval_package_capture_key.take();
         let routine_snapshot = self.snapshot_routine_registry();
         // An END installed by a nested EVAL may call a routine the enclosing
         // EVAL imported. Both units leave the registry before that END runs,
@@ -232,6 +233,7 @@ impl Interpreter {
         self.module.eval_unit_routine_depth = saved_unit_routine_depth;
         self.dispatch.eval_dispatch_floor = saved_dispatch_floor;
         self.module.eval_unit_capture_key = saved_unit_capture_key;
+        self.module.eval_package_capture_key = saved_package_capture_key;
         // Drop exactly the names the unit added; whatever else was added meanwhile (the
         // program's own, collected at its start) stays.
         self.lexicals.drop_escaping_names_added_since(&saved_escaping_names, &saved_escaping_params);
@@ -295,6 +297,7 @@ impl Interpreter {
         let current_env = self.env.clone();
         let failed_classes = std::mem::replace(&mut self.module.eval_failed_classes, saved_failed_classes);
         self.restore_eval_types(type_snapshot, &result, &failed_classes, &current_env, &env_snapshot);
+        self.end_eval_lexical_types(&env_snapshot);
         // Lexical code variables created inside EVAL must not leak back into the
         // caller's environment, or repeated EVALs of the same helper sub will
         // trip routine redeclaration checks on stale `&name` bindings. A

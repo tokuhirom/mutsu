@@ -86,6 +86,11 @@ impl Interpreter {
             };
             locals[usize::from(k)] = v;
         }
+        if spec.running {
+            for (local, v) in locals.iter_mut().zip(run.args) {
+                *local = v.clone();
+            }
+        }
         let mut effected = false;
         let mut lr = LoopRun::new();
         let mut pc = 0usize;
@@ -121,6 +126,11 @@ impl Interpreter {
                 Some(step) => step,
                 None => {
                     let Some(op) = spec.ops.get(pc) else {
+                        if spec.running {
+                            // The frame goes on after the loop.
+                            effected = true;
+                            break;
+                        }
                         // Off the end: the last value is the result.
                         let Some(v) = stack.peek(0).cloned() else {
                             return RunEnd::Bail;
@@ -169,7 +179,17 @@ impl Interpreter {
                         stack.truncate(depth);
                         pc = to;
                     }
-                    None => return RunEnd::Err(e),
+                    None => {
+                        if spec.running {
+                            // The frame lives on: a handler may read them.
+                            for (slot, v) in spec.local_slots.iter().zip(locals.iter()) {
+                                if let Some(local) = self.locals.get_mut(*slot as usize) {
+                                    *local = v.clone();
+                                }
+                            }
+                        }
+                        return RunEnd::Err(e);
+                    }
                 },
                 Some(step @ (Step::Drain | Step::StopIn { .. })) => {
                     let (at, drain) = match step {
@@ -294,8 +314,10 @@ impl Interpreter {
                 #[cfg(feature = "jit")]
                 spec.count_native_iteration();
                 crate::vm::vm_poll::poll(crate::gc::SafepointKind::Backedge, 0);
-                if self.spec_while_is_kernels(run, l, lr) {
-                    // The frame's loop goes on from its condition, natively.
+                if self.async_state.gather_suspend_pending || self.spec_while_is_kernels(run, l, lr)
+                {
+                    // The frame's loop goes on from its condition: natively, or
+                    // to suspend at this boundary the `gather` that runs it.
                     if *effected || self.commit_spec_stores(run.body, run.receiver, stores) {
                         *effected = true;
                     }

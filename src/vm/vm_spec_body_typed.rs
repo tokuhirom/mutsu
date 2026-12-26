@@ -15,6 +15,18 @@ const MAX_SPEC_MEMOS: u16 = 16;
 /// `SpecBody::match_nums`.
 pub(super) type MatchNumsTable = Box<[(u16, Box<[f64]>)]>;
 
+/// Whether a value's own magnitude, and not its kind alone, decides if type
+/// `constraint` takes it, or as what: `UInt` refuses a negative `Int`, and a
+/// sized native type wraps or rounds what is stored.
+// Cost: O(|constraint|).
+pub(super) fn value_decides_type(constraint: &str) -> bool {
+    let root = constraint.split(':').next().unwrap_or(constraint);
+    root == "UInt"
+        || root == "num32"
+        || (crate::runtime::native_types::is_native_int_type(root)
+            && !crate::runtime::native_types::is_atomic_int_target_type(root))
+}
+
 /// What the compiler knows of the body's `my` scalars while it compiles one
 /// op.
 pub(super) struct TypedScope<'a> {
@@ -101,7 +113,7 @@ fn scalar_decl_type(body: &CompiledCode, sc: &TypedScope<'_>, slot: u32) -> Opti
 
 /// The type constant the declaration of local `slot` checks its value with.
 // Cost: O(n), n = body ops.
-fn decl_type_constant(body: &CompiledCode, slot: u32) -> Option<u32> {
+pub(super) fn decl_type_constant(body: &CompiledCode, slot: u32) -> Option<u32> {
     body.ops.windows(2).find_map(|w| match w {
         [
             OpCode::TypeCheck(tc, Some(_), true, false),
@@ -228,7 +240,9 @@ pub(super) fn typed_op(
             if matches!(next, Some(OpCode::SetLocalDecl { slot, typechecked: true, .. })
                 if sc.typed.contains(slot)) =>
         {
-            body.constants.get(*tc as usize)?.as_str()?;
+            if value_decides_type(body.constants.get(*tc as usize)?.as_str()?) {
+                return None;
+            }
             let memo = sc.next_memo()?;
             (SOp::TypeCheck { tc: *tc, memo }, 1)
         }
@@ -243,6 +257,9 @@ pub(super) fn typed_op(
             if let Some(OpCode::SetLocal(idx)) = next
                 && let Some(tc) = scalar_decl_type(body, sc, *idx) =>
         {
+            if value_decides_type(body.constants.get(tc as usize)?.as_str()?) {
+                return None;
+            }
             let memo = sc.next_memo()?;
             (SOp::TypeCheck { tc, memo }, 1)
         }

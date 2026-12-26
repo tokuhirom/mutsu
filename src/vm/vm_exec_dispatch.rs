@@ -751,7 +751,7 @@ impl Interpreter {
                 // `@!x = <list>` of an untyped attribute, see
                 // `vm_attr_array_store_lane`.
                 if matches!(code.ops[*ip], OpCode::SetGlobal(..))
-                    && self.exec_set_global_attr_array_fast(code, *name_idx)?
+                    && self.exec_set_global_attr_array_fast(code, *name_idx, false)?
                 {
                     *ip += 1;
                     return Ok(());
@@ -6407,8 +6407,12 @@ impl Interpreter {
             // -- Assignment as expression --
             // Cost: O(1) for a scalar; O(e) for a whole @/% assignment, e = elements assigned.
             OpCode::AssignExpr(name_idx, dot_twigil_rmw) => {
-                if *dot_twigil_rmw || !self.exec_lexsub_free_store(code, *name_idx, true)? {
+                if *dot_twigil_rmw
+                    || !(self.exec_lexsub_free_store(code, *name_idx, true)?
+                        || self.exec_set_global_attr_array_fast(code, *name_idx, true)?)
+                {
                     self.exec_assign_expr_op(code, *name_idx, *dot_twigil_rmw)?;
+                    self.note_attr_array_expr_site(code, *name_idx);
                 }
                 *ip += 1;
             }
@@ -6816,33 +6820,13 @@ impl Interpreter {
                 } else {
                     val
                 };
-                // A CATCH of `fail` needs the full structured call stack. If
-                // this signal becomes a Failure instead, conversion moves the
-                // backtrace off the exception and onto the Failure.
-                let backtrace_val = self.build_backtrace_value();
-                let failure_origin = self.build_backtrace_string();
-                let current_line = self.current_source_line();
-                let current_file = self.current_source_file();
                 let mut err = self.runtime_error_from_exception_value(val, true);
                 if !lexically_in_routine {
                     err.control = None;
                 } else if err.is_fail() {
                     err.set_fail_in_routine_body();
                 }
-                // A direct CATCH sees the fail-site Backtrace. A soft Failure
-                // moves it off the exception in fail_error_to_failure_value.
-                if let Some(ref exc_box) = err.exception
-                    && let ValueView::Instance { attributes, .. } = exc_box.view()
-                {
-                    attributes.insert("backtrace".to_string(), backtrace_val);
-                    if let Some(line) = current_line {
-                        attributes.insert_if_absent("line".to_string(), Value::int(line as i64));
-                    }
-                    if let Some(ref file) = current_file {
-                        attributes.insert_if_absent("file".to_string(), Value::str_from(file));
-                    }
-                }
-                err.set_failure_original_backtrace(Some(failure_origin));
+                self.stamp_fail_site(&mut err);
                 return Err(err);
             }
             // Cost: O(1).
@@ -8219,9 +8203,9 @@ impl Interpreter {
             }
             // Cost: O(1) preload-scope snapshot plus the first load and its O(F) rollback, F =
             // registered routines; runs once per site.
-            OpCode::PreloadModule(name_idx) => {
+            OpCode::PreloadModule { name_idx, required } => {
                 self.sync_source_line(code, *ip);
-                self.exec_preload_module_op(code, *name_idx);
+                self.exec_preload_module_op(code, *name_idx, *required)?;
                 *ip += 1;
             }
             // Cost: O(p), p = repository specs added to the search path.

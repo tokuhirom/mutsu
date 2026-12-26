@@ -2191,9 +2191,10 @@ impl Interpreter {
                     let empty_slice = keys.is_empty();
                     if is_shaped {
                         let depth = crate::vm::vm_var_multidim_helpers::array_depth(container);
-                        if depth <= 1 && keys.len() > 1 {
-                            // 1D shaped array with multiple indices: slice
-                            // assignment, padded like the flat one below.
+                        if depth <= 1 {
+                            // A list of indices into a 1D shaped array, one
+                            // index long or more: slice assignment, padded
+                            // like the flat one below (#24422).
                             for (i, key) in keys.iter().enumerate() {
                                 let v = crate::vm::vm_var_assign_coerce::slice_rhs_value(
                                     &vals, i, &pad,

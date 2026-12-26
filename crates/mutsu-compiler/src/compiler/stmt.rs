@@ -2027,7 +2027,7 @@ impl Compiler {
                         && matches!(expr, Expr::Literal(lit) if lit.is_nil())
                         && !is_native_type)
                 {
-                    let tc_idx = self.code.add_constant(Value::str(tc.clone()));
+                    let tc_idx = self.checked_type_constant(tc);
                     // Build the display name for error messages (e.g. "a" -> "$a")
                     let display_name = if name.starts_with('@')
                         || name.starts_with('%')
@@ -2346,17 +2346,7 @@ impl Compiler {
                         if marks.shaped {
                             self.code.emit(OpCode::MarkShapedDeclContext);
                         }
-                        // For % variables with QuantHash `is` traits, skip hash coercion
-                        // so the trait handler gets the raw array/list value.
-                        let has_quant_hash_trait = name.starts_with('%')
-                            && custom_traits.iter().any(|(t, _)| {
-                                let base = t.split('[').next().unwrap_or(t);
-                                matches!(
-                                    base,
-                                    "BagHash" | "SetHash" | "MixHash" | "Bag" | "Set" | "Mix"
-                                )
-                            });
-                        if has_quant_hash_trait {
+                        if Self::declares_quant_hash(name, custom_traits) {
                             self.code.emit(OpCode::MarkBindContext);
                         }
                         if scalar_bind_decont {
@@ -5413,6 +5403,7 @@ impl Compiler {
                 self.code.emit(OpCode::NoModule(name_idx));
             }
             Stmt::Need { module } => {
+                self.unit_use_ctx.note_use(module);
                 let name_idx = self.code.add_constant(Value::str(module.clone()));
                 self.code.emit(OpCode::NeedModule(name_idx));
             }
@@ -5446,6 +5437,7 @@ impl Compiler {
                 if *is_my && !name.as_str().is_empty() {
                     self.code.my_declared_sym.insert(*name);
                     self.code.my_declared_enum_sym.insert(*name);
+                    self.record_scope_type_decl(stmt);
                     // A unit-level routine called from the block keeps
                     // resolving the spelling to the unit's type (#23541).
                     // A closure reads the block's type (#17711).
@@ -5457,6 +5449,7 @@ impl Compiler {
                     let sym = Symbol::intern(variant);
                     self.code.my_declared_sym.insert(sym);
                     self.code.my_declared_enum_sym.insert(sym);
+                    self.hide_term(variant);
                 }
                 let idx = self.code.add_stmt(stmt.clone());
                 self.code.emit(OpCode::RegisterEnum(idx));

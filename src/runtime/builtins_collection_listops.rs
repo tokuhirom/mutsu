@@ -245,8 +245,21 @@ impl Interpreter {
         if depth > MAX_DEPTH {
             return Ok(());
         }
+        // An itemized Seq (`my @a = 1, $seq`) is one element, rendered by its
+        // `.Str`, which reads it.
+        let held;
+        let v = if v.is_container_ref() {
+            held = v.deref_container();
+            &held
+        } else {
+            v
+        };
+        let v = if v.holds_seq_body() { v.descalarize() } else { v };
         let children: Vec<Value> = match v.view() {
             ValueView::Seq(body) | ValueView::HyperSeq(body) | ValueView::RaceSeq(body) => {
+                if body.is_consumed() && !body.is_cached() {
+                    return Err(crate::value::seq_consumed_error());
+                }
                 if body.awaits_vm_reify() {
                     self.reify_seq_body(&body)?
                 } else {
@@ -547,7 +560,7 @@ impl Interpreter {
         Ok(())
     }
 
-    pub(super) fn builtin_flat(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
+    pub(crate) fn builtin_flat(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         // A lazy-tail Slip argument flattens its ending lazy items (#13117).
         let reified = self.reify_lazy_slip_args(args)?;
         let args = reified.as_deref().unwrap_or(args);

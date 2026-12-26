@@ -510,7 +510,12 @@ impl Interpreter {
                 self.eval_block_value(&[Stmt::Expr(expr.clone())]).ok()
             }
             Expr::BareWord(name) if crate::ast::core_named_type::is_core_type_name(name) => {
-                Some(Value::package(Symbol::intern(name)))
+                // A type of the module or one it imports hides the core's
+                // (`Cancellation :$c = Cancellation`): the call checks it.
+                let hidden = self.scoped_type_object(name).is_some()
+                    || self.package_type_alias(name).is_some()
+                    || self.resolve_type_in_current_package(name).is_some();
+                (!hidden).then(|| Value::package(Symbol::intern(name)))
             }
             _ => None,
         }
@@ -799,6 +804,15 @@ impl Interpreter {
             let Some(default_expr) = &pd.default else {
                 continue;
             };
+            // `Cancellation :$c = Cancellation` of an imported type: the parser
+            // has the type's full name, and its default is the same type.
+            if let Expr::BareWord(written) = default_expr
+                && written != base_constraint
+                && crate::qualified::last_segment(Symbol::intern(base_constraint)).as_str()
+                    == written
+            {
+                continue;
+            }
             let Some(default_value) = self.static_default_value_for_typecheck(default_expr) else {
                 continue;
             };
