@@ -150,6 +150,7 @@ impl Interpreter {
         // A reference that holds its declaration's regex stands for it: a
         // lexical rule has no name that is reachable from here. The wrappers of
         // an anonymous regex are on its code object.
+        let val = val.without_regex_roles();
         let val = match val.view() {
             ValueView::Regex(_) | ValueView::RegexWithAdverbs(_) => {
                 self.interpolated_regex_value(val)

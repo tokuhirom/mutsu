@@ -26,6 +26,20 @@ use super::Interpreter;
 use crate::runtime::RuntimeError;
 use crate::opcode::{ClassBodyOp, CompiledClassDeclPlan, DeclTraitArg};
 
+/// Which run of a class body this is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ClassBodyRun {
+    /// The run that registers the class.
+    Registers,
+    /// The declaration is reached again (a `my class` in a loop or a
+    /// routine): the class is kept and what the body does per entry happens
+    /// again, the initial values of its class-level attributes included.
+    Reentered,
+    /// The parse composed the class, its class-level attributes with it;
+    /// only the body's statements run where the declaration stands.
+    ComposedAtParse,
+}
+
 /// What a full registration of a static lexical class declaration depended on.
 /// Two executions with equal stamps register identical classes.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -54,6 +68,14 @@ fn reads_user_lexical(arg: Option<&DeclTraitArg>) -> bool {
     }
 }
 
+/// Whether each entry of its class's declaration gives `decl` its initial value
+/// again: a class-level attribute is the `my` or `our` variable it is declared
+/// with, so an initializer runs again, and a `my` starts anew without one.
+// Cost: O(1).
+pub(crate) fn resets_on_reentry(decl: &crate::opcode::CompiledAttrDecl) -> bool {
+    decl.is_my || (decl.is_our && decl.default.is_some() && !decl.default_is_seed)
+}
+
 /// `CompiledClassDeclPlan` methods kept beside their callers: `CompiledClassDeclPlan` lives in `mutsu-core`,
 /// and an inherent method has to live in its type's crate (ADR-22524 D2).
 pub(crate) trait CompiledClassDeclPlanRegistrationClassSiteExt: Sized {
@@ -69,12 +91,18 @@ impl CompiledClassDeclPlanRegistrationClassSiteExt for CompiledClassDeclPlan {
     /// no custom traits or metaclass, no parent or role arguments evaluated
     /// per entry, and a body of nothing but `has` and `method` declarations
     /// whose declaration-time expressions read no lexical of the declaring
-    /// frame (line markers aside). A body statement (`my $x = ...`, a nested `sub` or type, a
+    /// frame (line markers aside), with no class-level attribute to initialize
+    /// again. A body statement (`my $x = ...`, a nested `sub` or type, a
     /// phaser, a `token`) runs per entry, so a declaration with one is never
     /// reused.
     // Cost: O(a + m + o), a = attributes, m = methods, o = body statements.
     fn reentry_is_static(&self) -> bool {
-        self.reentry_header_is_static() && !self.body_runs_per_entry()
+        self.reentry_header_is_static()
+            && !self.body_runs_per_entry()
+            && !self
+                .attr_decls
+                .iter()
+                .any(|(_, decl)| resets_on_reentry(decl))
     }
 
     /// Whether the body has a part that runs per entry: a statement other
@@ -250,6 +278,7 @@ impl Interpreter {
         &mut self,
         name: &str,
         modifiers: super::ClassDeclModifiers<'_>,
+        body_run: ClassBodyRun,
     ) -> Result<(), RuntimeError> {
         let Some(class_def) = self.types.registry().classes.get(name).cloned() else {
             return Ok(());
@@ -273,7 +302,7 @@ impl Interpreter {
             modifiers.compiled_fns,
             modifiers.body_plan,
             modifiers.is_hoisted_shell,
-            true,
+            body_run,
             modifiers.traits_ran_in_shell,
         )?;
         Ok(())

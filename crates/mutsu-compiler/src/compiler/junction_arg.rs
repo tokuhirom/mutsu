@@ -10,7 +10,7 @@ impl Compiler {
     pub(super) fn is_junction_constructor(expr: &Expr) -> bool {
         match expr {
             Expr::Call { name, .. } => {
-                matches!(name.resolve().as_str(), "any" | "all" | "one" | "none")
+                matches!(name.as_str(), "any" | "all" | "one" | "none")
             }
             Expr::Binary { op, .. } => {
                 matches!(

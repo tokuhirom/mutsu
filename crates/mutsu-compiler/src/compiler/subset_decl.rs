@@ -45,6 +45,8 @@ impl Compiler {
             self.shadow_constant_with_enum_or_subset(&name.resolve());
             self.record_block_lexical_type_decl(*name);
             self.record_scope_type_decl(stmt);
+        } else {
+            self.shadow_constant_with_lexical_type(&name.resolve());
         }
         // The last statement of a chunk comes here with `keep`, past the
         // statement compiler, which does this for the other declarations.

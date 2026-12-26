@@ -601,6 +601,7 @@ impl Interpreter {
         if role.is_none()
             && !matches!(role_name, "Cool" | "Any" | "Mu")
             && !super::type_registry::is_builtin_role_name(role_name)
+            && role_name != crate::runtime::routine_wrapped_role::WRAPPED_ROLE
         {
             return Err(RuntimeError::new(format!("Unknown role: {}", role_name)));
         }

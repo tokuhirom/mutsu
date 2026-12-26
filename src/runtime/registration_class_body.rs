@@ -4,6 +4,7 @@
 //! Pure mechanical extraction from `registration_class_decl.rs` — no
 //! behavior change.
 
+use super::registration_class_site::ClassBodyRun;
 use crate::value::{FunctionDefHostExt};
 use super::registration_class::AttrValidationCtx;
 use super::*;
@@ -75,6 +76,9 @@ pub(super) struct ClassBodyCx<'a> {
     /// only the body's per-entry statements run, and nothing is registered
     /// or written back to the class.
     pub(super) per_entry: bool,
+    /// Whether this run gives the class-level attributes (`my $.x = 1`) their
+    /// initial values again ([`ClassBodyRun::Reentered`]).
+    pub(super) resets_class_level_attrs: bool,
     /// The in-place registration of a nested declaration whose compile-time
     /// shell already ran the attribute traits it could (#21944): see
     /// `Registry::nested_shell_attr_traits`.
@@ -162,9 +166,10 @@ impl Interpreter {
         compiled_fns: &crate::opcode::CompiledFns,
         body_plan: &[crate::opcode::ClassBodyOp],
         is_hoisted_shell: super::registration_class::HoistedShell,
-        per_entry: bool,
+        body_run: ClassBodyRun,
         traits_ran_in_shell: bool,
     ) -> Result<ClassDef, RuntimeError> {
+        let per_entry = body_run != ClassBodyRun::Registers;
         // Read before the body changes the package and scope.
         let defer_class_subs =
             !per_entry && !is_hoisted_shell.is_shell() && self.class_body_subs_may_defer();
@@ -225,6 +230,7 @@ impl Interpreter {
             pending_attr_composes: Vec::new(),
             type_aliases: body_type_aliases(body_plan),
             per_entry,
+            resets_class_level_attrs: body_run == ClassBodyRun::Reentered,
             traits_ran_in_shell,
         };
         // The keys `publish_class_body_op` diffs after a `use`/`import` op, to
@@ -300,6 +306,11 @@ impl Interpreter {
                             | crate::opcode::ClassBodyOp::Other { .. }
                     )
                 {
+                    if let crate::opcode::ClassBodyOp::Attr { name, sigil } = op
+                        && cx.resets_class_level_attrs
+                    {
+                        self.reset_class_level_attr(&cx, *name, *sigil)?;
+                    }
                     continue;
                 }
                 match op {

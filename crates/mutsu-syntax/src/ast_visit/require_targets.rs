@@ -78,7 +78,7 @@ impl<'ast> Visit<'ast> for ScopeRequires {
 
     fn visit_expr(&mut self, expr: &'ast Expr) {
         if let Expr::Call { name, args, .. } = expr
-            && name.resolve() == "require"
+            && name.as_str() == "require"
             && let Some(Expr::Literal(target)) = args.first()
             && let crate::ast::LitView::Package(module) = target.view()
         {

@@ -86,6 +86,20 @@ impl Interpreter {
             let inner = value.clone();
             return self.dispatch_what(&inner, args);
         }
+        if let Some(current) = self.composed_routine_view(target) {
+            return self.dispatch_what(&current, args);
+        }
+        self.dispatch_own_what(target, args)
+    }
+
+    /// [`Self::dispatch_what`] without the roles mixed into a routine: the type
+    /// they were mixed into.
+    // Cost: as `dispatch_what`.
+    pub(super) fn dispatch_own_what(
+        &mut self,
+        target: &Value,
+        args: Vec<Value>,
+    ) -> Result<Value, RuntimeError> {
         if let Some(info) = self.types.container_type_metadata(target) {
             if let Some(declared) = info.declared_type {
                 return Ok(Value::package(Symbol::intern(&declared)));
@@ -1256,6 +1270,9 @@ impl Interpreter {
 
     /// Dispatch .^name method
     pub(crate) fn dispatch_caret_name(&mut self, target: &Value) -> Result<Value, RuntimeError> {
+        if let Some(current) = self.composed_routine_view(target) {
+            return self.dispatch_caret_name(&current);
+        }
         // A method object declared `--> T` is named by its composition
         // (`Method+{Callable[T]}`, #20260).
         if let Some(Ok(what)) = self.method_object_return_type_what(target, Vec::new()) {
