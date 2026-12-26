@@ -16,9 +16,17 @@ impl RegexLitValueExt for RegexLit {
     /// The regex value this literal stands for. Every call builds a payload
     /// of its own, as the literal's evaluation does; the pattern and the tree
     /// stay shared with the literal.
-    // Cost: O(1) (shared handles; one or two allocations).
+    // Cost: O(1) (shared handles; one or two allocations), and O(n + p) for a
+    // named rule, n = its name, p = its pattern.
     fn to_value(&self) -> Value {
-        match self.kind() {
+        // The `<sym>` of a named rule is what its name says.
+        if let Some(name) = self.name()
+            && let Some(pattern) = crate::regex_sym::instantiate_sym(name.as_str(), self.pattern())
+            && pattern != self.pattern()
+        {
+            return self.clone().with_pattern(pattern).to_value();
+        }
+        let value = match self.kind() {
             RegexLitKind::Plain => Value::regex_closure(
                 Arc::clone(self.pattern_arc()),
                 None,
@@ -38,7 +46,11 @@ impl RegexLitValueExt for RegexLit {
             RegexLitKind::Adverbs(adverbs) => {
                 Value::regex_with_adverbs(regex_adverbs(self.pattern_arc(), adverbs, self))
             }
+        };
+        if let Some(name) = self.name() {
+            value.set_regex_name(name);
         }
+        value
     }
 
     /// [`RegexLit::to_value`] for a literal whose node also carries `tree`.

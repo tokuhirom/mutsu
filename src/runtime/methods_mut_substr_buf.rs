@@ -112,7 +112,7 @@ impl Interpreter {
         // Resolve start and end using the same logic as dispatch_substr
         let (start, end) = self.resolve_substr_rw_range(&method_args, str_len)?;
 
-        let replacement = value.to_string_value();
+        let replacement = self.stringify_value(value.deref_container())?;
 
         // Build new string: prefix + replacement + suffix
         let prefix: String = chars[..start].concat();

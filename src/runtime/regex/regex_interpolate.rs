@@ -455,7 +455,7 @@ impl Interpreter {
                         match value.view() {
                             ValueView::Regex(pat) => out.push_str(&pat),
                             _ => {
-                                out.push_str(&crate::runtime::regex::regex_resolve::regex_escape_literal(&value.to_string_value()))
+                                out.push_str(&crate::regex_sym::regex_escape_literal(&value.to_string_value()))
                             }
                         }
                         if !is_const {

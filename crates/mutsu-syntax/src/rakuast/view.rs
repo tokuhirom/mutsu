@@ -170,7 +170,7 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
                 param_defs,
                 super::regex_declaration::is_traits(names, custom_traits, *is_export, export_tags)?,
             )?;
-            super::regex_declaration::retain_source(&mut declaration, body);
+            super::name_parts::finish_rule(names, &mut declaration, *name, tree, body);
             Ok(Some(statement_expression(declaration)))
         }
         // `proto token t {*}`: the declaration with no regex, only the
@@ -234,7 +234,7 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
                 param_defs,
                 super::regex_declaration::is_traits(names, custom_traits, *is_export, export_tags)?,
             )?;
-            super::regex_declaration::retain_source(&mut declaration, body);
+            super::name_parts::finish_rule(names, &mut declaration, *name, tree, body);
             Ok(Some(statement_expression(declaration)))
         }
         Stmt::LanguageVersion { version } => {

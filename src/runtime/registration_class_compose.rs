@@ -125,8 +125,17 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         const BUILTIN_TYPES: &[&str] = BUILTIN_PARENT_TYPES;
         for (i, parent) in parents.iter().enumerate() {
-            let resolved_parent_name =
-                self.resolve_class_header_parent_name(cx.name, parent, does_parents);
+            // The `Grammar` every `grammar` inherits by default (and `is Grammar`)
+            // is the core class: a user role group of the same name (`role
+            // Grammar[...]`) is not an `is` parent, so reading `Grammar` as a role
+            // here asked it for a candidate with no arguments (EEL's
+            // `EEL::Slang::Grammar`, #16888). An imported one does not count either.
+            let core_grammar_parent = parent == "Grammar" && !does_parents.contains(parent);
+            let resolved_parent_name = if core_grammar_parent {
+                parent.clone()
+            } else {
+                self.resolve_class_header_parent_name(cx.name, parent, does_parents)
+            };
             let base_role_name = resolved_parent_name
                 .split_once('[')
                 .map(|(b, _)| b)
@@ -165,21 +174,11 @@ impl Interpreter {
             } else {
                 match parent_pre_args.get(i).copied().flatten() {
                     Some(chunks) => {
-                        let mut values = Vec::with_capacity(chunks.len());
-                        for chunk in chunks {
-                            values.push(self.eval_decl_trait_arg(chunk)?);
-                        }
-                        Some(values)
+                        Some(self.eval_role_argument_chunks(&resolved_parent_name, chunks)?)
                     }
                     None => None,
                 }
             };
-            // The `Grammar` every `grammar` inherits by default (and `is Grammar`)
-            // is the core class: a user role group of the same name (`role
-            // Grammar[...]`) is not an `is` parent, so reading `Grammar` as a role
-            // here asked it for a candidate with no arguments (EEL's
-            // `EEL::Slang::Grammar`, #16888).
-            let core_grammar_parent = base_role_name == "Grammar" && !does_parents.contains(parent);
             // The base of a mixin class (`P[Any]+{R}`, `ensure_mixin_class`)
             // is its inheritance parent even when it is a role's pun
             // (`P[Any]`): the class inherits the pun's attributes and methods,
@@ -312,7 +311,10 @@ impl Interpreter {
         };
         // An argument evaluated before (`$obj does R[:a]`) is spelled as its
         // `Pair`'s `Str`, with a tab behind the key.
-        let written = parse_role_type_args(written)
+        let written = parse_role_type_args(written);
+        // A flattened argument stands for any number of them.
+        let flattened = written.iter().any(|arg| arg.trim_start().starts_with('|'));
+        let written = written
             .iter()
             .filter(|arg| !arg.trim_start().starts_with(':') && !arg.contains('\t'))
             .count();
@@ -333,7 +335,9 @@ impl Interpreter {
                 _ => args.push(value.clone()),
             }
         }
-        args.truncate(written);
+        if !flattened {
+            args.truncate(written);
+        }
         drop(registry);
         crate::value::value_arg_role_display::note_value_arg_role(registered, base, &args);
         self.types.note_composed_role_values(composer, registered, &args);

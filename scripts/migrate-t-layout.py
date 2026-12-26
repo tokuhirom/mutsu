@@ -239,6 +239,7 @@ OVERRIDES: dict[str, str] = {
     # category.
     "qualified-rat-new": "types/coercion",
     "object-as-count-or-position": "types/coercion",
+    "object-str-in-searches-and-messages": "types/coercion",
     # The object-hash key identity regression belongs with associative
     # collection behavior, despite the basename's stringification wording.
     "object-hash-distinct-stringification": "collections/hash",

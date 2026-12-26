@@ -136,15 +136,25 @@ pub fn note_written_spans(
     written: &str,
 ) {
     if let Some(spans) = spans
-        && written != canonical
-        && crate::parser::written_name_colonpairs(written).is_some_and(|pairs| {
-            pairs.starts_with(":<<")
-                || pairs.starts_with(":\u{ab}")
-                || pairs.starts_with(":[")
-                // `method a:x(3) { }` is named `a:x<3>`.
-                || pairs[1..].starts_with(char::is_alphabetic) && pairs.contains(['(', '['])
-        })
+        && let Some(written) = name_as_written(canonical, written)
     {
-        spans.name_written = Some(written.into());
+        spans.name_written = Some(written);
     }
+}
+
+/// `written`, when the routine name `canonical` does not keep how it spells a
+/// colonpair (see [`note_written_name`]).
+// Cost: O(n), n = length of the written name.
+pub fn name_as_written(canonical: &str, written: &str) -> Option<Box<str>> {
+    if written == canonical {
+        return None;
+    }
+    let pairs = crate::parser::written_name_colonpairs(written)?;
+    let respelled = pairs.starts_with(":<<")
+        || pairs.starts_with(":\u{ab}")
+        || pairs.starts_with(":[")
+        // `method a:x(3) { }` is named `a:x<3>`.
+        || pairs[1..].starts_with(char::is_alphabetic)
+            && (pairs.contains(['(', '[', '\u{ab}']) || pairs.contains("<<"));
+    respelled.then(|| written.into())
 }

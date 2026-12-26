@@ -330,6 +330,22 @@ impl Interpreter {
         }
     }
 
+    /// The type the declared constraint of a class-level attribute of
+    /// `class_name` names. A type whose spelling is also a core type's (`use
+    /// M` exporting a `class Failure`) goes by its registered name: a store
+    /// from another scope would read the core type by the spelling (#24712).
+    // Cost: O(n), n = bytes of the constraint, plus one scope lookup.
+    fn class_level_attr_type(&self, constraint: &str, class_name: &str) -> String {
+        let constraint = constraint.replace("::?CLASS", class_name);
+        let storage = self
+            .lexical_type_binding_storage(crate::qualified::known_symbol(&constraint))
+            .or_else(|| self.bound_lexical_type_storage(&constraint));
+        match storage {
+            Some(storage) => storage.as_str().to_string(),
+            None => constraint,
+        }
+    }
+
     /// The value the class-level attribute `decl` (`my $.x = 1`, `our @.y`) of
     /// `class_name` starts with, in the container its declaration describes.
     // Cost: the initializer's, plus O(e) for the e elements an aggregate copies.
@@ -393,7 +409,7 @@ impl Interpreter {
             && matches!(decl.sigil, '@' | '%')
             && decl.is_type.is_none()
         {
-            let type_constraint = type_constraint.replace("::?CLASS", class_name);
+            let type_constraint = self.class_level_attr_type(type_constraint, class_name);
             self.finalize_typed_container_attr(
                 None,
                 &decl.name,
@@ -409,7 +425,7 @@ impl Interpreter {
                 type_constraint: decl
                     .type_constraint
                     .as_ref()
-                    .map(|tc| tc.replace("::?CLASS", class_name)),
+                    .map(|tc| self.class_level_attr_type(tc, class_name)),
                 is_default: decl.is_default.clone(),
             };
             let written = decl.default.is_some().then_some(initial_value);

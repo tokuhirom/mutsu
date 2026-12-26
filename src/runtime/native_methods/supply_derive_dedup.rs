@@ -121,9 +121,16 @@ impl Interpreter {
         let mut duplicate = false;
         for (earlier, _) in &seen {
             let same = match &with_fn {
-                Some(f) => self
-                    .call_supply_callback(f.clone(), vec![earlier.clone(), key.clone()])?
-                    .truthy(),
+                Some(f) => {
+                    // `squish` asks `with($previous, $new)`, the others
+                    // `with($new, $seen)`.
+                    let pair = if squish {
+                        vec![earlier.clone(), key.clone()]
+                    } else {
+                        vec![key.clone(), earlier.clone()]
+                    };
+                    self.call_supply_callback(f.clone(), pair)?.truthy()
+                }
                 None => crate::runtime::values_identical(earlier, &key),
             };
             if same {
