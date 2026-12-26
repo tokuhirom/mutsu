@@ -600,6 +600,14 @@ impl LightClosureShape {
                 OpCode::IndexArgRef(mark) => match &mark.mark.callee {
                     RwArgCallee::Code => {}
                     RwArgCallee::Named { name_idx } if lexical_call(*name_idx) => {}
+                    // The call that follows resolves the same name.
+                    RwArgCallee::Named { name_idx }
+                        if cc.const_sym(*name_idx).with_str(plain_routine_name) =>
+                    {
+                        named_calls = true;
+                    }
+                    // The invocant is on the stack.
+                    RwArgCallee::Method { .. } => {}
                     // The binding of the `CallOnCodeVar` that follows.
                     RwArgCallee::CodeVar {
                         upvalue: Some(index),
@@ -615,6 +623,14 @@ impl LightClosureShape {
                 OpCode::SlipArgCells(slip) => match &slip.mark.callee {
                     RwArgCallee::Code => {}
                     RwArgCallee::Named { name_idx } if lexical_call(*name_idx) => {}
+                    // The call that follows resolves the same name.
+                    RwArgCallee::Named { name_idx }
+                        if cc.const_sym(*name_idx).with_str(plain_routine_name) =>
+                    {
+                        named_calls = true;
+                    }
+                    // The invocant is on the stack.
+                    RwArgCallee::Method { .. } => {}
                     // The binding of the `CallOnCodeVar` that follows.
                     RwArgCallee::CodeVar {
                         upvalue: Some(index),
