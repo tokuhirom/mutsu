@@ -9,3 +9,5 @@ read. `::<Int>:exists` was `False`, and `::<Int>:kv`, `:p`, `:k`, `:v` and
   or `map` block, where they gave `(Any)`.
 - A name that is missing from a slice of such a stash is `Nil`, as it is alone.
 - `::<A::B>` is `Nil`: the class `B` is an entry of `A::`, not of the scope.
+- Under `use v6.e.PREVIEW`, `::<$x>` and `LEXICAL::<$x>` find a variable that
+  only `OUR::` holds. In 6.c and 6.d they do not, as in rakudo.
