@@ -256,6 +256,9 @@ fn method_decl_body_with_my(
         &body,
     );
     super::super::sub::note_written_spans(&mut spans, &name, name_written);
+    if !is_my && !is_our && name_expr.is_none() {
+        crate::parser::useless_has::note(input, &name[usize::from(is_meta)..]);
+    }
     Ok((
         rest,
         Stmt::MethodDecl {

@@ -1082,21 +1082,15 @@ impl Compiler {
     /// name interpolated by `<{$x}>`/`<$x>` is silently dropped once the
     /// token/rule value outlives the frame that declared it (issue #8662).
     /// Scans every statement in `body` (skipping `SetLine` markers) for the
-    /// declaration's own embedded regex literal. `own` is the declaration's
-    /// `&name`: a rule that calls itself is not bound yet when it is made.
+    /// declaration's own embedded regex literal.
     pub(super) fn token_decl_regex_captures(
         &self,
         body: &[Stmt],
-        own: Option<Symbol>,
     ) -> Option<std::sync::Arc<Vec<(Symbol, u32)>>> {
         for stmt in body {
             if let Some(v) = stmt.expr_constant()
-                && let Some(mut captures) = self.regex_literal_closure_captures(&(v))
+                && let Some(captures) = self.regex_literal_closure_captures(&(v))
             {
-                captures.retain(|(name, _)| Some(*name) != own);
-                if captures.is_empty() {
-                    return None;
-                }
                 return Some(std::sync::Arc::new(captures));
             }
         }
@@ -1106,13 +1100,11 @@ impl Compiler {
     /// Record the variables that the pattern of a rule declared in this frame
     /// names, for the frame's own capture set: a rule has no code that reads
     /// them here (`CompiledCode::nested_routine_free_reads`).
-    // Cost: O(p), p = the length of the pattern.
-    pub(super) fn note_token_reads(&mut self, body: &[Stmt], own: Option<Symbol>) {
-        if let Some(captures) = self.token_decl_regex_captures(body, own) {
-            self.code
-                .nested_routine_free_reads
-                .push(captures.iter().map(|(name, _)| *name).collect());
-        }
+    // Cost: O(c), c = `captures`, the names of its pattern.
+    pub(super) fn note_token_reads(&mut self, captures: &[(Symbol, u32)]) {
+        self.code
+            .nested_routine_free_reads
+            .push(captures.iter().map(|(name, _)| *name).collect());
     }
 
     pub(super) fn compile_match_regex(&mut self, v: &Value) {
@@ -1157,9 +1149,17 @@ impl Compiler {
     /// Load an `m/.../` literal's regex value as a smartmatch RHS: a plain
     /// constant, or a closure when it carries interpolating `"..."` atoms,
     /// whose compiled qq thunks must ride on the value (see
-    /// [`Compiler::compile_regex_qq_thunks`]).
+    /// [`Compiler::compile_regex_qq_thunks`]), or calls a `my regex` of a block
+    /// around it.
     pub(super) fn compile_match_regex_rhs_value(&mut self, v: &Value) {
-        if Self::regex_qq_thunk_bodies(v).is_empty() {
+        let calls_rule = match v.view() {
+            ValueView::Regex(pattern) => !self.regex_rule_captures(&pattern).is_empty(),
+            ValueView::RegexWithAdverbs(regex) => {
+                !self.regex_rule_captures(&regex.pattern).is_empty()
+            }
+            _ => false,
+        };
+        if !calls_rule && Self::regex_qq_thunk_bodies(v).is_empty() {
             let idx = self.code.add_constant(v.clone());
             self.code.emit(OpCode::LoadConst(idx));
         } else {
@@ -1206,8 +1206,7 @@ impl Compiler {
         v: &crate::ast::regex_lit::RegexLit,
         adverbs: DynamicMatchAdverbs<'_>,
     ) {
-        let idx = self.code.add_constant(v.to_value());
-        self.code.emit(OpCode::LoadConst(idx));
+        self.compile_match_regex_rhs_value(&v.to_value());
         for (expr, patch) in [
             (adverbs.pos, OpCode::PatchRegexAdverbPos),
             (adverbs.continue_, OpCode::PatchRegexAdverbContinue),

@@ -1159,7 +1159,8 @@ impl Interpreter {
                 // immutable Seq.
                 let value = match value.view() {
                     ValueView::LazyList(list)
-                        if list.is_from_gather() || list.has_finite_closure_endpoint() =>
+                        if matches!(attr_sigil, '@' | '%')
+                            && (list.is_from_gather() || list.has_finite_closure_endpoint()) =>
                     {
                         Value::real_array(self.force_lazy_list_vm(&list)?)
                     }

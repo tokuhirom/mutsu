@@ -17,7 +17,11 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         let from = crate::vm::vm_value_helpers::const_str(code, from_idx);
         let to = crate::vm::vm_value_helpers::const_str(code, to_idx);
-        let target = self.env().get("_").cloned().unwrap_or(Value::NIL);
+        let target = self
+            .env()
+            .get("_")
+            .cloned()
+            .unwrap_or_else(super::vm_subst_exec::unset_topic);
         // If $_ is bound to a read-only topic, a destructive tr/// must throw
         // X::Assignment::RO. Two cases:
         //  1. A literal `with`/`given`/`for` topic routed through the `given`
