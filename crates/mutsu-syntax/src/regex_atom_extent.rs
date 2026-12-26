@@ -149,6 +149,29 @@ fn group_end(chars: &[char], start: usize, close: char) -> usize {
     chars.len()
 }
 
+/// The index after the code block opened at `start`.
+// Cost: O(n), n = length of the block.
+pub fn brace_end(chars: &[char], start: usize) -> usize {
+    group_end(chars, start, '}')
+}
+
+/// Where the pattern of the lookaround at `start` begins: after `<?before `,
+/// `<!after `, `<.before `, `<before `. `None` for another assertion.
+// Cost: O(b), b = blanks before the pattern.
+pub fn lookaround_body_start(chars: &[char], start: usize) -> Option<usize> {
+    let mut i = start + 1;
+    while matches!(chars.get(i), Some('?' | '!' | '.')) {
+        i += 1;
+    }
+    let rest = chars.get(i..)?;
+    i += ["before", "after"]
+        .iter()
+        .find(|name| rest.iter().take(name.len()).copied().eq(name.chars()))?
+        .len();
+    let body = skip_blanks(chars, i);
+    (body > i).then_some(body)
+}
+
 /// The index of the `>` that closes the lookaround whose pattern starts at
 /// `start`. `None` when it is not closed.
 // Cost: O(n), n = length of the pattern.

@@ -290,7 +290,13 @@ pub fn parse_optional_role_type_params(input: &str) -> PResult<'_, (Vec<String>,
                 }
             }
         }
-        if let Ok((rest, pd)) = parse_single_param(part)
+        let single = parse_single_param(part);
+        if let Err(error) = &single
+            && error.is_fatal()
+        {
+            return Err(error.clone());
+        }
+        if let Ok((rest, pd)) = single
             && rest.trim().is_empty()
         {
             let name = if let Some(captured) = pd.captured_type_name() {

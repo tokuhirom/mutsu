@@ -102,7 +102,7 @@ const STUBBED_ROLES: &[(&str, &[&str])] = &[
 
 /// An empty-bodied role with `methods`.
 // Cost: O(1), plus the move of `methods`.
-fn role(methods: HashMap<String, Vec<MethodDef>>) -> RoleDef {
+fn role(methods: super::declared_map::DeclaredMap<Vec<MethodDef>>) -> RoleDef {
     RoleDef {
         attributes: Vec::new(),
         attribute_built: HashMap::new(),
@@ -170,7 +170,7 @@ pub(super) fn builtin_roles() -> RoleTable {
     let mut roles = ShardedMap::default();
     roles.reserve(EMPTY_ROLES.len() + STUBBED_ROLES.len());
     for name in EMPTY_ROLES {
-        roles.insert((*name).to_string(), role(HashMap::new()).into());
+        roles.insert((*name).to_string(), role(Default::default()).into());
     }
     for (name, required) in STUBBED_ROLES {
         let methods = required
@@ -191,7 +191,7 @@ mod tests {
         let roles = builtin_roles();
         assert_eq!(roles.len(), EMPTY_ROLES.len() + STUBBED_ROLES.len());
         for name in EMPTY_ROLES {
-            assert!(roles.get(*name).is_some_and(|r| r.methods.is_empty()), "{name}");
+            assert!(roles.get(*name).is_some_and(|r| r.methods.keys().next().is_none()), "{name}");
         }
         let repo = roles.get("CompUnit::Repository").unwrap();
         let mut required: Vec<&str> = repo.methods.keys().map(String::as_str).collect();

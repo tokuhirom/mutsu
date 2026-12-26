@@ -292,15 +292,48 @@ impl Interpreter {
             // composition is keyed by the role group, so normalise first
             // like every other consumer of a role type object.
             let role = self.types.normalize_role_type_object(&args[1]);
-            let role_name = super::registration_class::type_value_name(&role);
+            if self.types.registry().composed_classes.contains(&class_name) {
+                self.types.registry_mut().deferred_roles.push((class_name, role));
+                return Ok(Value::NIL);
+            }
+            self.compose_added_role(&class_name, &role)?;
+            Ok(Value::NIL)
+    }
+
+    /// Give the class `class_name` the role `^add_role` was called with.
+    // Cost: that of composing the role.
+    fn compose_added_role(&mut self, class_name: &str, role: &Value) -> Result<(), RuntimeError> {
+            let role_name = super::registration_class::type_value_name(role);
             // A role application carries its evaluated arguments: the name
             // alone loses non-type values (`Numish[* * 10]`).
             let pre_args = match role.view() {
                 ValueView::ParametricRole { type_args, .. } => Some(type_args.to_vec()),
                 _ => None,
             };
-            self.add_role_to_class_with_args(&class_name, &role_name, pre_args.as_deref())?;
-            Ok(Value::NIL)
+            self.add_role_to_class_with_args(class_name, &role_name, pre_args.as_deref())?;
+            Ok(())
+    }
+
+    /// Give `class_name` the roles `^add_role` held back because the class was
+    /// composed (`Registry::deferred_roles`), in the order they were added.
+    // Cost: O(d) plus composing the roles, d = held-back roles of every class.
+    pub(super) fn compose_deferred_roles(&mut self, class_name: &str) -> Result<(), RuntimeError> {
+        if self.types.registry().deferred_roles.is_empty() {
+            return Ok(());
+        }
+        let mut ready = Vec::new();
+        self.types.registry_mut().deferred_roles.retain(|(class, role)| {
+            if class == class_name {
+                ready.push(role.clone());
+                false
+            } else {
+                true
+            }
+        });
+        for role in ready {
+            self.compose_added_role(class_name, &role)?;
+        }
+        Ok(())
     }
 
 

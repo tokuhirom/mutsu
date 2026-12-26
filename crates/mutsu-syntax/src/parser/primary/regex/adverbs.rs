@@ -337,6 +337,20 @@ pub(super) fn parse_match_adverbs<'a>(
             return Err(PError::fatal_with_exception(message, Box::new(ex)));
         }
 
+        // The argument of a value adverb is read where the match is built. A
+        // mistake in it (`:nth("\d")`) is the unit's compile error.
+        if let Some(source) = arg
+            && matches!(
+                name.as_str(),
+                "nth" | "st" | "nd" | "rd" | "th" | "x" | "p" | "pos" | "c" | "continue"
+            )
+            && source.contains(|c: char| !c.is_ascii_digit())
+        {
+            crate::parser::parse_result::matched(
+                crate::parser::primary::parse_bounded_call_arg_list(source.trim()),
+            )?;
+        }
+
         // A boolean-flag regex adverb (`:i`, `:s`, `:m`, ...) is a compile-time
         // switch and cannot take a runtime value: `m:i(@*ARGS[0])/`, and as
         // Rakudo reads it also `m:i(1)/`, is X::Value::Dynamic ("Adverb i value

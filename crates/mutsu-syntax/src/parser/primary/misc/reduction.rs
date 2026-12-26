@@ -589,15 +589,15 @@ pub fn reduction_op(input: &str) -> PResult<'_, Expr> {
                 rest = r;
                 break;
             }
-            if let Ok((r, next)) = parse_reduction_operand(r) {
-                items.push(next);
-                rest = r;
-            } else {
-                return Err(PError::expected_at(
-                    "expression after ',' in reduction list",
-                    r,
-                ));
-            }
+            let (r, next) = parse_reduction_operand(r).map_err(|error| {
+                if error.is_fatal() {
+                    error
+                } else {
+                    PError::expected_at("expression after ',' in reduction list", r)
+                }
+            })?;
+            items.push(next);
+            rest = r;
         }
     }
     let mut items = merge_list_infix_seeds(items);

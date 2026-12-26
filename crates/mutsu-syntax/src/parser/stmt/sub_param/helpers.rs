@@ -66,8 +66,10 @@ pub fn after_default_error(kind: &str, modifier: &str, default: &str) -> PError 
 // Cost: O(n), n = length of the expression.
 pub fn parse_param_default_expr(input: &str) -> PResult<'_, Expr> {
     let _guard = ParamDefaultGuard::enter();
-    if let Ok((rest, expr)) = crate::parser::expr::tighter_than_assignment(input) {
-        return Ok((rest, expr));
+    match crate::parser::expr::tighter_than_assignment(input) {
+        // The expression's own compile error says what is wrong with it.
+        Err(error) if !error.is_fatal() => {}
+        read => return read,
     }
     if let Some(after_my) = input.strip_prefix("my ")
         && let Ok((rest, expr)) = crate::parser::expr::tighter_than_assignment(after_my)

@@ -111,6 +111,7 @@ pub mod rational_float;
 pub mod regex_atom_extent;
 #[doc(hidden)]
 pub mod regex_code_nested;
+pub mod regex_comments;
 #[doc(hidden)]
 pub mod regex_named_lookup;
 #[doc(hidden)]

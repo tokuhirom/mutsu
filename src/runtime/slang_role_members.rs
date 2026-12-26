@@ -158,13 +158,12 @@ impl crate::runtime::type_state::TypeState {
         }
         // An L10N role translates identifier-position names (core routine
         // names, `is` trait arguments) through a `<category>2ast` method rather
-        // than through a token, so read those maps too. `def.methods` is a hash,
-        // so walk it in name order: the set of overrides decides which mode
+        // than through a token, so read those maps too. Walk them
+        // in name order: the set of overrides decides which mode
         // flags flip, but the *first unsupported* one decides the error message.
-        let mut method_names: Vec<&String> = def.methods.keys().collect();
-        method_names.sort_unstable();
-        for method_name in method_names {
-            let defs = &def.methods[method_name];
+        let mut methods: Vec<_> = def.methods.iter().collect();
+        methods.sort_unstable_by_key(|(name, _)| *name);
+        for (method_name, defs) in methods {
             let vocabulary = method_name
                 .strip_suffix("2ast")
                 .or_else(|| method_name.strip_suffix("2str"))
