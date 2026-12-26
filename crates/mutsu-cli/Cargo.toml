@@ -75,3 +75,8 @@ libc = "0.2"
 # dependency so that no wasm32 build tries to compile its C. The dependency
 # policy at the top of the root `Cargo.toml` applies here too.
 tikv-jemallocator = { version = "0.8", optional = true }
+
+[target.'cfg(all(target_os = "linux", target_arch = "x86_64"))'.dependencies]
+# The system calls that move the code onto 2 MiB pages (`src/huge_text.rs`,
+# ADR-24071). Already the library's own dependency.
+libc = "0.2"

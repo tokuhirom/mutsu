@@ -62,14 +62,8 @@ pub(super) static ROWS: &[MethodRow] = &[
     },
     chop_n_row("Str"),
     chop_n_row("Cool"),
-    MethodRow {
-        owner: "Str",
-        name: "chomp",
-        arity: 1,
-        handler: Handler::Narrow(chomp_needle),
-        flags: RowFlags::ANY_ARGS,
-        named: &[],
-    },
+    chomp_needle_row("Str"),
+    chomp_needle_row("Cool"),
     MethodRow {
         owner: "Str",
         name: "leading-whitespace",
@@ -95,6 +89,18 @@ const fn chop_n_row(owner: &'static str) -> MethodRow {
         name: "chop",
         arity: 1,
         handler: Handler::Narrow(chop_n),
+        flags: RowFlags::ANY_ARGS,
+        named: &[],
+    }
+}
+
+/// `chomp($needle)`, which `Str` and `Cool` both declare.
+const fn chomp_needle_row(owner: &'static str) -> MethodRow {
+    MethodRow {
+        owner,
+        name: "chomp",
+        arity: 1,
+        handler: Handler::Narrow(chomp_needle),
         flags: RowFlags::ANY_ARGS,
         named: &[],
     }

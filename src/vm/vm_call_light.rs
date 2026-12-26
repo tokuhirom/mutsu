@@ -36,6 +36,19 @@ pub(super) fn arg_binding_value(arg: &Value) -> std::borrow::Cow<'_, Value> {
     }
 }
 
+/// How a light call's frame begins
+/// ([`Interpreter::call_compiled_function_positional_light_frame`]).
+#[derive(Default)]
+pub(super) struct LightEntry<'a> {
+    /// `light_spec_front` has begun the call: its safepoint is done.
+    pub(super) entered: bool,
+    /// Where a specialized body that began the call left off.
+    pub(super) spec_resume: Option<Box<super::vm_spec_run::SpecResume>>,
+    /// The activation capture of the routine's code object, the frame's
+    /// lexical outer (`vm_activation_light_call.rs`).
+    pub(super) activation: Option<&'a crate::env::Env>,
+}
+
 impl Interpreter {
     /// Slice-taking wrapper over [`Self::call_compiled_function_positional_light_at`]
     /// for the cold call sites that already hold an owned argument vector
@@ -287,7 +300,11 @@ impl Interpreter {
             compiled_fns,
             (func_name, func_name_sym),
             caller_code,
-            (specialized, spec_resume),
+            LightEntry {
+                entered: specialized,
+                spec_resume,
+                activation: None,
+            },
         )
     }
 
@@ -327,8 +344,7 @@ impl Interpreter {
         )
     }
 
-    /// The frame of a light call: `entered` when `light_spec_front` has begun
-    /// the call, with the state a specialized body it ran left off at.
+    /// The frame of a light call, begun as `LightEntry` says.
     // Cost: O(p) binds plus the body, p = parameters.
     #[inline(never)]
     pub(super) fn call_compiled_function_positional_light_frame<const TRUST: u8>(
@@ -338,7 +354,11 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
         (func_name, func_name_sym): (&str, Symbol),
         caller_code: Option<&CompiledCode>,
-        (entered, mut spec_resume): (bool, Option<Box<super::vm_spec_run::SpecResume>>),
+        LightEntry {
+            entered,
+            mut spec_resume,
+            activation,
+        }: LightEntry<'_>,
     ) -> Result<Value, RuntimeError> {
         // GC safepoint (§9.2a `call`): this fast path skips push_call_frame,
         // so it emits the call safepoint itself.
@@ -602,7 +622,8 @@ impl Interpreter {
         // A caller-frame reader (`CALLER::CALLER::`) in code this routine
         // calls counts this call as a frame (`push_light_call_caller_frame`).
         let pushed_caller_frame = self.push_light_call_caller_frame(saved_locals_base.base());
-        let caller_env = if self.env().overlay_is_shared_empty()
+        let caller_env = if activation.is_none()
+            && self.env().overlay_is_shared_empty()
             && !crate::vm::vm_light_closure_frame::light_body_needs_own_frame(cf)
             && (!outer_is_unit
                 || (self.env().is_empty_unit_frame()
@@ -620,6 +641,12 @@ impl Interpreter {
             }
             Some(std::mem::replace(self.env_mut(), frame))
         };
+        // The declaring activation is this frame's lexical outer: linked for
+        // the whole call, since no argument here is bound by its source name.
+        if let Some(capture) = activation {
+            self.env_mut().set_capture_fallback(capture.capture_view());
+            self.env_mut().link_static_outer_to_unit(true, true, None);
+        }
         // A closure the body creates may `return` from this routine: like the
         // full call path, the frame names the routine it belongs to, which is
         // what the closure's `return` targets (#17497).
@@ -640,7 +667,8 @@ impl Interpreter {
         // same-named lexical must not reach it (#12478). The mark is lifted
         // again for the binder, which resolves the arguments' source
         // variables in the caller.
-        let seed_through_link = !params_fill_frame && outer_is_unit && caller_env.is_some();
+        let link_to_unit = outer_is_unit && caller_env.is_some() && activation.is_none();
+        let seed_through_link = !params_fill_frame && link_to_unit;
         if seed_through_link {
             if self.module.code_is_foreign_unit(&cf.code) {
                 self.env_mut().mark_outer_is_foreign_unit();
@@ -1301,7 +1329,7 @@ impl Interpreter {
         // `news/2026-08/light-call-state-leak-on-panic-unwind.md`.
         // Marked once the parameters are bound: the binder resolves each
         // argument's source variable, which is the caller's (ADR-12529).
-        if outer_is_unit && caller_env.is_some() {
+        if link_to_unit {
             self.link_frame_to_code_unit(&cf.code);
         }
         let light_steps = self.enter_light_steps(cf, func_name_sym);

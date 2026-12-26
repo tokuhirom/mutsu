@@ -1,4 +1,5 @@
 use Test;
+use nqp;
 
 # The `nqp::` namespace is reserved, so mutsu dispatches an `nqp::` call
 # straight to its op table instead of walking the whole routine-resolution

@@ -258,8 +258,162 @@ fn list_step(target: &Value, method: &str, argc: usize) -> Option<Step> {
     if let Some(base) = Interpreter::enum_aggregate_base(target, method) {
         return Some(Step::Redirect(base, Why::Delegate));
     }
+    if let Some(elements) = elements_behind(target, method) {
+        return Some(Step::Redirect(elements, Why::Delegate));
+    }
+    if let Some(answer) = enum_member_answer(target, method, argc) {
+        return Some(answer);
+    }
+    if is_unbounded_range_method(target, method, argc) {
+        return unbounded_range_answer(target, method).map(Step::Answer);
+    }
     // A `Channel` subclass's list coercions read its channel (#13634).
     Interpreter::channel_subclass_coercion(target, method).map(Step::Answer)
+}
+
+/// `Any`'s list methods a `Uni` answers on its codepoints and has no row for.
+// Cost: O(1), one string match.
+fn is_uni_list_method(method: &str) -> bool {
+    matches!(
+        method,
+        "eager" | "Seq" | "Slip" | "end" | "max" | "min" | "reverse" | "squish"
+    )
+}
+
+/// The methods a `Stash`, which is a `Hash`, answers on its symbols and has
+/// no arm for: the list methods, the truth and the count of its entries.
+// Cost: O(1), one string match.
+fn is_stash_map_method(method: &str) -> bool {
+    matches!(
+        method,
+        "Bag"
+            | "BagHash"
+            | "Mix"
+            | "MixHash"
+            | "Set"
+            | "SetHash"
+            | "List"
+            | "Seq"
+            | "Slip"
+            | "antipairs"
+            | "invert"
+            | "eager"
+            | "end"
+            | "first"
+            | "flat"
+            | "fmt"
+            | "join"
+            | "max"
+            | "min"
+            | "sort"
+            | "squish"
+            | "unique"
+            | "Bool"
+            | "so"
+            | "not"
+            | "Complex"
+            | "FatRat"
+            | "Num"
+            | "Rat"
+            | "Real"
+            | "UInt"
+            | "abs"
+            | "ceiling"
+            | "floor"
+            | "round"
+            | "sign"
+            | "sqrt"
+            | "truncate"
+            | "exp"
+            | "log"
+            | "log10"
+            | "log2"
+    )
+}
+
+/// Whether `target` is a package's `Stash` (a `PseudoStash` lists a frame's
+/// symbols by its own rules).
+// Cost: O(1).
+fn is_stash(target: &Value) -> bool {
+    !target.is_match_instance()
+        && matches!(target.view(), ValueView::Instance { class_name, .. }
+            if class_name == crate::sym!("Stash"))
+}
+
+/// The elements `target` answers `method` on: a `Uni`'s codepoints, a
+/// `Stash`'s symbols.
+// Cost: O(1) to decline; O(e) otherwise, e = codepoints, or symbols copied.
+fn elements_behind(target: &Value, method: &str) -> Option<Value> {
+    match target.view() {
+        ValueView::Uni(uni) if is_uni_list_method(method) => Some(Value::array_with_kind(
+            crate::gc::Gc::new(crate::value::ArrayData::new(
+                uni.codepoints()
+                    .into_iter()
+                    .map(|code| Value::int(i64::from(code)))
+                    .collect(),
+            )),
+            crate::value::ArrayKind::List,
+        )),
+        ValueView::Instance { attributes, .. }
+            if is_stash_map_method(method) && is_stash(target) =>
+        {
+            let symbols = attributes.as_map().get(crate::sym!("symbols")).cloned();
+            Some(symbols.unwrap_or_else(|| Value::hash(crate::value::ValueMap::default())))
+        }
+        _ => None,
+    }
+}
+
+/// The `Cool` methods an enum's member answers on one of its two sides: its
+/// `Version` is read from its name, and the character methods read a number as
+/// a codepoint.
+// Cost: O(n) for `Version`, n = chars of the name; else O(1).
+fn enum_member_answer(target: &Value, method: &str, argc: usize) -> Option<Step> {
+    let ValueView::Enum { value, .. } = target.view() else {
+        return None;
+    };
+    match method {
+        "Version" if argc == 0 => Some(Step::Answer(Ok(Value::version_from_str(
+            &target.to_string_value(),
+        )))),
+        "uniname" | "uniprop" | "unival" => {
+            let number = value.to_value();
+            matches!(number.view(), ValueView::Int(_))
+                .then_some(Step::Redirect(number, Why::Delegate))
+        }
+        _ => None,
+    }
+}
+
+/// Whether `target` is a range without an end and `method` one of the list
+/// methods that must not walk it.
+// Cost: O(1).
+fn is_unbounded_range_method(target: &Value, method: &str, argc: usize) -> bool {
+    argc == 0
+        && matches!(
+            method,
+            "values" | "cache" | "tree" | "flat" | "are" | "collate"
+        )
+        && target.is_range()
+        && crate::runtime::unbounded_range::first(target).is_some()
+}
+
+/// What an endless range answers for a method of
+/// [`is_unbounded_range_method`]: a lazy list, or the refusal of one that has
+/// to see every element.
+// Cost: O(1); the elements are produced on demand.
+fn unbounded_range_answer(target: &Value, method: &str) -> Option<Result<Value, RuntimeError>> {
+    match method {
+        "are" => Some(Err(RuntimeError::cannot_lazy_action("infer type on"))),
+        "collate" => Some(Err(RuntimeError::cannot_lazy_action("sort"))),
+        "values" | "cache" => {
+            crate::builtins::method_table::collections::range::listify(target, false)
+        }
+        _ => {
+            let list = crate::runtime::unbounded_range::lazy_list(target)?;
+            Some(Ok(Value::lazy_list(crate::gc::Gc::new(list))))
+        }
+    }
 }
 
 /// Whether [`step`] takes `method` on `target` away from the receiver as it
@@ -289,10 +443,20 @@ pub(crate) fn claims(target: &Value, method: &str) -> bool {
         ValueView::Capture { .. } => {
             method == "Hash" || crate::value::match_view::is_capture_list_method(method)
         }
-        ValueView::Enum { .. } => Interpreter::enum_aggregate_base(target, method).is_some(),
+        ValueView::Enum { .. } => {
+            Interpreter::enum_aggregate_base(target, method).is_some()
+                || enum_member_answer(target, method, 0).is_some()
+        }
         ValueView::Channel(_) => reads_own_list(target, method),
+        ValueView::Uni(_) => is_uni_list_method(method),
+        ValueView::Range(..)
+        | ValueView::RangeExcl(..)
+        | ValueView::RangeExclStart(..)
+        | ValueView::RangeExclBoth(..)
+        | ValueView::GenericRange { .. } => is_unbounded_range_method(target, method, 0),
         ValueView::Instance { .. } => {
             reads_own_list(target, method)
+                || (is_stash_map_method(method) && is_stash(target))
                 || target.match_list_receiver(method).is_some()
                 || (crate::builtins::method_table::CHANNEL_LIST_COERCIONS.contains(&method)
                     && crate::builtins::method_table::promise_channel_receiver_of(target)

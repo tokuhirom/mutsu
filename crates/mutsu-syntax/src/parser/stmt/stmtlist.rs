@@ -870,7 +870,7 @@ fn stmt_list_inner(
                     && !has_statement_separator(r)
                     && !routine_decl_continuation_follows(&stmt, r, r_ws)
                 {
-                    return Err(super::statement_boundary::missing_block_separator(
+                    return Err(super::statement_boundary::text_after_block(
                         &input_before_stmt[consumed.len()..],
                     ));
                 }
@@ -892,7 +892,7 @@ fn stmt_list_inner(
                     && !routine_decl_continuation_follows(&stmt, r, r_ws)
                     && !r_ws.starts_with([')', ']'])
                 {
-                    return Err(super::statement_boundary::missing_block_separator(
+                    return Err(super::statement_boundary::text_after_block(
                         &input_before_stmt[consumed.len()..],
                     ));
                 }

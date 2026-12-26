@@ -517,7 +517,7 @@ impl Interpreter {
     /// * `try_coerce_value_for_constraint` — returns `Ok(value)` unchanged
     ///   once past the coercion arm, which a `(...)`-free name cannot enter,
     ///   *provided* no subset can redirect the name. Hence the
-    ///   `subsets.is_empty()` term: a `subset int of ...` would make the
+    ///   `subsets_keep_core_names()` term: a `subset int of ...` would make the
     ///   constraint mean something else, and then this must not fire.
     /// * `wrap_native_int_by_constraint` — the identity for `int`/`int64`
     ///   given a non-`BigInt`, non-`Bool` integer (the width check only
@@ -547,9 +547,10 @@ impl Interpreter {
         if code.declared_constraint(idx) == DeclaredConstraint::Untyped {
             return true;
         }
-        // A subset anywhere in the program can redirect a constraint name, so
-        // the constraint below would no longer be self-describing.
-        if !self.types.registry().subsets.is_empty() {
+        // A subset declared under a core type's name redirects the constraint,
+        // which would no longer be self-describing. One of another name (any
+        // module's `subset PosInt of Int`) changes nothing here.
+        if !self.types.subsets_keep_core_names() {
             return false;
         }
         match code.declared_constraint(idx) {
@@ -2811,7 +2812,7 @@ impl Interpreter {
                             | ("str", ValueView::Str(_))
                             | ("num" | "num64", ValueView::Num(_))
                     )
-                    && self.types.registry().subsets.is_empty();
+                    && self.types.subsets_keep_core_names();
                 // A sized native int (`int32`, `uint8`, ...) admits every
                 // `Int` (the general checker's `is_native_int_type` arm) and
                 // coerces it to itself; only the overflow wrap below changes
@@ -2821,7 +2822,7 @@ impl Interpreter {
                     || !binding
                         && matches!(val.view(), ValueView::Int(_))
                         && crate::runtime::native_types::is_native_int_type(constraint)
-                        && self.types.registry().subsets.is_empty();
+                        && self.types.subsets_keep_core_names();
                 // A sigilless alias of a typed `@`/`%` variable carries the
                 // variable's *element* type (`alias_param_declared_type`), so
                 // its element stores are checked through the alias; storing
@@ -4363,6 +4364,33 @@ impl Interpreter {
         Ok(())
     }
 
+    /// A cell an earlier scope (an `is rw` binding, a shared lexical) left in
+    /// env under the name of the declaration in `slot` must not outlive the
+    /// fresh binding: the slot no longer holds it (ADR-0097 §15 env/slot
+    /// invariant). Same replacement the generic declaration store makes. A
+    /// name no env ever held as a key (`maybe_env_key`) has no such cell, and
+    /// the bit answers without the chain walk.
+    // Cost: O(1); O(d) for a name that was an env key, d = the chain's depth.
+    pub(super) fn drop_outlived_env_cell(&mut self, code: &CompiledCode, slot: usize) {
+        if let Some(sym) = code.locals_sym.get(slot).copied()
+            && crate::symbol::maybe_env_key(sym)
+            && matches!(
+                self.env().get_sym(sym).map(Value::view),
+                Some(ValueView::ContainerRef(_) | ValueView::Proxy { .. })
+            )
+        {
+            if self
+                .lexicals
+                .our_scalar_cell_names
+                .contains(&code.locals[slot])
+            {
+                self.env_mut().remove_sym(sym);
+            } else {
+                self.env_mut().insert_sym(sym, Value::NIL);
+            }
+        }
+    }
+
     // Cost: O(1) amortized: the slot lookups and the `state`-name test are hash probes
     // into the chunk's name index (built once per chunk, O(L)), so a sub with K `my`
     // declarations pays O(K) per call; plus O(b), b = live `:=` pairs of the frame.
@@ -4445,29 +4473,7 @@ impl Interpreter {
         if let Some(slot) =
             self.env_free_decl_slot(code, name, dynamic, bind_declaration, local_slot)
         {
-            // A cell an earlier scope (an `is rw` binding, a shared lexical)
-            // left in env under this name must not outlive the fresh binding:
-            // the slot no longer holds it (ADR-0097 §15 env/slot invariant).
-            // Same replacement the generic declaration store makes. A name no
-            // env ever held as a key (`maybe_env_key`) has no such cell, and
-            // the bit answers without the chain walk.
-            if let Some(sym) = code.locals_sym.get(slot).copied()
-                && crate::symbol::maybe_env_key(sym)
-                && matches!(
-                    self.env().get_sym(sym).map(Value::view),
-                    Some(ValueView::ContainerRef(_) | ValueView::Proxy { .. })
-                )
-            {
-                if self
-                    .lexicals
-                    .our_scalar_cell_names
-                    .contains(&code.locals[slot])
-                {
-                    self.env_mut().remove_sym(sym);
-                } else {
-                    self.env_mut().insert_sym(sym, Value::NIL);
-                }
-            }
+            self.drop_outlived_env_cell(code, slot);
             // An untyped declaration still drops a stale same-named constraint.
             if !type_follows {
                 self.vm_set_var_type_constraint_for(name, Some(name_sym), None);

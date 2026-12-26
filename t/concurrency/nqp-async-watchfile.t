@@ -47,6 +47,9 @@ LEAVE {
         'and no error: the BOOTStr type object';
     ok nqp::cancel($h) === $h, 'cancel answers the handle';
     sleep 0.2;
+    # `spurt` truncates and then writes: the second event of 'yy' may have come
+    # before the cancel.
+    nqp::shift($q) while nqp::elems($q);
     $file.spurt('zzz');
     is next-item($q, 300), 'timeout', 'a cancelled watch reports nothing';
 }

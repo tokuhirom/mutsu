@@ -14,7 +14,7 @@ impl Clone for LazyList {
     fn clone(&self) -> Self {
         Self {
             fixtures: None,
-            origin: self.origin,
+            origin: self.origin.clone(),
             env: self.env.clone(),
             cache: Mutex::new(self.cache.lock().unwrap().clone()),
             generation_state: Mutex::new(self.generation_state.lock().unwrap().clone()),
@@ -329,8 +329,8 @@ impl LazyList {
         }
     }
 
-    /// Whether this list draws its elements from a gather that has not run
-    /// to its end: the gather itself, or a single-source pipe stage above
+    /// Whether this list draws its elements from a gather (or a `.map` /
+    /// `.grep`) that has not run to its end: the gather itself, or a single-source pipe stage above
     /// one. Such a list may never end (`gather { take $_ for 1..* }`), so a
     /// streaming method stages over it instead of forcing it (#22017).
     /// Multi-operand adaptors (zip, cross, concat, ...) answer `false`.
@@ -347,7 +347,7 @@ impl LazyList {
         drop(spec);
         match source.view() {
             ValueView::LazyList(ll) => ll.draws_on_open_gather(),
-            ValueView::Seq(body) => body.is_gather_source(),
+            ValueView::Seq(body) => body.is_gather_source() || body.is_map_grep_source(),
             _ => false,
         }
     }
@@ -576,7 +576,8 @@ impl LazyList {
     /// Whether this list is a `.cache`-returned view whose sink is a no-op
     /// (see the `cached_no_sink` field doc on `LazyList`).
     pub fn is_cached_no_sink(&self) -> bool {
-        self.cached_no_sink
+        // Neither does a `List` over an endless sequence (`(1..*).list`).
+        self.cached_no_sink || (self.list_context && self.sequence_spec.is_some())
     }
 
     /// Return a clone tagged as a `.cache`-returned view (no-op on sink).
