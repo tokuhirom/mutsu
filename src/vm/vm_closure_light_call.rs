@@ -1094,10 +1094,7 @@ impl Interpreter {
             return false;
         };
         if ip + 2 != code.ops.len()
-            || (slot < shape.params as usize
-                && (shape.written_params & (1u64 << slot) == 0
-                    // A typed copy's container knows its type.
-                    || crate::runtime::runtime_var_meta::env_type_constraint_seen_for(sym)))
+            || (slot < shape.params as usize && shape.written_params & (1u64 << slot) == 0)
             || code.local_sym(slot) != Some(sym)
             || !self
                 .locals
@@ -1109,9 +1106,18 @@ impl Interpreter {
             return false;
         }
         let cell = self.stack.pop().unwrap_or(Value::NIL).into_container_ref();
-        // The shape admits untyped declarations only.
         if let ValueView::ContainerRef(cell) = cell.view() {
-            cell.mark_declared_untyped();
+            // The shape admits untyped declarations only, but a parameter that
+            // is a typed copy has its record in the frame's env tier
+            // (`record_light_copy_types`), and its container knows the type.
+            let declared = (slot < shape.params as usize
+                && crate::runtime::runtime_var_meta::env_type_constraint_seen_for(sym))
+            .then(|| self.declared_scalar_type(&code.locals[slot]))
+            .flatten();
+            match declared {
+                Some(_) => self.seed_container_cell_constraint(&cell, &code.locals[slot], declared),
+                None => cell.mark_declared_untyped(),
+            }
         }
         self.stack.push(cell);
         true

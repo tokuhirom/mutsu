@@ -2,7 +2,7 @@ use Test;
 
 # Blocks with a typed `is copy` or a `where` parameter (#17497).
 
-plan 46;
+plan 51;
 
 sub why(&c) { my $r = try c(); $! ?? $!.^name !! $r }
 
@@ -54,6 +54,16 @@ sub why(&c) { my $r = try c(); $! ?? $!.^name !! $r }
     my &g = -> Int:D $n is copy, Str $s { $n++; "$s$n" };
     is g(1, "a"), 'a2', 'with another parameter';
     is why({ g(Int, "a") }), 'X::Parameter::InvalidConcreteness', 'a smiley';
+}
+
+{
+    my &f = -> Int $x is copy { $x++; $x };
+    my $c := f(1);
+    is $c, 2, 'the value of the block is the copy';
+    ok $c.VAR.of === Int, 'in a container of its type';
+    is why({ $c = "s" }), 'X::TypeCheck::Assignment', 'which checks a store';
+    is (sub { my &g = -> Int $y is copy { $y++; $y }; g(5) })(), 6, 'inside a sub';
+    is (1, 2).map(&f).map(* + 1).join(','), '3,4', 'through two maps';
 }
 
 # --- where
