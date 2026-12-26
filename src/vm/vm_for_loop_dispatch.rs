@@ -450,7 +450,7 @@ impl Interpreter {
         }
         // `for @a.kv`, `for @a.values` and the like (the loops
         // `ForItemIter::Live` does not read) go on with what the body pushed.
-        let mut growth = if spec.threaded || spec.collect {
+        let mut growth = if spec.threaded {
             None
         } else {
             GrowingSource::watch(&iterable)
@@ -709,6 +709,14 @@ impl Interpreter {
                 resume = all_items.len().div_ceil(arity);
                 if !growth.extend(&mut all_items) {
                     break;
+                }
+                // A collecting loop left the list it gathered on the stack: the
+                // next pass adds to it.
+                if spec.collect
+                    && let Some(gathered) = self.stack.pop()
+                {
+                    self.async_state.gather_resume_collected =
+                        Some(crate::runtime::value_to_list(&gathered));
                 }
                 continue;
             }

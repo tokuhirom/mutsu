@@ -5580,6 +5580,7 @@ impl Interpreter {
                 is_positional,
                 raw_list_elem,
             } => {
+                self.view_composed_aggregate_operand(1);
                 self.with_key_site(code, *ip, 0, |vm| {
                     vm.exec_index_autovivify_lazy_op_raw_list_elem(
                         true,
@@ -5591,6 +5592,7 @@ impl Interpreter {
             }
             // Cost: O(1) for a single index/key; O(k) for a slice, k = indices.
             OpCode::IndexTailElem { is_positional } => {
+                self.view_composed_aggregate_operand(1);
                 if *is_positional {
                     self.note_bare_type_object_target(code, *ip);
                 }
