@@ -22,7 +22,7 @@
 //! and rebuild it, which `ast_visit`'s every-child recursion cannot express.
 
 use super::deferred_slip::slip_operand;
-use crate::ast::{ContextKind, Expr, ParamDef, Stmt};
+use crate::ast::{ContextKind, Expr, ParamDef, RoutineDeclarator, Stmt};
 use crate::ast_visit::{Visit, walk_expr};
 use crate::opcode::HeldCells;
 use crate::symbol::Symbol;
@@ -34,6 +34,8 @@ use crate::token_kind::TokenKind;
 const CELLS: &str = "__mutsu_array_cells";
 /// [`CELLS`], as a List.
 const CELL_LIST: &str = "__mutsu_array_cell_list";
+/// The runtime routine answering the items of a list in containers of their own.
+const COPIES: &str = "__mutsu_item_copies";
 /// The calls standing for an [`OpCode::HeldCells`](crate::opcode::OpCode) of
 /// their argument.
 const HELD_BUF: &str = "__mutsu_held_buf_cells";
@@ -129,8 +131,7 @@ fn link_source(iterable: &Expr, link: Link) -> Option<Expr> {
                 "map" | "flatmap" | "duckmap" => {
                     matches!(args.as_slice(), [block] if denotes_block(block))
                 }
-                // `.sort(&by)` hands out copies.
-                "sort" => args.is_empty(),
+                "sort" => sorts_items(args),
                 _ => true,
             };
             if !args_fit || !(takes_values(method) || keeps_containers(method)) {
@@ -244,7 +245,12 @@ fn link_source(iterable: &Expr, link: Link) -> Option<Expr> {
         // (`own_list_routines.rs`).
         Expr::Call { name, args, listop } => {
             let args = match (name.as_str(), args.as_slice()) {
-                ("reverse" | "sort" | "unique" | "squish", [list]) => vec![containers_arg(list)?],
+                ("reverse" | "sort" | "unique" | "squish" | "repeated", [list]) => {
+                    vec![containers_arg(list)?]
+                }
+                ("sort", [by, list]) if sorts_items(std::slice::from_ref(by)) => {
+                    vec![by.clone(), containers_arg(list)?]
+                }
                 // `for slip(@a) { $_++ }`, `for slip(|@a), 3 { $_++ }`.
                 ("slip", [list]) => {
                     let list = slip_operand(list).unwrap_or(list);
@@ -551,7 +557,7 @@ pub(super) fn element_of_containers(element: &Expr) -> Option<Expr> {
         return None;
     };
     Some(Expr::Index {
-        target: Box::new(containers_source(target)?),
+        target: Box::new(containers_source(target).or_else(|| sorted_copies(target))?),
         index: index.clone(),
         is_positional: true,
         spelling: *spelling,
@@ -575,7 +581,7 @@ fn check_root(expr: &Expr) -> Option<()> {
             quoted: false,
             ..
         } if (keeps_containers(name.as_str()) || takes_values(name.as_str()))
-            && (name.as_str() != "sort" || args.is_empty()) =>
+            && (name.as_str() != "sort" || sorts_items(args)) =>
         {
             check_root(target)
         }
@@ -596,6 +602,7 @@ fn takes_values(method: &str) -> bool {
             | "flatmap"
             | "duckmap"
             | "unique"
+            | "repeated"
             | "squish"
             | "rotate"
             | "skip"
@@ -743,6 +750,62 @@ fn keeps_containers(method: &str) -> bool {
             | "pairs"
             | "kv"
     )
+}
+
+/// Whether a `.sort` given `args` hands out the items it sorts: in their own
+/// order, or by a block that compares two. A block that maps one item to its
+/// key makes rakudo hand out copies ([`sorted_copies`]).
+// Cost: O(1).
+fn sorts_items(args: &[Expr]) -> bool {
+    match args {
+        [] => true,
+        [by] => block_params(by) == Some(2),
+        _ => false,
+    }
+}
+
+/// The number of parameters the block `by` declares, `None` when it declares
+/// none or is no block.
+// Cost: O(1).
+fn block_params(by: &Expr) -> Option<usize> {
+    match by {
+        Expr::AnonSubParams {
+            params,
+            is_whatever_code: false,
+            declarator: RoutineDeclarator::PointyBlock | RoutineDeclarator::Block,
+            ..
+        } => Some(params.len()),
+        _ => None,
+    }
+}
+
+/// `@a.sort(*.key)` or `sort *.key, @a` with each item of the answer in a
+/// container of its own, which a write changes instead of the array's.
+// Cost: O(n), n = AST nodes of `list`.
+pub(super) fn sorted_copies(list: &Expr) -> Option<Expr> {
+    let (by, sorted) = match list.peel_parens() {
+        Expr::MethodCall {
+            target,
+            name,
+            args,
+            modifier: None,
+            quoted: false,
+            ..
+        } if *name == crate::sym!("sort") => match args.as_slice() {
+            [by] => (by, target.as_ref()),
+            _ => return None,
+        },
+        Expr::Call { name, args, .. } if *name == crate::sym!("sort") => match args.as_slice() {
+            [by, sorted] => (by, sorted),
+            _ => return None,
+        },
+        _ => return None,
+    };
+    let maps = match block_params(by) {
+        Some(count) => count == 1,
+        None => denotes_block(by),
+    };
+    (maps && is_array_itself(sorted)).then(|| call_helper(COPIES, list.clone()))
 }
 
 /// `name(list)`, for the runtime routine `name`.

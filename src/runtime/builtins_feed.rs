@@ -190,6 +190,24 @@ impl Interpreter {
         Ok(cells)
     }
 
+    /// The items of `list`, each in a new container that a write changes: what
+    /// rakudo's `.sort(*.key)` hands a loop that writes them.
+    // Cost: O(n), n = items.
+    pub(super) fn builtin_item_copies(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
+        let [list] = args else {
+            return Ok(Value::NIL);
+        };
+        let ValueView::Seq(_) = list.view() else {
+            return Ok(list.clone());
+        };
+        self.reify_map_grep_seq(list)?;
+        let copies = crate::runtime::value_to_list(list)
+            .into_iter()
+            .map(|item| item.into_deref().into_container_ref())
+            .collect();
+        Ok(Value::seq_element_containers(copies))
+    }
+
     pub(super) fn builtin_reverse_andthen(
         &mut self,
         args: &[Value],

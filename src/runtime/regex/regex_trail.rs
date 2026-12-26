@@ -49,11 +49,6 @@ pub(super) enum Undo {
         key: crate::symbol::Symbol,
         prev: Option<crate::symbol::Symbol>,
     },
-    /// Restore a `regex_vars` entry (None = remove).
-    RegexVarRestore {
-        key: String,
-        prev: Option<Value>,
-    },
     CaptureStart(Option<usize>),
     CaptureEnd(Option<usize>),
     Sym(Option<crate::symbol::Symbol>),
@@ -67,6 +62,9 @@ pub(super) enum Undo {
 pub(super) struct CapStore {
     caps: RegexCaptures,
     trail: Vec<Undo>,
+    /// The store of a regex of its own (a rule call, an interpolated pattern):
+    /// its `:my` lexicals are not the enclosing pattern's.
+    own_regex: bool,
 }
 
 impl CapStore {
@@ -74,14 +72,63 @@ impl CapStore {
         CapStore {
             caps: init,
             trail: Vec::new(),
+            own_regex: false,
         }
+    }
+
+    /// Whose `:my` lexicals this store holds (see [`CapStore`]).
+    pub(super) fn set_own_regex(&mut self, own: bool) {
+        self.own_regex = own;
+    }
+
+    pub(super) fn own_regex(&self) -> bool {
+        self.own_regex
+    }
+
+    /// Take over the values `newer` holds of the pattern's `:my` lexicals.
+    /// There is no undo record: in rakudo they are variables of the running
+    /// code, so a backtrack over the write leaves the value as it is.
+    // Cost: O(1) when this store holds none or the same map, else O(v),
+    // v = the lexicals of `newer`.
+    pub(super) fn adopt_lexicals(&mut self, newer: Option<&std::sync::Arc<RegexVarMap>>) {
+        let Some(newer) = newer else { return };
+        match self.caps.regex_vars_shared() {
+            Some(held) if std::sync::Arc::ptr_eq(held, newer) => {}
+            None => self.caps.set_regex_vars_shared(Some(newer.clone())),
+            Some(_) => {
+                let held = self.caps.regex_vars_mut();
+                for (name, value) in newer.iter() {
+                    match held.get_mut(name) {
+                        Some(slot) => *slot = value.clone(),
+                        None => {
+                            held.insert(name.clone(), value.clone());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Replace the lexicals by those of a store that started from them.
+    // Cost: O(1).
+    pub(super) fn set_lexicals(&mut self, vars: Option<std::sync::Arc<RegexVarMap>>) {
+        self.caps.set_regex_vars_shared(vars);
+    }
+
+    /// The lexicals, as a shared handle.
+    pub(super) fn lexicals(&self) -> Option<std::sync::Arc<RegexVarMap>> {
+        self.caps.regex_vars_shared().cloned()
     }
 
     /// A store over `init` whose undo trail reuses `trail`'s allocation (a
     /// capture level's, recycled when it closed for good).
     pub(super) fn with_trail(init: RegexCaptures, mut trail: Vec<Undo>) -> Self {
         trail.clear();
-        CapStore { caps: init, trail }
+        CapStore {
+            caps: init,
+            trail,
+            own_regex: false,
+        }
     }
 
     /// The captures and the (spent) undo trail, consuming the store.
@@ -213,14 +260,6 @@ impl CapStore {
                         caps.capture_alias_map_mut().remove(&key);
                     }
                 },
-                Undo::RegexVarRestore { key, prev } => match prev {
-                    Some(v) => {
-                        caps.regex_vars_mut().insert(key, v);
-                    }
-                    None => {
-                        caps.regex_vars_mut().remove(&key);
-                    }
-                },
                 Undo::CaptureStart(prev) => caps.capture_start = prev,
                 Undo::CaptureEnd(prev) => caps.capture_end = prev,
                 Undo::Sym(prev) => caps.set_sym(prev),
@@ -288,10 +327,7 @@ impl CapStore {
                     .or_default()
                     .extend(v);
             }
-            for (k, v) in delta.take_regex_vars() {
-                let prev = self.caps.regex_vars_mut().insert(k.clone(), v);
-                self.trail.push(Undo::RegexVarRestore { key: k, prev });
-            }
+            self.adopt_lexicals(delta.regex_vars_shared());
         }
         if delta.capture_start.is_some() {
             self.trail.push(Undo::CaptureStart(self.caps.capture_start));

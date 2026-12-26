@@ -165,6 +165,9 @@ pub(crate) struct ModuleWorld {
     /// Repositories registered by name (`CompUnit::RepositoryRegistry.register-name`),
     /// answered by `repository-for-name` ahead of the built-in names.
     pub(crate) named_repositories: WorldTable<HashMap<String, Value>>,
+    /// The one `CompUnit::Repository::FileSystem` per class and canonical
+    /// prefix, which every `.new` for that directory answers.
+    pub(crate) file_system_repositories: WorldTable<HashMap<(Symbol, String), Value>>,
     pub(crate) need_hidden_classes: WorldTable<HashSet<String>>,
     /// Per loaded module, the classes, roles, enums and subsets registered
     /// while it loaded (its own declarations plus those of the modules it
@@ -306,6 +309,7 @@ impl ModuleWorld {
             prelude_declaring_units: self.prelude_declaring_units.share(),
             module_package_globals: self.module_package_globals.share(),
             named_repositories: self.named_repositories.share(),
+            file_system_repositories: self.file_system_repositories.share(),
             need_hidden_classes: self.need_hidden_classes.share(),
             module_registered_types: self.module_registered_types.share(),
             cur_repo: self.cur_repo.share(),

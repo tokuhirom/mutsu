@@ -93,7 +93,7 @@ impl Interpreter {
             // Rakudo names any other value the routine returned: `sub f { 10 };
             // f() = 3` is `Cannot modify an immutable Int (10)`.
             AssignedStore::RefuseValue => {
-                match self.store_into_aggregate_lvalue(&call.result, value)? {
+                match self.store_into_returned_aggregate(&call.result, value)? {
                     Some(stored) => Ok(stored),
                     None => Err(RuntimeError::assignment_ro_value(call.result)),
                 }
@@ -115,7 +115,7 @@ impl Interpreter {
                 {
                     return stored;
                 }
-                if let Some(stored) = self.store_into_aggregate_lvalue(&call.result, value)? {
+                if let Some(stored) = self.store_into_returned_aggregate(&call.result, value)? {
                     return Ok(stored);
                 }
                 if let Some(thrown) = self.element_failure_error(&call.result) {
