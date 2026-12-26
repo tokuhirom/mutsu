@@ -775,8 +775,8 @@ impl Compiler {
                 self.compile_expr_unary(op, expr);
             }
             // The prefix form numifies its bound (a Seq counts its items),
-            // which the infix form refuses. Keep the direct range opcode for
-            // literal endpoints that already have their range representation.
+            // which the infix form refuses. Keep the direct range opcode for a
+            // literal number, which is its own bound.
             Expr::Binary {
                 right,
                 op: crate::token_kind::TokenKind::DotDotCaret,
@@ -784,7 +784,7 @@ impl Compiler {
                 ..
             } if !matches!(
                 right.as_ref(),
-                Expr::Literal(value) if !matches!(value.view(), crate::ast::LitView::Str(_))
+                Expr::Literal(value) if value.as_int().is_some()
             ) =>
             {
                 self.compile_expr(right);

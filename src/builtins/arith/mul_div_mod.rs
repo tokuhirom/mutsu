@@ -282,21 +282,41 @@ pub(crate) fn arith_div(left: Value, right: Value) -> Result<Value, RuntimeError
 // Cost: as `arith_mod`.
 pub(crate) fn arith_mod_op(left: Value, right: Value) -> Result<Value, RuntimeError> {
     let (left, right) = (left.into_deref(), right.into_deref());
-    // A `Duration` stays one, as under `%`.
-    if is_duration(&left) && (right.is_numeric() || is_duration(&right)) {
-        return arith_mod(left, right);
-    }
+    // `mod` divides with `div`, and its error says so: `div` reads a NaN and an
+    // infinity as 0.
+    let no_divisor = |v: &Value| match v.view() {
+        ValueView::Num(divisor) => divisor == 0.0 || !divisor.is_finite(),
+        _ => (v.is_numeric() || is_duration(v)) && v.to_f64() == 0.0,
+    };
+    let refuse = |numerator: &Value| {
+        Err(RuntimeError::numeric_divide_by_zero_full(
+            Some(numerator.clone()),
+            Some("div"),
+        ))
+    };
     if let Some(failure) = crate::runtime::utils::str_numeric_operand_failure(&right) {
         return Ok(failure);
     }
+    // A `Duration` stays one, as under `%`; under anything else it is a `Num`.
+    if let Some(seconds) = instance_duration_raw_value(&left) {
+        let right = match is_duration(&right) {
+            true => right,
+            false => crate::runtime::coerce_to_numeric(right),
+        };
+        if no_divisor(&right) {
+            return refuse(&seconds);
+        }
+        return arith_mod(left, right);
+    }
+    let right = match instance_duration_raw_value(&right) {
+        Some(seconds) => Value::num(seconds.to_f64()),
+        None => right,
+    };
     let left_failure = crate::runtime::utils::str_numeric_operand_failure(&left);
     let (l, r) = crate::runtime::coerce_numeric(left, right);
     // `$a - $b * ($a div $b)` uses up the Failure of `div` at once.
-    if matches!(r.view(), ValueView::Int(0)) {
-        return Err(RuntimeError::numeric_divide_by_zero_full(
-            Some(l),
-            Some("div"),
-        ));
+    if no_divisor(&r) {
+        return refuse(&l);
     }
     if let Some(failure) = left_failure {
         return Ok(failure);
@@ -314,10 +334,6 @@ pub(crate) fn arith_mod_op(left: Value, right: Value) -> Result<Value, RuntimeEr
         }
         return Ok(quotient);
     }
-    // rakudo's `mod` divides with `div`, and its error says so.
-    if r.is_numeric() && r.to_f64() == 0.0 {
-        return Ok(RuntimeError::divide_by_zero_failure(Some(l), Some("div")));
-    }
     arith_mod(l, r)
 }
 
@@ -329,9 +345,9 @@ pub(crate) fn arith_mod(left: Value, right: Value) -> Result<Value, RuntimeError
         let right = instance_duration_raw_value(&right).unwrap_or(right);
         // Duration % Real => Duration. Compute with exact rational arithmetic
         // (the same code path as a plain modulo) so the result is eqv to
-        // Duration.new($seconds % $real). arith_mod throws X::Numeric::DivideByZero
-        // when the divisor is zero.
+        // Duration.new($seconds % $real). A zero divisor's Failure is used up here.
         let modded = arith_mod(real_to_rat(&raw), right)?;
+        crate::runtime::Interpreter::unhandled_failure_error(&modded)?;
         return Ok(make_duration_from_value(super::temporal::tai_rat(&modded)));
     }
     let (mut l, mut r) = crate::runtime::coerce_numeric(left, right);
@@ -445,6 +461,10 @@ pub(crate) fn arith_mod(left: Value, right: Value) -> Result<Value, RuntimeError
                 ));
             }
             (ValueView::Num(a), ValueView::Int(b)) => Value::num(float_mod_floor(a, b as f64)),
+            (ValueView::BigInt(_), ValueView::Num(_))
+            | (ValueView::Num(_), ValueView::BigInt(_)) => {
+                Value::num(float_mod_floor(l.to_f64(), r.to_f64()))
+            }
             _ => Value::int(0),
         })
     }

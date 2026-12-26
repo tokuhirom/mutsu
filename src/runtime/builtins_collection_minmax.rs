@@ -191,44 +191,6 @@ pub(crate) fn value_is_rangey(v: &Value) -> bool {
     )
 }
 
-pub(crate) fn make_inclusive_range_value(left: Value, right: Value) -> Value {
-    match (left.view(), right.view()) {
-        (ValueView::Int(a), ValueView::Int(b)) => {
-            crate::builtins::arith::range::int_range(a, b, false, false)
-        }
-        (ValueView::Int(a), ValueView::Num(b)) if b.is_infinite() && b.is_sign_positive() => {
-            Value::range(a, i64::MAX)
-        }
-        (ValueView::Int(a), ValueView::Whatever) => Value::range(a, i64::MAX),
-        (ValueView::Num(a), ValueView::Int(b)) if a.is_infinite() && a.is_sign_negative() => {
-            Value::range(i64::MIN, b)
-        }
-        (ValueView::Str(a), ValueView::Str(b)) => Value::generic_range(
-            Value::str_arc(a.clone()),
-            Value::str_arc(b.clone()),
-            false,
-            false,
-        ),
-        (_, _) if left.is_numeric() && right.is_numeric() => {
-            Value::generic_range(left.clone(), right.clone(), false, false)
-        }
-        (ValueView::Str(a), _) if right.is_numeric() => {
-            Value::generic_range(Value::str_arc(a.clone()), right.clone(), false, false)
-        }
-        (_, ValueView::Str(b)) if left.is_numeric() => {
-            Value::generic_range(left.clone(), Value::str_arc(b.clone()), false, false)
-        }
-        (_, ValueView::Sub(_)) | (ValueView::Sub(_), _) => {
-            Value::generic_range(left, right, false, false)
-        }
-        // Other orderable endpoint types (notably Date) still form a
-        // generic Raku Range. Returning Nil here made `minmax` silently
-        // lose a valid result, and a subsequent assignment to a `Range:D`
-        // variable reported a misleading missing-initializer error.
-        _ => Value::generic_range(left, right, false, false),
-    }
-}
-
 /// Convert an Order/Int/Num value from a comparator callback to an integer.
 pub(super) fn order_to_int(result: &Value) -> i32 {
     match result.view() {

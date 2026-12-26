@@ -654,7 +654,7 @@ impl Interpreter {
             }
             "X" => {
                 let operand = |v: &Value| {
-                    if v.is_quanthash() {
+                    if v.is_quanthash() || crate::vm::is_uniterable_list(v) {
                         vec![v.clone()]
                     } else {
                         Self::value_to_list(v)
