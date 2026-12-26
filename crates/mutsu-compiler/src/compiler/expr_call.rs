@@ -452,6 +452,10 @@ impl Compiler {
     /// frame, which the bare word `name` is pinned to.
     // Cost: O(s), s = scope frames.
     fn calls_written_type(&self, name: &str) -> bool {
+        // `K::f()` calls a routine of the type `K`.
+        if crate::qualified::is_qualified_str(name) {
+            return false;
+        }
         let routine = format!("&{name}");
         self.written_enum_key(name).is_none()
             && self.written_type_word(name).is_some()
