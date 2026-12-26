@@ -84,7 +84,7 @@ pub(crate) fn attribute_facts_from_args(args: &[Value]) -> impl Iterator<Item = 
 pub(crate) fn constructor_positional_error(class_name: &str) -> RuntimeError {
     let msg = format!(
         "Default constructor for '{}' only takes named arguments",
-        class_name
+        crate::value::user_facing_type_name(class_name)
     );
     let mut attrs = std::collections::HashMap::new();
     attrs.insert("message".to_string(), Value::str(msg.clone()));
@@ -1584,6 +1584,13 @@ impl Interpreter {
                         && !has_build
                         && !provided_attr_names.contains(attr.name.as_str())
                     {
+                        // A positional argument is refused before any attribute.
+                        if args.iter().any(|arg| !matches!(arg.view(), ValueView::Pair(..)))
+                            && !self.types.class_does_baggy_or_setty(class_name.as_str())
+                            && !default_new_accepts_positionals(&self.types.class_mro(class_key))
+                        {
+                            return Err(constructor_positional_error(class_name.as_str()));
+                        }
                         let attr_full_name = format!("{}!{}", attr.sigil, attr.name);
                         return Err(RuntimeError::attribute_required(
                             &attr_full_name,
@@ -2598,9 +2605,9 @@ impl Interpreter {
                         // (`Sub`, `Block`, `Method`, `Regex`, ...), `Junction`
                         // and `Failure`: they have no useful empty instance.
                         if resolved == "UInt" || self.types.is_subset_type_name(&resolved) {
-                            return Err(RuntimeError::new(format!(
-                                "You cannot create an instance of this type ({resolved})"
-                            )));
+                            return Err(RuntimeError::constrained_type_instantiation(
+                                &crate::value::user_facing_type_name(&resolved),
+                            ));
                         }
                         let mro = crate::builtin_types::catalog::builtin_type_mro_syms(&resolved);
                         let refused = resolved == "Junction"

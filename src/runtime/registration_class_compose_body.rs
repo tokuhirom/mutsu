@@ -9,6 +9,7 @@ use super::registration_class::{
 };
 use super::registration_class_compose::{RoleCompositionCx, RoleCompositionOutcome};
 use super::registration_class_decl::{BUILTIN_INHERITABLE_TYPES, BUILTIN_PARENT_TYPES};
+use super::registration_role_arguments::RoleArguments;
 use super::*;
 use crate::symbol::Symbol;
 use crate::value::ValueMap;
@@ -1187,13 +1188,15 @@ impl Interpreter {
 
     /// Propagate the composed role's declared parents (`role R is C1 does R2`)
     /// into the class: parent roles' methods and attributes transit into the
-    /// class, parent classes become inheritance parents.
+    /// class, parent classes become inheritance parents. `ancestors` are the
+    /// arguments of the roles it composes, its own parameters filled in.
     pub(super) fn propagate_composed_role_parent_specs(
         &mut self,
         cx: &mut RoleCompositionCx<'_>,
         base_role_name: &str,
         role: &RoleDef,
         role_param_values: &ValueMap,
+        ancestors: &[(String, RoleArguments)],
     ) {
         // ADR-0019 F4c-3: hoisted out of `if let Some(x) = self.registry()
         // ....cloned() { .. }` -- see the matching comment further down in
@@ -1201,6 +1204,9 @@ impl Interpreter {
         // `RegistryReadGuard` alive for the whole body, which now contains a
         // `self.registry_mut()` call).
         let maybe_parent_specs = self.types.registry().role_parents.get(base_role_name).cloned();
+        let param_value = |arg: &str| {
+            role_param_values.get(arg.strip_prefix('$').unwrap_or(arg))
+        };
         if let Some(parent_specs) = maybe_parent_specs {
             for parent_spec in parent_specs {
                 let resolved_parent = if let Some(v) = role_param_values.get(&parent_spec) {
@@ -1210,10 +1216,14 @@ impl Interpreter {
                     let p_args = parse_role_type_args(p_args_str)
                         .into_iter()
                         .map(|arg| {
-                            role_param_values
-                                .get(&arg)
+                            param_value(&arg)
                                 .map(|v| match v.view() {
                                     ValueView::Package(name) => name.resolve(),
+                                    // Quoted, as the header spells it: a bare
+                                    // word would name a type.
+                                    ValueView::Str(text) if arg.starts_with('$') => {
+                                        format!("\"{}\"", text.as_str())
+                                    }
                                     _ => v
                                         .to_string_value()
                                         .trim_start_matches('(')
@@ -1241,6 +1251,7 @@ impl Interpreter {
                 // hazard the F4c design note's R8 warns about.
                 let maybe_parent_role = self.types.registry().roles.get(parent_base).cloned();
                 if let Some(parent_role) = maybe_parent_role {
+                    self.types.note_inherited_role_values(cx.name, &resolved_parent, ancestors);
                     let first_composition = !cx.out.composed_roles_list.contains(&resolved_parent);
                     if first_composition {
                         cx.out.composed_roles_list.push(resolved_parent.clone());
@@ -1390,6 +1401,7 @@ impl Interpreter {
                             parent_base,
                             &parent_role,
                             &nested_values,
+                            ancestors,
                         );
                     }
                 } else if ((self.types.registry().classes.contains_key(parent_base)

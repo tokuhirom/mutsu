@@ -13,7 +13,7 @@
 use super::{Handler, MethodRow, RowFlags};
 use crate::builtins::method_table::Named;
 use crate::runtime::Interpreter;
-use crate::value::{RuntimeError, Value};
+use crate::value::{RuntimeError, Value, ValueView};
 
 pub(super) static ROWS: &[MethodRow] = &[MethodRow {
     owner: "Regex",
@@ -35,7 +35,8 @@ fn bool_(
     _named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
     if !Interpreter::is_boolifying_regex(target) {
-        return None;
+        // The method object of a grammar's token has no topic either.
+        return matches!(target.view(), ValueView::Instance { .. }).then_some(Ok(Value::FALSE));
     }
     Some(interp.regex_bool(target, true).map(Value::truth))
 }

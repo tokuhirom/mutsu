@@ -364,6 +364,13 @@ impl Interpreter {
         }
         let index =
             self.itemized_as_single_subscript(index, subscript_is_positional == Some(true))?;
+        if subscript_is_positional == Some(true) {
+            let spelled = match args.get(3).map(Value::view) {
+                Some(ValueView::Str(name)) => Some(name.to_string()),
+                _ => None,
+            };
+            self.refuse_undefined_index(&index, Some(&args[0]), spelled.as_deref())?;
+        }
         // An index outside a shaped array is an error here too, except that a
         // lone one asks whether the element exists for the adverbs that leave a
         // missing one out.

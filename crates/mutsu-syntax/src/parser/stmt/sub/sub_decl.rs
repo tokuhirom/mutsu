@@ -534,30 +534,14 @@ fn sub_decl_body_parsed(
             ));
         }
         if !has_explicit_signature {
-            return Err(PError::raw_with_what(
-                "X::UnitScope::Invalid: A unit-scoped sub definition is not allowed except on a MAIN sub; \
-                 Please use the block form. If you did not mean to declare a unit-scoped sub, \
-                 perhaps you accidentally placed a semicolon after routine's definition?"
-                    .to_string(),
-                Some(rest.len()),
-                "X::UnitScope::Invalid",
-                "sub",
-            ));
+            return Err(super::unit_scoped_sub(rest));
         }
         // Only `sub MAIN(...);` (the unit-scoped form) may end in a semicolon:
         // rakudo rejects every other bodiless `sub f(...);` as
         // X::UnitScope::Invalid, a forward declaration being spelled
         // `sub f(...) {...}` (#16210).
         if !(name == "MAIN" && allow_main_semicolon_decl) {
-            return Err(PError::raw_with_what(
-                "X::UnitScope::Invalid: A unit-scoped sub definition is not allowed except on a MAIN sub; \
-                 Please use the block form. If you did not mean to declare a unit-scoped sub, \
-                 perhaps you accidentally placed a semicolon after routine's definition?"
-                    .to_string(),
-                Some(rest.len()),
-                "X::UnitScope::Invalid",
-                "sub",
-            ));
+            return Err(super::unit_scoped_sub(rest));
         }
         return Ok((
             rest,
@@ -634,8 +618,11 @@ fn sub_decl_body_parsed(
                 },
             ));
         }
+    }
+    if !has_explicit_signature && !rest.starts_with('{') && super::is_declarator_of(&name, rest) {
         return Err(PError::expected("sub body '{ ... }'"));
     }
+    super::require_routine_block(rest)?;
     let slurpy_scope = super::outer_slurpy::enter_routine_body(&param_defs, false);
     let brace = rest;
     let routine_body = super::super::simple::announce_routine_body(

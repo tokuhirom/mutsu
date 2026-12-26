@@ -1,15 +1,17 @@
 //! A number written where a variable of another numeric type takes it:
 //! `my Int $x = 4.5` and `my Num $x; $x = 4` are
-//! `X::Syntax::Number::LiteralType` at compile time.
+//! `X::Syntax::Number::LiteralType` at compile time, and so is any number for
+//! a variable of an enum or of a class with a numeric parent.
 //!
 //! Only the literal itself is judged: `-4.5`, `(4.5)` and `1/2` are
 //! expressions, whose value is checked when it is stored.
 
+use super::numeric_lineage::{NumericKind, core_numeric_kind};
 use super::{Ctx, ScopeDiagnostic};
 use crate::ast::lit_view::LitView;
 use crate::ast::{Expr, Literal, Stmt};
 use crate::raku_text::format_num_raku;
-use crate::token_kind::TokenKind;
+use crate::symbol::Symbol;
 
 /// The numeric types a variable's declaration is judged for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,13 +24,13 @@ pub(super) enum NumericType {
     Bool,
     NativeInt,
     NativeNum,
-    /// An enum of the program whose values are integers.
-    Enum(crate::symbol::Symbol),
+    /// Any other numeric type, by the name messages give it.
+    Declared(NumericKind, Symbol),
 }
 
 impl NumericType {
-    /// The type `constraint` names; `None` for anything but a plain numeric
-    /// type (a smiley, a coercion, a class).
+    /// The core type `constraint` names; `None` for anything but a plain
+    /// numeric type (a smiley, a coercion, a class of the program).
     // Cost: O(1).
     fn named(constraint: &str) -> Option<Self> {
         Some(match constraint {
@@ -41,13 +43,15 @@ impl NumericType {
             "num" | "num32" | "num64" => NumericType::NativeNum,
             "int" | "int8" | "int16" | "int32" | "int64" | "uint" | "uint8" | "uint16"
             | "uint32" | "uint64" | "byte" | "atomicint" => NumericType::NativeInt,
-            _ => return None,
+            name => NumericType::Declared(core_numeric_kind(name)?, Symbol::intern(name)),
         })
     }
 
     /// The name the message gives it.
-    fn name(self) -> &'static str {
+    // Cost: O(1).
+    pub(super) fn name(self) -> &'static str {
         match self {
+            NumericType::Declared(_, name) => name.as_str(),
             NumericType::Int => "Int",
             NumericType::Num => "Num",
             NumericType::Rat => "Rat",
@@ -56,7 +60,6 @@ impl NumericType {
             NumericType::Bool => "Bool",
             NumericType::NativeInt => "int",
             NumericType::NativeNum => "num",
-            NumericType::Enum(name) => name.as_str(),
         }
     }
 
@@ -122,6 +125,14 @@ impl Number {
     /// Whether a variable of type `wanted` takes it as it is.
     fn fits(self, wanted: NumericType) -> bool {
         match self {
+            _ if let NumericType::Declared(NumericKind::Role(_), name) = wanted => {
+                match name.as_str() {
+                    "Numeric" => true,
+                    "Real" => !matches!(self, Number::Complex(..)),
+                    "Rational" => matches!(self, Number::Rat(..)),
+                    _ => false,
+                }
+            }
             Number::Int(_) => matches!(wanted, NumericType::Int | NumericType::NativeInt),
             Number::Num(_) => matches!(wanted, NumericType::Num | NumericType::NativeNum),
             Number::Rat(..) => wanted == NumericType::Rat,
@@ -181,18 +192,26 @@ impl Number {
             NumericType::Complex => format!("<{value}+0i>"),
             NumericType::Bool if value == 0.0 => "Bool::False".to_string(),
             NumericType::Bool => "Bool::True".to_string(),
-            NumericType::Enum(_) => return None,
+            // `.Order` is the one conversion of this sort that numbers have.
+            NumericType::Declared(_, name) if name.as_str() == "Order" => match value >= 1.0 {
+                true => "Order::More".to_string(),
+                false => "Order::Same".to_string(),
+            },
+            NumericType::Declared(..) => return None,
         })
     }
 
     /// The type that takes both it and values of type `wanted`.
     fn common_type(self, wanted: NumericType) -> &'static str {
         match (wanted, self) {
-            (NumericType::Bool | NumericType::Enum(_), Number::Complex(..)) => "Cool",
+            (NumericType::Declared(kind, name), _) => {
+                kind.common_type(name.as_str(), self.type_name())
+            }
+            (NumericType::Bool, Number::Complex(..)) => "Cool",
             (NumericType::Complex, _) | (_, Number::Complex(..)) => "Numeric",
             (NumericType::FatRat, Number::Rat(..)) => "Rational",
-            (NumericType::Bool | NumericType::Enum(_), Number::Int(_)) => "Int",
-            (NumericType::Bool | NumericType::Enum(_), _) => "Cool",
+            (NumericType::Bool, Number::Int(_)) => "Int",
+            (NumericType::Bool, _) => "Cool",
             _ => "Real",
         }
     }
@@ -249,52 +268,33 @@ pub struct MistypedLiteral {
 impl Ctx {
     /// The numeric type `name` stands for here, where the program may have
     /// declared a type, a constant or a type capture of that name.
-    // Cost: O(d), d = lexical scope depth.
-    fn numeric_type(&self, name: &str) -> Option<NumericType> {
-        match NumericType::named(name) {
-            Some(numeric) => (!self.is_redeclared_term(name)).then_some(numeric),
-            None => self.int_enum(name),
-        }
-    }
-
-    /// The enum with integer values that `name` stands for here.
-    // Cost: O(d), d = lexical scope depth.
-    fn int_enum(&self, name: &str) -> Option<NumericType> {
+    // Cost: O(d + p), d = lexical scope depth, p = nesting of the package.
+    pub(super) fn numeric_type(&self, name: &str) -> Option<NumericType> {
         let key = format!("\\{name}");
-        self.scopes
+        let declaring = self
+            .scopes
             .iter()
             .rev()
-            .find(|s| s.rebinds.contains_key(&key))
-            .filter(|s| s.int_enums.contains(name))
-            .map(|_| NumericType::Enum(crate::symbol::Symbol::intern(name)))
-    }
-
-    /// Records the enum `stmt` declares, when its values are integers.
-    // Cost: O(v), v = its variants.
-    pub(super) fn note_int_enum(&mut self, stmt: &Stmt) {
-        let Stmt::EnumDecl {
-            name,
-            variants,
-            variant_form,
-            base_type,
-            ..
-        } = stmt
-        else {
-            return;
+            .find(|scope| scope.rebinds.contains_key(&key));
+        match declaring {
+            // A type capture, a constant, or a type parameter.
+            Some(scope) if !scope.types.contains_key(name) => return None,
+            Some(_) => {}
+            None => {
+                if let Some(core) = NumericType::named(name) {
+                    let imported = matches!(core, NumericType::Declared(..))
+                        && crate::parser::stmt::simple::is_user_declared_type(name);
+                    return (!imported).then_some(core);
+                }
+            }
+        }
+        let (declared, full_name) = self.visible_type(name)?;
+        let (kind, own_name) = declared.numeric()?;
+        let shown = match kind {
+            NumericKind::Enum(_) => own_name,
+            _ => Symbol::intern(&full_name),
         };
-        if matches!(variant_form, crate::ast::EnumVariantForm::Computed) {
-            return;
-        }
-        let counts = variants.iter().all(|(_, value)| match value {
-            None => true,
-            Some(value) => is_int_literal(value.peel_parens()),
-        });
-        if counts
-            && base_type.as_deref().is_none_or(|base| base == "Int")
-            && let Some(scope) = self.scopes.last_mut()
-        {
-            scope.int_enums.insert(name.resolve());
-        }
+        Some(NumericType::Declared(kind, shown))
     }
 
     /// Whether the program declares a type, a constant or a type capture
@@ -353,7 +353,8 @@ impl Ctx {
 
     /// Judges the initializer of the variable `stmt` declares, and records
     /// its type for the assignments that follow.
-    // Cost: O(|name|).
+    // Cost: O(|name| + d + p), d = lexical scope depth, p = nesting of the
+    // package.
     pub(super) fn check_declared_literal(&mut self, stmt: &Stmt) {
         let Stmt::VarDecl {
             name,
@@ -418,7 +419,7 @@ impl Ctx {
     /// of `is default(EXPR)`, which also stands in for an initializer that was
     /// not written, is judged with the attribute instead
     /// (`X::TypeCheck::Attribute::Default`).
-    // Cost: O(1).
+    // Cost: O(d + p), d = lexical scope depth, p = nesting of the package.
     pub(super) fn check_attribute_literal(&mut self, stmt: &Stmt) {
         if let Stmt::HasDecl {
             name,
@@ -432,24 +433,9 @@ impl Ctx {
             ..
         } = stmt
             && let Some(wanted) = self.numeric_type(constraint)
-            && !matches!(wanted, NumericType::Enum(_))
         {
             let twigil = if *is_public { '.' } else { '!' };
             self.check_literal(&format!("{sigil}{twigil}{name}"), wanted, "", default);
         }
-    }
-}
-
-/// Whether `expr` is an integer literal, with or without a minus sign.
-// Cost: O(1).
-fn is_int_literal(expr: &Expr) -> bool {
-    match expr {
-        Expr::Literal(value) => matches!(value.view(), LitView::Int(_)),
-        Expr::Unary {
-            op: TokenKind::Minus,
-            expr,
-            ..
-        } => matches!(&**expr, Expr::Literal(value) if matches!(value.view(), LitView::Int(_))),
-        _ => false,
     }
 }

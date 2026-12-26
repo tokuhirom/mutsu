@@ -434,7 +434,6 @@ impl VisitMut for Ctx {
                 for (key, _) in variants.iter() {
                     self.note_rebind(key, true, Rebind::Term);
                 }
-                self.note_int_enum(stmt);
                 self.check_redeclared_type(stmt);
                 walk_stmt_mut(self, stmt);
             }

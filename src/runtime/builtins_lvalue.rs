@@ -304,6 +304,17 @@ impl Interpreter {
                 }
                 Ok(Value::hash(resolved))
             }
+            ValueView::Capture { positional, named } => {
+                let positional = positional
+                    .iter()
+                    .map(|v| self.resolve_proxies_in_value(v))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let mut resolved = ValueMap::default();
+                for (k, v) in named.iter() {
+                    resolved.insert(k.clone(), self.resolve_proxies_in_value(v)?);
+                }
+                Ok(Value::capture(positional, resolved))
+            }
             ValueView::Pair(k, v) => {
                 let rv = self.resolve_proxies_in_value(v)?;
                 Ok(Value::pair(k.clone(), rv))
@@ -474,13 +485,13 @@ impl Interpreter {
                 };
                 let coerced = match key_type {
                     Some(key_type) => {
-                        let built = self.coerce_object_to_hash(value.clone());
+                        let built = self.coerce_object_to_hash(value.clone())?;
                         let tagged = crate::runtime::object_hash_assign::retag_assigned_object_hash(
                             built, &value, &key_type,
                         );
                         self.checked_attr_hash_keys(None, "", &key_type, tagged)?
                     }
-                    None => self.coerce_object_to_hash(value),
+                    None => self.coerce_object_to_hash(value)?,
                 };
                 if let ValueView::Hash(map) = coerced.view() {
                     let values: Vec<Value> = map.values().cloned().collect();
@@ -1355,6 +1366,10 @@ fn value_has_proxy_seen(
         }
         ValueView::Seq(items) => items.iter().any(|v| value_has_proxy_seen(v, seen)),
         ValueView::Slip(items) => items.iter().any(|v| value_has_proxy_seen(v, seen)),
+        ValueView::Capture { positional, named } => positional
+            .iter()
+            .chain(named.values())
+            .any(|v| value_has_proxy_seen(v, seen)),
         ValueView::Hash(map) => {
             let ptr = enter!(map);
             let _read = ContainerStructGuard::acquire_for(None, value);

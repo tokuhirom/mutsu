@@ -60,15 +60,25 @@ pub(crate) fn empty_path_error() -> RuntimeError {
     RuntimeError::new("Must specify a non-empty string as a path")
 }
 
-/// Refuse an empty string among the paths that the file function `name` takes.
-// Cost: O(a), a = arguments and the elements of a list of paths.
-pub(crate) fn refuse_empty_paths(name: &str, args: &[Value]) -> Result<(), RuntimeError> {
-    let (skipped, paths) = match name {
+/// Which positionals of the file function `name` are paths: how many come
+/// before the first one, and how many there are.
+// Cost: O(1).
+pub(super) fn path_argument_range(name: &str) -> Option<(usize, usize)> {
+    Some(match name {
         "slurp" | "spurt" | "open" | "dir" | "mkdir" | "indir" => (0, 1),
+        super::coerced_paths::DESTINATION => (0, 1),
         "copy" | "rename" | "move" | "link" | "symlink" => (0, 2),
         "unlink" | "rmdir" => (0, usize::MAX),
         "chmod" => (1, usize::MAX),
-        _ => return Ok(()),
+        _ => return None,
+    })
+}
+
+/// Refuse an empty string among the paths that the file function `name` takes.
+// Cost: O(a), a = arguments and the elements of a list of paths.
+pub(crate) fn refuse_empty_paths(name: &str, args: &[Value]) -> Result<(), RuntimeError> {
+    let Some((skipped, paths)) = path_argument_range(name) else {
+        return Ok(());
     };
     let is_empty = |value: &Value| {
         value.with_deref(|value| matches!(value.view(), ValueView::Str(s) if s.is_empty()))
@@ -652,7 +662,7 @@ impl Interpreter {
     /// `type_name` answers: the warning about the undefined value, resumed
     /// with `zero`. `Bool` declares `Numeric` and `Int` for its values only,
     /// and an enum of numbers coerces through `self.new`, which it has not:
-    /// both die (#23062).
+    /// both die (#23062). So do the types whose number is counted.
     // Cost: one warning, plus the user code a `CONTROL` handler runs.
     pub(crate) fn numify_type_object(
         &mut self,
@@ -660,6 +670,9 @@ impl Interpreter {
         method: &str,
         zero: Value,
     ) -> Result<Value, RuntimeError> {
+        if let Some(refusal) = super::undefined_numeric::uncounted_type_refusal(type_name) {
+            return Err(refusal);
+        }
         if type_name == "Bool" && matches!(method, "Numeric" | "Int") {
             return Err(crate::runtime::methods_signature_errors::make_multi_no_match_error_detailed(
                 method,
