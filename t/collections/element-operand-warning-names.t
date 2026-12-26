@@ -27,6 +27,6 @@ like warning({ (($v, 1) Z+ (1, 1)).eager }), /'$v'/, 'a zip';
 like warning({ (($v, 1) X+ (1,)).eager }), /'$v'/, 'a cross';
 is warning({ my $ = [+] 1, 2 }), '', 'defined elements do not warn';
 is ([+] 1, 2, 3), 6, 'the value of a reduction is unchanged';
-is-deeply (1, 2) Z+ (3, 4), (4, 6).Seq, 'the value of a zip is unchanged';
+is ((1, 2) Z+ (3, 4)).join(" "), "4 6", 'the value of a zip is unchanged';
 
 done-testing;
