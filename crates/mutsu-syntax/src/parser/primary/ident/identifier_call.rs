@@ -710,6 +710,18 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
     }
 
     super::lone_keyword::refuse(&name, rest)?;
+    // `try for 1`: what the statement after the prefix misses.
+    if matches!(
+        name.as_str(),
+        "try" | "gather" | "quietly" | "sink" | "start" | "once"
+    ) && rest.starts_with(char::is_whitespace)
+        && let (statement, _) = ws(rest)?
+        && starts_with_control_statement(statement)
+        && let Err(refusal) = crate::parser::stmt::statement_pub(statement)
+        && refusal.is_fatal()
+    {
+        return Err(refusal);
+    }
 
     // Try to extend the identifier with colon-pair adverbs (e.g. meow:foo<bar>)
     // if the extended name matches a known user-defined sub.
@@ -1110,14 +1122,13 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         "if" => {
             // One-pass parsing rule: `if` is a control keyword only when followed by whitespace.
             // This allows user-defined `sub if` to be called as `if()` / `if;`.
-            if let Ok((r, _)) = ws1(rest) {
-                let _ = r;
+            if ws1(rest).is_ok() && !rest.trim_start().is_empty() {
                 let (r, stmt) = crate::parser::stmt::if_stmt_pub(input)?;
                 return Ok((r, Expr::DoStmt(Box::new(stmt))));
             }
         }
         "unless" => {
-            if ws1(rest).is_ok() {
+            if ws1(rest).is_ok() && !rest.trim_start().is_empty() {
                 let (r, stmt) = crate::parser::stmt::unless_stmt_pub(input)?;
                 return Ok((r, Expr::DoStmt(Box::new(stmt))));
             }
@@ -2805,7 +2816,8 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         // `expr/operators.rs`/`expr/precedence/`) this branch cannot reach
         // either way.
         && (!is_infix_word_op(&name)
-            || crate::parser::stmt::simple::is_user_declared_sub(&name))
+            || crate::parser::stmt::simple::is_user_declared_sub(&name)
+            || opens_term(&name, input))
         && !r.is_empty()
         && !r.starts_with(';')
         && !r.starts_with('}')
@@ -3506,6 +3518,24 @@ fn starts_with_control_statement(s: &str) -> bool {
                     .get(kw.len())
                     .is_some_and(|&c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
         })
+}
+
+/// Whether `input` starts, with the infix word `name`, where only a term can
+/// go: behind an opening bracket, a separator or a symbolic operator, or at the
+/// start of the unit. rakudo reads a call there: `x 3`, `1 + eq 3`.
+// Cost: O(p), p = the length of the unit text before `input`.
+fn opens_term(name: &str, input: &str) -> bool {
+    if name == "not" {
+        return false;
+    }
+    let Some((text, _)) = crate::parser::primary::unit_text_at(input) else {
+        return false;
+    };
+    let before = text
+        .get(..text.len() - input.len())
+        .unwrap_or_default()
+        .trim_end();
+    before.is_empty() || before.ends_with([';', '{', '(', '[', ',', '=', '+'])
 }
 
 /// Whether `input` is at the start of a statement: nothing but blanks since

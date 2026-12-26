@@ -1319,6 +1319,7 @@ fn near_snippet(input: &str, max_chars: usize) -> Option<String> {
 fn names_missing_operand_after_operator(message: &str) -> bool {
     if message.contains("expected right-hand expression")
         || message.contains("exponent expression after '**'")
+        || message.contains("range RHS after")
     {
         return true;
     }
@@ -1560,7 +1561,7 @@ fn place_after_term(error: &PError, source: &str, at: usize) -> usize {
 }
 
 /// Where rakudo shows the typed failure `message` found at byte `at` of
-/// `source`: a conditional without its `!!` at the `??`, a second comma behind it.
+/// `source`: a conditional without its `!!` at the `??`.
 // Cost: O(n), n = the length of the conditional, for that failure.
 fn place_of_typed(message: &str, source: &str, at: usize) -> usize {
     let (before, tail) = source.split_at(at);
@@ -1572,13 +1573,6 @@ fn place_of_typed(message: &str, source: &str, at: usize) -> usize {
     }
     if message.ends_with("Malformed parameter") && !tail.starts_with(',') {
         return before.trim_end().len();
-    }
-    if message.ends_with("but found infix , instead.") {
-        return if tail.starts_with(',') {
-            at + 1
-        } else {
-            before.trim_end().len()
-        };
     }
     at
 }
@@ -1741,6 +1735,10 @@ fn render_parse_error(source: &str, e: PError) -> ParseFailure {
         let after_infix = e
             .typed_convention_message()
             .is_some_and(|message| message.starts_with("X::Syntax::InfixInTermPosition"));
+        // `-..5`: the prefix misses its operand first.
+        if after_infix && let Some(dangling) = dangling_prefix::before_infix(source, consumed) {
+            return render_parse_error(source, dangling);
+        }
         let blanks = if after_infix {
             0
         } else {
@@ -1787,8 +1785,18 @@ fn render_parse_error(source: &str, e: PError) -> ParseFailure {
         let missing_term_after_infix = missing_term_after_infix || operator.is_some();
         let operator = operator.unwrap_or(0);
         let (consumed, col_num) = (consumed + operator, col_num + operator);
-        let missing_term_message = "X::Comp::AdHoc: Missing required term after infix";
-        let typed_message = if missing_term_after_infix {
+        // `(1..)`, `(..)`: a range without an end.
+        let open_range = (missing_term_after_infix || after_infix)
+            && tail.starts_with([')', ']'])
+            && source[..consumed]
+                .strip_suffix("..")
+                .is_some_and(|head| !head.ends_with('.'));
+        let missing_term_message = if open_range {
+            "X::Comp::AdHoc: Please use ..* for indefinite range"
+        } else {
+            "X::Comp::AdHoc: Missing required term after infix"
+        };
+        let typed_message = if missing_term_after_infix || open_range {
             Some(missing_term_message)
         } else {
             e.typed_convention_message()
@@ -1819,7 +1827,9 @@ fn render_parse_error(source: &str, e: PError) -> ParseFailure {
             // already forwards it; without the same here, a
             // `throws-like …, X::…, what => …` matched the class and
             // then died on `No such method 'what'`.
-            if let Some(ex) = e.exception {
+            // (That of `(..)` is about an infix without its left side, which is
+            // not what is reported.)
+            if let Some(ex) = e.exception.filter(|_| !open_range) {
                 err.exception = Some(ex);
             }
             // rakudo's X::Comp family also carries `.pre`/`.post` (the
@@ -2482,12 +2492,12 @@ mod tests {
     }
 
     #[test]
-    fn parse_program_includes_hint_for_common_method_error() {
+    fn parse_program_reports_a_call_without_its_method() {
         let err = parse_program("$x.").unwrap_err();
-        assert!(err.message.contains("parse error"));
         assert!(
-            err.hint()
-                .is_some_and(|hint| hint.contains("method-call syntax"))
+            err.message.contains("Malformed postfix call"),
+            "{}",
+            err.message
         );
     }
 

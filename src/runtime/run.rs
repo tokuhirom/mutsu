@@ -758,7 +758,7 @@ impl Interpreter {
         let undeclared_types = self
             .check_mainline_undeclared_types(&stmts)
             .and(unknown_traits)
-            .and(crate::runtime::undeclared_attributes::check_undeclared_attributes(&stmts, false))
+            .and(crate::runtime::undeclared_attributes::check_unit_attributes(&stmts))
             .and(crate::runtime::objectless_self::check_objectless_self(&stmts))
             .and(crate::runtime::static_default_check::check_static_defaults(&stmts))
             .and(crate::runtime::role_our_scope_check::check_roles_declare_no_our(&stmts))

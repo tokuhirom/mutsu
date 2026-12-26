@@ -325,7 +325,8 @@ pub(in crate::parser) struct LexicalScope {
     /// not an undeclared name — which is all the `when`-matcher gobbled-block
     /// check needs to know. Deliberately kept out of `term_symbols`: that table
     /// steers real parse decisions (`match_user_declared_term_symbol`), and this
-    /// set only feeds a diagnostic.
+    /// set only feeds a diagnostic. So does a term of the unit's own that is
+    /// spelled like a keyword (`my \loop = 3`).
     imported_value_terms: HashSet<String>,
     /// The subset of `imported_value_terms` that holds a type object.
     imported_type_constants: HashSet<String>,

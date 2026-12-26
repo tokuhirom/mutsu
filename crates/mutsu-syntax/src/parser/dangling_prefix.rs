@@ -28,7 +28,8 @@ fn ends_here(text: &str) -> bool {
     // `^..5`: a range operator.
     let range = text.starts_with("..") && !text.starts_with("...");
     let text = text.trim_start();
-    range || text.is_empty() || text.starts_with([';', ')', ']', '}', ','])
+    // `-==5`, `~=5`: no term starts with `=`.
+    range || text.starts_with('=') || text.is_empty() || text.starts_with([';', ')', ']', '}', ','])
 }
 
 /// The error for the prefix without operand that a parse of `source` stopped
@@ -51,9 +52,15 @@ pub(super) fn error_at(source: &str, at: usize) -> Option<PError> {
     {
         return None;
     }
-    let after = &source[start + operator.len()..];
+    Some(refusal(&source[start + operator.len()..], operator))
+}
+
+/// "Prefix `operator` requires an argument" for the operator in front of
+/// `after`.
+// Cost: O(w), w = whitespace at `after`.
+fn refusal(after: &str, operator: &str) -> PError {
     let space = &after[..after.len() - after.trim_start().len()];
-    Some(PError::fatal_at(
+    PError::fatal_at(
         format!(
             "X::Comp::AdHoc: Prefix {operator}{space} requires an argument, but no valid term found.\n\
              Did you mean {operator}{space} to be an opening bracket for a declarator block?"
@@ -64,7 +71,23 @@ pub(super) fn error_at(source: &str, at: usize) -> Option<PError> {
         } else {
             after
         },
-    ))
+    )
+}
+
+/// The error for a prefix directly in front of an infix that ends `at` bytes
+/// into `source` (`-..5`, `!=5` where a term belongs).
+// Cost: as [`error_at`].
+pub(super) fn before_infix(source: &str, at: usize) -> Option<PError> {
+    let infix = ["..^", "..", "==", "="]
+        .into_iter()
+        .find(|infix| source.get(..at).is_some_and(|read| read.ends_with(infix)))?;
+    let start = at - infix.len();
+    let before = &source[..start];
+    let (prefix, operator) = operator_behind(before)?;
+    (before.len() == prefix + operator.len()
+        && !super::source_ends_with_term(&source[..prefix])
+        && !super::source_ends_with_infix(before))
+    .then(|| refusal(&source[start..], operator))
 }
 
 /// The last of the symbolic prefixes in a row at `at`, with its offset, when no

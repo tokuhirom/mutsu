@@ -1958,6 +1958,23 @@ fn postfix_expr_loop_from<'a>(
                     continue;
                 }
             }
+            // `say 5 . ` ends in what Perl concatenates with; `(5 .)`, and a dot
+            // that is the last character, miss the name.
+            let next = r.trim_start();
+            if next.is_empty() && !r.is_empty() {
+                return Err(PError::obsolete_at(". to concatenate strings", "~", next));
+            }
+            if r.is_empty() || r.starts_with([';', ')', ']', '}']) {
+                let detached = if !pending_dotty {
+                    ""
+                } else {
+                    " (only basic method calls that exclusively use a dot can be detached)"
+                };
+                return Err(PError::fatal_at(
+                    format!("X::Syntax::Malformed: Malformed postfix call{detached}"),
+                    r,
+                ));
+            }
             return Err(PError::expected_at("method name", r));
         }
 

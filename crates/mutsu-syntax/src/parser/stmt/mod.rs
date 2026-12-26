@@ -367,6 +367,14 @@ fn statement_at(input: &str) -> PResult<'_, Stmt> {
         STMT_MEMO.store(input, &result);
         return result;
     }
+    if let Some(lead) = statement_lead_word(input)
+        && let Err(refused) =
+            crate::parser::primary::ident::lone_keyword::refuse_glued(lead, &input[lead.len()..])
+    {
+        let result = Err(refused);
+        STMT_MEMO.store(input, &result);
+        return result;
+    }
     if let Some(refused) = decl::malformed_declarator::refusal(input) {
         let result = Err(refused);
         STMT_MEMO.store(input, &result);
