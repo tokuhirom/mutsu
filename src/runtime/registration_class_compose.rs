@@ -555,6 +555,18 @@ impl Interpreter {
                         attr.name
                     )));
                 }
+                if let Some(constraint) = attr.type_constraint.as_deref()
+                    && crate::native_types::is_native_array_element_type(constraint)
+                {
+                    self.validate_static_attribute_default(
+                        &attr.name,
+                        attr.sigil,
+                        attr.default.as_ref(),
+                        Some(constraint),
+                        None,
+                        false,
+                    )?;
+                }
                 let mut attr = attr.clone();
                 attr.role_param_bindings = member_bindings(&attr.role_param_bindings);
                 cx.class_def.attributes.insert(place, attr);

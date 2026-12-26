@@ -215,6 +215,9 @@ impl Interpreter {
         if base == "UInt" || self.types.constraint_is_user_subset(&base) {
             return Ok(());
         }
+        if !from_default_trait && crate::native_types::is_native_array_element_type(&base) {
+            return self.validate_native_attribute_default(&base, val);
+        }
         let smiley = type_smiley.unwrap_or("_");
         let smiley_ok = if is_type_object {
             smiley != "D"
@@ -246,6 +249,32 @@ impl Interpreter {
             &constraint,
             val,
             from_default_trait,
+        ))
+    }
+
+    /// The default `val` of an attribute of the native type `base`. rakudo
+    /// unboxes a constant while it composes the class; what a type object or a
+    /// `str` holds is decided when the instance is built.
+    // Cost: one type match.
+    fn validate_native_attribute_default(
+        &mut self,
+        base: &str,
+        val: &Value,
+    ) -> Result<(), RuntimeError> {
+        let what = match crate::native_types::native_family_name(base) {
+            "str" => return Ok(()),
+            "num" => "number",
+            _ => "integer",
+        };
+        if matches!(val.view(), ValueView::Package(_)) || self.type_matches_value(base, val) {
+            return Ok(());
+        }
+        Err(RuntimeError::typed_msg(
+            "X::Comp::AdHoc",
+            format!(
+                "This type cannot unbox to a native {what}: P6opaque, {}",
+                crate::value::what_type_name(val)
+            ),
         ))
     }
 

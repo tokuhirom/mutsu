@@ -19,7 +19,7 @@ pub(in crate::parser::stmt) fn constant_decl(input: &str) -> PResult<'_, Stmt> {
     let (rest, _) = ws1(rest)?;
     // `constant ($a, $b) = ...` is a syntax error (X::Syntax::Missing)
     if rest.starts_with('(') {
-        return Err(missing_initializer_error());
+        return Err(missing_initializer_error(input, rest));
     }
     // The name can be $var, @var, %var, &var, or bare identifier.
     let name_input = rest;
@@ -87,7 +87,7 @@ pub(in crate::parser::stmt) fn constant_decl(input: &str) -> PResult<'_, Stmt> {
         // `X::Syntax::Missing` it uses for the initializer-less form (its
         // `constant` rule never gets past the name to the `=`), which is what
         // the `constant (` guard above already does.
-        let (r, n) = ident(rest).map_err(|_| missing_initializer_error())?;
+        let (r, n) = ident(rest).map_err(|_| missing_initializer_error(input, rest))?;
         register_term_symbol_from_decl_name(&n);
         (r, n)
     };
@@ -298,7 +298,7 @@ pub(in crate::parser::stmt) fn constant_decl(input: &str) -> PResult<'_, Stmt> {
     }
     // A `constant` with no `=`/`:=` initializer is a compile-time error
     // (`constant foo;` → X::Syntax::Missing, what => 'initializer').
-    Err(missing_initializer_error())
+    Err(missing_initializer_error(input, rest))
 }
 
 /// Bare (no `my`/`our`) `constant` declaration, as dispatched from the
@@ -322,8 +322,13 @@ pub(in crate::parser::stmt) fn constant_stmt(input: &str) -> PResult<'_, Stmt> {
 }
 
 /// X::Syntax::Missing for a `constant` declaration that has no initializer.
-fn missing_initializer_error() -> PError {
-    let msg = "X::Syntax::Missing: Missing initializer on constant declaration".to_string();
+///
+/// `input` starts at the declaration, and `rest` is what it leaves. The error
+/// is behind the last thing read, ahead of the spaces after it; at the end of
+/// a block or of the source it is behind them.
+// Cost: O(l), l = length of the declaration.
+fn missing_initializer_error(input: &str, rest: &str) -> PError {
+    let msg = "Missing initializer on constant declaration".to_string();
     let mut attrs = crate::ast::compile_error::ErrAttrs::new();
     // rakudo's `X::Syntax::Missing` message IS `Missing {what}`, so `.what` is
     // the whole tail — not just "initializer".
@@ -343,7 +348,13 @@ fn missing_initializer_error() -> PError {
         Symbol::intern("X::Syntax::Missing"),
         attrs,
     );
-    PError::fatal_with_exception(msg, Box::new(ex))
+    let mut error = PError::fatal_with_exception(msg, Box::new(ex));
+    let read = &input[..input.len() - rest.len()];
+    error.remaining_len = Some(match rest.chars().next() {
+        None | Some('}') => rest.len(),
+        _ => input.len() - read.trim_end().len(),
+    });
+    error
 }
 
 /// `constant $?FILE = ...` — a constant declared with a twigil is not yet

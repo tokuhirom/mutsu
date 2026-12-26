@@ -2,6 +2,7 @@
 
 use super::DeclTraitArg;
 use crate::ast::{Expr, Stmt};
+use crate::value::{Value, ValueView};
 
 /// Precompiled replacements for `CompiledAttrDecl::from_stmt`'s AST-only
 /// declaration-time expressions (defaults, constraints and custom traits),
@@ -107,6 +108,21 @@ pub struct CompiledAttrDecl {
     pub decl_line: Option<i64>,
 }
 
+/// The string a `str` attribute starts with when its default is the constant
+/// `value`: a number, a `Bool` or a version. A negative number is an
+/// expression to rakudo, which refuses its value.
+// Cost: O(d), d = digits of the number.
+fn constant_as_native_str(value: &Value) -> Option<Value> {
+    let constant = match value.view() {
+        ValueView::Int(n) => n >= 0,
+        ValueView::Num(n) => !n.is_sign_negative(),
+        ValueView::Rat(n, _) => n >= 0,
+        ValueView::BigInt(..) | ValueView::Bool(_) | ValueView::Version { .. } => true,
+        _ => false,
+    };
+    constant.then(|| Value::str(value.to_string_value()))
+}
+
 impl CompiledAttrDecl {
     /// Executable attribute expressions share capture and environment analysis.
     // Cost: O(t), t = custom traits.
@@ -175,12 +191,20 @@ impl CompiledAttrDecl {
         };
         let (declared_shape, has_shape_pattern) = attr_declared_shape(default.as_ref());
         let dynamic_shape = has_shape_pattern && declared_shape.is_none();
+        let default = chunks
+            .default
+            .or_else(|| default.clone().map(|e| DeclTraitArg::Ast(Box::new(e))));
+        // `has str $.a = 1`: a constant is stored as its string.
+        let text = default
+            .as_ref()
+            .filter(|_| *sigil == '$' && type_constraint.as_deref() == Some("str"))
+            .filter(|_| !default_is_trait && !default_is_seed)
+            .and_then(DeclTraitArg::literal)
+            .and_then(|value| constant_as_native_str(&value));
         CompiledAttrDecl {
             name: name.resolve(),
             is_public: *is_public,
-            default: chunks
-                .default
-                .or_else(|| default.clone().map(|e| DeclTraitArg::Ast(Box::new(e)))),
+            default: text.map(DeclTraitArg::Literal).or(default),
             handles: handles.clone(),
             handle_exprs: chunks.handle_exprs.unwrap_or_else(|| {
                 handles
