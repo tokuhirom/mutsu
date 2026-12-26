@@ -420,6 +420,7 @@ impl Compiler {
         // And a routine of the scopes around the declaration as the binding
         // the owner holds (`note_param_chunk_lexsubs`).
         chunk_compiler.enclosing_lexsubs = self.lexsubs_for_methods();
+        chunk_compiler.lexical_rules.clone_from(&self.lexical_rules);
         chunk_compiler.enclosing_package = Some(package.package.clone());
         chunk_compiler.set_current_package(package.scope.clone());
         chunk_compiler.is_routine = true;

@@ -73,6 +73,9 @@ impl Compiler {
     pub(super) fn compile_literal_constant_with_topic(&mut self, v: &Value, topic: Option<u32>) {
         let idx = self.code.add_constant(v.clone());
         let mut captures = self.regex_literal_closure_captures(v);
+        if let Some(captures) = &captures {
+            self.note_regex_lexsubs(captures);
+        }
         let qq_thunks = self.compile_regex_qq_thunks(v);
         if !qq_thunks.is_empty() {
             captures.get_or_insert_with(Vec::new).extend(qq_thunks);
@@ -112,12 +115,16 @@ impl Compiler {
 
     /// [`Compiler::compile_regex_qq_thunks`] for a pattern that is not a
     /// regex value: the raw source text of an `s///` / `S///` pattern.
-    /// `None` when it has no interpolating `"..."` atom.
+    /// The `my regex`es of the scopes around it that it calls come with them.
+    /// `None` when it has neither.
     pub(super) fn compile_pattern_qq_thunks(
         &mut self,
         pattern: &str,
     ) -> Option<std::sync::Arc<Vec<(Symbol, u32)>>> {
-        let captures = self.compile_qq_thunk_bodies(qq_atoms(pattern));
+        let mut captures = self.compile_qq_thunk_bodies(qq_atoms(pattern));
+        let rules = self.regex_rule_captures(pattern);
+        self.note_regex_lexsubs(&rules);
+        captures.extend(rules);
         (!captures.is_empty()).then(|| std::sync::Arc::new(captures))
     }
 

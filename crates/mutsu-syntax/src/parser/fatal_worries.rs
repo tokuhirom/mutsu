@@ -12,6 +12,7 @@ use crate::ast::parse_failure::{ParseFailure, RuntimeErrorCode};
 use crate::ast_visit::{Visit, walk_stmts};
 
 /// One worry of the unit, as it is reported.
+#[derive(Clone)]
 pub(super) struct Worry {
     pub message: String,
     pub line: i64,

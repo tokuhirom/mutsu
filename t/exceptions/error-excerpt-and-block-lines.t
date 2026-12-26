@@ -4,7 +4,7 @@ use Test;
 # both sides of the mark, and the line of the mainline is the one that was
 # running, also inside a bare block.
 
-plan 22;
+plan 26;
 
 my $file = $*TMPDIR.add("mutsu-error-excerpt-{$*PID}.raku");
 END .unlink with $file;
@@ -37,6 +37,14 @@ given errors-of("sub f(\$n) \{ \$n }\nf 3 \{ 4 }\n") {
 given errors-of("if 3\nsay 5;\n") {
     like $_, /'Missing block'/, 'a condition with no block';
 }
+
+like errors-of("if 1 \{\n  say 1;\n"), /'FILE:3' \n '------> <BOL><HERE><EOL>'/,
+    'the end of a file with a final newline';
+like errors-of("say 1;\nsay :16<zz> + 1;\n"), /'------> say :16<zz><HERE> + 1;'/,
+    'a digit that is none, after the number';
+like errors-of("say :16<1__0>;\n"), /'------> say :16<HERE><1__0>;'/,
+    'a malformed radix number, before its digits';
+like errors-of("say :45<ab>;\n"), /'------> say :45<ab><HERE>;'/, 'a radix out of range';
 
 given errors-of("my \$a = '" ~ 'x' x 60 ~ "'; say 1 1; say '" ~ 'y' x 60 ~ "';\n") {
     like $_, /'------> ' x ** 25..40 "'; say 1<HERE> 1; say '" y ** 20..40 $$/,

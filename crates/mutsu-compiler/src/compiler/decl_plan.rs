@@ -96,6 +96,7 @@ impl Compiler {
         chunk_compiler
             .class_body_types
             .clone_from(&self.class_body_types);
+        chunk_compiler.lexical_rules.clone_from(&self.lexical_rules);
         // ADR-0021 I2/I3: a bareword-keyed fat-arrow (or colonpair, same AST
         // shape) written directly as a declaration-time trait/role argument
         // (`is foo(:bar(1))`, `role B does A[:a(1)]`) mints the named
@@ -977,10 +978,17 @@ impl Compiler {
                 }
                 continue;
             }
-            if let Stmt::TokenDecl { name, body, .. } | Stmt::RuleDecl { name, body, .. } = stmt
+            if let Stmt::TokenDecl {
+                name, params, body, ..
+            }
+            | Stmt::RuleDecl {
+                name, params, body, ..
+            } = stmt
                 && !is_hoisted_shell
+                && let Some(captures) =
+                    Self::without_own_names(self.token_decl_regex_captures(body), *name, params)
             {
-                self.note_token_reads(body, Some(crate::symbol::amp_sym(*name)));
+                self.note_token_reads(&captures);
             }
             let Stmt::MethodDecl {
                 name,

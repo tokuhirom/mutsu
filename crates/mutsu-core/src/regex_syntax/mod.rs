@@ -20,6 +20,7 @@ pub mod parse;
 pub mod parse_state;
 pub mod plan_inputs;
 pub mod qq_scan;
+pub mod rule_call_sites;
 pub mod rule_params;
 pub mod types;
 pub mod value_keyed;
