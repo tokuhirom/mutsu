@@ -19,3 +19,7 @@
   `MixHash`, `Set`, `Bag` and `Mix`.
 - `(my Int %h{Int} = 1 => 2)` as part of an expression keeps the key type; the
   keys became strings.
+- `(constant @L = 1, 2)` as part of an expression is a List, not an Array, and
+  `(constant %M = a => 1, b => 2)` a Map.
+- In 6.e the `BUILD` and `TWEAK` of the roles that a role does run in Rakudo's
+  order, the last one first.

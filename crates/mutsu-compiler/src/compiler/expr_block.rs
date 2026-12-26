@@ -198,6 +198,15 @@ impl Compiler {
                     }
                 }
             }
+            // A `constant @L = 1, 2` binds the List itself, which is the value
+            // here as well.
+            Stmt::VarDecl {
+                name,
+                constant: Some(_),
+                ..
+            } if name.starts_with(['@', '%']) => {
+                self.compile_let_stmt_as_value(stmt, name);
+            }
             Stmt::If {
                 cond,
                 then_branch,

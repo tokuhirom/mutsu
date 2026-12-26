@@ -129,7 +129,9 @@ impl Interpreter {
     }
 
     /// Recursively expand a role and its parent roles in depth-first order
-    /// (parent roles first, then the role itself).
+    /// (parent roles first, then the role itself). Of the roles a role does,
+    /// the last one comes first, as rakudo runs them; those of a class keep
+    /// their order.
     fn expand_role_depth_first(
         &self,
         role_name: &str,
@@ -141,7 +143,7 @@ impl Interpreter {
         }
         // First, expand parent roles
         if let Some(parents) = self.types.registry().role_parents.get(role_name) {
-            for parent in parents {
+            for parent in parents.iter().rev() {
                 let parent_base = parent
                     .split_once('[')
                     .map(|(b, _)| b)
