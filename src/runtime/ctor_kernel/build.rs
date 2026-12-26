@@ -72,7 +72,7 @@ impl Interpreter {
                         || tc.contains(['[', ':', '('])
                         // The general path tells the package's type from a
                         // caller's lexical one (#23111).
-                        || self.package_type_spelling(tc).is_some() =>
+                        || self.type_object_spelling(tc).is_some() =>
                 {
                     return None;
                 }

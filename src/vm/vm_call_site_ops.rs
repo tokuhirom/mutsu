@@ -387,7 +387,8 @@ impl Interpreter {
         } = code.ops[ip]
             && crate::vm::vm_value_helpers::const_str(code, name_idx) == "VAR"
             && (self.readonly_term_holds_value(code, slot)
-                || self.given_topic_slot_holds_value(code, slot))
+                || self.given_topic_slot_holds_value(code, slot)
+                || self.term_slot_has_no_container(code, slot))
         {
             return Ok(());
         }

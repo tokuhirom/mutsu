@@ -126,8 +126,9 @@ impl Interpreter {
                 }
                 Ok(Value::TRUE)
             }
-            // Outside a dispatch context: no-op (return False).
-            None => Ok(Value::FALSE),
+            // A method that overrides nothing has no candidate to drop.
+            None if !self.types.method_class_stack.is_empty() => Ok(Value::TRUE),
+            None => Err(no_dispatcher_error("lastcall")),
         }
     }
 
@@ -203,7 +204,7 @@ impl Interpreter {
             }
         }
         Err(RuntimeError::new(
-            "samewith called outside of a dispatch context",
+            "Cannot use samewith outside of a routine",
         ))
     }
 
@@ -2140,9 +2141,12 @@ impl Interpreter {
             }
             return Ok(Value::NIL);
         }
-        // No live dispatch context at all — Nil.
         if innermost != Some(DispatchFrameKind::Multi) {
-            return Ok(Value::NIL);
+            // A method that overrides nothing, as in `dispatch_next_candidate`.
+            if !self.types.method_class_stack.is_empty() {
+                return Ok(Value::NIL);
+            }
+            return Err(no_dispatcher_error("nextcallee"));
         }
         // Check multi dispatch stack
         let Some((_name, candidates, orig_args, rw_params, dispatch_token)) =

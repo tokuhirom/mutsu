@@ -9734,6 +9734,11 @@ pub struct CompiledCode {
     /// builds (`build_closure`), because `&?ROUTINE` is a lexical: a block that
     /// runs after its routine returned (a lazy `map`) still means THAT routine.
     pub reads_routine_magical: bool,
+    /// True if this code, or a closure nested in it, names a scope around it
+    /// (`OUTER::<$x>`, `LEXICAL::<$x>`). Such a name was resolved in the scope
+    /// chain the code is written in: compiling the body again on its own, as
+    /// the inline `.map` loops do, would find no scope there.
+    pub names_enclosing_scope: bool,
     /// True if this code is the body of a `supply { … }` block — the lambda
     /// `Supply.on-demand` is handed, recognised by its generated emitter
     /// parameter (`__mutsu_supply_emitter_N`, see `rakuast::supply_lower`).
@@ -11012,6 +11017,7 @@ impl CompiledCode {
             uses_dispatcher: false,
             may_observe_named_slurpy: false,
             reads_routine_magical: false,
+            names_enclosing_scope: false,
             source_line: None,
             is_pointy_block: false,
             is_whatever_code: false,
@@ -16166,6 +16172,7 @@ impl CompiledCode {
         // env, so its mention counts as this code's.
         self.may_observe_named_slurpy |= code.may_observe_named_slurpy;
         self.reads_routine_magical |= code.reads_routine_magical;
+        self.names_enclosing_scope |= code.names_enclosing_scope;
         let idx = self.closure_compiled_codes.len() as u32;
         self.closure_compiled_codes.push(Arc::new(code));
         self.closure_escapes.push(escapes);
@@ -16186,7 +16193,9 @@ impl CompiledCode {
             self.has_once = true;
         }
         if !self.uses_samewith
-            && let OpCode::CallFunc { name_idx, .. } | OpCode::CallFuncNamed { name_idx, .. } = &op
+            && let OpCode::CallFunc { name_idx, .. }
+            | OpCode::CallFuncNamed { name_idx, .. }
+            | OpCode::GetBareWord(name_idx, _) = &op
             && let Some(v) = self.constants.get(*name_idx as usize)
             && let ValueView::Str(s) = v.view()
             && s.as_str() == "samewith"
@@ -17903,6 +17912,17 @@ pub const RWARG_NAMED: u32 = u32::MAX - 1;
 /// a parameter also takes when the body writes its elements
 /// (`ParamDef::takes_element_containers`).
 pub const RWARG_SLICE: u32 = 1 << 30;
+
+/// Added to a signature index in the same way for an argument that is a call
+/// without arguments (`f($c.a)`): a `*@x` whose body may observe which
+/// elements came in a container takes the container of an `is rw` accessor
+/// too (#23158). A subscript (`f(@a[0])`) is always an element with a
+/// container and does not ask.
+pub const RWARG_ACCESSOR: u32 = 1 << 29;
+
+/// [`RWARG_POSITIONAL_UNKNOWN`] for the argument [`RWARG_ACCESSOR`] describes
+/// (`f(|@a, $c.a)`).
+pub const RWARG_ACCESSOR_UNKNOWN: u32 = u32::MAX - 2;
 
 /// The source descriptor of a named argument that holds no container: one the
 /// compiler judged so in a call with other named arguments, or a variable the

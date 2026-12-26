@@ -30,6 +30,9 @@ pub(crate) struct LexicalOperatorScope {
 
 #[derive(Default)]
 pub(crate) struct DispatchState {
+    /// Set while a refused call's message asks an argument for its `.gist`
+    /// (`call_value_profile.rs`).
+    pub(crate) rendering_call_values: bool,
     pub(crate) operator_assoc: std::sync::Arc<HashMap<String, String>>,
     /// Short-form infix operator sub names (`infix:<+>`, ...) that have ever
     /// been user-declared, regardless of package/associativity. Consulted as a

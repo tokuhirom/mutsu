@@ -165,8 +165,9 @@ impl BindingFlags {
     }
 
     /// Whether the slot is a read-only `$` parameter with a declared type
-    /// below `Any` (`Int $x`). A type object it holds is what an element store
-    /// cannot modify; without such a type the parameter is what is read-only.
+    /// below `Any` and `Cool` (`Int $x`). A type object it holds is what an
+    /// element store cannot modify; without such a type the parameter is what
+    /// is read-only.
     #[inline]
     pub fn typed_readonly_param(self) -> bool {
         self.0 & Self::TYPED_READONLY_PARAM != 0

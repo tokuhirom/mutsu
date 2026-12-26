@@ -25,7 +25,7 @@ pub(crate) fn native_sprintf(args: &[Value], z_mode: bool) -> Option<Result<Valu
     // path cannot dispatch. Defer to `Interpreter::builtin_sprintf`, which can.
     // (A bare type object keeps the native path: it formats as "" there too.)
     let fmt = match args.first().map(Value::view) {
-        None => String::new(),
+        None => return None,
         Some(ValueView::Str(s)) => s.to_string(),
         Some(ValueView::Package(_)) => String::new(),
         Some(_) => return None,
