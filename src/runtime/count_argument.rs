@@ -277,6 +277,7 @@ fn method_reads(method: Symbol) -> Option<Reads> {
             | "skip"
             | "pick"
             | "roll"
+            | "grab"
             | "rotate"
             | "combinations"
             | "indent"

@@ -315,6 +315,8 @@ fn is_array_values(source: &SeqSource) -> bool {
         source,
         SeqSource::Pure(PureCursor::List(ListGen::Positional {
             mode: PositionalMode::Values,
+            pos: 0,
+            end: None,
             ..
         }))
     )
