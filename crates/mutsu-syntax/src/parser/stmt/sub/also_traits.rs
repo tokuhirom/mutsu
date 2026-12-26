@@ -82,7 +82,6 @@ impl SubTraits {
             "raw" => self.is_raw = true,
             "hidden-from-backtrace" => self.is_hidden_from_backtrace = true,
             "assoc" => self.associativity = text,
-            "readonly" => {}
             "pure" | "nodal" => self.custom_traits.extend(
                 crate::ast::routine_trait::core_mark(&name).map(|mark| (mark.to_string(), None)),
             ),

@@ -216,7 +216,6 @@ pub fn parse_sub_traits_upto(mut input: &str, limit: Option<usize>) -> PResult<'
                 && trait_name != "equiv"
                 && trait_name != "tighter"
                 && trait_name != "looser"
-                && trait_name != "readonly"
                 && trait_name != "hidden-from-backtrace"
             {
                 // Placeholder — will be updated with arg below if present
