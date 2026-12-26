@@ -374,11 +374,13 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, Parse
         });
     }
     let target = match &lvalue {
-        Expr::Index { target, .. } => {
-            // `temp $obj.attr<k>`: the container is what the method call yields.
-            if !matches!(target.as_ref(), Expr::MethodCall { .. }) {
-                temporize::base_name(target).ok_or_else(|| unsupported(node))?;
-            }
+        // `temp $obj.attr<k>`: the container is what the method call yields.
+        // An element of `self` or of a call's answer is an operand, which
+        // `temporize::expand` roots.
+        Expr::Index { target, .. }
+            if matches!(target.as_ref(), Expr::MethodCall { .. })
+                || temporize::base_name(target).is_some() =>
+        {
             Target::Element(lvalue.clone())
         }
         other => temporize::operand_target(other.clone()),
@@ -391,9 +393,6 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, Parse
         _ => None,
     };
     if let Some(assignment) = compound {
-        if matches!(target, Target::Element(_)) && !single_level(&lvalue) {
-            return Err(unsupported(node));
-        }
         return lower_temporized(Temporized {
             is_temp,
             target,
@@ -563,13 +562,4 @@ fn lower_method_assign(
         invocant_expr,
         method_expr,
     }))
-}
-
-/// Whether the element is a subscript of a plain variable (`@a[1]`, `%h<k>`).
-fn single_level(lvalue: &Expr) -> bool {
-    matches!(
-        lvalue,
-        Expr::Index { target, .. }
-            if matches!(target.as_ref(), Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_))
-    )
 }

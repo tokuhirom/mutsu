@@ -150,6 +150,7 @@ impl Interpreter {
         }
         super::unresolved_packages::check_unresolved_packages(stmts)?;
         super::static_default_check::check_static_defaults(stmts)?;
+        super::role_our_scope_check::check_roles_declare_no_our(stmts)?;
         self.check_eval_undeclared_vars(stmts)?;
         self.check_eval_outer_binds(stmts)?;
         if !imports_unseen {

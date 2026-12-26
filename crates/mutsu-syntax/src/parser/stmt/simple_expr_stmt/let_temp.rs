@@ -179,6 +179,24 @@ fn operand_stmt(input: &str, is_temp: bool) -> PResult<'_, Stmt> {
     parse_statement_modifier(rest, temporize(is_temp, target, Assigned::No)?)
 }
 
+/// `let $s[1]<k> = v`, `temp $h.<k> = v`, `temp %.h<k> = v`: an element that
+/// [`let_subscript_stmt`] cannot spell, as it is no subscript written right
+/// after a variable, or not the only one. `None` for anything else.
+// Cost: O(n), n = length of the statement.
+fn general_element_stmt(input: &str, is_temp: bool) -> Option<PResult<'_, Stmt>> {
+    let (after, operand) = crate::parser::expr::precedence::power_operand(input).ok()?;
+    let Expr::Index { target, .. } = &operand else {
+        return None;
+    };
+    let written = &input[..input.len() - after.len()];
+    let dotted = written
+        .trim_start_matches(['$', '@', '%', '!', '*'])
+        .split(['<', '[', '{', '«'])
+        .next()
+        .is_some_and(|name| name.contains('.'));
+    (dotted || is_compound_elem_container(target)).then(|| operand_stmt(input, is_temp))
+}
+
 /// The sigil that says how `target` is assigned: a list to `@` and `%`.
 // Cost: O(1).
 fn target_sigil(target: &Target) -> char {
@@ -235,6 +253,9 @@ pub fn let_stmt(input: &str) -> PResult<'_, Stmt> {
         .ok_or_else(|| PError::expected("variable after let"))?;
     if sigil != '$' && sigil != '@' && sigil != '%' || rest[1..].starts_with("::") {
         return operand_stmt(rest, false);
+    }
+    if let Some(parsed) = general_element_stmt(rest, false) {
+        return parsed;
     }
     let var_start = rest;
     let rest_after_sigil = &rest[1..];
@@ -466,6 +487,9 @@ pub fn temp_stmt(input: &str) -> PResult<'_, Stmt> {
         .ok_or_else(|| PError::expected("variable after temp"))?;
     if sigil != '$' && sigil != '@' && sigil != '%' || rest[1..].starts_with("::") {
         return operand_stmt(rest, true);
+    }
+    if let Some(parsed) = general_element_stmt(rest, true) {
+        return parsed;
     }
     let var_start = rest;
     let after_sigil = &rest[1..];

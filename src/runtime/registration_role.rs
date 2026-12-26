@@ -378,16 +378,7 @@ impl Interpreter {
             .insert(name.to_string(), declaring_unit);
 
         if let Some(decl) = our_scope_violation {
-            let mut attrs = ValueMap::default();
-            attrs.insert("declaration".to_string(), Value::str(decl.to_string()));
-            attrs.insert(
-                "message".to_string(),
-                Value::str(format!(
-                    "Cannot declare our-scoped {} inside of a role",
-                    decl
-                )),
-            );
-            return Err(RuntimeError::typed("X::Declaration::OurScopeInRole", attrs));
+            return Err(crate::runtime::role_our_scope_check::our_scope_in_role(decl));
         }
         let type_param_defs = &*self.resolve_role_type_params(type_param_defs)?;
 

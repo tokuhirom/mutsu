@@ -235,6 +235,42 @@ pub fn base_name(expr: &Expr) -> Option<String> {
     }
 }
 
+/// What `operand` is an element of, at any depth of subscripts, when a store
+/// through it reaches a container: a variable, `self`, a pseudo-package's
+/// entry, or what a call answers.
+// Cost: O(d + |name|), d = subscript and paren depth.
+fn subscripted_root(operand: &Expr) -> Option<&Expr> {
+    let Expr::Index { target, .. } = operand.peel_parens() else {
+        return None;
+    };
+    let mut root = target.peel_parens();
+    while let Expr::Index { target, .. } = root {
+        if matches!(target.as_ref(), Expr::PseudoStash(_)) {
+            return Some(root);
+        }
+        root = target.peel_parens();
+    }
+    let holds_elements = match root {
+        Expr::BareWord(name) => name == "self",
+        root => root.container_var_key().is_some() || super::call_result::is_container_call(root),
+    };
+    holds_elements.then_some(root)
+}
+
+/// `element` with its root ([`subscripted_root`]) bound to a temporary: the
+/// binding, and the element of the temporary.
+// Cost: O(d), d = subscript and paren depth.
+fn hold_root(mut element: Expr) -> (Stmt, Expr) {
+    let mut root = &mut element;
+    while let Expr::Index { target, .. } | Expr::Grouped(target) = root {
+        root = target;
+    }
+    let call = std::mem::replace(root, Expr::Literal(crate::ast::Literal::NIL));
+    let (decl, held) = super::call_result::bind_container(call);
+    *root = held;
+    (decl, element)
+}
+
 /// Whether the element is a subscript of a plain variable (`@a[1]`, `%h<k>`).
 // Cost: O(1).
 fn single_level(element: &Expr) -> bool {
@@ -259,7 +295,29 @@ pub fn expand(t: Temporized) -> Option<Stmt> {
         _ => None,
     };
     let (stmt, name, index) = match target {
-        Target::Operand(operand) => return Some(expand_operand(operand, is_temp, assigned)),
+        Target::Operand(operand) => {
+            let Some(root) = subscripted_root(&operand) else {
+                return Some(expand_operand(operand, is_temp, assigned));
+            };
+            // `temp f()<k> = v`: the call runs once. A compound assignment
+            // was parsed whole and names the call itself.
+            if super::call_result::is_container_call(root)
+                && !matches!(assigned, Assigned::Compound(_))
+            {
+                let (decl, element) = hold_root(operand);
+                let save = expand(Temporized {
+                    is_temp,
+                    target: Target::Element(element),
+                    assigned,
+                })?;
+                return Some(Stmt::SyntheticBlock(vec![decl, save]));
+            }
+            return expand(Temporized {
+                is_temp,
+                target: Target::Element(operand),
+                assigned,
+            });
+        }
         Target::Method(save) => {
             let mut body = vec![*save];
             if let Assigned::Compound(assignment) = assigned {
@@ -299,27 +357,25 @@ pub fn expand(t: Temporized) -> Option<Stmt> {
             // value itself.
             let name = match base_name(target) {
                 Some(name) => name,
-                None if matches!(target.as_ref(), Expr::MethodCall { .. }) => String::new(),
+                // So with `temp self<k>` in a class that `is Hash`.
+                None if subscripted_root(&element).is_some() => String::new(),
                 None => return None,
             };
             // `Stmt::Let` tells a `[...]` from a `{...}` by the sigil, which a
             // scalar does not say.
             let keys_a_scalar = !is_positional && matches!(target.as_ref(), Expr::Var(_));
-            if keys_a_scalar && let Assigned::Compound(assignment) = assigned {
+            let addressed_by_name = single_level(&element) && !keys_a_scalar;
+            if !addressed_by_name && let Assigned::Compound(assignment) = assigned {
                 return Some(Stmt::SyntheticBlock(vec![
                     save_nested(&name, element, is_temp),
                     Stmt::Expr(assignment),
                 ]));
             }
-            if single_level(&element) && !keys_a_scalar {
+            if addressed_by_name {
                 (None, name, Some(index.as_ref().clone()))
             } else {
                 // A deeper subscript or a parenthesised container: the
-                // element assignment (or the bare element) rides in the save,
-                // so a compound assignment cannot.
-                if matches!(assigned, Assigned::Compound(_)) {
-                    return None;
-                }
+                // element assignment (or the bare element) rides in the save.
                 let carried = match value {
                     Some(value) => Expr::IndexAssign {
                         target: target.clone(),

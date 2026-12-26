@@ -5670,6 +5670,11 @@ impl Interpreter {
         if self.object_subscript_accessor(&root, true).is_some() {
             return None;
         }
+        // Nor is `self` in a class that `is Hash` / `is Array`: the walk
+        // steps through its storage.
+        if crate::vm::vm_storage_backed_instance::is_storage_backed_instance(&root) {
+            return None;
+        }
         let got = crate::value::types::what_type_name(&root);
         drop(root);
         Some(RuntimeError::new(format!(
