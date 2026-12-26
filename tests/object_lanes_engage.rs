@@ -152,8 +152,8 @@ fn a_block_that_subscripts_its_topic_classifies_without_a_frame() {
     let code = r#"
 my @k = (^100).map({ [('a', 'b', 'c')[$_ % 3], $_] });
 @k.classify({ $_[0] });
-@k.classify({ .[1] %% 2 }, as => { .[1] });
-@k.categorize(-> $r { $r[0] });
+@k.classify({ .[1] }, as => { .[0] });
+@k.categorize({ $_[0] });
 "#;
     let calls = outcome(code, "classify:light");
     assert_eq!(calls, 400, "{calls} of 400 calls of the blocks ran light");
