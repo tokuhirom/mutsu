@@ -295,6 +295,8 @@ fn is_block_phaser(stmt: &Stmt) -> bool {
         PhaserKind::Leave,
         PhaserKind::Keep,
         PhaserKind::Undo,
+        PhaserKind::Pre,
+        PhaserKind::Post,
     ]
     .contains(kind)
 }

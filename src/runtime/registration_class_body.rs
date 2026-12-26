@@ -675,7 +675,9 @@ impl Interpreter {
         cx: &mut ClassBodyCx<'_>,
         stmt: &Stmt,
     ) -> Result<(), RuntimeError> {
-        self.register_proto_method_decl(cx.name, cx.name, stmt, Some(cx.compiled_fns))
+        self.register_proto_method_decl(cx.name, cx.name, stmt, Some(cx.compiled_fns))?;
+        self.adopt_attributes_added_by_traits(cx);
+        Ok(())
     }
 
     /// Install a `proto method` as the dispatcher of `owner`'s `NAME`

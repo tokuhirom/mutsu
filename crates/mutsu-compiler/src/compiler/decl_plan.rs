@@ -48,6 +48,7 @@ impl Compiler {
             .extend(self.full_scope_chain());
         chunk_compiler.is_routine = self.is_routine;
         chunk_compiler.lexically_in_routine = self.lexically_in_routine;
+        chunk_compiler.in_role_code = self.in_role_code;
         chunk_compiler.in_closure_body = self.in_closure_body;
         chunk_compiler.topic_is_outer = self.topic_is_outer;
         chunk_compiler.static_class_hidden = self.static_class_hidden;
@@ -1203,6 +1204,7 @@ impl Compiler {
             (!role_param_scope.is_empty()).then_some(role_param_scope),
         );
         let saved_in_role_body = std::mem::replace(&mut self.in_role_body, true);
+        let saved_in_role_code = std::mem::replace(&mut self.in_role_code, true);
         // An enclosing `use fatal` does not reach a role body (rakudo; #11452):
         // only a `use fatal` written inside the body does, from where it stands.
         let saved_fatal_pragma_active = std::mem::replace(&mut self.fatal_pragma_active, false);
@@ -1231,6 +1233,7 @@ impl Compiler {
             )
         });
         self.in_role_body = saved_in_role_body;
+        self.in_role_code = saved_in_role_code;
         self.role_param_scope = saved_role_param_scope;
         self.role_type_param_names = saved_role_type_params;
         // ADR-0019 D8-2: unlike `method_compiled_keys` above (whose
@@ -1253,16 +1256,13 @@ impl Compiler {
         // rname = 'rsecond'; ... method ::(rname) {...} ... }` caught this:
         // the indirect method name never resolved because the constant
         // that names it never ran). Always compute it.
-        let deferred_body_ops = self.compile_role_deferred_body(
-            body,
-            &package_name.unwrap_or_else(|| {
-                self.declared_type_name(name.as_str(), self.decl_name_is_prequalified())
-            }),
-            &type_param_defs
-                .iter()
-                .map(|p| p.name.clone())
-                .collect::<Vec<_>>(),
-        );
+        let package_name = package_name.unwrap_or_else(|| {
+            self.declared_type_name(name.as_str(), self.decl_name_is_prequalified())
+        });
+        let type_params: Vec<_> = type_param_defs.iter().map(|p| p.name.clone()).collect();
+        let deferred_body_ops = self.within_body_types(body, storage_name.as_deref(), |c| {
+            c.compile_role_deferred_body(body, &package_name, &type_params)
+        });
         self.fatal_pragma_active = saved_fatal_pragma_active;
         self.fatalize_calls = saved_fatalize_calls;
         let method_outer_lexical_slots = self.local_slots_by_name();

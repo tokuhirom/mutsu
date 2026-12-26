@@ -25,6 +25,12 @@ impl Compiler {
     // Cost: O(n), n = size of `body`.
     pub(super) fn compile_sunk_phaser_body(&mut self, body: &[Stmt], bare: bool) {
         self.in_phaser_scope(bare, |c| {
+            // The block's own `CATCH` handles what its statements throw.
+            if Self::has_catch_or_control(body) {
+                c.compile_implicit_try_sunk(body);
+                c.code.emit(OpCode::Pop);
+                return;
+            }
             for stmt in body {
                 c.compile_stmt(stmt);
                 // A statement `given` nets a stack value; a phaser body is
@@ -45,6 +51,9 @@ impl Compiler {
             return;
         };
         self.in_phaser_scope(bare, |c| {
+            if Self::has_catch_or_control(body) {
+                return c.compile_implicit_try(body);
+            }
             for stmt in rest {
                 c.compile_stmt(stmt);
                 if Compiler::stmt_nets_a_stack_value(stmt) {

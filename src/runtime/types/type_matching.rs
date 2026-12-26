@@ -102,6 +102,10 @@ impl Interpreter {
         if let Some(text) = plain_quoted_literal(trimmed) {
             return Value::str_from(text);
         }
+        // `R[3]`: no type is named by a number.
+        if let Ok(number) = trimmed.parse::<i64>() {
+            return Value::int(number);
+        }
         if let Some((base, args)) = Self::parse_parametric_type_name(trimmed)
             && self.types.is_role_type_name(&base)
         {
@@ -1158,7 +1162,7 @@ impl Interpreter {
                     self.env.insert("_".to_string(), predicate_value);
                     let result =
                         match self.eval_precompiled_block_fast(&compiled.0, &compiled.1) {
-                            Ok(v) => self.try_smart_match(value, &v),
+                            Ok(v) => self.vm_try_smart_match(value, &v),
                             Err(e) => Err(e),
                         };
                     let result = result.unwrap_or_else(|e| {

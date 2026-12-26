@@ -481,7 +481,10 @@ impl TrChunk {
 /// is not a package name.
 pub fn trir_body_package(cf: &crate::opcode::CompiledFunction) -> Option<Symbol> {
     let sym = cf.package_sym();
-    (!crate::qualified::is_global_package(sym) && !cf.package_is_routine_scoped()).then_some(sym)
+    (!crate::qualified::is_global_package(sym)
+        && !cf.package_is_routine_scoped()
+        && !cf.code.declared_in_role)
+        .then_some(sym)
 }
 
 impl TrLink {
