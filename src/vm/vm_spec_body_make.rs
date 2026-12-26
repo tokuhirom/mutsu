@@ -26,6 +26,14 @@ pub(super) fn make_op(body: &CompiledCode, at: usize, sc: &MakeScope<'_>) -> Opt
             lazy: false,
         } => (SOp::NamedPair, 1),
         OpCode::MakeHash(n) => (SOp::MakeHash(u16::try_from(*n).ok()?), 1),
+        // `$array[$i] = v`: the frame asks a typed CArray's own store before
+        // any imported subscript operator.
+        OpCode::LexImportBuiltinOp { .. }
+            if let Some((s, w)) = super::vm_spec_carray::carray_op(body, at + 1, sc)
+                && matches!(s, SOp::CArrayStore(_)) =>
+        {
+            (s, w + 1)
+        }
         OpCode::LexImportBuiltinOp {
             chain_idx,
             name_idx,

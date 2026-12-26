@@ -268,6 +268,10 @@ impl Interpreter {
             return false;
         }
         let cn = class_name.as_str();
+        // `.say` of a class with its own `print` calls that `print`.
+        if self.writes_via_class_print(cn, method) {
+            return false;
+        }
         // A call none of the user's `multi` candidates accepts runs the
         // built-in one (`run_core_type_builtin`), on the storage too.
         let user_answers = self.has_user_method(cn, method)

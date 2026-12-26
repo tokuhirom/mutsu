@@ -70,7 +70,7 @@ plan 14;
     my $a = 1;
     my regex la { :let $a = 5; <&lma> };
     my regex lma { $a $a };
-    my $m = EVAL 'so "55" ~~ m/ ^ <la> $ /';
+    my $m = EVAL 'so "55" ~~ m/ ^ <&la> $ /';
     ok $m, 'EVAL-run regex matched';
     is $a + 0, 5, ':let write inside EVAL still visible to bare read';
 }

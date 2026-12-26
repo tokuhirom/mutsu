@@ -28,6 +28,24 @@ fn itemized_container(v: &Value) -> bool {
     }
 }
 
+/// The elements `[v]` copies out of a plain Array or List `v` that is not
+/// itemized. `None` when one of them is a container or a hole, which the
+/// frame reads.
+// Cost: O(n), n = elements.
+fn spliced_elements(v: &Value) -> Option<Vec<Value>> {
+    let ValueView::Array(items, ArrayKind::Array | ArrayKind::List) = v.view() else {
+        return None;
+    };
+    let source = super::vm_list_assign_contents::private_source(&items);
+    let plain = !source.is_lazy()
+        && source.shape.is_none()
+        && !source.composition.is_composed()
+        && source
+            .iter()
+            .all(|e| plain_element(e) || itemized_container(e));
+    plain.then(|| source.iter().cloned().collect())
+}
+
 impl Interpreter {
     /// `Destructure`: the elements of `list` into the locals `to`. `None`,
     /// with nothing changed, unless `list` is a plain List with a plain value
@@ -105,6 +123,12 @@ impl Interpreter {
             }
             SOp::RealArray(n) => {
                 let n = usize::from(n);
+                // `[@x]` lists the elements of `@x`.
+                if n == 1
+                    && let Some(items) = spliced_elements(stack.peek(0)?)
+                {
+                    return stack.set_top(Value::real_array(items));
+                }
                 let items = stack.top(n)?;
                 // `[$x]` of one object may list what it iterates.
                 if !items

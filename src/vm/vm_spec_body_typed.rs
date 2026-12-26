@@ -281,6 +281,30 @@ pub(super) fn typed_op(
             },
             1,
         ),
+        // `@x = e` on a `my @x` of the body (the readonly check of a `my`
+        // never fails).
+        OpCode::CheckReadOnly(_)
+            if let Some(OpCode::SetLocal(slot)) = next
+                && sc.arrays.contains(slot) =>
+        {
+            let k = local_index(sc.declared, *slot)?;
+            let at = u16::try_from(at + 1).ok()?;
+            (SOp::ArrayRefill { k, at, keep: false }, 2)
+        }
+        // The same in `c and @x = e`, whose value only a sink reads: naming
+        // it (`TagContainerRef`) tells nobody anything.
+        OpCode::AssignExprLocal(slot)
+            if sc.arrays.contains(slot)
+                && matches!(next, Some(OpCode::TagContainerRef(..)))
+                && matches!(
+                    body.ops.get(at + 2),
+                    Some(OpCode::SinkPop(..) | OpCode::SinkPopKeepProxy(..))
+                ) =>
+        {
+            let k = local_index(sc.declared, *slot)?;
+            let at = u16::try_from(at).ok()?;
+            (SOp::ArrayRefill { k, at, keep: true }, 2)
+        }
         // `e ~~ T` with a bare type name on the right (maybe behind its
         // lexical-import check): the type lane's match.
         OpCode::SmartMatchExpr {

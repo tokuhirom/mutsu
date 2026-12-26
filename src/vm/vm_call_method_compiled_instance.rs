@@ -26,6 +26,7 @@ impl Interpreter {
         // An Array subclass keeps its positional storage in an attribute.
         // The opcode's instance delegation makes the same redirect.
         if !self.has_user_method(class, method)
+            && !self.writes_via_class_print(class, method)
             && !Self::is_type_identity_method(method)
             && let ValueView::Instance { attributes, .. } = target.view()
             && attributes.contains_key(crate::symbol::wk::array_storage())

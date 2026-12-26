@@ -710,23 +710,11 @@ impl Interpreter {
                                     try_coerce_value_for_constraint(constraint, elem.clone())
                                 )?;
                                 if !self.type_matches_value(&target_type, &coerced) {
-                                    let got_type = crate::value::what_type_name(elem);
-                                    return Err(RuntimeError::typecheck_binding_parameter(
-                                        &elem.to_string_value(),
-                                        &target_type,
-                                        &got_type,
-                                        None,
-                                    ));
+                                    return Err(self.type_check_binding_failure(&target_type, elem));
                                 }
                                 coerced
                             } else {
-                                let got_type = crate::value::what_type_name(elem);
-                                return Err(RuntimeError::typecheck_binding_parameter(
-                                    &elem.to_string_value(),
-                                    &target_type,
-                                    &got_type,
-                                    None,
-                                ));
+                                return Err(self.type_check_binding_failure(&target_type, elem));
                             };
                             let (new_key, final_elem) =
                                 crate::runtime::utils::quanthash_elem_entry(&final_elem);

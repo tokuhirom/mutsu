@@ -941,8 +941,8 @@ impl crate::runtime::type_state::TypeState {
             .map(|cd| (key.to_string(), cd.parents.clone()))
     }
 
-    /// Whether one of `class_name`'s methods declares a class or role in its
-    /// body (`Registry::classes_with_method_type_decls`).
+    /// Whether one of the methods of `class_name`, a class or a role, declares
+    /// a class, role or subset in its body (`Registry::classes_with_method_type_decls`).
     // Cost: O(1) expected, hash lookup.
     pub(crate) fn class_has_method_type_decls(&self, class_name: &str) -> bool {
         self.registry()

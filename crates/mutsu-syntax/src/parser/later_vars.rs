@@ -355,6 +355,28 @@ fn moves_as_term(decl: &Stmt) -> bool {
     }
 }
 
+/// The two halves of `stmt`, a declaration `my \s = ...` of one sigilless
+/// variable whose initializer `fits`: the declaration of its slot, for code
+/// compiled ahead of the statement, and what the statement leaves to do, the
+/// bind. `None` for any other statement.
+// Cost: O(n), n = size of the declaration (cloned).
+pub fn split_sigilless(stmt: &Stmt, fits: impl Fn(&Expr) -> bool) -> Option<(Stmt, Stmt)> {
+    let mut rest = stmt.clone();
+    let crate::ast::sequence!(inner) = &mut rest else {
+        return None;
+    };
+    let mut terms = inner.iter_mut().filter(|decl| {
+        matches!(decl, Stmt::VarDecl { constant: None, expr, .. } if fits(expr))
+            && moves_as_term(decl)
+    });
+    let decl = terms.next()?;
+    if terms.next().is_some() {
+        return None;
+    }
+    let early = split_term(decl)?;
+    Some((early, rest))
+}
+
 /// [`split_declaration`] for one that [`moves_as_term`].
 // Cost: O(n), n = size of the initializer.
 fn split_term(decl: &mut Stmt) -> Option<Stmt> {

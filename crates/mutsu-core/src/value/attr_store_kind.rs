@@ -51,6 +51,10 @@ pub enum AttrStoreKind {
     /// (`Interpreter::exec_set_local_attr_array_fast`). A scalar store never
     /// matches it.
     PlainArray,
+    /// A [`Self::PlainArray`] whose elements have a nominal type
+    /// (`has Str @!x`, `has Foo::Bar @!y`): the container the slot holds
+    /// carries the type's name, and the store checks each element against it.
+    TypedArray,
     /// The `%` twin of [`Self::PlainArray`]: an untyped `%` attribute with no
     /// `where`, smiley, `is Type` or `is default`. An attributive `%`
     /// parameter binds into the container the slot holds
@@ -78,6 +82,21 @@ impl AttrStoreKind {
         }
     }
 
+    /// The kind of an `@` attribute with no `where`, smiley, `is Type`, shape
+    /// or `is default`, whose declared element type is `constraint`.
+    // Cost: O(1), a short string compare.
+    pub fn classify_array(constraint: Option<&str>) -> Self {
+        match constraint {
+            None => Self::PlainArray,
+            some => match Self::classify(some) {
+                Self::CoreInt | Self::CoreStr | Self::CoreNum | Self::CoreBool | Self::Nominal => {
+                    Self::TypedArray
+                }
+                _ => Self::Decline,
+            },
+        }
+    }
+
     /// The kind of an attribute of this kind once its type carries a `:D`.
     // Cost: O(1).
     pub fn with_definite_smiley(self) -> Self {
@@ -95,7 +114,7 @@ impl AttrStoreKind {
     pub fn is_typed(self) -> bool {
         !matches!(
             self,
-            Self::Decline | Self::Untyped | Self::PlainArray | Self::PlainHash
+            Self::Decline | Self::Untyped | Self::PlainArray | Self::TypedArray | Self::PlainHash
         )
     }
 
@@ -104,9 +123,12 @@ impl AttrStoreKind {
     // Cost: O(1).
     pub fn accepts(self, value: &Value) -> bool {
         match self {
-            Self::Decline | Self::PlainArray | Self::PlainHash | Self::Nominal | Self::Definite => {
-                false
-            }
+            Self::Decline
+            | Self::PlainArray
+            | Self::TypedArray
+            | Self::PlainHash
+            | Self::Nominal
+            | Self::Definite => false,
             Self::Untyped => true,
             Self::NativeInt => matches!(value.view(), ValueView::Int(_)),
             Self::NativeStr | Self::CoreStr => value.is_str_value(),
