@@ -101,6 +101,9 @@ impl Interpreter {
                         .and_then(|(idx, _)| by_index(idx)),
                 )
             }
+            // Of two values that are equal the later one answers, as in
+            // Rakudo's map from values to members.
+            //
             // A numeric value matches by numeric equality: an exact `Int` variant,
             // or (for a rational-valued enum like `enum Mass (g => 1/1, ...)`) a
             // `Generic` variant whose value equals it numerically (`Mass(1)` -> g).
@@ -108,6 +111,7 @@ impl Interpreter {
                 variants
                     .iter()
                     .enumerate()
+                    .rev()
                     .find(|(_, (_, v))| {
                         *v == EnumValue::Int(int_value)
                             || !is_bool(v)
@@ -120,6 +124,7 @@ impl Interpreter {
                 variants
                     .iter()
                     .enumerate()
+                    .rev()
                     .find(|(_, (_, v))| {
                         !is_bool(v)
                             && crate::runtime::to_float_value(&v.to_value()) == Some(num_value)
@@ -133,6 +138,7 @@ impl Interpreter {
                 variants
                     .iter()
                     .enumerate()
+                    .rev()
                     .find(|(_, (_, v))| v.to_value().to_string_value() == name.as_str())
                     .and_then(|(idx, _)| by_index(idx)),
             ),
@@ -147,6 +153,7 @@ impl Interpreter {
                 variants
                     .iter()
                     .enumerate()
+                    .rev()
                     .find(|(_, (_, v))| v.to_value() == value)
                     .and_then(|(idx, _)| by_index(idx)),
             ),

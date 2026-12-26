@@ -850,6 +850,8 @@ impl Interpreter {
                         || pd.where_constraint.is_some()
                         || pd.sub_signature.is_some()
                         || pd.outer_sub_signature.is_some()
+                        // The binder refuses an element that is no code value.
+                        || pd.name.starts_with('&')
                         || pd.code_signature.is_some()
                         || pd.shape_constraints.is_some()
                         // `-> @x is copy`: the binder makes the copy; the

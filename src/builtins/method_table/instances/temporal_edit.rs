@@ -194,6 +194,15 @@ pub(crate) fn truncated_to(target: &Value, args: &[Value]) -> Option<Result<Valu
     }
 }
 
+/// 0 for the type object `Int`; any other value as it is.
+// Cost: O(1).
+fn zero_for_int(value: &Value) -> Value {
+    match value.view() {
+        ValueView::Package(name) if name == crate::sym!("Int") => Value::int(0),
+        _ => value.clone(),
+    }
+}
+
 /// `in-timezone($offset)` of a `DateTime` instance (no argument keeps the
 /// offset), or `None` for any other receiver.
 // Cost: O(a), a = attributes of the instance.
@@ -214,8 +223,13 @@ pub(crate) fn in_timezone(
     }
     let mut parts = temporal::datetime_attrs(&attributes.as_map());
     if let Some(offset) = offset {
+        // `Int` is 0 here, as every type object but `Str`.
+        let offset = match super::temporal_shift::whole_count(&zero_for_int(offset)) {
+            Ok(offset) => offset,
+            Err(error) => return Some(Err(error)),
+        };
         // Leap-second aware: 23:59:60 survives a round trip unchanged.
-        parts = temporal::in_timezone(&parts, offset.to_f64() as i64);
+        parts = temporal::in_timezone(&parts, offset);
     }
     Some(Ok(rebless_datetime_result(
         keep_formatter(temporal::make_datetime(parts), &attributes),
@@ -298,6 +312,20 @@ fn cannot_truncate(owner: &str, unit: &str) -> RuntimeError {
     RuntimeError::new(format!("Cannot truncate {owner} object to '{unit}'"))
 }
 
+/// The unit given to `truncated-to`, a native `str`.
+// Cost: O(n), n = length of the unit.
+fn unit_name(args: &[Value]) -> Result<String, RuntimeError> {
+    let Some(unit) = args.first().map(Value::deref_container) else {
+        return Ok(String::new());
+    };
+    if unit.is_numeric() {
+        return Err(crate::runtime::nqp_ops_coerce::cannot_unbox(
+            "string", &unit,
+        ));
+    }
+    super::temporal::sep_arg(&unit)
+}
+
 /// Date.truncated-to
 fn date_truncated_to(
     year: i64,
@@ -305,10 +333,7 @@ fn date_truncated_to(
     day: i64,
     args: &[Value],
 ) -> Result<Value, RuntimeError> {
-    let unit = args
-        .first()
-        .map(|v| v.to_string_value())
-        .unwrap_or_default();
+    let unit = unit_name(args)?;
     match unit.as_str() {
         "year" | "years" => Ok(temporal::make_date(year, 1, 1)),
         "month" | "months" => Ok(temporal::make_date(year, month, 1)),
@@ -329,10 +354,7 @@ fn datetime_truncated_to(
     args: &[Value],
 ) -> Result<Value, RuntimeError> {
     let (year, month, day, hour, minute, second, timezone) = parts;
-    let unit = args
-        .first()
-        .map(|v| v.to_string_value())
-        .unwrap_or_default();
+    let unit = unit_name(args)?;
     let ((year, month, day), hour, minute, second) = match unit.as_str() {
         "year" | "years" => ((year, 1, 1), 0, 0, 0),
         "month" | "months" => ((year, month, 1), 0, 0, 0),

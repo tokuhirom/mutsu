@@ -37,6 +37,23 @@ impl Interpreter {
                 self.typecheck_binding_parameter_failure(display_name, constraint, &value),
             ));
         }
+        // `Int()` is `Int(Any)`: what is no `Any` (`Mu`) is not taken.
+        if source.is_none()
+            && matches!(
+                value.descalarize().view(),
+                ValueView::Package(_) | ValueView::Instance { .. }
+            )
+            && !self.type_matches_value("Any", &value)
+            && !self.matches_coercion_target(target, &value)
+        {
+            return Err(CoercionBindError::TypeCheck(
+                self.typecheck_binding_parameter_failure(
+                    display_name,
+                    &format!("{target}(Any)"),
+                    &value,
+                ),
+            ));
+        }
         // `Failure.Int` throws, whatever the target is.
         if let Some(error) = self.failure_to_runtime_error_if_unhandled(value.descalarize())
             && !self.matches_coercion_target(target, &value)
@@ -69,7 +86,28 @@ impl Interpreter {
     /// the caller's, and not what the routine wrote (#23595).
     // Cost: O(1) hashed probes.
     pub(in crate::runtime) fn coercion_target_is_settled(&self, target: &str) -> bool {
-        crate::runtime::utils::is_known_type_constraint(target) || self.has_type_direct(target)
+        crate::runtime::utils::is_known_type_constraint(target)
+            || (self.has_type_direct(target) && self.site_type_storage(target).is_none())
+    }
+
+    /// The storage name the running scope binds `target` to when that is the
+    /// name of one declaration site of a `my enum` or `my subset` whose spelling
+    /// another declaration holds. The parser keeps the spelling of such a type,
+    /// where it writes the storage name of a `my class`.
+    // Cost: O(|target|) plus hashed probes.
+    fn site_type_storage(&self, target: &str) -> Option<String> {
+        let bound = self.type_name_binding(target)?;
+        let ValueView::Package(ty) = bound.view() else {
+            return None;
+        };
+        let storage = ty.as_str();
+        let is_site = storage
+            .strip_prefix(target)
+            .is_some_and(|rest| rest.starts_with('\u{0}'));
+        (is_site
+            && (self.types.is_subset_type_name(storage)
+                || self.types.registry().enum_types.contains_key(storage)))
+        .then(|| storage.to_string())
     }
 
     /// The name the coercion target `target` is registered under: itself when
@@ -93,6 +131,7 @@ impl Interpreter {
     ) -> bool {
         let hidden = !crate::runtime::utils::is_known_type_constraint(target)
             && self.has_type_direct(target)
+            && self.site_type_storage(target).is_none()
             && self.type_name_binding(target).is_some_and(
                 |bound| matches!(bound.view(), ValueView::Package(ty) if ty.as_str() != target),
             );

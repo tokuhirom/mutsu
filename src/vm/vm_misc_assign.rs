@@ -576,16 +576,8 @@ impl Interpreter {
             } else if let Some(decomposed) = self.array_assign_decomposed_instance(&raw_val)? {
                 decomposed
             } else {
-                let shaped = self.env().get(&name).is_some_and(|current| {
-                    current
-                        .with_deref(crate::runtime::utils::shaped_array_shape)
-                        .is_some()
-                });
-                runtime::coerce_to_array(if shaped {
-                    crate::vm::vm_var_assign_ops::shaped_store_source(raw_val)
-                } else {
-                    raw_val
-                })
+                let current = self.env().get(&name).cloned().unwrap_or(Value::NIL);
+                crate::vm::vm_var_assign_ops::array_for_target(&current, raw_val)
             };
             // Check for shaped array on current value, and preserve on re-assignment.
             // The local slot and the env copy of a variable can diverge (the
@@ -632,7 +624,7 @@ impl Interpreter {
             if let Some(ref shape) = current_shape {
                 // For 1D shaped arrays, rebuild with the same shape
                 if shape.len() == 1 && !assigned_has_own_shape {
-                    let items = runtime::value_to_list(&assigned);
+                    let items = crate::vm::vm_var_assign_ops::shaped_source_items(&assigned);
                     let item_count = items.len();
                     let mut shaped_items: Vec<Value> =
                         crate::vm::vm_var_assign_ops::shaped_assign_items(items, shape[0])?;
@@ -749,7 +741,7 @@ impl Interpreter {
                     .then(|| self.self_attr_bound_cell_constraint(&name))
                     .flatten()
             })
-            .filter(|tc| !val.is_nil() || self.is_definite_constraint(tc));
+            .filter(|tc| !val.is_nil() || self.constraint_refuses_nil(tc));
         // A Proxy's STORE gets an assigned `Nil` as written (see the Proxy arm
         // below); the Nil resets that follow are for containers.
         let assigned_nil = val.is_nil();

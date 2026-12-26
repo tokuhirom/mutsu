@@ -147,6 +147,11 @@ impl Interpreter {
             }
         }
 
+        // `.count` of a routine with a slurpy is `Inf`, a Num.
+        let slurps = param_defs
+            .iter()
+            .any(|pd| crate::value::signature::is_capture_param(pd) || pd.slurpy && pd.name.starts_with('@'));
+        let count = if slurps { "Num" } else { "Int" };
         let left_return_type = self.callable_return_type(&left);
         let mut env = crate::env::Env::new();
         env.insert("__mutsu_compose_left".to_string(), left);
@@ -161,7 +166,7 @@ impl Interpreter {
 
         let composed = Value::make_sub_with_id(
             crate::sym!(""),
-            crate::sym!("<composed>"),
+            crate::sym!(""),
             params,
             param_defs,
             Vec::new(),
@@ -173,7 +178,7 @@ impl Interpreter {
         // Its exposed signature accepts a capture; arity and count still come
         // from the right operand's actual call parameters.
         let role_name = format!(
-            "FakeSignature[Int,Int,{}]",
+            "FakeSignature[Int,{count},{}]",
             left_return_type.as_deref().unwrap_or("Mu")
         );
         let signature = crate::value::signature::make_signature_value_with_owner(

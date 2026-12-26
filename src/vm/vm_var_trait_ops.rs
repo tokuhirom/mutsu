@@ -620,6 +620,18 @@ impl Interpreter {
                 if let Some(v) = current_val.as_ref() {
                     self.reify_map_grep_seq(v)?;
                 }
+                // `my %s is SetHash = Int`: no `STORE` takes an undefined list.
+                if let Some(init) = stashed_init
+                    .as_ref()
+                    .filter(|init| matches!(init.view(), ValueView::Nil | ValueView::Package(_)))
+                {
+                    let empty = self.try_compiled_method_or_interpret(
+                        Value::array(Vec::new()),
+                        base_trait,
+                        Vec::new(),
+                    )?;
+                    crate::runtime::quanthash_store::refuse_undefined_store(Some(&empty), init)?;
+                }
                 let has_init_values = match current_val.as_ref().map(Value::view) {
                     Some(ValueView::Hash(h)) => !h.is_empty(),
                     Some(ValueView::Array(a, _)) => !a.is_empty(),

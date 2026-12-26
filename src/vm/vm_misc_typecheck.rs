@@ -419,7 +419,7 @@ impl Interpreter {
         {
             return Ok(());
         }
-        if value.is_nil() && self.is_definite_constraint(constraint) {
+        if value.is_nil() && self.constraint_refuses_nil(constraint) {
             if has_explicit_initializer {
                 // The declaration DID write an initializer expression — it just
                 // evaluated to Nil at runtime (`my Int:D $i = f()` where `f`

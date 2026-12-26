@@ -62,7 +62,7 @@ impl Interpreter {
         if value.is_nil() {
             // `is default(...)` is what `Nil` resets to; only without one is the
             // reset to the (undefined) type object refused.
-            if self.is_definite_constraint(&type_constraint)
+            if self.constraint_refuses_nil(&type_constraint)
                 && self
                     .class_attribute_default_with_role_fallback(class_name, attr)
                     .is_none()
