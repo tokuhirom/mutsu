@@ -292,6 +292,9 @@ impl UndeclaredName<'_> {
             || self.declares(name)
             || interp.has_type(name)
             || interp.types.has_class(name)
+            // A `my` type of a scope around the `EVAL`, whose env entry a
+            // `$` variable of the spelling holds (#12109).
+            || interp.types.registry().has_lexical_type_key_for(name)
             // A top-level `package`/`module` another thread declared: its
             // GLOBAL entry is world state (ADR-17216), its env binding is not.
             || interp.types.is_bare_package_decl(name)

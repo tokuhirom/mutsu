@@ -444,6 +444,7 @@ impl<'ast> Visit<'ast> for Scan<'_> {
             ..
         } = stmt
             && name.starts_with(|c: char| c.is_ascii_lowercase())
+            && name != "self"
         {
             self.record_call(name);
         }
@@ -500,7 +501,11 @@ impl<'ast> Visit<'ast> for Scan<'_> {
         } = stmt
         {
             // `if E -> \x` is lowered to a declaration in the body.
-            self.variables.insert(bare_name(name).to_string());
+            if name.starts_with('&') {
+                self.declare(name);
+            } else {
+                self.variables.insert(bare_name(name).to_string());
+            }
         }
         match stmt {
             Stmt::SetLine(n, _) => self.line = *n,
@@ -905,9 +910,10 @@ impl<'ast> Visit<'ast> for Scan<'_> {
             NameKind::VarDecl => {
                 // `constant &x` is named `x`.
                 let plain = std::mem::take(&mut self.plain_var_decl);
-                if name.starts_with('&') {
+                // `constant term:<$x>` declares the term `$x`.
+                if name.starts_with('&') || (!plain && !is_term_decl(name)) {
                     self.declare(name);
-                } else if plain || !is_term_decl(name) {
+                } else if plain {
                     self.variables.insert(bare_name(name).to_string());
                 } else {
                     self.declare_term(name, self.our_var_decl);
