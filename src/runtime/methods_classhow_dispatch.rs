@@ -214,6 +214,9 @@ impl Interpreter {
         if let Some(current) = args.first().and_then(|value| self.composed_routine_view(value)) {
             args[0] = current;
         }
+        if let Some(refusal) = self.absent_metamethod(method, &args) {
+            return Err(refusal);
+        }
         // `Metamodel::DefiniteHOW`'s own two metamethods (ADR-0069).
         if let Some(result) = self.dispatch_definitehow_method(method, &args) {
             return result;
@@ -237,11 +240,104 @@ impl Interpreter {
         ) {
             return result;
         }
-        let type_name = args
-            .first()
-            .map(|a| self.mop_receiver_owner(a))
-            .unwrap_or_default();
-        Err(RuntimeError::meta_method_not_found(method, &type_name))
+        let how = match args.first() {
+            Some(invocant) => self.call_method_with_values(invocant.clone(), "HOW", Vec::new())?,
+            None => Value::NIL,
+        };
+        Err(crate::runtime::did_you_mean::method_not_found(
+            method,
+            &how_class_name(&how),
+        ))
+    }
+
+    /// Whether `name` is a `package` or a `module` and no type.
+    // Cost: O(1) hash probes.
+    pub(super) fn is_plain_package(&self, name: &str) -> bool {
+        let registry = self.types.registry();
+        matches!(
+            registry.package_kinds.get(name),
+            Some(crate::ast::PackageKind::Package | crate::ast::PackageKind::Module)
+        ) && !registry.classes.contains_key(name)
+            && !registry.roles.contains_key(name)
+            && !registry.enum_types.contains_key(name)
+    }
+
+    /// The refusal of a metamethod that the metaobject of a `package`, a
+    /// `module` or a `subset` does not have, while the shared rows would
+    /// answer it as for a class.
+    // Cost: O(1) hash probes; a refusal adds the `.HOW` call.
+    fn absent_metamethod(&mut self, method: &str, args: &[Value]) -> Option<RuntimeError> {
+        let invocant = args.first()?;
+        let ValueView::Package(name) = invocant.view() else {
+            return None;
+        };
+        let name = name.as_str();
+        let absent = {
+            let registry = self.types.registry();
+            let kind = registry.package_kinds.get(name);
+            let is_package = matches!(kind, Some(crate::ast::PackageKind::Package));
+            let is_module = matches!(kind, Some(crate::ast::PackageKind::Module));
+            let is_subset = registry.subsets.contains_key(name);
+            if !(is_package || is_module || is_subset)
+                || registry.classes.contains_key(name)
+                || registry.roles.contains_key(name)
+                || registry.enum_types.contains_key(name)
+            {
+                return None;
+            }
+            match method {
+                "ver" | "auth" | "api" => is_package,
+                "mro" | "language-revision" => !is_subset,
+                "is_composed" => is_subset,
+                _ => ONLY_ON_CLASS_LIKE_HOWS.contains(&method),
+            }
+        };
+        if !absent {
+            return None;
+        }
+        let how = match self.call_method_with_values(invocant.clone(), "HOW", Vec::new()) {
+            Ok(how) => how,
+            Err(err) => return Some(err),
+        };
+        Some(crate::runtime::did_you_mean::method_not_found(
+            method,
+            &how_class_name(&how),
+        ))
+    }
+}
+
+/// The metamethods a class, a role or an enum answers and a package, a module
+/// or a subset has not.
+const ONLY_ON_CLASS_LIKE_HOWS: &[&str] = &[
+    "methods",
+    "attributes",
+    "parents",
+    "roles",
+    "lookup",
+    "method_table",
+    "private_method_table",
+    "submethod_table",
+    "attribute_table",
+    "private_methods",
+    "mro_unhidden",
+    "role_typecheck_list",
+    "curried_role",
+    "enum_value_list",
+    "hides",
+    "hidden",
+    "rw",
+    "add_method",
+    "add_attribute",
+    "add_parent",
+    "add_role",
+];
+
+/// The class of the metaobject `how`, without the roles mixed into it.
+// Cost: O(1).
+fn how_class_name(how: &Value) -> String {
+    match how.view() {
+        ValueView::Mixin(inner, _) => how_class_name(&inner),
+        _ => crate::runtime::utils::got_type_name(how).to_string(),
     }
 }
 

@@ -152,6 +152,10 @@ thread_local! {
 /// it (Red's `$attr.type.?inflator` paid that per column).
 // Cost: O(1) expected on a memo hit; O(c * l^2 + c log c) on a miss, c = candidates, l = longest name.
 fn suggestions(method: &str, type_name: &str, extra: &[String]) -> Vec<String> {
+    // The methods of `Any` have nothing to do with those of a metaobject.
+    if type_name.starts_with("Metamodel::") && type_name.ends_with("HOW") {
+        return Vec::new();
+    }
     // A user class's own method names are not part of the static catalog the
     // memo is a pure function of: compute those directly (error path only).
     if !extra.is_empty() {

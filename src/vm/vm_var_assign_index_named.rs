@@ -6901,7 +6901,7 @@ hash.insert(
         // ADR-0040's store boundary, Proxy half — see the named op.
         let raw_val = self.fetch_proxy_for_store(raw_val)?;
         if is_positional {
-            self.positional_store_index_on_top()?;
+            self.positional_store_index_on_top(None)?;
         }
         self.seq_subscript_on_top()?;
         let idx = self.stack.pop().unwrap_or(Value::NIL);

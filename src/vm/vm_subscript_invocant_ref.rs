@@ -87,7 +87,7 @@ impl Interpreter {
         want_cell: bool,
     ) -> Result<(), RuntimeError> {
         if is_positional && vivify {
-            self.positional_store_index_on_top()?;
+            self.positional_store_index_on_top(None)?;
         }
         if !is_positional && vivify {
             self.store_key_on_top()?;

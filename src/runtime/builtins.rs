@@ -953,7 +953,8 @@ impl Interpreter {
             "chdir" => self.builtin_chdir(&args),
             "indir" => {
                 crate::runtime::io_env::refuse_empty_paths(name, &args)?;
-                self.builtin_indir(&args)
+                let coerced = self.coerced_path_arguments(name, &args)?;
+                self.builtin_indir(coerced.as_deref().unwrap_or(&args))
             }
             "tmpdir" => self.builtin_tmpdir(&args),
             "homedir" => self.builtin_homedir(&args),

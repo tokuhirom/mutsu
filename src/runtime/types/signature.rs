@@ -1636,7 +1636,7 @@ fn leaf_type_error(
     got: &Value,
 ) -> RuntimeError {
     let name = param.sigil_carrying_name();
-    let shown = if name.is_empty() {
+    let shown = if name.is_empty() || crate::value::signature::is_anonymous_param_name(&param.name) {
         "<anon>".to_string()
     } else if name.starts_with(['$', '@', '%', '&']) || param.sigilless {
         name.to_string()

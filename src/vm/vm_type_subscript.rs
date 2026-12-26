@@ -362,7 +362,7 @@ impl Interpreter {
             ValueView::Int(i) => i,
             ValueView::Whatever => return Ok(Value::array(vec![target.clone()])),
             ValueView::Package(_) => {
-                return Err(crate::vm::vm_var_ops::type_object_index_error());
+                return Err(self.type_object_index_error(index, Some(target), None));
             }
             ValueView::Range(..)
             | ValueView::RangeExcl(..)

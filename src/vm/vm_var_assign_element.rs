@@ -714,7 +714,9 @@ impl Interpreter {
         // which throws an unhandled one before anything is stored (#21295),
         // as the read side does (`failure_subscript`).
         if is_positional {
-            self.positional_store_index_on_top()?;
+            self.positional_store_index_on_top(Some(crate::vm::vm_value_helpers::const_str(
+                code, name_idx,
+            )))?;
         } else {
             self.failure_key_on_top()?;
         }

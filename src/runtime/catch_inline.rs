@@ -20,6 +20,7 @@
 //! the verdict rather than running the handler a second time.
 
 use super::*;
+use super::control_state::catch_token_beside;
 use crate::value::{CatchInlinePayload, CatchInlineVerdict};
 
 /// Verdict token stamped on an exception a cue's `:catch` already handled at
@@ -89,6 +90,14 @@ impl Interpreter {
         while idx > 0 {
             idx -= 1;
             let entry = &self.control.catch_handlers[idx];
+            // What a `CONTROL` block threw is not for the `CATCH` beside it.
+            if entry.handler.is_some()
+                && err
+                    .raised_by_control()
+                    .is_some_and(|control| catch_token_beside(control) == entry.token)
+            {
+                continue;
+            }
             let Some(handler) = entry.handler.as_ref() else {
                 exhausted = false;
                 break;
@@ -117,6 +126,8 @@ impl Interpreter {
             let control_begin = handler.control_begin;
             let fns = handler.compiled_fns.clone();
             let inner = self.control.catch_handlers.split_off(idx);
+            // The handler's own block's `CONTROL` does not see its signals.
+            let own_control = self.control.take_control_of_catch(token);
             let throw_package = self.current_package_sym();
             let routine_len = self.routine_stack.len();
             // Whether the throw is in the installing routine itself. A TRIR
@@ -168,6 +179,7 @@ impl Interpreter {
                 self.lexicals.restore_readonly_state(saved);
             }
             self.control.catch_handlers.extend(inner);
+            self.control.put_control_handler(own_control);
             self.routine_stack.truncate(routine_len);
             if let Some(tail) = method_tail {
                 self.types.method_class_stack.truncate(method_depth);
@@ -229,8 +241,8 @@ impl Interpreter {
                     {
                         signal.set_fail_target_callable_id(return_target);
                     }
+                    signal.set_raised_by_catch(Some(token));
                     if signal.is_return() {
-                        signal.set_raised_by_catch(Some(token));
                         if !same_routine && signal.catch_return_depth().is_none() {
                             signal.set_catch_return_depth(Some(routine_depth));
                         }

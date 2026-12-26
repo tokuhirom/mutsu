@@ -1653,6 +1653,8 @@ impl Compiler {
             self.hoist_sub_decls(&main_stmts, true);
             idx
         });
+        // `try { no fatal; ... }` answers a Failure as it is.
+        let keeps_failure = traps && Self::own_fatal_pragma(body) == Some(false);
         let try_idx = self.code.emit(OpCode::TryCatch {
             catch_start: 0,
             control_start: 0,
@@ -1667,6 +1669,7 @@ impl Compiler {
             is_bare_block,
             traps,
             decay_failure,
+            keeps_failure,
         });
         // Compile main body (last Stmt::Expr/Call leaves value on stack)
         let mut main_leaves_value = false;
@@ -1829,7 +1832,7 @@ impl Compiler {
         // `automatic-transaction` returns one). A tail the CATCH follows is
         // sunk in place above, which throws it. A bare variable tail counts
         // too: rakudo's `try { $f }` throws an unhandled `$f` (#19910).
-        if traps {
+        if traps && !keeps_failure {
             self.code.emit(OpCode::ThrowIfFailure);
         }
         // The handler is compiled after the protected body, but executes in

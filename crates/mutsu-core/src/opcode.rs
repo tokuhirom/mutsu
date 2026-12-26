@@ -5668,6 +5668,9 @@ pub enum OpCode {
         /// A `try` that is the initializer of a scalar declaration (`my $x = try
         /// %*DYN`): a Failure it caught leaves `Any`, not the Failure.
         decay_failure: bool,
+        /// A `try` whose block says `no fatal`: a Failure is its value, not an
+        /// exception it caught.
+        keeps_failure: bool,
     },
 
     /// Bracket `[ip+1..body_end)` with a routine-registry save/restore, so a

@@ -985,6 +985,7 @@ mod vm_type_object_concreteness;
 mod vm_type_subscript;
 mod vm_type_term;
 mod vm_typedecl_ops;
+mod vm_undefined_index;
 mod vm_value_binding;
 mod vm_value_helpers;
 mod vm_var_assign_bind_path;

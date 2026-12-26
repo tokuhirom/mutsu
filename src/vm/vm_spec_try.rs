@@ -112,6 +112,7 @@ impl SpecTry {
             is_bare_block: true,
             traps: true,
             decay_failure,
+            keeps_failure: false,
             ..
         } = body.ops.get(at)?
         else {
