@@ -1121,7 +1121,7 @@ impl Compiler {
     /// user trait or `state`: the anonymous scalar whose container a Pair
     /// keeps. Internal `__` markers do not count.
     // Cost: O(1).
-    fn is_untyped_anon_scalar_decl(expr: &Expr) -> bool {
+    pub(super) fn is_untyped_anon_scalar_decl(expr: &Expr) -> bool {
         let Expr::DoStmt(stmt) = expr else {
             return false;
         };

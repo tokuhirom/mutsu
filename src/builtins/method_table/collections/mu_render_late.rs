@@ -138,6 +138,18 @@ fn perl(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
 
 // Cost: O(s + m), s = subset chain length, m = MRO length.
 fn isa(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer {
+    let asked = args.first()?;
+    if let Some(is_of) = i.code_is_of_type(t, asked) {
+        return Some(Ok(Value::truth(is_of)));
+    }
+    // The same composition: `(C but R).isa(C but R)`.
+    if matches!(
+        (t.view(), asked.view()),
+        (ValueView::Mixin(..), ValueView::Mixin(..))
+    ) && t == asked
+    {
+        return Some(Ok(Value::TRUE));
+    }
     // A mixin is never the bare role mixed into it.
     if let Some(isa) = i.types.mixin_isa(t, args.first()?) {
         return Some(Ok(isa));
@@ -150,7 +162,11 @@ fn isa(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer {
     {
         return Some(Ok(Value::TRUE));
     }
-    i.types.mu_isa_late(t, args.first()?).map(Ok)
+    if let Some(isa) = i.types.mu_isa_late(t, asked) {
+        return Some(Ok(isa));
+    }
+    // A plain value (`5.isa(&abs.WHAT)`) is not of a composed type.
+    matches!(asked.view(), ValueView::Mixin(..)).then_some(Ok(Value::FALSE))
 }
 
 // Cost: O(n), n = chars of a type-object name.
