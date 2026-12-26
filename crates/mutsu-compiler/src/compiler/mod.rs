@@ -3413,6 +3413,21 @@ impl Compiler {
                 }
             }
         }
+        // A closure this frame makes before the sub is registered captures a
+        // variable the sub rebinds with `:=`: the frame gives that capture a
+        // binding cell, as for a rebind in a sibling closure (#24390).
+        for key in keys {
+            let rebound: Vec<u32> = self
+                .compiled_functions
+                .get(key)
+                .into_iter()
+                .flat_map(|cf| &cf.code.free_var_rebinds)
+                .filter_map(|sym| sym.with_str(|s| self.local_map.get(s).copied()))
+                .collect();
+            for slot in rebound {
+                self.code.note_rebound_slot(Some(slot));
+            }
+        }
         // A body that names lexicals by string (`EVAL`, `::('$x')`) may read any
         // lexical visible here, not only its free variables: bake them all, so
         // the registration captures each one's declaration cell and the lookup
