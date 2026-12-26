@@ -204,7 +204,6 @@ impl Interpreter {
             inv_value,
             owner_class,
             &method_def,
-            None,
         )
     }
 
@@ -345,9 +344,7 @@ impl Interpreter {
     /// same run path ordinary dispatch uses — native-call check, ambiguous
     /// check, wrap-chain interception, MRO deferral-tail frame push, and the
     /// compiled run leg — instead of re-entering the whole dispatch pipeline
-    /// by name. `boundary_owner` narrows the `X::Multi::Ambiguous` candidate
-    /// listing exactly as the resolution that produced `method_def` was
-    /// itself narrowed; ordinary dispatch passes `None`.
+    /// by name.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn run_resolved_instance_method(
         &mut self,
@@ -359,23 +356,10 @@ impl Interpreter {
         inv_value: Value,
         owner_class: Symbol,
         method_def: &MethodDef,
-        boundary_owner: Option<Symbol>,
     ) -> Result<(Value, Option<AttrMap>), RuntimeError> {
         // Ambiguous multi dispatch: two or more candidates were equally
         // specific. Raise X::Multi::Ambiguous rather than silently choosing.
-        if self.dispatch.dispatch_ambiguous {
-            self.dispatch.dispatch_ambiguous = false;
-            let sigs = self.format_method_candidate_signatures(
-                receiver_class_name,
-                method_name,
-                boundary_owner,
-            );
-            return Err(super::methods_signature_errors::make_multi_ambiguous_error(
-                method_name,
-                receiver_class_name,
-                &sigs,
-            ));
-        }
+        self.take_dispatch_ambiguity(receiver_class_name, method_name, &args)?;
         let make_invocant_for_dispatch =
             |invocant: &Option<Value>, attributes: &AttrMap| -> Value {
                 if let Some(inv) = invocant {

@@ -14,7 +14,7 @@ use super::super::regex_grammar_cursor::{RuleEntry, RuleSelf};
 use super::super::regex_lr_state::lr_name_active;
 use super::super::regex_token_candidates::TokenCandidates;
 use super::RxProgram;
-use super::rx_entry::{markless_program_for, program_for};
+use super::rx_entry::{candidate_runs_as_frame, markless_program_for, program_for};
 use super::rx_call_plan::PlanAnswer;
 use super::rx_scope::CallWindow;
 use crate::runtime::Interpreter;
@@ -74,7 +74,9 @@ pub(super) enum CallTarget {
         Arc<TokenCandidates>,
     ),
     /// A proto: the `:sym<…>` candidates, ranked at the call by the walk's own
-    /// LTM measurement (ADR-0046), of which the first that matches wins.
+    /// LTM measurement (ADR-0046), of which the first that matches wins. A
+    /// whole-`:m` candidate runs its mark-stripped or markless program
+    /// (`candidate_program_for`).
     Proto(Arc<TokenCandidates>),
     /// No rule of that name: a builtin (`<.ws>`, `<wb>`, `<alpha>`, …) the walk's
     /// single-candidate arm decides, with at most one end.
@@ -521,7 +523,15 @@ impl Interpreter {
                     candidates.clone(),
                 );
             }
-            return CallTarget::Eager(candidates, "ignoremark-callee");
+            // A proto whose every candidate runs as a frame over any subject is
+            // one like any other: its ranking strips the marks itself, and the
+            // entry picks each candidate's program (`candidate_program_for`).
+            if !candidates
+                .iter()
+                .all(|(parsed, _, _, sym)| sym.is_some() && candidate_runs_as_frame(parsed))
+            {
+                return CallTarget::Eager(candidates, "ignoremark-callee");
+            }
         }
         // Several candidates without a proto (multi rules) dedup their ends
         // across each other, which the growing-seed loop does; so does a mix
@@ -551,7 +561,7 @@ impl Interpreter {
         }
         if candidates
             .iter()
-            .any(|(parsed, _, _, _)| program_for(parsed).is_none())
+            .any(|(parsed, _, _, _)| !candidate_runs_as_frame(parsed))
         {
             return CallTarget::Eager(candidates, "declined-callee");
         }

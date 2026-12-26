@@ -315,9 +315,8 @@ impl RegexParser<'_> {
     /// `<value:<number>>` is the one additional valid continuation: the
     /// variant name is enclosed in its own angle brackets.
     pub fn check_subrule_name_tail(name: &str) -> Option<RuntimeError> {
-        let proto_variant = name.find('<').is_some_and(|open| {
-            name.ends_with('>') && (name[..open].ends_with(":sym") || name[..open].ends_with(':'))
-        });
+        let proto_variant = crate::regex_named_lookup::split_long_name(name)
+            .is_some_and(|(_, rest)| rest.is_empty() || rest.starts_with(['(', ':']));
         let mut chars = name.chars().peekable();
         // The leading identifier must start with an alphabetic char or `_`.
         match chars.peek() {
@@ -339,7 +338,7 @@ impl RegexParser<'_> {
             // End of name, argument list, alias, method-args, or a passed regex.
             None | Some('(') | Some('=') => None,
             Some(c) if c.is_whitespace() => None,
-            Some('<') if proto_variant => None,
+            Some('<' | '\u{ab}' | '[') if proto_variant => None,
             Some(_) => {
                 let msg = "Unable to parse regex; couldn't find delimiter";
                 let mut attrs = std::collections::HashMap::new();

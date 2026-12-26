@@ -394,8 +394,9 @@ impl Interpreter {
                             .as_deref()
                             .or(captured_body.as_deref())
                             .unwrap_or(&plan.raw_body);
-                        // A body's `my token` is its lexical, not a method.
-                        let register = if plan.is_my {
+                        // A body's `my token` is its lexical, not a method, and
+                        // so is its `our token` (#24695).
+                        let register = if plan.is_my || plan.is_our {
                             Self::register_lexical_token_decl
                         } else {
                             Self::register_token_decl
@@ -422,7 +423,6 @@ impl Interpreter {
                         }
                         self.apply_regex_is_traits(super::regex_traits::TraitedRegex {
                             name: plan.name.as_str(),
-                            param_defs: &plan.param_defs,
                             body: &plan.raw_body,
                             source_line: plan.source_line,
                             traits: &plan.custom_traits,

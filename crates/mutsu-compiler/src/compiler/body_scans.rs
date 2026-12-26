@@ -720,6 +720,12 @@ impl<'ast> Visit<'ast> for TypeAliasScan {
                 self.out.push((n.clone(), n));
             }
         }
+        // So does a type of that spelling a `use` imports.
+        if let Stmt::Use { module, tags, .. } = stmt {
+            for name in super::Compiler::imported_native_type_names(module, tags) {
+                self.out.push((name.clone(), name));
+            }
+        }
         if let Stmt::VarDecl {
             name,
             expr: Expr::BareWord(target),

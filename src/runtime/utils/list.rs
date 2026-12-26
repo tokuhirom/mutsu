@@ -74,6 +74,21 @@ pub(crate) fn value_to_list_for_receiver(val: &Value) -> Vec<Value> {
     value_to_list(&bare)
 }
 
+/// The items of a finite Range, as a List. `None` for any other value.
+// Cost: O(n), n = the items of the Range; O(1) for another value.
+pub(crate) fn finite_range_list(value: &Value) -> Option<Value> {
+    let is_range = matches!(
+        value.view(),
+        ValueView::Range(..)
+            | ValueView::RangeExcl(..)
+            | ValueView::RangeExclStart(..)
+            | ValueView::RangeExclBoth(..)
+            | ValueView::GenericRange { .. }
+    );
+    (is_range && !crate::builtins::methods_0arg::is_infinite_range(value))
+        .then(|| Value::array(value_to_list(value)))
+}
+
 /// The list-iteration methods `Hash`/`Map` and the QuantHashes (`Set`/`Bag`/
 /// `Mix` and their mutable forms) inherit from `Any`, which defines each as
 /// `self.list.METHOD`: on such a receiver the invocant IS its list of Pairs.

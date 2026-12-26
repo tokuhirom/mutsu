@@ -1363,6 +1363,19 @@ impl Interpreter {
             && !element_share
             && matches!(bind_sources.as_slice(),
                 [Some(name)] if name.starts_with(['@', '%']) && !name.contains('\0'));
+        // Each slot of a slice takes an element of the source, container
+        // included: `%h<a b> := @a` leaves `@a` itself alone.
+        let element_cells =
+            (bind_mode && !element_share && idx_is_slice && bind_sources.len() <= 1)
+                .then(|| Self::array_element_cells(&val.clone().into_deref().into_descalarized()))
+                .flatten();
+        let val = match element_cells {
+            Some(cells) => {
+                bind_sources.clear();
+                Value::array(cells)
+            }
+            None => val,
+        };
         let mut val = if bind_mode
             && !idx_is_slice
             && !matches!(idx.view(), ValueView::LazyList(_))
@@ -6180,8 +6193,7 @@ impl Interpreter {
         // payload and promote the deep leaf element to a first-class
         // `ContainerRef` cell shared with the source variable (Phase 2 Stage 2,
         // the symmetric form of RHS element binding). Only a plain scalar source
-        // is handled here; an indexed element source (`:= $b[j]`, encoded with
-        // `\0idx\0`) is a separate slice. A cell survives COW of any enclosing
+        // is handled here; an element source is handled below. A cell survives COW of any enclosing
         // container, so a later write to either side reaches the other — which
         // the old `BOUND_ARRAY_REF_SENTINEL` by-name back-reference lost at depth.
         // Whether this is a `:=` at all is the MARKER's presence, not
@@ -6203,6 +6215,18 @@ impl Interpreter {
                 }
                 self.promote_bind_source_cell(name, val.clone())
             });
+        // An element source (`:= @a[0]`) came with its container; a missing
+        // element (`:= %g<k>`) with a reference to its place, which a cell of
+        // its own holds until a store creates it.
+        if is_bind_value && bind_cell.is_none() {
+            bind_cell = match val.view() {
+                ValueView::ContainerRef(cell) => Some(cell.clone()),
+                ValueView::HashEntryRef { .. } => Some(crate::gc::Gc::new(
+                    crate::value::ContainerCell::new(val.clone()),
+                )),
+                _ => None,
+            };
+        }
         // ADR-0040 slice 4: the leaf of a 3+-level chain is an element store
         // like any other (see the two-level op's hook above). A `:=` bind keeps
         // its bare source value, and a slice/junction innermost subscript is
@@ -7689,6 +7713,22 @@ pub(crate) fn object_hash_key_value(idx: &Value) -> Value {
     // `Scalar`/itemized-kind wrapper -- neither looks through the other.
     let once = idx.clone().deref_container().deitemize_element();
     once.deref_container().deitemize_element()
+}
+
+/// Record `key` as the key object of the entry the object hash `hash` files
+/// under `which`, for a store that writes the entry itself in place.
+// Cost: O(n) expected, n = length of `which`.
+pub(crate) fn note_object_key(
+    hash: &crate::gc::Gc<crate::value::HashData>,
+    which: &str,
+    key: &Value,
+) {
+    // SAFETY: aliased in-place mutation of a shared hash, so that every holder
+    // sees the entry; no borrow of its map is live here.
+    let data = unsafe { crate::value::gc_contents_mut(hash) };
+    data.original_keys
+        .get_or_insert_with(ValueMap::default)
+        .insert(which.to_string(), object_hash_key_value(key));
 }
 
 /// Drop an original-object key when its QuantHash element is removed.

@@ -119,7 +119,7 @@ impl Interpreter {
     /// class Node { has Node %.children }`) is recorded while the class is
     /// still being composed.
     // Cost: O(1) expected, one env walk of the type-only key.
-    fn lexical_type_binding_storage(&self, name: Symbol) -> Option<Symbol> {
+    pub(crate) fn lexical_type_binding_storage(&self, name: Symbol) -> Option<Symbol> {
         if !crate::symbol::may_have_lexical_storage(name) || crate::qualified::is_qualified(name) {
             return None;
         }

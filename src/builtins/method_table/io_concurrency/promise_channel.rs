@@ -223,9 +223,9 @@ fn break_reason(i: &mut Interpreter, reason: &Value) -> Value {
 
 /// `Promise.cause`.
 // Cost: O(1).
-fn promise_cause(_: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
+fn promise_cause(interp: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
     let shared = promise(t)?;
-    Some(Interpreter::promise_cause(&shared))
+    Some(interp.promise_cause(&shared))
 }
 
 /// `Promise.Bool`: whether the promise is resolved.

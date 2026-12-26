@@ -123,7 +123,7 @@ impl Interpreter {
     // Cost: O(r), r = the value's length; a pattern's parse is cached by its
     // source.
     pub(in crate::runtime) fn var_interp_target(
-        &self,
+        &mut self,
         name: &str,
         assertion: bool,
         caps: &RegexCaptures,
@@ -166,6 +166,14 @@ impl Interpreter {
         if val.is_none() && name.starts_with('*') {
             return VarInterpTarget::End(None);
         }
+        // An object is the string its `Str` gives.
+        let val = match val {
+            Some(v) => match self.object_as_regex_text(v) {
+                Some(text) => Some(text),
+                None => return VarInterpTarget::End(None),
+            },
+            None => None,
+        };
         if assertion {
             return self.var_assertion_target(val, ignore_case);
         }

@@ -239,9 +239,23 @@ impl Interpreter {
         value: &Value,
         coercion: &str,
     ) -> Result<(), RuntimeError> {
-        let ValueView::Instance { class_name, .. } = value.view() else {
+        let ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } = value.view()
+        else {
             return Ok(());
         };
+        // `Dateish` has a `Real` and an `Int`, which a derived class inherits.
+        let is_dateish = {
+            let attributes = attributes.as_map();
+            crate::value::temporal_core::is_date(&attributes)
+                || crate::value::temporal_core::is_datetime(&attributes)
+        };
+        if is_dateish {
+            return Ok(());
+        }
         let class = class_name.resolve();
         if !self.types.user_declared_classes.contains(class.as_str())
             || self.has_user_method(&class, coercion)
