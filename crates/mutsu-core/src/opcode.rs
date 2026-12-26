@@ -2372,6 +2372,15 @@ pub enum OpCode {
     /// `name_idx` is the constant-pool index of the variable name; `slot` is
     /// its compiler-resolved local, when one exists. Emitted for `@a = $var`.
     ItemizeVar { name_idx: u32, slot: Option<u32> },
+    /// The operand of `Z` or `X` on top of the stack, a list literal of the one
+    /// thing written there: that List when it is one item in a container
+    /// (`$x`, `@a[0]`), which the rows then hold, else what it holds.
+    /// `variable` names the `$` variable, which has no container when it was
+    /// bound to a list.
+    ListInfixItem {
+        variable: Option<u32>,
+        slot: Option<u32>,
+    },
     /// Wrap the top-of-stack value in a Scalar container.
     /// Used for `my $ = expr` (anonymous scalar) in argument position,
     /// so the anonymous container is preserved in immutable List contexts.
@@ -11973,36 +11982,39 @@ impl CompiledCode {
     /// [`Self::may_capture_outer_vars`].
     // Cost: O(n), n = ops.
     /// Whether this chunk builds a closure (a nested sub, pointy block or
-    /// block closure), reaches a routine by name (a call, `&name`, a bare
-    /// word, a lexical-import site) other than the dispatch keywords that
-    /// work on the running dispatch frame, or has a constant naming `name`
-    /// (bare or as `&name`): any of these could reach a routine through a
-    /// name its declaring scope answers rather than the running frame.
-    // Cost: O(ops + constants).
-    pub fn makes_closure_or_names(&self, name: &str) -> bool {
+    /// block closure), has a constant naming `name` (bare or as `&name`), or
+    /// reaches a routine or a term by a name (a call, `&g`, a bare word, a
+    /// user operator) that `declared` says its declaring scope binds: any of
+    /// these could be answered by that scope rather than the running frame.
+    /// A lexical-import site answers from the chain the chunk holds, and the
+    /// op it guards is asked about like any other.
+    // Cost: O(ops + constants), plus `declared` once per such op.
+    pub fn makes_closure_or_reaches(&self, name: &str, declared: impl Fn(&str) -> bool) -> bool {
+        // The dispatch keywords work on the running dispatch frame.
         const DISPATCH_KEYWORDS: [&str; 6] = [
             "callsame", "nextsame", "callwith", "nextwith", "samewith", "lastcall",
         ];
-        let by_name = |idx: u32| {
-            !matches!(self.constants.get(idx as usize).map(Value::view),
-                Some(ValueView::Str(s)) if DISPATCH_KEYWORDS.contains(&s.as_str()))
+        let constant = |idx: u32| match self.constants.get(idx as usize).map(Value::view) {
+            Some(ValueView::Str(s)) => Some(s),
+            _ => None,
+        };
+        let reaches = |idx: u32| {
+            constant(idx)
+                .is_none_or(|s| !DISPATCH_KEYWORDS.contains(&s.as_str()) && declared(s.as_str()))
         };
         self.ops.iter().any(|op| match op {
             OpCode::MakeAnonSub(..)
             | OpCode::MakeAnonSubParams(..)
             | OpCode::MakeLambda(..)
-            | OpCode::MakeBlockClosure(..)
-            | OpCode::LexImportCall { .. }
-            | OpCode::LexImportInfix { .. }
-            | OpCode::LexImportMeta { .. }
-            | OpCode::LexImportBuiltinOp { .. }
-            | OpCode::CallFuncNamed { .. }
-            | OpCode::InfixFunc { .. }
-            | OpCode::GetCodeVar(_)
-            | OpCode::GetBareWord(..)
-            | OpCode::GetBareWordOverScalar(..) => true,
-            OpCode::CallFunc { name_idx, .. } | OpCode::CallOnCodeVar { name_idx, .. } => {
-                by_name(*name_idx)
+            | OpCode::MakeBlockClosure(..) => true,
+            OpCode::CallFunc { name_idx, .. }
+            | OpCode::CallFuncNamed { name_idx, .. }
+            | OpCode::CallOnCodeVar { name_idx, .. }
+            | OpCode::GetCodeVar(name_idx)
+            | OpCode::GetBareWord(name_idx, _)
+            | OpCode::GetBareWordOverScalar(name_idx, _) => reaches(*name_idx),
+            OpCode::InfixFunc { name_idx, .. } => {
+                constant(*name_idx).is_none_or(|op| declared(&format!("infix:<{}>", op.as_str())))
             }
             _ => false,
         }) || self.constants.iter().any(|c| {
@@ -18600,14 +18612,14 @@ impl FastParamCheck {
     }
 
     /// How many slurpies end the signature `defs` in a shape the
-    /// positional-light bind fills itself: a plain `*@r`, a plain `*%o`, or
-    /// both in that order, or a plain `|c`, after required positionals only. `None` when the
+    /// positional-light bind fills itself: a plain `*@r` or `+@r`, a plain
+    /// `*%o`, or both in that order, or a plain `|c`, after required positionals only. `None` when the
     /// signature has a slurpy of any other kind or place.
     ///
     /// Plain means what it does for [`Self::light_aggregate_sigil`].
     // Cost: O(p), p = parameters.
     pub fn light_trailing_slurpies(defs: &[ParamDef]) -> Option<usize> {
-        let first = defs.iter().position(|pd| pd.slurpy)?;
+        let first = defs.iter().position(|pd| pd.slurpy || pd.onearg)?;
         let (fixed, tail) = defs.split_at(first);
         if fixed
             .iter()
@@ -18616,10 +18628,24 @@ impl FastParamCheck {
             return None;
         }
         let plain = Self::is_plain_slurpy;
+        let list = |pd| plain(pd, '@') || Self::is_plain_onearg(pd);
         match tail {
-            [one] if plain(one, '@') || plain(one, '%') || Self::is_plain_capture(one) => Some(1),
-            [list, hash] if plain(list, '@') && plain(hash, '%') => Some(2),
+            [one] if list(one) || plain(one, '%') || Self::is_plain_capture(one) => Some(1),
+            [first, hash] if list(first) && plain(hash, '%') => Some(2),
             _ => None,
+        }
+    }
+
+    /// Whether `pd` is a `+@x` that is plain as [`Self::light_aggregate_sigil`]
+    /// means it. The parser records a routine's as an `@x` with `onearg`, a
+    /// block's with `slurpy` as well.
+    // Cost: O(1), plus a copy of such a parameter's definition.
+    pub fn is_plain_onearg(pd: &ParamDef) -> bool {
+        pd.onearg && !pd.double_slurpy && {
+            let mut bare = pd.clone();
+            bare.onearg = false;
+            bare.slurpy = false;
+            Self::light_aggregate_sigil(&bare) == Some('@')
         }
     }
 
@@ -19050,8 +19076,8 @@ pub struct CompiledFunction {
     pub package_routine_scoped_cache: std::sync::OnceLock<bool>,
     /// Memoized [`CompiledCode::reads_outer_vars`] of [`Self::code`].
     pub outer_var_reads_cache: std::sync::OnceLock<bool>,
-    /// Memoized [`CompiledCode::makes_closure_or_names`] of [`Self::code`]
-    /// for this routine's own name.
+    /// Memoized [`CompiledCode::makes_closure_or_reaches`] of [`Self::code`]
+    /// for this routine's own name and declaring scope.
     pub names_self_or_closes_cache: std::sync::OnceLock<bool>,
 }
 

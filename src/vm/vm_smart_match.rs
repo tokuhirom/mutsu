@@ -1030,7 +1030,7 @@ impl Interpreter {
         // Any ~~ Pair: call method named by pair key on the object, coerce result
         // to Bool, and compare with pair value coerced to Bool.
         // Per S03: ?."{X.key}" === ?X.value
-        // Exclude types with their own Pair smartmatch semantics (Hash checks key+value).
+        // Exclude types with their own Pair smartmatch semantics (Hash and the QuantHashes check key+value).
         // Both `Pair` (string-keyed) and `ValuePair` (`key => val`
         // literals are built as ValuePair) reach here.
         let pair_key_val = match right.view() {
@@ -1041,7 +1041,11 @@ impl Interpreter {
         if let Some((method_name, val)) = pair_key_val
             && !matches!(
                 left.view(),
+                // An associative looks the key up.
                 ValueView::Hash(_)
+                    | ValueView::Set(..)
+                    | ValueView::Bag(..)
+                    | ValueView::Mix(..)
                     // A Pair LHS has its own Pair-vs-Pair smartmatch (key AND value
                     // equality), NOT method-key dispatch — `("a"=>"b") ~~ ("a"=>"b")`
                     // must compare, not call method `a` on the left Pair.

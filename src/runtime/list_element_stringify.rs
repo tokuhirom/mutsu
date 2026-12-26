@@ -206,6 +206,8 @@ impl crate::Interpreter {
                 | ValueView::Package(_)
                 | ValueView::Nil
         ) || crate::runtime::builtin_method_wrap::str_is_wrapped()
+            // A regex warns and is its name, not its source.
+            || item.is_regex_shape()
             || Self::is_unrun_nested_seq(item)
             || Self::list_needs_interpreter(item, above)
             // A `Pair`/`Hash` element holding a `Proxy` renders its FETCHed
@@ -408,6 +410,8 @@ impl crate::Interpreter {
                 out.push(Value::str(crate::runtime::unbox_str_answer(&s)?));
             } else if let Some(text) = self.undefined_element_str(inner)? {
                 out.push(text);
+            } else if let Some(name) = self.regex_str_coercion(inner) {
+                out.push(name?);
             } else if Self::list_str_needs_interpreter(&item) {
                 out.push(self.resolve_list_stringifiers(&item, above)?);
             } else if item.is_pair_or_hash_value() && Self::holds_nested_proxy(&item) {

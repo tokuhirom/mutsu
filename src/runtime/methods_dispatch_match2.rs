@@ -559,8 +559,19 @@ impl Interpreter {
                 _ => value,
             });
         }
+        let by_args = extrema_by_args(args);
+        let target = mixin_iteration_target(target);
+        // The places of an associative, or of a Pair, are its keys.
+        if let Some(entries) = crate::builtins::associative_entries(&target)
+            .or_else(|| crate::builtins::pair_key_value(&target).map(|entry| vec![entry]))
+            && let (Some(adverb), rest) =
+                super::builtins_collection_extrema::extract_extrema_adverbs(&by_args)
+        {
+            let (by, _) = super::builtins_collection_extrema::split_by_argument(&rest);
+            return self.extremum_places(entries, by.as_ref(), method == "max", &adverb);
+        }
         let mut call_args = vec![self.quanthash_extremum_source(target)?];
-        call_args.extend(extrema_by_args(args));
+        call_args.extend(by_args);
         if method == "max" {
             self.builtin_max(&call_args)
         } else {

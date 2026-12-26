@@ -141,6 +141,63 @@ impl Interpreter {
         next_subscript_is_positional(code, ip) && self.holds_one_item(held)
     }
 
+    /// `ASSIGN-POS` on an object, a hash or a quant hash that has no such
+    /// method of its own: its one element is the container `place` names.
+    /// `None` for any other call.
+    // Cost: O(1) for another method; else as `holds_one_item`, plus O(k)
+    // indices.
+    pub(super) fn assign_to_one_item(
+        &mut self,
+        place: &crate::builtins::method_table::ReceiverPlace<'_>,
+        method: &str,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        if method != "ASSIGN-POS"
+            || place
+                .name()
+                .is_some_and(|name| name.starts_with(['@', '%']))
+        {
+            return None;
+        }
+        let held = place.value().deref_container().descalarize().clone();
+        let own = matches!(held.view(), ValueView::Instance { class_name, .. }
+            if self.has_user_method_including_role(class_name.as_str(), "ASSIGN-POS"));
+        if own || !self.holds_one_item(&held) {
+            return None;
+        }
+        crate::builtins::method_table::assign_only_element(self, place, args)
+    }
+
+    /// The answer of a `:delete` that `deleted` ran: a value whose elements
+    /// cannot be removed answers a Failure, in place of the operands above
+    /// `below`. A slice of `count` keys of a Map answers a List of them; one of
+    /// positions raises the error, as any other error is raised.
+    // Cost: O(1); O(k) for a refused slice, k = positions.
+    pub(super) fn answer_refused_removal(
+        &mut self,
+        deleted: Result<(), RuntimeError>,
+        below: usize,
+        count: Option<usize>,
+    ) -> Result<(), RuntimeError> {
+        match deleted {
+            Err(refused)
+                if refused.exception.is_none()
+                    && (refused.message.starts_with("Can not remove values ")
+                        || count.is_none()
+                            && refused.message.starts_with("Can not remove elements ")) =>
+            {
+                self.stack.truncate(below);
+                let failure = || RuntimeError::adhoc_failure(&refused.message);
+                self.stack.push(match count {
+                    Some(count) => Value::array((0..count).map(|_| failure()).collect()),
+                    None => failure(),
+                });
+                Ok(())
+            }
+            other => other,
+        }
+    }
+
     /// Whether `value` is a container of a defined value that is one item.
     // Cost: as `variable_is_its_element`.
     pub(super) fn is_one_item_container(&mut self, value: Option<&Value>) -> bool {
@@ -441,5 +498,17 @@ fn names_first_only(index: &Value) -> bool {
             .iter()
             .all(|at| matches!(at.deref_container().view(), ValueView::Int(0))),
         _ => false,
+    }
+}
+
+/// How many positions the subscript `index` of a slice names, or `None` for a
+/// single one.
+// Cost: O(1).
+pub(super) fn slice_length(index: &Value) -> Option<usize> {
+    match index.view() {
+        ValueView::Array(items, kind) if !kind.is_itemized() => Some(items.len()),
+        ValueView::Range(from, to) => Some(usize::try_from(to.saturating_sub(from) + 1).ok()?),
+        ValueView::RangeExcl(from, to) => Some(usize::try_from(to.saturating_sub(from)).ok()?),
+        _ => None,
     }
 }

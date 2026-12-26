@@ -262,7 +262,7 @@ impl Interpreter {
         let found = self.through_regex_wrappers(subject, routine, pos, move |me| {
             let found = scan(me, &pat, &text);
             let first = found.as_ref().and_then(|found| found.first()).map(|first| {
-                Value::make_match_object_full(
+                Value::make_match_object_full_visible(
                     first.from as i64,
                     first.to as i64,
                     &first.positional,

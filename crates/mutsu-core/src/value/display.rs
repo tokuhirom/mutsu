@@ -1011,28 +1011,17 @@ impl Value {
                 attributes,
                 ..
             } if class_name == crate::sym!("Instant") => {
-                let val = attributes
-                    .as_map()
-                    .get(crate::sym!("value"))
-                    .map(|v| v.to_f64())
-                    .unwrap_or(0.0);
-                format!("Instant:{}", val)
+                format!(
+                    "Instant:{}",
+                    seconds_text(attributes.as_map().get(crate::sym!("value")))
+                )
             }
             ValueView::Instance {
                 class_name,
                 attributes,
                 ..
             } if class_name == crate::sym!("Duration") => {
-                let val = attributes
-                    .as_map()
-                    .get(crate::sym!("value"))
-                    .map(|v| v.to_f64())
-                    .unwrap_or(0.0);
-                if val == val.floor() {
-                    format!("{}", val as i64)
-                } else {
-                    format!("{}", val)
-                }
+                seconds_text(attributes.as_map().get(crate::sym!("value")))
             }
             ValueView::Instance {
                 class_name,
@@ -1536,5 +1525,16 @@ fn generic_range_end_text(v: &Value) -> String {
         ValueView::Whatever | ValueView::HyperWhatever => "*".to_string(),
         ValueView::Num(n) if n.is_infinite() => "*".to_string(),
         _ => v.to_string_value(),
+    }
+}
+
+/// The seconds an `Instant` or a `Duration` holds, as text: the `Str` of its
+/// Rat, which is exact at any size.
+// Cost: O(d), d = digits of the value.
+fn seconds_text(seconds: Option<&Value>) -> String {
+    match seconds {
+        Some(v) if v.to_f64().is_finite() => v.to_string_value(),
+        Some(v) => v.to_f64().to_string(),
+        None => "0".to_string(),
     }
 }

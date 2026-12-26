@@ -242,9 +242,7 @@ impl Interpreter {
                 // Raku wraps a non-exception quit reason (a plain Str) in
                 // X::AdHoc, so a `QUIT { default { .message } }` handler works
                 // either way. Object instances (user exception classes like
-                // `my class OMGBears is Exception`) pass through untouched —
-                // `as_exception_value`'s name-based check cannot see `is
-                // Exception` ancestry, so gate on the value shape instead.
+                // `my class OMGBears is Exception`) pass through untouched.
                 let reason = args
                     .first()
                     .cloned()
@@ -252,7 +250,7 @@ impl Interpreter {
                 let reason = if matches!(reason.view(), ValueView::Instance { .. }) {
                     reason
                 } else {
-                    Self::as_exception_value(reason)
+                    crate::runtime::promise_errors::adhoc_of(reason)
                 };
                 // The on-demand body that owns this emitter is still running:
                 // deliver the quit after the values it emitted so far (#11237).

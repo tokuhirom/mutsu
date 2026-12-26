@@ -326,6 +326,20 @@ impl Interpreter {
         if binds && !mark.is_positional {
             self.hash_key_on_top_through_str()?;
         }
+        // The elements of an Array or Hash with roles mixed in are its own.
+        if binds
+            && let Some(at) = self.stack.len().checked_sub(2)
+            && let protocol = if mark.is_positional {
+                "AT-POS"
+            } else {
+                "AT-KEY"
+            }
+            && let target = self.stack[at].clone()
+            && let Some(storage) =
+                self.storage_behind_subscript(&target, mark.is_positional, protocol)
+        {
+            self.stack[at] = storage;
+        }
         if binds
             && let Some(cell) = match self.take_subscript_element_cell(mark.is_positional, true) {
                 Some(cell) => Some(cell),
@@ -751,6 +765,9 @@ impl Interpreter {
                     };
                     slice_of_cells(self.slice_key_cells(target, &nested, true)?, false)
                 }
+                // A range in a `$` is one index, its number of elements, which
+                // the ordinary read works out.
+                ValueView::Scalar(held) if is_positional && held.is_range() => return None,
                 // A `Whatever` element is a selection this producer does not
                 // make.
                 ValueView::Array(..) | ValueView::Whatever => return None,

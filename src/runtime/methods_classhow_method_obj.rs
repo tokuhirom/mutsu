@@ -77,7 +77,7 @@ impl Interpreter {
         }
         result.append(&mut delegated);
         if registry.has_composed_populate(class_name) {
-            result.push(self.make_native_method_object("POPULATE", "Any"));
+            result.push(self.composed_populate_object(class_name));
         }
         for method_name in &names[declared..] {
             self.push_class_method(class_name, *method_name, include_private, result);
@@ -144,7 +144,7 @@ impl Interpreter {
             }
         }
         if registry.has_composed_populate(class_name) {
-            result.push(self.make_native_method_object("POPULATE", "Any"));
+            result.push(self.composed_populate_object(class_name));
         }
     }
 
@@ -332,6 +332,31 @@ impl Interpreter {
         ))
     }
 
+    /// The `POPULATE` that composing `class_name` adds: a submethod of the
+    /// class itself, which `$method ~~ Method` tells from its methods.
+    // Cost: O(1) lookups; the first call per class parses the signature.
+    pub(super) fn composed_populate_object(&self, class_name: &str) -> Value {
+        use crate::value::signature;
+        let method =
+            self.make_native_method_object_ex_loc("POPULATE", class_name, false, None, None, None);
+        if let ValueView::Instance { attributes, .. } = method.view()
+            && let Some((params, returns)) =
+                super::builtin_method_sigs::signature_params("(Any:D $:: *%_)")
+        {
+            let mut params = params;
+            if let Some(invocant) = params.first_mut() {
+                invocant.type_constraint = Some(format!("{class_name}:D"));
+            }
+            let info = signature::param_defs_to_sig_info(&params, returns, signature::SigHome::Routine);
+            attributes.insert("signature", signature::make_signature_value(info, Some(self)));
+        }
+        super::methods_classhow_private_methods::stable_method_object(
+            method,
+            &format!("native:{class_name}"),
+            "POPULATE",
+        )
+    }
+
     /// What the table of built-in methods knows of `owner`'s `name`, written to
     /// its method object.
     // Cost: O(1) lookups; the first call per signature parses it.
@@ -510,7 +535,14 @@ impl Interpreter {
         // `Regex`, not `Method` (`raku -e 'grammar G { regex X {} }; say
         // G.^lookup("X").^name'` -> `Regex`) -- verified for all three
         // declarators, which are otherwise indistinguishable at this point.
-        let class_name = if is_regex { "Regex" } else { "Method" };
+        let class_name = if is_regex {
+            "Regex"
+        } else if name == "POPULATE" && !crate::sym_in!(Symbol::intern(owner), "Mu" | "Any") {
+            // The one that composing a class adds is its submethod.
+            "Submethod"
+        } else {
+            "Method"
+        };
         if is_regex && let Some(src) = self.types.token_declaration_source(owner, name) {
             attrs.insert("__mutsu_regex_source".to_string(), Value::str(src));
         }

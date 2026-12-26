@@ -275,6 +275,7 @@ impl OpCode {
             | OpCode::IndexBindValue
             | OpCode::DeitemizeZen
             | OpCode::ItemizeVar { .. }
+            | OpCode::ListInfixItem { .. }
             | OpCode::WrapScalar
             | OpCode::WrapTypedContainer { .. }
             | OpCode::NotThreaded

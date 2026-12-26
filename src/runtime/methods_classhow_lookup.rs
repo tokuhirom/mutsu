@@ -193,6 +193,9 @@ impl Interpreter {
         let mro = self.types.class_mro(&class_name_str);
         for (level, owner_sym) in mro.iter().enumerate() {
             let owner_str = owner_sym.as_str();
+            if method_name == "POPULATE" && self.types.registry().has_composed_populate(owner_str) {
+                return Some(self.composed_populate_object(owner_str));
+            }
             let mut lone_proto = false;
             let defs_all: Vec<MethodDef> = {
                 let registry = self.types.registry();

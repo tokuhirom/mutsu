@@ -102,7 +102,7 @@ pub(crate) use collections::list_transform::flat_defers_long_list;
 pub(crate) use collections::pair::{key as pair_key_row, value as pair_value_row};
 pub(crate) use collections::positional::is_native_array;
 pub(crate) use collections::sampling::callable_count as sampling_callable_count;
-pub(crate) use collections::seq::{nil_to_any_items, stored_element};
+pub(crate) use collections::seq::{nil_to_any, nil_to_any_items, stored_element};
 pub(crate) use collections::{
     any_enum_views, clone as collection_clone, lazy, list, list_aggregate, positional, quanthash,
     range, render as collection_render, render_names as collection_render_names,
@@ -134,7 +134,8 @@ pub(crate) use io_concurrency::promise_channel::{
 pub(crate) use io_concurrency::supplier_scheduler;
 pub(crate) use io_concurrency::systemic::names as systemic_names;
 pub(crate) use mutating::autoviv::{
-    appends_elements, containerless_type_object, vivifies_as_hash, vivifies_undefined_receiver,
+    appends_elements, assign_only_element, containerless_type_object, vivifies_as_hash,
+    vivifies_undefined_receiver,
 };
 pub(crate) use mutating::subscript_bind::{bind_key_in, binds_argument_source};
 pub(crate) use mutating::text::writes_receiver_value;
