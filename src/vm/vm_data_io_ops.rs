@@ -302,7 +302,7 @@ impl Interpreter {
             self.reify_gather_seq(value)?;
         }
         for value in &values {
-            self.reify_nested_map_grep_for_read(value)?;
+            self.reify_nested_for_text(value)?;
         }
         if !kind.renders_gist() {
             refuse_joined_junction(&values)?;

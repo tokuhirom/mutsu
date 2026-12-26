@@ -16,7 +16,7 @@ pub(super) const RATIONAL_ROLE_PRELUDE: &str = r#"
 role GLOBAL::Rational[::NuT = Int, ::DeT = Int] does Real {
     has NuT $.numerator = 0;
     has DeT $.denominator = 1;
-    method new(NuT \nu = 0, DeT \de = 1) {
+    method new(NuT \nu = 0, DeT \de = 1) is hidden-from-backtrace {
         my $gcd = (nu gcd de) || 1;
         my $n = nu div $gcd;
         my $d = de div $gcd;

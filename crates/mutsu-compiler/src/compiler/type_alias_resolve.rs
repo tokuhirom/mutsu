@@ -158,18 +158,29 @@ impl Compiler {
         else {
             return tc_idx;
         };
+        match self.written_type_text(tc, false) {
+            Some(written) => self.code.add_constant(Value::str(written)),
+            None => tc_idx,
+        }
+    }
+
+    /// `tc` with every lexical type in it spelled by its registered name, or
+    /// `None` when it names none. `parameterized`: also the name in front of
+    /// type arguments (`C` of `C[T]`), which a variable's type keeps as
+    /// spelled: `C[T]` of a class with its own `^parameterize` is registered
+    /// under that.
+    // Cost: O(w * s), w = words of `tc`, s = scope frames.
+    pub(super) fn written_type_text(&self, tc: &str, parameterized: bool) -> Option<String> {
         let is_separator =
             |c: char| matches!(c, '[' | ']' | '(' | ')' | '{' | '}' | ',' | ';' | ' ');
         let mut written = String::new();
         let mut renamed = false;
         for piece in tc.split_inclusive(is_separator) {
             let word = piece.trim_end_matches(is_separator);
-            // `C[T]` of a class with its own `^parameterize` is registered as
-            // spelled, so the name being parameterized stays.
-            let parameterized = piece.ends_with('[');
+            let kept = !parameterized && piece.ends_with('[');
             match self
                 .written_param_type(word)
-                .filter(|n| !parameterized && n.contains('\u{0}'))
+                .filter(|n| !kept && n.contains('\u{0}'))
             {
                 Some(registered) => {
                     let (base, _) = crate::value::missing_param::strip_type_smiley(word);
@@ -180,11 +191,15 @@ impl Compiler {
                 None => written.push_str(piece),
             }
         }
-        if renamed {
-            self.code.add_constant(Value::str(written))
-        } else {
-            tc_idx
-        }
+        renamed.then_some(written)
+    }
+
+    /// The constant a declaration's initializer is checked against: `tc` as
+    /// [`Self::written_type_constant`] spells it, like the variable's own type.
+    // Cost: O(w * s), w = words of `tc`, s = scope frames.
+    pub(super) fn checked_type_constant(&mut self, tc: &str) -> u32 {
+        let tc_idx = self.code.add_constant(Value::str(tc.to_string()));
+        self.written_type_constant(tc_idx)
     }
 
     /// The type a declaration's constraint `tc` names once its `constant`

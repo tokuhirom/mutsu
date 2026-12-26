@@ -102,12 +102,18 @@ impl crate::runtime::Interpreter {
             method,
             "list" | "head" | "tail" | "pairs" | "keys" | "kv" | "antipairs" | "Array" | "Slip"
                 | "flat" | "pick" | "roll" | "batch" | "combinations" | "permutations" | "cache"
-                | "end" | "minpairs" | "maxpairs" | "invert" | "pairup" | "reverse"
+                | "end" | "minpairs" | "maxpairs" | "invert" | "pairup" | "reverse" | "Supply"
+                | "eager" | "unique" | "repeated" | "squish" | "any" | "all" | "one" | "none"
+                | "fmt" | "skip"
         ) || !matches!(
             target.view(),
-            ValueView::Instance { .. } | ValueView::Whatever | ValueView::HyperWhatever
+            ValueView::Instance { .. }
+                | ValueView::Whatever
+                | ValueView::HyperWhatever
+                | ValueView::Promise(_)
+                | ValueView::Nil
         )
-            || !crate::runtime::types::value_is_defined(target)
+            || !(target.is_nil() || crate::runtime::types::value_is_defined(target))
             || !self
                 .classhow_mro_unhidden_names(target)
                 .iter()

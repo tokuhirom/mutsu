@@ -773,7 +773,11 @@ impl Compiler {
                     if preapply_default {
                         self.emit_state_store_into_defaulted(slot);
                     }
-                    self.emit_state_shape_mark(name, marks.shaped || !*has_initializer);
+                    self.emit_state_shape_mark(
+                        name,
+                        marks.shaped || !*has_initializer,
+                        default_trait_expr.is_some(),
+                    );
                     let ip = self.code.ops.len();
                     let key_sym = if let Some((guard_idx, key_sym)) = state_guard {
                         // A taken guard lands on the `StateVarInit` below.
@@ -880,7 +884,7 @@ impl Compiler {
                         && let Some(tc) = type_constraint
                         && !custom_traits.iter().any(|(t, _)| t == "default")
                     {
-                        let tc_idx = self.code.add_constant(Value::str(tc.clone()));
+                        let tc_idx = self.checked_type_constant(tc);
                         let name_idx = self.code.add_constant(Value::str(name.clone()));
                         self.code.emit(OpCode::TypeCheck(
                             tc_idx,
@@ -1220,7 +1224,7 @@ impl Compiler {
                             let tc_idx = self.code.add_constant(Value::str(tc.clone()));
                             self.emit_set_var_type(name, name_idx2, tc_idx, false);
                             // TypeCheck wraps the value on the stack for native types
-                            let tc_idx2 = self.code.add_constant(Value::str(tc.clone()));
+                            let tc_idx2 = self.checked_type_constant(&tc);
                             self.code
                                 .emit(OpCode::TypeCheck(tc_idx2, None, false, false));
                             // Now Dup the wrapped value and store
@@ -1318,7 +1322,7 @@ impl Compiler {
                                         let tc_idx = self.code.add_constant(Value::str(tc.clone()));
                                         self.emit_set_var_type(name, name_idx, tc_idx, false);
                                     }
-                                    let tc_idx = self.code.add_constant(Value::str(tc.clone()));
+                                    let tc_idx = self.checked_type_constant(tc);
                                     let display_name = format!("${}", name);
                                     let var_name_idx =
                                         self.code.add_constant(Value::str(display_name));
@@ -1529,6 +1533,7 @@ impl Compiler {
                         let tc_idx = self.code.add_constant(Value::str(tc.clone()));
                         self.emit_set_var_type(name, name_idx, tc_idx, false);
                         let var_name_idx = self.code.add_constant(Value::str(format!("${name}")));
+                        let tc_idx = self.checked_type_constant(tc);
                         self.code.emit(OpCode::TypeCheck(
                             tc_idx,
                             Some(var_name_idx),

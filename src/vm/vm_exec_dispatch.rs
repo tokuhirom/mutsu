@@ -1290,8 +1290,10 @@ impl Interpreter {
                     return Ok(());
                 }
                 // A slot-less declaration records the same binding kind as
-                // SetLocal, rather than a second container-identity marker.
-                let decl_readonly_kind = if self.vardecl_context().get()
+                // SetLocal, rather than a second container-identity marker. So
+                // does `$_ := 5`: a topic bound to a value is no variable.
+                let decl_readonly_kind = if (self.vardecl_context().get()
+                    || is_rebind && name == "_")
                     && was_scalar_bind
                     && !name.starts_with(['@', '%', '&'])
                 {
@@ -1660,6 +1662,10 @@ impl Interpreter {
                 if let Some(kind) = decl_readonly_kind {
                     self.lexicals.mark_readonly_sym_with(name_sym, kind);
                     val = Self::readonly_value_binding(val, kind);
+                } else if is_rebind && name == "_" {
+                    // The verdict of the topic's previous binding ends here; a
+                    // read-only source marks the name again below.
+                    self.lexicals.unmark_readonly_topic();
                 }
                 // Seat the `:=`-bound non-Scalar holder exactly as the
                 // SetLocal path does: an expression-position bind with no local
@@ -6810,33 +6816,13 @@ impl Interpreter {
                 } else {
                     val
                 };
-                // A CATCH of `fail` needs the full structured call stack. If
-                // this signal becomes a Failure instead, conversion moves the
-                // backtrace off the exception and onto the Failure.
-                let backtrace_val = self.build_backtrace_value();
-                let failure_origin = self.build_backtrace_string();
-                let current_line = self.current_source_line();
-                let current_file = self.current_source_file();
                 let mut err = self.runtime_error_from_exception_value(val, true);
                 if !lexically_in_routine {
                     err.control = None;
                 } else if err.is_fail() {
                     err.set_fail_in_routine_body();
                 }
-                // A direct CATCH sees the fail-site Backtrace. A soft Failure
-                // moves it off the exception in fail_error_to_failure_value.
-                if let Some(ref exc_box) = err.exception
-                    && let ValueView::Instance { attributes, .. } = exc_box.view()
-                {
-                    attributes.insert("backtrace".to_string(), backtrace_val);
-                    if let Some(line) = current_line {
-                        attributes.insert_if_absent("line".to_string(), Value::int(line as i64));
-                    }
-                    if let Some(ref file) = current_file {
-                        attributes.insert_if_absent("file".to_string(), Value::str_from(file));
-                    }
-                }
-                err.set_failure_original_backtrace(Some(failure_origin));
+                self.stamp_fail_site(&mut err);
                 return Err(err);
             }
             // Cost: O(1).
@@ -8213,9 +8199,9 @@ impl Interpreter {
             }
             // Cost: O(1) preload-scope snapshot plus the first load and its O(F) rollback, F =
             // registered routines; runs once per site.
-            OpCode::PreloadModule(name_idx) => {
+            OpCode::PreloadModule { name_idx, required } => {
                 self.sync_source_line(code, *ip);
-                self.exec_preload_module_op(code, *name_idx);
+                self.exec_preload_module_op(code, *name_idx, *required)?;
                 *ip += 1;
             }
             // Cost: O(p), p = repository specs added to the search path.

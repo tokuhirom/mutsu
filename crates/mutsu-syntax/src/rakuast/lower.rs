@@ -54,6 +54,7 @@ fn lower_normalized(names: &NameScope, node: &RakuAstNode) -> Result<Vec<Stmt>, 
     // A closure that names a code variable its block declares later sees it,
     // as after a parse (#18248).
     crate::parser::forward_code_vars::hoist_nested(&mut stmts);
+    crate::rakuast::inline_block_var::lower_program(&mut stmts);
     // The frame-reading `nqp::p6*` ops are placed on the tree, as after a parse.
     crate::parser::p6_frame_state::lower_program(&mut stmts);
     Ok(stmts)
@@ -4872,7 +4873,10 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
         RakuAstClass::TypeSubset => Ok(crate::ast::inline_subset_term::lower(lower_subset(
             names, node,
         )?)),
-        RakuAstClass::VarCompilerBlock => Ok(Expr::CodeVar("?BLOCK".to_string())),
+        RakuAstClass::VarCompilerBlock => {
+            crate::rakuast::inline_block_var::note_code_var("?BLOCK");
+            Ok(Expr::CodeVar("?BLOCK".to_string()))
+        }
         RakuAstClass::VarCompilerRoutine => Ok(Expr::CodeVar("?ROUTINE".to_string())),
         RakuAstClass::VarLexicalConstant => super::compiler_var::lower_pseudo_package(node),
         RakuAstClass::VarCompilerLookup

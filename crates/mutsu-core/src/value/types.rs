@@ -292,6 +292,8 @@ pub fn what_type_name(val: &Value) -> String {
         ValueView::Routine { .. } => crate::value::type_name::value_type_name(val).to_string(),
         ValueView::Regex(_) | ValueView::RegexWithAdverbs(_) => "Regex".to_string(),
         ValueView::Junction { .. } => "Junction".to_string(),
+        ValueView::Channel(_) => "Channel".to_string(),
+        ValueView::Promise(_) => "Promise".to_string(),
         ValueView::Slip(_) => "Slip".to_string(),
         ValueView::Uni(u) if !u.form.is_empty() => u.form.to_string(),
         ValueView::Uni(_) => "Uni".to_string(),

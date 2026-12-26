@@ -25,7 +25,7 @@ is $s3.List, (10, 20, 30), 'deferred Seq pulls its items on consumption';
 
 # No-arg Seq.new() is a pre-consumed Seq.
 my $s4 = Seq.new;
-is $s4.raku, 'Seq.new()', 'argless Seq.new is pre-consumed';
+is $s4.raku, '$(Seq.new())', 'argless Seq.new is pre-consumed';
 dies-ok { $s4.List }, 'consuming an already-consumed Seq dies';
 
 # A gather block produces a Seq that round-trips through .List.

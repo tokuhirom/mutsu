@@ -12,6 +12,20 @@ use crate::opcode::OpCode;
 use crate::value::HostValueExt;
 use crate::value::Value;
 
+/// Which of the compiler's sets held a term that a declaration of the same
+/// spelling hides ([`Compiler::hide_term`]).
+#[derive(Clone)]
+pub(super) struct HiddenTerm {
+    /// A sigil-less binding of the frame being compiled.
+    own: bool,
+    /// One of an enclosing frame.
+    outer: bool,
+    /// A constant of an enclosing frame.
+    constant: bool,
+    /// What that constant is, when it is known.
+    value: Option<Value>,
+}
+
 impl Compiler {
     // Cost: O(n) expected, n = candidate names in the caller's environment.
     pub fn seed_eval_outer_term_names(&mut self, names: impl Iterator<Item = String>) {
@@ -167,13 +181,53 @@ impl Compiler {
     /// resolution order.
     // Cost: O(|name|).
     pub(super) fn shadow_constant_with_lexical_type(&mut self, name: &str) {
-        if !(self.constant_vars_in_scope.contains(name) || self.outer_constant_names.contains(name))
-        {
-            return;
+        if self.hide_term(name) {
+            self.lexical_type_shadows.insert(name.to_string());
         }
-        self.constant_vars_in_scope.remove(name);
-        self.forget_constant(name);
-        self.lexical_type_shadows.insert(name.to_string());
+    }
+
+    /// Hide the sigil-less constant or binding `name` of the scopes around a
+    /// declaration of the same spelling, until its block ends. Returns whether
+    /// there was one. An enum's key needs no more: `GetBareWord` finds the
+    /// keys the running code sees ahead of any term.
+    // Cost: O(|name|).
+    pub(super) fn hide_term(&mut self, name: &str) -> bool {
+        let hidden = HiddenTerm {
+            own: self.sigilless_locals.remove(name),
+            outer: self.enclosing_sigilless.remove(name),
+            constant: self.enclosing_term_constants.remove(name),
+            value: self.outer_constant_values.remove(name),
+        };
+        let binding = hidden.own || hidden.outer || hidden.constant || hidden.value.is_some();
+        if binding {
+            self.hidden_terms.push((name.to_string(), hidden));
+        }
+        let constant = self.constant_vars_in_scope.remove(name);
+        if constant || self.outer_constant_names.contains(name) {
+            self.forget_constant(name);
+            return true;
+        }
+        binding
+    }
+
+    /// Leave a block that had `depth` entries of [`Compiler::hidden_terms`]
+    /// when it was entered: what its declarations hid is visible again.
+    // Cost: O(n), n = the declarations of the block that hid a term.
+    pub(super) fn restore_hidden_terms(&mut self, depth: usize) {
+        for (name, hidden) in self.hidden_terms.split_off(depth) {
+            if hidden.own {
+                self.sigilless_locals.insert(name.clone());
+            }
+            if hidden.constant {
+                self.enclosing_term_constants.insert(name.clone());
+            }
+            if let Some(value) = hidden.value {
+                self.outer_constant_values.insert(name.clone(), value);
+            }
+            if hidden.outer {
+                self.enclosing_sigilless.insert(name);
+            }
+        }
     }
 
     /// [`Self::shadow_constant_with_lexical_type`] for a `my enum` or a

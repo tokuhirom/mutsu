@@ -944,10 +944,7 @@ impl Interpreter {
     // Cost: O(1); the common case (no EVAL unit running) is one field test.
     pub(super) fn eval_unit_declaring_key(&self) -> Option<std::sync::Arc<str>> {
         let key = self.module.eval_unit_capture_key.as_ref()?;
-        (self.at_eval_unit_top_level()
-            && !self.module.module_load_active()
-            && !self.io.is_thread_clone())
-        .then(|| key.clone())
+        (self.at_eval_unit_top_level() && !self.module.module_load_active()).then(|| key.clone())
     }
 
     /// The `unit_lexicals` bucket the running routine's own captured free
@@ -3321,6 +3318,11 @@ impl Interpreter {
                     name_sym.unwrap_or_else(|| crate::qualified::known_symbol(name)),
                 )
         })
+            // A sub of an `EVAL` unit that is written in a routine captured
+            // the routine's variable in the unit's bucket.
+            && self
+                .active_unit_lexical_entry()
+                .is_none_or(|(_, cells)| !cells.contains_key(name))
     }
 
     /// Whether the running routine declares `name` and its frame binds it in
