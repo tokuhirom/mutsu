@@ -150,7 +150,7 @@ impl Interpreter {
         self.type_name_binding(name)
             .or_else(|| self.enum_bare_value(name))
             .or_else(|| Self::core_numeric_term(name))
-            .filter(|bound| !matches!(bound.view(), crate::value::ValueView::Package(_)))
+            .filter(|bound| !is_a_type(bound))
     }
 
     /// The value that `constraint`, the type of a variable or an attribute,
@@ -238,5 +238,16 @@ mod tests {
         assert!(!is_type_storage_key("NotFound"));
         assert!(!is_type_storage_key("\u{0}code-ran"));
         assert!(!is_type_storage_key(""));
+    }
+}
+
+/// Whether `bound` is a type object, one with a role mixed in included
+/// (`constant gp = CArray[Str]`).
+// Cost: O(m), m = nested mixins.
+fn is_a_type(bound: &Value) -> bool {
+    match bound.view() {
+        crate::value::ValueView::Package(_) => true,
+        crate::value::ValueView::Mixin(inner, _) => is_a_type(inner),
+        _ => false,
     }
 }

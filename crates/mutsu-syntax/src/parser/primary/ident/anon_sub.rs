@@ -1,7 +1,9 @@
 use crate::ast::Expr;
 use crate::parser::helpers::ws;
 use crate::parser::parse_result::{PResult, parse_char};
-use crate::parser::primary::misc::parse_block_body_routine_with_params;
+use crate::parser::primary::misc::{
+    parse_block_body_routine, parse_block_body_routine_with_params,
+};
 
 pub fn invocant_param_def() -> crate::ast::ParamDef {
     crate::ast::ParamDef {
@@ -223,6 +225,48 @@ pub fn parse_anon_sub_rest(
             custom_traits: traits.custom_traits.into(),
             is_whatever_code: false,
             declarator,
+        },
+    ))
+}
+
+/// The rest of a `sub ::` without a signature: its traits and its block.
+// Cost: the parse of the routine.
+pub(super) fn parse_null_named_sub(input: &str) -> PResult<'_, Expr> {
+    let (r, mut traits) = crate::parser::stmt::parse_sub_traits_pub(input)?;
+    crate::parser::stmt::decl::warn_repeated_routine(&traits.source_traits, input);
+    crate::parser::stmt::sub::refuse_on_non_operator(&traits, "sub", "", input)?;
+    if !r.starts_with('{') {
+        return Err(super::identifier_call::missing_block_error());
+    }
+    let return_type = traits.return_type.take();
+    let (r, mut body) = parse_block_body_routine(r)?;
+    traits.take_also(&mut body);
+    crate::ast::routine_trait::attach(&mut body, std::mem::take(&mut traits.source_traits));
+    // Without a signature the block has its own `@_`, which `AnonSubParams`
+    // (an empty signature) would refuse.
+    let plain = return_type.is_none() && traits.custom_traits.is_empty();
+    Ok((
+        r,
+        if plain {
+            Expr::AnonSub {
+                body,
+                is_rw: traits.is_rw,
+                is_raw: traits.is_raw,
+                is_block: false,
+                doc: Default::default(),
+            }
+        } else {
+            Expr::AnonSubParams {
+                params: Vec::new(),
+                param_defs: Vec::new(),
+                return_type,
+                body,
+                is_rw: traits.is_rw,
+                is_raw: traits.is_raw,
+                custom_traits: traits.custom_traits.into(),
+                is_whatever_code: false,
+                declarator: crate::ast::RoutineDeclarator::Sub,
+            }
         },
     ))
 }

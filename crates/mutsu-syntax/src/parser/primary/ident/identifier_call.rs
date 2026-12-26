@@ -3333,7 +3333,12 @@ fn start_block_placeholder_error(placeholder: &str) -> PError {
 // Cost: the parse of the routine.
 pub fn sub_after_keyword(rest: &str) -> Result<Option<(&str, Expr)>, PError> {
     let (r, _) = ws(rest)?;
+    let named = r;
     let r = strip_null_decl_name_marker(r);
+    // `sub :: is rw { }`: after the empty name a word can only be a trait.
+    if r.len() < named.len() && !r.starts_with(['{', '(']) {
+        return super::anon_sub::parse_null_named_sub(r).map(Some);
+    }
     if r.starts_with('{') {
         let (r, body) = parse_block_body_routine(r)?;
         // `sub { }` is a routine boundary (unlike bare blocks)
@@ -3404,27 +3409,33 @@ pub fn sub_after_keyword(rest: &str) -> Result<Option<(&str, Expr)>, PError> {
         // 'block'). A *named* forward sub without a body (`sub foo;`) is a
         // separate X::UnitScope::Invalid handled by the statement path, so
         // only fire here for the anonymous case.
-        let mut attrs = crate::ast::compile_error::ErrAttrs::new();
-        attrs.insert(
-            "what",
-            crate::ast::compile_error::ErrAttr::str("block".to_string()),
-        );
-        attrs.insert(
-            "message",
-            crate::ast::compile_error::ErrAttr::str("Missing block".to_string()),
-        );
-        let ex = crate::ast::compile_error::CompileError::make_instance(
-            Symbol::intern("X::Syntax::Missing"),
-            attrs,
-        );
-        return Err(PError::fatal_with_exception(
-            "X::Syntax::Missing: Missing block".to_string(),
-            Box::new(ex),
-        ));
+        return Err(missing_block_error());
     } else {
         return Err(PError::expected_at("anonymous sub body '{' or '('", r));
     }
     Ok(None)
+}
+
+/// `X::Syntax::Missing` for an anonymous `sub` without its block.
+// Cost: O(1).
+pub(super) fn missing_block_error() -> PError {
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert(
+        "what",
+        crate::ast::compile_error::ErrAttr::str("block".to_string()),
+    );
+    attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str("Missing block".to_string()),
+    );
+    let ex = crate::ast::compile_error::CompileError::make_instance(
+        Symbol::intern("X::Syntax::Missing"),
+        attrs,
+    );
+    PError::fatal_with_exception(
+        "X::Syntax::Missing: Missing block".to_string(),
+        Box::new(ex),
+    )
 }
 
 /// The comma-separated arguments of a `die` call, each one expression; a
