@@ -389,6 +389,11 @@ impl Interpreter {
             self.stack.push(storage);
             return self.exec_make_slip_op();
         }
+        // A gather, or a sequence generated as it is read, may never end.
+        if let Some(slip) = self.gather_slip(&val, true)? {
+            self.stack.push(slip);
+            return Ok(());
+        }
         // A deferred Seq (`Seq.new($iterator)`, `IO::Handle.lines`) must first
         // pull all elements from its source (ADR-0034), else `|$seq` yields
         // nothing. `|EXPR` steals the source like `.iterator`/`.list` (a

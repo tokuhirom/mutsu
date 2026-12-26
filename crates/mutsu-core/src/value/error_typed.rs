@@ -376,7 +376,11 @@ impl RuntimeError {
         symbol: Option<&str>,
         repr: &str,
     ) -> Self {
-        let got_type = crate::value::types::what_type_name(got_value);
+        let got_type = match got_value.view() {
+            // `what_type_name` answers `Array` for a List too.
+            ValueView::Array(_, kind) if !kind.is_real_array() => "List".to_string(),
+            _ => crate::value::types::what_type_name(got_value),
+        };
         // A package-scoped enum, a lexical type and an anonymous `where`
         // subset (`<anon>`) are named the way rakudo spells them (#9654,
         // ADR-0047), through the one display helper.

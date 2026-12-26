@@ -305,6 +305,26 @@ impl Interpreter {
             args[0] = elements;
             return self.builtin_subscript_adverb(&args);
         }
+        // An element that holds a Hash or an Array may arrive in its container
+        // (`$h<a><b>:p` with an `is Hash` `$h`).
+        if args.get(3).is_none_or(|name| name.is_nil())
+            && matches!(
+                args[0].view(),
+                ValueView::Scalar(_) | ValueView::ContainerRef(_)
+            )
+        {
+            let held = args[0].deref_container().descalarize().clone();
+            if matches!(held.view(), ValueView::Array(..) | ValueView::Hash(_)) {
+                let mut args = args.to_vec();
+                args[0] = held;
+                return self.builtin_subscript_adverb(&args);
+            }
+        }
+        // The elements of an `is Array` / `is Hash` instance are its storage's,
+        // which names no variable.
+        if let Some(answer) = self.storage_adverbs(args) {
+            return answer;
+        }
         let index = args[1].clone();
         // A user-declared `multi sub postcircumfix:<{ }>`/`<[ ]>` taking the
         // slice adverb as a named argument (`%m{ /x/ }:k` against
@@ -526,7 +546,8 @@ impl Interpreter {
         // reaches here.
         let assoc_instance: Option<Value> = if matches!(target.view(), ValueView::Instance { class_name, .. }
             if self.has_user_method(class_name.as_str(), "AT-KEY")
-                || self.overrides_hash_protocol(&target))
+                // Its class has an `EXISTS-KEY` or a `DELETE-KEY`.
+                || target.instance_has_hash_storage())
             // `my %m is Foo`: the role is mixed into a Hash, giving a Mixin.
             || (matches!(target.view(), ValueView::Mixin(..))
                 && self.types.mixin_composes_method(&target, "AT-KEY"))

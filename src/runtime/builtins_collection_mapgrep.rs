@@ -157,16 +157,9 @@ impl Interpreter {
         if let Some(ValueView::Bool(_)) = func.as_ref().map(Value::view) {
             return Err(RuntimeError::match_bool(".grep"));
         }
-        if args.len() == 1
-            && matches!(
-                args[0].view(),
-                ValueView::Int(_) | ValueView::Num(_) | ValueView::Str(_)
-            )
-        {
-            return Err(RuntimeError::typed_msg(
-                "X::Match::Bool",
-                "Cannot use Bool as Matcher with '.match'. Did you mean to use $_ ~~ ... instead?",
-            ));
+        // A matcher alone has nothing to look through.
+        if args.len() == 1 {
+            return Ok(Value::seq(Vec::new()));
         }
         if args.len() == 2 && crate::runtime::comb_regex_lazy::routes_to_method_form(&args[1]) {
             let mut method_args: Vec<Value> = func.into_iter().collect();

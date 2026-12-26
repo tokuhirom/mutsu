@@ -3288,6 +3288,21 @@ impl Interpreter {
                 self.stack.push(Value::NIL);
                 *ip += 1;
             }
+            // Cost: O(e), e = elements of the list taken apart.
+            OpCode::UnpackFits { min, max } => {
+                let value = self.stack.pop().unwrap_or(Value::NIL);
+                let fits = crate::runtime::unpack_check::unpack_fits(&value, *min, *max);
+                self.stack.push(Value::truth(fits));
+                *ip += 1;
+            }
+            // Cost: O(1) expected for a Pair or a Hash; else the value's `Capture`.
+            OpCode::UnpackNamed { name_idx, exists } => {
+                let value = self.stack.pop().unwrap_or(Value::NIL);
+                let name = code.constants[*name_idx as usize].as_str().unwrap_or("");
+                let part = self.unpack_named_part(&value, name, *exists)?;
+                self.stack.push(part);
+                *ip += 1;
+            }
             // Cost: O(e), e = elements of a Slip operand (copied into a Seq); O(1) otherwise.
             OpCode::DeSlip => {
                 // A `.Slip`/`slip(...)` VALUE handed to a `**@`-slurpy consumer

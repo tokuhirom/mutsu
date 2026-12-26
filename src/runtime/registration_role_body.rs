@@ -212,6 +212,9 @@ impl Interpreter {
         // binds: what a default can never fit is decided for a core type.
         if let Some(constraint) = decl.type_constraint.as_deref()
             && crate::known_types::is_known_type_constraint(constraint)
+            // A native one is unboxed when a class composes the role.
+            && (decl.default_is_trait
+                || !crate::native_types::is_native_array_element_type(constraint))
             && !cx.type_params.iter().any(|p| p.trim_start_matches(':') == constraint)
         {
             self.validate_static_attribute_default(

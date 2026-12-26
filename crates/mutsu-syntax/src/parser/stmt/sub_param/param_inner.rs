@@ -53,15 +53,22 @@ pub fn reject_shape_in_parens(input: &str, rest: &str, p: &ParamDef) -> Result<(
             head.ends_with(['$', '@', '%', '&']).then_some(at)
         });
     match glued {
-        Some(at) => Err(PError::fatal_at(
-            "X::Comp::AdHoc: Shape declaration with () is reserved;\n  \
-             please use whitespace if you meant a subsignature for unpacking,\n  \
-             or use the :() form if you meant to add signature info to the function's type"
-                .to_string(),
-            &input[at..],
-        )),
+        Some(at) => Err(reserved_shape(&input[at..])),
         None => Ok(()),
     }
+}
+
+/// The refusal of the `(` that `at` starts with, tight behind the name of a
+/// parameter.
+// Cost: O(1).
+pub fn reserved_shape(at: &str) -> PError {
+    PError::fatal_at(
+        "X::Comp::AdHoc: Shape declaration with () is reserved;\n  \
+         please use whitespace if you meant a subsignature for unpacking,\n  \
+         or use the :() form if you meant to add signature info to the function's type"
+            .to_string(),
+        at,
+    )
 }
 
 /// Where the parameter `p`, read from `input` up to `rest`, was written: all

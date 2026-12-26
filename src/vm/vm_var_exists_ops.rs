@@ -92,6 +92,21 @@ impl Interpreter {
             if let Some(view) = Self::aggregate_current_view(&self.stack[n - 2]) {
                 self.stack[n - 2] = view;
             }
+            // The elements of an `is Array` / `is Hash` instance are its
+            // storage's (`$h<a>:exists:kv`).
+            if adverb_bits != 0 && kind != SubscriptKind::Unknown {
+                let positional = kind == SubscriptKind::Positional;
+                let protocol = if positional {
+                    "EXISTS-POS"
+                } else {
+                    "EXISTS-KEY"
+                };
+                let target = self.stack[n - 2].clone();
+                if let Some(storage) = self.storage_behind_subscript(&target, positional, protocol)
+                {
+                    self.stack[n - 2] = storage;
+                }
+            }
             // A lazy-tailed array reifies the indices asked about
             // (ADR-19760).
             let (target, index) = (self.stack[n - 2].clone(), self.stack[n - 1].clone());

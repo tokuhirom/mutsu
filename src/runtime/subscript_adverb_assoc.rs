@@ -30,22 +30,6 @@ impl Interpreter {
         (!self.declares_hash_protocol(class_name.as_str())).then_some(storage)
     }
 
-    /// Whether `target` is an instance of a class that `is Hash` and declares
-    /// a method of the subscript protocol itself.
-    // Cost: O(d), d = the class's MRO.
-    pub(super) fn overrides_hash_protocol(&mut self, target: &Value) -> bool {
-        let ValueView::Instance {
-            class_name,
-            attributes,
-            ..
-        } = target.view()
-        else {
-            return false;
-        };
-        attributes.contains_key(crate::symbol::wk::hash_storage())
-            && self.declares_hash_protocol(class_name.as_str())
-    }
-
     /// Whether `class_name` declares or composes `AT-KEY`, `EXISTS-KEY` or
     /// `DELETE-KEY`.
     // Cost: O(d), d = the class's MRO.

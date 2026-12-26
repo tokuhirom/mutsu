@@ -1496,10 +1496,8 @@ impl Interpreter {
                 let mut values = self.assignment_rhs_values(&val)?.into_iter();
                 let mut assigned = Vec::with_capacity(keys.len());
                 for key in keys {
-                    // A key past the end of the values gets `Nil`, which
-                    // stores what the hash holds for an unset element.
-                    let value = values.next().unwrap_or(Value::NIL);
-                    let args = [key, value.clone()];
+                    // A key without a value gets the element default, as `Nil` does.
+                    let args = [key, values.next().unwrap_or(Value::NIL)];
                     let stored = match self.try_hash_storage_delegate_mut(
                         &var_name,
                         &inst,
@@ -1517,8 +1515,7 @@ impl Interpreter {
                     let Some(stored) = stored else {
                         break;
                     };
-                    stored?;
-                    assigned.push(value);
+                    assigned.push(stored?);
                 }
                 if !assigned.is_empty() {
                     self.stack.push(Value::array(assigned));

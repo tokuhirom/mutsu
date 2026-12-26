@@ -125,11 +125,7 @@ pub(crate) fn array_pos_late(
         // Cost: O(1) expected (bounds check plus an `initialized` HashSet
         // probe; a sparse array is stored densely, as in Rakudo).
         (ArrayPosMethod::Exists, [idx]) => {
-            let index = match idx.view() {
-                ValueView::Int(i) if i >= 0 => Some(i as usize),
-                ValueView::Num(f) if f >= 0.0 => Some(f as usize),
-                _ => None,
-            };
+            let index = super::methods::pos_index(idx);
             // An in-range slot may still be a hole — a deleted element or
             // an unassigned gap — and reporting those as existing made
             // `:exists` disagree with itself once it started dispatching
@@ -145,11 +141,7 @@ pub(crate) fn array_pos_late(
             if is_native {
                 return Some(Err(RuntimeError::new("Cannot bind to a natively typed array")));
             }
-            let index = match idx.view() {
-                ValueView::Int(i) if i >= 0 => Some(i as usize),
-                ValueView::Num(f) if f >= 0.0 => Some(f as usize),
-                _ => None,
-            };
+            let index = super::methods::pos_index(idx);
             let Some(index) = index else {
                 return Some(Err(RuntimeError::new("Cannot BIND-POS with a negative index")));
             };

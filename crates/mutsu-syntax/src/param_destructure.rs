@@ -152,6 +152,39 @@ fn apply_coercion(sub: &crate::ast::ParamDef, value: Expr) -> Expr {
     }
 }
 
+/// The read of the named part `key` that an `is rw` parameter aliases: the
+/// container the accessor or the element read answers, decided at run time
+/// (`$_.^can("key") ?? $_.key !! $_<key>`).
+// Cost: O(|key|).
+fn accessor_or_element(target_name: &str, key: &str) -> Expr {
+    let method_call = Expr::MethodCall {
+        target: Box::new(Expr::Var(target_name.to_string())),
+        name: Symbol::intern(key),
+        args: Vec::new(),
+        modifier: None,
+        quoted: false,
+        sugar: false,
+    };
+    let hash_lookup = Expr::Index {
+        target: Box::new(Expr::Var(target_name.to_string())),
+        index: Box::new(Expr::Literal(crate::ast::Literal::str(key.to_string()))),
+        is_positional: false,
+        spelling: Default::default(),
+    };
+    Expr::Ternary {
+        cond: Box::new(Expr::MethodCall {
+            target: Box::new(Expr::Var(target_name.to_string())),
+            name: Symbol::intern("can"),
+            args: vec![Expr::Literal(crate::ast::Literal::str(key.to_string()))],
+            modifier: Some('^'),
+            quoted: false,
+            sugar: false,
+        }),
+        then_expr: Box::new(method_call),
+        else_expr: Box::new(hash_lookup),
+    }
+}
+
 /// Unpack the value bound to `target_name` into the sub-signature's lexicals,
 /// appending to `bind_stmts` the check that the value fits the sub-signature
 /// and one statement per sub-parameter.
@@ -180,11 +213,9 @@ fn unpack_binds(
             continue;
         }
         if sub.named {
-            // Named destructuring `:$key` binds via the accessor method
-            // when the object provides one (Pair.key/.value, object
-            // attribute readers), otherwise by hash key (Hash/Map, which
-            // have no method named after an arbitrary key). Decide at
-            // runtime: `$_.^can("key") ?? $_.key !! $_<key>`.
+            // Named destructuring `:$key` binds the named argument `key` of
+            // the value's Capture: a Pair's part, a Hash's element, an
+            // object's public attribute.
             //
             // A scalar named sub-param `:$curi` stores its name sigil-
             // stripped ("curi"), but an `@`/`%` named sub-param `:@dists`
@@ -194,58 +225,16 @@ fn unpack_binds(
             // the sigil is kept only for the bind target below so the
             // value lands in an `@`/`%` container.
             let lookup_name = named_lookup_name(&sub.name);
-            let method_call = Expr::MethodCall {
-                target: Box::new(Expr::Var(target_name.to_string())),
-                name: Symbol::intern(&lookup_name),
-                args: Vec::new(),
-                modifier: None,
-                quoted: false,
-                sugar: false,
-            };
-            let hash_lookup = Expr::Index {
-                target: Box::new(Expr::Var(target_name.to_string())),
-                index: Box::new(Expr::Literal(crate::ast::Literal::str(lookup_name.clone()))),
-                is_positional: false,
-                spelling: Default::default(),
-            };
-            let method_result = Expr::Ternary {
-                cond: Box::new(Expr::MethodCall {
-                    target: Box::new(Expr::Var(target_name.to_string())),
-                    name: Symbol::intern("can"),
-                    args: vec![Expr::Literal(crate::ast::Literal::str(lookup_name.clone()))],
-                    modifier: Some('^'),
-                    quoted: false,
-                    sugar: false,
-                }),
-                then_expr: Box::new(method_call),
-                else_expr: Box::new(hash_lookup),
+            let method_result = if sub.traits.iter().any(|t| t == "rw" || t == "raw") {
+                accessor_or_element(target_name, &lookup_name)
+            } else {
+                crate::unpack_check::named_part_expr(target_name, &lookup_name, false)
             };
             let method_result = apply_coercion(sub, method_result);
             // Whether the value's Capture carries this named argument at all
             // (`\(:key, :value)` for a Pair, the pairs of a Hash, the public
             // attributes of an object) — what a default or a `!` keys off.
-            let passed = || Expr::MethodCall {
-                target: Box::new(Expr::MethodCall {
-                    target: Box::new(Expr::MethodCall {
-                        target: Box::new(Expr::Var(target_name.to_string())),
-                        name: Symbol::intern("Capture"),
-                        args: Vec::new(),
-                        modifier: None,
-                        quoted: false,
-                        sugar: false,
-                    }),
-                    name: Symbol::intern("hash"),
-                    args: Vec::new(),
-                    modifier: None,
-                    quoted: false,
-                    sugar: false,
-                }),
-                name: Symbol::intern("EXISTS-KEY"),
-                args: vec![Expr::Literal(crate::ast::Literal::str(lookup_name.clone()))],
-                modifier: None,
-                quoted: false,
-                sugar: false,
-            };
+            let passed = || crate::unpack_check::named_part_expr(target_name, &lookup_name, true);
             if sub.required {
                 bind_stmts.push(Stmt::Expr(Expr::Ternary {
                     cond: Box::new(passed()),
