@@ -952,6 +952,27 @@ impl Interpreter {
         chain
     }
 
+    /// [`Self::eval_lexical_import_chain`] for the `EVAL` call running now:
+    /// the sets around that call, where the code has other `EVAL`s outside
+    /// them (`{ use M; try EVAL $a }; EVAL $b`).
+    // Cost: O(s + e), s = open import scopes' sets, e = the code's EVAL site chains.
+    pub(crate) fn eval_call_import_chain(&self) -> Vec<Symbol> {
+        let known = self.eval_lexical_import_chain();
+        let [scope] = self.eval_scope_names() else {
+            return known;
+        };
+        if self.running_module_mainline() {
+            return known;
+        }
+        let mut chain = self.frame_import_sets();
+        for set in scope.import_chain.iter().chain(&known) {
+            if !chain.contains(set) {
+                chain.push(*set);
+            }
+        }
+        chain
+    }
+
     /// Whether an open block's `use` bound the routine `name` lexically, for
     /// the sets an `EVAL` running now starts inside.
     // Cost: O(s), s = open import scopes' sets.

@@ -530,6 +530,36 @@ impl Interpreter {
                     Err(e) => Err(e),
                 }
             }
+            PipeAdaptor::Toggle {
+                tests,
+                turn,
+                current,
+                on,
+            } => {
+                if current.is_none() {
+                    *current = self.pull_source_element(tests, *turn)?;
+                }
+                // With no condition left the switch stays as it is, and
+                // nothing comes any more once it is off.
+                if current.is_none() && !*on {
+                    return Ok(AdaptorStep::finished(idx));
+                }
+                let Some(elem) = self.pull_source_element(source, idx)? else {
+                    return Ok(AdaptorStep::finished(idx));
+                };
+                if let Some(test) = current.clone() {
+                    let verdict = self.call_sub_value(test, vec![elem.clone()])?;
+                    // A block ending in a regex literal (`{ /foo/ }`) matches
+                    // it against its topic.
+                    let verdict = self.eval_predicate_truthy(&verdict)?;
+                    if verdict != *on {
+                        *on = verdict;
+                        *turn += 1;
+                        *current = None;
+                    }
+                }
+                Ok(one(if *on { vec![elem] } else { Vec::new() }, idx + 1))
+            }
             PipeAdaptor::Zip { operands, combine } => {
                 // Every column is read in each round, also in the one that
                 // ends the zip, as rakudo does.

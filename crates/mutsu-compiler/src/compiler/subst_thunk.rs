@@ -100,6 +100,13 @@ impl Compiler {
         let Some(expr) = thunk else {
             return;
         };
+        // The pattern's code runs after the thunk captured its variables, and
+        // no op of this chunk shows what it writes.
+        if let Some(tree) = tree {
+            for name in crate::opcode::regex_code_scalar_names(tree) {
+                self.code.atomic_target_syms.insert(name);
+            }
+        }
         let body = vec![Stmt::Expr(expr.clone())];
         // The one parameter is the match, bound as the thunk's own `$/`: a
         // closure captures its free variables when it is built (before the
@@ -111,7 +118,15 @@ impl Compiler {
             walk_regex_tree(&mut declared, tree);
             params.append(&mut declared.names);
         }
-        let param_defs = Vec::new();
+        // `$x ~= "q"` in the thunk writes the pattern's own `$x`.
+        let param_defs: Vec<_> = if params.len() > 1 {
+            params
+                .iter()
+                .map(|name| super::expr_closure::raw_param(name))
+                .collect()
+        } else {
+            Vec::new()
+        };
         let mut compiled = self.compile_closure_body(&params, &param_defs, &body);
         compiled.is_pointy_block = true;
         // Code of the pattern may assign a variable of the scope, which no op

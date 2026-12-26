@@ -337,6 +337,34 @@ pub(super) fn declares_export_sub(code: &str) -> bool {
     })
 }
 
+/// Is there a `[my|our] sub EXPORT` further along a line that starts at column
+/// 0 (`class C { }; sub EXPORT(|) { ... }`)? Text only: the statement before it
+/// ends on that line and leaves no brace open there.
+// Cost: O(n), n = source length.
+pub(super) fn declares_export_sub_mid_line(code: &str) -> bool {
+    code.lines()
+        .filter(|line| line.contains("EXPORT") && !line.starts_with(char::is_whitespace))
+        .any(|line| {
+            let mut open = 0i32;
+            line.char_indices().any(|(at, c)| {
+                match c {
+                    '{' => open += 1,
+                    '}' => open -= 1,
+                    ';' => {}
+                    _ => return false,
+                }
+                let next = at + 1;
+                let start = skip_ws1(line, next).unwrap_or(next);
+                open <= 0
+                    && line_start_sub(line, start, &[]).into_iter().any(|name_at| {
+                        let end = name_at + "EXPORT".len();
+                        line[name_at..].starts_with("EXPORT")
+                            && boundary(Some('T'), next_char(line, end))
+                    })
+            })
+        })
+}
+
 /// Is there a column-0 `package EXPORT::<tag>` (or `module`) stash? It fills
 /// the import set as a hook does, with names a scan cannot list.
 // Cost: O(n), n = source length.

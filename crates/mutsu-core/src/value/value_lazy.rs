@@ -321,6 +321,9 @@ impl LazyList {
                 crate::value::PipeAdaptor::Cross { operands, .. }
                 | crate::value::PipeAdaptor::Roundrobin { operands, .. },
             ) => operands.iter().all(operand_finite),
+            // A toggle does not say that it is lazy, whatever its source is:
+            // its conditions may end it.
+            Some(crate::value::PipeAdaptor::Toggle { .. }) => true,
             Some(crate::value::PipeAdaptor::Concat { parts, .. }) => {
                 parts.iter().all(Self::value_source_is_finite)
             }
@@ -542,6 +545,12 @@ impl LazyList {
             "__mutsu_preserve_lazy_on_array_assign".to_string(),
             Value::TRUE,
         );
+    }
+
+    /// Drop the marker [`Self::mark_lazy`] sets, which a stage takes over from
+    /// its source.
+    pub fn unmark_lazy(&mut self) {
+        self.env.remove("__mutsu_preserve_lazy_on_array_assign");
     }
 
     /// Whether this lazy list was coerced via `.List` (so `.WHAT` is `List`,

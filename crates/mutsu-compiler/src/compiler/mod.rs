@@ -1229,6 +1229,7 @@ mod nqp_typed_lowering;
 mod numeric_operand_names;
 mod outer_ref;
 mod outside_scopes;
+mod own_pad_write;
 mod package_runtime_body;
 mod package_stash_assign;
 mod package_traits;
@@ -7014,7 +7015,7 @@ impl Compiler {
             return self.take_compiled();
         }
         if self.is_mainline
-            && let Some(ph) = crate::ast::collect_unattached_placeholders(stmts)
+            && let Some(ph) = crate::ast::collect_undeclared_placeholders(stmts)
                 .into_iter()
                 .next()
         {

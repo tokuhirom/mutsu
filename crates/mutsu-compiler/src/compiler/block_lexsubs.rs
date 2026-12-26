@@ -440,6 +440,10 @@ fn is_new_operator(name: &str) -> bool {
         "prefix" => !op::is_builtin_prefix(spelled),
         "postfix" => !op::is_builtin_postfix(spelled),
         "circumfix" => !op::is_builtin_circumfix(spelled),
+        "postcircumfix" => !matches!(
+            spelled,
+            "[ ]" | "{ }" | "< >" | "« »" | "<< >>" | "( )" | "[; ]" | "{; }"
+        ),
         "term" => true,
         _ => false,
     }

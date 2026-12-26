@@ -2454,46 +2454,6 @@ impl Compiler {
                     if trait_name.starts_with("__") {
                         continue;
                     }
-                    // `is default` on native types is not allowed
-                    if trait_name == "default"
-                        && let Some(tc) = type_constraint
-                        && matches!(
-                            tc.as_str(),
-                            "int"
-                                | "num"
-                                | "str"
-                                | "uint"
-                                | "int8"
-                                | "int16"
-                                | "int32"
-                                | "int64"
-                                | "uint8"
-                                | "uint16"
-                                | "uint32"
-                                | "uint64"
-                                | "num32"
-                                | "num64"
-                        )
-                    {
-                        let mut attrs = std::collections::HashMap::new();
-                        attrs.insert("message".to_string(), Value::str(format!(
-                            "X::Comp::Trait::NotOnNative: is default is not supported on native type {}",
-                            tc
-                        )));
-                        attrs.insert("type".to_string(), Value::str("is".to_string()));
-                        attrs.insert("subtype".to_string(), Value::str("default".to_string()));
-                        let err = Value::make_instance(
-                            Symbol::intern("X::Comp::Trait::NotOnNative"),
-                            attrs,
-                        );
-                        let idx = self.code.add_constant(err);
-                        self.code.emit(OpCode::LoadConst(idx));
-                        self.code.emit(OpCode::Die {
-                            user_throw: false,
-                            list_arg: false,
-                        });
-                        return;
-                    }
                     if trait_name == "default" && preapply_container_default {
                         continue;
                     }
@@ -4289,6 +4249,8 @@ impl Compiler {
                 if *is_unit {
                     // unit module/package — set package for the rest of the scope
                     self.current_package = qualified_name.clone();
+                    // An `EVAL`'d unit starts with its caller's package.
+                    self.enclosing_package = None;
                     self.in_unit_package = true;
                     self.enter_package_body_level(&[], false);
                     // A `grammar` body legitimately holds attributes; only

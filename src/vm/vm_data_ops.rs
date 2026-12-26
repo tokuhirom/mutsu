@@ -433,8 +433,8 @@ impl Interpreter {
             // A bare type-object key (`%(Int, 1)`) stringifies to "" with the
             // Rakudo "uninitialized value in string context" warning (or a user
             // `.Str`/`.Stringy`), matching the `my %h = (Int, 1)` list path.
-            let key = if matches!(pair[0].view(), ValueView::Package(_)) {
-                self.coerce_type_object_hash_key(&pair[0])?
+            let key = if Self::key_runs_str(&pair[0]) {
+                self.plain_hash_key(&pair[0])?
             } else {
                 Value::hash_key_encode(&pair[0])
             };
