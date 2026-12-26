@@ -304,7 +304,59 @@ impl Interpreter {
             self.with_self_attr(base, None, bare, true, '$', |attributes, map, key| {
                 (attributes.clone(), map.get(key).cloned(), key)
             })?;
-        let current = current?;
+        let owner = self
+            .attr_access_owner(None)
+            .0
+            .map(|owner| owner.resolve().to_string());
+        let ty = owner
+            .as_deref()
+            .and_then(|owner| self.get_attr_type_constraint(owner, attr));
+        self.promote_role_attr_cell((attributes, key), current?, (owner, ty), attr)
+    }
+
+    /// The container of the public `is rw` attribute `method` that a role mixed
+    /// into `target` declares (`my $o = 5 but R; my $z := $o.a`, #24496).
+    // Cost: O(r * a), r = mixed-in roles, a = their attributes.
+    pub(super) fn mixin_accessor_container(
+        &mut self,
+        target: &Value,
+        method: &str,
+    ) -> Option<Value> {
+        let ValueView::Mixin(_, mixins) = target.view() else {
+            return None;
+        };
+        let (role, attr) = self.types.mixin_public_attr(mixins, method)?;
+        if !attr.is_rw || matches!(attr.sigil, '@' | '%') {
+            return None;
+        }
+        // A method the role writes itself answers in the accessor's place.
+        if self.types.role_or_parent_has_method(&role, method) {
+            return None;
+        }
+        let ty = crate::runtime::types::mixed_in_constraint(&attr, Some(mixins));
+        let bare = crate::symbol::Symbol::intern(method);
+        let (attributes, key) = self.mixin_role_attr_by_name(target, bare)?;
+        let current = attributes.as_map().get(key).cloned()?;
+        if current.is_proxy_value() {
+            return Some(current);
+        }
+        self.promote_role_attr_cell((attributes, key), current, (Some(role), ty), method)
+    }
+
+    /// Promote the slot `key` of a mixin's role storage, which holds
+    /// `current`, to the container of the attribute `attr`. `owner` and `ty`
+    /// are the role that declares it and the declared type.
+    // Cost: O(1), plus evaluating the role's default expression once.
+    fn promote_role_attr_cell(
+        &mut self,
+        (attributes, key): (
+            crate::gc::Gc<crate::value::InstanceAttrs>,
+            crate::symbol::Symbol,
+        ),
+        current: Value,
+        (owner, ty): (Option<String>, Option<String>),
+        attr: &str,
+    ) -> Option<Value> {
         if is_its_own_container(&current) {
             return None;
         }
@@ -320,10 +372,9 @@ impl Interpreter {
         // cell, as for an instance's attribute.
         if !already_cell
             && let ValueView::ContainerRef(cell) = cell_val.view()
-            && let (Some(owner), _) = self.attr_access_owner(None)
+            && let Some(owner) = owner
         {
-            let owner = owner.resolve();
-            if let Some(tc) = self.get_attr_type_constraint(&owner, attr)
+            if let Some(tc) = ty
                 && !matches!(tc.as_str(), "Mu" | "Any")
             {
                 crate::value::register_container_constraint_named(&cell, &tc, &format!("$!{attr}"));

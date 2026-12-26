@@ -765,6 +765,45 @@ pub fn anon_class_decl(input: &str) -> PResult<'_, Stmt> {
 }
 
 /// Parse the body of a class declaration (after `class` keyword and whitespace).
+/// The name in `is repr('CUnion')` or `is repr<CUnion>`, `input` following the
+/// trait's name.
+// Cost: O(n), n = length of the argument.
+pub(super) fn repr_name(input: &str) -> PResult<'_, Option<String>> {
+    if input.starts_with('<') {
+        let (rest, name) = parse_trait_angle_arg(input)?;
+        return Ok((ws(rest)?.0, Some(name)));
+    }
+    let name = input.strip_prefix('(').map(|inner| {
+        let end = inner.find(')').unwrap_or(inner.len());
+        let name = inner[..end].trim().trim_matches('\'').trim_matches('"');
+        name.to_string()
+    });
+    Ok((ws(skip_balanced_parens(input))?.0, name))
+}
+
+/// What follows `is DEPRECATED` and the replacement it may name (`("new")`,
+/// `<new>`).
+// Cost: O(n), n = length of the argument.
+pub(super) fn skip_deprecation(input: &str) -> Result<&str, PError> {
+    let rest = match input.starts_with('<') {
+        true => parse_trait_angle_arg(input)?.0,
+        false => skip_balanced_parens(input),
+    };
+    Ok(ws(rest)?.0)
+}
+
+/// What follows the value of a built-in trait (`is rw(1)`, `is hidden(1)`),
+/// which says nothing the trait does not.
+// Cost: O(n), n = length of the value.
+pub(super) fn skip_trait_value(input: &str) -> Result<&str, PError> {
+    let rest = if input.starts_with('(') {
+        crate::parser::primary::container::paren_expr(input)?.0
+    } else {
+        input
+    };
+    Ok(ws(rest)?.0)
+}
+
 pub fn class_decl_body(input: &str, is_lexical: bool) -> PResult<'_, Stmt> {
     class_decl_body_opt(input, is_lexical, false)
 }
@@ -875,37 +914,13 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
                     crate::parser::stmt::decl::warn_duplicate_trait("rw", input);
                 }
                 note_is(&mut written, &parent, None);
-                // `is rw(1)`: the value says nothing the trait does not.
-                if r2.starts_with('(') {
-                    let (r3, _) = crate::parser::primary::container::paren_expr(r2)?;
-                    let (r3, _) = ws(r3)?;
-                    r = r3;
-                    continue;
-                }
             } else if parent == "repr" {
-                // Extract repr value from `is repr('CUnion')` or `is repr<CUnion>`.
-                if r2.starts_with('<') {
-                    let (r3, repr_val) = parse_trait_angle_arg(r2)?;
-                    is_repr = Some(repr_val);
-                    let (r3, _) = ws(r3)?;
-                    r = r3;
-                    continue;
-                }
-                if let Some(inner) = r2.strip_prefix('(') {
-                    // Find the content between parens, stripping quotes
-                    let end = inner.find(')').unwrap_or(inner.len());
-                    let repr_val = inner[..end].trim().trim_matches('\'').trim_matches('"');
-                    is_repr = Some(repr_val.to_string());
-                }
-                let r2 = skip_balanced_parens(r2);
-                let (r2, _) = ws(r2)?;
+                let (r2, name) = repr_name(r2)?;
+                is_repr = name.or(is_repr);
                 r = r2;
                 continue;
             } else if parent == "DEPRECATED" {
-                // `is DEPRECATED` on a class — skip optional parenthesized arg
-                let r2 = skip_balanced_parens(r2);
-                let (r2, _) = ws(r2)?;
-                r = r2;
+                r = skip_deprecation(r2)?;
                 continue;
             } else if parent == "export" {
                 // `class Foo is export` / `is export(:TAG, :TAG2)` — mark the
@@ -962,8 +977,7 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
                 r = r2;
                 continue;
             }
-            let (r2, _) = ws(r2)?;
-            r = r2;
+            r = skip_trait_value(r2)?;
             continue;
         }
         if let Some(r2) = super::super::will_complain::header_clause(
@@ -1015,6 +1029,8 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
         }
         break;
     }
+
+    super::package_syntax::require_definition(input, r, "class")?;
 
     // A type can refer to itself from its own methods. Register its name before
     // parsing the body so `when Name { ... }` is recognized as a type matcher

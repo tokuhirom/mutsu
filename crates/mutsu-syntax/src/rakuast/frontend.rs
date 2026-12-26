@@ -177,6 +177,7 @@ pub fn finish_unit_in(names: &NameScope, stmts: Vec<Stmt>) -> Result<Vec<Stmt>, 
     unit.finish(&mut stmts)?;
     crate::parser::forward_code_vars::hoist_nested(&mut stmts);
     crate::rakuast::pattern_declarations::lower_program(&mut stmts);
+    crate::parser::later_vars::declare_early(&mut stmts);
     crate::rakuast::inline_block_var::lower_program(&mut stmts);
     crate::parser::p6_frame_state::lower_program(&mut stmts);
     Ok(stmts)
@@ -201,7 +202,13 @@ pub fn eval_scope(
     terms: Vec<String>,
     operators: &[String],
 ) -> crate::scope::NameScope {
+    let constants = terms
+        .iter()
+        .filter(|name| crate::parser::names_math_constant(name))
+        .cloned()
+        .collect();
     crate::scope::NameScope::default()
+        .with_caller_constants(constants)
         .with_caller_names(types, terms, is_setting_term)
         .with_caller_world(world)
         .with_caller_operators(operators)

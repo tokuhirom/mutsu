@@ -12,7 +12,10 @@ use super::my_decl_dispatch::try_keyword_dispatch;
 use super::my_decl_helpers::{
     parse_optional_type_constraint, parse_sigilless_decl, parse_typed_constant, try_dot_twigil_attr,
 };
-use super::refused_variable::{refusal, refuse_match_variable, refuse_reserved_shape};
+use super::refused_variable::{
+    attribute_twigil, refusal, refuse_match_variable, refuse_reserved_shape,
+};
+use super::unreadable::unreadable_declaration;
 use super::{parse_char, proto_decl_scoped};
 use crate::ast::{Expr, Stmt};
 
@@ -373,6 +376,12 @@ fn my_decl_hoisting<'a>(
 
     // Destructuring: my ($a, $b) = expr  or  my Int:D ($x = 5)
     if rest.starts_with('(') {
+        // `my foo(3)`: tight behind a type, the brackets hold the type it
+        // coerces from, and it was not read as one.
+        let before = &input[..input.len() - rest.len()];
+        if type_constraint.is_some() && !before.ends_with(char::is_whitespace) {
+            return Err(unreadable_declaration(scope_name, type_source));
+        }
         return crate::parser::unclosed::bracketed(
             crate::parser::unclosed::MALFORMED_PARAMETER,
             rest,
@@ -454,12 +463,7 @@ fn my_decl_hoisting<'a>(
                     crate::parser::stmt::sub_param::reserved_twigil(&name, scope_name);
                 return Err(PError::fatal_with_exception(message, Box::new(error)));
             }
-            return Err(refusal(
-                "X::Syntax::Variable::Twigil",
-                &format!("Cannot use a '!' twigil on a '{scope_name} {name}' variable."),
-                &[("name", &name), ("twigil", "!"), ("scope", scope_name)],
-                rest,
-            ));
+            return Err(attribute_twigil(&name, scope_name, rest));
         }
         // `my &next = ...` declares a lexical routine that shadows the
         // loop-control keyword of the same name for the rest of the scope.
@@ -480,17 +484,7 @@ fn my_decl_hoisting<'a>(
         (r, format!("{}{}", prefix, n))
     } else {
         // `my foo = 1`
-        return Err(match ident(rest) {
-            Ok((after, name)) if !after.starts_with("::") => refusal(
-                "X::Syntax::Malformed",
-                &format!(
-                    "Malformed {scope_name} (did you mean to declare a sigilless \\{name} or ${name}?)"
-                ),
-                &[],
-                after,
-            ),
-            _ => malformed_scope(scope_name, rest),
-        });
+        return Err(unreadable_declaration(scope_name, rest));
     };
     // A bare sigil consumes exactly one byte; a source name always consumes
     // more, even when it is spelled like an anonymous binding's placeholder.

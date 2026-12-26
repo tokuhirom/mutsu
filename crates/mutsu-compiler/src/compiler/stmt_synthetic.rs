@@ -195,6 +195,26 @@ impl Compiler {
         }
     }
 
+    /// What `my \name = expr` stores when the declaration itself stands at the
+    /// start of its scope (`mutsu_syntax::parser::later_vars`): the slot that
+    /// blocks ahead of this statement captured is bound to the initializer.
+    // Cost: O(n), n = size of `expr` (it is copied).
+    pub(super) fn compile_later_term_bind(&mut self, name: &str, expr: &crate::ast::Expr) {
+        let key = crate::term_names::term_key(name);
+        let slot = self.local_map.get(&key).copied();
+        // The mark of a loop's previous iteration.
+        self.emit_term_mark(name, slot, false);
+        self.compile_stmt(&Stmt::Assign {
+            name: key,
+            expr: expr.clone(),
+            op: crate::ast::AssignOp::Bind,
+            target_is_sigilless: false,
+        });
+        if Self::term_rhs_is_value(expr) {
+            self.emit_term_readonly_mark(name, slot);
+        }
+    }
+
     /// Mark the sigilless term `name` readonly: a bare-word read of it
     /// resolves its local slot, and `__mutsu_sigilless_readonly::\NAME` is set
     /// in `env`.
@@ -212,12 +232,16 @@ impl Compiler {
     /// The `SetTermMark { on: true }` of the sigilless term `name`.
     fn emit_term_readonly_mark(&mut self, name: &str, slot: Option<u32>) {
         self.sigilless_locals.insert(name.to_string());
+        self.emit_term_mark(name, slot, true);
+    }
+
+    fn emit_term_mark(&mut self, name: &str, slot: Option<u32>, on: bool) {
         let key = crate::meta_ns::MetaNs::SigillessReadonly
             .key_for_str(&crate::term_names::term_key(name));
         let key_idx = self.code.add_constant(Value::str(key.as_str().to_string()));
         self.code.emit(OpCode::SetTermMark {
             key_idx,
-            on: true,
+            on,
             slot: slot.unwrap_or(u32::MAX),
         });
     }
