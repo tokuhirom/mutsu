@@ -8359,6 +8359,15 @@ pub struct CompiledTokenDeclPlan {
     pub custom_traits: Vec<(String, Option<Expr>)>,
 }
 
+impl CompiledTokenDeclPlan {
+    /// Whether the rule is an ordinary `my` one, which its scope binds as
+    /// `&name`: no candidate of a `multi`, no `our` rule and no export.
+    // Cost: O(1).
+    pub fn is_lexical_binding(&self) -> bool {
+        self.is_my && !self.multi && !self.is_export && !self.is_our
+    }
+}
+
 /// Build a [`CompiledTokenDeclPlan`] from a `Stmt::TokenDecl`/`RuleDecl`.
 /// Shared by `CompiledCode::add_token_decl_plan` (the top-level
 /// `RegisterDecl(Token)` path, ADR-0019 F7 slice 1) and
@@ -10490,6 +10499,39 @@ impl CompiledCode {
             .get_or_init(|| self.scan_declares_inner_routines())
     }
 
+    /// The rules (`my regex g { ... }`) this body declares as its own
+    /// `&name` bindings.
+    // Cost: O(t), t = the body's rule declarations.
+    pub fn lexical_rule_names(&self) -> impl Iterator<Item = Symbol> + '_ {
+        self.token_decl_plans
+            .iter()
+            .filter(|plan| plan.is_lexical_binding())
+            .map(|plan| plan.name)
+    }
+
+    /// Whether a regex literal of this body, or of a closure in it, holds the
+    /// binding of the enclosing scope's routine or rule `name`.
+    // Cost: O(o), o = the ops of the body and its closures.
+    pub fn regex_calls_lexsub(&self, name: Symbol) -> bool {
+        let amp = crate::symbol::amp_sym(name);
+        self.ops.iter().any(|op| match op {
+            OpCode::LoadRegexClosure { captures, .. } => captures
+                .iter()
+                .any(|&(held, slot)| held == amp && slot == LEXSUB_BINDING),
+            _ => false,
+        }) || self
+            .closure_compiled_codes
+            .iter()
+            .any(|nested| nested.regex_calls_lexsub(name))
+    }
+
+    /// Whether this body declares the routine or the rule `name` itself.
+    // Cost: O(p), p = the body's routine and rule declarations.
+    fn declares_lexsub(&self, name: Symbol) -> bool {
+        self.sub_decl_plans.iter().any(|p| p.name == name)
+            || self.lexical_rule_names().any(|own| own == name)
+    }
+
     // Cost: O(ops).
     fn scan_declares_inner_routines(&self) -> bool {
         self.ops.iter().any(|op| match op {
@@ -10497,6 +10539,10 @@ impl CompiledCode {
                 // A frame-lexical routine (ADR-0113) never enters the
                 // registry, so there is nothing to take away on return.
                 Some(CompiledDeclPlanRef::Sub(plan)) => !self.is_frame_lexical_sub_plan(*plan),
+                Some(CompiledDeclPlanRef::Token(plan)) => self
+                    .token_decl_plans
+                    .get(*plan as usize)
+                    .is_some_and(CompiledTokenDeclPlan::is_lexical_binding),
                 _ => false,
             },
             OpCode::RegisterSubset { .. } => true,
@@ -16189,7 +16235,7 @@ impl CompiledCode {
             for name in &child.lexsub_refs {
                 if !self.lexsub_refs.contains(name)
                     && !inherited.contains(name)
-                    && !self.sub_decl_plans.iter().any(|p| p.name == *name)
+                    && !self.declares_lexsub(*name)
                 {
                     inherited.push(*name);
                 }
@@ -16208,7 +16254,7 @@ impl CompiledCode {
                 let name = amp.with_str(|n| Symbol::intern(n.trim_start_matches('&')));
                 if !self.lexsub_refs.contains(&name)
                     && !inherited.contains(&name)
-                    && !self.sub_decl_plans.iter().any(|p| p.name == name)
+                    && !self.declares_lexsub(name)
                 {
                     inherited.push(name);
                 }

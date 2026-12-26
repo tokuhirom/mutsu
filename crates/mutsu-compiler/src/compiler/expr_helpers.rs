@@ -1065,15 +1065,21 @@ impl Compiler {
     /// name interpolated by `<{$x}>`/`<$x>` is silently dropped once the
     /// token/rule value outlives the frame that declared it (issue #8662).
     /// Scans every statement in `body` (skipping `SetLine` markers) for the
-    /// declaration's own embedded regex literal.
+    /// declaration's own embedded regex literal. `own` is the declaration's
+    /// `&name`: a rule that calls itself is not bound yet when it is made.
     pub(super) fn token_decl_regex_captures(
         &self,
         body: &[Stmt],
+        own: Option<Symbol>,
     ) -> Option<std::sync::Arc<Vec<(Symbol, u32)>>> {
         for stmt in body {
             if let Some(v) = stmt.expr_constant()
-                && let Some(captures) = self.regex_literal_closure_captures(&(v))
+                && let Some(mut captures) = self.regex_literal_closure_captures(&(v))
             {
+                captures.retain(|(name, _)| Some(*name) != own);
+                if captures.is_empty() {
+                    return None;
+                }
                 return Some(std::sync::Arc::new(captures));
             }
         }

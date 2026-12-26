@@ -13,33 +13,16 @@ use crate::symbol::Symbol;
 static SUPPLY_EMITTER_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 pub(super) fn supply_method_call(body: Vec<Stmt>) -> Expr {
-    // ADR-0048 Phase 2: `supply {}` does not take a signature in raku. Unlike
-    // `start`/`sink` (which wrap their body via `make_anon_sub`, consuming a
-    // stray placeholder as that closure's own parameter), `supply {}` always
-    // builds its own `Expr::Lambda` below with a fixed (non-placeholder)
-    // parameter — the emitter — so a `$^c` written in the source body is
-    // still literally present here. Detect it directly and hand back a
-    // `DoBlock`, whose compiler already rejects a stray placeholder with
-    // `X::Placeholder::Block`, instead of building the on-demand Lambda
-    // (which would otherwise silently let `$^c` read `Any` at runtime, since
-    // nothing ever binds it).
-    //
-    // `%_` (a method's implicit `*%_` for leftover named args) is exempted
-    // from this parse-time check even outside a method: a legitimate
-    // `supply { ...; %_ ... }` inside a method body (e.g. DBIish-style
-    // `method connect-or-skip { supply { ...|%_... } }`) must still build the
-    // real on-demand Lambda, not degrade to an eagerly-run `DoBlock` that
-    // breaks `supply`'s async semantics. Whether `%_` is genuinely valid here
-    // depends on `self.lexically_in_method`, which does not exist yet at
-    // parse time -- `compile_do_block_expr`'s own `%_`-in-method check is the
-    // real enforcement for the (rare) non-method case where this exemption is
-    // too permissive, since a stray `Expr::DoBlock` produced by *this* check
-    // for a genuine `$^`/`@_` placeholder still reaches that check normally.
-    // `@_` is NOT exempted here -- only a METHOD gets an implicit `*%_`,
-    // never `*@_`.
-    if crate::ast::collect_unattached_placeholders(&body)
-        .into_iter()
-        .any(|ph| ph != "%_")
+    // `supply { }` takes no signature: `$^a` or `@_` in its block is refused
+    // before the lowering (`ast::stray_placeholders`), and one written without
+    // a block (`supply emit @_`) reads those of the scope around it. A tree
+    // that did not come from source (`EVAL $ast`) passes no such check: its
+    // `$^a` stays in a `do` block, which the compiler refuses.
+    let is_block = matches!(body.first(), None | Some(Stmt::SetLine(..)));
+    if is_block
+        && crate::ast::collect_unattached_placeholders(&body)
+            .iter()
+            .any(|ph| !matches!(ph.as_str(), "@_" | "%_"))
     {
         return Expr::desugar_block(body);
     }
@@ -82,7 +65,9 @@ fn rewrite_supply_body(mut stmts: Vec<Stmt>, emitter_name: &str) -> Vec<Stmt> {
     body.visit_stmts_mut(&mut stmts);
     if closes_first {
         let mark = body.emitter_call("__mutsu_closes_first", Vec::new());
-        stmts.insert(0, Stmt::Expr(mark));
+        // Behind the line marker that tells a block's body.
+        let at = usize::from(matches!(stmts.first(), Some(Stmt::SetLine(..))));
+        stmts.insert(at, Stmt::Expr(mark));
     }
     stmts
 }
