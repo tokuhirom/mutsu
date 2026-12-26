@@ -44,8 +44,13 @@ pub(crate) fn read(op: &str) -> Option<AssignInfix<'_>> {
         None => (false, op),
     };
     let base = infix.strip_suffix('=')?;
-    let is_core = crate::core_infix_names::longest_core_symbolic_infix(infix)
-        .is_some_and(|core| core.len() == infix.len());
+    // `Z!==` and `R<=` compare, as the `==` and `<=` in them do.
+    let compared = infix.trim_start_matches(['R', 'X', 'Z', '!']);
+    let is_core = [infix, compared].iter().any(|name| {
+        *name != "="
+            && crate::core_infix_names::longest_core_symbolic_infix(name)
+                .is_some_and(|core| core.len() == name.len())
+    });
     (base.is_empty() || !is_core).then_some(AssignInfix { reversed, base })
 }
 
@@ -278,7 +283,9 @@ mod tests {
         assert_eq!(base("+="), Some((false, "+".to_string())));
         assert_eq!(base("R="), Some((true, String::new())));
         assert_eq!(base("min="), Some((false, "min".to_string())));
-        for op in ["==", "<=", ">=", "!=", "===", "+", "R=="] {
+        for op in [
+            "==", "<=", ">=", "!=", "===", "+", "R==", "!==", "Z!==", "X<=", "RZ==",
+        ] {
             assert_eq!(base(op), None, "{op}");
         }
     }
