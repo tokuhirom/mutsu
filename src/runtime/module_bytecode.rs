@@ -270,13 +270,16 @@ impl Interpreter {
     /// [`Self::block_compiler`] for a module's mainline, which is the top of
     /// its own unit whatever loads it: a `require` inside a routine runs the
     /// load under that routine's frame, but the module's top-level subs are
-    /// not nested in it (#18017; `Compiler::binds_lexsub_free_vars`).
+    /// not nested in it (#18017; `Compiler::binds_lexsub_free_vars`), nor are
+    /// the types its packages declare (#24425).
     // Cost: O(1).
     fn module_mainline_compiler(
         &self,
     ) -> (crate::compiler::Compiler, Option<crate::symbol::Symbol>) {
         let (mut compiler, compile_unit) = self.block_compiler();
         compiler.is_mainline = true;
+        compiler.is_routine = false;
+        compiler.lexically_in_routine = false;
         (compiler, compile_unit)
     }
 
