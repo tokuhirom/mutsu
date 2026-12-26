@@ -23,10 +23,10 @@ impl Interpreter {
         target: &Value,
         index: Value,
     ) -> Result<Value, RuntimeError> {
-        // `%h{*-1}` and `%h{$block}` call no code: the key is the code object's `.Str`, an
-        // empty string and a warning.
-        if matches!(index.view(), ValueView::Sub(_)) && holds_str_keys(target) {
-            return self.try_compiled_method_or_interpret(index, "Str", vec![]);
+        // `%h{*-1}`, `%h{&say}` and `%h{$block}` call no code: the key is the code object's `.Str`, its
+        // name (or an empty string) and a warning.
+        if Self::key_is_code(&index) && holds_str_keys(target) {
+            return Ok(Value::str(self.plain_hash_key(&index)?));
         }
         if let ValueView::Mixin(inner, _) = index.view() {
             let word = if !holds_str_keys(target) {
@@ -160,10 +160,11 @@ impl Interpreter {
             _ => return Ok(()),
         };
         if args.len() == key_args
-            && matches!(
-                args[0].view(),
-                ValueView::Instance { .. } | ValueView::Mixin(..)
-            )
+            && (Self::key_is_code(&args[0])
+                || matches!(
+                    args[0].view(),
+                    ValueView::Instance { .. } | ValueView::Mixin(..)
+                ))
         {
             let key = std::mem::replace(&mut args[0], Value::NIL);
             args[0] = self.hash_key_through_user_str(target, key)?;

@@ -713,10 +713,11 @@ impl Interpreter {
         // (#13293), the key the read side looks up.
         if !is_positional
             && let Some(last) = self.stack.last()
-            && matches!(
-                last.view(),
-                ValueView::Instance { .. } | ValueView::Mixin(..)
-            )
+            && (Self::key_is_code(last)
+                || matches!(
+                    last.view(),
+                    ValueView::Instance { .. } | ValueView::Mixin(..)
+                ))
             && let Some(hash) = target_slot
                 .and_then(|slot| self.locals.get(slot as usize).cloned())
                 .or_else(|| self.env().get_sym(code.const_sym(name_idx)).cloned())

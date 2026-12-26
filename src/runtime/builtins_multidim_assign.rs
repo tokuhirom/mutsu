@@ -944,12 +944,12 @@ impl Interpreter {
         let updated = {
             let is_object_hash =
                 matches!(current.view(), ValueView::Hash(h) if h.key_type.is_some());
-            let key = if !is_object_hash && matches!(index.view(), ValueView::Package(_)) {
+            let key = if !is_object_hash && Self::key_runs_str(&index) {
                 // A bare type object keyed into a plain (Str-keyed) hash
                 // attribute coerces to "" with Rakudo's "uninitialized value
                 // of type X in string context" warning, matching the lookup
                 // path (DBDish::Pg keys converters by type object).
-                self.coerce_type_object_hash_key(&index)?
+                self.plain_hash_key(&index)?
             } else {
                 index.to_string_value()
             };
@@ -1189,8 +1189,8 @@ impl Interpreter {
                 // An object hash (`has %.a{Str:D}`) stores `.WHICH` keys.
                 let key = if h.key_type.is_some() {
                     crate::runtime::utils::value_which_key(&index)
-                } else if matches!(index.view(), ValueView::Package(_)) {
-                    self.coerce_type_object_hash_key(&index)?
+                } else if Self::key_runs_str(&index) {
+                    self.plain_hash_key(&index)?
                 } else {
                     index.to_string_value()
                 };
