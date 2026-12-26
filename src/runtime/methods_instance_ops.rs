@@ -2089,11 +2089,7 @@ impl Interpreter {
                     _ => None,
                 };
                 if let Some(base) = subset_base {
-                    return self.call_method_with_values(
-                        Value::package(Symbol::intern(&base)),
-                        method,
-                        args,
-                    );
+                    return self.subset_base_method(&target, &base, method, args);
                 }
                 // A built-in method the receiver has, called with fewer
                 // positionals than any candidate takes (`5.base`).
@@ -2151,7 +2147,7 @@ impl Interpreter {
                 let text = match target.view() {
                     ValueView::Str(s) => Some(s.to_string()),
                     ValueView::Package(name) if name.as_str() == "Str" => Some(String::new()),
-                    _ => None,
+                    _ => self.string_enum_text(&target, &type_name),
                 };
                 // A `.?` call's own miss becomes `Nil`: nobody reads the
                 // "Did you mean" tip, which is the costly part of the message.

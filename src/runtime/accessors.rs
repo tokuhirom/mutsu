@@ -180,6 +180,9 @@ impl Interpreter {
                 && let Some(ex) = attributes.as_map().get(crate::sym!("exception")).cloned()
             {
                 let ex = Self::as_exception_value(ex);
+                if super::exception_control::is_hand_built_control(&ex) {
+                    return Err(super::exception_control::no_control_handler());
+                }
                 let mut err = RuntimeError::new(ex.to_string_value());
                 // Keep the Failure's origin separate from its unthrown exception.
                 if let Some(orig) = attach_failure_origin_on_throw(
@@ -910,6 +913,9 @@ fn return_spec_scalar_name(spec: &str) -> Option<String> {
 }
 
 fn failure_value_to_error(exception: &Value, origin: Option<&Value>) -> RuntimeError {
+    if super::exception_control::is_hand_built_control(exception) {
+        return super::exception_control::no_control_handler();
+    }
     let message = if let ValueView::Instance { attributes, .. } = exception.view() {
         attributes
             .as_map()

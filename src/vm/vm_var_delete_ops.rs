@@ -298,13 +298,13 @@ impl Interpreter {
         // A user object key of a `Str`-keyed hash is deleted under its `.Str`
         // (#13293).
         if let Some(last) = self.stack.last()
-            && Self::index_runs_str(last)
+            && Self::index_may_run_str(last)
             && let Some(hash) = slot
                 .and_then(|s| self.locals.get(s as usize).cloned())
                 .or_else(|| self.env().get_sym(code.const_sym(name_idx)).cloned())
         {
             let key = self.stack.pop().unwrap_or(Value::NIL);
-            let key = self.hash_key_through_user_str(&hash, key)?;
+            let key = self.key_to_delete(&hash, key)?;
             self.stack.push(key);
         }
         // Materialize a lazy key sequence before refreshing a scalar-held
