@@ -617,6 +617,9 @@ impl Interpreter {
         // A parameterised role goes through the pun class so the body sees its
         // type parameters bound; a plain one only needs the body run, and
         // punning it to a class here would change what `R.HOW` reports.
+        // The class whose statics hold the body's lexicals, for a role with
+        // arguments.
+        let mut body_home: Option<String> = None;
         if role.is_some() {
             if !role_args.is_empty()
                 && self
@@ -634,10 +637,10 @@ impl Interpreter {
                 // never has it, so its own requirement failure is not this
                 // mixin's: rakudo raises it only when the pun is used
                 // (`P[Int].new`). Test::Fuzz's `Fuzzed[...]` role.
-                if let Err(err) = self.ensure_parametric_role_pun_class(role_name, role_args)
-                    && !err.is_role_stub_unimplemented()
-                {
-                    return Err(err);
+                match self.ensure_parametric_role_pun_class(role_name, role_args) {
+                    Ok(pun) => body_home = pun,
+                    Err(err) if err.is_role_stub_unimplemented() => {}
+                    Err(err) => return Err(err),
                 }
             } else {
                 // The memo key must include the value's base type, not just
@@ -909,6 +912,16 @@ impl Interpreter {
                     self.env.insert(key, seed);
                 }
             }
+            // A default reads the role body's own lexicals and types. The body
+            // ran at the first composition of this kind, whose frame may be
+            // gone (a routine, an `EVAL`): they are kept under the role.
+            let mut saved_statics = Vec::new();
+            if role.attributes.iter().any(|attr| attr.default.is_some()) {
+                self.inject_class_body_statics_saving(role_name, &mut saved_statics);
+                if let Some(home) = &body_home {
+                    self.inject_class_body_statics_saving(home, &mut saved_statics);
+                }
+            }
             let mixed = Value::mixin_with_state(inner.clone(), mixins.clone());
             let mixin_class = Symbol::intern(&crate::value::types::what_type_name(&mixed));
             let fixtures_mark =
@@ -1015,6 +1028,7 @@ impl Interpreter {
                 self.set_scoped_invocant(Value::mixin_with_state(inner.clone(), mixins.clone()));
             }
             self.end_scoped_fixtures(fixtures_mark);
+            self.restore_class_body_statics(saved_statics.into_iter());
             for (key, old_value) in saved_attr_env {
                 match old_value {
                     Some(value) => {

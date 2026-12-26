@@ -8,6 +8,16 @@ pub(crate) use super::type_state_memos::{
     ClassDoesRoleMemo, NominalBindMemo, PredictiveSeqIter, RoleMixinResolutions,
 };
 
+/// A `my class` or `my role` declaration an open scope recorded in
+/// [`TypeState::lexical_class_pending`].
+#[derive(Clone)]
+pub(crate) struct PendingLexicalClass {
+    pub(crate) qualified: String,
+    pub(crate) storage: String,
+    /// What the map held for the name before.
+    pub(crate) outer: Option<String>,
+}
+
 pub(crate) struct TypeState {
     pub(crate) method_class_stack: Vec<MethodClassFrame>,
     /// The class whose instance is currently being constructed, set only while
@@ -285,11 +295,11 @@ pub(crate) struct TypeState {
     /// full-definition continuation across two separate `decl_id`s (ADR-0047
     /// P1; see `lexical_class_pending_stub`'s doc comment).
     pub(crate) lexical_class_pending: std::collections::HashMap<String, String>,
-    /// Per block-scope stack of `(qualified_name, storage_name)` records added
+    /// Per block-scope stack of the records added
     /// to `lexical_class_pending` while that scope was open. Released (not
     /// just popped) at `pop_lexical_class_scope` so the map can never answer a
     /// query with an entry from an already-exited scope.
-    pub(crate) lexical_class_pending_scopes: Vec<Vec<(String, String)>>,
+    pub(crate) lexical_class_pending_scopes: Vec<Vec<PendingLexicalClass>>,
     /// Storage names of the `my class C { ... }` stubs an open scope executed
     /// whose full definition has not run yet. A re-executed scope (a role body
     /// run again for each composition, a loop body) finds its stub already

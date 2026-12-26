@@ -1337,6 +1337,16 @@ impl Interpreter {
                 restored_env.insert_sym(k, v);
                 continue;
             }
+            // The mainline's `$_` has no entry until something sets it: a plain
+            // block that is the first to assign it assigns that topic (#24469).
+            if !in_saved
+                && k == crate::symbol::wk::topic()
+                && !binds_own_topic
+                && !block_declared.contains(&k)
+            {
+                restored_env.insert_sym(k, v);
+                continue;
+            }
             if in_saved {
                 // A block that BINDS its own topic (a `for`/`given`/`when`
                 // body, a pointy `-> $_`) must not write that binding back to
