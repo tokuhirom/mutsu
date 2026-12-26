@@ -163,7 +163,8 @@ impl<'ast> Visit<'ast> for PostDeclared<'_> {
     }
 
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
-        if self.found.is_some() {
+        // The copy stands ahead of the statements it repeats, which are judged.
+        if self.found.is_some() || super::inline_block_var::is_copy(stmt) {
             return;
         }
         if matches!(
