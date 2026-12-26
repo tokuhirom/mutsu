@@ -85,10 +85,13 @@ pub fn top_level_main_semicolon_decl(input: &str) -> PResult<'_, Stmt> {
         && matches!(&stmt, Stmt::SubDecl { name, multi, .. } if *name == crate::sym!("MAIN") && !*multi)
     {
         // `class A { }; unit sub MAIN();` is too late, as for a package (#18588).
-        if has_unit && crate::parser::stmt::simple::package_declared() {
-            return Err(crate::parser::stmt::class::unit_scope_too_late(
-                "sub",
+        if has_unit
+            && (crate::parser::stmt::simple::package_declared()
+                || crate::parser::stmt::simple::in_package_body())
+        {
+            return Err(crate::parser::stmt::class::unit_sub_too_late(
                 rest_after_prefix,
+                rest,
             ));
         }
         Ok((rest, stmt))
@@ -417,7 +420,7 @@ fn sub_decl_body_parsed(
         let (r, (pd, rt)) = super::parse_routine_params(r)?;
         signature_start = Some((sig_from, r));
         validate_signature_params(&pd, sig_from)?;
-        reject_invocant_in_sub(&pd)?;
+        reject_invocant_in_sub(&pd).map_err(|error| error.or_at(r))?;
         reject_attr_params_in_sub(&pd)?;
         let (r, _) = ws(r)?;
         let (r, _) = parse_char(r, ')')?;

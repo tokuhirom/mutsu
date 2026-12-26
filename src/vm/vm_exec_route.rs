@@ -61,6 +61,7 @@ impl Interpreter {
             | OpCode::Div
             | OpCode::EnterPointyTopic
             | OpCode::ExitPointyTopic
+            | OpCode::ForReboundSource { .. }
             | OpCode::GetGivenPointyTopic { .. }
             | OpCode::IndexBindValue
             | OpCode::IntBitNeg

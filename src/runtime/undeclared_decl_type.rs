@@ -259,7 +259,7 @@ impl crate::runtime::type_state::TypeState {
             UndeclaredType::Argument(name) => {
                 // rakudo reports the argument as an undeclared routine (#20060).
                 return super::undeclared_routines::undeclared_routines_report(vec![
-                    self.undeclared_term_entry(&name, line),
+                    self.undeclared_term_entry(&name, line, &Default::default()),
                 ]);
             }
             UndeclaredType::Declaration {
@@ -289,7 +289,7 @@ impl crate::runtime::type_state::TypeState {
             UndeclaredType::HashKey(name) => {
                 let shape = "Invalid hash shape; type expected";
                 let undeclared = super::undeclared_routines::undeclared_routines_report(vec![
-                    self.undeclared_term_entry(&name, line),
+                    self.undeclared_term_entry(&name, line, &Default::default()),
                 ]);
                 let message = format!("{shape}\n{}\n", undeclared.message);
                 let sorrow = exception(

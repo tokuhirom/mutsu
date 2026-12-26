@@ -99,13 +99,29 @@ impl Interpreter {
                             p == "Exception" || p.starts_with("X::") || p.starts_with("CX::")
                         }))
             }) && matches!(value.view(), ValueView::Instance { .. });
+        let is_exception = underlying_class.is_some_and(|class_name| {
+            !value.is_match_instance()
+                && (value.instance_is_exception_by_name()
+                    || self
+                        .types
+                        .mro_readonly(&class_name.resolve())
+                        .iter()
+                        .any(|p| p == "Exception" || p.starts_with("X::") || p.starts_with("CX::")))
+        });
         let message = if defer_user_message {
             format!(
                 "Died with {}",
                 underlying_class.map(|c| c.resolve()).unwrap_or_default()
             )
         } else if matches!(value.view(), ValueView::Instance { .. }) {
-            self.exception_message_text(&value).unwrap_or_else(|| {
+            // Only an exception is asked for its `message`: another object is
+            // the payload of an `X::AdHoc`, whose message is its `Str`.
+            let message = if is_exception {
+                self.exception_message_text(&value)
+            } else {
+                None
+            };
+            message.unwrap_or_else(|| {
                 // A non-exception instance, or an exception without a message,
                 // may still supply its own .Str method.
                 self.try_compiled_method_or_interpret(value.clone(), "Str", vec![])
@@ -143,13 +159,7 @@ impl Interpreter {
         if is_fail {
             err.control = Some(crate::value::Control::Fail);
         }
-        if let Some(class_name) = underlying_class {
-            let cn = class_name.resolve();
-            let is_exception = !value.is_match_instance()
-                && (value.instance_is_exception_by_name()
-                    || self.types.mro_readonly(&cn).iter().any(|p| {
-                        p == "Exception" || p.starts_with("X::") || p.starts_with("CX::")
-                    }));
+        if underlying_class.is_some() {
             if is_exception {
                 // Preserve the value verbatim (including a `but role` mixin) so its
                 // type still matches `when X::Foo` and any overridden `.message`
@@ -2866,6 +2876,13 @@ impl Interpreter {
                     // bind (`Foo::<Bar> := 42`) installs a term instead.
                     if !is_bind_ctx && !is_rebind {
                         self.lexicals.note_qualified_scalar_store(&name);
+                        // So does an unqualified one: `$c` is no term `c`
+                        // (#24732).
+                        if !name.starts_with(['@', '%', '&', '*', '\\', '$'])
+                            && !crate::qualified::is_qualified(name_sym)
+                        {
+                            self.lexicals.our_table_mark_term(name_sym, false);
+                        }
                     }
                 }
                 // Eager `our`-alias sync: a package-qualified store (`$Foo::b = v`)
@@ -3415,6 +3432,29 @@ impl Interpreter {
                 let val = self.stack.pop().unwrap_or(Value::NIL);
                 let deitemized = self.deitemize_for_bind(val)?;
                 self.stack.push(deitemized);
+                *ip += 1;
+            }
+            // Cost: O(1) (one slot read or one env probe).
+            OpCode::ForReboundSource {
+                name_idx,
+                tag_idx,
+                slot,
+            } => {
+                if self.variable_has_no_container(code, *name_idx, *slot)
+                    && let Some(ValueView::Array(items, _)) = self.stack.last().map(Value::view)
+                    && let [item] = items.items()
+                {
+                    let held = item.deref_container().deitemize_element();
+                    self.stack.pop();
+                    if held.is_array_view_value() {
+                        self.topic_state.container_ref_var = Some((
+                            code.const_sym(*tag_idx),
+                            *slot,
+                            crate::vm::vm_run_loop::resume_code_fp(code),
+                        ));
+                    }
+                    self.stack.push(held);
+                }
                 *ip += 1;
             }
             // Cost: O(1) (one slot read or one env probe).

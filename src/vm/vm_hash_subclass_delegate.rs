@@ -118,6 +118,9 @@ impl Interpreter {
         {
             return None;
         }
+        if let Some(number) = self.number_by_own_elems(target, &cn, method, args) {
+            return Some(number);
+        }
         let storage = attributes
             .as_map()
             .get(crate::symbol::wk::hash_storage())
@@ -381,6 +384,9 @@ impl Interpreter {
         {
             return None;
         }
+        if let Some(number) = self.number_by_own_elems(target, &cn, method, args) {
+            return Some(number);
+        }
         // `STORE` (bulk-replace) is a mutating method with no plain-`Value`
         // native counterpart to read from — route it through the mut
         // delegate's special-cased handling instead, via a synthetic
@@ -477,6 +483,8 @@ fn is_hash_storage_method(method: &str) -> bool {
             | "default"
             | "name"
             | "elems"
+            | "join"
+            | "fmt"
             | "keys"
             | "values"
             | "kv"

@@ -221,6 +221,9 @@ impl RegexParser<'_> {
                         sequence.push(std::mem::take(&mut parts).join("|"));
                         if chars.peek() == Some(&'|') {
                             chars.next();
+                            if chars.peek() == Some(&'|') {
+                                sequence.push(String::new());
+                            }
                         }
                     } else {
                         parts.push(std::mem::take(&mut current));
@@ -343,6 +346,13 @@ impl RegexParser<'_> {
                     // Skip && (also conjunction, same semantics for now)
                     if chars.peek() == Some(&'&') {
                         chars.next();
+                        // `a &&& b`, `a && & b`: the next conjunct may open
+                        // with a `&`, as a branch may with a `|`.
+                        let mut ahead = chars.clone();
+                        while ahead.next_if(|c| c.is_whitespace()).is_some() {}
+                        if ahead.next() == Some('&') && ahead.peek() != Some(&'&') {
+                            chars = ahead;
+                        }
                     }
                     parts.push(std::mem::take(&mut current));
                 }

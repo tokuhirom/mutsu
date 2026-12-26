@@ -31,7 +31,9 @@ impl Interpreter {
         while let Some(element) = elements.next() {
             // A Pair read from a `$` variable (`my $p = a => 1; %h.push(($p,))`)
             // arrives in its container; look through it.
-            let bare = element.deref_container().into_descalarized();
+            let bare = crate::builtins::map_hash_coerce::into_contained_pair(
+                element.deref_container().into_descalarized(),
+            );
             if let ValueView::ValuePair(key, value) = bare.view() {
                 pairs.push((key.clone(), value.clone()));
             } else if let ValueView::Pair(key, value) = bare.view() {

@@ -620,6 +620,10 @@ fn unmodified_phaser(input: &str, as_term: bool) -> PResult<'_, (bool, Stmt)> {
     if rest.starts_with('(') {
         return Err(PError::expected("phaser keyword"));
     }
+    crate::parser::primary::ident::lone_keyword::refuse_glued(
+        &input[..input.len() - rest.len()],
+        rest,
+    )?;
     let (rest, _) = if kind == PhaserKind::Quit {
         (block_of_keyword(input, rest)?, ())
     } else {

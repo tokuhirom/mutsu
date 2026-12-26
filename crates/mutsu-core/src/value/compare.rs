@@ -18,16 +18,40 @@ pub fn to_complex_parts(val: &Value) -> Option<(f64, f64)> {
 /// `sort_items_generic`), or an element is a List whose elements still have
 /// to be pulled. Pure layers decline and let the
 /// interpreter decide.
-// Cost: O(e), e = elements (one tag probe each).
+// Cost: O(e), e = elements, those of nested lists included (one tag probe
+// each).
 pub fn sort_needs_dispatched_cmp<'a>(items: impl IntoIterator<Item = &'a Value>) -> bool {
     items.into_iter().any(|v| {
         let value = v.deref_container();
         value.is_proxy_value()
             || value.is_package_value()
             || value.is_nil()
-            || matches!(value.view(), ValueView::Instance { .. })
+            || may_hold_object(&value)
             || value.holds_unread_list()
     })
+}
+
+/// Whether `value` is an object, or a pair or a reified list that holds one.
+/// A list nested deeper than the bound is taken to hold one.
+// Cost: O(n), n = nested values up to the first object (one tag probe each).
+pub fn may_hold_object(value: &Value) -> bool {
+    fn within(value: &Value, depth: u8) -> bool {
+        if depth == 0 {
+            return true;
+        }
+        let holds = |value: &Value| within(value, depth - 1);
+        match value.view() {
+            ValueView::Instance { .. } => true,
+            ValueView::Scalar(held) => holds(held),
+            ValueView::ContainerRef(..) => holds(&value.deref_container()),
+            ValueView::Pair(_, held) => holds(held),
+            ValueView::ValuePair(key, held) => holds(key) || holds(held),
+            _ => value
+                .as_list_items()
+                .is_some_and(|items| items.iter().any(holds)),
+        }
+    }
+    within(value, 32)
 }
 
 /// The order `cmp` gives two floats: `NaN` comes after every other number,

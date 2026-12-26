@@ -21,6 +21,7 @@ pub mod rule_ws;
 mod rule_ws_quantified;
 pub mod token_body;
 pub mod token_heredoc;
+mod unit_scope;
 
 // Shared attribute / body validation helpers used across submodules.
 pub use attr_checks::{
@@ -59,9 +60,10 @@ pub(super) use grammar_module::{
 };
 pub(in crate::parser) use package_decl::package_decl;
 pub(super) use package_decl::{module_stmt, package_decl_my, package_stmt, unit_module_stmt};
-pub(super) use package_syntax::{require_block, unit_scope_too_late};
+pub(super) use package_syntax::require_block;
 pub(super) use proto_decl::{
     proto_decl, proto_decl_scoped, proto_method_after_keyword, proto_sub_after_keyword,
 };
 pub(super) use role_decl::role_decl;
 pub use role_decl::{parse_optional_role_type_params, role_decl_term, role_type_param_names};
+pub(super) use unit_scope::{unit_sub_too_late, unit_takes_block};

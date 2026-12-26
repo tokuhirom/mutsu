@@ -280,7 +280,7 @@ impl Interpreter {
                 // `FETCH` supplies its value, orders through dispatched `cmp`.
                 if keyed
                     .iter()
-                    .any(|(_, v)| v.is_proxy_value() || self.has_user_stringifier_operand(v))
+                    .any(|(_, v)| v.is_proxy_value() || self.needs_dispatched_order(v))
                 {
                     // The first failing comparison ends the sort and throws, as
                     // the generic `.sort` does (#20094).

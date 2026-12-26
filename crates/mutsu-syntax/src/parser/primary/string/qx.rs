@@ -99,7 +99,8 @@ pub fn qx_string(input: &str) -> PResult<'_, Expr> {
         // Closures are disabled only when the quote delimiter is itself a brace
         // (`qqx{ ... }`), where `{`/`}` are the delimiters, not interpolation.
         let closures = !closures_off && unicode_bracket_close(delim) != Some('}');
-        interpolate_string_content_with_modes(content, true, closures)?
+        interpolate_string_content_with_modes(content, true, closures)
+            .map_err(|error| error.within(input, content))?
     } else {
         // qx uses q-style backslash (only `\\` and the escaped delimiter)
         let s = process_q_escapes(content, delim);
