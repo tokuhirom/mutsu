@@ -1667,6 +1667,9 @@ impl Interpreter {
     /// and every message quoting it diverged from raku
     /// (roast/integration/error-reporting.t).
     ///
+    /// The scope of a role's composition is a package to run in, though it is
+    /// spelled like a routine's (#24528).
+    ///
     /// A block of a role's method carries the role as its package; called in
     /// the composition its method runs in, it stays there.
     // Cost: O(1); O(n), n = the length of the running package's name, in a
@@ -1680,7 +1683,8 @@ impl Interpreter {
         (data.package != current
             && !pkg.is_empty()
             && !self.runs_in_composition_of(data.package, current)
-            && !crate::runtime::utils::has_routine_scope_marker(pkg))
+            && (!crate::runtime::utils::has_routine_scope_marker(pkg)
+                || self.is_composition_scope(data.package)))
         .then(|| self.enter_package_guarded_sym(data.package))
     }
 
