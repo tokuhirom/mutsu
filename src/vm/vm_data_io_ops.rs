@@ -378,7 +378,7 @@ impl Interpreter {
         {
             value = head;
         }
-        self.reify_gather_seq(&mut value)?;
+        self.reify_gather_seq(&value)?;
         self.reify_nested_for_text(&value)?;
         // A Seq over a user iterator that reports `is-lazy` renders as
         // `(...)` rather than being pulled forever.
