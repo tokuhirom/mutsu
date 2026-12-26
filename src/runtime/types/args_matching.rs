@@ -83,7 +83,8 @@ impl Interpreter {
         r: Result<Value, RuntimeError>,
     ) -> Result<bool, RuntimeError> {
         match r {
-            Ok(v) => self.try_smart_match(arg, &v),
+            // An argument out of a container (`:t(@a[0])`) is matched by value.
+            Ok(v) => self.vm_try_smart_match(&arg.deref_container(), &v),
             Err(e) => where_failure(e),
         }
     }
@@ -368,6 +369,12 @@ impl Interpreter {
                 }
                 (None, None) => crate::runtime::types::missing_optional_param_value(sib),
             };
+            // `:V($version)` is read as `$version`.
+            if let Some(leaf) = super::binding_signature::rename_leaf_value_name(sib)
+                && !leaf.is_empty()
+            {
+                self.env.insert(leaf, value.clone());
+            }
             self.env.insert(sib.name.clone(), value);
         }
     }

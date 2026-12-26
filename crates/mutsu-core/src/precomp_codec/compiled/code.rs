@@ -91,6 +91,7 @@ impl Encode for CompiledCode {
             declarator_doc,
             writes_topic,
             declared_in_routine,
+            declared_in_role,
             outer_is_unit,
             unit_mainline,
             owed_arg_masks,
@@ -322,6 +323,7 @@ impl Encode for CompiledCode {
         Compat(declarator_doc.as_deref()).encode(encoder)?;
         writes_topic.encode(encoder)?;
         declared_in_routine.encode(encoder)?;
+        declared_in_role.encode(encoder)?;
         outer_is_unit.encode(encoder)?;
         unit_mainline.encode(encoder)?;
         owed_arg_masks.encode(encoder)?;
@@ -519,6 +521,7 @@ impl Decode<DecodeCtx> for CompiledCode {
                 .map(std::sync::Arc::new),
             writes_topic: Decode::decode(decoder)?,
             declared_in_routine: Decode::decode(decoder)?,
+            declared_in_role: Decode::decode(decoder)?,
             outer_is_unit: Decode::decode(decoder)?,
             unit_mainline: Decode::decode(decoder)?,
             owed_arg_masks: Decode::decode(decoder)?,

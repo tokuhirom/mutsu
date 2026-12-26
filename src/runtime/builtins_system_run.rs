@@ -282,6 +282,7 @@ impl Interpreter {
                     (opts.capture_in && opts.in_pipe_content.is_none()) || piped_from_live;
                 if needs_live {
                     let stdin_handle = child.stdin.take();
+                    crate::value::proc_status::set_reaper(super::native_methods::reap_live_proc);
                     // Under `:merge` the one pipe both streams write to is
                     // what `.out` reads.
                     #[cfg(unix)]
@@ -470,6 +471,9 @@ impl Interpreter {
                     opts.capture_out.then(Vec::new),
                 );
                 mark_not_started(&proc, program, &err);
+                if opts.capture_in {
+                    crate::runtime::builtins_system_proc::give_idle_input(&proc);
+                }
                 Ok(proc)
             }
         }

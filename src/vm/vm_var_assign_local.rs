@@ -225,6 +225,12 @@ impl Interpreter {
                     let forced = self.force_lazy_list_vm(&list)?;
                     Value::real_array(self.decay_nil_vec_elements(forced))
                 }
+            } else if let Some(elements) = {
+                let decl = self.local_store_decl(code, idx);
+                let current = self.locals[idx].clone();
+                self.native_array_buffer_elements(decl, name, &current, &raw_val)
+            } {
+                elements
             } else if let Some(decomposed) = self.array_assign_decomposed_instance(&raw_val)? {
                 // `(@d = @a)` on an already-declared local, in value position:
                 // the third store that needs the one decomposition rule.

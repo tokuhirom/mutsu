@@ -98,7 +98,7 @@ pub(super) fn parse_sigilless_decl(
         // type that is constructed.
         let target_name = type_constraint
             .as_deref()
-            .map(constructed_type_name)
+            .map(crate::type_smiley::constructed_type_name)
             .unwrap_or("Mu")
             .to_string();
         let expr = Expr::MethodCall {
@@ -233,13 +233,6 @@ fn parse_fallback_type_constraint(rest: &str) -> Result<Option<(&str, Option<Str
 }
 
 /// Parse `my <Type> constant <name> = <expr>`.
-/// The type a `.= new` initializer constructs: the declared constraint without
-/// its definiteness smiley (`my Int:D \b .= new: 42` calls `Int.new`).
-// Cost: O(|type|).
-fn constructed_type_name(type_constraint: &str) -> &str {
-    crate::type_smiley::strip_type_smiley(type_constraint)
-}
-
 pub(super) fn parse_typed_constant(
     rest: &str,
     type_constraint: Option<String>,
@@ -258,7 +251,8 @@ pub(super) fn parse_typed_constant(
             && let Expr::MethodCall { target, .. } = expr
             && matches!(target.as_ref(), Expr::BareWord(w) if w == "Mu")
         {
-            **target = Expr::BareWord(constructed_type_name(type_name).to_string());
+            **target =
+                Expr::BareWord(crate::type_smiley::constructed_type_name(type_name).to_string());
         }
         *tc = type_constraint;
         *our_flag = is_our;
@@ -382,7 +376,7 @@ pub(super) fn try_dot_twigil_attr<'a>(
             };
             let invocant = attr_type
                 .as_deref()
-                .map_or("Any", super::strip_type_smiley_suffix);
+                .map_or("Any", crate::type_smiley::constructed_type_name);
             let expr = Expr::MethodCall {
                 target: Box::new(Expr::BareWord(invocant.to_string())),
                 name: Symbol::intern(method),

@@ -569,7 +569,6 @@ impl Interpreter {
             // is merged (ADR-11136).
             || self.module_name_hidden_here(declared_constraint))
             && !is_core_raku_type(declared_constraint)
-            // `UInt()`: a core type that is neither a class nor a name above.
             && !crate::known_types::is_known_type_constraint(declared_constraint)
             // `CORE::Int` names the setting's type, `CORE::Foo` the registered
             // type a lexical `Foo` hides.
