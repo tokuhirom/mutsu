@@ -1173,6 +1173,7 @@ impl Compiler {
             self.compile_expr(target);
             self.lexical_stash_key_filter = None;
             self.compile_subscript_index(index);
+            self.complete_adverb_target(target);
             self.code.emit(OpCode::Index {
                 is_positional: false,
             });

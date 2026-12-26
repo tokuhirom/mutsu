@@ -484,7 +484,8 @@ impl Interpreter {
                 } else if is_type && self.types.is_known_package(&asked) {
                     Value::package(Symbol::intern(&asked))
                 } else {
-                    self.core_stash_member("CORE", &asked)?
+                    self.core_stash_member("CORE", &asked)
+                        .or_else(|| self.package_variable_in_scope(&asked))?
                 };
                 Some((asked, value))
             })
@@ -502,6 +503,27 @@ impl Interpreter {
         if let Some(top) = self.stack.last_mut() {
             *top = stash;
         }
+    }
+
+    /// The `our` variable `asked` (`$x`) of the running package. From 6.e on,
+    /// the lexical pseudo-packages see what `OUR::` holds.
+    // Cost: O(|package| + |asked|).
+    fn package_variable_in_scope(&self, asked: &str) -> Option<Value> {
+        if !asked.starts_with(['$', '@', '%'])
+            || !crate::parser::current_language_version_starts_with("6.e")
+        {
+            return None;
+        }
+        // `OUR::<$x> = 1` with no `our $x` keeps the variable under its written
+        // name, which is where `$OUR::x` reads it.
+        let (sigil, bare) = asked.split_at(1);
+        let written = match sigil {
+            "$" => format!("OUR::{bare}"),
+            _ => format!("{sigil}OUR::{bare}"),
+        };
+        self.package_stash_symbol(&self.current_package(), asked)
+            .flatten()
+            .or_else(|| self.get_env_with_main_alias(&written))
     }
 
     /// Wrap a lexical-pad snapshot as a `PseudoStash`.
