@@ -4269,6 +4269,10 @@ pub enum OpCode {
     /// value stays itself.
     /// Stack: `[v] → [list | v]`
     HeldCells(HeldCells),
+    /// Whether the program declares the method named by the constant for the
+    /// value on top of the stack.
+    /// Stack: `[v] → [v, Bool]`
+    HasOwnMethod(u32),
     /// Hash hyperslice: recursively iterate hash with given adverb mode.
     /// Stack: `[target] → [result list]`
     HyperSlice(u8),
@@ -9970,6 +9974,9 @@ pub struct CompiledCode {
     /// The same twin of a block that calls methods, which only a call of the
     /// block runs; settled by its first call with one argument.
     pub topic_call_code: std::sync::OnceLock<Option<Arc<CompiledCode>>>,
+    /// This is a twin [`CompiledCode::derive_topic_call_code`] made: the last
+    /// slot holds the topic.
+    pub topic_in_last_slot: bool,
     /// Whether a `start` body with this code can park its frame on an
     /// `await` (ADR-17790, `runtime::start_task::body_can_park`); settled on
     /// the first `start` of it.
@@ -11179,6 +11186,7 @@ impl CompiledCode {
             topic_param_code: std::sync::OnceLock::new(),
             topic_element_code: std::sync::OnceLock::new(),
             topic_call_code: std::sync::OnceLock::new(),
+            topic_in_last_slot: false,
             task_park_shape: std::sync::OnceLock::new(),
             task_park_reach: std::sync::OnceLock::new(),
             take_reach: std::sync::OnceLock::new(),

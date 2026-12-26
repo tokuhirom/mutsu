@@ -4611,6 +4611,7 @@ impl Compiler {
     /// Emit a read of `bare` via `UNIT::` (the compilation unit's outermost
     /// lexical scope): `$UNIT::x`, `UNIT::<$x>`.
     fn emit_unit_var_access(&mut self, bare: String) {
+        self.code.names_enclosing_scope = true;
         if let Some(unit_depth) = self.unit_scope_depth()
             && self.later_declaring_scope(&bare, unit_depth).is_some()
             && self.emit_enclosing_frame_capture(&bare, unit_depth)

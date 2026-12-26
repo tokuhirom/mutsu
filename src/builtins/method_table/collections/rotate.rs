@@ -54,10 +54,15 @@ pub(crate) fn is_seq_rotate_by_zero(target: &Value, method: &str, args: &[Value]
 // Cost: O(e), e = elements of the invocant (copied, then placed at their
 // rotated index).
 pub(crate) fn rotate_value(target: &Value, args: &[Value]) -> Result<Value, RuntimeError> {
-    if args.len() > 1 {
+    let mut positional = args
+        .iter()
+        .filter(|arg| !matches!(arg.view(), ValueView::Pair(..)));
+    let by = positional.next();
+    let extra = positional.count();
+    if extra > 0 {
         return Err(RuntimeError::new(format!(
             "Too many positionals passed; expected 1 or 2 arguments but got {}",
-            args.len() + 1
+            extra + 2
         )));
     }
     // Multi-dim shaped arrays cannot be rotated
@@ -92,7 +97,7 @@ pub(crate) fn rotate_value(target: &Value, args: &[Value]) -> Result<Value, Runt
         return Ok(Value::seq(Vec::new()));
     }
     let len = items.len() as i64;
-    let by = args.first().map_or(1, rotate_count);
+    let by = by.map_or(1, rotate_count);
     let shift = ((by % len) + len) % len;
     let mut out = vec![Value::NIL; items.len()];
     for (i, item) in items.into_iter().enumerate() {

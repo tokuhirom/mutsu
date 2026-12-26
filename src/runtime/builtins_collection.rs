@@ -2,22 +2,19 @@ use super::*;
 use crate::value::ValueMap;
 use std::collections::HashMap as StdHashMap;
 
-/// Format the result of `first()` according to adverb flags (:k, :kv, :p).
+/// Format the result of `first()` according to its adverb (`:k`, `:kv`, `:p`).
+// Cost: O(1).
 pub(crate) fn format_first_result(
     idx: usize,
     value: Value,
-    has_k: bool,
-    has_kv: bool,
-    has_p: bool,
+    form: crate::runtime::methods_collection_ops::GrepAdverb,
 ) -> Value {
-    if has_k {
-        Value::int(idx as i64)
-    } else if has_kv {
-        Value::array(vec![Value::int(idx as i64), value])
-    } else if has_p {
-        Value::value_pair(Value::int(idx as i64), value)
-    } else {
-        value
+    use crate::runtime::methods_collection_ops::GrepAdverb;
+    match form {
+        GrepAdverb::K => Value::int(idx as i64),
+        GrepAdverb::Kv => Value::array(vec![Value::int(idx as i64), value]),
+        GrepAdverb::P => Value::value_pair(Value::int(idx as i64), value),
+        GrepAdverb::V => value,
     }
 }
 

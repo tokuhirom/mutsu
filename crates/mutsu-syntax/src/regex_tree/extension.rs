@@ -105,6 +105,10 @@ pub enum RegexExtension {
         sigil: char,
         name: String,
         sequential: bool,
+        /// The assertion spelling `<@$ref>`, which reads the strings in it as
+        /// regex source.
+        #[serde(default)]
+        assertion: bool,
     },
     /// `<rx=$r>`, `<foo=[bao]>`: an alias over an assertion that is not a
     /// subrule call.
@@ -291,7 +295,18 @@ impl RegexExtension {
                     format!("{sigil}({})", code.code)
                 }
             }
-            Self::ContextualizedVariable { sigil, name, .. } => format!("{sigil}${name}"),
+            Self::ContextualizedVariable {
+                sigil,
+                name,
+                assertion,
+                ..
+            } => {
+                if *assertion {
+                    format!("<{sigil}${name}>")
+                } else {
+                    format!("{sigil}${name}")
+                }
+            }
             Self::Placeholder { name, .. } => format!("$^{name}"),
             Self::AnonymousInterpolation { .. } => "$".to_string(),
             Self::Alias { alias, assertion } => {

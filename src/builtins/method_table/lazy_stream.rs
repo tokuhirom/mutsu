@@ -51,6 +51,8 @@ pub(crate) static STREAMS: &[LazyStream] = streams![
     "Any"."repeated" => Interpreter::stream_repeated,
     "Any"."squish" => Interpreter::stream_squish,
     "Any"."produce" => Interpreter::stream_produce,
+    "Any"."toggle" => Interpreter::stream_toggle,
+    "Any"."flatmap" => Interpreter::stream_flatmap,
     // Rakudo declares `flat` on `Iterable`, which mutsu's catalogue MROs do
     // not list; `Seq` and `List` (`Array` inherits it) are where its rows
     // are.

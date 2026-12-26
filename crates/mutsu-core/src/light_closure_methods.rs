@@ -59,7 +59,7 @@ pub(crate) fn light_method_site(
     let slot = match target_slot {
         Some(slot) if (slot as usize) < cc.locals.len() => slot,
         Some(_) => return None,
-        None if topic_param && target == crate::symbol::wk::topic() => 0,
+        None if topic_param && target == crate::symbol::wk::topic() => cc.locals.len() as u32 - 1,
         None if target == crate::sym!("self") => {
             return Some(LightMethodSite::Framed { captured: None });
         }
@@ -101,14 +101,15 @@ pub(crate) fn captured_aggregate(cc: &CompiledCode, name_idx: u32) -> bool {
 /// which may have written the variable the topic is.
 // Cost: O(n), n = ops.
 pub(crate) fn topic_read_after_method(cc: &CompiledCode) -> bool {
+    let topic = cc.locals.len() as u32 - 1;
     let called = cc
         .ops
         .iter()
         .position(|op| matches!(op, OpCode::CallMethodMut { .. } | OpCode::CallMethod { .. }));
     called.is_some_and(|at| {
-        cc.ops[at..]
-            .iter()
-            .any(|op| matches!(op, OpCode::GetLocal(0) | OpCode::GetLocalDeferred(0)))
+        cc.ops[at..].iter().any(
+            |op| matches!(op, OpCode::GetLocal(s) | OpCode::GetLocalDeferred(s) if *s == topic),
+        )
     })
 }
 

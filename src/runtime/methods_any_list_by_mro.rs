@@ -233,6 +233,15 @@ impl Interpreter {
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
         let mapped = self.dispatch_map_method(target, args)?;
+            // A mapper that can be seen running runs as the result is read.
+            if let Some(flat) = self.gather_flat_method(&mapped, "flat", &[]) {
+                return flat;
+            }
+            if matches!(mapped.view(), ValueView::LazyList(list) if list.is_genuinely_lazy())
+                && let Some(flat) = self.stream_flat(&mapped, &[])
+            {
+                return Ok(flat);
+            }
             // ADR-0058: `.map` now hands back a Seq whose callback has
             // not run; the flattening below reads its elements through
             // pure code, so pull it here.

@@ -8,6 +8,8 @@
 //! lazy gather (`try_lazy_gather_first`).
 
 use super::*;
+use crate::runtime::builtins_collection::format_first_result;
+use crate::runtime::methods_collection_ops::GrepAdverb;
 use crate::runtime::resolution_map_grep::FirstMatcher;
 use crate::runtime::utils::pair_as_positional;
 use crate::value::Value;
@@ -29,50 +31,19 @@ impl FirstMatcher for VmFirstMatcher<'_> {
     }
 }
 
-/// The adverb a lazy `.first` answers with: `:k`, `:kv` or `:p` reshape the
-/// match like the eager scan does (`format_first_result`).
-#[derive(Clone, Copy, Default)]
-struct FirstAdverb {
-    k: bool,
-    kv: bool,
-    p: bool,
-}
-
-impl FirstAdverb {
-    // Cost: O(1).
-    fn answer(self, idx: usize, value: Value) -> Value {
-        crate::runtime::builtins_collection::format_first_result(
-            idx, value, self.k, self.kv, self.p,
-        )
-    }
-}
-
 /// The matcher and adverb of a `.first` call a lazy scan can answer: at most
 /// one positional (not a `Bool`, which must raise `X::Match::Bool`), and at
 /// most one of `:k`/`:kv`/`:p` (`:v` is the default). `None` for `:end`, an
 /// unknown or conflicting adverb or `:!v`: the eager scan reports those.
 // Cost: O(a), a = arguments.
-fn lazy_first_args(args: &[Value]) -> Option<(Option<Value>, FirstAdverb)> {
-    let mut func = None;
-    let mut adverb = FirstAdverb::default();
-    for arg in args {
-        match arg.view() {
-            ValueView::Pair(key, value) => {
-                let on = value.truthy();
-                match key.as_str() {
-                    "k" => adverb.k = on,
-                    "kv" => adverb.kv = on,
-                    "p" => adverb.p = on,
-                    "v" | "end" if on == (key == "v") => {}
-                    _ => return None,
-                }
-            }
-            ValueView::Bool(_) => return None,
-            _ if func.is_none() => func = Some(arg.clone()),
-            _ => return None,
-        }
-    }
-    ((adverb.k as u8 + adverb.kv as u8 + adverb.p as u8) <= 1).then_some((func, adverb))
+fn lazy_first_args(args: &[Value]) -> Option<(Option<Value>, GrepAdverb)> {
+    let read = crate::runtime::element_adverbs::read_element_args("first", "List", args);
+    let form = read.form.ok().filter(|_| !read.end)?;
+    let mut positional = read.positional.into_iter();
+    let func = positional.next();
+    let refused = positional.next().is_some()
+        || matches!(func.as_ref().map(Value::view), Some(ValueView::Bool(_)));
+    (!refused).then_some((func, form))
 }
 
 impl Interpreter {
@@ -127,7 +98,11 @@ impl Interpreter {
                     return Ok(Some(Value::NIL));
                 };
                 if VmFirstMatcher(self).item_matches(&matcher, &item)? {
-                    return Ok(Some(adverb.answer(idx, item.deref_container())));
+                    return Ok(Some(format_first_result(
+                        idx,
+                        item.deref_container(),
+                        adverb,
+                    )));
                 }
                 idx += 1;
             }
@@ -146,8 +121,8 @@ impl Interpreter {
                     // The callback's own cell (`.map({ %h<a> })`) is the answer
                     // (#17094); a plain value is returned bare. The `:k`/`:kv`/
                     // `:p` forms answer values.
-                    return Ok(Some(if adverb.k || adverb.kv || adverb.p {
-                        adverb.answer(idx, item.deref_container())
+                    return Ok(Some(if !matches!(adverb, GrepAdverb::V) {
+                        format_first_result(idx, item.deref_container(), adverb)
                     } else if item.is_container_ref() {
                         item
                     } else {
@@ -184,7 +159,7 @@ impl Interpreter {
         let Some(func) = func else {
             return match self.force_lazy_list_vm_n(list, 1) {
                 Ok(items) => Some(Ok(match items.into_iter().next() {
-                    Some(item) => adverb.answer(0, item),
+                    Some(item) => format_first_result(0, item, adverb),
                     None => Value::NIL,
                 })),
                 Err(e) => Some(Err(e)),
@@ -227,7 +202,7 @@ impl Interpreter {
                 }
             };
             if matched {
-                return Some(Ok(adverb.answer(idx, item)));
+                return Some(Ok(format_first_result(idx, item, adverb)));
             }
             idx += 1;
         }
