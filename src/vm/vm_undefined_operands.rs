@@ -128,6 +128,8 @@ impl Interpreter {
         let right = self.fetch_proxy_operand(right)?;
         let left = self.fetch_proxy_operand(left)?;
         self.require_infix_operands(op, &left, &right)?;
+        refuse_lazy_operand(&left)?;
+        refuse_lazy_operand(&right)?;
         let left = self.seq_operand_count(left)?;
         let right = self.seq_operand_count(right)?;
         for operand in [&left, &right] {
@@ -515,4 +517,14 @@ fn numify_path_operand(value: Value) -> Result<Value, RuntimeError> {
     let text = Value::str(value.to_string_value());
     crate::runtime::utils::check_str_numeric(&text)?;
     Ok(text)
+}
+
+/// Throws for an operand that is a list which `.is-lazy`, where the operator
+/// uses its number at once (`-$lazy`, `^$lazy`, `$lazy div 2`).
+// Cost: O(1), plus the pipe stages of a lazy list.
+pub(crate) fn refuse_lazy_operand(value: &Value) -> Result<(), RuntimeError> {
+    match crate::runtime::utils::lazy_operand_failure(value) {
+        Some(failure) => crate::vm::vm_var_ops::throw_if_failure(&failure),
+        None => Ok(()),
+    }
 }

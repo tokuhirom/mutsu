@@ -482,7 +482,7 @@ impl Interpreter {
             }
         }
         let _rat_overflow_scope = self.rat_overflow_scope_for(&left, &right);
-        let result = self.eval_binary_with_junctions(left, right, |vm, l, r| {
+        let result = self.eval_counting_with_junctions(left, right, |vm, l, r| {
             if let Some(result) = vm.try_user_infix("infix:<+>", &l, &r)? {
                 return Ok(result);
             }
@@ -613,7 +613,7 @@ impl Interpreter {
             }
         }
         let _rat_overflow_scope = self.rat_overflow_scope_for(&left, &right);
-        let result = self.eval_binary_with_junctions(left, right, |vm, l, r| {
+        let result = self.eval_counting_with_junctions(left, right, |vm, l, r| {
             if let Some(result) = vm.try_user_infix("infix:<->", &l, &r)? {
                 return Ok(result);
             }
@@ -700,7 +700,7 @@ impl Interpreter {
             self.stack.push(crate::builtins::arith_mul(left, right));
             return Ok(());
         }
-        let result = self.eval_binary_with_junctions(left, right, |vm, l, r| {
+        let result = self.eval_counting_with_junctions(left, right, |vm, l, r| {
             if let Some(result) = vm.try_user_infix("infix:<*>", &l, &r)? {
                 return Ok(result);
             }
@@ -751,7 +751,7 @@ impl Interpreter {
             }
         }
         let _rat_overflow_scope = self.rat_overflow_scope_for_div(&left, &right);
-        let result = self.eval_binary_with_junctions(left, right, |vm, l, r| {
+        let result = self.eval_counting_with_junctions(left, right, |vm, l, r| {
             if let Some(result) = vm.try_user_infix("infix:</>", &l, &r)? {
                 return Ok(result);
             }
@@ -785,7 +785,7 @@ impl Interpreter {
                 .push(Value::int(crate::builtins::arith::int_mod_i64(a, b)));
             return Ok(());
         }
-        let result = self.eval_binary_with_junctions(left, right, |vm, l, r| {
+        let result = self.eval_counting_with_junctions(left, right, |vm, l, r| {
             // `infix:<%>` is a `multi` like every other operator, so a user
             // candidate that out-narrows the core set takes the call — this was
             // the only arithmetic opcode that never consulted one, so
@@ -844,7 +844,7 @@ impl Interpreter {
             return Ok(());
         }
         let _rat_overflow_scope = self.rat_overflow_scope_for(&left, &right);
-        let result = self.eval_binary_with_junctions(left, right, |vm, l, r| {
+        let result = self.eval_counting_with_junctions(left, right, |vm, l, r| {
             if let Some(result) = vm.try_user_infix("infix:<**>", &l, &r)? {
                 return Ok(result);
             }
@@ -861,6 +861,7 @@ impl Interpreter {
     pub(super) fn exec_negate_op(&mut self) -> Result<(), RuntimeError> {
         let val = self.stack.pop().unwrap().hllize_operand().into_deref();
         let val = self.fetch_proxy_operand(val)?;
+        crate::vm::vm_undefined_operands::refuse_lazy_operand(&val)?;
         let val = self.seq_operand_count(val)?;
         if let Some(threaded) = self.thread_prefix_over_junction(&val, Self::exec_negate_op)? {
             self.stack.push(threaded);

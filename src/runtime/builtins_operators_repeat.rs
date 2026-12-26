@@ -186,6 +186,7 @@ impl Interpreter {
         } else {
             right
         };
+        crate::vm::vm_undefined_operands::refuse_lazy_operand(right)?;
         let count = Self::parse_repeat_count(right)?;
         match count {
             Some(n) if n <= 0 => Ok(Value::seq(Vec::new())),
@@ -295,6 +296,7 @@ impl Interpreter {
         if !matches!(right.view(), ValueView::Whatever) {
             crate::runtime::require_coercion_candidate(&right, "Int")?;
         }
+        crate::vm::vm_undefined_operands::refuse_lazy_operand(&right)?;
         if !matches!(right.view(), ValueView::Instance { .. }) {
             return Ok(right);
         }

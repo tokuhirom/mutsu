@@ -51,6 +51,7 @@ mod static_default_check;
 mod undeclared_attributes;
 mod objectless_self;
 mod unresolved_packages;
+pub(crate) mod type_name_place;
 mod undeclared_decl_type;
 pub(crate) mod regex_traits;
 pub(crate) mod unknown_traits;

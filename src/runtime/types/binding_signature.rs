@@ -4481,9 +4481,12 @@ impl Interpreter {
                     // Skip when a where constraint is present: the where clause
                     // handles the type checking, and junctions should be passed
                     // through to the where clause for proper checking.
+                    // The invocant that a method literal did not write
+                    // (`method { ... }`) is a `Mu`.
                     if pd.type_constraint.is_none()
                         && pd.where_constraint.is_none()
                         && !pd.block_param
+                        && !pd.is_implicit_invocant()
                         && !pd.name.starts_with('@')
                         && !pd.name.starts_with('%')
                         && !pd.name.starts_with('&')

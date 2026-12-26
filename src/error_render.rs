@@ -5,7 +5,7 @@
 //! parse errors render as `===SORRY!===` with a caret snippet, runtime errors
 //! with a backtrace render Raku-style (`message\n  in block <unit> at ...`).
 
-use crate::value::{RuntimeError, Value};
+use crate::value::{RuntimeError, Value, ValueView};
 
 /// Extract a short, human-readable summary from a verbose parse error message.
 /// The parser produces messages like:
@@ -127,8 +127,20 @@ pub fn format_parse_error(err: &RuntimeError, source: &str, program_name: &str) 
         if !err.other_worries().is_empty() {
             out.push_str("\nOther potential difficulties:\n");
             out.push_str(&err.other_worries().join("\n"));
+        } else {
+            out.push('\n');
         }
         return out;
+    }
+
+    // rakudo dies of an unknown parent with a plain exception, which names no
+    // place.
+    if matches!(
+        err.exception.as_deref().map(crate::value::Value::view),
+        Some(ValueView::Instance { class_name, .. })
+            if class_name.as_str() == "X::Inheritance::UnknownParent"
+    ) {
+        return format!("===SORRY!===\n{}", short_parse_message(&err.message));
     }
 
     out.push_str(&format!(
