@@ -764,6 +764,22 @@ impl Compiler {
                         .note_type_ahead(&name, registered),
                 }
             }
+            // A package is no type, but hides one of a scope around it.
+            if let Some(Stmt::Package {
+                name,
+                is_unit: false,
+                ..
+            }) = crate::ast::package_header::declaration(stmt)
+                && !crate::qualified::is_qualified(*name)
+            {
+                let frame = match self.pending_scope_frame.as_mut() {
+                    Some(frame) => frame,
+                    None => std::rc::Rc::make_mut(&mut self.local_scopes[scope]),
+                };
+                if !frame.names_type(name.as_str()) {
+                    frame.note_type_ahead(name.as_str(), None);
+                }
+            }
             if let Stmt::EnumDecl { name, variants, .. } = stmt
                 && !name.as_str().is_empty()
             {

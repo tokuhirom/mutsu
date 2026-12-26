@@ -165,6 +165,10 @@ impl Compiler {
         // `A::N` is the `N` in whatever `A` names; a member that is no type
         // (an enum's key) is none the registry knows.
         if let Some((head, member)) = base.split_once("::") {
+            // A parameterization (`A::N[Int]`) is evaluated, not looked up.
+            if base.contains('[') {
+                return None;
+            }
             let head = self.written_type_word(head)?;
             return Some(format!("{head}::{member}{}", smiley.unwrap_or_default()));
         }
