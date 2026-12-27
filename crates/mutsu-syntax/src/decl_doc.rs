@@ -179,6 +179,25 @@ pub enum DocDeclKind {
     Variable,
 }
 
+/// The declaration of a documented parameter: what its `WHEREFORE` in `$=pod`
+/// shows.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct DocParam {
+    pub def: crate::ast::ParamDef,
+    /// Whether it belongs to a block or a declared list (`my ($a, $b)`), whose
+    /// untyped parameters are `Mu`, and not to a routine.
+    pub in_block: bool,
+}
+
+impl PartialEq for DocParam {
+    fn eq(&self, other: &Self) -> bool {
+        // A `ParamDef` has no equality of its own.
+        self.in_block == other.in_block && format!("{:?}", self.def) == format!("{:?}", other.def)
+    }
+}
+
+impl Eq for DocParam {}
+
 /// One documented declaration of a compilation unit.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct DocComment {
@@ -217,4 +236,17 @@ pub struct DocComment {
     /// of sibling scopes share a name, and `.WHY` tells them apart by it.
     #[serde(default)]
     pub nth: Option<usize>,
+    /// For a parameter the parser read, its declaration.
+    #[serde(default)]
+    pub param: Option<Box<DocParam>>,
+}
+
+impl DocComment {
+    /// The key of the routine a documented parameter belongs to; empty for a
+    /// variable of a declared list.
+    // Cost: O(n), n = length of the key.
+    pub fn owner_key(&self) -> Option<&str> {
+        let owner = self.key.strip_suffix(self.wherefore_name.as_str())?;
+        Some(owner.strip_suffix("::").unwrap_or(owner))
+    }
 }
