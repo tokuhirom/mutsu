@@ -2946,8 +2946,15 @@ impl Interpreter {
                 // variables the constraint IS the element/value type and is
                 // enforced as written — `my Array @x; @x[0] = 1` is a type
                 // error.)
-                let array_elem_constraint =
-                    array_elem_constraint.filter(|_| !target_is_quanthash && !val.is_nil());
+                // A row of a jagged array was made and checked above.
+                let stores_jagged_row = !bind_mode
+                    && index_target_deref.as_ref().is_some_and(|array| {
+                        array
+                            .with_deref(crate::value::shaped_array::jagged_array_shape)
+                            .is_some()
+                    });
+                let array_elem_constraint = array_elem_constraint
+                    .filter(|_| !target_is_quanthash && !val.is_nil() && !stores_jagged_row);
                 if let Some(constraint) = &array_elem_constraint
                     && !self.declared_type_accepts(constraint, &val)?
                 {

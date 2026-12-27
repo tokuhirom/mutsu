@@ -143,9 +143,8 @@ impl Compiler {
                 continue;
             };
             let ident = &content[i + 1..i + 1 + ident_len];
-            // mutsu strips the sigil from a variable's AST name, so a
-            // `constant $c` is recorded under the bare `c`.
-            let Some(value) = self.compile_time_constant(ident) else {
+            // A constant with a sigil is recorded with it.
+            let Some(value) = self.compile_time_constant(&format!("{c}{ident}")) else {
                 return Err(format!("{c}{ident}"));
             };
             out.push_str(&value.to_string_value());

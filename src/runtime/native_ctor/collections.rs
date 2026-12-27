@@ -151,7 +151,7 @@ impl Interpreter {
             // splices into the new Slip; every other value stays one element.
             // Cost: O(n) in the total number of spliced elements.
             let mut items = Vec::with_capacity(args.len());
-            for a in args {
+            for a in args.into_iter().filter(|a| !a.is_string_pair_value()) {
                 match a.view() {
                     ValueView::Slip(inner) => items.extend(inner.iter().cloned()),
                     _ => items.push(a),

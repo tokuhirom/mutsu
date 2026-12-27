@@ -203,7 +203,11 @@ impl Ctx {
                 !name.starts_with(['@', '%', '&']) && is_native(type_constraint.as_deref());
             let term_constant = matches!(constant, Some(ConstantSigil::Term));
             let sigilless = marks.term != TermMark::No || term_constant;
-            let rebind = if sigilless {
+            let rebind = if marks.term == TermMark::Slot {
+                // The bind of its initializer, under a statement modifier, is
+                // still to come (`my \x = $_ given 5`).
+                Rebind::Allowed
+            } else if sigilless {
                 Rebind::Term
             } else if constant.is_some() || native {
                 Rebind::NoTarget
