@@ -1,18 +1,18 @@
 //! The right-hand side of `andthen` / `orelse` / `notandthen`.
 //!
 //! Raku runs the RHS with the LHS as its topic, and *calls* it with the LHS
-//! only when the source wrote a block there: a bare block, a placeholder block
-//! or a pointy block, parenthesized or not (`5 andthen -> $x { $x * 3 }` is
-//! 15). Any other RHS is a value, even when that value is Code: a `sub`
-//! literal, a `&var`, or an expression that yields a Callable
-//! (`%cb andthen .<code>` is the callback itself). The choice is made here,
+//! only when the source wrote a block or a routine there, parenthesized or not:
+//! `5 andthen -> $x { $x * 3 }` and `5 andthen sub ($x) { $x * 3 }` are 15.
+//! Any other RHS is a value, even when that value is Code: a `&var`, or an
+//! expression that yields a Callable (`%cb andthen .<code>` is the callback
+//! itself). The choice is made here,
 //! from the syntax, not at run time from the RHS value.
 
 use super::*;
 
 impl Compiler {
-    /// Whether `rhs` is a code literal the operator calls with the LHS: a
-    /// block, or a `sub` or `method` written there.
+    /// Whether `rhs` is a block or routine literal, which the operator calls
+    /// with the LHS.
     /// A Whatever-curried closure (`5 andthen * + 1`, `%h andthen *<key>`) is
     /// called too, as rakudo (RakuAST) does: it is 6, not a WhateverCode. A
     /// bare `*` is not curried and stays the value `*`. The curried RHS
@@ -32,6 +32,35 @@ impl Compiler {
             Expr::DoStmt(stmt) => matches!(**stmt, Stmt::SubDecl { .. }),
             _ => false,
         }
+    }
+
+    /// `[andthen] A, B, C` as `A andthen B andthen C` when an operand after the
+    /// first is a code literal, which the operator calls: the fold of a list of
+    /// values has lost what was written. `None` for any other reduction.
+    // Cost: O(n), n = operands, plus cloning them when it applies.
+    pub(super) fn andthen_reduction_chain(op: &str, operands: &Expr) -> Option<Expr> {
+        let op = match op {
+            "andthen" => TokenKind::AndThen,
+            "orelse" => TokenKind::OrElse,
+            "notandthen" => TokenKind::NotAndThen,
+            _ => return None,
+        };
+        let Expr::ArrayLiteral(items) = operands else {
+            return None;
+        };
+        let (first, rest) = items.split_first()?;
+        if !rest.iter().any(Self::andthen_rhs_is_code_literal) {
+            return None;
+        }
+        Some(
+            rest.iter()
+                .fold(first.clone(), |chain, operand| Expr::Binary {
+                    left: Box::new(chain),
+                    op: op.clone(),
+                    right: Box::new(operand.clone()),
+                    form: Default::default(),
+                }),
+        )
     }
 
     /// Compile the RHS of `andthen`/`orelse` with the LHS (on the stack) as

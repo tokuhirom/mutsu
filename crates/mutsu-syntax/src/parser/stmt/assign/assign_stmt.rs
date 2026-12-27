@@ -250,7 +250,7 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
         // `$x` unchanged and sets `$y` to `$y ~ $x`, and `$x R op= <literal>`
         // dies with X::Assignment::RO because the literal is not a container.
         if meta == "R" {
-            let assign = super::written_reverse_assignment(var_expr, &op, rhs);
+            let assign = super::written_reverse_assignment(var_expr, &op, rhs)?;
             return parse_statement_modifier(rest, Stmt::Expr(assign));
         }
         // `@a X+= rhs` / `@a Z+= rhs` is the meta-operator applied to the

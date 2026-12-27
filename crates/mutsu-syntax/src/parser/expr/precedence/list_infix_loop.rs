@@ -195,6 +195,17 @@ fn parse_list_infix_loop_impl<'a>(
                             r.len(),
                         )
                     })?;
+                    // An operand with a `*` primes the whole negated match.
+                    if op == "~~" && (contains_whatever(left) || contains_whatever(&right)) {
+                        *left = Expr::MetaOp {
+                            meta: "!".to_string(),
+                            op,
+                            left: Box::new(left.clone()),
+                            right: Box::new(right),
+                        };
+                        rest = r;
+                        continue;
+                    }
                     let binary = if let Some(tk) = op_str_to_token_kind(&op) {
                         Expr::Binary {
                             left: Box::new(left.clone()),
@@ -313,6 +324,15 @@ fn parse_list_infix_loop_impl<'a>(
                             r.len(),
                         )
                     })?;
+                    if op == "~~" {
+                        *left = super::chain_cmp::smartmatch(
+                            left.clone(),
+                            ComparisonOp::SmartMatch,
+                            right,
+                        );
+                        rest = r;
+                        continue;
+                    }
                     // Resolve plain op to a Binary expr
                     if op == "~~" {
                         *left = super::chain_cmp::bracketed_smartmatch(left.clone(), right);
@@ -332,6 +352,7 @@ fn parse_list_infix_loop_impl<'a>(
                             modifier: None,
                         };
                     }
+                    *left = super::operator_adverb::give_to_operator(bracket, r, left.clone())?;
                     crate::parser::primary::sunk_spans::note_infix(bracket, r);
                     rest = r;
                     continue;
@@ -383,6 +404,26 @@ fn parse_list_infix_loop_impl<'a>(
                     } else {
                         (r, right)
                     };
+                    if meta == "!" && op == "~~" {
+                        *left = super::chain_cmp::smartmatch(
+                            left.clone(),
+                            ComparisonOp::SmartNotMatch,
+                            right,
+                        );
+                        rest = r;
+                        continue;
+                    }
+                    if meta == "R"
+                        && let Some(base) = reversed_assignment(&op)
+                    {
+                        *left = crate::parser::stmt::assign::written_reverse_assignment(
+                            left.clone(),
+                            base,
+                            right,
+                        )?;
+                        rest = r;
+                        continue;
+                    }
                     if op == "=" && (meta == "X" || meta == "Z") {
                         let kind = crate::ast::parsed::BracketedMeta::from_spelling(&meta)
                             .expect("X and Z are bracketed metaoperators");
@@ -402,6 +443,7 @@ fn parse_list_infix_loop_impl<'a>(
                         left: Box::new(left.clone()),
                         right: Box::new(right),
                     };
+                    *left = super::operator_adverb::give_to_operator(bracket, r, left.clone())?;
                     crate::parser::primary::sunk_spans::note_infix(bracket, r);
                     rest = r;
                     continue;
@@ -432,6 +474,7 @@ fn parse_list_infix_loop_impl<'a>(
                         right: vec![right],
                         modifier: None,
                     };
+                    *left = super::operator_adverb::give_to_operator(bracket, r, left.clone())?;
                     crate::parser::primary::sunk_spans::note_infix(bracket, r);
                     rest = r;
                     continue;
@@ -458,7 +501,7 @@ fn parse_list_infix_loop_impl<'a>(
                 left.clone(),
                 &op_name,
                 rhs,
-            );
+            )?;
             rest = r;
             continue;
         }
@@ -688,4 +731,18 @@ fn parse_list_infix_loop_impl<'a>(
         break;
     }
     Ok(rest)
+}
+
+/// The infix that the assignment `op` of an `[R+=]` applies: `+` of `+=`, `=`
+/// of a plain `=`. `None` for a comparison such as `==`.
+// Cost: O(1).
+fn reversed_assignment(op: &str) -> Option<&str> {
+    let op = op
+        .strip_prefix('[')
+        .and_then(|inner| inner.strip_suffix(']'))
+        .unwrap_or(op);
+    match op.strip_suffix('=')? {
+        "" => Some("="),
+        base => crate::parser::stmt::assign::CompoundAssignOp::from_op_name(base).map(|_| base),
+    }
 }

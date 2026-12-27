@@ -21,6 +21,46 @@ pub fn make_chain_cmp(left: Expr, op: TokenKind, right: Expr, negated: bool) -> 
     }
 }
 
+/// `LEFT ~~ RIGHT` (or `!~~`) as the WhateverCode it is when an operand primes
+/// it, or the operands of a match that runs at once.
+///
+/// - A left operand with a `*` in it primes on its own (`*.abs ~~ Code`), and
+///   with `!~~` primes the whole match.
+/// - A bare `*` on either side primes the match. `(*)` is a Whatever value.
+/// - Any other right operand with a `*` is a matcher of its own.
+// Cost: O(n), n = nodes of the operands.
+pub(super) fn prime_smartmatch(
+    mut left: Expr,
+    op: ComparisonOp,
+    right: Expr,
+) -> Result<Expr, Box<(Expr, Expr)>> {
+    let right = wrap_smartmatch_rhs(right);
+    let mut primed = matches!(left, Expr::Whatever) || matches!(right, Expr::Whatever);
+    if crate::parser::expr::should_wrap_whatevercode(&left) {
+        if matches!(op, ComparisonOp::SmartNotMatch) {
+            primed = true;
+        } else {
+            left = Expr::curry(left);
+        }
+    }
+    if !primed {
+        return Err(Box::new((left, right)));
+    }
+    Ok(Expr::curry(Expr::Binary {
+        left: Box::new(left),
+        op: op.token_kind(),
+        right: Box::new(right),
+        form: Default::default(),
+    }))
+}
+
+/// The match of a bracketed `[~~]` or `[!~~]`, primed as the bare operator is.
+// Cost: O(n), n = nodes of the operands.
+pub(super) fn smartmatch(left: Expr, op: ComparisonOp, right: Expr) -> Expr {
+    prime_smartmatch(left, op, right)
+        .unwrap_or_else(|operands| make_chain_cmp(operands.0, op.token_kind(), operands.1, false))
+}
+
 pub fn wrap_smartmatch_rhs(right: Expr) -> Expr {
     match right {
         // Keep Pair shape for `%hash ~~ key => !*.foo` by wrapping only value side.
@@ -258,11 +298,7 @@ pub(in crate::parser::expr) fn reject_chaining_adverb(rest: &str, op: &str) -> R
     {
         return Ok(());
     }
-    let name = if op.contains(['<', '>']) {
-        format!("&infix:\u{ab}{op}\u{bb}")
-    } else {
-        format!("&infix:<{op}>")
-    };
+    let name = super::operator_adverb::operator_name(op);
     // Reported where the adverb starts, as a compile-time error.
     let mut err = crate::parser::primary::container::adverb_not_allowed_error(&name);
     err.remaining_len = Some(after.len());

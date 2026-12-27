@@ -306,6 +306,7 @@ fn flatten_candidates(args: &[Value]) -> Vec<Value> {
 /// ADR-11276 §9.204), so the flatten / failure / `Any`-filter / fold logic
 /// exists once. `by_arity` is the resolved arity of `by`
 /// (`extrema_callable_arity`); 1 = sort-key mapper, otherwise a comparator.
+// Cost: O(e) comparisons, and as many `by` calls, e = candidates.
 fn extrema_from_values_generic(
     interp: &mut Interpreter,
     args: &[Value],
@@ -344,50 +345,37 @@ fn extrema_from_values_generic(
         return Ok(failures[0].clone());
     }
 
-    let mut filtered: Vec<Value> = expanded
-        .iter()
-        .filter(|v| crate::runtime::types::value_is_defined(v))
-        .cloned()
-        .collect();
-    if filtered.is_empty() {
-        // Nothing but undefined values is an empty list to the fold.
-        return Ok(Value::num(if want_max {
-            f64::NEG_INFINITY
-        } else {
-            f64::INFINITY
-        }));
-    }
-
-    let mut best = filtered.remove(0);
-    if let Some(by_block) = by
-        && by_arity == Some(1)
-    {
-        // A sort key extractor, called once for each value.
-        let mut best_key = interp.call_sub_value(by_block.clone(), vec![best.clone()])?;
-        for value in filtered {
-            let key = interp.call_sub_value(by_block.clone(), vec![value.clone()])?;
-            let cmp = interp.order_by_cmp(&key, &best_key)?;
-            if (want_max && cmp > 0) || (!want_max && cmp < 0) {
-                best = value;
-                best_key = key;
+    // What a one-argument `by` answers for the best value so far: it is a key
+    // function, called once for each value.
+    let mut best: Option<(Value, Option<Value>)> = None;
+    for value in expanded {
+        if !crate::runtime::types::value_is_defined(&value) {
+            continue;
+        }
+        let key = match by {
+            Some(by) if by_arity == Some(1) => {
+                Some(interp.call_sub_value(by.clone(), vec![value.clone()])?)
             }
-        }
-        return Ok(best);
-    }
-    for value in filtered {
-        let cmp = if let Some(by_block) = by {
-            // A comparator ($^a, $^b) => Order
-            let result =
-                interp.call_sub_value(by_block.clone(), vec![value.clone(), best.clone()])?;
-            crate::runtime::builtins_collection_minmax::order_to_int(&result)
-        } else {
-            interp.default_order(&value, &best)?
+            _ => None,
         };
-        if (want_max && cmp > 0) || (!want_max && cmp < 0) {
-            best = value;
+        let order = match (&best, by) {
+            (None, _) => None,
+            (Some((_, Some(best_key))), _) if key.is_some() => {
+                let key = key.as_ref().unwrap_or(&value);
+                Some(interp.order_by_cmp(key, best_key)?)
+            }
+            (Some((best, _)), Some(by)) => {
+                let order = interp.call_sub_value(by.clone(), vec![value.clone(), best.clone()])?;
+                Some(crate::runtime::builtins_collection_minmax::order_to_int(&order))
+            }
+            (Some((best, _)), None) => Some(interp.default_order(&value, best)?),
+        };
+        if order.is_none_or(|order| if want_max { order > 0 } else { order < 0 }) {
+            best = Some((value, key));
         }
     }
-    Ok(best)
+    // Nothing but undefined values is an empty list to the fold.
+    Ok(best.map_or_else(|| no_extremum(want_max), |(value, _)| value))
 }
 
 /// Whether the value of a `:by` can be called.

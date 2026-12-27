@@ -22,6 +22,7 @@ pub fn labeled_loop_stmt(input: &str) -> PResult<'_, Stmt> {
         return Err(PError::expected("labeled loop"));
     }
     let (rest, _) = ws(rest)?;
+    let prefixed = prefixed_for(rest);
 
     // Record the label before its statement is parsed, so a `next`/`last`/`redo
     // <label>` inside the body recognises it. The label of any statement is a
@@ -37,6 +38,17 @@ pub fn labeled_loop_stmt(input: &str) -> PResult<'_, Stmt> {
     if keyword("for", rest).is_some() {
         let (r, mut stmt) = super::for_loops::for_stmt(rest)?;
         stamp_for_label(&mut stmt, &label);
+        return Ok((r, stmt));
+    }
+    // `LABEL: hyper for ...`: the label is the loop's too.
+    if let Some((mode, rest)) = prefixed {
+        let lazy = mode == crate::ast::ForMode::Lazy;
+        let (r, mut stmt) = super::for_loops::for_stmt_with_mode(rest, mode)?;
+        stamp_for_label(&mut stmt, &label);
+        if lazy {
+            // A term: sinking it runs the loop.
+            stmt = Stmt::Expr(Expr::DoStmt(Box::new(stmt)));
+        }
         return Ok((r, stmt));
     }
     if keyword("while", rest).is_some() {
@@ -186,6 +198,22 @@ fn stamp_for_label(stmt: &mut Stmt, label: &str) {
     if let Stmt::For { label: slot, .. } = inner {
         *slot = Some(label.to_string());
     }
+}
+
+/// The `for` behind a `hyper`, `race` or `lazy` at `input`, with its mode.
+// Cost: O(w), w = the white space before the `for`.
+fn prefixed_for(input: &str) -> Option<(crate::ast::ForMode, &str)> {
+    use crate::ast::ForMode;
+    [
+        ("hyper", ForMode::Hyper),
+        ("race", ForMode::Race),
+        ("lazy", ForMode::Lazy),
+    ]
+    .into_iter()
+    .find_map(|(word, mode)| {
+        let (rest, _) = ws1(keyword(word, input)?).ok()?;
+        keyword("for", rest).is_some().then_some((mode, rest))
+    })
 }
 
 /// Stamp `label` on `stmt` when it is a `loop` / `repeat` a `.AST` parse

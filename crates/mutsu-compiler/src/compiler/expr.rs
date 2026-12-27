@@ -2231,6 +2231,11 @@ impl Compiler {
                 });
             }
             Expr::Reduction { op, expr } if self.reduction_without_nameds(op, expr) => {}
+            Expr::Reduction { op, expr }
+                if let Some(chain) = Self::andthen_reduction_chain(op, expr) =>
+            {
+                self.compile_expr(&chain);
+            }
             Expr::Reduction { op, expr } => {
                 // For short-circuit operators with a literal argument list, compile
                 // inline with short-circuit bytecode to preserve lazy evaluation semantics.

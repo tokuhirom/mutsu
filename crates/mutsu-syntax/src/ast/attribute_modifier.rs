@@ -16,11 +16,7 @@ pub fn expand(declaration: Stmt, condition: Expr, kind: DeclarationModifier) -> 
     let modifier = match kind {
         DeclarationModifier::If | DeclarationModifier::Unless => Stmt::If {
             cond: if matches!(kind, DeclarationModifier::Unless) {
-                Expr::Unary {
-                    op: TokenKind::Bang,
-                    expr: Box::new(condition.clone()),
-                    word: false,
-                }
+                condition.clone().negated_condition()
             } else {
                 condition.clone()
             },

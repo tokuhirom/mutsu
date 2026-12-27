@@ -1664,9 +1664,11 @@ impl Compiler {
                 body,
                 label,
                 is_until,
+                is_statement_modifier,
                 ..
             } => {
-                self.compile_do_while_expr(cond, body, label, *is_until);
+                let modifier = *is_statement_modifier;
+                self.compile_do_while_expr(cond, body, label, *is_until, modifier);
             }
             Stmt::Loop { .. } => self.compile_do_loop_expr(stmt),
             Stmt::ClassDecl { .. }

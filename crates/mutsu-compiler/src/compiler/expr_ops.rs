@@ -731,7 +731,7 @@ impl Compiler {
                 (left, right)
             };
 
-            if base == "andthen" && reversed {
+            if base == "andthen" && reversed && !Self::andthen_rhs_is_code_literal(eval_right) {
                 let thunked = Expr::AnonSub {
                     body: vec![Stmt::Expr(eval_right.clone())],
                     is_rw: false,
