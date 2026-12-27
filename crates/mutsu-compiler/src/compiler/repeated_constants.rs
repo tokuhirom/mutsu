@@ -25,7 +25,18 @@ struct Scan {
     /// The package constants declared so far in the scopes around the
     /// statement.
     in_scope: Vec<String>,
+    /// Those of the scanned package that a nested scope declares again.
     out: HashSet<String>,
+    /// Whether a package further in has such a constant.
+    nested: bool,
+}
+
+/// What [`Scan`] finds in the package that `stmt` opens.
+// Cost: O(n * c), n = size of `stmt`, c = package constants in scope.
+fn scan_package(stmt: &Stmt) -> Scan {
+    let mut scan = Scan::default();
+    walk_stmt(&mut scan, stmt);
+    scan
 }
 
 impl<'ast> Visit<'ast> for Scan {
@@ -38,9 +49,8 @@ impl<'ast> Visit<'ast> for Scan {
         }
         if opens_package(stmt) {
             // Its constants are another package's.
-            let around = std::mem::take(&mut self.in_scope);
-            walk_stmt(self, stmt);
-            self.in_scope = around;
+            let inner = scan_package(stmt);
+            self.nested |= inner.nested || !inner.out.is_empty();
         } else {
             let mark = self.in_scope.len();
             walk_stmt(self, stmt);
@@ -66,21 +76,29 @@ impl<'ast> Visit<'ast> for Scan {
 }
 
 /// The package constants of `stmts` that a scope inside their own declares
-/// again.
+/// again, and whether a package in `stmts` has some of its own.
 // Cost: O(n * c), n = size of `stmts`, c = package constants in scope.
-fn repeated_constants(stmts: &[Stmt]) -> HashSet<String> {
+fn repeated_constants(stmts: &[Stmt]) -> Scan {
     let mut scan = Scan::default();
     for stmt in stmts {
         scan.visit_stmt(stmt);
     }
-    scan.out
+    scan
 }
 
-/// Rewrites the declarations of the constants it holds.
+/// Rewrites the declarations of the constants it holds, those of the package
+/// being walked.
 struct Lexicalize(HashSet<String>);
 
 impl VisitMut for Lexicalize {
     fn visit_stmt_mut(&mut self, stmt: &mut Stmt) {
+        if opens_package(stmt) {
+            // A constant of the same name there is another one.
+            let around = std::mem::replace(&mut self.0, scan_package(stmt).out);
+            walk_stmt_mut(self, stmt);
+            self.0 = around;
+            return;
+        }
         if let Stmt::VarDecl {
             name,
             is_our,
@@ -106,12 +124,12 @@ impl VisitMut for Lexicalize {
 // Cost: as `repeated_constants`.
 pub fn make_repeated_constants_lexical(stmts: &mut [Stmt]) {
     let repeated = repeated_constants(stmts);
-    if !repeated.is_empty() {
-        lexicalize(stmts, repeated);
+    if repeated.nested || !repeated.out.is_empty() {
+        lexicalize(stmts, repeated.out);
     }
 }
 
-// Cost: O(n), n = size of `stmts`.
+// Cost: O(n * d), n = size of `stmts`, d = depth of nested packages.
 fn lexicalize(stmts: &mut [Stmt], repeated: HashSet<String>) {
     let mut pass = Lexicalize(repeated);
     for stmt in stmts {
@@ -124,11 +142,11 @@ fn lexicalize(stmts: &mut [Stmt], repeated: HashSet<String>) {
 // Cost: as `repeated_constants`; with such a constant also a copy of `stmts`.
 pub(super) fn as_lexical(stmts: &[Stmt]) -> Option<Vec<Stmt>> {
     let repeated = repeated_constants(stmts);
-    if repeated.is_empty() {
+    if !repeated.nested && repeated.out.is_empty() {
         return None;
     }
     let mut out = stmts.to_vec();
-    lexicalize(&mut out, repeated);
+    lexicalize(&mut out, repeated.out);
     Some(out)
 }
 
