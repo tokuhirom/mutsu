@@ -2172,7 +2172,7 @@ pub(crate) fn statement_list_of_stmts(
     let mut node = view::statement_list(names, &stmts)?;
     origin::set_span(&mut node, origin::unit_list_span(&stmts, source));
     // The `=finish` text is `$=finish`, not a Pod block of this list.
-    let (code, _) = crate::parser::split_finish_section(source);
+    let (code, _) = crate::parser::unit_layout::split(source);
     pod_blocks::insert(names, &mut node, code, &stmts);
     unit_finish::record(&mut node.fields, source);
     named_docs::attach(&mut node, unit_docs);
