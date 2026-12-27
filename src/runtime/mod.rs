@@ -2796,6 +2796,18 @@ pub(crate) const BLOCK_LEXICAL_UNIT_PREFIX: &str = "UNIT<block ";
 /// [`MAINLINE_UNIT_KEY`]).
 pub(crate) const EVAL_UNIT_CAPTURE_PREFIX: &str = "UNIT<eval ";
 
+/// Prefix of the capture bucket key of the subs of one class body: the
+/// variables of the scope around the class (`vm_class_sub_capture`, #24964).
+pub(crate) const CLASS_CAPTURE_PREFIX: &str = "UNIT<class ";
+
+/// Whether the routine of a package reads the capture bucket `key`: that of an
+/// `EVAL` unit or of its class. Other packages keep their variables in the
+/// package store.
+// Cost: O(1).
+pub(crate) fn is_package_capture_key(key: &str) -> bool {
+    key.starts_with(EVAL_UNIT_CAPTURE_PREFIX) || key.starts_with(CLASS_CAPTURE_PREFIX)
+}
+
 /// Immutable process-constant magic/dynamic variables hoisted into the shared
 /// env base tier (see `Interpreter::new`). These hold the same value for the
 /// whole process and are never reassigned/removed by normal programs, so they

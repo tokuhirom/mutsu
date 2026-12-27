@@ -465,6 +465,7 @@ impl Interpreter {
                     self.types.registry_mut().bump_method_generation();
                 }
                 self.capture_declared_token_envs(code, &qualified_name, &around);
+                self.capture_declared_class_subs(code, &qualified_name, &body_names.subs, &around);
                 self.types.last_registered_class_key = Some(qualified_name);
                 return Ok(());
             }
@@ -1179,6 +1180,12 @@ impl Interpreter {
                 );
                 // A grammar's rules close over this frame too (#17872).
                 self.capture_declared_token_envs(code, &storage_name, method_outer_lexical_slots);
+                self.capture_declared_class_subs(
+                    code,
+                    &storage_name,
+                    &body_names.subs,
+                    method_outer_lexical_slots,
+                );
                 if reuse_site {
                     // A kept class's methods now close over this entry's frame;
                     // a cached resolution still holds the previous entry's
