@@ -194,6 +194,8 @@ impl Interpreter {
         target_slot: Option<u32>,
         element_share: bool,
     ) -> Result<(), RuntimeError> {
+        // `[value, index]`: a slice takes its values from what a Proxy FETCHes.
+        self.fetch_proxy_on_stack(1)?;
         let original_var_name = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
         let original_var_sym = code.const_sym(name_idx);
         // Resolve sigilless alias: if `h` is a sigilless alias for `%a`,

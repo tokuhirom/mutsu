@@ -530,6 +530,7 @@ impl Interpreter {
         let target = self.stack.pop().ok_or_else(|| {
             RuntimeError::new("Interpreter stack underflow in HyperMethodCall target")
         })?;
+        let target = self.auto_fetch_proxy(&target)?;
         let (target, target_was_itemized) = hyper_target(target);
         let target = self.types.mixed_in_elements(&target).unwrap_or(target);
         self.reify_hyper_stage(&target)?;

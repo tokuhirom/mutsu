@@ -4786,6 +4786,7 @@ impl Interpreter {
             }
             // Cost: see `Interpreter::list_assign_source`.
             OpCode::ListAssignRhs => {
+                self.fetch_proxy_on_stack(0)?;
                 let val = self.stack.pop().unwrap_or(Value::NIL);
                 let val = self.list_assign_source(val)?;
                 self.stack.push(val);
