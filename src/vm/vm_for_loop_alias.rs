@@ -406,7 +406,12 @@ impl Interpreter {
         }
         let arity = spec.arity.max(1) as usize;
         // Nothing to align the chunk positions against, so nothing to promote.
-        if spec.rw_param_names.len() != arity {
+        // A trailing slurpy (`-> \x, *@r`) takes no position of its own.
+        if spec.rw_param_names.len() < arity
+            || spec.rw_param_names[arity..]
+                .iter()
+                .any(|name| !name.is_empty())
+        {
             return None;
         }
         // An `@`/`%`/`&`-sigil parameter binds a Positional/Associative, not a
