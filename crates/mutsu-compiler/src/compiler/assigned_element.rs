@@ -46,6 +46,30 @@ fn chain_root(target: &Expr) -> Option<&Expr> {
     }
 }
 
+/// Whether naming `element` twice evaluates nothing twice: each subscript is a
+/// literal or a variable, and so is the root.
+// Cost: O(d), d = depth of the chain.
+pub(super) fn reads_the_same_again(element: &Expr) -> bool {
+    let plain = |expr: &Expr| {
+        matches!(
+            expr.peel_parens(),
+            Expr::Literal(_)
+                | Expr::Var(_)
+                | Expr::ArrayVar(_)
+                | Expr::HashVar(_)
+                | Expr::BareWord(_)
+                | Expr::WhateverCurry(..)
+        )
+    };
+    let mut root = element;
+    loop {
+        match root {
+            Expr::Index { target, index, .. } if plain(index) => root = target,
+            other => return plain(other),
+        }
+    }
+}
+
 /// Whether the call of `name` with `args` is `(TARGET) = value`.
 // Cost: O(1).
 fn is_assign_callable(name: &str, args: &[Expr]) -> bool {
@@ -749,6 +773,17 @@ impl Compiler {
             }
             _ => None,
         }
+    }
+
+    /// The element `element` over subscripts that were evaluated here, for a
+    /// caller that names it more than once. A chain with a slice in it, or one
+    /// of plain variables and literals, is answered as it is.
+    // Cost: O(n), n = nodes of `element`.
+    pub(super) fn with_subscripts_held(&mut self, element: &Expr) -> Expr {
+        if chain_root(element).is_none() || reads_the_same_again(element) {
+            return element.clone();
+        }
+        self.outside_container_position(|c| c.held_chain(element))
     }
 
     // Cost: O(n), n = nodes of `target`.

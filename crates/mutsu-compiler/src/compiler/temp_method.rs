@@ -1,4 +1,5 @@
-//! `temp` / `let` over a method-call lvalue (`Stmt::TempMethodAssign`).
+//! `temp` / `let` over a method-call lvalue (`Stmt::TempMethodAssign`) and over
+//! an element (`Stmt::Let` with an `index` or a nested lvalue).
 
 use super::Compiler;
 use crate::ast::{Expr, Stmt};
@@ -19,8 +20,11 @@ impl Compiler {
     /// accessor, so `$obj` stays the one shared object (#16144) and a type
     /// object's class-level state (`temp Bla.^table`, Red) is what is restored
     /// (#18392).
+    ///
+    /// With `keep_value` the statement is an expression (`say (temp $o.m = v)`)
+    /// and leaves its value: what was assigned, or what the call yields.
     // Cost: O(n), n = nodes in the method arguments and the assigned value.
-    pub(super) fn compile_temp_method_assign(&mut self, stmt: &Stmt) {
+    pub(super) fn compile_temp_method_assign(&mut self, stmt: &Stmt, keep_value: bool) {
         let Stmt::TempMethodAssign {
             var_name,
             method_name,
@@ -37,8 +41,13 @@ impl Compiler {
         };
         let (is_let, is_attribute, type_invocant) = (*is_let, *is_attribute, *type_invocant);
         let invocant_expr = invocant_expr.as_deref();
+        // Named three times below, evaluated once (`temp @o[$i++].a = v`).
         let invocant = if let Some(e) = invocant_expr {
-            e.clone()
+            if super::assigned_element::reads_the_same_again(e) {
+                e.clone()
+            } else {
+                self.hold_stash_key(e).1
+            }
         } else if var_name == "self" || type_invocant {
             Expr::BareWord(var_name.clone())
         } else {
@@ -78,6 +87,26 @@ impl Compiler {
             self.code.emit(OpCode::Pop);
         }
         let Some(value) = value else {
+            if keep_value {
+                let (target, args) = (Box::new(invocant), method_args.clone());
+                self.compile_expr(&match method_expr {
+                    Some(_) => Expr::DynamicMethodCall {
+                        target,
+                        name_expr: Box::new(method),
+                        args,
+                        modifier: None,
+                        quoted: true,
+                    },
+                    None => Expr::MethodCall {
+                        target,
+                        name: Symbol::intern(method_name),
+                        args,
+                        modifier: None,
+                        quoted: false,
+                        sugar: false,
+                    },
+                });
+            }
             return;
         };
         let value = match value {
@@ -108,6 +137,138 @@ impl Compiler {
             },
         );
         self.compile_expr(&assign_expr);
-        self.code.emit(OpCode::Pop);
+        if !keep_value {
+            self.code.emit(OpCode::Pop);
+        }
+    }
+
+    /// Compile the `let` / `temp` statement `stmt` over an element and answer
+    /// the expression that names the element; `None`, with nothing emitted, for
+    /// any other statement.
+    // Cost: O(n), n = nodes of the statement.
+    pub(super) fn compile_let_element(&mut self, stmt: &Stmt) -> Option<Expr> {
+        let Stmt::Let {
+            name,
+            index,
+            value,
+            is_temp,
+            nested_lvalue,
+            ..
+        } = stmt
+        else {
+            return None;
+        };
+        // A compound element temp (`temp $t[1]<k>[1] = v`, `temp (@a)[0] = v`):
+        // `value` is the whole element assignment; temporize the element it
+        // targets. A bare one (`temp (@a)[0]`) carries just the element and
+        // only saves it.
+        if *nested_lvalue && let Some(elem) = value.as_deref() {
+            match elem {
+                Expr::IndexAssign {
+                    target,
+                    index,
+                    value,
+                    is_positional,
+                    ..
+                } => {
+                    return Some(self.compile_let_save_elem(
+                        target,
+                        index,
+                        *is_positional,
+                        *is_temp,
+                        Some(value),
+                    ));
+                }
+                Expr::Index {
+                    target,
+                    index,
+                    is_positional,
+                    ..
+                } => {
+                    return Some(self.compile_let_save_elem(
+                        target,
+                        index,
+                        *is_positional,
+                        *is_temp,
+                        None,
+                    ));
+                }
+                _ => {}
+            }
+        }
+        // A single-level element temp (`temp @a[i] = v`, `let %h<k>`).
+        let key = index.as_deref()?;
+        let container = if let Some(stripped) = name.strip_prefix('@') {
+            Expr::ArrayVar(stripped.to_string())
+        } else if let Some(stripped) = name.strip_prefix('%') {
+            Expr::HashVar(stripped.to_string())
+        } else {
+            Expr::Var(name.clone())
+        };
+        Some(self.compile_let_save_elem(
+            &container,
+            key,
+            !name.starts_with('%'),
+            *is_temp,
+            value.as_deref(),
+        ))
+    }
+
+    /// Emit an ELEMENT `let`/`temp` (`temp @a[i] = v`, `temp $t[1]<k>[1] = v`):
+    /// save the element `container[key]`, then assign `value` to it (if any),
+    /// so scope exit writes the old value back into that element in place
+    /// (#9434). When the container does not exist yet, `LetSaveElem` leaves
+    /// `True` and the element is saved again once the assignment has vivified
+    /// the path. Each subscript is evaluated once. Answers the expression that
+    /// names the element.
+    // Cost: O(n), n = nodes of the operands.
+    fn compile_let_save_elem(
+        &mut self,
+        container: &Expr,
+        key: &Expr,
+        is_positional: bool,
+        is_temp: bool,
+        value: Option<&Expr>,
+    ) -> Expr {
+        let written = Expr::Index {
+            target: Box::new(container.clone()),
+            index: Box::new(key.clone()),
+            is_positional,
+            spelling: Default::default(),
+        };
+        let element = self.with_subscripts_held(&written);
+        let Expr::Index {
+            target: container,
+            index: key,
+            ..
+        } = &element
+        else {
+            return element;
+        };
+        self.compile_expr(container);
+        self.compile_expr(key);
+        self.code.emit(OpCode::LetSaveElem {
+            is_temp,
+            is_positional,
+        });
+        if let Some(value) = value {
+            self.compile_expr(&Expr::IndexAssign {
+                target: container.clone(),
+                index: key.clone(),
+                value: Box::new(value.clone()),
+                is_positional,
+                spelling: Default::default(),
+            });
+            self.code.emit(OpCode::Pop);
+        }
+        let saved = self.code.emit(OpCode::JumpIfFalse(0));
+        self.compile_expr(container);
+        self.compile_expr(key);
+        self.code.emit(OpCode::LetSaveElemVivified {
+            is_temp,
+            is_positional,
+        });
+        self.code.patch_jump(saved);
+        element
     }
 }

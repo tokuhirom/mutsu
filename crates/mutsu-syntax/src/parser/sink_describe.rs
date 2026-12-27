@@ -291,7 +291,7 @@ pub(super) fn is_word_quote(text: &str) -> bool {
 
 /// Whether `expr` hands its sink on rather than being one useless value: a
 /// list, a parenthesized expression, a spelled term, a `do` block, a conditional,
-/// or the block of a call such as `start`.
+/// a block nobody calls, or the block of a call such as `start`.
 // Cost: O(1).
 pub(super) fn distributes_sink(expr: &Expr) -> bool {
     matches!(
@@ -305,6 +305,7 @@ pub(super) fn distributes_sink(expr: &Expr) -> bool {
             | Expr::Call { .. }
             | Expr::Lambda { .. }
             | Expr::AnonSubParams { .. }
+            | Expr::AnonSub { is_block: true, .. }
     ) || short_circuit_value(expr).is_some()
         || loose_xor_operands(expr).is_some()
 }

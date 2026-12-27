@@ -15,9 +15,10 @@
 use super::row::{Handler, MethodRow, RowFlags};
 use super::table_const::{
     FRAME_FNS, INTERP_FNS, MUT_FNS, NAMED_FNS, NAMED_KEYS, NAMES, NARROW_FNS, OWNER_NAMES,
-    PURE_FIRST_FNS, PURE_FNS,
+    PURE_FIRST_FNS, PURE_FNS, U,
 };
 use crate::value::{RuntimeError, Value};
+use std::sync::atomic::{AtomicU16, Ordering};
 
 /// Which variant of [`Handler`] a row's handler is, and so which table of
 /// function pointers holds it.
@@ -219,7 +220,7 @@ impl PackedRow {
 /// What a row's method name alone says about calling it: the per-call
 /// questions `dispatch::call` and the built-in site arm used to answer by
 /// comparing the name against fixed lists on every call (#14633). The bits are
-/// computed once per entry of [`NAMES`], from the very predicates that own the
+/// computed once per name, from the very predicates that own the
 /// lists, so the two cannot drift.
 pub(crate) mod name_fact {
     /// [`crate::value::container_read::is_leaf_structure_read`].
@@ -245,23 +246,27 @@ pub(crate) mod name_fact {
 
 impl PackedRow {
     /// The [`name_fact`] bits of the row's method name.
-    // Cost: O(1) after the first call; that call is O(m), m = method names.
+    // Cost: O(1) after the first call for the name; that call is `facts_of`.
     #[inline]
     pub(crate) fn name_facts(&self) -> u16 {
-        name_facts_table()[usize::from(self.name)]
+        // Filled name by name: a short program asks about a few of the 1,600,
+        // and working all of them out took it as long as parsing (#19197). A
+        // lost race stores the same bits.
+        static FACTS: [AtomicU16; U] = [const { AtomicU16::new(0) }; U];
+        const KNOWN: u16 = 1 << 15;
+        let slot = &FACTS[usize::from(self.name)];
+        let facts = slot.load(Ordering::Relaxed);
+        if facts & KNOWN != 0 {
+            return facts & !KNOWN;
+        }
+        let facts = facts_of(self.name());
+        slot.store(facts | KNOWN, Ordering::Relaxed);
+        facts
     }
 }
 
-// Cost: O(1) after the first call; that call is O(m), m = method names.
-fn name_facts_table() -> &'static [u16] {
-    static FACTS: std::sync::OnceLock<Box<[u16]>> = std::sync::OnceLock::new();
-    FACTS.get_or_init(|| {
-        crate::runtime::count_argument::intern_count_readers();
-        (0..NAMES.len()).map(|i| facts_of(NAMES.get(i))).collect()
-    })
-}
-
 // Cost: O(1) (fixed lists).
+#[cold]
 fn facts_of(name: &str) -> u16 {
     use name_fact::*;
     let mut facts = 0;
@@ -286,7 +291,7 @@ fn facts_of(name: &str) -> u16 {
         ),
         (name == "VAR", VAR),
         (
-            crate::runtime::count_argument::name_reads_counts(name),
+            crate::runtime::count_argument::reads_counts(crate::symbol::Symbol::intern(name)),
             READS_COUNTS,
         ),
         (super::reads_receiver_text(name), READS_TEXT),
