@@ -18,7 +18,7 @@ What CI runs when, why, what was tried, and what each change did. A change to CI
 | Pull request | release build, `t/`, RakuAST ratchets, roast, bundled libraries, unit tests, clippy (four configurations), ledger checks | Each of them finds failures that nothing else finds |
 | Pull request that touches it | Miri (GC and value code), `wasm-e2e` (its inputs), the whole `EVAL` ratchet (the front end) | Slow, and only such a change can break them |
 | Last step of a pull request | the pull request merged into the `main` of that moment must compile (`cargo check`) | Two pull requests that are green alone can break `main` together |
-| `main`, hourly at best | everything on a pull request, plus `debug-tap`, `wasm-e2e` and rustdoc | One run covers every merge since the last one |
+| `main`, once an hour while there are merges | everything on a pull request, plus `debug-tap`, `wasm-e2e` and rustdoc | One run covers every merge since the last one |
 | Nightly | GC and JIT stress, the ecosystem sweeps | Too long for a pull request, and rarely about the change in it |
 | Release | everything, on the tagged commit | Nothing ships that some job has not passed |
 
@@ -47,7 +47,7 @@ shape and was not traced. No run on
 `main` saw any of them, because none started in those windows.
 
 **GitHub drops scheduled runs.** `cron: '23 * * * *'` started 11 runs in those three days instead of
-72.
+72. So `ci-main-hourly.yml` starts a run at a merge when the last one is an hour old.
 
 ## Not chosen
 
@@ -63,10 +63,31 @@ shape and was not traced. No run on
 | `cargo build -j8` on four cores | No faster | 2026-12-27 |
 | Keep rustc's incremental state between runs | After one pull request's change the release build took 634 s, where a full build takes 581 s; the state is 2.9 GB, and GitHub keeps 10 GB of caches in all | 2026-12-28 |
 | GitHub's merge queue | Needs the repository to belong to an organization. It would stop the breakages above | open |
+| Batched merges by our own script: every 30 minutes, merge the waiting pull requests into one branch, test it once, merge them together | See "Batched merges" below. Not worth it at 50 merges a day | 2026-12-28 |
 | Self-hosted or paid runners | Cost and security ([ADR-11581](adr/11581-ci-runner-budget.md)) | 2026-10-03 |
 
 A row is a record, not a ban. When what it rests on has changed, measure again and say so in the log.
 The split below is such a case: it was rejected on 12-25 and adopted on 12-27.
+
+### Batched merges
+
+The one idea that stops two green pull requests from breaking `main` together, without an
+organization. Estimated from the merge times of 12-25 to 12-27 (674 merges; the lower rate is a random
+sample of them), with a build and the suites at 18 minutes and 28 runner minutes a batch, one batch
+at a time, one every 30 minutes at most:
+
+| | 230 merges a day | 50 merges a day |
+| --- | --- | --- |
+| Pull requests in a batch | 4.8 | 1.4 |
+| Runner minutes a day | 1,340 | 1,000 |
+| Added wait for a merge, median | 33 min | 28 min |
+| Times `main` breaks without it | 4 in three days (seen) | 0.4 to 2 a week (estimate) |
+
+The estimate's lower end assumes that breakages follow the number of pairs of pull requests merged
+within 30 minutes of each other, the upper end that they follow the number of merges. At 50 a day a
+batch is nearly always one pull request, so everyone waits half an hour to avoid a breakage or two a
+week. Build it when `main` breaks this way more than twice a week, two weeks running. A batch that
+fails is halved and tested again until the pull request at fault is out.
 
 ## How to review
 
@@ -86,13 +107,27 @@ The numbers to watch, with the level that asks for a change:
 | Creation of a run to its last job, green runs that build | median 25.1, p90 31.8 min | the median passes 25 |
 | Longest job, p90 | 28.0 min of a limit of 30 | it passes two thirds of its limit |
 | Wait for a runner, p90 by hour | 0 min | it passes 5 for several hours |
-| Test files that fail on three or more branches in one window | 4 in three days | more than one a week |
+| Test files that fail on three or more branches in one window | 4 in three days | more than two a week, two weeks running: batched merges |
 
 ## Log
 
 One entry per change, newest first. **Aim**: which number should move, and how far. **Before** and
 **After**: the same number, with the days it was read on. **Verdict**: keep, revert or adjust, and
 why. An entry without an "After" is open; whoever makes the next CI change fills it in first.
+
+### 2026-12-28: a merge starts CI on `main` when the last run is an hour old
+
+- **Aim.** A run on `main` at least every hour while there are merges, so that a broken `main` is
+  seen within about 90 minutes instead of not at all. Expected cost: about 16 runs of 88 runner
+  minutes at 50 merges a day (5% of what 20 runners can do in a day), and a job of a few seconds per
+  merge.
+- **Change.** `ci-main-hourly.yml`; the cron in `ci.yml` stays for the last merge before a quiet
+  spell. `ci-main-report.yml` reports a red run of either kind.
+- **Before** (12-25 to 12-27 UTC): 11 scheduled runs in 72 hours; `main` broke four times and no run
+  saw it.
+- **After.** Open: the number of runs a day, the longest gap between two runs with a merge in it, and
+  whether a red run started by the workflow reaches the `ci:main` issue.
+- **Verdict.** Open.
 
 ### 2026-12-28: the suites run in three jobs (#25044)
 
