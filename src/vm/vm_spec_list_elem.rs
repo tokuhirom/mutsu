@@ -157,30 +157,41 @@ impl Interpreter {
                 stack.pop()?;
                 stack.set_top(item)?;
             }
-            SOp::SpanSlip { from, to } => {
-                let list = stack.peek(0)?;
-                if self.list_subscript_is_users(list) {
-                    return None;
-                }
-                let items = list_span(list, usize::from(from), usize::from(to))?;
-                // (A Pair among them binds by position, which the frame sees to.)
-                if items.iter().any(Value::is_any_pair_value) {
-                    return None;
-                }
-                stack.set_top(Value::slip(items))?;
-            }
-            SOp::BeginValue(at) => {
-                let Some(OpCode::BeginOnceExpr { site_id, .. }) = run.body.ops.get(usize::from(at))
-                else {
-                    return None;
-                };
-                let value = self.control.once_store().fired(OnceKey::Begin(*site_id))?;
-                stack.push(value)?;
-            }
+            SOp::SpanSlip { from, to } => self.spec_span_slip((from, to), stack)?,
+            SOp::BeginValue(at) => stack.push(self.spec_begin_value(run, at)?)?,
             SOp::CallSpread(at) => return self.spec_call_spread(run, at, stack, stores, effected),
             _ => return None,
         }
         Some(Step::Next)
+    }
+
+    /// `SpanSlip`: the List on top of `stack` becomes the Slip of its elements
+    /// `from..to`.
+    // Cost: O(k), k = the elements selected.
+    pub(super) fn spec_span_slip(
+        &self,
+        (from, to): (u16, u16),
+        stack: &mut SpecStack,
+    ) -> Option<()> {
+        let list = stack.peek(0)?;
+        if self.list_subscript_is_users(list) {
+            return None;
+        }
+        let items = list_span(list, usize::from(from), usize::from(to))?;
+        // (A Pair among them binds by position, which the frame sees to.)
+        if items.iter().any(Value::is_any_pair_value) {
+            return None;
+        }
+        stack.set_top(Value::slip(items))
+    }
+
+    /// The value of the `BEGIN` at body op `at`, once it has run.
+    // Cost: O(1).
+    pub(super) fn spec_begin_value(&self, run: &SpecRun<'_>, at: u16) -> Option<Value> {
+        let Some(OpCode::BeginOnceExpr { site_id, .. }) = run.body.ops.get(usize::from(at)) else {
+            return None;
+        };
+        self.control.once_store().fired(OnceKey::Begin(*site_id))
     }
 
     /// The `CallOnValue` at body op `at` on the Slip on top of `stack`, whose

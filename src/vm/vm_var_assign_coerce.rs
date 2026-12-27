@@ -20,7 +20,7 @@ impl Interpreter {
         let Some(constraint) = loan_env!(self, var_declared_type_constraint(name)) else {
             return Ok(());
         };
-        if matches!(constraint.as_str(), "" | "Any" | "Mu") {
+        if constraint.is_empty() {
             return Ok(());
         }
         if self.typed_container_param_matches(name, &constraint, value, None, None) {
@@ -81,10 +81,10 @@ impl Interpreter {
             return self.check_object_hash_bind(name, &constraint, &key_type, value);
         }
         // Only enforce for a plain value-type constraint (`my Int %h`). Skip
-        // container-trait declarations (`is Set`/`is Bag`/`is Map`/...), key-typed
-        // forms (`%h{Int}`), and the trivial Any/Mu types.
+        // container-trait declarations (`is Set`/`is Bag`/`is Map`/...)
+        // and key-typed forms (`%h{Int}`).
         if constraint.contains('{')
-            || matches!(constraint.as_str(), "" | "Any" | "Mu")
+            || constraint.is_empty()
             || crate::vm::vm_var_assign_ops::quant_hash_trait_from_constraint(&constraint).is_some()
             || matches!(
                 constraint.split('[').next().unwrap_or(&constraint),
@@ -295,7 +295,7 @@ impl Interpreter {
         }
         // A typed hash (`my Int %h := ...`) is named by its parameterized type.
         let expected = match loan_env!(self, var_declared_type_constraint(name)) {
-            Some(c) if !matches!(c.as_str(), "" | "Any" | "Mu") => format!("Associative[{c}]"),
+            Some(c) if !c.is_empty() => format!("Associative[{c}]"),
             _ => "Associative".to_string(),
         };
         let message = self.container_binding_message(&expected, value);

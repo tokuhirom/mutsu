@@ -359,6 +359,17 @@ ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) =
                 {
                     items.extend(crate::runtime::utils::value_to_list(arg));
                 }
+                // One hash or set is the list of its Pairs.
+                ValueView::Hash(_)
+                | ValueView::Set(..)
+                | ValueView::Bag(..)
+                | ValueView::Mix(..)
+                    if base_class_name == "Array"
+                        && args.len() == 1
+                        && !arg.hash_is_itemized() =>
+                {
+                    items.extend(crate::runtime::utils::value_to_list(arg));
+                }
                 // A native array's one-argument `new` takes any Iterable,
                 // itemized or not, and stores its elements -- a `$[...]`, a
                 // `$(...)` or a Blob/Buf (`array[uint8].new($buf)`), as
@@ -386,6 +397,12 @@ ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) =
             && let Some(constraint) = ta.first()
             && constraint.starts_with(char::is_uppercase)
         {
+            // `Nil` stands for the element type.
+            if base_class_name == "Array" && !constraint.ends_with(":D") {
+                for item in items.iter_mut().filter(|item| item.is_nil()) {
+                    *item = Value::package(Symbol::intern(constraint));
+                }
+            }
             self.check_typed_array_items(constraint, &items)?;
             items = self.coerced_elements(constraint, items)?;
         }

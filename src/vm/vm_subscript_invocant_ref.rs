@@ -345,10 +345,12 @@ impl Interpreter {
         }
         // `f($x<a>)` while `$x` still holds `Any`: a parameter that binds the
         // element's container creates it, and `$x`'s, on its first write.
-        let undefined_root = self.stack.len() >= 2
-            && super::vm_given_topic_alias::holds_undefined_container(
-                &self.stack[self.stack.len() - 2],
-            );
+        // So does one of an element that does not exist yet (`f(%h<x>)` whose
+        // `$x is rw` goes on to `f($x<a>)`).
+        let undefined_root = self.stack.len().checked_sub(2).is_some_and(|at| {
+            let root = &self.stack[at];
+            super::vm_given_topic_alias::holds_undefined_container(root)
+        });
         // `f(@a.map({ $_ })[0])`: the item a Seq holds may be a container.
         let seq_root = self.stack.len() >= 2
             && matches!(self.stack[self.stack.len() - 2].view(), ValueView::Seq(_));
@@ -365,6 +367,13 @@ impl Interpreter {
                 mark.is_positional,
                 true,
             );
+        }
+        // The index itself may have given the variable its value since its
+        // container was read (`f($x[($x = [1, 2]).elems])`).
+        if let Some(at) = self.stack.len().checked_sub(2)
+            && self.stack[at].is_container_ref()
+        {
+            self.stack[at] = self.stack[at].deref_container();
         }
         let binds =
             !self.missing_symbol_on_top() && self.index_arg_callee_binds_container(code, mark);
@@ -606,6 +615,18 @@ impl Interpreter {
         let index = index.deref_container();
         self.subscript_element_cell(delegate, &index, is_positional, true)
             .or_else(|| self.element_reference(delegate, &index, is_positional))
+    }
+
+    /// The container of the element `index` that `target` holds, or `None`
+    /// when its elements are values.
+    // Cost: O(1) amortized: one slot promotion, or one hash probe.
+    pub(crate) fn held_element_container(
+        &mut self,
+        target: &Value,
+        index: &Value,
+        is_positional: bool,
+    ) -> Option<Value> {
+        self.subscript_element_cell(target.descalarize(), index, is_positional, false)
     }
 
     /// The location `target[index]` (`target{index}` unless `is_positional`)

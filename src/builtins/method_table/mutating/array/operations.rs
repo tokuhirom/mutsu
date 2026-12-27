@@ -407,6 +407,18 @@ pub(super) fn splice(
     for arg in read_args.iter_mut().take(2) {
         *arg = arg.deref_container();
     }
+    // A native array reads any value as an integer.
+    if native_element_type(interp, name.as_deref(), &target).is_some() {
+        // `Nil` as the size is the default: everything.
+        if let Some(size) = read_args.get_mut(1).filter(|size| size.is_nil()) {
+            *size = Value::WHATEVER;
+        }
+        for arg in read_args.iter_mut().take(2) {
+            if !is_valid_splice_index(arg) {
+                *arg = interp.call_reader(arg, "Int")?;
+            }
+        }
+    }
     let args = read_args.as_slice();
     // Resolve a callable offset/count (`*-1`) against the array's length.
     let resolved_args = interp.resolve_splice_callable_args(arr_len, args);

@@ -437,17 +437,7 @@ impl Interpreter {
             let text = self.call_method_with_values(target.clone(), "Str", Vec::new())?;
             self.call_method_with_values(text, method, Vec::new())
         } else if matches!(method, "Numeric" | "Int" | "Real")
-            && matches!(
-                target.view(),
-                ValueView::Instance { .. }
-                    | ValueView::Pair(..)
-                    | ValueView::ValuePair(..)
-                    | ValueView::Sub(_)
-                    | ValueView::WeakSub(_)
-                    | ValueView::Routine { .. }
-                    | ValueView::Whatever
-                    | ValueView::HyperWhatever
-            )
+            && crate::runtime::types::value_is_defined(target)
         {
             let type_name = match target.view() {
                 ValueView::Instance { class_name, .. } => class_name.resolve().to_string(),

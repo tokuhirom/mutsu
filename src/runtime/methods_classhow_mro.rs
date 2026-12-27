@@ -219,13 +219,19 @@ impl Interpreter {
                     // A built-in whose roles are recorded only in the type
                     // catalog (`Promise`, `Date`, ...) answers from there, as
                     // `.^roles` already does.
-                    let composed = self
-                        .types.registry()
-                        .class_composed_roles
-                        .get(entry)
-                        .cloned()
-                        .filter(|roles| !roles.is_empty())
-                        .unwrap_or_else(|| self.catalog_roles(entry));
+                    // `Array`, `Hash` and `Slip` compose none of their own: a
+                    // `List` and a `Map` bring them.
+                    let composed = if matches!(entry.as_str(), "Array" | "Hash" | "Slip") {
+                        Vec::new()
+                    } else {
+                        self.types
+                            .registry()
+                            .class_composed_roles
+                            .get(entry)
+                            .cloned()
+                            .filter(|roles| !roles.is_empty())
+                            .unwrap_or_else(|| self.catalog_roles(entry))
+                    };
                     // Rakudo lists a role once at each MRO level that composes
                     // it: `D does R; ($d but R).^mro(:roles)` is
                     // `D+{R},R,D,R,Any,Mu` (#17890).

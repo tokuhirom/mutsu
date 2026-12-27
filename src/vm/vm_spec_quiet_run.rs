@@ -1,7 +1,8 @@
 //! Runs of quiet ops of a compiled body (ADR-22739, #23196).
 //!
 //! Most ops of a body only move values: they load a constant, an argument or
-//! a captured variable, read an element of a list, or compute on integers.
+//! a captured variable, read an element of a list, make a list or compute on
+//! integers.
 //! [`Interpreter::spec_one_op`] answers those one at a time through a `Step`,
 //! which costs more than the ops do. [`Interpreter::spec_quiet_run`] runs as
 //! many of them as follow each other in one loop, on the same stack, and
@@ -32,6 +33,15 @@ fn int_arith(op: u8, a: &Value, b: &Value) -> Option<Value> {
     r.map(Value::int)
 }
 
+/// The plain element `index` of the immutable List `list`.
+// Cost: O(1).
+#[inline]
+fn list_item(list: &Value, index: &Value) -> Option<Value> {
+    let i = usize::try_from(index.as_int()?).ok()?;
+    let items = immutable_items(list)?;
+    items.get(i).filter(|v| plain_item(v)).cloned()
+}
+
 impl Interpreter {
     /// Run the quiet ops of `run`'s body from `pc` on. The index of the first
     /// op that is not one of them, or whose operands are not what it takes
@@ -41,27 +51,30 @@ impl Interpreter {
     // loop's frame.
     #[inline(never)]
     pub(super) fn spec_quiet_run(
-        &self,
+        &mut self,
         run: &SpecRun<'_>,
         mut pc: usize,
         stack: &mut SpecStack,
         locals: &[Value; MAX_SPEC_LOCALS],
     ) -> usize {
-        while let Some(next) = self.spec_quiet_op(run, pc, stack, locals) {
+        let mut core = None;
+        while let Some(next) = self.spec_quiet_op(run, pc, stack, locals, &mut core) {
             pc = next;
         }
         pc
     }
 
-    /// Op `pc`, when it is a quiet one: the op to go on with.
-    // Cost: O(1).
+    /// Op `pc`, when it is a quiet one: the op to go on with. `core`: whether
+    /// no user subscript operator is in reach, once a list was read.
+    // Cost: O(1); O(n) for an op that makes a list, n = its elements.
     #[inline(always)]
     fn spec_quiet_op(
-        &self,
+        &mut self,
         run: &SpecRun<'_>,
         pc: usize,
         stack: &mut SpecStack,
         locals: &[Value; MAX_SPEC_LOCALS],
+        core: &mut Option<bool>,
     ) -> Option<usize> {
         let ops = &run.spec.ops;
         match *ops.get(pc)? {
@@ -69,9 +82,9 @@ impl Interpreter {
             SOp::Param(i) if run.target.closure => {
                 let arg = run.args.get(usize::from(i))?;
                 // `$A[4]`: the list is read where the argument is.
-                if let Some([SOp::Const(at), SOp::ListElem]) = ops.get(pc + 1..pc + 3)
+                if let Some([SOp::Const(at), SOp::ListElem | SOp::Index]) = ops.get(pc + 1..pc + 3)
                     && let Some(at) = run.body.constants.get(*at as usize)
-                    && let Some(item) = self.immutable_list_item(arg, at)
+                    && let Some(item) = self.quiet_list_item(arg, at, core)
                 {
                     stack.push(item)?;
                     return Some(pc + 3);
@@ -81,9 +94,28 @@ impl Interpreter {
             SOp::Upvalue(i) => stack.push(spec_upvalue(run, i)?)?,
             SOp::LocalGet(k) => stack.push(locals.get(usize::from(k))?.clone())?,
             SOp::ListElem => {
-                let item = self.immutable_list_item(stack.peek(1)?, stack.peek(0)?)?;
+                let item = self.quiet_list_item(stack.peek(1)?, stack.peek(0)?, core)?;
                 stack.pop()?;
                 stack.set_top(item)?;
+            }
+            SOp::Index => {
+                let (list, index) = (stack.peek(1)?, stack.peek(0)?);
+                let item = match self.quiet_list_item(list, index, core) {
+                    Some(item) => item,
+                    None => self.spec_index(list, index, true)?,
+                };
+                stack.pop()?;
+                stack.set_top(item)?;
+            }
+            SOp::SpanSlip { from, to } => self.spec_span_slip((from, to), stack)?,
+            SOp::BeginValue(at) => stack.push(self.spec_begin_value(run, at)?)?,
+            op @ (SOp::CommaList(_) | SOp::RealArray(_)) => {
+                self.spec_small_list(run, op, stack)?;
+            }
+            SOp::ValueArg(at) => {
+                // (It may look a routine up, which can fill the tables.)
+                *core = None;
+                self.spec_value_arg(run, at)?;
             }
             op @ (SOp::IndexUpvalue { .. } | SOp::KeyUpvalue { .. }) => {
                 self.spec_upvalue_index(run, op, stack, locals)?;
@@ -109,14 +141,31 @@ impl Interpreter {
         Some(pc + 1)
     }
 
+    /// [`Self::immutable_list_item`], asking for a user subscript operator once
+    /// for all the reads `core` lives for: no user code runs between them.
+    // Cost: O(1).
+    #[inline]
+    fn quiet_list_item(
+        &self,
+        list: &Value,
+        index: &Value,
+        core: &mut Option<bool>,
+    ) -> Option<Value> {
+        if !*core.get_or_insert_with(|| {
+            !self.dispatch.skip_postcircumfix_overload
+                && !self.user_subscript_routine_may_answer(true)
+        }) {
+            return self.immutable_list_item(list, index);
+        }
+        list_item(list, index)
+    }
+
     /// Element `index` of the immutable List `list`, as [`SOp::ListElem`]
     /// reads it.
     // Cost: O(1).
     #[inline]
     pub(super) fn immutable_list_item(&self, list: &Value, index: &Value) -> Option<Value> {
-        let i = usize::try_from(index.as_int()?).ok()?;
-        let items = immutable_items(list)?;
-        let item = items.get(i).filter(|v| plain_item(v))?;
-        (!self.list_subscript_is_users(list)).then(|| item.clone())
+        let item = list_item(list, index)?;
+        (!self.list_subscript_is_users(list)).then_some(item)
     }
 }

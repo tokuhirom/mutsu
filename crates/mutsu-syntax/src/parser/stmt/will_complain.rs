@@ -6,7 +6,7 @@ use crate::ast::Expr;
 use crate::ast::routine_trait::{self, RoutineTrait};
 use crate::ast::will_complain::COMPLAIN;
 use crate::parser::helpers::{ws, ws1};
-use crate::parser::parse_result::PError;
+use crate::parser::parse_result::{PError, PResult};
 
 /// The clause at `input`, with the text after it and any space behind it;
 /// `None` when no `will complain` starts there. `what` names the kind of
@@ -30,7 +30,7 @@ pub(in crate::parser) fn clause<'a>(
     }
     let (r, _) = ws(r)?;
     let (r, block) = if r.starts_with('{') {
-        crate::parser::primary::misc::block_or_hash_expr(r)?
+        trait_block(r)?
     } else if r.starts_with("->") {
         crate::parser::primary::arrow_lambda_pub(r)?
     } else {
@@ -60,6 +60,27 @@ pub(in crate::parser) fn header_clause<'a>(
         block,
     });
     Ok(Some(r))
+}
+
+/// The block of a `will` trait at `input`: an empty `{ }` is a block there, not
+/// a hash.
+// Cost: O(n), n = length of the block.
+pub(in crate::parser) fn trait_block(input: &str) -> PResult<'_, Expr> {
+    let is_empty = input
+        .strip_prefix('{')
+        .is_some_and(|inner| inner.trim_start().starts_with('}'));
+    if !is_empty {
+        return crate::parser::primary::misc::block_or_hash_expr(input);
+    }
+    let (rest, body) = super::block(input)?;
+    let block = Expr::AnonSub {
+        body,
+        is_rw: false,
+        is_raw: false,
+        is_block: true,
+        doc: Default::default(),
+    };
+    Ok((rest, block))
 }
 
 /// The error for a `will complain` on a declaration that takes none (a role, a

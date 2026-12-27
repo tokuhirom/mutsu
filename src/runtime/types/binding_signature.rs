@@ -3111,6 +3111,7 @@ impl Interpreter {
                             bound_value.stamp_descriptor_name("element");
                         }
                         if self.named_scalar_container_share_eligible(pd)
+                            && !pd.type_constraint.as_deref().is_some_and(is_coercion_constraint)
                             && matches!(
                                 bound_value.view(),
                                 ValueView::Array(..) | ValueView::Hash(..)
@@ -4077,7 +4078,14 @@ impl Interpreter {
                             // vivification token a subscript argument past the
                             // end / at a missing key arrives as (`$r(@a[5])`,
                             // ADR-0059 Slice 3): the first write creates the
-                            // element.
+                            // element. The parameter is that container, not the
+                            // variable a caller's parameter of the same name
+                            // stands for (`f($t<a>)` in `sub f($t is raw)`).
+                            if self.lexicals.sigilless_alias_seen {
+                                self.env.remove_sym(
+                                    crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(pd_name_sym()),
+                                );
+                            }
                         } else if is_rw {
                             // As for the named parameter: the type error wins.
                             if pd.type_constraint.is_some() {
@@ -4190,6 +4198,8 @@ impl Interpreter {
                         && !pd.is_invocant
                         && !pd.sigilless
                         && pd.sub_signature.is_none()
+                        // A container a coercion built is the parameter's own.
+                        && !pd.type_constraint.as_deref().is_some_and(is_coercion_constraint)
                         // Plain `$` scalar param: stored sigil-less (`$n` -> "n"),
                         // unlike `@`/`%`/`&` which keep their sigil. Exclude the
                         // twigil/dynamic forms (`!x`/`.x`/`*x`) and `$_`.
