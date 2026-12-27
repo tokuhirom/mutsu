@@ -139,6 +139,7 @@ fn prefix_spelling(op: &TokenKind) -> Option<&'static str> {
 }
 
 /// What the outermost operator of `expr` does with an adverb.
+// ast-walkers: allow -- looks at the outermost operator only, below its spelling or negation
 // Cost: O(1).
 fn taker(expr: &Expr) -> Taker {
     match expr {
