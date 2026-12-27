@@ -369,13 +369,22 @@ impl Interpreter {
     /// `val`, which a routine with the native return type `declared` answers
     /// for it. `None` when `declared` is no plain native type or `val` boxes
     /// no value of its kind.
-    // Cost: O(1) for a value that is no object or while no `is box_target`
-    // attribute exists; else see `box_target_attr_name`.
+    // Cost: O(1) for a value that is no object or while neither a `CPointer`
+    // class nor an `is box_target` attribute exists; else see
+    // `cpointer_class_name` and `box_target_attr_name`.
     pub(crate) fn box_target_returned(&mut self, declared: &str, val: &Value) -> Option<Value> {
         if !matches!(val.view(), ValueView::Instance { .. }) {
             return None;
         }
         let what = native_unbox_target(declared)?;
+        // An object of a `CPointer` class unboxes to the address it holds.
+        if what.ends_with("int")
+            && let ValueView::Instance { class_name, .. } = val.view()
+            && self.cpointer_class_name(class_name.as_str()).is_some()
+        {
+            let address = crate::runtime::nativecall::value_c_address(val);
+            return Some(Value::int(address as i64));
+        }
         let attr = self.box_target_attr_name(val)?;
         let held = crate::runtime::nqp_ops_builtin::nqp_attr_value(val, &attr)
             .map(|v| crate::runtime::types::unwrap_varref_value(v).deref_container())?;

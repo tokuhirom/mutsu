@@ -65,8 +65,11 @@ fn leading_owner(t: &Table, at: usize, comment: &Comment) -> Option<usize> {
 /// Where `site`, which starts at `start`, last became the declaration a `#=`
 /// at `at` documents: where it is declared, or past its text when it is
 /// declared again at its end.
-// Cost: O(1).
-fn declared_at(start: usize, site: &Site, at: usize) -> usize {
+// Cost: O(log v), v = variables with a `where` clause.
+fn declared_at(t: &Table, start: usize, site: &Site, at: usize) -> usize {
+    if let Some(&behind_clause) = t.constrained.get(&start) {
+        return behind_clause;
+    }
     let again = match &site.ident {
         SiteIdent::Attr { initialized, .. } | SiteIdent::Variable { initialized, .. } => {
             !initialized
@@ -113,7 +116,7 @@ fn block_owner(
                 .base_line(at)
                 .is_some_and(|base| line <= last_line.get(start).map_or(base, |&l| l.max(base)) + 1)
         })
-        .map(|(&start, site)| (declared_at(start, site, at), start))
+        .map(|(&start, site)| (declared_at(t, start, site, at), start))
         .max()
 }
 
@@ -141,7 +144,7 @@ fn trailing_owner(
             && site.lines.text_end() <= at
     });
     let around = behind.or(around);
-    let declared = around.map(|(&start, site)| declared_at(start, site, at));
+    let declared = around.map(|(&start, site)| declared_at(t, start, site, at));
     let block = block_owner(t, at, comment.line, last_line)
         .filter(|(block_declared, _)| declared.is_none_or(|declared| declared < *block_declared));
     if let Some((_, block)) = block {

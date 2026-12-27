@@ -231,6 +231,7 @@ impl Interpreter {
             id,
             is_direct_code: false,
             is_rebuilt: false,
+            loop_label: None,
             is_bare_block: spec.is_bare_block,
             owned_captures,
             authoritative_captures,

@@ -89,6 +89,11 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         let (items, is_hyper) = hyper_seq_body(target)
             .ok_or_else(|| RuntimeError::new("map/grep on a non-hyper sequence"))?;
+        let args = if method == "map" {
+            super::loop_handler_depth::label_of_method_loop(args)
+        } else {
+            args
+        };
         let body = crate::value::SeqBody::deferred(crate::value::SeqSource::HyperMapGrep(
             Box::new(crate::value::HyperStage {
                 source: target.clone(),

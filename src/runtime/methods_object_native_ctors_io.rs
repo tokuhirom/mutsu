@@ -313,6 +313,13 @@ impl Interpreter {
                 let type_name = crate::value::what_type_name(&posix);
                 return Some(Err(RuntimeError::meta_method_not_found("floor", &type_name)));
             }
+            // The `floor` is read as a native integer, which that of a `Complex`
+            // is not.
+            if crate::runtime::count_argument::reads_as_complex(&posix) {
+                return Some(Err(RuntimeError::new(
+                    "This type cannot unbox to a native integer: P6opaque, Complex",
+                )));
+            }
             let mut attrs = HashMap::new();
             attrs.insert(
                 "value".to_string(),
@@ -414,14 +421,16 @@ pub(crate) fn build_native_proc_async_value(
     args: &[Value],
 ) -> Result<Value, RuntimeError> {
     let mut positional = Vec::new();
-    let mut w_flag = false;
+    let mut w_flag = None;
     let mut enc = Value::str_from("utf-8");
     let mut pty: Option<crate::runtime::proc_pty::PtySize> = None;
     let mut translate_nl = Value::TRUE;
+    let mut arg0 = None;
+    let mut verbatim = Value::FALSE;
     for arg in args {
         match arg.view() {
             ValueView::Pair(key, value) if key == "w" => {
-                w_flag = value.truthy();
+                w_flag = Some(value.truthy());
             }
             ValueView::Pair(key, value) if key == "enc" => {
                 enc = Value::str(value.to_string_value());
@@ -429,13 +438,18 @@ pub(crate) fn build_native_proc_async_value(
             ValueView::Pair(key, value) if key == "translate-nl" => {
                 translate_nl = value.clone();
             }
+            ValueView::Pair(key, value) if key == "arg0" => {
+                arg0 = Some(Value::str(value.to_string_value()));
+            }
+            ValueView::Pair(key, value) if key == "win-verbatim-args" => {
+                verbatim = Value::truth(value.truthy());
+            }
             ValueView::Pair(key, value) if key == "pty" => {
                 pty = proc_async_pty_arg(value)?;
             }
             // Rakudo's signature is `(*@args where .so, *%_)`: EVERY named
             // argument lands in the slurpy `*%_` and is absorbed, whether
-            // or not `Proc::Async` knows it (`:r`, `:in`, `:translate-nl`,
-            // `:win-verbatim-args`, a typo, ...). Only genuine positionals
+            // or not `Proc::Async` knows it (`:r`, `:in`, a typo, ...). Only genuine positionals
             // become the command. Pushing an unrecognised named `Pair` into
             // `cmd` used to make it stringify as an argv element ("r\tTrue"),
             // so `Proc::Async.new(:r, 'echo', 'Raku')` tried to spawn a
@@ -552,9 +566,13 @@ pub(crate) fn build_native_proc_async_value(
         "ready_promise".to_string(),
         Value::promise(SharedPromise::new()),
     );
-    if w_flag {
-        attrs.insert("w".to_string(), Value::TRUE);
+    if let Some(w) = w_flag {
+        attrs.insert("w".to_string(), Value::truth(w));
     }
+    if let Some(name) = arg0 {
+        attrs.insert("arg0".to_string(), name);
+    }
+    attrs.insert("win-verbatim-args".to_string(), verbatim);
     Ok(Value::make_instance(class_name, attrs))
 }
 

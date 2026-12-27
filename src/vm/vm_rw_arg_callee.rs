@@ -496,7 +496,11 @@ impl Interpreter {
     /// calls, and for the object of a multi method, whose candidates decide.
     // Cost: as `code_value_binds_container_at`, plus O(p), p = primers; for a
     // name to dispatch by, O(c * p), c = its candidates.
-    fn code_value_takes_container_at(&mut self, callee: &Value, positional: usize) -> bool {
+    pub(super) fn code_value_takes_container_at(
+        &mut self,
+        callee: &Value,
+        positional: usize,
+    ) -> bool {
         if let ValueView::Sub(data) = callee.view()
             && !(data.assumed_positional.is_empty() && data.assumed_named.is_empty())
         {

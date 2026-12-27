@@ -42,7 +42,7 @@ impl Interpreter {
         // (`runtime/loop_handler_depth.rs`). Without the guard the raise site
         // would convert the signal into a thrown `X::ControlFlow` and silently
         // break this loop.
-        let _loop_handler = crate::runtime::loop_handler_depth::LoopHandlerGuard::new();
+        let _loop_handler = crate::runtime::loop_handler_depth::LoopHandlerGuard::calling(func.as_ref());
         let topic_key = crate::symbol::wk::rw_map_topic();
         if let Some(func_ref) = func.as_ref()
             && let ValueView::Sub(data) = func_ref.view()

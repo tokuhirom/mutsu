@@ -580,6 +580,15 @@ pub fn reject_invocant_in_sub(params: &[ParamDef]) -> Result<(), PError> {
 /// pointy block / lambda — `-> $a: { ... }`): only a method may declare an
 /// invocant. Rakudo uses the same wording regardless of which non-method
 /// context it was found in.
+/// The error for the `:` at `marker` behind a parameter of a block. Rakudo
+/// reads a signature there (`-> $x:(Int)`) before it complains.
+// Cost: O(n), n = length of that signature.
+pub fn invocant_not_allowed_at(marker: &str) -> PError {
+    let signature = crate::parser::primary::ident::predicates::balanced_paren_text(&marker[1..]);
+    let behind = 1 + signature.map_or(0, |text| text.len());
+    invocant_not_allowed_error().or_at(&marker[behind..])
+}
+
 pub fn invocant_not_allowed_error() -> PError {
     let text = "Can only use the : invocant marker in the signature for a method";
     let msg = format!("X::Syntax::Signature::InvocantNotAllowed: {}", text);

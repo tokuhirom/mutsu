@@ -663,17 +663,25 @@ impl RuntimeError {
         self.control == Some(Control::Next)
     }
     /// A `next` for the innermost loop. One with a label names a loop of the
-    /// source, so the block of a `.map` or a `.grep` lets it pass.
+    /// source, so the block of a `.map` or a `.grep` lets it pass, unless the
+    /// method was given the label (`.map(&block, :label(L))`).
+    // Cost: O(1); O(n) with a label of n bytes.
     pub fn is_own_next(&self) -> bool {
-        self.is_next() && self.label.is_none()
+        self.is_next() && self.is_for_innermost_loop()
     }
     /// A `last` for the innermost loop: see [`Self::is_own_next`].
     pub fn is_own_last(&self) -> bool {
-        self.is_last() && self.label.is_none()
+        self.is_last() && self.is_for_innermost_loop()
     }
     /// A `redo` for the innermost loop: see [`Self::is_own_next`].
     pub fn is_own_redo(&self) -> bool {
-        self.is_redo() && self.label.is_none()
+        self.is_redo() && self.is_for_innermost_loop()
+    }
+    // Cost: as `is_own_next`.
+    fn is_for_innermost_loop(&self) -> bool {
+        self.label
+            .as_deref()
+            .is_none_or(crate::loop_depth::innermost_method_loop_has)
     }
     /// `succeed` control signal (leave the enclosing `when`/`given`).
     pub fn is_succeed(&self) -> bool {

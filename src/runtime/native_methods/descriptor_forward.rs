@@ -11,7 +11,7 @@ mod unix {
     /// reader thread of the stream writes every byte it reads to `write_fd` too
     /// (from `forwarded` on), and the caller reads the other end.
     struct DescriptorForward {
-        write_fd: Option<std::os::fd::OwnedFd>,
+        write_fd: Option<std::sync::Arc<std::os::fd::OwnedFd>>,
         forwarded: usize,
     }
 
@@ -22,7 +22,8 @@ mod unix {
     const ENDED_STREAM_KEEP: usize = 32;
     const ENDED_STREAM_MAX: usize = 1 << 20;
 
-    type EndedStreams = std::sync::Mutex<std::collections::VecDeque<(u64, Vec<u8>)>>;
+    /// `None` for a stream that was too long to keep.
+    type EndedStreams = std::sync::Mutex<std::collections::VecDeque<(u64, Option<Vec<u8>>)>>;
 
     fn ended_streams() -> &'static EndedStreams {
         static ENDED: OnceLock<EndedStreams> = OnceLock::new();
@@ -40,7 +41,8 @@ mod unix {
     /// open a close-on-exec pipe, forward the stream's bytes into it (those read so
     /// far and every later one, see [`forward_stream_bytes`]) and return the end
     /// the caller reads (and closes). A second request answers the first one's
-    /// descriptor, `None` when the pipe could not be made.
+    /// descriptor, `None` when the pipe could not be made or the stream has ended
+    /// and its bytes are gone.
     // Cost: O(1) (one close-on-exec pipe, see `cloexec_pipe`).
     pub(crate) fn request_native_descriptor(supply_id: u64) -> Option<i64> {
         use std::os::fd::{FromRawFd, IntoRawFd, OwnedFd};
@@ -62,7 +64,10 @@ mod unix {
                 .find(|(sid, _)| *sid == supply_id)
                 .map(|(_, bytes)| bytes.clone())
         });
-        if let Some(bytes) = ended {
+        if matches!(ended, Some(None)) {
+            return None;
+        }
+        if let Some(Some(bytes)) = ended {
             // The stream already ended: its bytes go in from a helper thread (the
             // pipe may be smaller than the output) and the write end closes after.
             map.insert(
@@ -84,7 +89,7 @@ mod unix {
         map.insert(
             supply_id,
             DescriptorForward {
-                write_fd: Some(write_fd),
+                write_fd: Some(std::sync::Arc::new(write_fd)),
                 forwarded: 0,
             },
         );
@@ -102,41 +107,63 @@ mod unix {
         };
         let Some(forward) = map.get_mut(&supply_id) else {
             if end
-                && raw.len() <= ENDED_STREAM_MAX
                 && let Ok(mut ended) = ended_streams().lock()
             {
                 if ended.len() >= ENDED_STREAM_KEEP {
                     ended.pop_front();
                 }
-                ended.push_back((supply_id, raw.to_vec()));
+                let kept = (raw.len() <= ENDED_STREAM_MAX).then(|| raw.to_vec());
+                ended.push_back((supply_id, kept));
             }
             return;
         };
-        if let Some(fd) = forward.write_fd.as_ref() {
-            let mut rest = &raw[forward.forwarded.min(raw.len())..];
-            while !rest.is_empty() {
-                // SAFETY: `fd` is an open descriptor we own and `rest` is a valid
-                // readable slice of the stated length.
-                let n = unsafe { libc::write(fd.as_raw_fd(), rest.as_ptr().cast(), rest.len()) };
-                if n <= 0 {
-                    // The caller closed its end (or the write failed): stop
-                    // forwarding; the runtime's own copy of the bytes is unaffected.
-                    forward.write_fd = None;
-                    break;
-                }
-                rest = &rest[n as usize..];
+        let from = std::mem::replace(&mut forward.forwarded, raw.len()).min(raw.len());
+        // The write end closes with its last holder.
+        let write_fd = if end {
+            forward.write_fd.take()
+        } else {
+            forward.write_fd.clone()
+        };
+        // A full pipe blocks until its reader reads, which may itself wait for
+        // a stream forwarded by another thread (`a | b | c`): the registry is
+        // not held meanwhile.
+        drop(map);
+        let Some(fd) = write_fd else { return };
+        let mut rest = &raw[from..];
+        while !rest.is_empty() {
+            // SAFETY: `fd` is an open descriptor we own and `rest` is a valid
+            // readable slice of the stated length.
+            let n = crate::gc::block_quiescent(|| unsafe {
+                libc::write(fd.as_raw_fd(), rest.as_ptr().cast(), rest.len())
+            });
+            if n < 0 && std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+                continue;
             }
-            forward.forwarded = raw.len();
-        }
-        if end {
-            forward.write_fd = None;
+            if n <= 0 {
+                // The caller closed its end (or the write failed): stop
+                // forwarding; the runtime's own copy of the bytes is unaffected.
+                if let Ok(mut map) = native_descriptor_forwards().lock()
+                    && let Some(forward) = map.get_mut(&supply_id)
+                {
+                    forward.write_fd = None;
+                }
+                return;
+            }
+            rest = &rest[n as usize..];
         }
     }
 
+    /// Whether the stream behind `supply_id` has a descriptor someone reads.
+    // Cost: O(1).
+    pub(crate) fn is_stream_forwarded(supply_id: u64) -> bool {
+        native_descriptor_forwards()
+            .lock()
+            .is_ok_and(|map| map.get(&supply_id).is_some_and(|f| f.write_fd.is_some()))
+    }
 }
 
 #[cfg(unix)]
-pub(in crate::runtime) use unix::{forward_stream_bytes, request_native_descriptor};
+pub(in crate::runtime) use unix::{forward_stream_bytes, is_stream_forwarded, request_native_descriptor};
 
 /// No descriptors off Unix: the placeholder promise stays as it is.
 #[cfg(not(unix))]
@@ -149,3 +176,10 @@ pub(in crate::runtime) fn request_native_descriptor(_supply_id: u64) -> Option<i
 #[cfg(not(unix))]
 // Cost: O(1).
 pub(in crate::runtime) fn forward_stream_bytes(_supply_id: u64, _raw: &[u8], _end: bool) {}
+
+/// No forwarding off Unix.
+#[cfg(not(unix))]
+// Cost: O(1).
+pub(in crate::runtime) fn is_stream_forwarded(_supply_id: u64) -> bool {
+    false
+}

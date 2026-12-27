@@ -1052,6 +1052,10 @@ impl Interpreter {
                 .filter(|((r, _), _)| *r == role)
                 .map(|((_, attr), decl)| (attr.clone(), decl.clone()))
                 .collect();
+            if pending.is_empty() {
+                continue;
+            }
+            let declared: std::collections::HashSet<String> = self.role_method_names(&role);
             for (attr, decl) in pending {
                 self.types.registry_mut()
                     .role_attribute_pending_traits
@@ -1087,8 +1091,58 @@ impl Interpreter {
                     }
                 }
             }
+            if let Some(cx) = cx.as_deref() {
+                self.compose_methods_added_to_role(&role, &declared, cx.name);
+            }
         }
         Ok(())
+    }
+
+    /// The names of the methods the role `role` holds.
+    // Cost: O(m), m = the role's methods.
+    fn role_method_names(&self, role: &str) -> std::collections::HashSet<String> {
+        let registry = self.types.registry();
+        registry
+            .roles
+            .get(role)
+            .map(|def| def.methods.keys().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    /// Give `class_name` the methods a trait added to `role`
+    /// (`$*PACKAGE.^add_method`) after the ones it had, `declared`, were
+    /// composed. A method the class has under that name stays.
+    // Cost: O(m), m = the role's methods.
+    fn compose_methods_added_to_role(
+        &mut self,
+        role: &str,
+        declared: &std::collections::HashSet<String>,
+        class_name: &str,
+    ) {
+        let added: Vec<(String, Vec<MethodDef>)> = {
+            let registry = self.types.registry();
+            let Some(def) = registry.roles.get(role) else {
+                return;
+            };
+            def.methods
+                .iter()
+                .filter(|(name, _)| !declared.contains(*name))
+                .map(|(name, defs)| (name.clone(), defs.clone()))
+                .collect()
+        };
+        let owner = Symbol::intern(class_name);
+        for (name, defs) in added {
+            let mut registry = self.types.registry_mut();
+            if registry.user_method_overloads(class_name, &name).is_some() {
+                continue;
+            }
+            for mut def in defs {
+                def.original_role = Some(role.to_string());
+                resolve_role_pseudo_types_in_method(&mut def, class_name, role);
+                def.role_origin = Some(role.to_string());
+                registry.push_user_method(owner, Symbol::intern(&name), def);
+            }
+        }
     }
 
 }
