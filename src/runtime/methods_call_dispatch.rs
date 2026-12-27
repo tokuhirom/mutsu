@@ -208,6 +208,15 @@ impl Interpreter {
         {
             return self.call_method_with_values(target, method, read);
         }
+        if target.is_package_value()
+            && let Some(answer) = self.hash_type_object_append(&target, method, &args)
+        {
+            return answer;
+        }
+        // A name the built-in method does not bind goes to its `*%_`.
+        if let Some(bound) = self.without_swallowed_nameds(&target, method, &args) {
+            return self.call_method_with_values(target, method, bound);
+        }
         // `Any` is not a `Cool`, so it does not answer `Cool`'s methods. Gated
         // here, ahead of every native/instance handler, because the by-name
         // native cascades below recognize the NAME and then stringify the

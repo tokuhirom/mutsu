@@ -162,6 +162,10 @@ impl TypeDecls<'_> {
             // An `import` of a module a `need` loaded imports what a `use`
             // with the same tags would (`need M; import M; T`).
             Stmt::Use { module, tags, .. } | Stmt::Import { module, tags, .. } => {
+                // A module's own package is no type; `Test` is not harvested.
+                if module == "Test" {
+                    insert_declared_name(&mut out.packages, module);
+                }
                 if let Some(harvest) = self.harvest
                     && harvest(module, Some(tags), &mut out.types)
                 {

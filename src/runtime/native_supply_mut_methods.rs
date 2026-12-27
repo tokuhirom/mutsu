@@ -246,22 +246,38 @@ impl Interpreter {
                 };
                 if let Some(ValueView::Int(sid)) = tap_supply_id.as_ref().map(Value::view) {
                     let sid = sid as u64;
-                    if crate::runtime::native_supply_methods::supply_has_active_callback(&tap_cb) {
+                    let of_proc = attrs.contains_key("proc_output");
+                    let has_callback =
+                        crate::runtime::native_supply_methods::supply_has_active_callback(&tap_cb);
+                    if has_callback || of_proc {
                         let lines_chomp = proc_lines
                             .then(|| attrs.get("line_chomp").map(Value::truthy).unwrap_or(true));
-                        register_supply_tap_with_lines(sid, tap_cb.clone(), lines_chomp);
+                        let callback = if has_callback {
+                            tap_cb.clone()
+                        } else {
+                            Self::ignoring_tap_callback()
+                        };
                         // A Proc::Async output Supply is done when the stream
-                        // ends, not when it is tapped: hand `done =>` to the
-                        // stream's delivery path (live pump or replay).
-                        if attrs.contains_key("proc_output") {
-                            register_supply_done_tap(sid, done_cb.take().unwrap_or(Value::NIL));
+                        // ends, not when it is tapped, and quits when the
+                        // process did not start or its bytes are malformed:
+                        // both handlers go to what feeds the stream (live pump
+                        // or replay).
+                        register_supply_tap(
+                            sid,
+                            SupplyTap {
+                                lines_chomp,
+                                done: if of_proc { done_cb.take() } else { None },
+                                quit: quit_cb.clone(),
+                                ..SupplyTap::new(callback)
+                            },
+                        );
+                        if of_proc
+                            && let Some(quit) = quit_cb.clone()
+                            && let Some(reason) =
+                                crate::runtime::native_proc_async_taps::unstarted_stream_reason(sid)
+                        {
+                            self.call_supply_quit_handler(quit, reason)?;
                         }
-                    }
-                    // A `quit =>` handler on a Proc::Async output Supply fires only
-                    // when the stream ends in a decode error; record it so the
-                    // await-time replay can invoke it.
-                    if let Some(ref qf) = quit_cb {
-                        register_supply_quit_tap(sid, qf.clone());
                     }
                     // Remember the effective decode encoding (a per-tap
                     // `stdout(:enc(...))` overrides the constructor `:enc`), so the

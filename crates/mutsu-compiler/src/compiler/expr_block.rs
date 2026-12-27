@@ -231,7 +231,7 @@ impl Compiler {
                 constant: Some(_),
                 ..
             } if name.starts_with(['@', '%']) => {
-                self.compile_let_stmt_as_value(stmt, name);
+                self.compile_stmt_then_read(stmt, name);
             }
             Stmt::If {
                 cond,
@@ -1838,9 +1838,8 @@ impl Compiler {
                 // opens no scope a save could resolve at.
                 self.compile_do_block_expr_scoped(inner, &None, crate::ast::DoBlockOrigin::Desugar);
             }
-            Stmt::Let { name, .. } => {
-                let name = name.clone();
-                self.compile_let_stmt_as_value(stmt, &name);
+            Stmt::Let { .. } | Stmt::TempMethodAssign { .. } => {
+                self.compile_let_stmt_as_value(stmt);
             }
             // A bare call parsed as a statement still produces the value of the
             // call when it is embedded in an expression, such as a braced

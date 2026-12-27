@@ -1438,6 +1438,11 @@ impl Interpreter {
         if let Some(constraint) = &pd.type_constraint
             && !crate::qualified::is_type_capture(constraint)
         {
+            if !pd.name.starts_with(['@', '%', '&'])
+                && let Some(held) = self.types.native_value_in_object(constraint, &value)
+            {
+                return Ok(held);
+            }
             self.check_default_param_type(pd, constraint, &value)?;
         }
         Ok(value)

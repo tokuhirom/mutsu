@@ -481,11 +481,6 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
         | "asinh" | "acosh" | "atanh" | "asech" | "acosech" | "acotanh" => {
             // Complex arguments use complex trig
             if let ValueView::Complex(re, im) = arg.view() {
-                if matches!(name, "asech" | "acosech" | "acotanh") && re == 0.0 && im == 0.0 {
-                    return Some(Ok(
-                        crate::builtins::math_prim::reciprocal_divide_by_zero_failure(),
-                    ));
-                }
                 let result = crate::builtins::methods_0arg::complex_trig(name, re, im);
                 return Some(Ok(Value::complex(result.0, result.1)));
             }

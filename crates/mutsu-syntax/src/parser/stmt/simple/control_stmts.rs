@@ -898,6 +898,7 @@ fn starts_with_infix_operand_marker(input: &str) -> bool {
 
 /// Whether the `}` before `rest` closes the first operand of a longer
 /// expression on the same line rather than a statement: an infix (`{ $_ } == 1`,
+/// `{ 1 }, { 2 }`,
 /// `BEGIN { 1 } // 2`, `{ $_ } ?? 1 !! 2`, `{ $_ } Z 1`) or a postfix glued to it
 /// (`{ 1 }[0]`, `{ 1 }».abs`).
 // Cost: O(k), k = the infixes in scope.
@@ -920,7 +921,7 @@ pub(in crate::parser::stmt) fn block_is_operand(rest: &str) -> bool {
         || keyword("but", r).is_some()
         || keyword("does", r).is_some()
         || (r.starts_with('.') && !r.starts_with(".."))
-        || crate::core_infix_names::longest_core_symbolic_infix(r).is_some_and(|op| op != ",")
+        || crate::core_infix_names::longest_core_symbolic_infix(r).is_some()
 }
 
 /// Parse a block statement: { ... }

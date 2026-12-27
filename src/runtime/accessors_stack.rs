@@ -1043,14 +1043,27 @@ impl Interpreter {
     }
 
     /// The package of the frame `depth` callers up (`CALLER::` is 1,
-    /// `CALLER::CALLER::` is 2); GLOBAL once the walk passes the mainline.
-    // Cost: O(1).
+    /// `CALLER::CALLER::` is 2); GLOBAL once the walk passes the mainline. The
+    /// caller of a `BEGIN` block is the package it stands in.
+    // Cost: O(1); O(d) when that frame is outside every routine, d = call depth.
     pub(crate) fn caller_frame_package_at(&self, depth: usize) -> String {
         let len = self.routine_stack.len();
         if len > depth {
             return self.routine_stack[len - 1 - depth].package.resolve();
         }
-        "GLOBAL".to_string()
+        if len == 0 && crate::runtime::begin_fragment_imports::in_begin_fragment_run() {
+            return self.current_package();
+        }
+        if len < depth {
+            return "GLOBAL".to_string();
+        }
+        // The caller runs outside every routine: in the body of a package, or
+        // in the mainline. The entry of the call it made knows.
+        self.callframe_stack
+            .iter()
+            .rev()
+            .find(|entry| entry.routine_depth == 0 && !entry.synthetic && !entry.eval_frame)
+            .map_or_else(|| "GLOBAL".to_string(), |entry| entry.package.resolve())
     }
 
     /// How many `CALLER::` steps reach the nearest caller frame whose package

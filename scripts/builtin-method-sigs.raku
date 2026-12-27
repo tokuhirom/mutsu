@@ -29,11 +29,24 @@ sub object-row(Mu $m) {
     ($m.?is_dispatcher ?? '=' !! '~') ~ $row
 }
 
+sub candidate-rows($tn, Mu $m) {
+    my $proto = $m.signature;
+    %groups{$tn}{$m.name}.push("#{$proto.arity}-{$proto.count}")
+        if $proto.count != Inf && !%groups{$tn}{$m.name};
+    my %once;
+    for $m.candidates -> $cand {
+        my $sig = $cand.signature.gist;
+        %groups{$tn}{$m.name}.push($sig) unless %once{$sig}++;
+    }
+}
+
 for <Backtrace::Frame IO::CatHandle IO::Handle IO::Path IO::Path::Parts IO::Pipe
     IO::Socket::Async IO::Socket::INET IO::Spec::Cygwin IO::Spec::QNX IO::Spec::Unix
     IO::Spec::Win32 IO::Special Lock::Async Lock::ConditionVariable Proc::Async> -> $tn {
     for ::($tn).^methods(:local) -> $m {
         with object-row($m) { %objects{$tn}{$m.name} //= $_ }
+        # The multis of a path are called with a wrong count of arguments.
+        candidate-rows($tn, $m) if $tn eq 'IO::Path' && $m.?is_dispatcher;
     }
 }
 
@@ -60,17 +73,9 @@ for CORE::.keys.sort -> $name {
             %groups{$tn}{$m.name} = ['-'] unless %groups{$tn}{$m.name};
             next;
         }
-        my @c = $m.candidates;
         # An only method and a multi of the same name: the multi answers.
         %groups{$tn}{$m.name} = [] if %groups{$tn}{$m.name} eqv ['-'];
-        my $proto = $m.signature;
-        %groups{$tn}{$m.name}.push("#{$proto.arity}-{$proto.count}")
-            if $proto.count != Inf && !%groups{$tn}{$m.name};
-        my %once;
-        for @c -> $cand {
-            my $sig = $cand.signature.gist;
-            %groups{$tn}{$m.name}.push($sig) unless %once{$sig}++;
-        }
+        candidate-rows($tn, $m);
     }
 }
 # Sorted by type and method so a regeneration diffs cleanly; the candidates of

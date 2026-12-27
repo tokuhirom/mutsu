@@ -803,6 +803,12 @@ impl Interpreter {
         {
             held
         } else if target.is_package_value()
+            && modifier.is_none()
+            && let Some(answer) = self.hash_type_object_append(&target, method, &args)
+        {
+            self.stack.push(answer?);
+            return Ok(());
+        } else if target.is_package_value()
             && crate::builtins::method_table::appends_elements(method)
             && !target_name.is_empty()
         {
@@ -1009,11 +1015,17 @@ impl Interpreter {
         // raku's implicit `*%_` swallows it and the array is untouched.
         // An augment can give a native container its own method of the same
         // name. Its declared named parameters must reach that method intact.
-        let args = if matches!(target.view(), ValueView::Array(..) | ValueView::Hash(_))
-            && args.iter().any(Value::is_string_pair_value)
+        let args = if args.iter().any(Value::is_string_pair_value)
+            && (matches!(target.view(), ValueView::Array(..) | ValueView::Hash(_))
+                || Self::is_buf_value(&target))
             && !self.native_lever_a_user_override_sym(&target, method_sym)
         {
-            crate::builtins::strip_undeclared_nameds(method, &args).unwrap_or(args)
+            if Self::is_buf_value(&target) {
+                self.without_swallowed_nameds(&target, method, &args)
+            } else {
+                crate::builtins::strip_undeclared_nameds(method, &args)
+            }
+            .unwrap_or(args)
         } else {
             args
         };

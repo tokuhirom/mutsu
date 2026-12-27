@@ -197,11 +197,11 @@ impl Interpreter {
         }
         // A `CArray` / native-array element read inside the operand list
         // (`[*] @carray[0..1]`, `[*] (@c[0], @c[1])`) is a native reference
-        // (a Proxy). A reduction folds element VALUES, and the numeric
+        // (a Proxy), as an accessor may answer one. A reduction folds VALUES, and the numeric
         // operators read a Proxy as 0 (`[*] @dims[0..*-2]` was `0`, #17010).
         for item in &mut list {
-            if let Some(value) = crate::vm::vm_element_reference::fetch_element_ref(item) {
-                *item = value;
+            if item.is_proxy_value() {
+                *item = self.auto_fetch_proxy(item)?;
             }
         }
         // ADR-0040 slices 1-2: a reduction's operands are the element VALUES of

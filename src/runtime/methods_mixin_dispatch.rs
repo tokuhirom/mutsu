@@ -506,13 +506,9 @@ impl Interpreter {
             // `Callable` type object of an unsupplied `&cb?`) is ever bound
             // as a callable, so the candidate's parameter list is read only
             // then (a CArray's `TValue` is a type: nothing to look up).
-            let any_callable_value = role_param_bindings.iter().any(|(_, value)| {
-                match value.view() {
-                    ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. } => true,
-                    ValueView::Package(pkg) => pkg == crate::sym!("Callable"),
-                    _ => false,
-                }
-            });
+            let any_callable_value = role_param_bindings
+                .iter()
+                .any(|(_, value)| super::types::binds_as_code_variable(value));
             let callable_role_params: rustc_hash::FxHashSet<String> = if !any_callable_value {
                 Default::default()
             } else {
@@ -553,12 +549,7 @@ impl Interpreter {
                 // leaves the bare name absent; role parameters are injected
                 // directly at dispatch time, so keep the same contract here.
                 let is_callable = callable_role_params.contains(name)
-                    && match value.view() {
-                        ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. } => true,
-                        // An unsupplied `&cb?` is the `Callable` type object.
-                        ValueView::Package(pkg) => pkg == crate::sym!("Callable"),
-                        _ => false,
-                    };
+                    && super::types::binds_as_code_variable(value);
                 saved_role_params.push((name.clone(), self.env.get(name).cloned()));
                 if is_callable {
                     self.env.remove(name);
@@ -850,10 +841,7 @@ impl Interpreter {
                 });
                 for (name, value) in &role_param_bindings {
                     let is_callable = callable_role_params.contains(name)
-                        && matches!(
-                            value.view(),
-                            ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. }
-                        );
+                        && super::types::binds_as_code_variable(value);
                     if is_callable && !name.starts_with('&') {
                         method_role_bindings.push((format!("&{name}"), value.clone()));
                     } else {
@@ -1250,6 +1238,14 @@ impl Interpreter {
                     None => Value::str(text),
                 }
             }));
+        }
+        // So does a `Capture`, written with its attributes.
+        if method == "raku"
+            && args.is_empty()
+            && let Some(suffix) = crate::value::role_mixin_suffix(mixins)
+            && let Some(rendered) = self.mixed_capture_repr(inner.as_ref(), &suffix)
+        {
+            return Some(rendered);
         }
         // What `.WHY` answers without documentation.
         if method == "gist"
