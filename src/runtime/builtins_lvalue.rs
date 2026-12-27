@@ -1139,7 +1139,8 @@ impl Interpreter {
     /// `is rw` routine returns -- iterates as its elements; anything else is
     /// `v` itself. Shared by the `__mutsu_list_assign_rhs` helper and
     /// `OpCode::ListAssignRhs`.
-    // Cost: O(1) (the item vector is shared, not copied).
+    // Cost: O(1) (the item vector is shared, not copied); O(E) for a shaped
+    // array of E leaves.
     pub(crate) fn list_assign_rhs_value(v: &Value) -> Value {
         let inner = if v.is_container_ref() {
             v.deref_container()
@@ -1156,7 +1157,8 @@ impl Interpreter {
         {
             return Value::array_with_kind(items.clone(), kind.decontainerize());
         }
-        v.clone()
+        // `my ($x, $y) = @a` reads the leaves of a multi-dimensional array.
+        crate::value::shaped_array::shaped_array_leaves_list(&inner).unwrap_or_else(|| v.clone())
     }
 
     /// `__mutsu_bind_positional_element(x)` — the staged element a `my (..., @a)

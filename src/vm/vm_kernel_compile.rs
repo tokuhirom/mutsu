@@ -364,7 +364,14 @@ fn build(
                 };
                 stack.push(b.ins().icmp(cc, x, y));
             }
-            OpCode::ContainerizePair => {}
+            // `DerefResult` keeps a parameter's read-only Scalar, so the value
+            // keeps its origin too.
+            OpCode::ContainerizePair | OpCode::DerefResult => {}
+            OpCode::DerefContainer => {
+                // The bare value: a fresh SSA value has no origin.
+                let v = stack.pop()?;
+                stack.push(b.ins().iadd_imm_s(v, 0));
+            }
             OpCode::ReadonlyParamLocal(s) => {
                 let v = b.use_var(vars[*s as usize]);
                 let cell = b.ins().iadd_imm_s(v, 0);

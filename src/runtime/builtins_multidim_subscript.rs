@@ -864,6 +864,13 @@ impl Interpreter {
                 PositionalMissing::Default(&missing_default)
             };
 
+            if delete_after
+                && let Some(refusal) = crate::vm::native_delete_refusal(&target, !is_multi)
+                    .or_else(|| crate::vm::vm_shaped_bounds::slot_refusal(&target, false, 1))
+            {
+                return Err(refusal);
+            }
+
             // `:delete` companion (`:delete:kv` etc): remove every *leaf* index of
             // the (possibly nested) index tree from the live binding, then format
             // the pre-delete snapshot. The value/key/exists reported are the

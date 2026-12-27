@@ -754,52 +754,10 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
                         rest = &rest[1..];
                     }
                 } else {
-                    // Fall through to sub-signature parsing
-                    let (r3, _) = parse_char(r2, '(')?;
-                    let (r3, _) = ws(r3)?;
-                    let (r3, sub_params) = super::super::sub::parse_param_list(r3)?;
-                    let (r3, _) = ws(r3)?;
-                    let (r3, _) = parse_char(r3, ')')?;
-                    let (r3, _) = ws(r3)?;
-                    let mut p = ParamDef::destructure(sub_params, false);
-                    p.type_constraint = Some(tc);
-                    p.named = named;
-                    p.slurpy = slurpy;
-                    return Ok((r3, p));
+                    return typed_sub_signature(r2, tc, named, slurpy);
                 }
             } else {
-                // Parse sub-signature (destructuring)
-                let (r3, _) = parse_char(r2, '(')?;
-                let (r3, _) = ws(r3)?;
-                let (r3, sub_params) = super::super::sub::parse_param_list(r3)?;
-                let (r3, _) = ws(r3)?;
-                let (r3, _) = parse_char(r3, ')')?;
-                let (r3, _) = ws(r3)?;
-                let mut p = ParamDef::destructure(sub_params, false);
-                p.type_constraint = Some(tc);
-                p.named = named;
-                p.slurpy = slurpy;
-                // Handle optional (?) / required (!) suffix after sub-signature
-                let (rest, required, opt_marker) = super::helpers::parse_required_suffix(r3);
-                // Skip whitespace
-                let (rest, _) = ws(rest)?;
-                // Handle is copy, is rw, is readonly, is raw traits
-                let (rest, (param_traits, param_trait_args)) = super::helpers::param_traits(rest)?;
-                p.traits = param_traits;
-                p.trait_args = param_trait_args;
-                p.required = required;
-                p.optional_marker = opt_marker;
-                // Handle where constraint
-                let (rest, where_constraint) = if let Some(r) = super::super::keyword("where", rest)
-                {
-                    let (r, _) = ws(r)?;
-                    let (r, constraint) = super::where_constraint::parse_where_constraint_expr(r)?;
-                    (r, Some(Box::new(constraint)))
-                } else {
-                    (rest, None)
-                };
-                p.where_constraint = where_constraint;
-                return Ok((rest, p));
+                return typed_sub_signature(r2, tc, named, slurpy);
             }
         }
 
@@ -1679,6 +1637,33 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
     p.trait_args = param_trait_args;
     p.code_signature = code_sig;
     p.shape_constraints = shape_constraints;
+    Ok((rest, p))
+}
+
+/// `Int ($y, $z) = 1`: the sub-signature `input` starts with, behind the type
+/// `tc` of a parameter without a name.
+// Cost: that of the parse of the parameter.
+fn typed_sub_signature(
+    input: &str,
+    tc: String,
+    named: bool,
+    slurpy: bool,
+) -> PResult<'_, ParamDef> {
+    let (rest, _) = parse_char(input, '(')?;
+    let (rest, _) = ws(rest)?;
+    let (rest, sub_params) = super::super::sub::parse_param_list(rest)?;
+    let (rest, _) = ws(rest)?;
+    let (rest, _) = parse_char(rest, ')')?;
+    let (rest, _) = ws(rest)?;
+    let mut p = ParamDef::destructure(sub_params, false);
+    p.type_constraint = Some(tc);
+    p.named = named;
+    p.slurpy = slurpy;
+    let (rest, required, opt_marker) = super::helpers::parse_required_suffix(rest);
+    p.required = required;
+    p.optional_marker = opt_marker;
+    let (rest, tail) = super::helpers::parse_subsig_tail(rest)?;
+    tail.apply(&mut p);
     Ok((rest, p))
 }
 

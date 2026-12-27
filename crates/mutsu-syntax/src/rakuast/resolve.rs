@@ -36,8 +36,8 @@ mod dispatcher;
 pub(super) use dispatcher::family_parts as derived_family_parts;
 mod regex_lookup;
 mod scope;
+pub(super) use regex_lookup::implicit_lookups;
 pub use regex_lookup::regex_with_declarations;
-pub(super) use regex_lookup::{annotate_assertions, implicit_lookups};
 pub use scope::{resolve_lexical, resolve_node_in};
 
 use super::lower::{call_name_str, leaf_str, positional_leaf};
@@ -47,6 +47,13 @@ use crate::rakuast::{Item, ItemView};
 /// The declarations visible at the node being walked, innermost scope last:
 /// the declaration node `Item` by the name it declares (`$x`, `@a`).
 struct Scopes<'a> {
+    /// Whether only the lookups are resolved and every node keeps the shape
+    /// `Str.AST` shows (its renderer and `EVAL` read the written form): the
+    /// unit tree also gets the nodes rakudo's compiler makes of a role's
+    /// header, a variable's `where` and an imported type's name.
+    keep_shape: bool,
+    /// The type node of the parameter whose target is being walked.
+    parameter_type: Option<Item>,
     scopes: Vec<HashMap<String, Item>>,
     /// Whether the unit declares a routine of this name anywhere (routines are
     /// hoisted): a call of it is the unit's, not the setting's.
@@ -90,6 +97,17 @@ impl Scopes<'_> {
         self.scopes.iter().rev().find_map(|scope| scope.get(name))
     }
 
+    /// The declaration a bare `name` in type position reaches: a constant that
+    /// holds a type the interpreter knows by that name (a slang mints one) is
+    /// that type.
+    // Cost: O(d), d = scope depth, plus the type probe for a constant.
+    fn find_type(&self, name: &str) -> Option<&Item> {
+        self.find(name).filter(|found| {
+            !matches!(found.view(), ItemView::RakuAst(held)
+                if held.class == C::VarDeclarationConstant && (self.imported_type)(name))
+        })
+    }
+
     // Cost: O(1) amortized.
     fn declare(&mut self, name: String, declaration: Item) {
         if let Some(scope) = self.scopes.last_mut() {
@@ -98,18 +116,27 @@ impl Scopes<'_> {
     }
 }
 
-/// Resolve every lookup of the unit tree rooted at `node`.
+/// Resolve every lookup of the tree rooted at `node` (`keep_shape`: see
+/// [`Scopes`]).
 // Cost: O(n * d), n = nodes of the tree, d = scope depth.
 pub(super) fn annotate(
     node: &mut RakuAstNode,
     imported: &dyn Fn(&str) -> bool,
     imported_type: &dyn Fn(&str) -> bool,
+    keep_shape: bool,
 ) {
     // The routines this unit declares, not those of the last unit lowered.
     let names = crate::scope::NameScope::default();
     let _unit = super::shadowed_terms::scan(&names, node);
     let declared = |name: &str| super::declared_routines::is_declared(&names, name);
-    annotate_with(node, imported, imported_type, &|_| false, &declared);
+    annotate_with(
+        node,
+        imported,
+        imported_type,
+        &|_| false,
+        &declared,
+        keep_shape,
+    );
 }
 
 /// [`annotate`] for the node a slang production built from the core rule the
@@ -117,7 +144,7 @@ pub(super) fn annotate(
 /// (`shadowed`) are not the setting's.
 // Cost: as [`annotate`].
 pub(super) fn annotate_production(node: &mut RakuAstNode, shadowed: &dyn Fn(&str) -> bool) {
-    annotate_with(node, shadowed, &|_| false, shadowed, shadowed);
+    annotate_with(node, shadowed, &|_| false, shadowed, shadowed, false);
 }
 
 // Cost: as [`annotate`].
@@ -127,8 +154,11 @@ fn annotate_with(
     imported_type: &dyn Fn(&str) -> bool,
     shadowed: &dyn Fn(&str) -> bool,
     declared_routine: &dyn Fn(&str) -> bool,
+    keep_shape: bool,
 ) {
     let mut scopes = Scopes {
+        keep_shape,
+        parameter_type: None,
         scopes: vec![HashMap::new()],
         declared_routine,
         imported,
@@ -143,6 +173,11 @@ fn annotate_with(
         dispatchers: HashSet::new(),
         hidden: Vec::new(),
     };
+    // The statement list of a unit without its `CompUnit` is a scope too.
+    if node.class == C::StatementList {
+        hoist(node, &mut scopes);
+        attach_scope_candidates(&mut scopes);
+    }
     walk(node, &mut scopes);
 }
 
@@ -191,7 +226,7 @@ fn retype_called_operand(node: &mut RakuAstNode, scopes: &Scopes) {
                     if a.fields.iter().any(|f| matches!(&f.value, RakuAstFieldValue::List(l) if !l.is_empty()))))
     });
     if has_args
-        || scopes.find(&name).is_some()
+        || scopes.find_type(&name).is_some()
         || crate::core_type_names::contains(&name)
         || !(scopes.imported_type)(&name)
     {
@@ -208,8 +243,9 @@ fn walk(node: &mut RakuAstNode, scopes: &mut Scopes) {
     // is a `Type::Simple`, as rakudo's parse of the same unit has it; the
     // conversion could not know the import.
     if node.class == C::TermName
+        && !scopes.keep_shape
         && let Some(name) = type_node_name(node)
-        && scopes.find(&name).is_none()
+        && scopes.find_type(&name).is_none()
         && !crate::core_type_names::contains(&name)
         && (scopes.imported_type)(&name)
     {
@@ -219,12 +255,12 @@ fn walk(node: &mut RakuAstNode, scopes: &mut Scopes) {
     }
     // `Tally.({ ... })` on a type a slang minted or the unit imported: the
     // parse read `Tally` as a call, rakudo's tree has the type.
-    if node.class == C::ApplyPostfix {
+    if node.class == C::ApplyPostfix && !scopes.keep_shape {
         retype_called_operand(node, scopes);
     }
     // A role's body holds its name and signature (the role's own children
     // are its name and that body), as rakudo's tree has them.
-    if node.class == C::Role {
+    if node.class == C::Role && !scopes.keep_shape {
         move_role_header_into_body(node);
     }
     let opened = opens_scope(node.class);
@@ -246,11 +282,13 @@ fn walk(node: &mut RakuAstNode, scopes: &mut Scopes) {
         let owner = scopes.packages.join("::");
         // Its implicit invocant is typed by the package's full name, or by
         // `$?CLASS` in a role, as rakudo spells it (`implicit_signature`).
-        node.origin.3 = Some(if scopes.package_roles.last() == Some(&true) {
-            "$?CLASS".into()
-        } else {
-            owner.clone().into_boxed_str()
-        });
+        if !scopes.keep_shape {
+            node.origin.3 = Some(if scopes.package_roles.last() == Some(&true) {
+                "$?CLASS".into()
+            } else {
+                owner.clone().into_boxed_str()
+            });
+        }
         node.origin.2 = Some(Item::str(owner));
     }
     // A `multi sub` remembers which candidate of its name it declares.
@@ -284,17 +322,21 @@ fn walk(node: &mut RakuAstNode, scopes: &mut Scopes) {
     }
     // `my Int $x where P` is a variable of an anonymous subset, as rakudo's tree
     // has it: the declaration's `type` is a `Type::Subset` (`P` over `Int`).
-    if node.class == C::VarDeclarationSimple {
+    if node.class == C::VarDeclarationSimple && !scopes.keep_shape {
         refine_with_anonymous_subset(node, scopes);
     }
     let mut parameter_type = (node.class == C::Parameter).then(|| type_field(node));
     for field in &mut node.fields {
         match &mut field.value {
             RakuAstFieldValue::Node(child) if field.name == Some("target") => {
-                if let Some(type_node) = &parameter_type {
+                if let Some(type_node) = &parameter_type
+                    && !scopes.keep_shape
+                {
                     embed_declaration(child, type_node.as_ref());
                 }
+                scopes.parameter_type = parameter_type.clone().flatten();
                 visit_child(child, scopes);
+                scopes.parameter_type = None;
             }
             // The declaration a parameter's target makes carries the type
             // node as resolved, the same node the parameter visits.
@@ -480,6 +522,12 @@ fn hoist_child(child: &Item, scopes: &mut Scopes) {
             format!("&{name}"),
             Item::rakuast(Box::new(RakuAstNode::clone(held))),
         );
+    }
+    // `constant c = 1` is `c` in its scope.
+    if held.class == C::VarDeclarationConstant
+        && let Some(name) = leaf(held, "name")
+    {
+        scopes.declare(name, child.clone());
     }
     // A `use` binds what it imports in the pad of the scope it is in:
     // rakudo's resolver finds `&name` (an operator too) there as a
@@ -734,7 +782,15 @@ fn visit_child(child: &mut Item, scopes: &mut Scopes) {
     if let Some(name) = name
         && matches!(class, C::VarDeclarationSimple | C::ParameterTargetVar)
     {
-        scopes.declare(name, child.clone());
+        // A parameter's type is its own field; its declaration has it.
+        let mut declaration = child.clone();
+        if class == C::ParameterTargetVar
+            && scopes.keep_shape
+            && let Some(type_node) = &scopes.parameter_type
+        {
+            embed_declaration(&mut declaration, Some(type_node));
+        }
+        scopes.declare(name, declaration);
     }
 }
 
@@ -1073,7 +1129,8 @@ fn resolve(node: &RakuAstNode, scopes: &Scopes) -> Option<Item> {
                 // `&say`: a routine of the setting, or one the unit imported.
                 _ => {
                     let routine = name.strip_prefix('&')?;
-                    if crate::builtin_functions::is_builtin_function(routine)
+                    if (crate::builtin_functions::is_builtin_function(routine)
+                        || crate::op_prec::for_name(routine).is_some())
                         && !(scopes.shadowed)(routine)
                     {
                         external_setting(routine)
@@ -1092,7 +1149,8 @@ fn resolve(node: &RakuAstNode, scopes: &Scopes) -> Option<Item> {
             if let Some(declared) = scopes.find_visible(&format!("&{name}")) {
                 return Some(declared.clone());
             }
-            (!(scopes.shadowed)(&name)).then(|| external_setting(&name))?
+            // `…` is another spelling of `...`.
+            (!(scopes.shadowed)(&name)).then(|| external_setting(&name.replace('…', "...")))?
         }
         C::Prefix | C::Postfix => {
             let category = if node.class == C::Prefix {
@@ -1107,10 +1165,43 @@ fn resolve(node: &RakuAstNode, scopes: &Scopes) -> Option<Item> {
             }
             (!(scopes.shadowed)(&name)).then(|| external_setting(&name))?
         }
+        C::Assignment => external_setting("infix:<=>"),
+        C::Mixin => external_setting(&format!("infix:<{}>", leaf(node, "operator")?)),
+        C::PrefixMultislice => external_setting("prefix:<||>"),
+        // `$x⁵`; and a vulgar fraction adds its value to the operand.
+        C::PostfixPower => external_setting("postfix:<ⁿ>"),
+        C::PostfixVulgar => external_setting("infix:<+>"),
+        C::CircumfixArrayComposer => external_setting("circumfix:<[ ]>"),
+        C::CircumfixHashComposer => external_setting("circumfix:<{ }>"),
+        // `@a[0;1]` has an operator of its own.
+        C::PostcircumfixArrayIndex if is_multislice(node) => {
+            external_setting("postcircumfix:<[; ]>")
+        }
+        C::PostcircumfixHashIndex if is_multislice(node) => {
+            external_setting("postcircumfix:<{; }>")
+        }
         C::PostcircumfixArrayIndex => external_setting("postcircumfix:<[ ]>"),
         C::PostcircumfixHashIndex | C::PostcircumfixLiteralHashIndex => {
             external_setting("postcircumfix:<{ }>")
         }
+        // `3.&say` calls `&say`.
+        C::CallNameAsMethod => {
+            let name = call_name_str(node).ok()?;
+            if let Some(declared) = scopes.find(&format!("&{name}")) {
+                return Some(declared.clone());
+            }
+            (crate::builtin_functions::is_builtin_function(&name)
+                && !(scopes.declared_routine)(&name)
+                && !(scopes.shadowed)(&name))
+            .then(|| external_setting(&name))?
+        }
+        // The very subset it declares, for its type.
+        C::TypeSubset if node.origin.2.is_none() && type_node_name(node).is_some() => {
+            Some(Item::rakuast(Box::new(RakuAstNode::clone(node))))
+        }
+        // `∅` is a call of `set`.
+        C::TermEmptySet => external_setting("set"),
+        C::TermRand => external_setting("rand"),
         C::CallName | C::CallNameWithoutParentheses => {
             let name = call_name_str(node).ok()?;
             if let Some(declared) = scopes.find(&format!("&{name}")) {
@@ -1129,11 +1220,11 @@ fn resolve(node: &RakuAstNode, scopes: &Scopes) -> Option<Item> {
                 return external("RakuAST::Declaration::Import", &format!("&{name}"));
             }
             // `take`, `emit` and `await` are routines of the setting that mutsu
-            // parses as statements.
+            // parses as statements, `EVAL` one it compiles as a form of its own.
             let statement_routine = matches!(
                 name.as_str(),
                 "take" | "take-rw" | "emit" | "await" | "return" | "return-rw"
-            );
+            ) || matches!(name.as_str(), "EVAL" | "EVALFILE");
             if !statement_routine && !crate::builtin_functions::is_builtin_function(&name) {
                 return (scopes.imported)(&name)
                     .then(|| external("RakuAST::Declaration::Import", &format!("&{name}")))
@@ -1167,7 +1258,7 @@ fn resolve(node: &RakuAstNode, scopes: &Scopes) -> Option<Item> {
         }
         C::TypeSimple | C::TypeSetting => {
             let name = type_node_name(node)?;
-            if let Some(package) = scopes.find(&name) {
+            if let Some(package) = scopes.find_type(&name) {
                 return Some(package.clone());
             }
             // `CORE::Int` names the setting's own `Int`: the same external constant.
@@ -1200,6 +1291,18 @@ fn resolve(node: &RakuAstNode, scopes: &Scopes) -> Option<Item> {
         }
         _ => None,
     }
+}
+
+/// Whether the subscript `node` holds more than one dimension (`[0;1]`).
+// Cost: O(f), f = fields of the node.
+fn is_multislice(node: &RakuAstNode) -> bool {
+    held_node(node, "index").is_some_and(|index| {
+        let dimensions = index.fields.iter().map(|f| match &f.value {
+            RakuAstFieldValue::List(items) => items.len(),
+            _ => 1,
+        });
+        dimensions.sum::<usize>() > 1
+    })
 }
 
 /// A core routine's `Declaration::External::Setting`, named by its lexical name

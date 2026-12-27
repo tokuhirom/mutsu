@@ -348,7 +348,11 @@ fn pairup(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>
             pairs.push(items[i].clone());
             i += 1;
         } else if i + 1 < items.len() {
-            pairs.push(Value::value_pair(items[i].clone(), items[i + 1].clone()));
+            // The value keeps its container, the key is what its own holds.
+            pairs.push(Value::value_pair(
+                items[i].deref_container(),
+                items[i + 1].clone(),
+            ));
             i += 2;
         } else {
             return Some(Err(odd_pairup_error()));

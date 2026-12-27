@@ -41,28 +41,29 @@ pub(crate) struct GatherBodyDynamics {
 pub(super) fn loop_param_name_sets(
     spec: &ForLoopSpec,
     param_name: Option<&str>,
-) -> (rustc_hash::FxHashSet<String>, rustc_hash::FxHashSet<String>) {
-    let is_scalar = |name: &String| !name.starts_with(['&', '@', '%']) && name != "_";
+) -> (rustc_hash::FxHashSet<Symbol>, rustc_hash::FxHashSet<String>) {
+    let is_scalar = |name: &&str| !name.starts_with(['&', '@', '%']) && *name != "_";
     let copying = if spec.is_rw {
         Default::default()
     } else {
         param_name
-            .map(str::to_string)
             .into_iter()
             .chain(
                 spec.multi_param_names
                     .iter()
-                    .map(|name| name.trim_start_matches('$').to_string()),
+                    .map(|name| name.trim_start_matches('$')),
             )
             .filter(is_scalar)
+            .map(Symbol::intern)
             .collect()
     };
     let aliasing = spec
         .rw_param_names
         .iter()
         .filter(|name| !name.is_empty())
-        .map(|name| name.trim_start_matches('$').to_string())
+        .map(|name| name.trim_start_matches('$'))
         .filter(is_scalar)
+        .map(str::to_string)
         .collect();
     (copying, aliasing)
 }
@@ -81,7 +82,7 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         let param_name = spec.param_idx.map(|idx| code.const_sym(idx).as_str());
         let (copying, aliasing) = loop_param_name_sets(spec, param_name);
-        let own: Vec<Symbol> = copying.iter().map(|name| Symbol::intern(name)).collect();
+        let own: Vec<Symbol> = copying.iter().copied().collect();
         self.topic_state.push_loop_local_scope(copying, aliasing);
         self.resume_loop_scope_dynamics(code, loop_ip);
         if let Some(declared) = self.topic_state.loop_local_vars.last_mut() {

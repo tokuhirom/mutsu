@@ -1138,11 +1138,18 @@ impl Interpreter {
             // No element changed (a pure method such as `@a».WHICH`): the
             // target already holds exactly these elements, so a writeback
             // would only swap in an equal copy of the array.
-            let untouched = items.len() == existing.len()
+            let rows = crate::value::shaped_array::shaped_array_has_rows(&target);
+            // `uint8` elements wrap where they are stored.
+            Self::wrap_native_elements(existing.value_type.as_deref(), &mut items)?;
+            let untouched = !rows
+                && items.len() == existing.len()
                 && items
                     .iter()
                     .zip(existing.iter())
                     .all(|(new, old)| new.nanbox_bits() == old.nanbox_bits());
+            // The leaves of a shaped array go back into their rows.
+            let shaped = crate::value::shaped_array::is_shaped_array(&target)
+                .then(|| crate::value::shaped_array::replace_shaped_leaves(&target, &items));
             if untouched {
             } else if let Some(var) = target_var
                 .as_ref()
@@ -1154,11 +1161,20 @@ impl Interpreter {
                 // observe it. A plain array binding is replaced (COW-detach), so
                 // a copy `my @x = @a` keeps its own Arc and is NOT corrupted —
                 // unlike the Arc-identity scan, which over-reaches COW copies.
-                let new_arr = Value::array_with_kind(
-                    crate::gc::Gc::new(crate::value::ArrayData::new(items.clone())),
-                    kind,
-                );
+                let new_arr = shaped.unwrap_or_else(|| {
+                    Value::array_with_kind(
+                        crate::gc::Gc::new(crate::value::ArrayData::new(items.clone())),
+                        kind,
+                    )
+                });
                 self.write_back_hyper_target_var(code, var, new_arr);
+            } else if let Some(shaped) = shaped {
+                if let ValueView::Array(new, _) = shaped.view() {
+                    // SAFETY: as below.
+                    unsafe {
+                        crate::value::gc_contents_mut(&existing).replace_items_raw(new.to_vec());
+                    }
+                }
             } else {
                 // Non-variable target (`@b[0]>>++`, `(1,2,3)>>.uc`): write back
                 // in place through the target's `crate::gc::Gc<ArrayData>` so a hyper
@@ -1850,11 +1866,29 @@ impl Interpreter {
         Ok(())
     }
 
+    /// `items` as the elements of an array whose element type is `of`: a
+    /// native integer narrower than the value keeps its low bits. Any other
+    /// type leaves them alone.
+    // Cost: O(1) unless `of` is a native integer type, then O(n), n = elements.
+    pub(crate) fn wrap_native_elements(
+        of: Option<&str>,
+        items: &mut [Value],
+    ) -> Result<(), RuntimeError> {
+        let Some(of) = of.filter(|of| crate::native_types::is_native_int_type(of)) else {
+            return Ok(());
+        };
+        for item in items {
+            *item = Self::wrap_native_int_by_constraint(of, item.deref_container())?;
+        }
+        Ok(())
+    }
+
     /// The list of `results` a hyper over `target` answers: an Array for an
-    /// Array, a List for a List or a `nodal` call. An `Array[T]` gives an
-    /// `Array[T]` when it can hold every result, and a List otherwise.
+    /// Array, a List for a List, a shaped array or a `nodal` call. An
+    /// `Array[T]` or a native array gives one of its own type when that can
+    /// hold every result, and a List otherwise.
     // Cost: O(1) for an untyped target; else O(n) type checks, n = results.
-    fn hyper_array_answer(
+    pub(crate) fn hyper_array_answer(
         &mut self,
         target: &Value,
         results: Vec<Value>,
@@ -1862,15 +1896,24 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         let mut data = crate::value::ArrayData::new(results);
         let kind = match target.view() {
-            ValueView::Array(source, kind) if kind.is_real_array() && !nodal => {
+            ValueView::Array(source, kind)
+                if kind.is_real_array()
+                    && !nodal
+                    && !crate::value::shaped_array::is_shaped_array(target) =>
+            {
                 match source.value_type.as_deref() {
-                    Some(of) if !crate::native_types::is_native_type_name(of) => {
+                    Some(of) => {
                         let mut fits = true;
                         for result in data.iter() {
                             fits = fits
                                 && self.declared_type_accepts(of, &result.deref_container())?;
                         }
                         if fits {
+                            if crate::native_types::is_native_int_type(of) {
+                                let mut wrapped = data.to_vec();
+                                Self::wrap_native_elements(Some(of), &mut wrapped)?;
+                                data = crate::value::ArrayData::new(wrapped);
+                            }
                             data.value_type = source.value_type.clone();
                             data.declared_type = source.declared_type.clone();
                             ArrayKind::Array
@@ -1878,7 +1921,7 @@ impl Interpreter {
                             ArrayKind::List
                         }
                     }
-                    _ => ArrayKind::Array,
+                    None => ArrayKind::Array,
                 }
             }
             _ => ArrayKind::List,
