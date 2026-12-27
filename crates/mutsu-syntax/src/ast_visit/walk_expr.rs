@@ -57,7 +57,10 @@ pub fn walk_expr<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, e: &'ast Expr) {
         | Expr::ArrayLiteral(parts)
         | Expr::BracketArray(parts, _)
         | Expr::CaptureLiteral(parts, _) => exprs(v, parts),
-        Expr::HeredocInterpolation(source, _) => v.visit_name(source, NameKind::Source),
+        Expr::HeredocInterpolation(source, _, body) => match body {
+            Some(body) => v.visit_expr(body),
+            None => v.visit_name(source, NameKind::Source),
+        },
         Expr::Var(name) => v.visit_name(name, NameKind::Var),
         Expr::CaptureVar(name) => v.visit_name(name, NameKind::CaptureVar),
         Expr::ArrayVar(name) => v.visit_name(name, NameKind::ArrayVar),
