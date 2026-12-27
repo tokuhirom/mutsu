@@ -385,12 +385,15 @@ impl Interpreter {
             self.pull_seq_body(&body)?;
         }
         let items = value.as_list_items().unwrap_or_default();
-        if open.contains(&items.as_ptr()) {
+        let address = items.as_ptr();
+        if open.contains(&address) {
             return Ok(());
         }
-        open.push(items.as_ptr());
-        for item in items.to_vec() {
-            self.reify_unread_lists_within(&item, open)?;
+        open.push(address);
+        // A pull may run code that changes the list.
+        let items = items.to_vec();
+        for item in &items {
+            self.reify_unread_lists_within(item, open)?;
         }
         open.pop();
         Ok(())
