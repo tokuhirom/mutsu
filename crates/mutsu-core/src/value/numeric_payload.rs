@@ -67,19 +67,19 @@ pub fn native_base_payload(target: &Value) -> Option<Value> {
 }
 
 /// What identifies an instance of a user subclass of an immutable built-in
-/// type: the number, the text, the pair, the range or the `Set`, `Bag` or `Mix`
-/// it holds. `None` for an instance that is identified as an object.
-// Cost: O(1) (at most ten attribute-map lookups).
+/// type: the number, the text, the `Version`, the pair, the range or the `Set`,
+/// `Bag` or `Mix` it holds. `None` for an instance that is identified as an
+/// object.
+// Cost: O(1) (at most eleven attribute-map lookups).
 pub fn identity_payload_of(attributes: &InstanceAttrs) -> Option<Value> {
     if let Some(number) = numeric_payload_of(attributes) {
         return Some(number);
     }
     let map = attributes.as_map();
-    if let Some(text) = map.get(wk::str_payload()) {
-        return Some(text.clone());
-    }
     if let Some(held) = map
-        .get(wk::pair_payload())
+        .get(wk::str_payload())
+        .or_else(|| map.get(wk::version_payload()))
+        .or_else(|| map.get(wk::pair_payload()))
         .or_else(|| map.get(wk::range_payload()))
     {
         return Some(held.clone());

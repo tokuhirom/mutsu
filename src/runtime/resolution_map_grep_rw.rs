@@ -194,14 +194,14 @@ impl Interpreter {
                     // below does; `next VALUE` / `last VALUE` contribute the value.
                     let value = match called {
                         Ok(value) => value,
-                        Err(e) if e.is_next() => {
+                        Err(e) if e.is_own_next() => {
                             if let Some(val) = e.return_value {
                                 super::resolution_map_grep::push_map_value(&mut out.produced, val);
                             }
                             i += arity;
                             continue;
                         }
-                        Err(e) if e.is_last() => {
+                        Err(e) if e.is_own_last() => {
                             self.async_state.map_grep_last_depth =
                                 Some(crate::runtime::loop_handler_depth::loop_handler_depth());
                             if let Some(val) = e.return_value {
