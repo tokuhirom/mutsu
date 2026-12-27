@@ -52,9 +52,21 @@ pub(crate) fn retype(receiver: &Value, method: &str, answer: Value) -> Value {
     if receiver.is_lazy_match_value() {
         return answer;
     }
-    let ValueView::Array(data, ArrayKind::Array | ArrayKind::ItemArray) = receiver.view() else {
+    let ValueView::Array(
+        data,
+        kind @ (ArrayKind::Array | ArrayKind::ItemArray | ArrayKind::Shaped),
+    ) = receiver.view()
+    else {
         return answer;
     };
+    // Only a one-dimensional shaped array has its elements in the node itself,
+    // and `sort` and `values` of a shaped array are a `Seq`.
+    if kind == ArrayKind::Shaped
+        && (matches!(method, "sort" | "values")
+            || crate::value::shaped_array::shaped_array_has_rows(&receiver))
+    {
+        return answer;
+    }
     let Some(elem) = data.value_type.as_deref().filter(|e| is_native_elem(e)) else {
         return answer;
     };
@@ -87,6 +99,14 @@ pub(crate) fn retype(receiver: &Value, method: &str, answer: Value) -> Value {
     out.default = data.default.clone();
     if data.native_storage_node().is_some() {
         out.promote_native_storage(elem);
+    }
+    // `reverse` and `rotate` fill an array of the receiver's shape.
+    let shape = crate::value::shaped_array::shaped_array_shape(&receiver)
+        .filter(|_| matches!(method, "reverse" | "rotate"));
+    if let Some(shape) = shape {
+        let array = Value::array_with_kind(crate::gc::Gc::new(out), ArrayKind::Shaped);
+        crate::value::shaped_array::mark_shaped_array(&array, Some(&shape));
+        return array;
     }
     Value::array_with_kind(crate::gc::Gc::new(out), ArrayKind::Array)
 }

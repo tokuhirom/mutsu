@@ -6089,6 +6089,17 @@ impl Interpreter {
                     *ip += 1;
                     return Ok(());
                 }
+                // Nor does an array with a shape take it.
+                let held = self
+                    .find_local_slot(code, name)
+                    .map(|slot| self.locals[slot].clone())
+                    .or_else(|| self.get_env_with_main_alias(name));
+                if held.is_some_and(|held| {
+                    held.with_deref(crate::runtime::utils::shaped_array_shape)
+                        .is_some()
+                }) {
+                    crate::vm::vm_var_assign_ops::shaped_store_source(Value::slip(Vec::new()))?;
+                }
                 if let Some(val) = self.get_env_with_main_alias(name) {
                     match val.view() {
                         ValueView::Array(arc, _) => {

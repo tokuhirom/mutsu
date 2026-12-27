@@ -424,6 +424,18 @@ impl Interpreter {
             let array = self
                 .place_env_get(place, &var_name)
                 .map_or(Value::NIL, Value::deref_container);
+            let one = !matches!(
+                idx.view(),
+                ValueView::Array(..) | ValueView::Sub(_) | ValueView::Whatever
+            );
+            if !matches!(idx.view(), ValueView::Array(keys, _) if keys.is_empty())
+                && let Some(refusal) =
+                    native_delete_refusal(array.descalarize(), one).or_else(|| {
+                        super::vm_shaped_bounds::slot_refusal(array.descalarize(), false, 1)
+                    })
+            {
+                return Err(refusal);
+            }
             self.shaped_subscript(&array, std::slice::from_ref(&idx))?;
             let idx = self.resolved_slice_index(idx, &array)?;
             crate::vm::vm_positional_index_key::positional_store_index(idx)?
@@ -641,14 +653,6 @@ impl Interpreter {
         let _target_is_mixhash = declared_type_del.as_deref().is_some_and(|t| t == "MixHash");
         let _target_is_baghash = declared_type_del.as_deref().is_some_and(|t| t == "BagHash");
         let _target_is_sethash = declared_type_del.as_deref().is_some_and(|t| t == "SetHash");
-        // Deleting from a native typed array (e.g. `array[int]`) is illegal:
-        // native arrays have no "holes" to create. Throw X::Delete.
-        if let Some(dt) = declared_type_del.as_deref()
-            && let Some(elem) = dt.strip_prefix("array[").and_then(|s| s.strip_suffix(']'))
-            && crate::runtime::native_types::is_native_array_element_type(elem)
-        {
-            return Err(native_array_delete_error(elem));
-        }
         // Note: Bag/Set immutability checks for :delete are intentionally
         // omitted here because Bag/BagHash and Set/SetHash share the same
         // Value variants and the declared_type metadata is not always
@@ -1259,6 +1263,25 @@ fn native_array_delete_error(elem: &str) -> RuntimeError {
         .into_iter()
         .collect(),
     )
+}
+
+/// The refusal of a `:delete` of the native array `array` through a subscript,
+/// which names the element type when it is `one` element of a list; `None` for
+/// any other value.
+// Cost: O(d), d = dimensions.
+pub(crate) fn native_delete_refusal(array: &Value, one: bool) -> Option<RuntimeError> {
+    let ValueView::Array(items, _) = array.view() else {
+        return None;
+    };
+    let elem = items
+        .value_type
+        .as_deref()
+        .filter(|ty| crate::runtime::native_types::is_native_array_element_type(ty))?;
+    let rows = crate::runtime::utils::shaped_array_shape(array).is_some_and(|s| s.len() > 1);
+    if one && !rows {
+        return Some(native_array_delete_error(elem));
+    }
+    super::vm_shaped_bounds::slot_refusal(array, false, 1)
 }
 
 /// Whether `container` is a defined value with elements that `:delete` cannot

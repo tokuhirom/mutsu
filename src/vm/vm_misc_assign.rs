@@ -577,7 +577,7 @@ impl Interpreter {
                 decomposed
             } else {
                 let current = self.env().get(&name).cloned().unwrap_or(Value::NIL);
-                crate::vm::vm_var_assign_ops::array_for_target(&current, raw_val)
+                crate::vm::vm_var_assign_ops::array_for_target(&current, raw_val)?
             };
             // Check for shaped array on current value, and preserve on re-assignment.
             // The local slot and the env copy of a variable can diverge (the
@@ -613,36 +613,10 @@ impl Interpreter {
                 .and_then(|v| v.with_deref(crate::runtime::utils::shaped_array_shape));
             if let Some(copied) = self.assign_from_shaped(current_val.as_ref(), &assigned)? {
                 assigned = copied;
-            }
-            // Only preserve the old shape if the new value is NOT already shaped
-            let assigned_has_own_shape = crate::runtime::utils::shaped_array_shape(&assigned)
-                .is_some()
-                || matches!(
-                    assigned.view(),
-                    ValueView::Array(_, crate::value::ArrayKind::Shaped)
-                );
-            if let Some(ref shape) = current_shape {
-                // For 1D shaped arrays, rebuild with the same shape
-                if shape.len() == 1 && !assigned_has_own_shape {
-                    let items = crate::vm::vm_var_assign_ops::shaped_source_items(&assigned);
-                    let item_count = items.len();
-                    let mut shaped_items: Vec<Value> =
-                        crate::vm::vm_var_assign_ops::shaped_assign_items(items, shape[0])?;
-                    if item_count < shape[0] {
-                        shaped_items.resize(shape[0], Value::NIL);
-                    }
-                    assigned = Value::array_with_kind(
-                        crate::gc::Gc::new(crate::value::ArrayData::new(shaped_items)),
-                        crate::value::ArrayKind::Shaped,
-                    );
-                    crate::runtime::utils::mark_shaped_array(&assigned, Some(shape));
-                    // Preserve container type metadata from old array
-                    if let Some(cv) = current_val.as_ref().map(Value::deref_container)
-                        && let Some(info) = self.types.container_type_metadata(&cv)
-                    {
-                        assigned = self.tag_container_metadata(assigned, info);
-                    }
-                }
+            } else if let Some(current) = &current_val
+                && let Some(refilled) = self.refill_shaped_array(current, &assigned)?
+            {
+                assigned = refilled;
             }
             if !name.starts_with("@!") && !name.starts_with("@.") {
                 assigned =

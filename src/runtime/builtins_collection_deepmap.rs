@@ -562,11 +562,10 @@ impl Interpreter {
                         Err(e) => return Err(e),
                     }
                 }
-                if kind.is_real_array() {
-                    Ok(Value::real_array(result))
-                } else {
-                    Ok(Value::array(result))
+                if !kind.is_real_array() {
+                    return Ok(Value::array(result));
                 }
+                self.duckmapped_array(target, result)
             }
             ValueView::Seq(items) => {
                 let mut result = Vec::new();
@@ -605,6 +604,40 @@ impl Interpreter {
             // Single non-iterable value: try the block on it directly
             _ => self.duckmap_element(block, target, false, ElementSlot::Value),
         }
+    }
+
+    /// The array `.duckmap` of the array `source` answers: a new one of its
+    /// type and shape that holds `result`. The slots of a native array take no
+    /// containers, so its answer is a List.
+    // Cost: O(n), n = elements of `result`.
+    fn duckmapped_array(
+        &mut self,
+        source: &Value,
+        result: Vec<Value>,
+    ) -> Result<Value, RuntimeError> {
+        if crate::vm::vm_shaped_bounds::is_native_array(source) {
+            return Ok(Value::array(result));
+        }
+        let shape = crate::value::shaped_array::shaped_array_shape(source)
+            .filter(|shape| shape[..] == [result.len()]);
+        let mut data = crate::value::ArrayData::new(result);
+        if let Some(info) = self.types.container_type_metadata(source)
+            && !info.value_type.is_empty()
+            && data.iter().all(|item| item.isa_check(&info.value_type))
+        {
+            data.value_type = Some(info.value_type);
+            data.declared_type = info.declared_type;
+        }
+        let Some(shape) = shape else {
+            return Ok(Value::array_with_kind(
+                crate::gc::Gc::new(data),
+                crate::value::ArrayKind::Array,
+            ));
+        };
+        let array =
+            Value::array_with_kind(crate::gc::Gc::new(data), crate::value::ArrayKind::Shaped);
+        crate::value::shaped_array::mark_shaped_array(&array, Some(&shape));
+        Ok(array)
     }
 
     /// Recursively apply a block to every leaf element, preserving structure.
@@ -721,7 +754,8 @@ impl Interpreter {
                         Err(e) => return Err(e),
                     }
                 }
-                let mut use_real_array = kind.is_real_array();
+                let mut use_real_array = kind.is_real_array()
+                    && !crate::value::shaped_array::is_shaped_array(target);
                 // If the source array has a type constraint (e.g. `my Str @a`)
                 // and the mapped values don't conform, downgrade to a List;
                 // if they do, the result keeps the source's parameterization

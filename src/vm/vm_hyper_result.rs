@@ -29,6 +29,13 @@ impl Interpreter {
         let ValueView::Array(data, crate::value::ArrayKind::Array) = shape_side.view() else {
             return Value::array(results);
         };
+        // Two native arrays give a List.
+        if crate::vm::vm_shaped_bounds::is_native_array(shape_side)
+            && crate::vm::vm_hyper_ops::is_listy(left)
+            && crate::vm::vm_hyper_ops::is_listy(right)
+        {
+            return Value::array(results);
+        }
         let (value_type, declared_type) = (data.value_type.clone(), data.declared_type.clone());
         let fits_declared_type = value_type
             .as_deref()

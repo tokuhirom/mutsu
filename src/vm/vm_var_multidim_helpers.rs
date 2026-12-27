@@ -368,6 +368,21 @@ fn array_multidim_store(
             // single-dimension bookkeeping, which this multidim leaf
             // write path bypasses entirely.
             arr.mark_initialized(i);
+        } else if shape.is_some()
+            && !bind_leaf
+            && !arr[i].with_deref(|held| {
+                matches!(held.view(), ValueView::Array(..) | ValueView::Hash(..))
+            })
+        {
+            // Past the last dimension the element is its own element 0.
+            if let Some(past) = indices[1..]
+                .iter()
+                .find(|index| index_to_usize(index) != Some(0))
+            {
+                return Err(RuntimeError::out_of_range("Index", past.clone(), "0..0"));
+            }
+            arr.assign_elem_through_raw(i, val);
+            arr.mark_initialized(i);
         } else {
             array_multidim_store(
                 arr.elem_slot_raw(i).expect("element index in range"),

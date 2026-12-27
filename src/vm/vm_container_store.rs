@@ -327,6 +327,10 @@ impl Interpreter {
             && !val.is_nil()
             && !self.declared_type_accepts(&c.ty, &val)?
         {
+            // A native slot is written through a reference, which unboxes.
+            if let Some(refusal) = self.native_element_refusal(&c.ty, &val, None) {
+                return Err(refusal);
+            }
             // An ELEMENT's cell blames the container, exactly as a direct
             // `@a[0] = v` store does ("Type check failed for an element of
             // @a"); a plain typed scalar's cell keeps the assignment wording.
