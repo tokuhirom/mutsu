@@ -6,6 +6,33 @@ use crate::ast_visit::{Visit, walk_expr, walk_stmt};
 use crate::opcode::AttrDeclChunks;
 
 impl Compiler {
+    /// Compile the attributes of a type with `f`, in the type's own package:
+    /// a default reads the type's `our $x` before that of the package the type
+    /// stands in, and its `$?PACKAGE` is the type (#25054). `None` for a type
+    /// whose name is computed at run time.
+    // Cost: O(b + l) as `package_chunk_lexicals`, plus `f`.
+    pub(super) fn compile_attributes_in<R>(
+        &mut self,
+        body: &[Stmt],
+        package: Option<&str>,
+        f: impl FnOnce(&Self) -> R,
+    ) -> R {
+        let Some(package) = package.map(str::to_string) else {
+            return f(self);
+        };
+        let lexicals = self.package_chunk_lexicals(body);
+        let around_names = std::mem::replace(&mut self.package_body_lexicals, lexicals.names);
+        let around_ours = std::mem::replace(&mut self.enclosing_package_ours, lexicals.ours);
+        let around = std::mem::replace(&mut self.current_package, package.clone());
+        let enclosing = self.enclosing_package.replace(package);
+        let result = f(self);
+        self.enclosing_package = enclosing;
+        self.current_package = around;
+        self.enclosing_package_ours = around_ours;
+        self.package_body_lexicals = around_names;
+        result
+    }
+
     pub(super) fn compile_attr_decl_chunks(&self, stmt: &Stmt) -> AttrDeclChunks {
         let Stmt::HasDecl {
             default,

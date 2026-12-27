@@ -63,6 +63,14 @@ impl Compiler {
         );
         chunk_compiler.outer_routine_names = self.routine_names_here();
         chunk_compiler.set_current_package(self.current_package.clone());
+        // What the package's code names as a lexical (a `my` of a class body)
+        // is no variable of the package in a chunk of it either.
+        chunk_compiler
+            .package_body_lexicals
+            .clone_from(&self.package_body_lexicals);
+        chunk_compiler
+            .enclosing_package_ours
+            .clone_from(&self.enclosing_package_ours);
         chunk_compiler.current_distribution = self.current_distribution.clone();
         chunk_compiler.last_source_line = self.last_source_line;
         // An attribute default or a class-body statement calls what the `use`s
@@ -555,7 +563,8 @@ impl Compiler {
             )
         });
         let attr_decls = self.within_type_body_scope(body, stored_as.as_deref(), |compiler| {
-            compiler.compile_class_attr_decls(body)
+            compiler
+                .compile_attributes_in(body, stored_as.as_deref(), |c| c.compile_class_attr_decls(body))
         });
         self.bubble_attr_decl_captures(&attr_decls);
         let method_name_chunks = self.compile_method_name_chunks(body);
@@ -1350,8 +1359,14 @@ impl Compiler {
             }
             self.type_body_scope.replace(std::rc::Rc::new(frame))
         };
+        let role = self.declared_class_storage_name(
+            name.as_str(),
+            self.decl_name_is_prequalified(),
+            *is_lexical,
+            *decl_id,
+        );
         let attr_decls = self.within_type_body_scope(body, None, |compiler| {
-            compiler.compile_role_attr_decls(body)
+            compiler.compile_attributes_in(body, Some(&role), |c| c.compile_role_attr_decls(body))
         });
         self.type_body_constants = saved_constants;
         self.bubble_attr_decl_captures(&attr_decls);
