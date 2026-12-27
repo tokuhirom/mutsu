@@ -98,7 +98,7 @@ impl Interpreter {
         use super::resolution_method::MroLevel;
         match level {
             MroLevel::Runs(owner, def) => {
-                self.run_method_of_mro_level(receiver_class, (owner, def), method, attrs, args, invocant)
+                self.run_method_of_mro_level(receiver_class, (owner, *def), method, attrs, args, invocant)
             }
             MroLevel::Unmatched(class) => self
                 .user_multi_no_match(class.as_str(), method, args, invocant, None)

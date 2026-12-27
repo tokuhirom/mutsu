@@ -217,8 +217,8 @@ impl Interpreter {
                     return self.call_method_with_values(first.clone(), &ctx.name, rest.to_vec());
                 }
                 if let Some(owner) = self.inherited_dispatcher_owner(&inv, &ctx.name) {
-                    let qualified = format!("{owner}::{}", ctx.name);
-                    return self.call_method_with_values(inv, &qualified, args.to_vec());
+                    let qualified = crate::qualified::qualified_text(owner.as_str(), &ctx.name);
+                    return self.call_method_with_values(inv, qualified.as_str(), args.to_vec());
                 }
                 return self.call_method_with_values(inv, &ctx.name, args.to_vec());
             } else {

@@ -5,7 +5,7 @@ use super::*;
 pub(crate) enum MroLevel {
     /// The method, or the multi candidate, that takes the call, with the
     /// class that declares it.
-    Runs(Symbol, MethodDef),
+    Runs(Symbol, Box<MethodDef>),
     /// No candidate of this class takes the arguments.
     Unmatched(Symbol),
     /// Several do, none of them the narrowest.
@@ -674,7 +674,7 @@ impl Interpreter {
                 }
             }
             self.drop_flattened_role_duplicates(&mut matches);
-            return Ok(matches.into_iter().map(|(owner, def)| MroLevel::Runs(owner, def)).collect());
+            return Ok(matches.into_iter().map(|(owner, def)| MroLevel::Runs(owner, Box::new(def))).collect());
         }
         let mut levels = Vec::with_capacity(defining_levels.len());
         for cn in &defining_levels {
@@ -692,7 +692,7 @@ impl Interpreter {
             levels.push(match self.take_dispatch_ambiguity(cn.as_str(), method_name, arg_values) {
                 Err(ambiguous) => MroLevel::Ambiguous(Box::new(ambiguous)),
                 Ok(()) => match resolved {
-                    Some((owner, def)) => MroLevel::Runs(owner, def),
+                    Some((owner, def)) => MroLevel::Runs(owner, Box::new(def)),
                     None => MroLevel::Unmatched(*cn),
                 },
             });
@@ -700,7 +700,7 @@ impl Interpreter {
         let mut kept: Vec<(Symbol, MethodDef)> = levels
             .iter()
             .filter_map(|level| match level {
-                MroLevel::Runs(owner, def) => Some((*owner, def.clone())),
+                MroLevel::Runs(owner, def) => Some((*owner, MethodDef::clone(def))),
                 _ => None,
             })
             .collect();
