@@ -724,6 +724,7 @@ impl Interpreter {
         let root = base.split(['[', ' ']).next().unwrap_or(base);
         if self.types.registry().subsets.contains_key(root)
             || self.types.core_type_name_is_imported(root)
+            || self.types.core_type_name_is_imported(tc)
         {
             return true;
         }

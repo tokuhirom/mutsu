@@ -41,7 +41,7 @@ impl Interpreter {
             me.split_with_splitter(&base, &splitter, &opts, &mut sink)
         });
         crate::runtime::runtime_init::surface_regex_error(split)?;
-        Ok(Value::seq(sink.finish()))
+        Ok(Value::seq_bare_values(sink.finish()))
     }
 
     /// Handle split() function with full support for regex splitters.
@@ -79,7 +79,7 @@ impl Interpreter {
         }
         let mut sink = SplitSink::new(&opts, &base);
         crate::runtime::runtime_init::surface_regex_error(self.split_with_splitter(&base, &splitter, &opts, &mut sink))?;
-        Ok(Value::seq(sink.finish()))
+        Ok(Value::seq_bare_values(sink.finish()))
     }
 
     /// [`SplitOpts::uncut`] for a `splitter` that is a single string.

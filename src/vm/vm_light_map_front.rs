@@ -81,7 +81,10 @@ impl Interpreter {
         if kernel_first
             && src.expected_len() >= KERNEL_ELEMENTS
             && src.has(1)
-            && src.buf[0].as_int().is_some()
+            // The value the loop binds: a `.grep` hands on element containers.
+            && crate::runtime::resolution_map_grep::unobservable_topic(&src.buf[0])
+                .as_int()
+                .is_some()
         {
             return Ok(Some(0));
         }

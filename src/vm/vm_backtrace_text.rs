@@ -59,7 +59,10 @@ pub(super) fn routine_kind(frame: &RoutineFrame) -> &'static str {
         FrameDisplay::Method => "method",
         FrameDisplay::Submethod => "submethod",
         FrameDisplay::Regex => "regex",
-        FrameDisplay::ByFlags | FrameDisplay::EvalUnit => {
+        FrameDisplay::ByFlags
+        | FrameDisplay::EvalUnit
+        | FrameDisplay::Block
+        | FrameDisplay::Thunk => {
             if frame.is_submethod {
                 "submethod"
             } else if frame.is_method {

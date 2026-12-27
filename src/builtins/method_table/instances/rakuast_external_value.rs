@@ -65,5 +65,10 @@ pub(super) fn external_value(
     if let Some(term) = interp.compile_time_term(&name) {
         return Some(Ok(term));
     }
-    Some(interp.eval_code_string(&name))
+    let value = interp.eval_code_string(&name);
+    // The package of a `.AST` unit, which has not run: its type object.
+    if value.is_err() && class_name == crate::sym!("RakuAST::Declaration::LexicalPackage") {
+        return Some(Ok(Value::package(Symbol::intern(&name))));
+    }
+    Some(value)
 }

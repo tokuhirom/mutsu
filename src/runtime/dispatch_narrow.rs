@@ -308,7 +308,7 @@ impl crate::runtime::type_state::TypeState {
     // Cost: O(1), two table lookups.
     pub(crate) fn constraint_may_run_where(&self, tc: &str) -> bool {
         self.constraint_is_user_subset(tc)
-            || self.core_type_name_is_imported(crate::runtime::types::strip_type_smiley(tc).0)
+            || self.core_type_name_is_imported(tc)
     }
 
     /// The declared nominal type an argument in `pd`'s slot must conform to,
@@ -333,6 +333,9 @@ impl crate::runtime::type_state::TypeState {
         // A `::`-qualified refinement (an enum value, `Foo::Bar`) is matched by
         // identity rather than by a nominal type.
         if base.contains(':') {
+            return None;
+        }
+        if self.core_type_name_is_imported(tc) {
             return None;
         }
         let mut root = base.split(['[', ' ']).next().unwrap_or(base).to_string();

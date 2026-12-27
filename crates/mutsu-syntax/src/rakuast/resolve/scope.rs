@@ -16,6 +16,8 @@ use crate::rakuast::{Item, ItemView};
 fn scope_declarations(scope: &RakuAstNode) -> HashMap<String, Item> {
     let noop = |_: &str| false;
     let mut scopes = Scopes {
+        keep_shape: false,
+        parameter_type: None,
         scopes: vec![HashMap::new()],
         declared_routine: &noop,
         imported: &noop,
@@ -73,6 +75,8 @@ fn annotate_in(
     imported_type: &dyn Fn(&str) -> bool,
 ) {
     let mut scopes = Scopes {
+        keep_shape: false,
+        parameter_type: None,
         scopes: outer,
         // A node built at CHECK time is not a unit: no routine of it is hoisted.
         declared_routine: &|_| false,

@@ -114,3 +114,14 @@ say "ternary-operand=", (tplus(6), tplus(7)).join(",");
 say "ternary-depth=", tdown(3000);
 say "ternary-big=", (tbig(0), tbig(3)).join(",");
 say "ternary-pick=", (tpick(3, 9), tpick(9, 3)).join(",");
+
+# A body that ends in `return f(...)` reads the container the call may answer
+# (#24881): a no-op on a machine integer. A parameter the innermost call
+# returned bare keeps its Scalar through every caller.
+sub kgcd($a, $b) { return $a if $b == 0; return kgcd($b, $a % $b) }
+sub kgcd-if($a, $b) { if $b == 0 { return $a } else { return kgcd-if($b, $a % $b) } }
+sub kpass($n, $m) { return $m if $n == 0; return kpass($n - 1, $m) }
+sub kgrow($n, $m) { return $m if $n == 0; return kgrow($n - 1, $m * 1000) }
+say "returned-gcd=", (kgcd(48, 36), kgcd(17, 5), kgcd-if(360360, 1001)).join(",");
+say "returned-param=", kpass(3, 7), ",", kpass(3, 7).VAR.^name;
+say "returned-big=", kgrow(9, 5);

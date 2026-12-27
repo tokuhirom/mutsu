@@ -28,6 +28,8 @@ use crate::value::{RuntimeError, Value};
 impl Interpreter {
     /// Run one observing op. `Ok(None)` bails the chunk.
     // Cost: O(1) dispatch plus the op's own work (a call, a coercion).
+    // Out of line: inlined into the op loop, it costs every op registers (#24457).
+    #[inline(never)]
     pub(super) fn exec_trir_observing_op(
         &mut self,
         chunk: &TrChunk,

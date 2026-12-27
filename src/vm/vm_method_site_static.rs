@@ -94,7 +94,10 @@ fn compute_method_site_static(code: &CompiledCode, ip: usize) -> bool {
             .is_some_and(|t| crate::vm::vm_var_assign_computed_attr::is_array_hash_attr_twigil(crate::vm::vm_value_helpers::const_str(code, t)))
             && !(arity == 0 && ATTRIBUTE_READS.contains(&name)))
         && (target_name_idx.is_some() || !INLINE_RECEIVER_FULL_PATH.contains(&name))
-        && (arity != 0 || !matches!(name, "sort" | "reverse" | "Seq") || only_values_read(code, ip))
+        && (arity != 0
+            || !matches!(name, "sort" | "reverse" | "Seq")
+            || only_values_read(code, ip)
+            || copied_into_array(code, ip))
         && (arity == 0
             || arg_sources_idx.is_none_or(|idx| site_args_are_positional(code, idx)))
 }
@@ -117,6 +120,25 @@ fn only_values_read(code: &CompiledCode, ip: usize) -> bool {
         crate::vm::vm_value_helpers::const_str(code, *name_idx),
         "join" | "elems" | "sum" | "Str" | "gist" | "raku" | "Int" | "Bool" | "fmt"
     )
+}
+
+/// Whether the list the call at `ip` answers goes straight into an `@`
+/// variable, which stores the values in containers of its own (#24442):
+/// `my @b = @a.reverse`, `my Int @b = @a.sort`, `@b = @a.sort`. A `:=` has a `MarkBindContext`
+/// between the call and the store, so it is not matched.
+// Cost: O(1).
+fn copied_into_array(code: &CompiledCode, ip: usize) -> bool {
+    let store = match code.ops.get(ip + 1) {
+        Some(OpCode::CheckReadOnly(..) | OpCode::TypeCheck(..)) => ip + 2,
+        _ => ip + 1,
+    };
+    let slot = match code.ops.get(store) {
+        Some(OpCode::SetLocalDecl { slot, .. } | OpCode::SetLocal(slot)) => *slot,
+        _ => return false,
+    };
+    code.locals
+        .get(slot as usize)
+        .is_some_and(|name| name.starts_with('@'))
 }
 
 /// Whether a call site's argument-source descriptor (see

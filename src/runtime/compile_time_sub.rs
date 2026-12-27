@@ -189,6 +189,12 @@ impl Interpreter {
         // The `&` variables of the scopes around a declaration the parse
         // composes: its methods read them as those scopes' variables.
         compiler.seed_outer_code_var_names(outer_code_vars.iter().cloned());
+        let own_native_names: Vec<String> = outer_types
+            .iter()
+            .filter(|(spelled, _)| crate::native_types::is_core_native_type_name(spelled))
+            .map(|(spelled, _)| spelled.clone())
+            .collect();
+        compiler.seed_own_native_named_types(&own_native_names);
         compiler.seed_scope_types(outer_types);
         compiler.set_current_package(self.current_package());
         // A BEGIN compiled before its unit exists still reads and writes the

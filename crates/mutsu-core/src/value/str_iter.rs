@@ -223,7 +223,8 @@ pub fn shared_text(target: &Value) -> Arc<StrBody> {
 // Cost: O(1) for a `Str` invocant.
 pub fn str_iter_seq(target: &Value, mode: StrIterMode, limit: Option<usize>) -> Value {
     let spec = StrIterSpec::new(shared_text(target), mode, limit);
-    Value::seq_deferred(crate::value::SeqSource::Pure(
+    // The pieces are values, not containers.
+    Value::seq_deferred_bare_values(crate::value::SeqSource::Pure(
         crate::value::PureCursor::Str(spec),
     ))
 }

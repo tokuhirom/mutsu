@@ -273,7 +273,7 @@ impl Interpreter {
                 || method_def
                     .param_defs
                     .iter()
-                    .any(|pd| pd.slurpy && pd.name.starts_with('%'))
+                    .any(|pd| pd.slurpy && (pd.name.starts_with('%') || pd.is_plain_capture()))
                 || args.iter().all(|a| match a.unwrap_varref().view() {
                     ValueView::Pair(k, _) => method_def.param_defs.iter().any(|pd| {
                         crate::vm::vm_call_eligibility::named_param_takes_key(pd, k.as_str())
@@ -299,6 +299,11 @@ impl Interpreter {
                 if method_def.has_light_array_slurpy()
                     && crate::vm::vm_method_array_slurpy::method_array_slurpy_light(pd)
                 {
+                    return false;
+                }
+                // A `|c`, whose arguments were vetted with the container
+                // parameters above (`container_light`).
+                if pd.is_plain_capture() {
                     return false;
                 }
                 // Named params are vetted by `named_params_fast_ok` above.
@@ -374,6 +379,10 @@ impl Interpreter {
                 .filter(|pd| !pd.is_invocant && !pd.slurpy && !pd.double_slurpy && !pd.named)
                 .count();
             let has_arg_mismatch = positional_arg_count > positional_count
+                && !method_def
+                    .param_defs
+                    .iter()
+                    .any(crate::ast::ParamDef::is_plain_capture)
                 && !(method_def.has_light_array_slurpy()
                     && crate::vm::vm_method_array_slurpy::array_slurpy_args_light(
                         positional_count,

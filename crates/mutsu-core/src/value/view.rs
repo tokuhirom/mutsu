@@ -221,9 +221,14 @@ impl Value {
     /// element containers: a `Map`, a bare-valued hash (#19839).
     // Cost: O(1).
     pub fn seq_list_gen_bare_values(list: crate::value::ListGen) -> Self {
-        Value::Seq(SeqBody::deferred_bare_values(SeqSource::Pure(
-            crate::value::PureCursor::List(list),
-        )))
+        Self::seq_deferred_bare_values(SeqSource::Pure(crate::value::PureCursor::List(list)))
+    }
+
+    /// [`Value::seq_deferred`] over a source that produces values, not
+    /// containers: the pieces of a string.
+    // Cost: O(1).
+    pub fn seq_deferred_bare_values(source: SeqSource) -> Self {
+        Value::Seq(SeqBody::deferred_bare_values(source))
     }
 
     pub fn seq_list_gen(list: crate::value::ListGen, element_containers: bool) -> Self {
@@ -1472,16 +1477,17 @@ impl Value {
             if !data.bare_values && !data.map.values().any(Value::is_container_ref) {
                 return self;
             }
-            let itemized = self.0.is_hash_itemized();
-            let mut data = (**data).clone();
-            for value in data.map.values_mut() {
-                *value = std::mem::replace(value, Value::NIL)
-                    .into_deref()
-                    .itemize_for_hash_element();
-            }
-            data.bare_values = false;
-            data.storage_cells = false;
-            return Value::hash_with_data_itemized(Gc::new(data), itemized);
+            self.with_hash_mut(|data| {
+                let data = Gc::make_mut(data);
+                for value in data.map.values_mut() {
+                    *value = std::mem::replace(value, Value::NIL)
+                        .into_deref()
+                        .itemize_for_hash_element();
+                }
+                data.bare_values = false;
+                data.storage_cells = false;
+            });
+            return self;
         }
         let holds_cells = matches!(
             self.view(),

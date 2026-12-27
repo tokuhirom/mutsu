@@ -49,7 +49,7 @@ impl Interpreter {
             Some("CX::Emit")
         } else if signal.is_done() || signal.is_react_done() {
             Some("CX::Done")
-        } else if signal.is_return() {
+        } else if signal.is_return() || signal.is_fail() {
             Some("CX::Return")
         } else {
             None
@@ -1127,7 +1127,7 @@ impl crate::runtime::topic_state::TopicState {
     /// [`TopicState::active_loop_rw_param_names`](crate::runtime::topic_state::TopicState::active_loop_rw_param_names).
     pub(super) fn push_loop_local_scope(
         &mut self,
-        param_names: rustc_hash::FxHashSet<String>,
+        param_names: rustc_hash::FxHashSet<Symbol>,
         rw_param_names: rustc_hash::FxHashSet<String>,
     ) {
         self.loop_local_vars
