@@ -49,7 +49,7 @@ impl Interpreter {
     // Cost: O(1) expected, plus O(p) for the module-scope probe (see above).
     pub(crate) fn term_binding_sym(&self, name_sym: Symbol) -> Option<Value> {
         if crate::qualified::is_qualified(name_sym) {
-            return None;
+            return self.package_term(name_sym);
         }
         let key_sym = term_key_sym(name_sym);
         if let Some(v) = self.env().get_sym(key_sym) {
@@ -83,6 +83,15 @@ impl Interpreter {
                     self.term_key_stores_lookup(key, key_sym)
                 })
         })
+    }
+
+    /// The constant `P::c`, where the running code sees the package `P`. It is
+    /// stored apart from the package's `$c`, under its term key `P::\c`.
+    // Cost: O(1) in a program whose packages declare no constant, else as
+    // `get_our_var`.
+    pub(crate) fn package_term(&self, name: Symbol) -> Option<Value> {
+        let key = self.lexicals.our_table().package_term_key(name)?;
+        self.get_our_var(key.as_str()).map(Value::into_deref)
     }
 
     /// The term stores past `env` and the unit lexicals, in resolution order.

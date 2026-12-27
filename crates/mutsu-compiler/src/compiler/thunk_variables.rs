@@ -32,6 +32,32 @@ impl Compiler {
     }
 }
 
+impl Compiler {
+    /// `$(my $x = 5; $x)`: the statements of `body` stand in the scope around,
+    /// though they are compiled as a block. Declares their variables there, and
+    /// returns what is left of the statements; `None` when nothing is declared.
+    // Cost: O(n), n = size of `body`.
+    pub(super) fn declare_shared_scope(&mut self, body: &[Stmt]) -> Option<Vec<Stmt>> {
+        if !body.iter().any(|stmt| matches!(stmt, Stmt::VarDecl { .. })) {
+            return None;
+        }
+        let mut rest = body.to_vec();
+        let mut moved = ThunkDecls {
+            with_my: true,
+            moved: Vec::new(),
+        };
+        for stmt in &mut rest {
+            if let Some((_, value)) = moved.take(stmt) {
+                *stmt = Stmt::Expr(value);
+            }
+        }
+        for decl in &moved.moved {
+            self.compile_stmt(decl);
+        }
+        Some(rest)
+    }
+}
+
 /// Takes the declarations out of an expression.
 struct ThunkDecls {
     with_my: bool,

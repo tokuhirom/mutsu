@@ -405,6 +405,7 @@ mod vm_check_read_only;
 mod vm_check_read_only_binding;
 mod vm_check_read_only_modify;
 pub(crate) mod vm_class_body_static_types;
+mod vm_class_sub_capture;
 mod vm_client_code;
 mod vm_closure_build;
 mod vm_composed_aggregate_operand;

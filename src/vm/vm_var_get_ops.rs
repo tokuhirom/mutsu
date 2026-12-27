@@ -581,7 +581,7 @@ impl Interpreter {
         {
             let real =
                 crate::qualified::qualified(self.current_package_sym(), Symbol::intern(bare));
-            if self.has_our_var(real.as_str()) {
+            if self.has_our_var(real.as_str()) || self.package_term(real).is_some() {
                 return self.push_bare_word_value_in(real, compiled_fns, false, foreign_unit);
             }
         }
@@ -1730,7 +1730,7 @@ impl Interpreter {
                 let key = crate::qualified::qualified(pkg, name_sym);
                 // The bare word is not the package's `our $x`.
                 let table = self.lexicals.our_table();
-                if let Some(term) = table.term_beside_scalar(key) {
+                if let Some(term) = table.package_term(key) {
                     return Some(term.clone());
                 }
                 if table.is_scalar_key(key) {
