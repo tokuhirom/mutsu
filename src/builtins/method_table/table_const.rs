@@ -29,7 +29,8 @@
 
 #![allow(long_running_const_eval)]
 
-use super::packed_row::PackedRow;
+use super::packed_row::{HandlerKind, PackedRow};
+use super::row::{FrameFn, Handler, InterpFn, MutFn, NamedFn, NarrowFn, PureFirstFn, PureFn};
 use super::table::GROUPS;
 use super::{MethodRow, RowFlags};
 use crate::value::{DispatchShape, const_str_eq};
@@ -85,15 +86,109 @@ const fn flatten() -> [&'static MethodRow; N] {
 const ROWS: [&MethodRow; N] = flatten();
 
 /// Every row once, indexed by [`RowId`](super::RowId), packed so the loader
-/// relocates only its handler (see [`PackedRow`]).
+/// has nothing to relocate in it (see [`PackedRow`]).
 pub(super) static ALL: [PackedRow; N] = pack_rows();
+
+/// How many rows have a handler of `kind`.
+const fn count_kind(kind: HandlerKind) -> usize {
+    let (mut i, mut n) = (0, 0);
+    while i < N {
+        if HandlerKind::of(&ROWS[i].handler) as u8 == kind as u8 {
+            n += 1;
+        }
+        i += 1;
+    }
+    n
+}
+
+/// The table of the handlers of one kind, in row order: a [`PackedRow`] holds
+/// its handler's position in it.
+macro_rules! handler_table {
+    ($name:ident, $ty:ty, $kind:ident, $pattern:pat => $value:expr) => {
+        pub(super) static $name: [$ty; count_kind(HandlerKind::$kind)] = {
+            let mut out: [Option<$ty>; count_kind(HandlerKind::$kind)] =
+                [None; count_kind(HandlerKind::$kind)];
+            let (mut i, mut n) = (0, 0);
+            while i < N {
+                if let $pattern = ROWS[i].handler {
+                    out[n] = Some($value);
+                    n += 1;
+                }
+                i += 1;
+            }
+            let Some(first) = out[0] else {
+                panic!("no handler of this kind")
+            };
+            let mut table = [first; count_kind(HandlerKind::$kind)];
+            let mut i = 0;
+            while i < n {
+                if let Some(handler) = out[i] {
+                    table[i] = handler;
+                }
+                i += 1;
+            }
+            table
+        };
+    };
+}
+
+handler_table!(PURE_FNS, PureFn, Pure, Handler::Pure(f) => f);
+handler_table!(NARROW_FNS, NarrowFn, Narrow, Handler::Narrow(f) => f);
+handler_table!(NAMED_FNS, NamedFn, Named, Handler::Named(f) => f);
+handler_table!(INTERP_FNS, InterpFn, Interp, Handler::Interp(f) => f);
+handler_table!(PURE_FIRST_FNS, (PureFirstFn, InterpFn), InterpPureFirst,
+    Handler::InterpPureFirst(pure, interp) => (pure, interp));
+handler_table!(MUT_FNS, MutFn, Mut, Handler::Mut(f) => f);
+handler_table!(FRAME_FNS, (FrameFn, InterpFn), Frame,
+    Handler::Frame(frame, interp) => (frame, interp));
+
+const fn count_named_keys() -> usize {
+    let (mut i, mut n) = (0, 0);
+    while i < N {
+        n += ROWS[i].named.len();
+        i += 1;
+    }
+    n
+}
+
+const _: () = assert!(
+    count_named_keys() < 60_000,
+    "named arguments no longer fit a row's u16 position"
+);
+
+const fn named_keys() -> [&'static str; count_named_keys()] {
+    let mut out = [""; count_named_keys()];
+    let (mut i, mut n) = (0, 0);
+    while i < N {
+        let named = ROWS[i].named;
+        let mut k = 0;
+        while k < named.len() {
+            out[n] = named[k];
+            n += 1;
+            k += 1;
+        }
+        i += 1;
+    }
+    out
+}
+
+/// The named arguments of every row, in row order; a [`PackedRow`] holds the
+/// range that is its own.
+pub(super) static NAMED_KEYS: crate::packed_strs::PackedStrs =
+    crate::packed_strs::packed_strs!(&named_keys());
 
 // Cost: O(N); compile time only.
 const fn pack_rows() -> [PackedRow; N] {
-    let mut out = [PackedRow::pack(ROWS[0], 0, 0); N];
+    let mut out = [PackedRow::pack(ROWS[0], 0, 0, 0, 0); N];
+    let mut slots = [0u16; HandlerKind::COUNT];
+    let mut named = 0;
     let mut i = 0;
     while i < N {
-        out[i] = PackedRow::pack(ROWS[i], ROW_NAME[i], OWNER_INDEX.row_owner[i]);
+        let row = ROWS[i];
+        let slot = &mut slots[HandlerKind::of(&row.handler) as usize];
+        out[i] = PackedRow::pack(row, ROW_NAME[i], OWNER_INDEX.row_owner[i], *slot, named);
+        *slot += 1;
+        named += row.named.len() as u16;
         i += 1;
     }
     out
