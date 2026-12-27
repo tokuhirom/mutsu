@@ -177,7 +177,7 @@ pub(super) const ROWS: &[MethodRow] = &[
     row!("RakuAST::ParameterTarget::Term", "default-scope"),
     row!("RakuAST::ParameterTarget::Term", "name"),
     row!("RakuAST::ParameterTarget::Term", "scope"),
-    row!("RakuAST::ParameterTarget::Var", "compile-time-value"),
+    interp_row!("RakuAST::ParameterTarget::Var", "compile-time-value", compiled_value),
     row!("RakuAST::ParameterTarget::Var", "declaration"),
     row!("RakuAST::ParameterTarget::Var", "default-scope"),
     row!("RakuAST::ParameterTarget::Var", "name"),

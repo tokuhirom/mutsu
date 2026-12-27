@@ -521,6 +521,19 @@ pub(super) fn begin_declaration_as_assignment(
                         target_is_sigilless: false,
                     })
                 }
+                // A code element declared ahead of the right side is assigned
+                // under its alias too.
+                Stmt::Assign {
+                    name,
+                    expr,
+                    op,
+                    target_is_sigilless,
+                } if name.starts_with('&') && declares.contains(&name) => Some(Stmt::Assign {
+                    name: declared_run_name(&name),
+                    expr,
+                    op,
+                    target_is_sigilless,
+                }),
                 other => Some(other),
             })
             .collect();

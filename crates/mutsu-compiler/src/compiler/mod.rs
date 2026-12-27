@@ -1353,6 +1353,9 @@ pub struct Compiler {
     /// mutsu lets the local sub win), so a call of the name carries no
     /// `LexImportCall` for the set.
     lexical_set_decl_mark: HashMap<Symbol, usize>,
+    /// How many scope frames were open, those of the enclosing compilations
+    /// included, when a block opened an import set (`import_hides_amp`).
+    lexical_set_scope: HashMap<Symbol, usize>,
     /// The main unit's top-level import sets whose `use` the compile has not
     /// reached yet (`defer_unit_lexical_use_sets`).
     deferred_unit_sets: Vec<Symbol>,
@@ -2805,6 +2808,7 @@ impl Compiler {
             lexical_import_chain: Vec::new(),
             import_region_chain: Vec::new(),
             lexical_set_decl_mark: HashMap::new(),
+            lexical_set_scope: HashMap::new(),
             deferred_unit_sets: Vec::new(),
             module_unit_own_names: None,
             unit_set_line: HashMap::new(),
@@ -3842,7 +3846,10 @@ impl Compiler {
                 .iter()
                 .any(|frame| frame.contains_key(key));
         if !bound {
-            if self.param_chunk_visible_amps.contains(key) {
+            // A routine the chunk's own code declares is nearer.
+            if self.param_chunk_visible_amps.contains(key)
+                && !self.scope_routine_decls.iter().any(|&(_, d)| d == sym)
+            {
                 return AmpBinding::Visible;
             }
             if let Some(state) = self.eval_caller_binding(sym) {
@@ -3870,6 +3877,8 @@ impl Compiler {
         });
         if shadowed {
             AmpBinding::ShadowedByRoutine
+        } else if self.import_hides_amp(name) {
+            AmpBinding::None
         } else {
             AmpBinding::Visible
         }
@@ -4304,6 +4313,7 @@ impl Compiler {
         sub.lexical_import_chain = self.lexical_import_chain.clone();
         sub.import_region_chain = self.import_region_chain.clone();
         sub.lexical_set_decl_mark = self.lexical_set_decl_mark.clone();
+        sub.lexical_set_scope = self.lexical_set_scope.clone();
         sub.unit_set_line = self.unit_set_line.clone();
         sub.unit_active_sets = self.unit_active_sets.clone();
         // The routines declared in the scopes around this body shadow as
@@ -4315,6 +4325,8 @@ impl Compiler {
             .copied()
             .collect();
         sub.outer_routine_names = self.outer_routine_names.clone();
+        sub.param_chunk_visible_amps
+            .clone_from(&self.param_chunk_visible_amps);
         sub.types_over_terms
             .extend(self.types_over_terms.iter().cloned());
         sub.lexical_type_shadows
