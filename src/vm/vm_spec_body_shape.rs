@@ -25,6 +25,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::Nil
         | SOp::Bool(_)
         | SOp::Param(_)
+        | SOp::ParamCell(_)
         | SOp::Named(_)
         | SOp::ImportWord { .. }
         | SOp::SelfValue

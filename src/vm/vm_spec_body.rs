@@ -662,6 +662,15 @@ impl SpecBody {
                 {
                     SOp::Param(u16::try_from((*p as usize).checked_sub(inv_offset)?).ok()?)
                 }
+                OpCode::ReadonlyParamLocal(idx)
+                    if !declared.contains(idx)
+                        && let Some(LocalInit::Param(p)) = plan.locals.get(*idx as usize)
+                        && !def.param_defs.get(*p as usize).is_some_and(|pd| {
+                            pd.named || crate::opcode::FastParamCheck::is_copied_array(pd)
+                        }) =>
+                {
+                    SOp::ParamCell(u16::try_from((*p as usize).checked_sub(inv_offset)?).ok()?)
+                }
                 // `$o.children.push: ...`: the accessor's own Hash or Array.
                 OpCode::MarkAccessorRefContext
                     if let Some(

@@ -25,7 +25,7 @@ pub(super) fn direct_callee(run: &SpecRun<'_>, plan: &MethodCallPlan) -> bool {
         && !plan.container_params
         && !plan.named_slurpy
         && plan.array_slurpy.is_none()
-        && plan.kernel.is_none()
+        && plan.live_kernel().is_none()
         && plan
             .spec
             .get()

@@ -79,10 +79,9 @@ pub(super) fn leaf_callee(plan: &MethodCallPlan, nest: bool) -> Option<Leaf> {
     if !plan.lean || plan.container_params || plan.named_slurpy || plan.array_slurpy.is_some() {
         return None;
     }
-    let stores = match (&plan.kernel, &plan.kernel_body) {
-        (Some(kernel), Some(_)) if !kernel.disabled.load(Relaxed) => kernel.stores,
-        (Some(_), Some(_)) => return None,
-        _ => {
+    let stores = match plan.live_kernel() {
+        Some((kernel, _)) => kernel.stores,
+        None => {
             let spec = plan.spec.get()??;
             if !(spec.is_leaf() || nest && spec.light_ready()) || spec.disabled.load(Relaxed) {
                 return None;
@@ -166,8 +165,9 @@ impl Interpreter {
             .as_ref()
             .is_some_and(|cc| cc.method_fatal_pragma);
         let saved = std::mem::replace(&mut self.module.lexical_fatal_mode, fatal);
-        let result = if plan.kernel.is_some() && plan.kernel_body.is_some() {
-            self.try_planned_method_kernel((plan, method), target, args, &mut None, &mut None)
+        let result = if let Some(kernel) = plan.live_kernel() {
+            self.run_planned_kernel(plan, kernel, target, args, &mut None)
+                .map(Ok)
         } else {
             self.run_light_method_spec((plan, method), target, args, depth)
         };

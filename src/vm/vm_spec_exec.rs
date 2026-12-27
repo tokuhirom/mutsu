@@ -477,6 +477,11 @@ impl Interpreter {
                     stack.push(v)?;
                 }
             }
+            SOp::ParamCell(i) => {
+                self.spec_step(run, SOp::Param(i), (&mut *stack, locals), stores, effected)?;
+                let v = stack.peek(0)?.clone();
+                stack.set_top(Self::readonly_param_cell(v))?;
+            }
             SOp::Named(idx) => stack.push(self.spec_named_param(run, usize::from(idx))?)?,
             SOp::SelfValue => stack.push(run.receiver.clone())?,
             SOp::Upvalue(i) => stack.push(spec_upvalue(run, i)?)?,

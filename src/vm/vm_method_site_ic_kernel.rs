@@ -55,13 +55,11 @@ impl Interpreter {
             plan,
             self.stack.get(self.stack.len().checked_sub(arity)?..)?,
         )?;
-        if picked.kernel.is_none() {
+        if picked.live_kernel().is_none() {
             return self.try_method_site_ic_spec(code, ip, arity, arg_keys, picked);
         }
-        let (kernel, _) = Self::method_site_ic_kernel_of_any(arity, arg_keys, picked)?;
-        if kernel.disabled.load(std::sync::atomic::Ordering::Relaxed)
-            || !super::vm_method_kernel_run::kernels_on()
-        {
+        Self::method_site_ic_kernel_of_any(arity, arg_keys, picked)?;
+        if !super::vm_method_kernel_run::kernels_on() {
             return None;
         }
         let target_idx = self.stack.len().checked_sub(arity + 1)?;
