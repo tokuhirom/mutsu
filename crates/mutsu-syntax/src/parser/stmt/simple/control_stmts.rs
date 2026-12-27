@@ -403,6 +403,9 @@ pub fn take_stmt(input: &str) -> PResult<'_, Stmt> {
     if let Some(rest) = keyword("take-rw", input)
         && let Ok((rest, _)) = ws1(rest)
     {
+        if let Some(done) = take_without_operand("take-rw", rest) {
+            return done;
+        }
         let (rest, expr) = crate::parser::stmt::assign::parse_comma_or_expr_no_word_logical(rest)?;
         let expr = unwrap_single_trailing_comma(expr);
         // `take-rw $x:` is the listop invocant colon: `$x.take-rw`.
@@ -420,21 +423,8 @@ pub fn take_stmt(input: &str) -> PResult<'_, Stmt> {
     }
     let rest = keyword("take", input).ok_or_else(|| PError::expected("take statement"))?;
     let (rest, _) = ws1(rest)?;
-    // `take for LIST` / `take while COND`: an argument-less `take` under a
-    // statement modifier, which rakudo compiles (and dies on at run time,
-    // "take without parameters doesn't make sense", as the call does here) (#20457).
-    if [
-        "for", "while", "until", "given", "when", "with", "without", "if", "unless",
-    ]
-    .iter()
-    .any(|kw| keyword(kw, rest).is_some())
-    {
-        let call = Expr::Call {
-            name: Symbol::intern("take"),
-            args: Vec::new(),
-            listop: true,
-        };
-        return parse_statement_modifier(rest, Stmt::Expr(call));
+    if let Some(done) = take_without_operand("take", rest) {
+        return done;
     }
     // `take` is value-producing and binds tighter than the loose word-logicals:
     // `take X and Y` is `(take X) and Y`. Capture X once because it may have
@@ -451,6 +441,27 @@ pub fn take_stmt(input: &str) -> PResult<'_, Stmt> {
         return take_logical_tail(input, r, "take", expr);
     }
     parse_statement_modifier(rest, Stmt::Take(expr, crate::ast::TakeKind::Take))
+}
+
+/// `take for LIST` / `take-rw if COND`: `name` without an argument under the
+/// statement modifier at `rest`, which rakudo compiles (and dies on at run
+/// time, "take without parameters doesn't make sense", as the call does here)
+/// (#20457). `None` when no modifier follows.
+// Cost: that of the parse of the modifier.
+fn take_without_operand<'a>(name: &str, rest: &'a str) -> Option<PResult<'a, Stmt>> {
+    [
+        "for", "while", "until", "given", "when", "with", "without", "if", "unless",
+    ]
+    .iter()
+    .any(|kw| keyword(kw, rest).is_some())
+    .then(|| {
+        let call = Expr::Call {
+            name: Symbol::intern(name),
+            args: Vec::new(),
+            listop: true,
+        };
+        parse_statement_modifier(rest, Stmt::Expr(call))
+    })
 }
 
 /// `take VALUE and TAIL`: the loose operators apply to the `take` call, so

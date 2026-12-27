@@ -367,34 +367,24 @@ pub fn try_interpolate_var<'a>(
             parts.push(expr);
             return Some(var_rest);
         }
-        if next == '.' {
-            let after_dot = &rest[2..];
-            if !after_dot.is_empty() {
-                let first = after_dot.as_bytes()[0];
-                if first.is_ascii_alphabetic() || first == b'_' {
-                    if !current.is_empty() {
-                        parts.push(Expr::Literal(literal_str(std::mem::take(current))));
-                    }
-                    let end = after_dot
-                        .find(|c: char| !c.is_alphanumeric() && c != '_' && c != '-')
-                        .unwrap_or(after_dot.len());
-                    let attr_name = &after_dot[..end];
-                    let var_name = format!(".{}", attr_name);
-                    let after_name = &after_dot[end..];
-                    // `$.name()` / `$.name(args)`: the accessor called with explicit parens.
-                    // Rebuild as `self.name(args)` (matching the non-interpolated parse) instead
-                    // of leaving the `()` as a literal string fragment.
-                    let (expr, after_name) =
-                        match try_parse_interp_self_accessor_call(after_name, attr_name) {
-                            Some((e, r)) => (e, r),
-                            None => (Expr::Var(var_name), after_name),
-                        };
-                    let (expr, remainder) = parse_postcircumfix_index(after_name, expr);
-                    let (expr, remainder) = try_parse_interp_method_call(remainder, expr);
-                    parts.push(expr);
-                    return Some(remainder);
-                }
+        if next == '.'
+            && let Some((name, after_name)) = split_interp_var_name(&rest[1..])
+        {
+            if !current.is_empty() {
+                parts.push(Expr::Literal(literal_str(std::mem::take(current))));
             }
+            // `$.name()` / `$.name(args)`: the accessor called with explicit parens.
+            // Rebuild as `self.name(args)` (matching the non-interpolated parse) instead
+            // of leaving the `()` as a literal string fragment.
+            let (expr, after_name) =
+                match try_parse_interp_self_accessor_call(after_name, &name[1..]) {
+                    Some((e, r)) => (e, r),
+                    None => (Expr::Var(name.to_string()), after_name),
+                };
+            let (expr, remainder) = parse_postcircumfix_index(after_name, expr);
+            let (expr, remainder) = try_parse_interp_method_call(remainder, expr);
+            parts.push(expr);
+            return Some(remainder);
         }
         // `$$name`, `$@name`, `$%name`, `$&name`, `$@(...)`, `$::(...)`
         if let Some(result) =
