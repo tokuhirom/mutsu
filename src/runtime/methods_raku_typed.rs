@@ -102,7 +102,12 @@ impl Interpreter {
             // under `Array[T]`, as rakudo's `Array.raku` names the typed
             // container, not the subclass.
             let type_name = match info.declared_type {
-                Some(dt) if dt.starts_with("Array[") || dt.starts_with("array[") => {
+                // `my Str @a is Array[Int]` is an `Array[Int][Str]`, written
+                // by its own element type.
+                Some(dt)
+                    if (dt.starts_with("Array[") || dt.starts_with("array["))
+                        && !dt.contains("][") =>
+                {
                     crate::value::type_arg_display_name(&dt).into_owned()
                 }
                 _ => format!(

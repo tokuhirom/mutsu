@@ -9,6 +9,7 @@ impl IoHandleState {
         if self.closed {
             return Err(RuntimeError::io_closed("tell"));
         }
+        self.flush_buffer()?;
         match self.target {
             IoHandleTarget::File => {
                 let file = self
@@ -29,6 +30,7 @@ impl IoHandleState {
         if self.closed {
             return Err(RuntimeError::io_closed("eof"));
         }
+        self.flush_buffer()?;
         match self.target {
             IoHandleTarget::File => {
                 let file = self
@@ -67,7 +69,7 @@ impl IoHandleState {
         if self.closed {
             return Err(RuntimeError::io_closed("seek"));
         }
-        self.read_attempted = true;
+        self.start_reading()?;
         let file = self
             .file
             .as_mut()

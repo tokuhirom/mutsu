@@ -166,8 +166,8 @@ impl Scope {
 /// A compile-time error the walk found.
 #[derive(Debug, Clone)]
 pub enum ScopeDiagnostic {
-    /// `X::Redeclaration::Outer` for `(sigil+name, line)`.
-    OuterRedeclaration(String, i64),
+    /// `X::Redeclaration::Outer` for `(sigil+name, line, place)`.
+    OuterRedeclaration(String, i64, Option<u32>),
     /// `X::Syntax::Variable::Initializer` for `(sigil+name, line)`.
     SelfInitializer(String, i64),
     /// `X::Bind::Rebind` for `(sigil+name, why, line)`.
@@ -338,14 +338,21 @@ impl Ctx {
     }
 
     /// Register a `my`/`state` declaration of `key` in the current scope. If it
-    /// was already referenced-as-outer here, that is the error.
-    fn declare(&mut self, key: String) {
+    /// was already referenced-as-outer here, that is the error, placed ahead of
+    /// the name.
+    fn declare(&mut self, key: String, marks: &crate::ast::var_marks::VarMarks) {
         let depth = self.scopes.len();
         if depth == 0 {
             return;
         }
         if self.found.is_none() && self.scopes[depth - 1].ref_outer.contains(&key) {
-            self.found = Some(ScopeDiagnostic::OuterRedeclaration(key.clone(), self.line));
+            let site = marks.declared_at;
+            let at = match marks.signature_element {
+                true => self.place_in_statement(&key),
+                false => (site.is_some()).then(|| site.at.saturating_sub(key.len() as u32)),
+            };
+            let line = self.line_of(at);
+            self.found = Some(ScopeDiagnostic::OuterRedeclaration(key.clone(), line, at));
         }
         self.scopes[depth - 1]
             .decl_lines
@@ -543,13 +550,13 @@ fn walk_var_decl(stmt: &mut Stmt, check_self: bool, ctx: &mut Ctx) {
         name,
         expr,
         type_constraint: _,
-        is_state: _,
+        is_state,
         is_our,
         is_dynamic: _,
         is_export: _,
         export_tags: _,
         custom_traits,
-        has_initializer: _,
+        has_initializer,
         constant: _,
         bind: _,
         marks,
@@ -560,6 +567,8 @@ fn walk_var_decl(stmt: &mut Stmt, check_self: bool, ctx: &mut Ctx) {
     };
     if redeclares != Redeclares::No {
         marks.redeclares = redeclares;
+        // `state $x` of a variable the scope has makes none.
+        *is_state &= *has_initializer;
     }
     let key = decl_key(name);
     // A `where` clause is parsed before the variable is introduced (rakudo
@@ -579,7 +588,7 @@ fn walk_var_decl(stmt: &mut Stmt, check_self: bool, ctx: &mut Ctx) {
             // references resolve locally.
             ctx.seed(key.clone());
         } else {
-            ctx.declare(key.clone());
+            ctx.declare(key.clone(), marks);
         }
     }
     // The declared name is in scope for its own initializer, so walk the RHS

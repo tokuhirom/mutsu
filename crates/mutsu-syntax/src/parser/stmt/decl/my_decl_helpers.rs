@@ -292,6 +292,7 @@ pub(super) fn try_dot_twigil_attr<'a>(
             .next()
             .is_some_and(|c| c.is_alphabetic() || c == '_')
     {
+        crate::parser::useless_has::note_accessor(rest);
         let after_dot = &rest[2..];
         let (after_name, attr_name) = take_while1(after_dot, |c: char| {
             c.is_alphanumeric() || c == '_' || c == '-'

@@ -294,6 +294,7 @@ fn count(list: &LazyList, args: &[Value], action: &str) -> Answer {
 }
 
 /// `tail`, with or without a count, dies: Rakudo's `Cannot tail a lazy list`.
+/// `.tail(*-2)` skips two instead (`Interpreter::lazy_stream`).
 // Cost: O(1).
 pub(super) fn tail(
     _interp: &mut Interpreter,
@@ -301,7 +302,10 @@ pub(super) fn tail(
     list: &LazyList,
     args: &[Value],
 ) -> Answer {
-    if args.len() > 1 || !list.is_lazy_now() {
+    if args.len() > 1
+        || !list.is_lazy_now()
+        || matches!(args, [count] if matches!(count.view(), crate::value::ValueView::Sub(_)))
+    {
         return None;
     }
     Some(Err(RuntimeError::from_exception_value(

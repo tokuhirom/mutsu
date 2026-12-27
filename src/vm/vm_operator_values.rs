@@ -235,6 +235,15 @@ impl Interpreter {
             };
             return Ok(Value::truth(holds));
         }
+        // `ne` is `!eq`.
+        let name = match kind {
+            StrCmp::Eq | StrCmp::Ne => "eq",
+            StrCmp::Lt => "lt",
+            StrCmp::Gt => "gt",
+            StrCmp::Le => "le",
+            StrCmp::Ge => "ge",
+        };
+        self.refuse_outside_any(name, &left, &right)?;
         // An object beside a Junction is made a string once per eigenstate, and
         // an undefined value warns as often (#25063).
         let per_state = |object: &Value, states: &Value| {
@@ -325,7 +334,8 @@ impl Interpreter {
         }
         self.warm_which_identity_for_identity(&left);
         self.warm_which_identity_for_identity(&right);
-        let result = self.eval_binary_with_junctions(left, right, |_, l, r| {
+        let result = self.eval_binary_with_junctions(left, right, |vm, l, r| {
+            vm.refuse_unidentifiable(&l, &r)?;
             Ok(Value::truth(runtime::values_identical(&l, &r)))
         })?;
         Ok(if negate {

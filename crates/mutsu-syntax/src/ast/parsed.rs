@@ -960,6 +960,15 @@ impl ParsedStmt {
 }
 
 impl Modified {
+    /// The body of the block that a loop modifier calls (`{ ... } given 5`).
+    // Cost: O(1).
+    pub fn called_block(&self) -> Option<&[Stmt]> {
+        match &*self.stmt {
+            Stmt::Block(body) if self.loop_.is_some() && self.condition.is_none() => Some(body),
+            _ => None,
+        }
+    }
+
     /// The modifiers, in the order they apply (condition, then loop).
     // Cost: O(1).
     pub fn modifiers(&self) -> impl Iterator<Item = &StatementModifier> {

@@ -62,7 +62,7 @@ pub mod hyper_assign;
 pub mod if_branch;
 mod lexical_accessor;
 pub mod list_infix;
-mod loop_bind;
+pub mod loop_bind;
 pub mod model_hooks;
 pub mod name_queries;
 mod named_docs;

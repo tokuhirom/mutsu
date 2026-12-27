@@ -255,7 +255,7 @@ impl Interpreter {
             return None;
         }
         // A row with effects is not re-run by the debug cross-check.
-        let pure = method_table::row(row).handler.is_pure()
+        let pure = method_table::row(row).is_pure()
             && !method_table::row(row)
                 .flags
                 .contains(method_table::RowFlags::EFFECTS);
@@ -265,7 +265,7 @@ impl Interpreter {
         // Only a `Str`: `dispatch::call` may read a shared container receiver
         // through a snapshot, which this bypasses.
         if let method_table::Handler::InterpPureFirst(pure_first, _) =
-            method_table::row(row).handler
+            method_table::row(row).handler()
             && self.stack[base].is_str_value()
         {
             let (target, args) = self.stack[base..].split_first()?;

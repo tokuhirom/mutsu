@@ -232,11 +232,27 @@ pub(crate) fn parse_out_buffer_size(value: &Value) -> Option<usize> {
     }
 }
 
+/// The separators a handle cuts its lines at, the longest first. An empty one
+/// ends no line, and none at all leaves the whole file one line. A text read
+/// turns a CR-LF into `\n`, so a separator with a `\n` matches a CR-LF there too.
+// Cost: O(s log s + b), s = separators, b = their bytes.
 pub(super) fn normalize_line_separators(mut separators: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
     separators.retain(|sep| !sep.is_empty());
-    if separators.is_empty() {
-        return vec![b"\r\n".to_vec(), b"\n".to_vec()];
-    }
+    let with_cr_lf: Vec<Vec<u8>> = separators
+        .iter()
+        .filter(|sep| sep.contains(&b'\n') && !sep.windows(2).any(|pair| pair == b"\r\n"))
+        .map(|sep| {
+            let mut wide = Vec::with_capacity(sep.len() + 1);
+            for &byte in sep {
+                if byte == b'\n' {
+                    wide.push(b'\r');
+                }
+                wide.push(byte);
+            }
+            wide
+        })
+        .collect();
+    separators.extend(with_cr_lf);
     separators.sort_by_key(|sep| std::cmp::Reverse(sep.len()));
     separators.dedup();
     separators

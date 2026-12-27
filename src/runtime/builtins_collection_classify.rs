@@ -434,6 +434,8 @@ impl Interpreter {
                 }
                 _ => Value::NIL,
             };
+            // A Failure is no key: it throws as it is looked at.
+            Self::unhandled_failure_error(&mapped)?;
             let mapped = if let ValueView::LazyList(ll) = mapped.view() {
                 Value::array(self.force_lazy_list_bridge(&ll)?)
             } else {
