@@ -43,6 +43,8 @@ fn nested_path(path: Value) -> Vec<Value> {
     }
 }
 
+/// The error of an answer that names no bucket.
+// Cost: O(1).
 fn computed_value_error(message: String) -> RuntimeError {
     let attrs = HashMap::from([("message".to_string(), Value::str(message.clone()))]);
     let exception = Value::make_instance(crate::sym!("X::Invalid::ComputedValue"), attrs);
@@ -75,6 +77,8 @@ pub(super) struct BucketPaths<'a> {
 }
 
 impl<'a> BucketPaths<'a> {
+    /// The paths of one call of the method `name`.
+    // Cost: O(1).
     pub(super) fn new(name: &'a str, flat_type: Option<&'static str>) -> Self {
         Self {
             name,
@@ -83,6 +87,8 @@ impl<'a> BucketPaths<'a> {
         }
     }
 
+    /// The error of answers that lie at different depths.
+    // Cost: O(1).
     fn mixed_levels(&self) -> RuntimeError {
         computed_value_error(format!(
             "mapper on {}-list computed to an item with different number of elements in it than previous items, which cannot be used because all values need to have the same number of elements. Mixed-level classification is not supported.",
@@ -90,6 +96,8 @@ impl<'a> BucketPaths<'a> {
         ))
     }
 
+    /// The error of a list as the key of a `flat_type`, which holds no buckets.
+    // Cost: O(1).
     fn cannot_nest(&self, flat_type: &str) -> RuntimeError {
         let (item, kind) = if self.name == "categorize" {
             ("a nested", "categorization")

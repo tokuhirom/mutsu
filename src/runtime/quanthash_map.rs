@@ -230,11 +230,6 @@ impl Interpreter {
             kept.push(elem);
             mapped.push(result);
         }
-        // A Set keeps nothing of what `nodemap` stores into its copy.
-        if how == WeightMap::Node && matches!(kind, QuantHashHyper::Set { mutable: false }) {
-            kept.clear();
-            mapped.clear();
-        }
         // `Mix.nodemap` keeps the weights as they are, as a `MixHash` does;
         // `Mix.deepmap` stores them as Ints.
         if how == WeightMap::Node && matches!(kind, QuantHashHyper::Mix { mutable: false }) {
