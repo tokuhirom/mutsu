@@ -14,6 +14,8 @@ pub(super) struct Imported {
     role: bool,
     /// A `multi` or a `proto`.
     family: bool,
+    /// A constant set to a name.
+    alias: bool,
     module: String,
 }
 
@@ -107,6 +109,7 @@ impl Ctx {
         let now = Imported {
             role: installed.role,
             family: installed.family,
+            alias: installed.alias,
             module: module.to_string(),
         };
         let earlier = scope.imported.insert(name.clone(), now);
@@ -120,6 +123,8 @@ impl Ctx {
                 && !installed.global
                 && !installed.tags.is_empty()
                 && !name.starts_with('&')
+                && !earlier.alias
+                && !installed.alias
                 && !(earlier.role && installed.role);
             if distinct {
                 self.refuse_import(name);

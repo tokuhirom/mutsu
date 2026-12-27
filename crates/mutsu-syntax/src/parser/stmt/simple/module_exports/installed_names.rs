@@ -4,7 +4,7 @@
 //! and variables it exports. A routine or a variable has its sigil (`&f`).
 
 use crate::ast::parsed::ParsedStmt;
-use crate::ast::{ConstantSigil, PackageKind, Stmt};
+use crate::ast::{ConstantSigil, Expr, PackageKind, Stmt};
 use crate::ast_visit::{Visit, walk_stmt, walk_stmts};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -20,6 +20,9 @@ pub struct InstalledName {
     pub family: bool,
     /// Declared in no package, so that a `need` brings it too.
     pub global: bool,
+    /// A constant set to a name (`constant K = Other::K`), which can be the very
+    /// object that another module exports.
+    pub alias: bool,
     /// The tags it is exported under.
     pub tags: Vec<String>,
 }
@@ -80,6 +83,7 @@ pub(super) fn record_test_module(module: &str) -> bool {
         role: false,
         family: false,
         global: true,
+        alias: false,
         tags: Vec::new(),
     };
     let routines = super::TEST_EXPORTS.iter().map(|name| InstalledName {
@@ -87,6 +91,7 @@ pub(super) fn record_test_module(module: &str) -> bool {
         role: false,
         family: !TEST_ONLY_SUBS.contains(name),
         global: false,
+        alias: false,
         tags: vec!["DEFAULT".to_string()],
     });
     record(module, std::iter::once(own).chain(routines).collect());
@@ -113,6 +118,7 @@ pub fn installed_by(module: &str, tags: Option<&[String]>) -> Vec<InstalledName>
             role: false,
             family: true,
             global: false,
+            alias: false,
             tags: Vec::new(),
         }));
     }
@@ -181,6 +187,7 @@ impl Names {
             role,
             family: false,
             global,
+            alias: false,
             tags: written_tags(tags),
         });
     }
@@ -197,6 +204,7 @@ impl Names {
             role: false,
             family,
             global: false,
+            alias: false,
             tags: written_tags(Some(tags)),
         });
     }
@@ -300,10 +308,15 @@ impl<'ast> Visit<'ast> for Names {
                 is_our,
                 is_export,
                 export_tags,
+                expr,
                 ..
             } => {
                 let tags = is_export.then_some(export_tags.as_slice());
+                let noted = self.out.len();
                 self.note(name, false, !*is_our, tags);
+                if let Some(constant) = self.out.get_mut(noted) {
+                    constant.alias = matches!(expr, Expr::BareWord(_));
+                }
             }
             Stmt::VarDecl {
                 name,
