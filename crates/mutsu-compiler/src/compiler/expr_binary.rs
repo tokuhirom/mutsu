@@ -235,6 +235,11 @@ impl Compiler {
             }
         }
         if matches!(op, TokenKind::Ident(name) if name == "xx")
+            && let Some(left) = self.lift_thunk_state(left)
+        {
+            return self.compile_expr_binary(expr, &left, op, right);
+        }
+        if matches!(op, TokenKind::Ident(name) if name == "xx")
             && let Expr::Literal(n_lit) = right
             && let crate::ast::LitView::Int(n) = n_lit.view()
             && let Expr::Call { name, .. } = left

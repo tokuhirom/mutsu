@@ -4926,6 +4926,8 @@ pub enum OpCode {
         label: Option<String>,
         collect: bool,
         isolate_topic: bool,
+        /// See [`ForLoopSpec::fresh_state`].
+        fresh_state: bool,
     },
     /// For loop. Iterable value must be on stack.
     /// Body opcodes at [ip+1..body_end). VM iterates internally.

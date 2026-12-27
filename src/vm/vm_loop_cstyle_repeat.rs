@@ -93,9 +93,10 @@ impl Interpreter {
             }
         } else if code.has_block_state() {
             // Fresh entry to the loop statement: state variables declared in
-            // the condition, body or step re-initialize (fresh block clone per
-            // statement execution — see `reset_state_locals_in_range`).
-            self.reset_state_locals_in_range(code, cond_start, loop_end);
+            // the body re-initialize (fresh block clone per statement
+            // execution — see `reset_state_locals_in_range`). Those of the
+            // condition and step belong to the block around the loop.
+            self.reset_state_locals_in_range(code, body_start, step_begin);
         }
 
         // Track loop-body declarations for per-iteration closure capture
@@ -465,7 +466,7 @@ impl Interpreter {
         let stack_base = self.stack.len();
 
         // Fresh entry to the loop statement: state variables declared in the
-        // body or condition re-initialize (fresh block clone per statement
+        // body re-initialize (fresh block clone per statement
         // execution — see `reset_state_locals_in_range`). Skipped while a
         // gather-coroutine resume marker is pending (the re-entry continues
         // the same statement execution).
@@ -506,7 +507,7 @@ impl Interpreter {
                 first = body_entry.is_some();
             }
         } else if code.has_block_state() {
-            self.reset_state_locals_in_range(code, body_start, loop_end);
+            self.reset_state_locals_in_range(code, body_start, cond_start);
         }
 
         // Track loop-body declarations for per-iteration closure capture

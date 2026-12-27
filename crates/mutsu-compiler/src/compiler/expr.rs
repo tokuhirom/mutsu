@@ -2460,7 +2460,10 @@ impl Compiler {
                 if !crate::ast::is_blockless_prefix(expr)
                     && self.emit_block_placeholder_die(body) => {}
             Expr::Gather(_) => {
-                if let Expr::Gather(body) = expr {
+                let lifted = crate::ast::is_blockless_prefix(expr)
+                    .then(|| self.lift_thunk_state(expr))
+                    .flatten();
+                if let Some(Expr::Gather(body)) = lifted.as_ref().or(Some(expr)) {
                     let mut body = Self::lower_sunk_list_repeat(body);
                     // The pull runs the statements in order; a nested block
                     // runs its ENTER phasers first.
