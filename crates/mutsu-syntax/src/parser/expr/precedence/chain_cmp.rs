@@ -33,7 +33,7 @@ pub(super) fn prime_smartmatch(
     mut left: Expr,
     op: ComparisonOp,
     right: Expr,
-) -> Result<Expr, (Expr, Expr)> {
+) -> Result<Expr, Box<(Expr, Expr)>> {
     let right = wrap_smartmatch_rhs(right);
     let mut primed = matches!(left, Expr::Whatever) || matches!(right, Expr::Whatever);
     if crate::parser::expr::should_wrap_whatevercode(&left) {
@@ -44,7 +44,7 @@ pub(super) fn prime_smartmatch(
         }
     }
     if !primed {
-        return Err((left, right));
+        return Err(Box::new((left, right)));
     }
     Ok(Expr::curry(Expr::Binary {
         left: Box::new(left),
@@ -58,7 +58,7 @@ pub(super) fn prime_smartmatch(
 // Cost: O(n), n = nodes of the operands.
 pub(super) fn smartmatch(left: Expr, op: ComparisonOp, right: Expr) -> Expr {
     prime_smartmatch(left, op, right)
-        .unwrap_or_else(|(left, right)| make_chain_cmp(left, op.token_kind(), right, false))
+        .unwrap_or_else(|operands| make_chain_cmp(operands.0, op.token_kind(), operands.1, false))
 }
 
 pub fn wrap_smartmatch_rhs(right: Expr) -> Expr {

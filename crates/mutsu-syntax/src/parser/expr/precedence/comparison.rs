@@ -465,7 +465,7 @@ fn comparison_tail_ops(rest: &str, mut left: Expr, mode: ExprMode) -> PResult<'_
         if matches!(op, ComparisonOp::SmartMatch | ComparisonOp::SmartNotMatch) {
             match super::chain_cmp::prime_smartmatch(left, op, right) {
                 Ok(primed) => return Ok((r, primed)),
-                Err(operands) => (left, right) = operands,
+                Err(operands) => (left, right) = *operands,
             }
         }
         // When the smartmatch RHS is a regex literal, do not chain with
