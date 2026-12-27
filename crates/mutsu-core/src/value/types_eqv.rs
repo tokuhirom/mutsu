@@ -425,13 +425,7 @@ impl Value {
                 self == other || seen.hook.routine_eqv(self, other)
             }
             (ValueView::Sub(a), ValueView::Sub(b)) => {
-                if crate::gc::Gc::ptr_eq(&a, &b) {
-                    return true;
-                }
-                let a_name = a.name.resolve();
-                let b_name = b.name.resolve();
-                (!a_name.is_empty() && a_name == b_name && a.package == b.package)
-                    || seen.hook.routine_eqv(self, other)
+                super::identity::same_code_object(&a, &b) || seen.hook.routine_eqv(self, other)
             }
             // A multi dispatcher is one routine however it is reached: the Sub
             // carrying its captured candidates (`&name`, an import of it) and the

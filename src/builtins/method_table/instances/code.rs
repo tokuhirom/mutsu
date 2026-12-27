@@ -417,6 +417,7 @@ pub(crate) fn closure_clone(data: &crate::value::SubData) -> Value {
 fn fresh_copy(data: &crate::value::SubData) -> crate::value::SubData {
     let mut new_data = data.clone();
     new_data.id = crate::value::next_instance_id();
+    new_data.is_rebuilt = false;
     new_data.routine_cell = new_data.routine_cell.forked();
     // The copy owns a new state scope, so its disposal is its own to
     // report (the guard it cloned would reap the ORIGINAL's scope).
