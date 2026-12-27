@@ -1048,7 +1048,9 @@ impl Interpreter {
                 // plain sigil-less name (an outer `my \x`) otherwise.
                 if !raw_mode
                     && let Some(spelled) = crate::runtime::term_names::term_spelling(&name)
-                    && (!self.env().contains_key(&name)
+                    && (self
+                        .free_scalar_binding(&name, crate::symbol::Symbol::intern(&name))
+                        .is_none()
                         // A type name keeps meaning the type here, exactly as
                         // it does for a run-time bareword read.
                         || self.has_type_direct(spelled)
@@ -1692,7 +1694,7 @@ impl Interpreter {
                 if !raw_mode
                     && !is_bind_ctx
                     && !is_rebind
-                    && (name.starts_with("@!") || name.starts_with("%!"))
+                    && (name.starts_with(['@', '%']) && name[1..].starts_with(['!', '.']))
                     // After a twiddled `clone` the slot shares its container
                     // with the other object: this store detaches it (#19617).
                     && !self.self_attr_store_detaches(&name)
@@ -1955,10 +1957,12 @@ impl Interpreter {
                 // A `:=` replaces the binding, so what the name was bound to
                 // does not matter (#24345).
                 if !is_rebind
-                    && matches!(
-                        self.env().get_sym(readonly_key).map(Value::view),
-                        Some(ValueView::Bool(true))
-                    )
+                    && self.free_term_is_value(&name).unwrap_or_else(|| {
+                        matches!(
+                            self.env().get_sym(readonly_key).map(Value::view),
+                            Some(ValueView::Bool(true))
+                        )
+                    })
                     && !matches!(
                         self.env().get_sym(alias_key).map(Value::view),
                         Some(ValueView::Str(_))
@@ -3403,7 +3407,15 @@ impl Interpreter {
             // Cost: O(1).
             OpCode::ItemizeArg => {
                 let binds = self.item_arg_container().take();
-                if !self.stack.last().is_some_and(Value::is_container_ref) {
+                let held = self.stack.last().filter(|v| v.is_container_ref());
+                // What can be iterated is an item of its own (`$(1, 2)`).
+                let own_item = held
+                    .map(Value::deref_container)
+                    .filter(crate::vm::vm_item_arg_container::is_iterable_item);
+                if let Some(item) = own_item {
+                    self.stack.pop();
+                    self.stack.push(Self::itemize_value(item));
+                } else if held.is_none() {
                     let item = Self::itemize_value(self.stack.pop().unwrap_or(Value::NIL));
                     // `$.attr` is `$(self.attr)`: a value the accessor
                     // returned is in a container of the item's own.
@@ -3719,6 +3731,24 @@ impl Interpreter {
                     captures_topic,
                     scalar_bind_source,
                 )?;
+                if *slot == u32::MAX
+                    && !captures_topic
+                    && !matches!(
+                        code.ops.get(next),
+                        Some(
+                            OpCode::MakeNamedArg { .. }
+                                | OpCode::MarkBindContext
+                                | OpCode::MarkVarDeclContext
+                                | OpCode::MarkScalarBindContext
+                                | OpCode::MarkParamRawBindContext
+                                | OpCode::MarkRebindContext
+                                // The target of a method assignment.
+                                | OpCode::ReplaceBelow(_)
+                        )
+                    )
+                {
+                    self.seal_term_value_argument(code.const_sym(*name_idx));
+                }
                 *ip += 1;
             }
             // Cost: O(1) with the compiler's slot hint; O(L) by-name locals fallback.
@@ -9041,6 +9071,9 @@ impl Interpreter {
                             if let Some(readonly) = self.light_sigilless_sym_mark(code, name) {
                                 return !readonly;
                             }
+                            if let Some(is_value) = name.with_str(|s| self.free_term_is_value(s)) {
+                                return !is_value;
+                            }
                             return !name.with_str(|s| {
                                 crate::env::sigilless_readonly_keys_possible()
                                     && matches!(
@@ -9108,6 +9141,7 @@ impl Interpreter {
             OpCode::MarkSigillessBind {
                 name_idx,
                 from_stack,
+                slot,
             } => {
                 let name_sym = code.const_sym(*name_idx);
                 // The verdict `MarkSigillessBindSource` took from the bind
@@ -9120,10 +9154,10 @@ impl Interpreter {
                     // one, and the env otherwise (a captured or by-name
                     // binding).
                     let name = name_sym.resolve();
-                    let bound = code
-                        .local_slots_of(name_sym)
-                        .last()
-                        .and_then(|&idx| self.locals.get(idx as usize).cloned())
+                    let bound = self
+                        .locals
+                        .get(*slot as usize)
+                        .cloned()
                         .or_else(|| self.env().get(&name).cloned())
                         .unwrap_or(Value::NIL);
                     matches!(
@@ -9139,10 +9173,7 @@ impl Interpreter {
                 // the readonly mark a value bound by an earlier run left.
                 if writable
                     && crate::env::sigilless_readonly_keys_possible()
-                    && code
-                        .local_slots_of(name_sym)
-                        .last()
-                        .is_some_and(|&idx| code.lean_bound_term_slot(idx as usize))
+                    && code.lean_bound_term_slot(*slot as usize)
                 {
                     let name = name_sym.resolve();
                     let key = crate::runtime::sigilless_readonly_key(&name);
@@ -9150,7 +9181,9 @@ impl Interpreter {
                         self.env_mut().insert_sym_noting(key, Value::FALSE);
                     }
                 }
-                if !writable {
+                if writable {
+                    self.settle_term_cell(code, *slot as usize);
+                } else {
                     let name = name_sym.resolve();
                     self.env_mut().insert_sym_noting(
                         crate::runtime::sigilless_readonly_key(&name),

@@ -277,7 +277,7 @@ pub fn body_wants_thunk(body: &str) -> bool {
 /// `"` is not an atom opener, and the code of a `:my ...;` clause.
 // Cost: O(n), n = the pattern's length.
 pub fn thunk_bodies(pattern: &str) -> Vec<String> {
-    pattern_strings_and_clauses(pattern).0
+    pattern_strings_and_clauses(pattern).bodies
 }
 
 /// The `:my ...;` clauses of a pattern, each as the statement it is.
@@ -286,12 +286,42 @@ pub fn declaration_clauses(pattern: &str) -> Vec<String> {
     if !crate::regex_source_scan::mentions_regex_declaration(pattern) {
         return Vec::new();
     }
-    pattern_strings_and_clauses(pattern).1
+    pattern_strings_and_clauses(pattern).clauses
+}
+
+/// `pattern` with each double-quoted atom whose body `text_of` answers for
+/// replaced by that text.
+// Cost: O(n), n = the pattern's length, plus the calls.
+pub fn replace_atoms(pattern: &str, text_of: impl Fn(&str) -> Option<String>) -> String {
+    let chars: Vec<char> = pattern.chars().collect();
+    let mut out = String::with_capacity(pattern.len());
+    let mut copied = 0;
+    for (open, close) in pattern_strings_and_clauses(pattern).atoms {
+        let body: String = chars[open + 1..close].iter().collect();
+        if let Some(text) = text_of(&body) {
+            out.extend(&chars[copied..open]);
+            out.push_str(&text);
+            copied = close + 1;
+        }
+    }
+    out.extend(&chars[copied..]);
+    out
+}
+
+/// What [`pattern_strings_and_clauses`] finds in a pattern.
+struct PatternParts {
+    /// The distinct bodies that want a thunk.
+    bodies: Vec<String>,
+    /// The `:my ...;` clauses.
+    clauses: Vec<String>,
+    /// The quotes of every double-quoted atom.
+    atoms: Vec<(usize, usize)>,
 }
 
 /// [`thunk_bodies`] and [`declaration_clauses`].
 // Cost: O(n), n = the pattern's length.
-fn pattern_strings_and_clauses(pattern: &str) -> (Vec<String>, Vec<String>) {
+fn pattern_strings_and_clauses(pattern: &str) -> PatternParts {
+    let mut atoms = Vec::new();
     let mut clauses: Vec<String> = Vec::new();
     let chars: Vec<char> = pattern.chars().collect();
     let mut bodies: Vec<String> = Vec::new();
@@ -332,6 +362,7 @@ fn pattern_strings_and_clauses(pattern: &str) -> (Vec<String>, Vec<String>) {
                 let Some(close) = dq_atom_close(&chars, i) else {
                     break;
                 };
+                atoms.push((i, close));
                 let body: String = chars[i + 1..close].iter().collect();
                 if (body_wants_thunk(&body) || (seen_code_block && body_reads_match_state(&body)))
                     && !bodies.contains(&body)
@@ -343,7 +374,11 @@ fn pattern_strings_and_clauses(pattern: &str) -> (Vec<String>, Vec<String>) {
             _ => i += 1,
         }
     }
-    (bodies, clauses)
+    PatternParts {
+        bodies,
+        clauses,
+        atoms,
+    }
 }
 
 /// The index just past the `close` matching the `open` at `chars[at]`,

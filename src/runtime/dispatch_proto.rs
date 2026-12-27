@@ -51,7 +51,7 @@ impl Interpreter {
         // not even see that a proto exists. Without this the resolver answered
         // `None` (correctly gated) while this probe answered `true`, and the
         // caller reported "Cannot resolve caller M::f(Int:D); none of these
-        // signatures matches" where rakudo says "Could not find symbol '&f' in
+        // signatures match" where rakudo says "Could not find symbol '&f' in
         // 'M'" -- refusing for the wrong reason, and leaking the candidate
         // signatures of a routine the caller cannot see.
         if self.types.qualified_name_hidden_here(name) {

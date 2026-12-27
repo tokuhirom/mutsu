@@ -22,7 +22,10 @@ impl Interpreter {
     // for code with no nested routine that reads an outer variable.
     pub(super) fn bind_captured_variables(&mut self, code: &CompiledCode) -> HiddenTypes {
         let mut hidden = HiddenTypes::new();
-        if code.nested_routine_free_reads.is_empty() || self.routine_stack().is_empty() {
+        if code.nested_routine_free_reads.is_empty()
+            || self.routine_stack().is_empty()
+            || !self.captures_outside_env()
+        {
             return hidden;
         }
         for &name in code.nested_routine_free_reads.iter().flatten() {
@@ -32,10 +35,26 @@ impl Interpreter {
             let Some(cell) = self.captured_variable(name) else {
                 continue;
             };
-            hidden.push((name, self.env().get_sym(name).cloned()));
+            let bound = self.env().get_sym(name);
+            if bound.is_some_and(|bound| bound.nanbox_bits() == cell.nanbox_bits()) {
+                continue;
+            }
+            hidden.push((name, bound.cloned()));
             self.env_mut().insert_sym(name, cell);
         }
         hidden
+    }
+
+    /// Whether the running routine keeps captures in a table of its own. The
+    /// captures of any other routine are the entries of its env tier, which a
+    /// lookup by name finds before anything else.
+    // Cost: O(1).
+    fn captures_outside_env(&self) -> bool {
+        self.routine_stack().last().is_some_and(|frame| {
+            self.lexicals
+                .lexsub_call_cells
+                .contains_key(&frame.invocation_id)
+        }) || self.active_unit_lexical_entry().is_some()
     }
 
     /// The cell the running routine captured `name` in when it was declared. A

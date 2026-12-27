@@ -103,6 +103,19 @@ pub(crate) fn with_amp_name<R>(name: &str, f: impl FnOnce(&str) -> R) -> R {
 
 pub(crate) use crate::symbol::amp_sym;
 
+/// Look up the reserved key a block-scoped `sub name` is kept under
+/// ([`crate::env::BLOCK_LEXICAL_SUB_PREFIX`]).
+// Cost: O(|name|), one symbol-table probe.
+pub(crate) fn block_lexical_sub_lookup(name: &str) -> Option<Symbol> {
+    with_key(
+        |b| {
+            b.push_str(crate::env::BLOCK_LEXICAL_SUB_PREFIX);
+            b.push_str(name);
+        },
+        Symbol::lookup,
+    )
+}
+
 /// Look up `"{name}/{arity}"` (already package-qualified `name`).
 pub(crate) fn arity_lookup(name: &str, arity: usize) -> Option<Symbol> {
     with_key(

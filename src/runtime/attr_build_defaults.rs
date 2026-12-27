@@ -613,7 +613,7 @@ impl Interpreter {
     /// a role the class that composed it (`has $.Version = ::?CLASS.^ver`),
     /// not the subclass being built.
     // Cost: O(1) when `built` declares it, else O(m), m = its MRO length.
-    fn attr_default_own_class(&self, built: Symbol, declarer: &str) -> Symbol {
+    pub(super) fn attr_default_own_class(&self, built: Symbol, declarer: &str) -> Symbol {
         if built.as_str() == declarer {
             return built;
         }
@@ -1075,6 +1075,16 @@ impl crate::runtime::type_state::TypeState {
             .rev()
             .find(|f| f.cell_addr == addr)
             .is_some_and(|f| f.staged.is_some())
+    }
+
+    /// The attribute cell keys BUILD has assigned so far.
+    // Cost: O(n), n = the keys.
+    pub(crate) fn build_writes_so_far(&self) -> HashSet<Symbol> {
+        self.build_attr_writes
+            .borrow()
+            .last()
+            .map(|f| f.written.clone())
+            .unwrap_or_default()
     }
 
     /// Stop recording and return the attribute cell keys BUILD assigned.

@@ -445,7 +445,7 @@ impl Interpreter {
     }
 
     /// `EVAL` of a source string as a REPL session's unit
-    /// (`Perl6::Compiler.eval`, `runtime::repl_compiler`): not compiled inside
+    /// (`Raku::Compiler.eval`, `runtime::repl_compiler`): not compiled inside
     /// the calling unit but inside the session's previous unit, `parent`
     /// (none for the session's first unit), in package `GLOBAL`. Rakudo gives
     /// such a unit the outer context's lexical chain only, and a session

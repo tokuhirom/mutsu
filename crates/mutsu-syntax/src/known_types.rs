@@ -96,7 +96,6 @@ const KNOWN_TYPE_NAMES: &[&str] = &[
     "ComplexStr",
     // Meta types
     "Attribute",
-    "AST",
     "Compiler",
     "Distro",
     "Kernel",

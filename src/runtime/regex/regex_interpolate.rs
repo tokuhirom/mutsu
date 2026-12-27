@@ -793,7 +793,7 @@ pub(in crate::runtime::regex) fn escape_for_double_quoted(text: &str) -> String 
     out
 }
 
-fn value_to_raku_literal(value: &Value) -> Option<String> {
+pub(super) fn value_to_raku_literal(value: &Value) -> Option<String> {
     match value.view() {
         ValueView::Int(n) => Some(n.to_string()),
         ValueView::Num(n) => Some(format!("{n}e0")),

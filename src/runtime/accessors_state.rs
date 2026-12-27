@@ -2369,7 +2369,7 @@ impl crate::runtime::lexical_state::LexicalState {
     /// reads `nqp::gethllsym("default", "SysConfig")` from a `BEGIN` block in
     /// several bootstrap-adjacent modules (e.g. `Rakudo::CORE::META`, see
     /// issue #8775) to get at `.rakudo-build-config`. Real Rakudo installs
-    /// this via `nqp::bindhllsym('default', 'SysConfig', Perl6::SysConfig)`
+    /// this via `nqp::bindhllsym('default', 'SysConfig', Raku::SysConfig)`
     /// during its own compiler bootstrap; mutsu has no such bootstrap phase,
     /// so it installs the same binding here, once per interpreter
     /// construction (see the call sites in `runtime_init.rs` /
@@ -2378,7 +2378,7 @@ impl crate::runtime::lexical_state::LexicalState {
         self.set_hll_sym(
             "default".to_string(),
             "SysConfig".to_string(),
-            Value::make_instance(crate::sym!("Perl6::SysConfig"), HashMap::new()),
+            Value::make_instance(crate::sym!("Raku::SysConfig"), HashMap::new()),
         );
         // Rakudo's compiler binds the frontend it runs on, and distributions
         // branch on it (`nqp::gethllsym('Raku', 'COMPILER-FRONTEND')`, e.g.

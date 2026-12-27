@@ -2051,7 +2051,7 @@ pub enum OpCode {
     /// nested class's qualified name inside its parent, then tries the term
     /// constants (`i`, `NaN`, `Inf`, `Empty`), pseudo-package names (`MY`,
     /// `CALLER`, ...), enum values, `env`, types, `our` constants and
-    /// file-scope module constants. Registers `REPL`/`Perl6::Compiler` on
+    /// file-scope module constants. Registers `REPL`/`Raku::Compiler` on
     /// first use. The short name of a type private to some class body raises
     /// `X::Undeclared::Symbols`; any other name nothing claims degrades to
     /// the name itself as a `Str` (the old bareword-string fallback).
@@ -4874,7 +4874,14 @@ pub enum OpCode {
     /// silently succeeded. The bind source cannot be confused that way; the
     /// slot inspection survives only as the fallback for a `MarkSigillessBind`
     /// whose declaration emitted no source op (`from_stack: false`).
-    MarkSigillessBind { name_idx: u32, from_stack: bool },
+    ///
+    /// `slot` is the declaration's (`u32::MAX` when it has none): a nested
+    /// block can declare a term of the same name in another slot.
+    MarkSigillessBind {
+        name_idx: u32,
+        from_stack: bool,
+        slot: u32,
+    },
     /// Write the `__mutsu_sigilless_readonly::<name>` marker of a readonly
     /// sigilless term declaration (`my \x = EXPR` in a loop or routine body):
     /// `true` after the store, `false` before it to clear a previous

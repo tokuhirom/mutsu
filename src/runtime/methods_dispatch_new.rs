@@ -464,6 +464,21 @@ impl Interpreter {
                 attributes.insert(plan.attr_syms[i], value);
             }
         }
+        let user_hook = user_hook && plan.user_buildall.is_some();
+        // Without a BUILD only an argument supplies a required attribute, so the
+        // check comes before the initializers and TWEAK, as in `.new`.
+        if !plan.defers_initializers() && !user_hook {
+            for (i, attr) in plan.class_attrs.iter().enumerate() {
+                if let Some(reason) = &attr.is_required
+                    && !arg_attr_idx.contains(&Some(i as u32))
+                {
+                    return Err(RuntimeError::attribute_required(
+                        &format!("{}!{}", attr.sigil, attr.name),
+                        reason.as_deref(),
+                    ));
+                }
+            }
+        }
         for (i, (attr, &attr_sym)) in plan
             .class_attrs
             .iter()
@@ -981,6 +996,9 @@ impl Interpreter {
             if let Err(failure) = build_result? {
                 return Ok(failure);
             }
+            if !user_hook {
+                self.enforce_required_attributes_after_build(class_name, &inv, &args, &build_writes)?;
+            }
             // Now that BUILD has had its say, apply the initializers it left
             // untouched (raku's order; see runtime/attr_build_defaults.rs).
             if !deferred_defaults.is_empty() {
@@ -1018,16 +1036,10 @@ impl Interpreter {
         // BUILDALL) — see `run_user_buildall_hook` for the semantics.
         if user_hook {
             self.run_user_buildall_hook(class_name, &inv, &args)?;
+            // Such a hook may supply a required attribute, so the check waits
+            // for it.
+            self.enforce_required_attributes_after_build(class_name, &inv, &args, &build_writes)?;
         }
-        // And so is `is required`: Rakudo enforces it in `BUILDALL`, which
-        // `bless` runs, so a class whose own `method new { self.bless: |%h }`
-        // replaces the default constructor — the commonest custom-constructor
-        // idiom, and what `Air::Plugin::Donate`'s role declares over
-        // `Air::Functional`'s `Tag` — must still reject a missing required
-        // attribute. mutsu only checked it on the default-`new` path, so any
-        // such class silently constructed with the attribute unset. Checked
-        // last, because BUILD/TWEAK/BUILDALL are all entitled to supply it.
-        self.enforce_required_attributes_after_build(class_name, &inv, &args, &build_writes)?;
         Ok(inv)
     }
 
@@ -1042,6 +1054,21 @@ impl Interpreter {
         inv: &Value,
         args: &[Value],
         build_writes: &std::collections::HashSet<Symbol>,
+    ) -> Result<(), RuntimeError> {
+        self.enforce_required_attributes_through(class_sym, inv, args, build_writes, None)
+    }
+
+    /// [`Self::enforce_required_attributes_after_build`] for the attributes of
+    /// the class `through` and of its ancestors only; `None`: for all.
+    // Cost: O(a * (a + m)), a = attributes, m = MRO length; O(a) when none is
+    // required.
+    pub(crate) fn enforce_required_attributes_through(
+        &mut self,
+        class_sym: crate::symbol::Symbol,
+        inv: &Value,
+        args: &[Value],
+        build_writes: &std::collections::HashSet<Symbol>,
+        through: Option<Symbol>,
     ) -> Result<(), RuntimeError> {
         // The attribute list is class shape: the cached per-class plan holds
         // it (dropped with the dispatch caches at every class-shape mutation),
@@ -1063,14 +1090,25 @@ impl Interpreter {
         } else {
             Default::default()
         };
-        for attr in class_attrs_info.iter() {
+        for (i, attr) in class_attrs_info.iter().enumerate() {
             let Some(reason) = &attr.is_required else {
                 continue;
             };
+            if let Some(through) = through {
+                let mro = self.types.class_mro(class_sym.as_str());
+                let position = |c: Symbol| mro.iter().position(|m| *m == c).unwrap_or(0);
+                let owner = attr
+                    .declaring_package
+                    .map(|p| self.attr_default_own_class(class_sym, p.as_str()));
+                if owner.map_or(0, position) < position(through) {
+                    continue;
+                }
+            }
             // A named argument naming the attribute settles it, whatever it
             // carries: `C.new(:x(Int))` really did supply a value, and it is a
             // type object.
-            if !build_owned_attrs.contains(&attr.name)
+            if plan.attr_buildable[i]
+                && !build_owned_attrs.contains(&attr.name)
                 && args.iter().any(|a| match a.view() {
                     ValueView::Pair(k, _) => *k == attr.name,
                     _ => false,
@@ -1092,7 +1130,9 @@ impl Interpreter {
                         .required_attr_unset_after_build(class_sym.as_str(), &attrs, &attr.name, key, build_writes)
                         || !build_writes.contains(&key)
                 }
-                Some(ValueView::Array(..) | ValueView::Hash(_)) => !attrs.is_inited(key),
+                Some(ValueView::Array(..) | ValueView::Hash(_)) => {
+                    !attrs.is_inited(key) && !build_writes.contains(&key)
+                }
                 Some(_) => false,
             };
             if is_unset {

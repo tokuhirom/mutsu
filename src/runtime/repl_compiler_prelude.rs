@@ -17,7 +17,7 @@
 
 /// Registered once per interpreter, in `GLOBAL`.
 pub(super) const REPL_COMPILER_PRELUDE: &str = r#"
-class GLOBAL::Perl6::Compiler {
+class GLOBAL::Raku::Compiler {
     # HLL::Compiler's `parsegrammar`/`parseactions` accessors: with an argument
     # they replace the grammar/actions the compiler parses with, without one
     # they answer the current value. mutsu's own parser is not a replaceable
