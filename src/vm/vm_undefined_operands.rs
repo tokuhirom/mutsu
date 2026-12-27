@@ -517,6 +517,9 @@ impl Interpreter {
             let item = &element.deref_container();
             let named;
             let item = if item.is_package_value() {
+                // As in `$total + $item`: a numeric type object throws.
+                Self::unhandled_failure_error(&total)?;
+                self.check_numeric_operand_pair(&total, item, "Numeric")?;
                 let name = match element.view() {
                     ValueView::ContainerRef(cell) => {
                         cell.descriptor_name().map(|name| name.resolve())

@@ -282,6 +282,15 @@ pub(crate) fn at_pos(target: &Value, args: &[Value]) -> Option<Result<Value, Run
     ) {
         return Some(refused);
     }
+    // `<42>`: a value with something mixed in is a list of one, as it is without.
+    if let ValueView::Mixin(inner, _) = target.view()
+        && matches!(
+            inner.view(),
+            ValueView::Int(_) | ValueView::Num(_) | ValueView::Rat(..) | ValueView::Str(_)
+        )
+    {
+        return super::any_subscript::at_pos(target, args);
+    }
     match at_pos_index(&args[0]) {
         Ok(idx) => at_pos_of(target, idx),
         Err(answer) => answer,

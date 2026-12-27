@@ -162,6 +162,28 @@ impl Compiler {
         }
     }
 
+    /// Whether `source` certainly answers one value that is in no container.
+    // Cost: O(n + d), n = size of `source`, d = the depth of the lexical
+    // scope chain.
+    pub(super) fn is_bare_source(&self, source: &Expr) -> bool {
+        matches!(source.peel_parens(), Expr::Var(name) if self.bare_hidden_args.contains(name))
+            || Self::is_bare_value_arg(source)
+            || self.reads_scalar_constant(source)
+    }
+
+    /// Note whether the hidden lexical `name` is about to hold the value of
+    /// `source`, an expression that certainly answers one in no container: the
+    /// call that passes `name` on then passes a bare value. What a call
+    /// answers does not count, as the lexical does not show its container.
+    // Cost: O(n), n = size of `source`.
+    pub(super) fn note_hidden_arg(&mut self, name: &str, source: &Expr) {
+        if self.is_bare_source(source) {
+            self.bare_hidden_args.insert(name.to_string());
+        } else {
+            self.bare_hidden_args.remove(name);
+        }
+    }
+
     /// Whether `expr` may answer a value in no container, which the bind
     /// decides from the value it gets (`all_bare_scalars`).
     // Cost: O(d), d = the depth of the lexical scope chain.
@@ -170,7 +192,9 @@ impl Compiler {
             expr = inner;
         }
         match expr {
-            Expr::Var(name) => name == "_" && self.is_bare_topic(),
+            Expr::Var(name) => {
+                name == "_" && self.is_bare_topic() || self.bare_hidden_args.contains(name)
+            }
             // A constant, a sigilless binding, a type or an enum value, or a
             // call without arguments.
             Expr::BareWord(_) | Expr::Call { .. } | Expr::CallOn { .. } => true,

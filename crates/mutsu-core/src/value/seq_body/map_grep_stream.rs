@@ -227,7 +227,7 @@ impl SeqBody {
     }
 
     /// Advance the [`SeqSource::MapGrep`] of a stream body built from
-    /// [`SeqBody::take_map_grep_stream_source`]: hand it to `pull`, which
+    /// [`SeqBody::take_map_grep_stream_source`], or the lines of a handle: hand it to `pull`, which
     /// advances its `pos` and returns the elements it produced plus whether
     /// the source is now exhausted, and return those elements. Nothing is
     /// stored in the body — the iterator owns what it pulled. `None` once the
@@ -240,7 +240,10 @@ impl SeqBody {
     ) -> Result<Option<Vec<Value>>, RuntimeError> {
         let mut source = {
             let mut state = self.lock_state();
-            if !matches!(state.source, SeqSource::MapGrep { .. }) {
+            if !matches!(
+                state.source,
+                SeqSource::MapGrep { .. } | SeqSource::IoLines { kv: false, .. }
+            ) {
                 return Ok(None);
             }
             std::mem::replace(&mut state.source, SeqSource::Taken)

@@ -449,6 +449,7 @@ impl Interpreter {
             // a user's own `sub list` cannot shadow.
             "list" => self.builtin_list(args),
             "__mutsu_word_list" => Ok(Self::builtin_word_list(args)),
+            "__mutsu_bare_slurpy" => Ok(Self::builtin_bare_slurpy(args)),
             "__mutsu_val_word_list" => Ok(Self::builtin_val_word_list(args)),
             "slip" | "Slip" => self.builtin_slip(args),
             "hash" => self.builtin_hash(args),

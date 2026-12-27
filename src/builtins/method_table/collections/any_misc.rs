@@ -212,7 +212,11 @@ pub(crate) fn chrs(target: &Value, _args: &[Value]) -> Result<Value, RuntimeErro
     };
     let elements = match target.view() {
         ValueView::Seq(items) => items.to_vec(),
-        _ => crate::runtime::utils::value_to_list(target),
+        // A list in a Scalar (`$(65, 66).chrs`) is read like any other.
+        _ => match target.as_list_items() {
+            Some(items) => items.to_vec(),
+            None => crate::runtime::utils::value_to_list(target),
+        },
     };
     if let Some(failure) = refused(&elements) {
         return Ok(failure);

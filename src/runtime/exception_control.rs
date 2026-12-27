@@ -86,7 +86,7 @@ impl Interpreter {
             crate::builtins::method_table::owner_row(Symbol::intern(owner), method_sym, args.len())
                 .is_some_and(|id| {
                     matches!(
-                        crate::builtins::method_table::row(id).handler,
+                        crate::builtins::method_table::row(id).handler(),
                         crate::builtins::method_table::Handler::Interp(_)
                     )
                 })

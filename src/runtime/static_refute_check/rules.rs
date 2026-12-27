@@ -162,9 +162,11 @@ impl Interpreter {
                 return true;
             };
             match self.static_fit(param, arg, user_types) {
+                // A native parameter unboxes its argument at run time; rakudo
+                // judges it only for a lone argument.
+                Fit::Never | Fit::Fits if is_native(param) && args.len() > 1 => return false,
                 Fit::Never => return true,
                 Fit::Unsure => return false,
-                // A native parameter unboxes its argument at run time.
                 Fit::Fits if is_native(param) => return false,
                 Fit::Fits => {}
             }
@@ -224,6 +226,17 @@ impl Interpreter {
     /// Whether the nominal type of `param` takes the static argument `arg`.
     // Cost: O(t), one type match.
     fn static_fit(&mut self, param: &ParamDef, arg: &Value, user_types: &HashSet<String>) -> Fit {
+        // A native variable is judged by the type its value is boxed as. A
+        // native parameter leaves it to the binder.
+        let boxed = match arg.view() {
+            ValueView::Package(name) => boxed_native(name.as_str()),
+            _ => None,
+        };
+        let arg = match &boxed {
+            Some(_) if is_native(param) => return Fit::Fits,
+            Some(boxed) => boxed,
+            None => arg,
+        };
         let declared = param.type_constraint.as_deref();
         let ty = match (param.name.chars().next(), declared, &param.literal_value) {
             // The type of an `Int @a` is its elements'.
@@ -289,6 +302,17 @@ fn needs_bind_check(param: &ParamDef) -> bool {
         || ((param.named || takes_many(param)) && !slurps_named(param))
 }
 
+/// The type object of what a value of the native type `ty` is boxed as.
+// Cost: O(t), t = length of the name.
+fn boxed_native(ty: &str) -> Option<Value> {
+    let boxed = match crate::native_types::native_family(ty)? {
+        "num" => "Num",
+        "str" => "Str",
+        _ => "Int",
+    };
+    Some(Value::package(crate::symbol::Symbol::intern(boxed)))
+}
+
 fn is_native(param: &ParamDef) -> bool {
     param
         .type_constraint
@@ -322,13 +346,14 @@ fn judgeable(ty: &str, user_types: &HashSet<String>) -> bool {
         && crate::known_types::is_known_type_constraint(base)
 }
 
-/// Whether the native type `ty` takes `arg`: rakudo refutes an integer or a
-/// string literal of another kind and leaves the rest to the binder.
+/// Whether the native type `ty` takes `arg`: rakudo refutes an `Int`, `Num` or
+/// `Str` literal of another kind and leaves the rest to the binder.
 // Cost: O(t), t = length of the type name.
 fn native_fit(ty: &str, arg: &Value) -> Fit {
     let given = match arg.view() {
         ValueView::Int(_) => "int",
         ValueView::Str(_) => "str",
+        ValueView::Num(_) => "num",
         _ => return Fit::Fits,
     };
     let wanted = match ty {
@@ -337,9 +362,7 @@ fn native_fit(ty: &str, arg: &Value) -> Fit {
         _ if ty.starts_with(['i', 'u']) || ty == "byte" => "int",
         _ => return Fit::Fits,
     };
-    // An integer literal for a `num` is refuted or not depending on what
-    // follows it; the binder refuses it in any case.
-    if given == wanted || (given, wanted) == ("int", "num") {
+    if given == wanted {
         Fit::Fits
     } else {
         Fit::Never

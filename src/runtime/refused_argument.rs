@@ -97,7 +97,7 @@ fn takes(method: Symbol) -> Option<Takes> {
         Some(Numbers("Numeric"))
     } else if crate::sym_in!(method, "classify-list" | "categorize-list") {
         Some(Lookup)
-    } else if crate::sym_in!(method, "chop" | "substr" | "combinations" | "indent" | "skip") {
+    } else if crate::sym_in!(method, "chop" | "substr" | "combinations" | "indent" | "skip" | "AT-POS") {
         Some(Coerced("Int"))
     } else if crate::sym_in!(method, "exp" | "tail" | "pick" | "roll") {
         Some(Coerced("Numeric"))
@@ -111,7 +111,7 @@ fn takes(method: Symbol) -> Option<Takes> {
         Some(Angle)
     } else if crate::sym_in!(
         method,
-        "can" | "yyyy-mm-dd" | "mm-dd-yyyy" | "dd-mm-yyyy" | "mm-dd" | "yyyy-mm"
+        "can" | "truncated-to" | "yyyy-mm-dd" | "mm-dd-yyyy" | "dd-mm-yyyy" | "mm-dd" | "yyyy-mm"
     ) {
         Some(NativeText)
     } else if crate::sym_in!(method, "polymod" | "head") {
@@ -124,6 +124,8 @@ fn takes(method: Symbol) -> Option<Takes> {
         Some(Parameter("$separator", "Str(Cool)"))
     } else if crate::sym_in!(method, "rotate") {
         Some(Parameter("$rotate", "Int(Cool)"))
+    } else if crate::sym_in!(method, "in-timezone") {
+        Some(Parameter("$timezone", "Int(Cool)"))
     } else if crate::sym_in!(method, "roots") {
         Some(Parameter("$n", "Cool"))
     } else {
@@ -268,7 +270,7 @@ fn may_be_unreadable(method: Symbol, value: &Value) -> bool {
 
 /// Whether `value` is code, a class of its own aside.
 // Cost: O(1).
-fn is_code(value: &Value) -> bool {
+pub(super) fn is_code(value: &Value) -> bool {
     matches!(
         value.view(),
         ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. }
@@ -347,6 +349,15 @@ fn reads_as_such(method: Symbol, value: &Value) -> bool {
     }
 }
 
+/// Whether `value` is a list whose `AT-POS` reads an `Int` of any index.
+// Cost: O(1).
+fn is_listed(value: &Value) -> bool {
+    matches!(
+        value.view(),
+        ValueView::Array(..) | ValueView::Seq(_) | ValueView::Slip(_) | ValueView::LazyList(_)
+    )
+}
+
 /// Whether `value` is a `Set`, a `Bag` or a `Mix`, mutable or not.
 // Cost: O(1).
 fn is_quant_hash(value: &Value) -> bool {
@@ -376,7 +387,7 @@ pub(crate) fn may_be_callable(value: &Value) -> bool {
 
 /// The positional argument `at`, without the variable that holds it.
 // Cost: O(a), a = arguments.
-fn positional(args: &[Value], at: usize) -> Option<Cow<'_, Value>> {
+pub(super) fn positional(args: &[Value], at: usize) -> Option<Cow<'_, Value>> {
     let arg = args
         .iter()
         .filter(|arg| !matches!(arg.view(), ValueView::Pair(..)))
@@ -531,12 +542,14 @@ pub(super) fn may_refuse(method: Symbol, args: &[Value]) -> bool {
     if bits & name_bits::STRICT == 0 {
         // `$text.substr(*-2)` is an ordinary call (#24882).
         return bits & name_bits::TAKES != 0 && has_no_text(&first) && !reads_as_such(method, &first)
+            // On a type object nothing else reads the text.
+            || crate::sym_in!(method, "combinations") && first.is_str_value()
             || bits & name_bits::LIST != 0 && is_list(&first)
             || bits & name_bits::SCALE != 0 && crate::runtime::utils::has_no_number(&first);
     }
     match takes(method) {
         Some(Takes::Code | Takes::Test) => !is_code(&first),
-        Some(Takes::Lookup | Takes::TimeUnits) => !may_be_callable(&first),
+        Some(Takes::Lookup) => !may_be_callable(&first),
         Some(Takes::Numbers(_)) => args.iter().any(|arg| !matches!(arg.view(), ValueView::Int(_))),
         Some(Takes::Modulus) => args.iter().any(|arg| !matches!(arg.view(), ValueView::Int(_))),
         Some(Takes::Integer) => !matches!(first.view(), ValueView::Int(_)),
@@ -609,7 +622,7 @@ impl Interpreter {
                 "reduce" | "produce" | "deepmap" | "duckmap" | "nodemap" | "flatmap" | "classify" | "categorize"
             )
         {
-            return self.sampling_type_refusal(name, method, &first);
+            return self.type_object_argument_refusal(target, name, method, args);
         }
         // `Set` is no `Cool`, and a class of the program answers for itself.
         if !builtin_type_declares(target, method.as_str()) {
@@ -679,7 +692,9 @@ impl Interpreter {
                 .type_matches_value("Callable", &first))
             .then(|| super::methods_collection_ops::sort::sort_no_match(target, args)),
             Takes::Code => (!self.type_matches_value("Callable", &first)).then(no_candidate),
-            Takes::Integer => (!self.type_matches_value("Int", &first)).then(no_candidate),
+            Takes::Integer => (matches!(first.view(), ValueView::Package(_))
+                || !self.type_matches_value("Int", &first))
+            .then(no_candidate),
             Takes::TimeUnits if !self.type_matches_value("Dateish", target) => None,
             Takes::TimeUnits => match first.view() {
                 ValueView::Array(units, _) => units
@@ -867,6 +882,12 @@ impl Interpreter {
             {
                 None
             }
+            // Every other value has an `AT-POS` that says what it takes.
+            Takes::Coerced(_)
+                if crate::sym_in!(method, "AT-POS") && !is_listed(target) =>
+            {
+                None
+            }
             Takes::Coerced(reader) => Some(no_coercion(reader)),
             Takes::Operand if self.type_matches_value("Numeric", target) => Some(no_candidate()),
             Takes::Operand => Some(no_coercion("Numeric")),
@@ -881,67 +902,6 @@ impl Interpreter {
             Takes::Parameter(name, wanted) => {
                 Some(self.typecheck_binding_parameter_failure(name, wanted, &first))
             }
-        }
-    }
-
-    /// The error of `Bool.pick(/x/)` and `Bool.roll({ 1 })`, and of the same
-    /// on an enum. Every other type object answers in its own way.
-    // Cost: O(1) probes, then the message's length.
-    fn sampling_type_refusal(
-        &self,
-        type_name: Symbol,
-        method: Symbol,
-        count: &Value,
-    ) -> Option<RuntimeError> {
-        if !crate::sym_in!(method, "pick" | "roll")
-            || !(type_name == crate::sym!("Bool")
-                || self.types.registry().enum_types.contains_key(type_name.as_str()))
-        {
-            return None;
-        }
-        let is_regex = Interpreter::is_regex_like_value(count);
-        if crate::sym_in!(method, "pick") {
-            return is_regex.then(|| regex_called_directly(&[Value::int(0)]));
-        }
-        (is_regex || is_code(count)).then(|| builtin_method_no_match(count, "Numeric", &[]))
-    }
-
-    /// The error of `$target.tree(|args)`: a closure is called with each
-    /// level of the list, and what follows it goes to the `tree` of the
-    /// elements, which takes no other two arguments.
-    // Cost: O(a) type checks and the first element, a = arguments.
-    fn tree_refusal(&mut self, target: &Value, args: &[Value]) -> Option<RuntimeError> {
-        let args: Vec<Value> = args
-            .iter()
-            .filter(|arg| !matches!(arg.view(), ValueView::Pair(..)))
-            .map(|arg| arg.deref_container().descalarize().clone())
-            .collect();
-        let mut target = target.clone();
-        let mut left = args.as_slice();
-        loop {
-            let refused = match left {
-                [] => false,
-                _ if matches!(target.view(), ValueView::Package(_)) => true,
-                [level] => matches!(level.view(), ValueView::ValuePair(..)),
-                [level, ..] => !self.type_matches_value("Callable", level),
-            };
-            if refused {
-                return Some(builtin_method_no_match(&target, "tree", left));
-            }
-            if left.len() < 2 {
-                return None;
-            }
-            target = match target.view() {
-                ValueView::Array(items, _) => items.first()?.deref_container().descalarize().clone(),
-                ValueView::Hash(_) => crate::runtime::utils::value_to_list(&target)
-                    .into_iter()
-                    .next()?,
-                _ if target.is_range() => crate::runtime::utils::value_to_list(&target)
-                    .into_iter()
-                    .next()?,
-                _ => return None,
-            };
-            left = &left[1..];
         }
     }
 

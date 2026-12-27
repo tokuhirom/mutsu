@@ -47,9 +47,19 @@ pub(super) fn static_arg(
         Expr::StringInterpolation(_) => core_type_object("Str"),
         // A core type object (`f(Str)`); a smiley (`Int:D`) is a run-time check.
         Expr::BareWord(name) => type_object(name),
-        Expr::Var(name) => typed_vars.get(name.as_str()).and_then(|ty| type_object(ty)),
+        Expr::Var(name) => typed_vars
+            .get(name.as_str())
+            .and_then(|ty| type_object(ty).or_else(|| native_type_object(ty))),
         _ => None,
     }
+}
+
+/// The type object of the native type `name`, which stands for a value of a
+/// variable of that type.
+// Cost: O(t), t = length of the name.
+fn native_type_object(name: &str) -> Option<Value> {
+    crate::native_types::is_native_type_name(name)
+        .then(|| Value::package(crate::symbol::Symbol::intern(name)))
 }
 
 /// What the type `decl` declares is written to be a kind of, when that is all

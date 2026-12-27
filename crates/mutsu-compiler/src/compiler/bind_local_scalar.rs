@@ -11,6 +11,7 @@
 //! the six ops (`compile_inputs::environment_fingerprint`).
 
 use crate::opcode::OpCode;
+use crate::value::Value;
 
 /// Whether D3 is on (`MUTSU_BIND_LOCAL_SLOT=off` says no).
 fn enabled() -> bool {
@@ -48,13 +49,52 @@ fn native_source(c: &super::Compiler, name: &str) -> bool {
 }
 
 impl super::Compiler {
+    /// Let the declaration of `name` among the ops from `start` on keep the
+    /// type registered under the name, which an untyped one drops.
+    // Cost: O(n), n = the ops from `start` on.
+    pub(super) fn keep_registered_type(&mut self, start: usize, name: &str) {
+        let declared = Value::str(name.to_string());
+        for op in &mut self.code.ops[start..] {
+            if let OpCode::SetVarDynamic {
+                name_idx,
+                type_follows,
+                ..
+            } = op
+                && self.code.constants[*name_idx as usize] == declared
+            {
+                *type_follows = true;
+            }
+        }
+    }
+
+    /// Check the value on the stack against the declared type of the parameter
+    /// `target`, which a `:=` is about to bind (`-> Int $x is rw { $x := "a" }`).
+    /// The container of such a parameter may be of another type, or of none.
+    // Cost: O(1) plus the name's length.
+    pub(super) fn emit_param_rebind_check(&mut self, target: &str) {
+        let Some((ty, slot)) = self.rebindable_typed_params.get(target).cloned() else {
+            return;
+        };
+        // A `my $x` in the body is another variable, in a slot of its own.
+        if ty.is_empty()
+            || target.starts_with(['@', '%', '&'])
+            || slot != self.local_map.get(target).copied()
+        {
+            return;
+        }
+        let type_idx = self.checked_type_constant(&ty);
+        let name_idx = self.code.add_constant(Value::str(format!("${target}")));
+        self.code
+            .emit(OpCode::TypeCheckBind(type_idx, Some(name_idx)));
+    }
+
     /// Replace the general bind just emitted for `target` (the six ops in the
     /// module docs) with `BindLocalScalar`, when both names are plain,
     /// untyped scalar locals that are not sigilless (the source may also be
     /// a native `int` / `num` / `str`, [`native_source`]).
     // Cost: O(1) plus the names' length.
     pub(super) fn fuse_bind_local_scalar(&mut self, target: &str) {
-        if !enabled() || self.rebindable_typed_params.contains(target) {
+        if !enabled() || self.rebindable_typed_params.contains_key(target) {
             return;
         }
         if self.fuse_bind_local_value(target) || self.fuse_bind_local_aggregate(target) {

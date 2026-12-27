@@ -74,6 +74,7 @@ impl Interpreter {
         target_val: &Value,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
+        self.require_text_handle(target_val, "print")?;
         crate::vm::refuse_joined_junction(args)?;
         let mut content = String::new();
         for arg in args {
@@ -125,6 +126,7 @@ impl Interpreter {
         target_val: &Value,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
+        self.require_text_handle(target_val, "put")?;
         crate::vm::refuse_joined_junction(args)?;
         // A lone Junction autothreads: a line for each eigenstate.
         if let [arg] = args

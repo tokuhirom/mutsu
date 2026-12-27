@@ -4,6 +4,9 @@ use super::ReceiverPlace;
 use crate::runtime::Interpreter;
 use crate::value::{RuntimeError, Value, ValueView};
 
+/// A [`Handler::Pure`] implementation.
+pub(crate) type PureFn = fn(&Value, &[Value]) -> Result<Value, RuntimeError>;
+
 /// A [`Handler::Narrow`] implementation.
 pub(crate) type NarrowFn = fn(&Value, &[Value]) -> Option<Result<Value, RuntimeError>>;
 
@@ -53,7 +56,7 @@ pub(crate) enum Handler {
     /// Needs no interpreter. `args` are the positional arguments, exactly
     /// [`MethodRow::arity`] of them, each a plain scalar (or, for a row
     /// flagged [`RowFlags::ANY_ARGS`], any argument the guard admits).
-    Pure(fn(&Value, &[Value]) -> Result<Value, RuntimeError>),
+    Pure(PureFn),
     /// A [`Self::Pure`] handler whose row binds only some argument values:
     /// `None` means these arguments are outside the row's signature, and the
     /// call takes the cascades (the way a multi candidate fails to bind).
@@ -77,7 +80,7 @@ pub(crate) enum Handler {
     /// tried first, on the positional arguments of a call with no named
     /// argument; when it declines, the interpreter function answers. Every
     /// entry that reads a row's need for an interpreter
-    /// ([`Handler::needs_interp`]) treats it as an `Interp` row; the VM's
+    /// ([`PackedRow::needs_interp`](super::PackedRow::needs_interp)) treats it as an `Interp` row; the VM's
     /// call-site lane runs its pure half on the arguments where they sit,
     /// without the copies an interpreter call takes.
     InterpPureFirst(PureFirstFn, InterpFn),
@@ -105,6 +108,7 @@ pub(crate) enum Handler {
 impl Handler {
     /// Whether the handler can be run without an interpreter.
     // Cost: O(1).
+    #[cfg(test)]
     pub(crate) const fn is_pure(self) -> bool {
         !matches!(
             self,
@@ -119,6 +123,7 @@ impl Handler {
     /// [`Self::Interp`] row, or an [`Self::InterpPureFirst`] one whose pure
     /// half can decline.
     // Cost: O(1).
+    #[cfg(test)]
     pub(crate) const fn needs_interp(self) -> bool {
         matches!(
             self,

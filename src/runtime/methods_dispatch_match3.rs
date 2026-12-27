@@ -187,6 +187,11 @@ impl Interpreter {
                 true,
             ));
         }
+        // `$date.skip("l")`: a count that is no number is refused whatever is
+        // skipped.
+        args.iter()
+            .filter(|count| count.is_str_value())
+            .try_for_each(crate::runtime::utils::check_str_numeric)?;
         // The skip/produce specs are resolved against the length alone and
         // turned into index spans; only the produced items are cloned out of
         // the borrowed invocant at the end.
@@ -433,7 +438,11 @@ impl Interpreter {
                 // runs it, where `to_str_context` would read the empty seed.
                 || v.seq_body_of().is_some_and(|body| body.awaits_vm_reify())
             {
-                let s = match self.call_method_with_values(v.clone(), "Str", vec![]) {
+                let text = match self.joined_object_str(&v) {
+                    Some(text) => text,
+                    None => self.call_method_with_values(v, "Str", vec![]),
+                };
+                let s = match text {
                     Ok(s) => s,
                     Err(e) => return Some(Err(e)),
                 };

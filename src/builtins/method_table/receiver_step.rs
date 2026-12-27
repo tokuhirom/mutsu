@@ -838,6 +838,21 @@ pub(crate) fn mixin_step(target: &Value, method_sym: Symbol) -> Option<MixinStep
         if let Some(rendered) = rendered {
             return Some(MixinStep::Answer(Ok(Value::str(rendered))));
         }
+        // So does a `Map` (`Map+{R}.new((a => 1))`), whose `.raku` may need the
+        // interpreter (`dispatch_mixin_method_call`).
+        if method == "raku" && crate::runtime::Interpreter::is_map(inner) {
+            return Some(MixinStep::Decline);
+        }
+        if crate::runtime::Interpreter::is_map(inner)
+            && let Some(Ok(text)) =
+                crate::builtins::methods_0arg::native_method_0arg(inner, method_sym)
+            && let Some(rest) = text.to_string_value().strip_prefix("Map")
+        {
+            let suffix = crate::value::role_mixin_suffix(mixins).unwrap_or_default();
+            return Some(MixinStep::Answer(Ok(Value::str(format!(
+                "Map{suffix}{rest}"
+            )))));
+        }
     }
     // A type object (`Any but role Meows {...}`) names its composed type in
     // `.gist`/`.raku`, as a Set/Bag/Mix does above; it has no user-class
