@@ -29,7 +29,10 @@ impl Interpreter {
                 (Some(current), Some(by)) if !maps_key => {
                     let order =
                         self.call_sub_value(by.clone(), vec![rank.clone(), current.clone()])?;
-                    Some(order_to_int(&order))
+                    match answered_order(&order) {
+                        Some(order) => Some(order as i32),
+                        None => continue,
+                    }
                 }
                 (Some(current), _) => {
                     if by.is_none()
@@ -124,7 +127,7 @@ impl crate::runtime::minmax_bounds::MinmaxOrder for ByOrder<'_> {
         let order = self
             .interp
             .call_sub_value(self.by.clone(), vec![left.clone(), right.clone()])?;
-        Ok(order_to_int(&order))
+        Ok(answered_order(&order).map_or(0, |order| order as i32))
     }
 }
 
@@ -140,25 +143,15 @@ pub(crate) fn value_is_rangey(v: &Value) -> bool {
     )
 }
 
-/// Convert an Order/Int/Num value from a comparator callback to an integer.
-pub(super) fn order_to_int(result: &Value) -> i32 {
-    match result.view() {
-        ValueView::Int(n) => (n as i32).signum(),
-        ValueView::Num(n) => {
-            if n < 0.0 {
-                -1
-            } else if n > 0.0 {
-                1
-            } else {
-                0
-            }
-        }
+/// What a comparator's answer says of its first argument. Only an `Order`
+/// says anything: rakudo's `min` and `max` look for `Less`, `More` and
+/// `Same`, so a number or a `Bool` picks neither value.
+// Cost: O(1).
+pub(super) fn answered_order(result: &Value) -> Option<std::cmp::Ordering> {
+    result.with_deref(|answer| match answer.view() {
         ValueView::Enum {
             enum_type, value, ..
-        } if enum_type.as_str() == "Order" => match value {
-            crate::value::EnumValue::Int(n) => (*n as i32).signum(),
-            _ => 0,
-        },
-        _ => result.to_f64() as i32,
-    }
+        } if enum_type == crate::sym!("Order") => Some(value.as_i64().cmp(&0)),
+        _ => None,
+    })
 }

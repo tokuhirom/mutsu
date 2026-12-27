@@ -11,7 +11,7 @@ impl Interpreter {
     /// rakudo's anonymous `Hash[Int].new<a> = "x"` does. Answers the value to
     /// store, which a coercion type converts.
     // Cost: O(1) plus the type check of `val` against `value_type`.
-    pub(super) fn checked_computed_element(
+    pub(crate) fn checked_computed_element(
         &mut self,
         value_type: Option<&str>,
         container: Option<&Value>,

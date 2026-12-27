@@ -315,6 +315,43 @@ impl Interpreter {
         }
     }
 
+    /// The container class of `has Str %.h is SetHash`: the type of the
+    /// attribute parameterizes the class its trait names, as it does for a
+    /// variable (`SetHash[Str]`, `M[Any,Int]` for `has %.h{Int} is M`).
+    // Cost: O(m + n), m = length of the class's MRO, n = length of the names.
+    pub(super) fn typed_attr_container(
+        &mut self,
+        container: &str,
+        of: &str,
+    ) -> Result<String, RuntimeError> {
+        let keyed = crate::ast::keyed_hash::split(of);
+        let head = container.split('[').next().unwrap_or(container);
+        let quant = crate::runtime::methods_quanthash_ctor::is_quanthash_ctor_type(head);
+        if quant && keyed.is_some() {
+            return Err(RuntimeError::new(
+                "Too many positionals passed; expected 3 arguments but got 4",
+            ));
+        }
+        if matches!(container, "Map" | "List") || self.class_takes_no_type(container) {
+            return Err(RuntimeError::new(
+                "Cannot find method 'parameterize' on object of type Perl6::Metamodel::ClassHOW",
+            ));
+        }
+        let user_container = !container.contains('[')
+            && self.types.registry().classes.contains_key(container)
+            && self.quanthash_base_kind(container).is_none()
+            && !self.has_user_method(container, "^parameterize");
+        // An `Array[Int]` of a `Str` attribute holds `Str`s.
+        if !quant && !user_container && !matches!(head, "Array" | "Hash") {
+            return Ok(container.to_string());
+        }
+        let class = if user_container { container } else { head };
+        Ok(match keyed {
+            Some((value, key)) => format!("{class}[{value},{key}]"),
+            None => format!("{class}[{of}]"),
+        })
+    }
+
     /// What a class-level `$.x` declared without a value holds: the type
     /// object of its type, `Any` when it has none. `owner` is what `::?CLASS`
     /// stands for.
@@ -732,9 +769,22 @@ impl Interpreter {
                 it.clone()
             } else {
                 match self.resolve_type_object(it).as_ref().map(|v| v.view()) {
-                    Some(ValueView::Package(p)) => p.resolve().to_string(),
+                    Some(ValueView::Package(p)) => {
+                        // A class nested in this one goes by its full name.
+                        let name = p.resolve().to_string();
+                        let nested = self.current_package_qualified(&name).to_string();
+                        if self.types.registry().classes.contains_key(&nested) {
+                            nested
+                        } else {
+                            name
+                        }
+                    }
                     _ => it.clone(),
                 }
+            };
+            let stored = match decl.type_constraint.as_deref() {
+                Some(of) => self.typed_attr_container(&stored, of)?,
+                None => stored,
             };
             self.types.registry_mut()
                 .class_attribute_is_types

@@ -755,6 +755,14 @@ impl Interpreter {
                         Err(e) => return Err(e),
                     }
                 }
+                // A native array keeps its type when that holds every result.
+                if crate::builtins::method_table::native_array_result::is_native_array(target) {
+                    let answer = self.hyper_array_answer(target, result.clone(), false)?;
+                    if crate::builtins::method_table::native_array_result::is_native_array(&answer)
+                    {
+                        return Ok(answer);
+                    }
+                }
                 let mut use_real_array = kind.is_real_array()
                     && !crate::value::shaped_array::is_shaped_array(target);
                 // If the source array has a type constraint (e.g. `my Str @a`)

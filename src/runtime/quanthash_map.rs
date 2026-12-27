@@ -209,11 +209,12 @@ impl Interpreter {
                 QuantHashHyper::Set { .. } if how != WeightMap::Deep => Value::TRUE,
                 _ => weight,
             };
-            let result = match self.call_sub_value(block.clone(), vec![weight.clone()]) {
+            let result = match self
+                .call_until_no_redo(|vm| vm.call_sub_value(block.clone(), vec![weight.clone()]))
+            {
                 Ok(result) => result.deref_container(),
                 Err(e) if e.is_own_next() => continue,
                 Err(e) if e.is_own_last() => break,
-                Err(e) if e.is_redo() => return Err(e),
                 Err(_) if how == WeightMap::Duck => weight,
                 Err(e) => return Err(e),
             };

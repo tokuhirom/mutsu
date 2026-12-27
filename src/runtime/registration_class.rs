@@ -479,10 +479,23 @@ pub(super) fn substitute_type_params_in_method(
         type_name.to_string()
     }
 
+    /// The boxed type of a type parameter bound to a native one, as a scalar
+    /// parameter and a return type take it: `T:D` of `R[int]` is `Int:D`.
+    // Cost: O(n * s), n = length of `type_name`, s = substitutions.
+    fn boxed_replacement(type_name: &str, type_subs: &[(String, String)]) -> Option<String> {
+        let (base, smiley) = crate::runtime::types::strip_type_smiley(type_name);
+        let (_, replacement) = type_subs.iter().find(|(param, _)| param == base)?;
+        let boxed = crate::runtime::box_native::boxed_type_name(replacement)?;
+        Some(format!("{boxed}{}", smiley.unwrap_or_default()))
+    }
+
     fn substitute_param_def(pd: &ParamDef, type_subs: &[(String, String)]) -> ParamDef {
         let mut new_pd = pd.clone();
         if let Some(tc) = &new_pd.type_constraint {
-            new_pd.type_constraint = Some(replace_type_name(tc, type_subs));
+            let aggregate = pd.name.starts_with(['@', '%', '&']);
+            let boxed = if aggregate { None } else { boxed_replacement(tc, type_subs) };
+            new_pd.type_constraint =
+                Some(boxed.unwrap_or_else(|| replace_type_name(tc, type_subs)));
         }
         if let Some(sub) = &new_pd.sub_signature {
             new_pd.sub_signature = Some(
@@ -531,7 +544,11 @@ pub(super) fn substitute_type_params_in_method(
         is_my: method.is_my,
         role_origin: method.role_origin.clone(),
         original_role: method.original_role.clone(),
-        return_type: method.return_type.clone(),
+        return_type: method
+            .return_type
+            .as_deref()
+            .and_then(|written| boxed_replacement(written, type_subs))
+            .or_else(|| method.return_type.clone()),
         compiled_code: method.compiled_code.clone(),
         compiled_fns: method.compiled_fns.clone(),
         delegation: method.delegation.clone(),

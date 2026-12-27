@@ -8,6 +8,7 @@
 //! [`crate::runtime::quanthash_elem_ref`]. A plain read keeps the value.
 
 use super::*;
+use crate::builtins::method_table::positional::assigned_position;
 use crate::runtime::native_pos_ref::{NativeRefKind, native_pos_ref};
 use crate::runtime::quanthash_elem_ref::{is_mutable_quanthash, quanthash_elem_ref};
 use crate::vm::vm_var_multidim_helpers::index_to_usize;
@@ -113,6 +114,113 @@ impl Interpreter {
             return None;
         };
         self.element_reference(target, index, is_positional)
+    }
+
+    /// The container `@a.AT-POS(i)`, `@a.ASSIGN-POS(i, v)` and their `KEY` twins
+    /// answer where
+    /// the program asked the call for one (`my $r := @a.ASSIGN-POS(0, 6)`): the
+    /// element's own, once the store ran. `None`, with nothing stored, for a
+    /// receiver that is no Array or Hash.
+    // Cost: as the store, and O(1) for the container.
+    pub(crate) fn element_container_call(
+        &mut self,
+        target: &Value,
+        method: Symbol,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        let (is_positional, stores) = method.with_str(|name| match name {
+            "ASSIGN-POS" => Some((true, true)),
+            "ASSIGN-KEY" => Some((false, true)),
+            "AT-POS" => Some((true, false)),
+            "AT-KEY" => Some((false, false)),
+            _ => None,
+        })?;
+        if args.len() != 1 + usize::from(stores) {
+            return None;
+        }
+        let index = &args[0];
+        // Any other subscript of a read is left to the method, which words the
+        // refusal of what is no index.
+        let names_one = match index.deref_container().view() {
+            ValueView::Int(position) => !is_positional || position >= 0,
+            ValueView::Str(_) => !is_positional,
+            _ => false,
+        };
+        if !stores && !names_one {
+            return None;
+        }
+        let mut holder = target.deref_container().descalarize().clone();
+        let holds_elements = match holder.view() {
+            // `ASSIGN-POS` of a shaped or a native array answers the value.
+            ValueView::Array(items, _) => {
+                is_positional
+                    && !holder.is_lazy_match_value()
+                    && (!stores
+                        || !crate::value::shaped_array::is_shaped_array(&holder)
+                            && !items.value_type.as_deref().is_some_and(
+                                crate::runtime::native_types::is_native_array_element_type,
+                            ))
+            }
+            ValueView::Hash(..) => !is_positional,
+            _ => false,
+        };
+        if !holds_elements {
+            // An object of a class that is an Array or a Hash.
+            holder = self.storage_behind_subscript(target, is_positional, method.as_str())?;
+        } else if self.native_lever_a_user_override_sym(&holder, method) {
+            return None;
+        }
+        if stores {
+            let mut place = crate::builtins::method_table::ReceiverPlace::detached(&mut holder);
+            let stored = crate::builtins::method_table::invoke_mut(self, &mut place, method, args)?;
+            if let Err(error) = stored {
+                return Some(Err(error));
+            }
+        }
+        Some(self.container_at(holder, index, is_positional))
+    }
+
+    /// The container of the element at `index` of `holder`, an Array or a Hash.
+    // Cost: O(1).
+    fn container_at(
+        &mut self,
+        holder: Value,
+        index: &Value,
+        is_positional: bool,
+    ) -> Result<Value, RuntimeError> {
+        let index = index.deref_container();
+        let index = match is_positional.then(|| assigned_position(&index)).flatten() {
+            Some(position) => Value::int(position as i64),
+            None => index,
+        };
+        self.stack.push(holder);
+        self.stack.push(index);
+        self.exec_index_autovivify_lazy_op_raw_list_elem(true, is_positional, true)?;
+        Ok(self.stack.pop().unwrap_or(Value::NIL))
+    }
+
+    /// The same for a call that gave `receiver`, a variable or an element with
+    /// no value, its Array or Hash, and answered `stored`.
+    // Cost: O(1).
+    pub(super) fn vivified_element(
+        &mut self,
+        receiver: &Value,
+        method: &str,
+        args: &[Value],
+        stored: Value,
+    ) -> Result<Value, RuntimeError> {
+        let is_positional = method == "ASSIGN-POS";
+        let [index, _] = args else {
+            return Ok(stored);
+        };
+        let holder = receiver.deref_container().hash_entry_read();
+        let holder = holder.deref_container().descalarize().clone();
+        match holder.view() {
+            ValueView::Array(..) if is_positional => {}
+            ValueView::Hash(..) if method == "ASSIGN-KEY" => {}
+            _ => return Ok(stored),
+        }
+        self.container_at(holder, index, is_positional)
     }
 
     /// Replace an unshaped Array and the plain `Int` position of one of its

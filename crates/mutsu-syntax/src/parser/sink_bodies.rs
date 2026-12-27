@@ -202,18 +202,26 @@ fn reads_block_value(stmt: &Stmt) -> bool {
     )
 }
 
-/// Finds a `let` that belongs to the block being searched, not to one in it.
+/// Finds a `let`, or a phaser that reads the block's value, that belongs to the block being searched, not to one in it.
 struct LetFinder(bool);
 
 impl<'ast> Visit<'ast> for LetFinder {
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
-        self.0 |= undoes_on_failure(stmt);
+        self.0 |= undoes_on_failure(stmt) || reads_block_value(stmt);
         if !self.0 && stmt_body(stmt).is_none() && !opens_block(stmt) {
             walk_ast_stmt(self, stmt);
         }
     }
 
     fn visit_expr(&mut self, expr: &'ast Expr) {
+        // `say (KEEP { ... })` is a phaser of the block as well.
+        self.0 |= matches!(
+            expr,
+            Expr::PhaserExpr {
+                kind: PhaserKind::Keep | PhaserKind::Undo,
+                ..
+            }
+        );
         if !self.0 && (matches!(expr, Expr::DoStmt(_)) || expr_body(expr).is_none()) {
             walk_expr(self, expr);
         }
