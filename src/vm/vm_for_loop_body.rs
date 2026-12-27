@@ -246,7 +246,8 @@ impl Interpreter {
         // (`runtime/loop_handler_depth.rs`). Without the guard the raise site
         // would convert the signal into a thrown `X::ControlFlow` and silently
         // break this loop.
-        let _loop_handler = crate::runtime::loop_handler_depth::LoopHandlerGuard::new();
+        let _loop_handler =
+            crate::runtime::loop_handler_depth::LoopHandlerGuard::labeled(&spec.label);
         let source_is_values = std::mem::take(&mut self.topic_state.loop_source_is_values);
         // A collecting loop resumed after a lazy `take` continues onto what
         // its earlier iterations gathered (#21727); dropping it kept only the

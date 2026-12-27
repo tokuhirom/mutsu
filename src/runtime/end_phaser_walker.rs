@@ -209,15 +209,7 @@ impl EndWalker<'_> {
         {
             return Some(name.to_string());
         }
-        // A term key is the unqualified spelling only; the package store of
-        // a constant is keyed by its spelling (#9962).
-        if let Some(term) = crate::runtime::term_names::term_spelling(name) {
-            return Some(
-                crate::qualified::qualified(Symbol::intern(package), Symbol::intern(term))
-                    .as_str()
-                    .to_string(),
-            );
-        }
+        // A constant keeps its term key: `P::\x`, beside `$P::x`.
         // The sigil stays in front of the package: `$x` -> `$P::x`.
         let key = match first {
             '$' | '@' | '%' | '&' if name.len() > 1 => {

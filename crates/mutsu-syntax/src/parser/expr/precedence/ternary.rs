@@ -25,7 +25,19 @@ pub fn as_ternary_then_branch<T>(parse: impl FnOnce() -> T) -> T {
         }
     }
     let _restore = Restore(TERNARY_GOAL_DEPTH.with(|d| d.replace(d.get() + 1)));
-    parse()
+    // A declared prefix looser than the comma takes one item: the comma is
+    // too loose for a second part.
+    super::brace_goal::with_comma_goal(true, parse)
+}
+
+/// How a second part inside an expression of `mode` is parsed: a sequence,
+/// which the arguments of a call may be, is too loose for it.
+// Cost: O(1).
+pub fn then_branch_mode(mode: ExprMode) -> ExprMode {
+    match mode {
+        ExprMode::NoSequenceNoFeed => ExprMode::ListopArg,
+        mode => mode,
+    }
 }
 
 pub fn is_assignment_expr(expr: &Expr) -> bool {
@@ -116,6 +128,11 @@ pub fn spelled_assign_operator(src: &str) -> String {
         let consumed = after_lvalue.len() - remaining.len();
         return after_lvalue[..consumed].to_string();
     }
+    for bind in ["::=", ":="] {
+        if after_lvalue.starts_with(bind) {
+            return bind.to_string();
+        }
+    }
     "=".to_string()
 }
 
@@ -132,20 +149,39 @@ pub fn ternary_missing_bang_bang_error(
     err: PError,
     remaining_len: usize,
 ) -> PError {
-    if residual.starts_with("::") {
+    if residual.starts_with("::") && !residual.starts_with("::=") {
         return conditional_second_part_invalid_error("::");
     }
     if let Ok((rest, _)) = colonpair_expr(residual) {
         let spelled = &residual[..residual.len() - rest.len()];
         return conditional_precedence_too_loose_error(spelled);
     }
-    if residual.starts_with(':') {
+    if residual.starts_with(':') && !residual.starts_with(":=") {
         return conditional_second_part_invalid_error(":");
     }
-    if residual.starts_with(',') {
-        return conditional_precedence_too_loose_error(",");
-    }
     missing_second_part(residual, err, remaining_len)
+}
+
+/// The infix `rest` starts with, where a second part has ended. All that binds
+/// tighter than the conditional is part of the second part already, so any
+/// infix there is looser.
+// Cost: O(l + s), l = length of the operator, s = enclosing parser scopes.
+fn too_loose_infix(rest: &str) -> Option<&str> {
+    const SYMBOLS: [&str; 15] = [
+        "^...^", "^...", "...^", "...", "^…^", "^…", "…^", "…", "::=", ":=", "=>", "==>>", "<<==",
+        "==>", "<==",
+    ];
+    if let Some(symbol) = SYMBOLS.iter().find(|symbol| rest.starts_with(**symbol)) {
+        return Some(symbol);
+    }
+    if rest.starts_with([',', '=']) && !rest.starts_with("==") {
+        return Some(&rest[..1]);
+    }
+    let len = crate::parser::expr::operators::parse_word_logical_op(rest)
+        .map(|(_, len)| len)
+        .or_else(|| parse_custom_infix_word(rest).map(|(_, len)| len))
+        .or_else(|| parse_meta_op(rest).map(|(_, _, len)| len))?;
+    Some(&rest[..len])
 }
 
 /// The soft error of a `??` with no `!!` at `residual`: another reading of the
@@ -159,7 +195,7 @@ fn missing_second_part(residual: &str, err: PError, remaining_len: usize) -> PEr
             residual,
         );
     }
-    if next.starts_with("::") {
+    if next.starts_with("::") && !next.starts_with("::=") {
         return conditional_second_part_invalid_error("::").softened(residual);
     }
     if next.starts_with(':')
@@ -168,14 +204,11 @@ fn missing_second_part(residual: &str, err: PError, remaining_len: usize) -> PEr
         let spelled = &next[..next.len() - rest.len()];
         return conditional_precedence_too_loose_error(spelled).softened(residual);
     }
-    if next.starts_with(':') {
+    if next.starts_with(':') && !next.starts_with(":=") {
         return conditional_second_part_invalid_error(":").softened(residual);
     }
-    if next.starts_with('=') && !next.starts_with("==") {
-        return conditional_precedence_too_loose_error("=").softened(residual);
-    }
-    if next.starts_with(',') {
-        return conditional_precedence_too_loose_error(",").softened(residual);
+    if let Some(op) = too_loose_infix(next) {
+        return conditional_precedence_too_loose_error(op).softened(residual);
     }
     enrich_expected_error(err, "expected '!!' in ternary expression", remaining_len)
 }
@@ -391,21 +424,34 @@ fn call_arg_item(input: &str) -> PResult<'_, Expr> {
 /// ternary inside the argument (matching Raku) rather than wrapping the whole
 /// call as `(f $cond) ?? $a !! $b`.
 pub fn call_arg_ternary_expr(input: &str) -> PResult<'_, Expr> {
-    let (rest, cond) = conditional_operand(input, ExprMode::NoSequenceNoFeed)?;
+    call_arg_ternary(input, ExprMode::NoSequenceNoFeed)
+}
+
+// Cost: O(n), n = length of the argument.
+fn call_arg_ternary(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
+    use super::operator_adverb::{give_to_operator, reject_in_else, reject_in_then};
+    let (rest, cond) = conditional_operand(input, mode)?;
+    let cond = give_to_operator(input, rest, cond)?;
     let (r, _) = ws(rest)?;
     let Ok((r, _)) = ternary_question(r) else {
         return Ok((rest, cond));
     };
     let (r, _) = ws(r)?;
-    let (r, then_expr) = as_ternary_then_branch(|| call_arg_ternary_expr(r)).map_err(|err| {
-        enrich_expected_error(err, "expected then-expression after '??'", r.len())
-    })?;
+    let then_src = r;
+    let (r, then_expr) = as_ternary_then_branch(|| call_arg_ternary(r, then_branch_mode(mode)))
+        .map_err(|err| {
+            enrich_expected_error(err, "expected then-expression after '??'", r.len())
+        })?;
+    reject_in_then(then_src, r, &then_expr)?;
+    let then_text = &then_src[..then_src.len() - r.len()];
     let (r, _) = ws(r)?;
     let (r, _) = ternary_bang(r).map_err(|err| missing_second_part(r, err, r.len()))?;
     let (r, _) = ws(r)?;
-    let (r, else_expr) = call_arg_ternary_expr(r).map_err(|err| {
+    let else_src = r;
+    let (r, else_expr) = call_arg_ternary(r, mode).map_err(|err| {
         enrich_expected_error(err, "expected else-expression after '!!'", r.len())
     })?;
+    reject_in_else(then_text, else_src, r, &else_expr)?;
     Ok((
         r,
         Expr::Ternary {
@@ -549,13 +595,19 @@ pub fn conditional_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         let then_src = input;
         // Parse then-expr at ternary precedence (stops before `!!`)
         let (input, then_expr) = if mode == ExprMode::Full {
-            as_ternary_then_branch(|| ternary_mode(input, mode)).map_err(|err| {
+            as_ternary_then_branch(|| {
+                super::list_infix_top::item_expr(input, then_branch_mode(mode))
+            })
+            .map_err(|err| {
                 enrich_expected_error(err, "expected then-expression after '??'", input.len())
             })?
         } else {
-            as_ternary_then_branch(|| ternary_mode(input, mode))?
+            as_ternary_then_branch(|| {
+                super::list_infix_top::item_expr(input, then_branch_mode(mode))
+            })?
         };
         let then_end = input;
+        super::operator_adverb::reject_in_then(then_src, then_end, &then_expr)?;
         if mode == ExprMode::Full
             && let Expr::BareWord(name) = &then_expr
             && !is_complete_term_name(name)
@@ -615,6 +667,8 @@ pub fn conditional_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         } else {
             conditional_mode(input, mode)?
         };
+        let then_text = &then_src[..then_src.len() - then_end.len()];
+        super::operator_adverb::reject_in_else(then_text, else_src, input, &else_expr)?;
         // A then-branch assignment is a genuine error (the `=` would sit between
         // `??` and `!!`); raku rejects it too. In non-Full modes the else-branch
         // may still have greedily taken an assignment, which is likewise too loose.
@@ -623,9 +677,10 @@ pub fn conditional_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         // "Dotty infix"), far tighter than `?? !!`, so `1 ?? $v .= uc !! 9` is
         // legal and must not be rejected.
         if is_assignment_expr(&then_expr) && !assign_operator_is_tight(&then_expr) {
-            return Err(conditional_precedence_too_loose_error(
-                &spelled_assign_operator(then_src),
-            ));
+            return Err(
+                conditional_precedence_too_loose_error(&spelled_assign_operator(then_src))
+                    .softened(then_end),
+            );
         }
         if is_assignment_expr(&else_expr) && !assign_operator_is_tight(&else_expr) {
             return Err(conditional_precedence_too_loose_error(

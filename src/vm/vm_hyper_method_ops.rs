@@ -123,7 +123,7 @@ fn method_value_callable_name(v: &Value) -> Option<String> {
 /// The metaobject introspectors (`.WHAT`/`.WHO`/`.HOW`/`.DEFINITE`/`.WHERE`)
 /// are not nodal either: rakudo 2026.11 hypers them per element like any
 /// method (`(1,2)».WHAT` is `((Int) (Int))`, #21487).
-fn is_nodal_list_method(name: &str) -> bool {
+pub(super) fn is_nodal_list_method(name: &str) -> bool {
     matches!(
         name,
         "join"
@@ -225,6 +225,16 @@ fn push_hyper_result(results: &mut Vec<Value>, result: Value) {
     } else {
         results.push(result);
     }
+}
+
+/// Whether `new` holds exactly the values of `old`, each in its own place.
+// Cost: O(e), e = elements.
+fn same_elements<'a>(new: &[Value], old: impl ExactSizeIterator<Item = &'a Value>) -> bool {
+    new.len() == old.len()
+        && new
+            .iter()
+            .zip(old)
+            .all(|(new, old)| new.nanbox_bits() == old.nanbox_bits())
 }
 
 /// Itemize the hyper result of an element the hyper *descended into*.
@@ -1241,12 +1251,7 @@ impl Interpreter {
             let rows = crate::value::shaped_array::shaped_array_has_rows(&target);
             // `uint8` elements wrap where they are stored.
             Self::wrap_native_elements(existing.value_type.as_deref(), &mut items)?;
-            let untouched = !rows
-                && items.len() == existing.len()
-                && items
-                    .iter()
-                    .zip(existing.iter())
-                    .all(|(new, old)| new.nanbox_bits() == old.nanbox_bits());
+            let untouched = !rows && same_elements(&items, existing.iter());
             // The leaves of a shaped array go back into their rows.
             let shaped = crate::value::shaped_array::is_shaped_array(&target)
                 .then(|| crate::value::shaped_array::replace_shaped_leaves(&target, &items));
@@ -1299,6 +1304,11 @@ impl Interpreter {
         // values, which for postfix `++`/`--` differ from the new stored values.
         if let ValueView::Hash(existing) = target.view()
             && let Some(keys) = &hash_keys
+            && !keys.iter().zip(items.iter()).all(|(key, new)| {
+                existing
+                    .get(key)
+                    .is_some_and(|old| old.nanbox_bits() == new.nanbox_bits())
+            })
         {
             let mut map = crate::value::user_key_map::with_capacity(keys.len());
             for (key, item) in keys.iter().zip(items.iter()) {
@@ -1441,15 +1451,21 @@ impl Interpreter {
                     push_hyper_result(&mut results, itemize_if_descended(sub, r));
                     mutated.push(m);
                 }
+                // The array keeps its node, which others may hold; elements
+                // the method changed are stored in it.
+                let unchanged = same_elements(&mutated, elems.iter());
+                let mutated = if unchanged {
+                    item.clone()
+                } else {
+                    let data = crate::gc::Gc::new(crate::value::ArrayData::new(mutated));
+                    Self::array_inplace_reassign_inheriting_meta(&elems, &data, kind)
+                };
                 Ok((
                     Value::array_with_kind(
                         crate::gc::Gc::new(crate::value::ArrayData::new(results)),
                         kind,
                     ),
-                    Value::array_with_kind(
-                        crate::gc::Gc::new(crate::value::ArrayData::new(mutated)),
-                        kind,
-                    ),
+                    mutated,
                 ))
             }
             ValueView::Seq(elems) => {
@@ -1521,10 +1537,18 @@ impl Interpreter {
                 let Some(result_hash) = hash_with_replaced_map(item, res_map) else {
                     return Err(RuntimeError::new("Hash hyper source disappeared"));
                 };
+                // As for an array: the hash keeps its node.
+                if mut_map.iter().all(|(k, new)| {
+                    map.get(k)
+                        .is_some_and(|old| old.nanbox_bits() == new.nanbox_bits())
+                }) {
+                    return Ok((result_hash, item.clone()));
+                }
                 let Some(mutated_hash) = hash_with_replaced_map(item, mut_map) else {
                     return Err(RuntimeError::new("Hash hyper source disappeared"));
                 };
-                Ok((result_hash, mutated_hash))
+                let kept = Self::container_rebuild_in_place(item, &mutated_hash);
+                Ok((result_hash, kept.unwrap_or(mutated_hash)))
             }
             ValueView::Instance { .. }
                 if !is_nodal_list_method(crate::qualified::last_segment(method_sym).as_str())

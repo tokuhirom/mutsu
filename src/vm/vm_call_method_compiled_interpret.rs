@@ -74,7 +74,8 @@ impl Interpreter {
         // interceptors below (`.Seq`/`.Map` coercions, ...)
         // read the target's items directly and would yield nothing — reify
         // or consume it here first, same as every other dispatch entry.
-        let target = self.reify_or_consume_seq_target(target, method)?;
+        let mut args = args;
+        let target = self.consume_seq_for_call(target, method, &mut args, false)?;
         // Decode the receiver's type-object symbol once. The type-object guards
         // below (construction, built-in class methods) are all gated on a
         // `Package` receiver, and eight of them on `.new` as well. Asking

@@ -309,6 +309,13 @@ fn my_decl_hoisting<'a>(
     };
     // Optional type constraint: my Int $x or my Str(Match) $x (coercion type)
     let type_source = rest;
+    crate::parser::heredoc_timing::check_type(rest)?;
+    if let Some(name) = rest.strip_prefix('&')
+        && let Ok((after_name, _)) = ident(name)
+        && let Some(error) = crate::parser::stmt::sub::interpolated_bracket_error(after_name)
+    {
+        return Err(error);
+    }
     if let Some((after_type, _)) = parse_type_constraint_expr(rest)
         && crate::parser::stmt::sub_param::smiley_after_type_arguments(rest, after_type).is_some()
         && ws(after_type)?
@@ -840,7 +847,7 @@ fn parse_variable_traits<'a>(
                 let argument = r3;
                 let (r3, trait_arg) = crate::parser::stmt::assign::parse_comma_or_expr(r3)?;
                 let trait_arg = match trait_name.as_str() {
-                    "default" => super::default_trait::value_at_parse(argument, trait_arg)?,
+                    "default" => super::default_trait::value_at_parse(argument, r3, trait_arg)?,
                     _ => trait_arg,
                 };
                 let (r3, _) = ws(r3)?;
@@ -994,7 +1001,7 @@ fn parse_variable_traits<'a>(
                 let argument = r3;
                 let (r3, trait_arg) = crate::parser::stmt::assign::parse_comma_or_expr(r3)?;
                 let trait_arg = match trait_name.as_str() {
-                    "default" => super::default_trait::value_at_parse(argument, trait_arg)?,
+                    "default" => super::default_trait::value_at_parse(argument, r3, trait_arg)?,
                     _ => trait_arg,
                 };
                 let (r3, _) = ws(r3)?;

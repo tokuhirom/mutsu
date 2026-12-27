@@ -468,63 +468,9 @@ fn comparison_tail_ops(rest: &str, mut left: Expr, mode: ExprMode) -> PResult<'_
             structural_comparison_expr_mode(r, mode)?
         };
         if matches!(op, ComparisonOp::SmartMatch | ComparisonOp::SmartNotMatch) {
-            right = wrap_smartmatch_rhs(right);
-            // Wrap LHS WhateverCode subexpressions (e.g. `*.abs ~~ Code`).
-            // SmartMatch suppresses top-level WhateverCode wrapping, but the LHS
-            // should still be curried when it contains Whatever.
-            if crate::parser::expr::should_wrap_whatevercode(&left) {
-                if matches!(op, ComparisonOp::SmartNotMatch) {
-                    let sm_expr = Expr::Binary {
-                        left: Box::new(left),
-                        op: op.token_kind(),
-                        right: Box::new(right),
-                        form: Default::default(),
-                    };
-                    return Ok((r, Expr::curry(sm_expr)));
-                }
-                left = Expr::curry(left);
-            }
-            // Bare `* ~~ Type` curries to WhateverCode `{ $_ ~~ Type }`.
-            // Only a TRUE bare `*` operand curries here: `(*) ~~ Type` is a
-            // Whatever *value* on the left. The parser records every
-            // parenthesization, so the two are already different shapes —
-            // `Expr::Whatever` versus `Grouped(Whatever)` — and this no longer
-            // has to re-read the consumed source text to tell them apart.
-            if matches!(&left, Expr::Whatever) {
-                {
-                    // ADR-0033 Phase 2 section 2.5: plant a `WhateverCurry`
-                    // marker over the un-curried `* ~~ Type` body instead of
-                    // eagerly building the closure, so `.AST` can render the
-                    // leaf as `RakuAST::WhateverCode::Argument`. `build_closure`
-                    // reproduces the same `Lambda { param: "_", .. }` closure
-                    // this used to construct by hand.
-                    let sm_expr = Expr::Binary {
-                        left: Box::new(left),
-                        op: op.token_kind(),
-                        right: Box::new(right),
-                        form: Default::default(),
-                    };
-                    return Ok((r, Expr::curry(sm_expr)));
-                }
-            }
-            // Bare `X ~~ *` autoprimes to a WhateverCode `-> $a { X ~~ $a }`.
-            // A parenthesized `X ~~ (*)` (or a variable holding a Whatever) is a
-            // Whatever *value* and must smartmatch to True instead. Same as the
-            // LHS above: the recorded parenthesization already distinguishes
-            // them, so `Grouped(Whatever)` simply does not match here and
-            // reaches the runtime smartmatch, which returns True.
-            if matches!(&right, Expr::Whatever) {
-                {
-                    // ADR-0033 Phase 2 section 2.5: same deferral as the LHS
-                    // case above, for `X ~~ *`.
-                    let sm_expr = Expr::Binary {
-                        left: Box::new(left),
-                        op: op.token_kind(),
-                        right: Box::new(right),
-                        form: Default::default(),
-                    };
-                    return Ok((r, Expr::curry(sm_expr)));
-                }
+            match super::chain_cmp::prime_smartmatch(left, op, right) {
+                Ok(primed) => return Ok((r, primed)),
+                Err(operands) => (left, right) = *operands,
             }
         }
         // When the smartmatch RHS is a regex literal, do not chain with

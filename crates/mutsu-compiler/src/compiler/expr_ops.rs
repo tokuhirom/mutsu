@@ -341,116 +341,38 @@ impl Compiler {
             return;
         }
         if is_assign_op {
-            let merge_into_array = dwim_left && !dwim_right && matches!(left, Expr::ArrayVar(_));
-            if merge_into_array {
-                // `@a «=« (9, 8)`: the right operand sets the length, and the
-                // assignment writes only the elements it reaches. The target's
-                // current elements go first, then the hyper op's result, and the
-                // store gets the two merged.
-                self.compile_expr(left);
-            }
             self.compile_expr(left);
             self.compile_expr(right);
-            // A compound op (`«+=«`) over a longer right side cycles the array:
-            // the merge re-applies the op to the already-updated slot, so it
-            // needs the right operand again (kept in a temporary).
-            let merge_right_tmp = (merge_into_array && base_op != "=").then(|| {
-                let name = format!("__mutsu_tmp_hyper_rhs_{}", self.code.constants.len());
-                let idx = self.code.add_constant(Value::str(name));
-                self.code.emit(OpCode::Dup);
-                self.emit_store_by_name(idx);
-                idx
-            });
             self.emit_lex_import_meta(Symbol::intern(base_op));
             if base_op != "=" {
                 self.code.note_compound_op(self.code.ops.len());
             }
             self.emit_hyper_base_op(base_op, dwim_left, dwim_right);
-            if merge_into_array && let Expr::ArrayVar(name) = left {
-                // The expression's value is the hyper op's result (rakudo yields
-                // `(9 8)` for `@a «=« (9, 8)`), the store gets it merged.
-                let tmp_name = format!("__mutsu_tmp_hyper_assign_{}", self.code.constants.len());
-                let tmp_idx = self.code.add_constant(Value::str(tmp_name));
-                self.code.emit(OpCode::Dup);
-                self.emit_store_by_name(tmp_idx);
-                let name_idx = self
-                    .code
-                    .add_constant(Value::str("__mutsu_hyper_assign_merge".to_string()));
-                let mut merge_arity = 2;
-                if let Some(rhs_idx) = merge_right_tmp {
-                    self.emit_read_by_name(rhs_idx);
-                    let op_idx = self.code.add_constant(Value::str(base_op.to_string()));
-                    self.code.emit(OpCode::LoadConst(op_idx));
-                    merge_arity = 4;
-                }
-                self.code.emit(OpCode::CallFunc {
+            // A slice of a named scalar or hash (`is_named_assign_target`);
+            // `compile_hyper_assign_through` took every other left side.
+            if let Expr::Index {
+                target,
+                index,
+                is_positional,
+                ..
+            } = left
+                && let Some(name) = self.index_assign_target_name(target)
+            {
+                let target_slot = self.local_map.get(&name).copied();
+                self.compile_expr(index);
+                let name_idx = self.variable_name_constant(&name);
+                self.emit_index_assign_named(
                     name_idx,
-                    arity: merge_arity,
-                    arg_sources_idx: None,
-                    literal_native_args: 0,
-                    static_arg_types: crate::opcode::StaticArgTypes::NONE,
-                });
-                self.emit_set_named_var(&format!("@{}", name));
-                // The value is the slots as the assignment left them, cycled to
-                // the result's length (rakudo: `@a «+=« (1, 2, 3)` over `[1, 2]`
-                // yields `(5 4 5)`, the last slot twice).
-                self.compile_expr(left);
-                self.emit_read_by_name(tmp_idx);
-                let view_idx = self
-                    .code
-                    .add_constant(Value::str("__mutsu_hyper_assign_view".to_string()));
-                self.code.emit(OpCode::CallFunc {
-                    name_idx: view_idx,
-                    arity: 2,
-                    arg_sources_idx: None,
-                    literal_native_args: 0,
-                    static_arg_types: crate::opcode::StaticArgTypes::NONE,
-                });
-                return;
-            }
-            // Assign the result back to the left-hand side variable. Keep a copy
-            // on the stack (via Dup) so the hyper-assignment also yields its
-            // value as an expression, e.g. `my @r = @a »+=« (1,2,3)`.
-            match left {
-                Expr::ArrayVar(name) => {
-                    self.code.emit(OpCode::Dup);
-                    self.emit_set_named_var(&format!("@{}", name));
-                }
-                Expr::HashVar(name) => {
-                    self.code.emit(OpCode::Dup);
-                    self.emit_set_named_var(&format!("%{}", name));
-                }
-                Expr::Var(name) => {
-                    self.code.emit(OpCode::Dup);
-                    self.emit_set_named_var(name);
-                }
-                // A slice of a named scalar or hash (`is_named_assign_target`).
-                Expr::Index {
-                    target,
+                    target_slot,
+                    expr_index_assign_emit::IndexAssignFlags {
+                        is_positional: *is_positional,
+                        index_first: false,
+                        concat_append: false,
+                        element_share: false,
+                    },
                     index,
-                    is_positional,
-                    ..
-                } => {
-                    if let Some(name) = self.index_assign_target_name(target) {
-                        let target_slot = self.local_map.get(&name).copied();
-                        self.compile_expr(index);
-                        let name_idx = self.variable_name_constant(&name);
-                        self.emit_index_assign_named(
-                            name_idx,
-                            target_slot,
-                            expr_index_assign_emit::IndexAssignFlags {
-                                is_positional: *is_positional,
-                                index_first: false,
-                                concat_append: false,
-                                element_share: false,
-                            },
-                            index,
-                        );
-                        self.code.mark_compound_store(self.code.ops.len() - 1);
-                    }
-                }
-                // `compile_hyper_assign_through` took every other left side.
-                _ => {}
+                );
+                self.code.mark_compound_store(self.code.ops.len() - 1);
             }
         } else {
             self.compile_expr(left);
@@ -731,7 +653,7 @@ impl Compiler {
                 (left, right)
             };
 
-            if base == "andthen" && reversed {
+            if base == "andthen" && reversed && !Self::andthen_rhs_is_code_literal(eval_right) {
                 let thunked = Expr::AnonSub {
                     body: vec![Stmt::Expr(eval_right.clone())],
                     is_rw: false,
@@ -892,7 +814,7 @@ impl Compiler {
                 Expr::Var(name)
                     if !name.starts_with('=')
                         && !Self::is_desugar_temp_name(name)
-                        && !self.decont_scalar_params.contains(name) =>
+                        && !self.is_bare_param(name) =>
                 {
                     Some(name)
                 }

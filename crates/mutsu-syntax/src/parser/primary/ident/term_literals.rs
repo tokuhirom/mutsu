@@ -841,6 +841,7 @@ pub(in crate::parser) fn begin_value<'a>(
     phaser: impl FnOnce(Vec<Stmt>) -> Expr,
 ) -> PResult<'a, Expr> {
     use crate::parser::stmt::simple::UnitBeginValue;
+    crate::parser::heredoc_timing::check_begin(input, rest, &body)?;
     match crate::parser::stmt::simple::run_unit_begin_value(&body, bare) {
         UnitBeginValue::Ran(value) => Ok((rest, value)),
         UnitBeginValue::Failed(message) => Err(PError::fatal_at(message, input)),

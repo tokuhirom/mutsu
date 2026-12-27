@@ -247,6 +247,12 @@ fn method_decl_body_with_my(
     crate::ast::does_target::mark_does_targets(&name, &mut param_defs, &body);
     crate::ast::slurpy_elems::mark_exposed_slurpies(&mut param_defs, &body);
     traits.take_also(&mut body);
+    crate::parser::heredoc_timing::check_routine(
+        input,
+        rest,
+        return_type.as_deref(),
+        &traits.custom_traits,
+    )?;
     crate::ast::routine_trait::attach(&mut body, traits.source_traits);
     let mut spans = super::super::sub::routine_spans(
         name_span,

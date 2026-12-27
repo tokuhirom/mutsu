@@ -729,7 +729,8 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
     let quote_literal = ["qq", "q", "Q"].iter().any(|word| {
         rest.strip_prefix(word)
             .is_some_and(|r| r.starts_with(['{', '[', '(', '<', '/', '|', '!']))
-    });
+    }) || crate::parser::heredoc_timing::starts_adverbed_quote(rest);
+    crate::parser::heredoc_timing::check_type(rest)?;
     if type_constraint.is_none()
         && !skip_type_for_named_alias
         && !quote_literal
@@ -961,6 +962,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
 
     // Handle literal value parameters: multi sub foo(0), foo(-١), foo(Inf), foo("x")
     if let Some((after_lit, v)) = super::helpers::parse_literal_param_value(rest) {
+        crate::parser::heredoc_timing::check_literal_parameter(rest, after_lit)?;
         // A literal written before a parameter is that parameter's value
         // constraint (`'multi' :$multiness!`, `42 $n`): rakudo makes it a
         // post-constraint the argument is smartmatched against (#20466).
@@ -1275,7 +1277,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
         p.double_slurpy = double_slurpy;
         p.onearg = onearg;
         p.type_constraint = type_constraint;
-        p.code_signature = Some((sig_params, sig_ret));
+        p.code_signature = (!named).then_some((sig_params, sig_ret));
         p.required = required;
         p.optional_marker = opt_marker;
 
@@ -1420,7 +1422,11 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
         let (r, (sig_params, sig_ret)) = super::super::sub::parse_param_list_with_return(r)?;
         let (r, _) = ws(r)?;
         let (r, _) = parse_char(r, ')')?;
-        code_sig = Some((sig_params, sig_ret));
+        // As in Rakudo, the signature behind a named parameter constrains
+        // nothing: `:&c:(Int)` is `:&c`.
+        if !named {
+            code_sig = Some((sig_params, sig_ret));
+        }
         r
     } else {
         rest

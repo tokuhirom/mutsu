@@ -23,7 +23,7 @@ mod plain_number;
 pub use number::{decimal_literal_value, numeric_literal_value};
 pub(in crate::parser) mod quote_adverbs;
 pub mod regex;
-mod source_regions;
+pub(in crate::parser) mod source_regions;
 pub(in crate::parser) mod span_text;
 pub(in crate::parser) mod string;
 pub(in crate::parser) mod sunk_spans;
@@ -360,6 +360,7 @@ pub(super) fn set_original_source(source: &str) {
     });
     fragment_attempts::adopt_lent_attempts();
     LEAKED_REGIONS.with(|r| r.borrow_mut().clear());
+    source_regions::swap_heredoc_bodies(Vec::new());
     trivia_runs::clear();
 }
 
@@ -489,6 +490,7 @@ pub(in crate::parser) fn with_statement_numbering<R>(f: impl FnOnce(&[usize]) ->
 pub(in crate::parser) struct SourceState {
     original: SourceOrigin,
     leaked: Vec<LeakedRegion>,
+    heredoc_bodies: Vec<std::rc::Rc<str>>,
     trivia: trivia_runs::TriviaRuns,
 }
 
@@ -499,6 +501,7 @@ pub(in crate::parser) fn snapshot_source_state() -> SourceState {
     SourceState {
         original,
         leaked,
+        heredoc_bodies: source_regions::heredoc_bodies(),
         trivia: trivia_runs::snapshot(),
     }
 }
@@ -507,6 +510,7 @@ pub(in crate::parser) fn snapshot_source_state() -> SourceState {
 pub(in crate::parser) fn restore_source_state(state: SourceState) {
     ORIGINAL_SOURCE.with(|s| *s.borrow_mut() = state.original);
     LEAKED_REGIONS.with(|r| *r.borrow_mut() = state.leaked);
+    source_regions::swap_heredoc_bodies(state.heredoc_bodies);
     trivia_runs::restore(state.trivia);
 }
 
@@ -708,6 +712,7 @@ pub(in crate::parser) fn term_span(start: &str, end: &str) -> crate::ast::SrcSpa
 // Cost: O(h + w), h = leaked heredoc regions, w = text trimmed.
 fn trimmed_span(start: &str, end: &str, semicolons: bool) -> crate::ast::SrcSpan {
     use crate::ast::SrcSpan;
+    let end = source_regions::end_on_marker_line(start, end).unwrap_or(end);
     let (Some(from), Some(to)) = (source_offset(start), source_offset(end)) else {
         return SrcSpan::NONE;
     };
@@ -1300,6 +1305,7 @@ pub(in crate::parser) fn suspend_unit_state(unit: &mut crate::parser::unit_state
     unit.take(&PRIMARY_MEMO_TLS, HashMap::default());
     unit.take(&ORIGINAL_SOURCE, SourceOrigin::empty());
     unit.take(&LEAKED_REGIONS, Vec::new());
+    source_regions::suspend_unit_state(unit);
     unit.take_cell(&PENDING_SPAN_BASE, None);
     unit.take_cell(&PENDING_LINE_BASE, None);
     trivia_runs::suspend_unit_state(unit);

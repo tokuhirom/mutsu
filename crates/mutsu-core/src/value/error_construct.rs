@@ -457,6 +457,20 @@ impl RuntimeError {
         err
     }
 
+    /// `X::Assignment::ToShaped` -- a flat list assigned to an array of the
+    /// multi-dimensional `shape`.
+    // Cost: O(d), d = dimensions.
+    pub fn assignment_to_shaped(shape: &[usize]) -> Self {
+        let shape = shape
+            .iter()
+            .map(|dim| dim.to_string())
+            .collect::<Vec<_>>()
+            .join(" ");
+        Self::new(format!(
+            "X::Assignment::ToShaped: Assignment to array with shape {shape} must provide structured data"
+        ))
+    }
+
     /// `X::Match::Bool` -- a `Bool` used as a matcher for `grep`/`first`
     /// (`(1,2).grep(True)`, `1,2,3.first($_ == 1)`). `routine` is the dotted
     /// method name Rakudo reports in `.type` (`.grep`, `.first`) regardless

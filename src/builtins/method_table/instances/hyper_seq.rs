@@ -107,14 +107,14 @@ pub(super) static RACE_ROWS: &[MethodRow] = &RACE;
 /// `RaceSeq` reach every other method through `self.List`, but these are
 /// `Mu`'s and see the sequence (`(1..3).hyper.isa(HyperSeq)` is `True`,
 /// `.isa(List)` is `False`).
-const ANSWERS_AS_ITSELF: [&str; 12] = [
+const ANSWERS_AS_ITSELF: [&str; 15] = [
     "WHAT", "^name", "isa", "does", "defined", "DEFINITE", "WHICH", "WHERE", "item", "Bool", "so",
-    "not",
+    "not", "raku", "perl", "can",
 ];
 
 /// Whether a call of `method` on a hyper or race sequence reads the sequence
 /// itself (see [`ANSWERS_AS_ITSELF`]) rather than its `List`.
-// Cost: O(n), n = 12 names.
+// Cost: O(n), n = 15 names.
 pub(crate) fn answers_as_itself(method: &str) -> bool {
     method.starts_with('^') || ANSWERS_AS_ITSELF.contains(&method)
 }
@@ -133,7 +133,7 @@ fn read_by(method: &str) -> Option<HyperRead> {
         | "skip" | "first" | "batch" | "rotor" | "toggle" | "are" | "classify" | "any" | "all"
         | "none" | "one" | "deepmap" | "duckmap" | "nodemap" | "Set" | "SetHash" | "Bag"
         | "BagHash" | "Mix" | "MixHash" | "Hash" | "Map" => HyperRead::Iterator,
-        "sink" | "invert" | "Capture" | "tree" => return None,
+        "sink" | "invert" | "Capture" | "tree" | "raku" | "perl" | "can" => return None,
         _ => HyperRead::List,
     })
 }

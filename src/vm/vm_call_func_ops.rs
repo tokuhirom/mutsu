@@ -413,11 +413,12 @@ impl Interpreter {
         args: &[Value],
         spec: &crate::opcode::NamedArgsSpec,
     ) -> bool {
-        // An out-of-band value for a `:@x!` is no container (those are guarded
+        // An out-of-band value for a `:@x` is no container (those are guarded
         // below), so only the binder can judge it. A user-typed or coercing
         // parameter the light bind cannot take is refused here: past this
         // point the named values have lost their names.
-        let refused = super::vm_light_aggregate_params::has_light_named_aggregate(cf)
+        let refused = super::vm_light_aggregate_params::spec_names_light_aggregate(cf, spec)
+            || !super::vm_light_aggregate_params::light_named_aggregates_admitted(cf, args)
             || cf.named_call_plan.as_deref().is_some_and(|plan| {
                 !self.light_nominal_named_args_admitted(cf, plan, args, Some(spec))
             })

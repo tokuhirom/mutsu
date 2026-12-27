@@ -618,6 +618,18 @@ pub(crate) fn native_split_function(args: &[Value]) -> Option<Result<Value, Runt
         )));
     }
 
+    // An adverb that holds an object asks its `Bool`.
+    let asks_an_object = |arg: &Value| match arg.view() {
+        ValueView::Pair(_, value) => matches!(
+            value.view(),
+            ValueView::Instance { .. } | ValueView::Package(_)
+        ),
+        _ => false,
+    };
+    if args.iter().any(asks_an_object) {
+        return None;
+    }
+
     let splitter = positional[0];
     let target = positional[1];
     if positional.len() > 2 {

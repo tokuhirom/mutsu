@@ -58,6 +58,15 @@ impl Interpreter {
                     let params = defs.iter().map(|pd| pd.name.clone()).collect();
                     return (params, defs);
                 }
+                // rakudo makes the routine of a metaoperator of `|args`.
+                if crate::runtime::undeclared_routines::takes_any_arguments(name.as_str()) {
+                    let args = ParamDef {
+                        slurpy: true,
+                        sigilless: true,
+                        ..ParamDef::blank("args".to_string())
+                    };
+                    return (Vec::new(), vec![args]);
+                }
                 if let Some(arity) = crate::runtime::accessors::inferred_operator_arity(name.as_str()) {
                     let params = (0..arity).map(|i| format!("arg{}", i)).collect();
                     return (params, Vec::new());

@@ -88,6 +88,7 @@ pub fn installed() -> bool {
 /// [`ParseHooks::validate_regex`]; `Ok` with no runtime.
 // Cost: the regex engine's parse of `pattern`.
 pub fn validate_regex(pattern: &str) -> Result<(), ParseFailure> {
+    crate::regex_tree::boundary::refuse_unrecognized(pattern)?;
     match HOOKS.get() {
         Some(h) => (h.validate_regex)(pattern),
         None => Ok(()),
@@ -97,6 +98,7 @@ pub fn validate_regex(pattern: &str) -> Result<(), ParseFailure> {
 /// [`ParseHooks::validate_regex_declaration`]; `Ok` with no runtime.
 // Cost: the regex engine's parse of `pattern`.
 pub fn validate_regex_declaration(pattern: &str, has_sym: bool) -> Result<(), ParseFailure> {
+    crate::regex_tree::boundary::refuse_unrecognized(pattern)?;
     match HOOKS.get() {
         Some(h) => (h.validate_regex_declaration)(pattern, has_sym),
         None => Ok(()),

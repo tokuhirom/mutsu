@@ -7,6 +7,7 @@ use crate::ast::scope_scan::is_code_object;
 use crate::ast::{BinaryForm, Expr, ParamDef, Stmt};
 use crate::ast_visit::{NameKind, Visit, walk_expr, walk_stmt};
 use crate::parser::{contains_whatever, is_whatever, should_wrap_whatevercode};
+use crate::rakuast::compound::expansion::reversed_assign_base;
 use crate::regex_tree::RegexNode;
 use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
@@ -189,6 +190,11 @@ fn contains_hyperwhatever(expr: &Expr) -> bool {
         e if crate::parser::is_frozen_whatever(e) => false,
         Expr::Grouped(inner) => contains_hyperwhatever(inner),
         Expr::AssignExpr { expr, .. } => contains_hyperwhatever(expr),
+        Expr::CompoundAssign {
+            target, op, rhs, ..
+        } if reversed_assign_base(op).is_some() => {
+            contains_hyperwhatever(target) || contains_hyperwhatever(rhs)
+        }
         Expr::CompoundAssign { op, rhs, .. } => {
             crate::parser::compound_source_primes(op, rhs) && contains_hyperwhatever(rhs)
         }
@@ -247,6 +253,9 @@ pub fn count_whatever(expr: &Expr) -> usize {
         // A bare `*` target joins the RHS's priming scope only when the RHS
         // primes too: `* += *` is arity 2. `* += 1` alone keeps its own
         // one-parameter expansion (`build_compound_assign_expr`).
+        Expr::CompoundAssign {
+            target, op, rhs, ..
+        } if reversed_assign_base(op).is_some() => count_whatever(target) + count_whatever(rhs),
         Expr::CompoundAssign {
             target, op, rhs, ..
         } => {

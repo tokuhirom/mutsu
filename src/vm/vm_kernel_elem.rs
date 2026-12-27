@@ -113,7 +113,8 @@ pub(super) fn core_subscript_answers(interp: &Interpreter, positional: bool) -> 
         })
 }
 
-pub(super) use super::vm_kernel_elem_node::{array_node_served, with_plain_array_node};
+pub(super) use super::vm_element_cell::array_node_served;
+pub(super) use super::vm_kernel_elem_node::with_plain_array_node;
 
 /// The identity of the array node the slot holds, when the lane serves it:
 /// the kernel entry compares a stored array against every other element
