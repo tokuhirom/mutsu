@@ -59,7 +59,7 @@ pub(super) use grammar_module::{
 };
 pub(in crate::parser) use package_decl::package_decl;
 pub(super) use package_decl::{module_stmt, package_decl_my, package_stmt, unit_module_stmt};
-pub(super) use package_syntax::require_block;
+pub(super) use package_syntax::{refuse_pseudo_package, require_block};
 pub(super) use proto_decl::{
     proto_decl, proto_decl_scoped, proto_method_after_keyword, proto_sub_after_keyword,
 };

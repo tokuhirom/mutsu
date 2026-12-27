@@ -498,7 +498,8 @@ fn block_of_keyword<'a>(input: &'a str, rest: &'a str) -> Result<&'a str, PError
     let (next, _) = ws(rest)?;
     let spaced = next.len() < rest.len() || next.is_empty();
     let name = &input[..input.len() - rest.len()];
-    if spaced && !super::is_declared_symbol_name(name) && !next.starts_with(['{', '-', '<', '=']) {
+    let operand = !next.starts_with("->") && next.starts_with(['{', '-', '<', '=']);
+    if spaced && !super::is_declared_symbol_name(name) && !operand {
         return Err(crate::parser::stmt::missing_block_error(None, next));
     }
     Ok(next)

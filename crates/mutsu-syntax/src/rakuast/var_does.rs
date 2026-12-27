@@ -57,6 +57,23 @@ pub(super) fn split(
     )))
 }
 
+/// `declaration` (lowered without its roles) with each of `roles` as a trait,
+/// for a unit that declares its own `trait_mod:<does>`.
+// Cost: O(n), n = size of the roles.
+pub(super) fn lower_traits(
+    names: &NameScope,
+    node: &RakuAstNode,
+    mut declaration: Stmt,
+    roles: &[RakuAstNode],
+) -> Result<Stmt, ParseFailure> {
+    for role in roles {
+        let written = super::type_lower::type_constraint(names, node, role)?;
+        let role = lower_expr(names, role)?;
+        declaration = crate::ast::var_does::as_trait(declaration, &written, role, None);
+    }
+    Ok(declaration)
+}
+
 /// The parser's expansion of `declaration` (lowered without its role) mixed
 /// with `roles`.
 // Cost: O(n), n = size of the declaration and the role.

@@ -372,7 +372,9 @@ fn parse_sub_decl_with_slurpy_code_param() {
     assert_eq!(stmts.len(), 1);
     if let Stmt::SubDecl { param_defs, .. } = &stmts[0] {
         assert_eq!(param_defs.len(), 1);
-        assert!(param_defs[0].slurpy);
+        // Rakudo reads `*&block` as `&block`: `.signature.raku` is `:(&block)`.
+        assert!(!param_defs[0].slurpy);
+        assert_eq!(param_defs[0].name, "&block");
     } else {
         panic!("expected SubDecl");
     }

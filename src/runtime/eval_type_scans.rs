@@ -11,7 +11,7 @@
 use super::*;
 use crate::ast::{ParamDef, Stmt};
 use crate::value::HostValueExt;
-use crate::ast_visit::{Visit, walk_expr, walk_param, walk_stmt, walk_stmts};
+use crate::ast_visit::{Visit, walk_expr, walk_param, walk_signature_decl, walk_stmt, walk_stmts};
 
 /// The signatures a statement introduces for its own body.
 fn stmt_signatures(stmt: &Stmt) -> Vec<&[ParamDef]> {
@@ -145,6 +145,12 @@ impl<'ast> Visit<'ast> for TypeDecls<'_> {
         self.collect_declared(stmt);
         walk_stmt(self, stmt);
     }
+
+    fn visit_signature_decl(&mut self, declaration: &'ast crate::ast::SignatureDecl) {
+        let captured = crate::rakuast::signature_expand::captured_names(declaration);
+        self.out.types.extend(captured);
+        walk_signature_decl(self, declaration);
+    }
 }
 
 impl TypeDecls<'_> {
@@ -254,6 +260,13 @@ impl TypeDecls<'_> {
             {
                 insert_declared_name(&mut out.types, name);
             }
+            // `my ::T $x` declares the captured type `T`.
+            Stmt::VarDecl {
+                type_constraint: Some(tc),
+                ..
+            } if let Some(captured) = crate::qualified::type_capture_name(tc) => {
+                out.types.insert(captured.to_string());
+            }
             // `require M <T>` declares each sigil-less name it lists when the
             // unit is compiled; the import binds it when the statement runs.
             Stmt::Expr(expr) => {
@@ -316,6 +329,9 @@ pub(super) struct SubParamTypes<'a> {
     /// actually names a type: a unit whose routines constrain nothing (or that
     /// has none) never pays for it (#12026).
     pub(super) declared: std::cell::OnceCell<DeclaredTypes>,
+    /// The part of `declared` the unit itself writes, which no module source is
+    /// read for.
+    pub(super) own: std::cell::OnceCell<DeclaredTypes>,
     pub(super) captures: Captures,
     pub(super) error: Option<RuntimeError>,
 }
@@ -325,7 +341,6 @@ impl SubParamTypes<'_> {
         let Stmt::SubDecl {
             param_defs,
             return_type,
-            body,
             ..
         } = stmt
         else {
@@ -336,15 +351,61 @@ impl SubParamTypes<'_> {
             return Ok(());
         }
         let in_scope: HashSet<String> = self.captures.names.iter().cloned().collect();
-        let d = self
+        // The names a module declares can only accept a plain type name: most
+        // signatures name core types, or the unit's own, and pass without them.
+        // A parameterized name is refused when a module declares its base as a
+        // plain class, and a qualified one is looked up in the packages.
+        let plain = |name: &str| !name.contains('[') && !crate::qualified::is_qualified_str(name);
+        if param_defs
+            .iter()
+            .filter_map(|p| p.type_constraint.as_deref())
+            .all(plain)
+        {
+            let own = self
+                .own
+                .get_or_init(|| {
+                let decls = TypeDecls {
+                    harvest: None,
+                    out: DeclaredTypes::default(),
+                };
+                scan(decls, self.unit).out
+            });
+            if self
+                .validate_against(stmt, own, &in_scope)
+                .is_ok()
+            {
+                return Ok(());
+            }
+        }
+        let declared = self
             .declared
             .get_or_init(|| self.interp.eval_declared_types(self.unit));
+        self.validate_against(stmt, declared, &in_scope)
+    }
+
+    /// [`Self::validate_sub`] with `d` as the types that are declared.
+    // Cost: O(p), p = parameters of the sub.
+    fn validate_against(
+        &self,
+        stmt: &Stmt,
+        d: &DeclaredTypes,
+        in_scope: &HashSet<String>,
+    ) -> Result<(), RuntimeError> {
+        let Stmt::SubDecl {
+            param_defs,
+            return_type,
+            body,
+            ..
+        } = stmt
+        else {
+            return Ok(());
+        };
         self.interp.validate_param_type_constraints(
             param_defs,
             &d.types,
             &d.packages,
             &d.classes,
-            &in_scope,
+            in_scope,
         )?;
         let via_trait = crate::ast::routine_trait::return_type_is_trait(body);
         self.interp.validate_return_type_constraint(
@@ -352,7 +413,7 @@ impl SubParamTypes<'_> {
             param_defs,
             &d.types,
             via_trait,
-            &in_scope,
+            in_scope,
         )
     }
 }
@@ -545,6 +606,8 @@ pub(super) struct TypeArgs<'a> {
     /// The `is` traits a handler of the unit takes, which name no parent.
     /// `None` when what `is Foo` means on a class is not known.
     class_traits: Option<HashSet<String>>,
+    /// The unit declares a `trait_mod:<does>` above, which may take a class.
+    takes_does: bool,
     /// The classes and roles the walk is in, innermost last.
     enclosing: Vec<Symbol>,
     /// The classes a role met so far `hides`: it names each after `does` as
@@ -630,6 +693,7 @@ impl<'a> TypeArgs<'a> {
             plain_classes: HashSet::new(),
             plain_aliases: std::collections::HashMap::new(),
             class_traits: None,
+            takes_does: false,
             enclosing: Vec::new(),
             hidden_by_roles: HashSet::new(),
             captures: Captures::default(),
@@ -943,11 +1007,23 @@ impl<'a> TypeArgs<'a> {
                 && !self.captures.contains(base)
                 && self.interp.types.names_a_class(base)
         };
-        if is_class {
+        if is_class && !self.takes_does && !self.interp.reaches_does_handler() {
             self.report(UndeclaredType::NotComposable {
                 composer: base.to_string(),
                 target: crate::value::user_facing_type_name(target.as_str()).into_owned(),
             });
+        }
+    }
+
+    /// Judges the role of `my $x does Foo`, whose steps
+    /// `ast::var_does::expand` makes.
+    // Cost: O(1), besides `check_role`.
+    fn check_variable_role(&mut self, steps: &[Stmt]) {
+        if let [Stmt::VarDecl { .. }, Stmt::Expr(Expr::Binary { op, right, .. }), ..] = steps
+            && matches!(op, crate::token_kind::TokenKind::Ident(word) if word == "does")
+            && let Expr::BareWord(role) = right.as_ref()
+        {
+            self.check_role(crate::sym!("a variable"), role);
         }
     }
 
@@ -1158,6 +1234,9 @@ impl<'a> TypeArgs<'a> {
                     }
                 }
             }
+            Stmt::SubDecl { name, .. } if *name == crate::sym!("trait_mod:<does>") => {
+                self.takes_does = true;
+            }
             Stmt::TrustsDecl { name } => {
                 self.check_declared(name.as_str(), UndeclaredType::Return);
             }
@@ -1178,8 +1257,12 @@ impl<'a> TypeArgs<'a> {
                 is_embedded,
                 is_our,
                 is_my,
+                unknown_traits,
                 ..
             } => {
+                for (_, role, _) in unknown_traits.iter().filter(|(kind, ..)| kind == "does") {
+                    self.check_role(crate::sym!("an attribute"), role);
+                }
                 if let Some(tc) = type_constraint {
                     let declarator = match (is_embedded, is_our, is_my) {
                         (true, _, _) => "HAS",
@@ -1228,6 +1311,7 @@ impl<'ast> Visit<'ast> for TypeArgs<'_> {
         }
         // A desugared group declares in the scope it stands in.
         if let crate::ast::sequence!(stmts) = stmt {
+            self.check_variable_role(stmts);
             walk_stmts(self, stmts);
             return;
         }
@@ -1296,6 +1380,17 @@ impl<'ast> Visit<'ast> for TypeArgs<'_> {
             self.package_depth -= 1;
             self.end_scope(|v| &mut v.packaged, mark);
         }
+    }
+
+    /// The types a declaration captures (`my (::T $x, T $y)`) are declared in
+    /// the scope around it, from its own later elements on.
+    fn visit_signature_decl(&mut self, declaration: &'ast crate::ast::SignatureDecl) {
+        for name in crate::rakuast::signature_expand::captured_names(declaration) {
+            if self.visible.insert(name.clone()) {
+                self.lexical.push(name);
+            }
+        }
+        walk_signature_decl(self, declaration);
     }
 
     fn visit_expr(&mut self, expr: &'ast Expr) {

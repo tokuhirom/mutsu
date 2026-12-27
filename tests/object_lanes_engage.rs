@@ -319,10 +319,23 @@ fn elements_nothing_shares_leave_their_containers() {
 #[cfg(feature = "jit")]
 fn an_arithmetic_default_does_not_keep_a_sub_out_of_the_tier() {
     let (entries, unhandled) = tier_outcomes(
-        "my $eps = 0.25; my $hits = 0; \
+        "my $eps = 0.25e0; my $hits = 0; \
          sub near($x, :tol(:$tolerance) = 2 * $eps) { $x.abs <= $tolerance } \
-         for ^2000 { $hits++ if near(0.5) }; say $hits",
+         for ^2000 { $hits++ if near(0.5e0) }; say $hits",
     );
     assert!(entries > 1500, "{entries} compiled runs");
     assert_eq!(unhandled, 0);
+}
+
+/// `.values` and its like hand out element containers on an array, which kept
+/// a `Match` off the lane as well.
+#[test]
+fn a_matchs_captures_are_listed_by_the_lane() {
+    let code = r#"
+grammar G { token TOP { <x> }; token x { \d+ } }
+sub f($/) { my $n = 0; for ^100 { $n += $/.values.elems + $/.pairs.elems }; $n }
+die unless f(G.parse("12")) == 200;
+"#;
+    let calls = outcome(code, "callmethod:match-lane");
+    assert!(calls >= 195, "only {calls} of 200 calls took the lane");
 }

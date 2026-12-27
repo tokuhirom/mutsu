@@ -331,6 +331,25 @@ impl Compiler {
         Some(format!("{}::{member}", frame.lexical_package(head)?))
     }
 
+    /// Seed the compile of an `EVAL` with the lexical packages (`my class O`,
+    /// `my module M`) around it, spelling and storage name: `O::I` in the unit
+    /// names a member of that storage.
+    // Cost: O(p), p = `packages`.
+    pub fn seed_outer_lexical_packages(
+        &mut self,
+        packages: impl IntoIterator<Item = (String, String)>,
+    ) {
+        let mut packages = packages.into_iter().peekable();
+        if packages.peek().is_none() {
+            return;
+        }
+        let mut frame = super::lex_scope::ScopeFrame::new();
+        for (name, storage) in packages {
+            frame.note_lexical_package(&name, storage);
+        }
+        self.declaring_scopes.push(std::rc::Rc::new(frame));
+    }
+
     /// Declare, in the unit's root scope, the types a declaration composed
     /// on its own at parse time sees around it: spelling and registered name.
     // Cost: O(t), t = `types`.

@@ -162,8 +162,10 @@ impl Interpreter {
                     && *t != "cached"
                     && !matches!(t.as_str(), "native" | "symbol" | "nativeconv" | "encoded")
             }) {
-                let has_trait_mod = *has_trait_mod
-                    .get_or_insert_with(|| self.has_trait_mod_handler("trait_mod:<is>"));
+                let does = crate::ast::routine_trait::does_type(trait_name).is_some();
+                let has_trait_mod = does
+                    || *has_trait_mod
+                        .get_or_insert_with(|| self.has_trait_mod_handler("trait_mod:<is>"));
                 if !has_trait_mod {
                     if !crate::runtime::unknown_traits::is_user_routine_trait(trait_name) {
                         continue;
@@ -183,6 +185,11 @@ impl Interpreter {
                     Some(arg) => Some(self.vm_eval_block_value(&[Stmt::Expr(arg.clone())])?),
                     None => None,
                 };
+                if crate::ast::routine_trait::does_type(trait_name).is_some() {
+                    let role = trait_arg_val.unwrap_or(Value::NIL);
+                    self.apply_routine_does_trait(val.clone(), role, &trait_dynamics)?;
+                    continue;
+                }
                 let type_obj = self.resolve_type_object(trait_name);
                 let mut args = vec![val.clone()];
                 if let Some(type_val) = type_obj {

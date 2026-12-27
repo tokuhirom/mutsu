@@ -25,6 +25,7 @@ mod pragma_args;
 mod refused_variable;
 mod shape_suffix;
 pub(in crate::parser::stmt) use refused_variable::refusal;
+mod signature_literal;
 mod type_arg_decl;
 mod unreadable;
 mod use_decl;

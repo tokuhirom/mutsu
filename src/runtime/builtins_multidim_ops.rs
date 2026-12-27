@@ -25,6 +25,27 @@ pub(super) fn multidim_empty_list() -> Value {
     )
 }
 
+/// `@a[1;**]` of an array without a shape: each dimension is read as an `Int`,
+/// which a `HyperWhatever` has not.
+// Cost: O(d), d = the dimensions.
+pub(crate) fn refuse_open_dimension(target: &Value, dims: &[Value]) -> Result<(), RuntimeError> {
+    let is_open = |dim: &Value| matches!(dim.view(), ValueView::HyperWhatever);
+    let refused = dims.len() > 1
+        && dims.iter().any(is_open)
+        && target.with_deref(|v| {
+            let items = v.descalarize();
+            matches!(items.view(), ValueView::Array(..))
+                && !crate::runtime::utils::is_shaped_array(items)
+        });
+    if !refused {
+        return Ok(());
+    }
+    Err(RuntimeError::typed_msg(
+        "X::Multi::NoMatch",
+        "Cannot resolve caller Int(HyperWhatever:D: ); none of these signatures matches:\n    (Mu:U \\v:: *%_)",
+    ))
+}
+
 /// What a plain (non-negated) `:v`/`:k`/`:p` adverb reports for a missing
 /// leaf. Two things decide it: WHICH kind of "missing" it is, and the
 /// language version in effect.
@@ -244,6 +265,7 @@ impl Interpreter {
                 }
             })
             .collect();
+        refuse_open_dimension(target, &indices)?;
         let mut resolved = Vec::with_capacity(indices.len());
         // Read through a `ContainerRef`/`Scalar` so the WhateverCode length probe
         // (`match current { Array => len }`) sees the real container.

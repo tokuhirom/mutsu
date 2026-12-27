@@ -262,6 +262,34 @@ pub(super) fn deprecated_message(name: &str) -> Option<&str> {
     name.strip_prefix("DEPRECATED:")
 }
 
+/// The `Trait::Does` of the type spelled `role`.
+// Cost: O(n), n = length of the spelling.
+pub(super) fn does_node(names: &NameScope, role: &str) -> Result<RakuAstNode, ParseFailure> {
+    Ok(RakuAstNode {
+        origin: Default::default(),
+        class: RakuAstClass::TraitDoes,
+        fields: vec![super::view::node_field(
+            None,
+            super::type_build::build_type_node(names, role)?,
+        )],
+    })
+}
+
+/// The parser's `custom_traits` entry of a routine's or a parameter's
+/// `Trait::Does`.
+// Cost: O(n), n = size of the type node.
+pub(super) fn lower_does(
+    names: &NameScope,
+    owner: &RakuAstNode,
+    t: &RakuAstNode,
+) -> Result<(String, Option<Expr>), ParseFailure> {
+    let role = super::lower::named_child_or_positional(t)?;
+    Ok(crate::ast::routine_trait::does_entry(
+        &super::type_lower::type_constraint(names, owner, role)?,
+        super::lower::lower_expr(names, role)?,
+    ))
+}
+
 /// Lower a `Trait::Is` that names a plain custom trait into the parser's
 /// `custom_traits` entry; `None` for a name the parser would not leave there.
 // Cost: O(n + a), n = type name length, a = size of the argument.

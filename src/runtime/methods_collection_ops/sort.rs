@@ -765,11 +765,7 @@ impl Interpreter {
                     ));
                 }
                 // For blocks/closures, 0 params means implicit $_ (1-arity mapper).
-                Ok(if data.params.is_empty() {
-                    1
-                } else {
-                    data.params.len()
-                })
+                Ok(crate::runtime::builtins_collection_extrema::key_or_comparator(&data.params, &data.param_defs))
             }
             ValueView::Routine { .. } => {
                 let (params, param_defs) = self.callable_signature(c);
@@ -782,7 +778,7 @@ impl Interpreter {
                         "sort requires a callable with at least 1 parameter".to_string(),
                     ));
                 }
-                Ok(params.len())
+                Ok(crate::runtime::builtins_collection_extrema::key_or_comparator(&params, &param_defs))
             }
             _ => Ok(1),
         }
