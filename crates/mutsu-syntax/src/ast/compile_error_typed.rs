@@ -293,3 +293,27 @@ pub fn heredoc_name_message(class_name: &str, symbol: &str) -> Option<String> {
     };
     Some(crate::word_wrap::naive_word_wrap(&text, 72))
 }
+
+/// The message of `X::Syntax::Regex::SolitaryModifier` for `modifiers`, joined
+/// with blanks.
+// Cost: O(n), n = length of the message.
+pub fn solitary_modifier_message(modifiers: &str, plural: bool, branch: bool) -> String {
+    let (s, does, itself, it) = if plural {
+        ("s", "do", "themselves", "them")
+    } else {
+        ("", "does", "itself", "it")
+    };
+    let rest = if branch {
+        format!(
+            ", so this branch would match the empty string. To apply {it} to every branch, put \
+             the branches in a group: {modifiers} [ ... ]"
+        )
+    } else {
+        ".".to_string()
+    };
+    let text = format!(
+        "Null regex not allowed. The regex modifier{s} {modifiers} {does} not match anything by \
+         {itself}{rest}"
+    );
+    crate::word_wrap::naive_word_wrap(&text, 72)
+}
