@@ -74,7 +74,7 @@ pub(crate) mod lexical_tokens;
 pub(crate) mod resolution_caches;
 mod resolution_call_by_name;
 mod resolution_call_sub;
-mod assumed_args;
+pub(crate) mod assumed_args;
 mod lexical_family_dispatcher;
 mod proto_arity_refusal;
 mod resolution_deferral;

@@ -1452,6 +1452,26 @@ impl Compiler {
                     sugar: *sugar,
                 });
             }
+            // `&f.assuming($a)` holds `$a` itself (`primed_args.rs`).
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier,
+                quoted: false,
+                sugar,
+            } if *name == crate::sym!("assuming")
+                && let Some(primers) = self.primers_with_containers(args) =>
+            {
+                self.compile_expr(&Expr::MethodCall {
+                    target: target.clone(),
+                    name: *name,
+                    args: primers,
+                    modifier: *modifier,
+                    quoted: false,
+                    sugar: *sugar,
+                });
+            }
             // `.value++ for %h.sort`: the Pairs share the values' containers.
             Expr::MethodCall {
                 target,
