@@ -99,6 +99,7 @@ pub(super) fn reads_type_objects(method: Symbol) -> bool {
             | "tail"
             | "skip"
             | "pick"
+            | "pickpairs"
             | "roll"
             | "rotate"
             | "combinations"
@@ -119,6 +120,8 @@ pub(super) fn reads_type_objects(method: Symbol) -> bool {
         method,
         "samecase"
             | "samemark"
+            | "samespace"
+            | "extension"
             | "starts-with"
             | "ends-with"
             | "contains"
@@ -172,7 +175,7 @@ fn reading(method: Symbol, at: usize, invocant: Invocant) -> Option<Reading> {
     }
     if crate::sym_in!(method, "head" | "words" | "lines" | "round") {
         Some(Number(&["Real"]))
-    } else if crate::sym_in!(method, "exp" | "log" | "atan2") {
+    } else if crate::sym_in!(method, "exp" | "log" | "atan2" | "pickpairs") {
         Some(Number(&["Numeric"]))
     } else if crate::sym_in!(method, "tail") {
         // The iterator of a `List` or an `Array` reads the count once more.
@@ -207,7 +210,7 @@ fn reading(method: Symbol, at: usize, invocant: Invocant) -> Option<Reading> {
         Some(Text)
     } else if crate::sym_in!(
         method,
-        "batch" | "chomp" | "samecase" | "samemark" | "starts-with" | "ends-with" | "subbuf"
+        "batch" | "chomp" | "samecase" | "samemark" | "samespace" | "extension" | "starts-with" | "ends-with" | "subbuf"
             | "subst" | "comb"
     ) {
         Some(Refused)

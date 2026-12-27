@@ -132,7 +132,7 @@ fn contains_dispatch_leaf_seen(
 fn is_typed_aggregate(value: &Value) -> bool {
     matches!(value.view(), ValueView::Array(..) | ValueView::Hash(_))
         && crate::runtime::embedded_container_type_info(value)
-            .is_some_and(|info| !matches!(info.value_type.as_str(), "" | "Any" | "Mu"))
+            .is_some_and(|info| !info.value_type.is_empty())
 }
 
 /// Whether `value` is a *container* holding a leaf whose `.raku` needs method

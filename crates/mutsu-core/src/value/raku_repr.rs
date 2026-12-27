@@ -1229,7 +1229,10 @@ fn raku_value_node(v: &Value) -> String {
                     map.declared_type.as_deref(),
                 );
                 let inner = parts.join(", ");
-                if inner.is_empty() {
+                if map.value_type.as_deref() == Some("Mu") && map.key_type.as_deref() == Some("Any")
+                {
+                    format!(":{{{inner}}}")
+                } else if inner.is_empty() {
                     format!("(my {} %{})", value_type, key_suffix)
                 } else {
                     format!("(my {} %{} = {})", value_type, key_suffix, inner)

@@ -195,6 +195,8 @@ impl Interpreter {
                 named.name_attribute_container(Some(target_var));
                 named
                     .with_deref(|v| match v.view() {
+                        // A shaped array names no variable.
+                        ValueView::Array(_, crate::value::ArrayKind::Shaped) => None,
                         ValueView::Array(data, _) => {
                             data.descriptor_name.as_ref().map(|s| s.to_string())
                         }
