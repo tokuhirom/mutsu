@@ -113,6 +113,7 @@ impl Interpreter {
             self.shaped_subscript(&target, &dims)?;
             dims
         } else {
+            crate::runtime::builtins_multidim_ops::refuse_open_dimension(&target, &dims)?;
             dims
         };
 
