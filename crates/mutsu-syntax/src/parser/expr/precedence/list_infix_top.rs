@@ -92,6 +92,7 @@ fn item_expr_inner(input: &str, mode: ExprMode, allow_assign: bool) -> PResult<'
         item_expr(after_q, super::ternary::then_branch_mode(mode))
     })
     .map_err(|err| {
+        let err = super::term_adverb::of_second_part(after_q, err);
         enrich_expected_error(err, "expected then-expression after '??'", after_q.len())
     })?;
     // A bare identifier in then-position is usually the head of a listop call
@@ -115,6 +116,8 @@ fn item_expr_inner(input: &str, mode: ExprMode, allow_assign: bool) -> PResult<'
         .map_err(|err| ternary_missing_bang_bang_error(after_then, err, after_then.len()))?;
     let (after_bang, _) = ws(after_bang)?;
     let (rest, else_expr) = item_expr_inner(after_bang, mode, false).map_err(|err| {
+        let then_text = &after_q[..after_q.len() - after_then.len()];
+        let err = super::term_adverb::of_conditional(then_text, after_bang, err);
         enrich_expected_error(err, "expected else-expression after '!!'", after_bang.len())
     })?;
     // Only a LOOSE assignment is an error here; the mutating method call `.=` is

@@ -89,12 +89,14 @@ impl Interpreter {
         // for `leave_routine_package` to restore.
         let statics = if self.lexicals.class_has_package_lexicals(&cf.package) {
             let mut shadowed = Vec::new();
-            // The parameters are bound already, and are nearer.
-            self.inject_class_body_statics_saving_except(
-                &cf.package,
-                &mut shadowed,
-                &cf.param_name_syms,
-            );
+            // The parameters are bound already, and are nearer; so are the
+            // leaves of a rename or a sub-signature (`:l(:$low)`).
+            let bound = if cf.param_defs.iter().any(|pd| pd.sub_signature.is_some()) {
+                std::borrow::Cow::Owned(signature_syms(cf))
+            } else {
+                std::borrow::Cow::Borrowed(&cf.param_name_syms[..])
+            };
+            self.inject_class_body_statics_saving_except(&cf.package, &mut shadowed, &bound);
             Some(shadowed.into_boxed_slice())
         } else {
             None
@@ -916,4 +918,15 @@ impl Interpreter {
             })
         })
     }
+}
+
+/// Every name the signature of `cf` binds, those in sub-signatures included.
+// Cost: O(p), p = the parameters, sub-signatures included.
+fn signature_syms(cf: &CompiledFunction) -> Vec<crate::symbol::Symbol> {
+    let mut names = std::collections::HashSet::new();
+    for pd in cf.param_defs.iter() {
+        crate::compile_shared::collect_sub_signature_names(&pd.sub_signature, &mut names);
+    }
+    let nested = names.iter().map(|name| crate::symbol::Symbol::intern(name));
+    cf.param_name_syms.iter().copied().chain(nested).collect()
 }

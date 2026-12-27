@@ -478,6 +478,13 @@ pub(crate) fn place_declared(err: &mut RuntimeError, source: &str, name: &str) {
 /// them apart only for `constant x = BEGIN …`, where the `BEGIN` raised it.
 // Cost: O(s), s = length of `source`.
 pub(crate) fn place_begin_time(err: &mut RuntimeError, source: &str) {
+    place_word(err, source, &["BEGIN", "CHECK", "constant"]);
+}
+
+/// `err` at the one of `words` on its line that introduces what raised it.
+/// Several of them are told apart only as [`place_begin_time`] says.
+// Cost: O(s), s = length of `source`.
+pub(crate) fn place_word(err: &mut RuntimeError, source: &str, words: &[&str]) {
     let Some(exception) = err.exception.as_deref().cloned() else {
         return;
     };
@@ -496,7 +503,7 @@ pub(crate) fn place_begin_time(err: &mut RuntimeError, source: &str) {
             && before.matches('"').count() % 2 == 0
             && before.matches('\'').count() % 2 == 0
     };
-    let mut places: Vec<usize> = ["BEGIN", "CHECK", "constant"]
+    let mut places: Vec<usize> = words
         .iter()
         .flat_map(|word| text.match_indices(word).filter(|(at, word)| is_word(*at, word)))
         .map(|(at, _)| at)
@@ -514,6 +521,34 @@ pub(crate) fn place_begin_time(err: &mut RuntimeError, source: &str) {
         _ => return,
     };
     place(err, &exception, source, start + at);
+}
+
+/// Whether `err` is about a variable declared nowhere, written ahead of what
+/// raised `raised` at compile time or in that very statement: rakudo stops at
+/// the variable as it reads it, so nothing behind it has run.
+// Cost: O(s), s = length of `source`.
+pub(crate) fn is_undeclared_ahead(
+    err: &RuntimeError,
+    raised: &RuntimeError,
+    source: &str,
+) -> bool {
+    if !err.message.contains("Variable '") || !err.message.contains("' is not declared") {
+        return false;
+    }
+    let shown_at = |err: &RuntimeError| {
+        if let Some(pos) = err.parse_pos() {
+            return source.char_indices().nth(pos).map(|(at, _)| at);
+        }
+        let (before, after) = (err.pre_context()?, err.post_context()?);
+        let start = line_offset(source, err.line()?);
+        let line = source[start..].lines().next()?;
+        let at = line.find(&format!("{before}{after}"))?;
+        Some(start + at + before.len())
+    };
+    let (Some(variable), Some(raised)) = (shown_at(err), shown_at(raised)) else {
+        return false;
+    };
+    variable < raised || !source[raised..variable].contains([';', '\n'])
 }
 
 /// The byte offset at which the 1-based `line` of `source` starts.

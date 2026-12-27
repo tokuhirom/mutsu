@@ -95,6 +95,11 @@ pub(crate) struct OurVarTable {
     literal_members: ShardedMap<String, Value>,
     /// Whether a package's constant was stored (`P::\x`). Never reset.
     has_package_terms: bool,
+    /// The keys (`P::\x`, `\x`) of the constants that several scopes of a
+    /// package declare. Code reads its own scope's; the entry is the one that
+    /// ran last, which only the package's name reaches (`P::x`, `OUR::x`).
+    /// Append-only.
+    repeated_terms: Arc<FxHashSet<Symbol>>,
 }
 
 /// The prefix of a key of `OurVarTable::deleted_variables`; no name starts so.
@@ -212,6 +217,13 @@ impl OurVarTable {
     // Cost: O(1).
     pub(crate) fn is_term_key(&self, key: Symbol) -> bool {
         self.term_keys.contains(&key)
+    }
+
+    /// Whether `key` holds a constant that a bare word does not mean: see
+    /// `repeated_terms`.
+    // Cost: O(1).
+    pub(crate) fn is_repeated_term(&self, key: Symbol) -> bool {
+        !self.repeated_terms.is_empty() && self.repeated_terms.contains(&key)
     }
 
     // Cost: O(1).
@@ -384,6 +396,42 @@ impl Interpreter {
     }
 
 
+    /// Store `value` under `key` as a constant that another scope of the
+    /// package declares too (`OurVarTable::repeated_terms`).
+    // Cost: O(|key|) plus the table write.
+    pub(crate) fn our_table_insert_repeated_term(&self, key: String, value: Value) {
+        let key_sym = Symbol::intern(&key);
+        self.lexicals.our_table_mark_repeated_term(key_sym);
+        self.our_table_insert(key, value);
+    }
+
+    /// Whether the store entry `key` (`P::x`) is what a bare `x` means in the
+    /// code of `P`: there is one, and it is no constant of several scopes.
+    // Cost: O(1).
+    pub(crate) fn bare_name_is_our_var(&self, key: &str) -> bool {
+        self.has_our_var(key)
+            && !self
+                .lexicals
+                .our_table()
+                .is_repeated_term(Symbol::intern(key))
+    }
+
+    /// The constant `name` of the file scope's package when several scopes
+    /// declare it: the one that ran last.
+    // Cost: O(1) in a program without one, else O(|name|).
+    pub(crate) fn repeated_file_scope_term(&self, name: &str) -> Option<Value> {
+        let table = self.lexicals.our_table();
+        if table.repeated_terms.is_empty() {
+            return None;
+        }
+        let key = crate::term_names::term_key(name);
+        table
+            .is_repeated_term(Symbol::intern(&key))
+            .then(|| table.get(&key).cloned())
+            .flatten()
+            .map(Value::into_deref)
+    }
+
     /// Store `value` under `key` exactly as spelled and publish it to every
     /// thread. A re-store of the cell already stored there is not a write.
     // Cost: O(|key|) plus the table write (`OurVarTable::insert`).
@@ -508,6 +556,18 @@ impl crate::runtime::lexical_state::LexicalState {
         self
             .our_vars
             .write(|table| table.mark_term_or_scalar(key, term));
+    }
+
+    /// Record that several scopes of a package declare the constant `key`
+    /// (`OurVarTable::repeated_terms`).
+    // Cost: O(1) when already recorded; otherwise one table write.
+    fn our_table_mark_repeated_term(&self, key: Symbol) {
+        if self.our_table().is_repeated_term(key) {
+            return;
+        }
+        self.our_vars.write(|table| {
+            Arc::make_mut(&mut table.repeated_terms).insert(key);
+        });
     }
 
     /// Record a package-qualified store key written by a `$` assignment
