@@ -37,13 +37,14 @@ pub fn parse_single_param(input: &str) -> PResult<'_, ParamDef> {
 /// Refuses `is rw` on a named parameter `p` that is no `$` one; `input` starts
 /// with it. An array or a hash can be written to anyway.
 // Cost: O(|name|).
-fn refuse_non_scalar_rw(input: &str, p: &ParamDef) -> Result<(), PError> {
+pub fn refuse_non_scalar_rw(input: &str, p: &ParamDef) -> Result<(), PError> {
     use crate::ast::ParamTarget;
     let leaf = p.alias_leaf();
     let sigil = leaf.name.chars().next().unwrap_or('$');
     if !p.traits.iter().any(|t| t == "rw")
         || !(leaf.sigilless || matches!(sigil, '@' | '%' | '&'))
-        || leaf.name.starts_with("__")
+        || crate::ast::is_anonymous_param_name(&leaf.name)
+        || leaf.name.contains("__ANON_")
         || matches!(leaf.target, ParamTarget::Anonymous(_))
     {
         return Ok(());
