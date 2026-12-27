@@ -537,9 +537,11 @@ pub fn assign_not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         };
     }
 
-    // `[=]` is the bracketed spelling of `=` (`@a[0] [=] 8`).
-    let eq_len = if r.starts_with("[=]") {
-        3
+    // `[=]` and `S=` assign to one item, whatever the target (`@a [=] 1, 2` is
+    // `(@a = 1), 2`).
+    let after_item_assign = crate::parser::stmt::assign::after_item_assign(r);
+    let eq_len = if let Some(after) = after_item_assign {
+        r.len() - after.len()
     } else if r.starts_with('=') && !r.starts_with("==") && !r.starts_with("=>") {
         1
     } else {
@@ -559,7 +561,8 @@ pub fn assign_not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
     // it binds tighter than the comma (`flat $::('b') = l(), l()` is
     // `flat (($::('b') = l()), l())`). An `@`/`%` symbolic deref keeps the
     // comma-absorbing list-assignment RHS.
-    let scalar_item_assign = matches!(&expr, Expr::Var(_))
+    let scalar_item_assign = after_item_assign.is_some()
+        || matches!(&expr, Expr::Var(_))
         || matches!(&expr, Expr::SymbolicDeref { sigil, .. } if sigil == "$")
         || matches!(&expr, Expr::IndirectTypeLookup(_));
     let (r, rhs) = if scalar_item_assign {

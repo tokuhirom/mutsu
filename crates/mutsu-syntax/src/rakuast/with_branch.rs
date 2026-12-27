@@ -3,7 +3,7 @@
 //! caller.
 
 use super::pointy_bind::{
-    pointy_param_bind_decl, pointy_topic_bind, simple_pointy_bind, topicalize,
+    given_pointy_body, pointy_param_bind_decl, simple_pointy_bind, topicalize,
 };
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, GivenWithKind, ParamDef, Stmt};
@@ -208,8 +208,8 @@ pub fn with_then_branch(
             && !pointy_is_topic
             && let Some(ref pd) = param_def
         {
-            let binding = pointy_topic_bind(pd);
-            given_body.insert(0, binding);
+            let may_be_junction = !matches!(&cond_expr, Expr::ArrayVar(_) | Expr::HashVar(_));
+            given_body = given_pointy_body(pd.clone(), given_body, may_be_junction);
         }
         let given_topic = if topic_is_element_lvalue {
             tmp_var.clone()
@@ -233,9 +233,7 @@ pub fn with_then_branch(
             with_kind: block_topic,
         }];
     } else if pointy_via_tmp_given && let Some(ref pd) = param_def {
-        let mut given_body = body;
-        let binding = pointy_topic_bind(pd);
-        given_body.insert(0, binding);
+        let given_body = given_pointy_body(pd.clone(), body, true);
         // A `$` parameter holds the value as an item, as a signature's
         // scalar parameter does (`with (1, 2) -> $s` binds a Scalar).
         let topic = if !pd.sigilless && !pd.name.starts_with(['@', '%', '&']) {

@@ -1911,7 +1911,12 @@ impl Interpreter {
                         };
                         self.smart_match_inner(&n, &right, err)
                     }
-                    _ => false,
+                    // A Failure it answers is handled by the match.
+                    Ok(n) => {
+                        n.mark_failure_handled();
+                        false
+                    }
+                    Err(_) => false,
                 }
             }
             // Two members of one enum match when they are the same member.

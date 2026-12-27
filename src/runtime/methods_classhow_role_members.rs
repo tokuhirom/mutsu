@@ -27,6 +27,11 @@ impl Interpreter {
         let role_def = candidate
             .and_then(|idx| registry.role_candidates.get(role_name)?.get(idx))
             .map(|cand| &cand.role_def)
+            .or_else(|| {
+                let declaring = &registry.roles_in_trait_dispatch;
+                let (_, so_far) = declaring.iter().rev().find(|(role, _)| role == role_name)?;
+                Some(&**so_far)
+            })
             .or_else(|| registry.roles.get(role_name).map(|r| &**r));
         let Some(role_def) = role_def else {
             return result;
@@ -53,6 +58,54 @@ impl Interpreter {
             ));
         }
         result
+    }
+
+    /// Answers `ask`, a question about the methods of the type `args` begins
+    /// with, as if the method whose traits are running were not declared yet:
+    /// Rakudo adds a method to its class once its traits have run.
+    // Cost: O(1) besides `ask`; O(m) while a trait runs, m = candidates of the
+    // method.
+    pub(crate) fn without_method_in_traits<T>(
+        &mut self,
+        args: &[Value],
+        ask: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let running = self.types.registry().methods_in_trait_dispatch.last().copied();
+        let hidden = running.zip(args.first()).and_then(|((owner, name, idx), receiver)| {
+            if owner.as_str() != self.mop_receiver_owner(receiver) {
+                return None;
+            }
+            let all = self.types.registry().user_method_overloads_sym(owner, name)?;
+            Some((owner, name, all.get(..idx)?.to_vec(), all.to_vec()))
+        });
+        let Some((owner, name, earlier, all)) = hidden else {
+            return ask(self);
+        };
+        self.types.registry_mut().set_user_methods(owner, name, earlier);
+        let answer = ask(self);
+        self.types.registry_mut().set_user_methods(owner, name, all);
+        answer
+    }
+
+    /// The method table of the role type object `receiver` names, `None` for
+    /// anything else: the role's own methods by name, without its submethods.
+    // Cost: O(m), m = methods the role (with its composed parents) holds.
+    pub(super) fn role_method_table(&self, receiver: &Value, owner: &str) -> Option<ValueMap> {
+        let candidate = self.types.role_candidate_receiver(receiver, owner)?;
+        let mut table = ValueMap::default();
+        for method in self.role_own_method_objects(owner, candidate, false) {
+            let ValueView::Instance { class_name, attributes, .. } = method.view() else {
+                continue;
+            };
+            if class_name == crate::sym!("Submethod") {
+                continue;
+            }
+            let Some(name) = attributes.as_map().get("name").map(Value::to_string_value) else {
+                continue;
+            };
+            table.insert(name, method.clone());
+        }
+        Some(table)
     }
 
     /// `R.^attributes`: the attributes declared in the role's own body. Those

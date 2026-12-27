@@ -1650,18 +1650,16 @@ impl Compiler {
         // value (`my $x := 3`) needs the scope: it is readonly by name, for
         // whatever reads that name.
         let is_block = std::mem::take(&mut self.next_try_is_block) || traps;
-        let binds_value = !super::require_stubs::is_prefix_try_body(body)
-            && super::body_scans::marks_readonly(body);
         // A `my $*x` is found by name, by whatever the program calls next.
-        let declares_dynamic = !super::require_stubs::is_prefix_try_body(body)
-            && super::body_scans::declares_dynamic_local(body);
         // So does one that hides an enclosing variable: a loop around the
         // block would take it for a declaration of its own body (#23440).
         // The phaser scope around a region that hands its scope over does this.
+        // A statement-prefix `try STMT` opens no scope.
         let own_scope = (is_block
             && !hands_over_scope
-            && (binds_value
-                || declares_dynamic
+            && !super::require_stubs::is_prefix_try_body(body)
+            && (super::body_scans::marks_readonly(body)
+                || super::body_scans::declares_dynamic_local(body)
                 || Self::try_body_binds_lexical_types(body)
                 || self.body_hides_enclosing_variable(body)))
         .then(|| {

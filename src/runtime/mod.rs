@@ -19,6 +19,7 @@ pub(crate) mod element_loans;
 pub(crate) mod eval_caller_world;
 mod eval_expression_lane;
 pub(crate) mod eval_pure_unit;
+pub(crate) mod hash_type_arguments;
 pub(crate) mod minmax_bounds;
 mod module_check_restart;
 mod mop_macro_refute;

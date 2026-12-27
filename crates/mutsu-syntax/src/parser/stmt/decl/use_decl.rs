@@ -47,6 +47,14 @@ fn too_late_to_switch_version() -> PError {
     PError::fatal_with_exception(message, Box::new(ex))
 }
 
+/// Whether `rest` names a module that starts like a version: `v5-dashed`.
+// Cost: O(n), n = length of the name's first part.
+fn names_dashed_module(rest: &str) -> bool {
+    rest.trim_start_matches(|c: char| c.is_alphanumeric())
+        .strip_prefix('-')
+        .is_some_and(|after| after.starts_with(char::is_alphabetic))
+}
+
 /// Parse a `use` statement.
 pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
     let rest = keyword("use", input).ok_or_else(|| PError::expected("use statement"))?;
@@ -54,7 +62,10 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
 
     // Handle `use v6`, `use v6.d`, etc.
     // Only match when 'v' is followed by a digit (version number), not other identifiers.
-    if rest.starts_with('v') && rest[1..].chars().next().is_some_and(|c| c.is_ascii_digit()) {
+    if rest.starts_with('v')
+        && rest[1..].chars().next().is_some_and(|c| c.is_ascii_digit())
+        && !names_dashed_module(rest)
+    {
         let (r, version_token) = take_while1(rest, |c: char| {
             c.is_alphanumeric() || c == '.' || c == '*' || c == '+'
         })?;

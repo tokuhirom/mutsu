@@ -8382,6 +8382,8 @@ pub struct CompiledRoleDeclPlan {
     pub declarator: Option<String>,
     /// `ast::PackageMarks::source_compound_name`.
     pub source_compound_name: Option<String>,
+    /// `ast::PackageMarks::role_repr`.
+    pub repr: Option<String>,
     pub custom_traits: Vec<(String, Option<DeclTraitArg>)>,
     /// Which registration this plan is for (see [`crate::ast::DeclPass`]).
     pub pass: crate::ast::DeclPass,
@@ -18019,6 +18021,7 @@ impl CompiledCode {
             language_version: language_version.clone(),
             declarator: marks.declarator.clone(),
             source_compound_name: marks.source_compound_name.clone(),
+            repr: marks.role_repr.clone(),
             custom_traits: zip_decl_trait_args(custom_traits, trait_args),
             pass,
             own_attribute_names,
