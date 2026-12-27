@@ -129,6 +129,19 @@ pub struct VarMarks {
     /// declaration then names that variable (#24918). Not part of
     /// [`VarMarks::is_plain`].
     pub redeclares: Redeclares,
+    /// Set by the compiler on a `state` variable of an `ENTER` or a `NEXT`
+    /// phaser's own block. Not part of [`VarMarks::is_plain`].
+    pub state_site: Option<StateSite>,
+}
+
+/// A `state` variable that a run of its block does not start afresh. The copies
+/// the compiler makes of one phaser body share it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub struct StateSite {
+    /// Tells the variable from the others of the same code object.
+    pub id: u32,
+    /// Whether each run of the loop starts it afresh. Nothing does otherwise.
+    pub per_loop: bool,
 }
 
 /// What a `my` declares again in its own scope.

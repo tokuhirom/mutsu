@@ -1,4 +1,5 @@
 use super::*;
+use mutsu_core::op_scan_index::PhaserState;
 
 /// Whether any class attribute anywhere in the program has ever been
 /// declared with an inline `where` constraint (`has Numeric $.lat where {
@@ -949,7 +950,7 @@ impl Interpreter {
     // and a raw sync silently diverge (a no-op when `state_scope_id` is None,
     // which is every path that existed before the inline-map scoping).
     fn load_state_locals(&mut self, code: &CompiledCode) {
-        for (slot, key) in &code.state_locals {
+        for (slot, key) in code.frame_state_locals() {
             let scoped_key = self.lexicals.scoped_state_key(*key);
             if let Some(val) = self.lexicals.get_state_var(scoped_key) {
                 self.locals[*slot] = val.clone();
@@ -958,7 +959,7 @@ impl Interpreter {
     }
 
     fn sync_state_locals(&mut self, code: &CompiledCode) {
-        for (slot, key) in &code.state_locals {
+        for (slot, key) in code.frame_state_locals() {
             let local_name = &code.locals[*slot];
             // A slot-only state local has no current env mirror under the
             // precise-sync regime; an older declaration seed may still be
@@ -989,6 +990,9 @@ impl Interpreter {
     ) {
         // Only the state locals initialised in this loop's own range (#11347).
         code.for_each_state_local_in_range(start, end, |i| {
+            if code.phaser_state(i).is_some() {
+                return;
+            }
             let (slot, key) = &code.state_locals[i];
             let local_name = &code.locals[*slot];
             // Same store-selection rule as the routine-exit sibling in
@@ -1051,6 +1055,9 @@ impl Interpreter {
         end: usize,
     ) {
         code.for_each_state_local_in_range(start, end, |i| {
+            if code.phaser_state(i) == Some(PhaserState::Enter) {
+                return;
+            }
             let scoped_key = self.lexicals.scoped_state_key(code.state_locals[i].1);
             self.remove_state_var(scoped_key);
         });

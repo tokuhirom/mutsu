@@ -725,7 +725,7 @@ impl Interpreter {
         self.lexicals
             .scope_method_state(method_name, receiver_class_name, owner_sym);
         // Load persisted state variable values
-        for (slot, key) in &cc.state_locals {
+        for (slot, key) in cc.frame_state_locals() {
             if let Some(val) = self
                 .lexicals
                 .get_state_var(self.lexicals.scoped_state_key(*key))
@@ -915,7 +915,7 @@ impl Interpreter {
             .map(|spec| self.method_effective_return_spec_in(cc, owner_sym, spec));
 
         // Sync state variables back
-        for (slot, key) in &cc.state_locals {
+        for (slot, key) in cc.frame_state_locals() {
             let local_name = &cc.locals[*slot];
             let val = self
                 .env()
@@ -2386,7 +2386,7 @@ impl Interpreter {
         self.lexicals
             .scope_method_state(method_name, receiver_class_name, owner_sym);
         // Load persisted state variable values
-        for (slot, key) in &cc.state_locals {
+        for (slot, key) in cc.frame_state_locals() {
             // `state_scope_id` is `None` here (cleared just above), so this
             // resolves the raw, unscoped key.
             if let Some(val) = self
@@ -2551,7 +2551,7 @@ impl Interpreter {
             .map(|spec| self.method_effective_return_spec_in(cc, owner_sym, spec));
 
         // Sync state variables
-        for (slot, key) in &cc.state_locals {
+        for (slot, key) in cc.frame_state_locals() {
             let val = self.locals[*slot].clone();
             let scoped_key = self.lexicals.scoped_state_key(*key);
             loan_env!(self, sync_state_var(scoped_key, val));

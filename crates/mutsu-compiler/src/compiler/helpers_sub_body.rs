@@ -572,6 +572,7 @@ impl Compiler {
             ) && !sink_last_expr;
             for (i, (enter_body, bare)) in enter_bodies.iter().enumerate() {
                 let is_last_enter = i == enter_bodies.len() - 1;
+                let enter_body = &sub_compiler.mark_phaser_state(enter_body, *bare, false);
                 if is_last_enter && last_is_enter {
                     sub_compiler.compile_phaser_body_value(enter_body, *bare);
                     sub_compiler.code.emit(OpCode::PushEnterResult);
@@ -1887,6 +1888,7 @@ impl Compiler {
                     ..
                 } = stmt
                 {
+                    let ph_body = &sub_compiler.mark_phaser_state(ph_body, *bare, false);
                     if last_is_enter && i == enter_last_idx {
                         sub_compiler.compile_phaser_body_value(ph_body, *bare);
                         sub_compiler.code.emit(OpCode::PushEnterResult);

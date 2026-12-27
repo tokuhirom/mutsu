@@ -1566,11 +1566,7 @@ impl Compiler {
                 // needs its StateVarInit to run on every call.
                 let state_guard_idx = if *is_state && !Self::expr_has_state_decl(expr) {
                     // Guard and initializer share one compilation-owned site.
-                    let key_sym = super::compile_session::state_key(
-                        &self.current_package,
-                        name,
-                        self.code.ops.len(),
-                    );
+                    let key_sym = self.state_var_key(name, marks, self.code.ops.len());
                     let guard_idx = self.code.emit(OpCode::StateVarInitGuard(key_sym, 0));
                     Some((guard_idx, key_sym))
                 } else {
@@ -2140,11 +2136,7 @@ impl Compiler {
                             marks.shaped || !*has_initializer,
                             has_default_trait,
                         );
-                        let key_sym = super::compile_session::state_key(
-                            &self.current_package,
-                            name,
-                            self.code.ops.len(),
-                        );
+                        let key_sym = self.state_var_key(name, marks, self.code.ops.len());
                         self.code.state_locals.push((slot as usize, key_sym));
                         self.code.emit(OpCode::StateVarInit(slot, key_sym));
                     }
@@ -4479,11 +4471,18 @@ impl Compiler {
                 }
             }
             Stmt::Phaser {
-                kind: PhaserKind::Init | PhaserKind::Enter,
+                kind: kind @ (PhaserKind::Init | PhaserKind::Enter),
                 body,
                 bare,
                 ..
             } => {
+                let marked;
+                let body = if *kind == PhaserKind::Enter {
+                    marked = self.mark_phaser_state(body, *bare, false);
+                    &marked
+                } else {
+                    body
+                };
                 let body = &*Self::phaser_scoped_body(body, *bare);
                 // INIT runs at run start, ENTER on block entry — neither is a
                 // compile-time phaser, so their errors are NOT X::Comp::BeginTime.
@@ -4521,9 +4520,11 @@ impl Compiler {
                 kind: PhaserKind::Pre,
                 body,
                 condition,
+                bare,
                 ..
             } => {
                 // PRE phaser inline: compile body, check truthiness
+                let state_reset = self.emit_phaser_state_reset(body, *bare);
                 for (i, inner) in body.iter().enumerate() {
                     if i == body.len() - 1 {
                         match inner {
@@ -4537,6 +4538,7 @@ impl Compiler {
                         self.compile_stmt(inner);
                     }
                 }
+                self.patch_nested_block_state_reset(state_reset);
                 let condition_idx = self.phaser_condition_idx(condition.as_ref());
                 self.code.emit(OpCode::CheckPhaser {
                     is_pre: true,
@@ -4547,9 +4549,11 @@ impl Compiler {
                 kind: PhaserKind::Post,
                 body,
                 condition,
+                bare,
                 ..
             } => {
                 // POST phaser inline: compile body, check truthiness
+                let state_reset = self.emit_phaser_state_reset(body, *bare);
                 for (i, inner) in body.iter().enumerate() {
                     if i == body.len() - 1 {
                         match inner {
@@ -4563,6 +4567,7 @@ impl Compiler {
                         self.compile_stmt(inner);
                     }
                 }
+                self.patch_nested_block_state_reset(state_reset);
                 let condition_idx = self.phaser_condition_idx(condition.as_ref());
                 self.code.emit(OpCode::CheckPhaser {
                     is_pre: false,
