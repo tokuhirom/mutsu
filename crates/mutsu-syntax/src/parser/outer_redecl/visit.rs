@@ -150,6 +150,7 @@ impl VisitMut for Ctx {
             Stmt::VarDecl { .. } => walk_var_decl(stmt, true, self),
             Stmt::Use { module, .. } | Stmt::Need { module, .. } | Stmt::Import { module, .. } => {
                 self.note_import(module);
+                self.note_imported_names(stmt);
                 walk_stmt_mut(self, stmt);
             }
             // Writes read the binding they write to: `temp $y`, `$y = ...`.

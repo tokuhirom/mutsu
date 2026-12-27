@@ -688,6 +688,10 @@ impl Compiler {
             root if !binding
                 && !Self::is_plain_named_container(root.peel_parens())
                 && !matches!(root.peel_parens(), Expr::ArrayLiteral(_))
+                // A sigilless variable may be bound to a scalar with nothing in
+                // it, which only the by-name store fills.
+                && !matches!(root.peel_parens(), Expr::BareWord(name)
+                    if self.bareword_denotes_variable(name))
                 && self.index_assign_target_name(target).is_none() =>
             {
                 // An error names the variable, as rakudo does, not its

@@ -87,6 +87,9 @@ pub(crate) struct DeferredAttrDefault {
     /// (`ClassAttributeDef::default_is_seed`), so applying it leaves the slot
     /// seeded.
     pub(crate) default_is_seed: bool,
+    /// `default` is the value of `is default(...)`
+    /// (`ClassAttributeDef::default_is_trait`).
+    pub(crate) default_is_trait: bool,
     /// The attribute's index in the constructing class's `NativeCtorPlan`
     /// (`class_attrs` order), when construction works from that plan: a seed
     /// default is then read from, and memoized into, `seed_defaults` instead
@@ -132,6 +135,7 @@ impl DeferredAttrDefault {
             build_override: None,
             seed,
             default_is_seed: attr.default_is_seed,
+            default_is_trait: attr.default_is_trait,
             plan_index,
         }
     }
@@ -424,8 +428,9 @@ impl Interpreter {
             // default — the nominal type object (`Any` when untyped). An
             // attribute initializer is an assignment too, so `has Str $.n = Nil`
             // reads back as `Str`, not `Nil` (and a `:D` violation then reports
-            // `got Str`, the way rakudo does).
-            let val = if val.is_nil() {
+            // `got Str`, the way rakudo does). The `Nil` of `is default(Nil)` is
+            // that default itself.
+            let val = if val.is_nil() && !d.default_is_trait {
                 self.seed_attr_value(class_key, &d.name, d.sigil, &attr_type_constraints)
             } else {
                 val

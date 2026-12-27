@@ -803,6 +803,12 @@ impl Interpreter {
         {
             held
         } else if target.is_package_value()
+            && modifier.is_none()
+            && let Some(answer) = self.hash_type_object_append(&target, method, &args)
+        {
+            self.stack.push(answer?);
+            return Ok(());
+        } else if target.is_package_value()
             && crate::builtins::method_table::appends_elements(method)
             && !target_name.is_empty()
         {

@@ -48,7 +48,34 @@ pub(in crate::runtime) fn proc_stdin_map() -> &'static StdinMap {
     MAP.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
 }
 
-type SupplyTapsMap = std::sync::Mutex<HashMap<u64, Vec<Value>>>;
+/// A tap on a Supply that has an event channel (the output of a `Proc::Async`
+/// among them), kept for whatever feeds that Supply.
+#[derive(Clone)]
+pub(in crate::runtime) struct SupplyTap {
+    pub(in crate::runtime) callback: Value,
+    /// `Some(chomp)` when the tap is on a `.lines` view of a process's stream,
+    /// which delivers chunks.
+    pub(in crate::runtime) lines_chomp: Option<bool>,
+    pub(in crate::runtime) done: Option<Value>,
+    pub(in crate::runtime) quit: Option<Value>,
+    /// The body of a `whenever`, which its react's drive loop runs.
+    pub(in crate::runtime) of_whenever: bool,
+}
+
+impl SupplyTap {
+    // Cost: O(1).
+    pub(in crate::runtime) fn new(callback: Value) -> SupplyTap {
+        SupplyTap {
+            callback,
+            lines_chomp: None,
+            done: None,
+            quit: None,
+            of_whenever: false,
+        }
+    }
+}
+
+type SupplyTapsMap = std::sync::Mutex<HashMap<u64, Vec<SupplyTap>>>;
 
 /// Merged `Proc::Async` Supply ids whose process has started.  A merged output
 /// stream must be tapped before spawn: otherwise data emitted before the tap
@@ -175,13 +202,6 @@ fn supply_taps_map() -> &'static SupplyTapsMap {
     MAP.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
 }
 
-type SupplyTapLineModesMap = std::sync::Mutex<HashMap<u64, Vec<Option<bool>>>>;
-
-fn supply_tap_line_modes_map() -> &'static SupplyTapLineModesMap {
-    static MAP: OnceLock<SupplyTapLineModesMap> = OnceLock::new();
-    MAP.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
-}
-
 type SupplyCollectedMap = std::sync::Mutex<HashMap<u64, String>>;
 
 fn supply_collected_map() -> &'static SupplyCollectedMap {
@@ -196,20 +216,25 @@ fn supply_collected_bytes_map() -> &'static SupplyCollectedBytesMap {
     MAP.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
 }
 
-type SupplyQuitTapsMap = std::sync::Mutex<HashMap<u64, Vec<Value>>>;
+/// Subscribers taken for the `whenever`s of a react when another consumer of
+/// the same stream started first: see [`reserve_whenever_channels`].
+type ReservedChannelsMap =
+    std::sync::Mutex<HashMap<u64, Vec<super::supply_channel::SupplyReceiver>>>;
 
-fn supply_quit_taps_map() -> &'static SupplyQuitTapsMap {
-    static MAP: OnceLock<SupplyQuitTapsMap> = OnceLock::new();
+fn reserved_channels_map() -> &'static ReservedChannelsMap {
+    static MAP: OnceLock<ReservedChannelsMap> = OnceLock::new();
     MAP.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
 }
 
-/// Per Proc::Async output Supply, the `done =>` handler of each registered
-/// value tap, index-aligned with `supply_taps` (`NIL` for a tap without one).
-type SupplyDoneTapsMap = std::sync::Mutex<HashMap<u64, Vec<Value>>>;
-
-fn supply_done_taps_map() -> &'static SupplyDoneTapsMap {
-    static MAP: OnceLock<SupplyDoneTapsMap> = OnceLock::new();
-    MAP.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
+/// Subscribe to `supply_id` for `count` `whenever`s whose react subscribes
+/// later, when its drive loop starts: a subscriber starts empty, and another
+/// consumer is about to pump the stream. [`take_supply_channel`] hands them out.
+// Cost: O(count).
+pub(in crate::runtime) fn reserve_whenever_channels(supply_id: u64, count: usize) {
+    let held: Vec<_> = (0..count).filter_map(|_| take_supply_channel(supply_id)).collect();
+    if let Ok(mut map) = reserved_channels_map().lock() {
+        map.insert(supply_id, held);
+    }
 }
 
 type SupplyEncMap = std::sync::Mutex<HashMap<u64, String>>;
@@ -310,6 +335,11 @@ pub(crate) fn take_supply_channel(supply_id: u64) -> Option<super::supply_channe
     if let Some(ticks) = super::interval_timer::subscribe_interval(supply_id) {
         mark_supply_live_tapped(supply_id);
         return Some(ticks);
+    }
+    if let Ok(mut map) = reserved_channels_map().lock()
+        && let Some(held) = map.get_mut(&supply_id).and_then(Vec::pop)
+    {
+        return Some(held);
     }
     let subscribed = supply_channel_map().lock().ok().and_then(|mut map| {
         // A source whose consumers *compete* rather than each seeing every
@@ -893,8 +923,10 @@ pub(in crate::runtime) fn visit_supply_state_roots(visitor: &mut dyn crate::gc::
     super::supply_derive_classify::visit_classify_roots(visitor);
     if let Ok(map) = supply_taps_map().lock() {
         for taps in map.values() {
-            for v in taps {
-                visitor.visit_value(v);
+            for tap in taps {
+                visitor.visit_value(&tap.callback);
+                tap.done.iter().for_each(|v| visitor.visit_value(v));
+                tap.quit.iter().for_each(|v| visitor.visit_value(v));
             }
         }
     }
@@ -1335,59 +1367,29 @@ pub(in crate::runtime) fn note_whenever_source_registered(supply_id: u64) {
     }
 }
 
-pub(in crate::runtime) fn register_supply_tap(supply_id: u64, tap: Value) {
-    register_supply_tap_with_lines(supply_id, tap, None);
-}
-
-/// [`register_supply_tap`] for a tap on a `.lines` view of a Proc::Async output
-/// stream: `lines_chomp` is `Some(chomp)` when the tap wants the stream split
-/// into lines (the stream itself delivers chunks), `None` for a raw tap.
-/// Recorded index-aligned with the taps, see [`get_supply_tap_line_modes`].
 // Cost: O(1) amortized.
-pub(in crate::runtime) fn register_supply_tap_with_lines(
-    supply_id: u64,
-    tap: Value,
-    lines_chomp: Option<bool>,
-) {
+pub(in crate::runtime) fn register_supply_tap(supply_id: u64, tap: SupplyTap) {
     if let Ok(mut map) = supply_taps_map().lock() {
         map.entry(supply_id).or_default().push(tap);
-        if let Ok(mut modes) = supply_tap_line_modes_map().lock() {
-            let modes = modes.entry(supply_id).or_default();
-            // Keep the modes index-aligned with the taps even if a tap was
-            // ever registered without one.
-            let taps = map.get(&supply_id).map_or(0, Vec::len);
-            while modes.len() + 1 < taps {
-                modes.push(None);
-            }
-            modes.push(lines_chomp);
-        }
     }
 }
 
-/// The line mode of each tap on `supply_id`, aligned with [`get_supply_taps`]:
-/// `Some(chomp)` for a tap on a `.lines` view, `None` for a raw one.
-// Cost: O(t), t = taps on the supply.
-pub(in crate::runtime) fn get_supply_tap_line_modes(supply_id: u64) -> Vec<Option<bool>> {
-    let taps = supply_taps_map()
-        .lock()
-        .ok()
-        .and_then(|map| map.get(&supply_id).map(Vec::len))
-        .unwrap_or(0);
-    let mut modes = supply_tap_line_modes_map()
+/// The taps registered on `supply_id`, oldest first.
+// Cost: O(t), t = the taps.
+pub(in crate::runtime) fn supply_taps(supply_id: u64) -> Vec<SupplyTap> {
+    supply_taps_map()
         .lock()
         .ok()
         .and_then(|map| map.get(&supply_id).cloned())
-        .unwrap_or_default();
-    modes.resize(taps, None);
-    modes
+        .unwrap_or_default()
 }
 
-pub(in crate::runtime) fn get_supply_taps(supply_id: u64) -> Vec<Value> {
-    if let Ok(map) = supply_taps_map().lock() {
-        map.get(&supply_id).cloned().unwrap_or_default()
-    } else {
-        Vec::new()
-    }
+/// Whether anything has tapped `supply_id`.
+// Cost: O(1).
+pub(in crate::runtime) fn supply_has_taps(supply_id: u64) -> bool {
+    supply_taps_map()
+        .lock()
+        .is_ok_and(|map| map.get(&supply_id).is_some_and(|taps| !taps.is_empty()))
 }
 
 pub(in crate::runtime) fn set_supply_collected_output(supply_id: u64, output: String) {
@@ -1462,40 +1464,6 @@ pub(in crate::runtime) fn is_supply_live_tapped(supply_id: u64) -> bool {
 fn live_tapped_set() -> &'static std::sync::Mutex<std::collections::HashSet<u64>> {
     static SET: OnceLock<std::sync::Mutex<std::collections::HashSet<u64>>> = OnceLock::new();
     SET.get_or_init(|| std::sync::Mutex::new(std::collections::HashSet::new()))
-}
-
-/// Register a `quit =>` handler on a Proc::Async output Supply. Unlike ordinary
-/// value taps these fire only when the stream ends in an encoding error.
-pub(in crate::runtime) fn register_supply_quit_tap(supply_id: u64, tap: Value) {
-    if let Ok(mut map) = supply_quit_taps_map().lock() {
-        map.entry(supply_id).or_default().push(tap);
-    }
-}
-
-pub(in crate::runtime) fn get_supply_quit_taps(supply_id: u64) -> Vec<Value> {
-    if let Ok(map) = supply_quit_taps_map().lock() {
-        map.get(&supply_id).cloned().unwrap_or_default()
-    } else {
-        Vec::new()
-    }
-}
-
-/// Register the `done =>` handler (or `NIL`) of the value tap just added with
-/// [`register_supply_tap`]. It fires when the output stream ends, not at tap time.
-// Cost: O(1).
-pub(in crate::runtime) fn register_supply_done_tap(supply_id: u64, done: Value) {
-    if let Ok(mut map) = supply_done_taps_map().lock() {
-        map.entry(supply_id).or_default().push(done);
-    }
-}
-
-// Cost: O(t), t = taps registered on the supply.
-pub(in crate::runtime) fn get_supply_done_taps(supply_id: u64) -> Vec<Value> {
-    if let Ok(map) = supply_done_taps_map().lock() {
-        map.get(&supply_id).cloned().unwrap_or_default()
-    } else {
-        Vec::new()
-    }
 }
 
 /// Record the effective decode encoding for a Proc::Async output Supply, as seen

@@ -1,6 +1,6 @@
 use Test;
 
-plan 12;
+plan 13;
 
 subtest 'an attribute that a class and its parent declare is one of each', {
     class B1 { has $.a = "ba"; submethod BUILD { }; method of-parent { $!a } }
@@ -132,4 +132,15 @@ subtest 'Capture and Scheduler', {
     is-deeply A.new.Capture, \(), 'an object without public attributes';
     throws-like 'Scheduler.new', Exception,
         message => /"Method 'cue' must be implemented by Scheduler"/, 'a Scheduler needs its methods';
+}
+
+subtest 'the Nil of `is default(Nil)`', {
+    my class A { has $.a is default(Nil); has $.b is default(5) }
+    my class B is A { has $.a }
+    is B.new.raku, 'B.new(a => Any, a => Nil, b => 5)', 'declared again without it';
+    ok B.new.A::a =:= Nil, 'the accessor of the parent';
+    my class C is A { has $.a is default(Nil) }
+    is C.new.raku, 'C.new(a => Nil, a => Nil, b => 5)', 'declared again with it';
+    my class D is Proc { has $.pid }
+    ok D.new.raku.contains('exitcode => Nil'), 'an attribute of a built-in parent';
 }

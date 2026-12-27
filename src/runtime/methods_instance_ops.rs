@@ -2123,6 +2123,9 @@ impl Interpreter {
                 if let Some(answer) = self.any_store_method(&target, method, &args) {
                     return answer;
                 }
+                if let Some(err) = super::type_object_refusal::any_method_refusal(&target, method, &args) {
+                    return Err(err);
+                }
                 // A built-in method the receiver has, called with more
                 // positionals than any candidate takes, fails to bind, with
                 // the error rakudo's proto/candidates raise for it.

@@ -509,6 +509,29 @@ impl Interpreter {
         )))
     }
 
+    /// `.raku` of the `Capture` `inner` under the roles `suffix` names; `None`
+    /// for another value.
+    // Cost: as `expand_raku_leaves`, plus the length of the text.
+    pub(crate) fn mixed_capture_repr(
+        &mut self,
+        inner: &Value,
+        suffix: &str,
+    ) -> Option<Result<Value, RuntimeError>> {
+        if !matches!(inner.view(), ValueView::Capture { .. }) {
+            return None;
+        }
+        let expanded = match self.expand_raku_leaves(inner, &mut Vec::new(), 0) {
+            Ok(expanded) => expanded,
+            Err(error) => return Some(Err(error)),
+        };
+        let ValueView::Capture { positional, named } = expanded.view() else {
+            return None;
+        };
+        Some(Ok(Value::str(
+            crate::value::raku_repr::mixed_capture_raku(suffix, positional, named),
+        )))
+    }
+
     /// Render one element for `.raku` with leaf dispatch applied (used by the
     /// typed-container `.raku` paths, which build their own outer text).
     pub(crate) fn raku_element_repr(&mut self, value: &Value) -> Result<String, RuntimeError> {
