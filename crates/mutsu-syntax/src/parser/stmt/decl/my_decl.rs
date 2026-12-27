@@ -534,6 +534,11 @@ fn my_decl_hoisting<'a>(
         (rest, None)
     };
 
+    super::refused_variable::refuse_native_hash(
+        declaration_name_input,
+        type_constraint.as_deref(),
+    )?;
+
     // Parse variable traits and build the state
     let (rest, mut state) = parse_variable_traits(
         rest,
@@ -936,6 +941,7 @@ fn parse_variable_traits<'a>(
             let (r, _) = ws1(after_of)?;
             let (r, tc) = parse_type_constraint_expr(r).ok_or_else(|| PError::expected("type"))?;
             let (r, _) = ws(r)?;
+            super::refused_variable::refuse_native_hash(declared, Some(&tc))?;
             if let Some(outer) = type_constraint.as_ref() {
                 let mut attrs = crate::ast::compile_error::ErrAttrs::new();
                 attrs.insert(

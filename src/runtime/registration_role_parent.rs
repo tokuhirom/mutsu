@@ -6,7 +6,7 @@ use super::registration_class::{
     type_value_name,
 };
 use super::registration_class_decl::{BUILTIN_INHERITABLE_TYPES, BUILTIN_PARENT_TYPES};
-use super::registration_class_compose::substitute_type_param_tokens;
+use super::registration_class_compose::substitute_attribute_type;
 use super::registration_role_arguments::{
     RoleArguments, fill_role_arguments, forwarded_param_name, role_arguments,
 };
@@ -529,7 +529,7 @@ impl Interpreter {
                 attr.role_param_bindings = own_arguments(&attr.role_param_bindings);
                 attr.type_constraint = attr
                     .type_constraint
-                    .map(|tc| substitute_type_param_tokens(&tc, &type_subs));
+                    .map(|tc| substitute_attribute_type(&tc, &type_subs));
                 cx.role_def.attributes.push(attr);
             }
             // Its `is built` / `is built(:bind)` goes with it, or a class

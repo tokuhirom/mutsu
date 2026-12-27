@@ -30,6 +30,12 @@ pub(in crate::parser::stmt) fn refusal(input: &str) -> Option<PError> {
             rest = &after[next.len()..];
         }
     }
+    if word == "enum"
+        && rest.starts_with(char::is_whitespace)
+        && let Err(refused) = super::enum_decl::refuse_variable_name(rest.trim_start())
+    {
+        return Some(refused);
+    }
     let error = match word {
         "class" | "role" | "grammar" | "module" | "package" => {
             Error::Other(format!("Unable to parse {word} definition"))

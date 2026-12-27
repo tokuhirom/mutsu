@@ -82,6 +82,17 @@ impl StrCmp {
     }
 }
 
+/// [`str_cmp_leaf`] of operands still to be made strings.
+// Cost: as `str_cmp_leaf`, plus the calls of the operands' `Stringy`.
+fn coerced_str_cmp_leaf<const KIND: usize>(
+    vm: &mut Interpreter,
+    left: Value,
+    right: Value,
+) -> Result<Value, RuntimeError> {
+    let (left, right) = vm.coerce_str_compare_operands(left, right)?;
+    str_cmp_leaf::<KIND>(vm, left, right)
+}
+
 /// One junction-free string comparison; `K` indexes [`StrCmp::ALL`]. `ne` is
 /// never threaded itself (it negates the threaded `eq`), so `K` is never 1.
 fn str_cmp_leaf<const K: usize>(
@@ -233,6 +244,26 @@ impl Interpreter {
             StrCmp::Ge => "ge",
         };
         self.refuse_outside_any(name, &left, &right)?;
+        // An object beside a Junction is made a string once per eigenstate.
+        let per_state = |object: &Value, states: &Value| {
+            matches!(states.view(), ValueView::Junction { .. })
+                && matches!(object.view(), ValueView::Instance { .. })
+        };
+        if per_state(&left, &right) || per_state(&right, &left) {
+            let leaf: fn(&mut Interpreter, Value, Value) -> Result<Value, RuntimeError> = match kind
+            {
+                StrCmp::Eq | StrCmp::Ne => coerced_str_cmp_leaf::<0>,
+                StrCmp::Lt => coerced_str_cmp_leaf::<2>,
+                StrCmp::Gt => coerced_str_cmp_leaf::<3>,
+                StrCmp::Le => coerced_str_cmp_leaf::<4>,
+                StrCmp::Ge => coerced_str_cmp_leaf::<5>,
+            };
+            let result = self.eval_binary_with_junctions(left, right, leaf)?;
+            return Ok(match kind {
+                StrCmp::Ne => Value::truth(!result.truthy()),
+                _ => result,
+            });
+        }
         let (left, right) = self.coerce_str_compare_operands(left, right)?;
         // `eval_binary_with_junctions` takes a plain `fn`, so the comparison is
         // picked here rather than captured.

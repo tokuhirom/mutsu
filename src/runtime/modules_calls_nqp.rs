@@ -20,7 +20,7 @@ pub(crate) use carray_view::{CArrayView, keep_cast_source};
 #[cfg(feature = "libffi")]
 pub(crate) use carray_view::unmanaged_carray_address;
 mod carray_repr;
-mod box_native;
+pub(crate) mod box_native;
 mod boot_scalar;
 pub(crate) mod boot_collection;
 mod nqp_container_test;

@@ -1079,7 +1079,8 @@ impl Interpreter {
                 let mut deleted = rustc_hash::FxHashSet::default();
                 for idx in &indices {
                     let word = if is_object_hash {
-                        idx.clone()
+                        // The key as written is the one reported.
+                        self.coerced_hash_index(&target, idx.clone())?
                     } else {
                         self.hash_key_through_user_str(&target, idx.clone())?
                     };

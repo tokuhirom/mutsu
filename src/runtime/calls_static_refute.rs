@@ -213,6 +213,10 @@ impl Interpreter {
                     None => continue,
                 },
             };
+            // A variable typed by a subset is judged when the call runs.
+            if self.types.registry().subsets.contains_key(arg_type.as_str()) {
+                return true;
+            }
             let param_type = match pd.type_constraint.as_deref() {
                 Some(t) => t,
                 None if pd.block_param => "Mu",

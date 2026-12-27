@@ -188,7 +188,14 @@ pub(crate) fn int_bounds(target: &Value, _args: &[Value]) -> Option<Result<Value
     Some(
         match crate::builtins::range_bounds_int::range_int_bounds(target) {
             Some((from, to)) => Ok(Value::array(vec![from, to])),
-            None => Err(RuntimeError::new("Cannot determine integer bounds")),
+            None => {
+                let message = Value::str_from("Cannot determine integer bounds");
+                let exception = crate::runtime::promise_errors::adhoc_of(message);
+                let mut attrs = std::collections::HashMap::new();
+                attrs.insert("exception".to_string(), exception);
+                attrs.insert("handled".to_string(), Value::FALSE);
+                Ok(crate::value::failure_class::new_failure(attrs))
+            }
         },
     )
 }

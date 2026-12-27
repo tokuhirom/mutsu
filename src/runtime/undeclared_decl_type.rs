@@ -136,7 +136,7 @@ const RAKUDO_ONLY_PACKAGED_TYPES: &str = "
 /// Whether `name` is a type of the setting that no registry or catalog has: a
 /// role mutsu checks by name, or one mutsu lacks.
 // Cost: O(k), k = the length of the lists; asked only of a name nothing declares.
-pub(super) fn is_setting_only_type(name: &str) -> bool {
+pub(crate) fn is_setting_only_type(name: &str) -> bool {
     crate::compile_shared::is_builtin_role_name(name)
         || RAKUDO_ONLY_TYPES.contains(&name)
         || RAKUDO_ONLY_PACKAGED_TYPES

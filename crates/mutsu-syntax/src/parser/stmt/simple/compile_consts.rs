@@ -31,6 +31,23 @@ pub fn register_compile_time_constant(name: &str, value: String) {
     });
 }
 
+/// Notes that the current scope declares a constant whose value the parse does
+/// not know.
+// Cost: O(1).
+pub fn note_computed_constant() {
+    SCOPES.with(|s| {
+        if let Some(current) = s.borrow_mut().last_mut() {
+            current.computed_constant = true;
+        }
+    });
+}
+
+/// Whether a constant visible here may have a value the parse does not know.
+// Cost: O(s), s = open scopes.
+pub fn sees_computed_constant() -> bool {
+    SCOPES.with(|s| s.borrow().iter().any(|scope| scope.computed_constant))
+}
+
 /// Register `name`, a constant whose value is the integer `value`, in the
 /// current scope: the colon-pair value of an extended name may compute with it.
 // Cost: O(|name|).

@@ -16,8 +16,8 @@
 //! it handles an interpreted iteration's outcome.
 
 use super::vm_jit::{JIT_ENTRY_BAILOUT, JIT_STATUS_ERR, JIT_STATUS_PANIC, JitEntryFn};
+use super::vm_jit_range_tier::RangeEntry;
 use super::*;
-use std::sync::atomic::Ordering;
 
 /// A driver body: [`JitEntryFn`] plus the loop state.
 pub(crate) type JitLoopFn = unsafe extern "C" fn(
@@ -109,59 +109,23 @@ pub(super) fn driver_state(
     }
 }
 
-/// What one iteration of an eligible loop asks of its driver body.
-pub(super) enum DriverEntry {
-    /// Run it.
-    Ready(JitLoopFn),
-    /// Not hot yet: run this iteration on the plain path.
-    Cold,
-    /// Never: it failed to compile (or the JIT is off), so the plain path
-    /// takes over for good, compiling the plain body as usual.
-    Never,
-}
-
 /// The driver body of `[start, end)` behind `st`, counting this iteration
 /// towards the same compile threshold a plain body has. The driver body is
 /// compiled *instead of* the plain body: an eligible loop enters it from its
 /// first hot iteration on, so the plain body is never entered, or compiled.
-// Cost: O(1); O(b) once to compile, b = the body's opcodes.
-pub(super) fn driver_entry(
+// Cost: O(1); O(b) at most twice to compile, b = the body's opcodes.
+fn driver_entry(
     interp: &Interpreter,
     code: &CompiledCode,
     st: &crate::opcode::JitRangeState,
-    start: usize,
-    end: usize,
-) -> DriverEntry {
-    match st.entry.load(Ordering::Acquire) {
-        JIT_ENTRY_BAILOUT => DriverEntry::Never,
-        0 => {
-            if !crate::jit_flag::jit_enabled() {
-                return DriverEntry::Never;
-            }
-            let calls = st.calls.fetch_add(1, Ordering::Relaxed) + 1;
-            if super::vm_jit_heat::still_cold(code, start, end, calls) {
-                return DriverEntry::Cold;
-            }
-            let arms = interp.jit_site_arms(code, start, end);
-            match super::vm_jit_compile::compile_range_driver(code, start, end, &arms) {
-                Some(f) => {
-                    st.entry.store(f as usize as u64, Ordering::Release);
-                    crate::vm::vm_stats::record_jit_compile();
-                    DriverEntry::Ready(f)
-                }
-                None => {
-                    st.entry.store(JIT_ENTRY_BAILOUT, Ordering::Release);
-                    DriverEntry::Never
-                }
-            }
-        }
-        // SAFETY: the entry word only ever goes 0 -> fn pointer (or the
-        // bailout mark), and the pointee is finalized code in the leaked JIT
-        // module with `JitLoopFn`'s signature.
-        entry => {
-            DriverEntry::Ready(unsafe { std::mem::transmute::<usize, JitLoopFn>(entry as usize) })
-        }
-    }
+    (start, end): (usize, usize),
+    ahead: u64,
+) -> RangeEntry {
+    super::vm_jit_range_tier::enter(code, (start, end), st, ahead, |tier| {
+        let arms = interp.jit_site_arms(code, start, end);
+        super::vm_jit_compile::compile_range_driver(code, start, end, &arms, tier)
+            .map(|f| f as usize as u64)
+    })
 }
 
 /// Run the driver body `f` from the item in `state.next` (already bound in
@@ -281,6 +245,16 @@ pub(crate) fn enter_settled_range(
     }
 }
 
+/// A driver body to run, and how far.
+pub(super) struct DriverBody {
+    f: JitLoopFn,
+    /// The loop parameter's slot.
+    slot: usize,
+    /// While the body may still move up a tier: the iterations it runs before
+    /// it is asked again, and the state that counts them.
+    moves_up: Option<(u32, std::sync::Arc<crate::opcode::JitRangeState>)>,
+}
+
 /// The native driver body of one int-range loop (see `vm_jit_loop_driver`).
 pub(super) struct DriverSlot {
     /// The parameter's slot; `None` when this loop never uses a driver body
@@ -298,17 +272,17 @@ impl DriverSlot {
         }
     }
 
-    /// The driver body and the parameter's slot for an iteration entering
-    /// the body at `run_start`, when it is hot.
+    /// The driver body for an iteration entering the body at `run_start`,
+    /// when it is hot. `ahead`: the iterations the range has after this one.
     // Cost: O(1); once per loop, `driver_state`.
     pub(super) fn entry(
         &mut self,
         interp: &Interpreter,
         code: &CompiledCode,
         run_start: usize,
-        body_start: usize,
-        loop_end: usize,
-    ) -> Option<(JitLoopFn, usize)> {
+        (body_start, loop_end): (usize, usize),
+        ahead: u64,
+    ) -> Option<DriverBody> {
         let slot = self.slot?;
         if run_start != body_start {
             return None;
@@ -316,10 +290,17 @@ impl DriverSlot {
         let st = self
             .state
             .get_or_insert_with(|| driver_state(code, body_start, loop_end));
-        match driver_entry(interp, code, st, body_start, loop_end) {
-            DriverEntry::Ready(f) => Some((f, slot)),
-            DriverEntry::Cold => None,
-            DriverEntry::Never => {
+        match driver_entry(interp, code, st, (body_start, loop_end), ahead) {
+            RangeEntry::Ready { addr, left } => Some(DriverBody {
+                // SAFETY: the address is a finalized driver body with
+                // `JitLoopFn`'s signature in a leaked JIT module
+                // (`compile_range_driver`).
+                f: unsafe { std::mem::transmute::<usize, JitLoopFn>(addr as usize) },
+                slot,
+                moves_up: left.map(|n| (n, st.clone())),
+            }),
+            RangeEntry::Cold => None,
+            RangeEntry::Never => {
                 self.slot = None;
                 None
             }
@@ -337,14 +318,22 @@ impl Interpreter {
     pub(super) fn run_driver_body(
         &mut self,
         code: &CompiledCode,
-        (f, slot): (JitLoopFn, usize),
+        driver: DriverBody,
         (next, last, kernel_try_at): (&mut i64, i64, Option<i64>),
         stack_base: usize,
         (start, end): (usize, usize),
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
-        let mut st = LoopState::new((*next, last, kernel_try_at), stack_base, slot);
-        let r = run_driver(self, code, f, &mut st, start, compiled_fns);
+        let first = *next;
+        let last = match &driver.moves_up {
+            Some((left, _)) => last.min(first.saturating_add(i64::from(*left) - 1)),
+            None => last,
+        };
+        let mut st = LoopState::new((first, last, kernel_try_at), stack_base, driver.slot);
+        let r = run_driver(self, code, driver.f, &mut st, start, compiled_fns);
+        if let Some((_, counts)) = &driver.moves_up {
+            super::vm_jit_range_tier::note_iterations(counts, st.next.abs_diff(first));
+        }
         *next = st.next;
         self.finish_native_range(code, start, end, compiled_fns, r)
     }

@@ -107,7 +107,7 @@ impl NumericOp {
 
 // Cost: O(1).
 #[inline]
-fn is_plain_number(v: &Value) -> bool {
+pub(super) fn is_plain_number(v: &Value) -> bool {
     v.as_int().is_some() || v.as_num().is_some() || v.as_rat_parts().is_some()
 }
 

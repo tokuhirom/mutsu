@@ -657,9 +657,14 @@ impl Interpreter {
             return Ok(());
         }
         // Fast path for simple hash delete
-        if let Some(target) = self.place_env_get(place, &var_name).cloned() {
-            self.validate_object_hash_index(&target, &idx)?;
-        }
+        let idx = match self.place_env_get(place, &var_name).cloned() {
+            Some(target) => {
+                let idx = self.coerced_hash_index(&target, idx)?;
+                self.validate_object_hash_index(&target, &idx)?;
+                idx
+            }
+            None => idx,
+        };
         if let Some(result) = self.try_fast_hash_delete(code, place, &var_name, slot, &idx) {
             self.stack.push(result?);
             return Ok(());
@@ -1033,6 +1038,7 @@ impl Interpreter {
             crate::runtime::refuse_quanthash_removal(&target)?;
         }
         let idx = Self::range_as_keys(&target, idx);
+        let idx = self.coerced_hash_index(&target, idx)?;
         self.validate_object_hash_index(&target, &idx)?;
         let idx = self.object_hash_delete_key(&target, idx);
         let idx = self.quanthash_changed_subscript(&target, idx)?;

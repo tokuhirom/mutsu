@@ -127,7 +127,8 @@ ordering (`-Z` function-sections ordering or BOLT). [pgo-experiment.md](pgo-expe
 measured PGO on a hot loop, not on startup layout, and does not cover this.
 
 **Update (#19197, first slice): start-up code is now grouped.** `build.rs` passes
-`linker/startup-text.ld`, an lld `INSERT BEFORE .text` script, to the link of the `mutsu` binary.
+an lld `INSERT BEFORE .text` script to the link of the `mutsu` binary (made from
+`linker/startup-text.list` since 2026-12-27; the shipped builds also gather what short scripts run).
 The script lists the ~1,700 functions start-up executes as hash-free section patterns, and
 `scripts/gen-startup-layout.py` regenerates it from callgrind traces. On a CI-style release build
 (non-incremental), `bench-startup` under `MUTSU_JIT=off` went from ~1,396 to ~1,217 minor

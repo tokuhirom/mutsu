@@ -89,6 +89,13 @@ fn backtrackable_term_atom_end(text: &str) -> Option<usize> {
     let (Some(last), Some(before)) = (rev.next(), rev.next()) else {
         return None;
     };
+    // `<id> ** { code }`: the count is a block.
+    if last == '}' {
+        let chars: Vec<(usize, char)> = text.char_indices().collect();
+        let open = matching_open(&chars, chars.len() - 1, '{', '}')?;
+        let counted = text[..chars[open].0].trim_end().strip_suffix("**")?;
+        return (!counted.ends_with('\\')).then_some(counted.trim_end().len());
+    }
     if matches!(last, '?' | '*' | '+') {
         // A frugal (`*?`, `??`) or already-modified quantifier is left alone,
         // and the character before must close an atom (`x?`, `<id>?`, `]*`,
@@ -280,6 +287,18 @@ mod tests {
         assert_eq!(wrapped("ab"), "a[ b <.ws> ]");
         assert_eq!(wrapped("\\w"), "[ \\w <.ws> ]");
         assert_eq!(wrapped("<[<>]>"), "[ <[<>]> <.ws> ]");
+    }
+
+    #[test]
+    fn a_counted_quantifier_may_backtrack() {
+        let marked = |text: &str| {
+            let mut out = text.to_string();
+            mark_backtracking_before_ws(&mut out, Some('b'), false);
+            out
+        };
+        assert_eq!(marked("<w> ** {0..3}"), "<w> ** {0..3}:!");
+        assert_eq!(marked("<w> ** 0..3"), "<w> ** 0..3:!");
+        assert_eq!(marked("<w> { say 1 }"), "<w> { say 1 }");
     }
 
     #[test]
