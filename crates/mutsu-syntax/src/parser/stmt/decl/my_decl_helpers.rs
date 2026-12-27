@@ -24,6 +24,7 @@ fn sigilless_decl(
     is_state: bool,
     is_our: bool,
     form: crate::ast::parsed::SigillessForm,
+    declared_at: crate::ast::var_marks::DeclSite,
 ) -> Result<Stmt, PError> {
     crate::parser::stmt::control::parsed_block::finish(
         crate::ast::parsed::ParsedStmt::SigillessDecl(Box::new(
@@ -34,19 +35,22 @@ fn sigilless_decl(
                 is_state,
                 is_our,
                 form,
+                declared_at,
             },
         )),
     )
     .map_err(PError::from_runtime)
 }
 
-/// Parse a sigilless variable declaration: `my \name = expr`
+/// Parse a sigilless variable declaration: `my \name = expr`, which rakudo
+/// declares at `declared_at`, ahead of the name.
 pub(super) fn parse_sigilless_decl(
     input: &str,
     is_state: bool,
     is_our: bool,
     type_constraint: Option<String>,
     apply_modifier: bool,
+    declared_at: crate::ast::var_marks::DeclSite,
 ) -> PResult<'_, Stmt> {
     let (r, source_name) = parse_sigilless_decl_name(input)?;
     register_term_symbol_from_decl_name(&source_name);
@@ -63,6 +67,7 @@ pub(super) fn parse_sigilless_decl(
             is_state,
             is_our,
             crate::ast::parsed::SigillessForm::Bind,
+            declared_at,
         )?;
         if apply_modifier {
             return parse_statement_modifier(r, stmt);
@@ -117,6 +122,7 @@ pub(super) fn parse_sigilless_decl(
             is_state,
             is_our,
             crate::ast::parsed::SigillessForm::CallAssign,
+            declared_at,
         )?;
         if apply_modifier {
             return parse_statement_modifier(r, stmt);
@@ -134,6 +140,7 @@ pub(super) fn parse_sigilless_decl(
             is_state,
             is_our,
             crate::ast::parsed::SigillessForm::Assign,
+            declared_at,
         )?;
         if apply_modifier {
             return parse_statement_modifier(r, stmt);
@@ -285,6 +292,7 @@ pub(super) fn try_dot_twigil_attr<'a>(
             .next()
             .is_some_and(|c| c.is_alphabetic() || c == '_')
     {
+        crate::parser::useless_has::note_accessor(rest);
         let after_dot = &rest[2..];
         let (after_name, attr_name) = take_while1(after_dot, |c: char| {
             c.is_alphanumeric() || c == '_' || c == '-'

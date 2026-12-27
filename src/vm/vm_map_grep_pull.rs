@@ -138,6 +138,9 @@ impl Interpreter {
         &mut self,
         source: &mut SeqSource,
     ) -> Result<(Vec<Value>, bool), RuntimeError> {
+        if let SeqSource::IoLines { .. } = source {
+            return self.pull_map_grep_prefix(source, usize::MAX);
+        }
         let out = self.pull_map_grep_rest(source)?;
         if let SeqSource::MapGrep { items, pos, .. } = source {
             *pos = items.len();

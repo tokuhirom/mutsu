@@ -59,11 +59,24 @@ impl Interpreter {
         Err(RuntimeError::numeric_uninitialized(refused.as_str()))
     }
 
-    /// Whether `name` is a built-in `Real` type or a class that inherits from one.
-    // Cost: O(1) for a built-in type, else O(m), m = the MRO of the class.
+    /// Whether `name` is a built-in `Real` type, a class that inherits from one,
+    /// a subset of one or an enumeration with such values.
+    // Cost: O(1) for a built-in type, else O(m), m = the MRO of the class or
+    // the subsets below the built-in type.
     fn names_a_real_type(&self, name: Symbol) -> bool {
         use crate::runtime::undefined_numeric::is_real_type_name;
+        let inherits = |mro: Option<&'static [&'static str]>| {
+            mro.is_some_and(|mro| mro.iter().any(|class| is_real_type_name(class)))
+        };
         is_real_type_name(name.as_str())
+            || inherits(crate::builtin_types::catalog::builtin_type_mro_strs(
+                name.as_str(),
+            ))
+            || inherits(self.enum_base_type_mro(name.as_str()))
+            || {
+                let base = self.types.resolve_subset_base_type(name.as_str());
+                base != name.as_str() && self.names_a_real_type(Symbol::intern(&base))
+            }
             || self.types.user_declared_classes.contains(name.as_str())
                 && self.types.class_mro(name.as_str()).iter().any(|class| {
                     !crate::sym_in!(*class, "Real" | "Numeric") && is_real_type_name(class.as_str())

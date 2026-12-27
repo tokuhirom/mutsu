@@ -138,8 +138,8 @@ impl Interpreter {
                     match k.as_str() {
                         "chomp" => options.chomp = v,
                         "nl-in" => options.nl_in = v,
-                        "encoding" | "enc" if v.is_nil() => options.bin = true,
-                        "encoding" | "enc" => {
+                        "encoding" if v.is_nil() => options.bin = true,
+                        "encoding" => {
                             options.encoding = v;
                             encoding_named = true;
                         }
@@ -440,6 +440,9 @@ impl Interpreter {
         if pos >= sources.len() {
             attrs.insert("active".to_string(), Value::NIL);
             attrs.insert("path".to_string(), Value::NIL);
+            // A cat without sources has been opened as well: its first read
+            // does not switch again.
+            attrs.insert("pos".to_string(), Value::int(pos.max(1) as i64));
             // Exhaustion still fires on-switch with a Nil active handle,
             // matching rakudo (so the count is `handles + 1`).
             // The callback reads the cat (`$cat.path`): it sees the switch.
@@ -670,7 +673,14 @@ impl Interpreter {
                 {
                     break;
                 }
-                let line = self.cat_get(attrs, publish)?;
+                // Words end at white space, whatever ends the cat's lines.
+                let nl_in = attrs.insert("nl-in".to_string(), default_cat_nl_in());
+                let line = self.cat_get(attrs, publish);
+                if let Some(nl_in) = nl_in {
+                    attrs.insert("nl-in".to_string(), nl_in);
+                    self.cat_sync_active_settings(attrs);
+                }
+                let line = line?;
                 if line.is_nil() {
                     break;
                 }
@@ -805,7 +815,10 @@ impl Interpreter {
                 "get" | "getc" | "lines" | "words" | "comb" | "split" | "readchars"
             )
         {
-            return Err(RuntimeError::io_binary_mode(method));
+            // A cat that has nothing left to read answers as any other does.
+            if !self.cat_ensure_active(&mut attrs, publish)?.is_nil() {
+                return Err(RuntimeError::io_binary_mode(method));
+            }
         }
         let result = match method {
             "open" => {
@@ -984,6 +997,11 @@ impl Interpreter {
                         return Ok((Value::NIL, attrs));
                     }
                     let s = arg.to_string_value();
+                    self.require_encoding(&s)?;
+                    let s = match self.io.find_encoding(&s) {
+                        Some(entry) => entry.name.to_string(),
+                        None => s,
+                    };
                     attrs.insert("bin".to_string(), Value::FALSE);
                     attrs.insert("encoding".to_string(), Value::str(s.clone()));
                     self.cat_sync_active_settings(&attrs);
