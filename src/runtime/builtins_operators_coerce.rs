@@ -132,6 +132,24 @@ impl Interpreter {
         {
             return number;
         }
+        // Without one it is the count of its elements.
+        if let ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } = value.view()
+            && !self.has_user_method(class_name.as_str(), "Numeric")
+        {
+            let map = attributes.as_map();
+            let storage = map
+                .get(crate::symbol::wk::array_storage())
+                .or_else(|| map.get(crate::symbol::wk::hash_storage()))
+                .cloned();
+            drop(map);
+            if let Some(storage) = storage {
+                return self.coerce_infix_operand_numeric(storage);
+            }
+        }
         // Coerce when the type is known Real/Numeric OR the class defines a
         // user `Numeric` method (e.g. `class Blue { method Numeric { 3 } }`).
         let known_numeric =

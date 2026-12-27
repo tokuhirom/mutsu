@@ -216,6 +216,7 @@ pub(crate) fn which(attributes: &AttrMap, class: &str) -> Value {
 /// stringifies and a non-UTC offset as a trailing `:timezone(N)`.
 // Cost: O(a), a = attributes of the instance.
 pub(crate) fn raku(attributes: &AttrMap, class: &str) -> Value {
+    let class = crate::value::user_facing_type_name(class);
     let (year, month, day, hour, minute, second, timezone) = datetime_attrs(attributes);
     let second = second.value().to_string_value();
     let mut text = format!("{class}.new({year},{month},{day},{hour},{minute},{second}");

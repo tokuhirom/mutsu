@@ -126,6 +126,12 @@ impl Interpreter {
             .get(crate::symbol::wk::hash_storage())
             .cloned()
             .unwrap_or_else(|| Value::hash(ValueMap::default()));
+        if hash_subclass_is_its_own(&storage, method, args) {
+            return Some(Ok(target.clone().deitemize_for_sigil_bind()));
+        }
+        if matches!(method, "classify-list" | "categorize-list") {
+            return Some(self.classify_into_hash_subclass(target, storage, method, args));
+        }
         let read = match self.storage_key_args(&storage, method, args) {
             Ok(read) => read,
             Err(err) => return Some(Err(err)),
@@ -410,6 +416,12 @@ impl Interpreter {
             .get(crate::symbol::wk::hash_storage())
             .cloned()
             .unwrap_or_else(|| Value::hash(ValueMap::default()));
+        if hash_subclass_is_its_own(&storage, method, args) {
+            return Some(Ok(target.clone().deitemize_for_sigil_bind()));
+        }
+        if matches!(method, "classify-list" | "categorize-list") {
+            return Some(self.classify_into_hash_subclass(target, storage, method, args));
+        }
         let read = match self.storage_key_args(&storage, method, args) {
             Ok(read) => read,
             Err(err) => return Some(Err(err)),
@@ -536,5 +548,47 @@ fn is_hash_storage_method(method: &str) -> bool {
             | "any"
             | "none"
             | "one"
+            | "Capture"
+            | "Set"
+            | "SetHash"
+            | "Bag"
+            | "BagHash"
+            | "Mix"
+            | "MixHash"
     )
+}
+
+impl Interpreter {
+    /// `classify-list` and `categorize-list` of an `is Hash` object `target`,
+    /// which holds its entries in `storage`: they fill the object and answer it.
+    // Cost: as `dispatch_classify_list_method`, plus O(n), n = entries, to put
+    // them into the shared storage.
+    fn classify_into_hash_subclass(
+        &mut self,
+        target: &Value,
+        storage: Value,
+        method: &str,
+        args: &[Value],
+    ) -> Result<Value, RuntimeError> {
+        let filled = self.dispatch_classify_list_method(storage.clone(), method, args.to_vec())?;
+        if let (ValueView::Hash(old), ValueView::Hash(new)) = (storage.view(), filled.view())
+            && !crate::gc::Gc::ptr_eq(&old, &new)
+        {
+            Self::hash_inplace_reassign_inheriting_meta(&old, &new);
+        }
+        Ok(target.clone().deitemize_for_sigil_bind())
+    }
+}
+
+/// The coercions an `is Hash` / `is Map` instance answers with itself:
+/// `.hash`, and the one to the built-in type it derives from.
+// Cost: O(1).
+fn hash_subclass_is_its_own(storage: &Value, method: &str, args: &[Value]) -> bool {
+    args.is_empty()
+        && match method {
+            "hash" => true,
+            "Hash" => !storage.is_immutable_map(),
+            "Map" => storage.is_immutable_map(),
+            _ => false,
+        }
 }

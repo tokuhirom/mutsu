@@ -1508,8 +1508,10 @@ impl Compiler {
             || body
                 .iter()
                 .any(|s| matches!(s, Stmt::Catch(_) | Stmt::Control(_)));
-        if has_handler && Self::try_region_needs_inner_phaser_scope(body) {
-            self.next_phaser_scope_hoists = std::mem::take(&mut self.next_try_is_block) || traps;
+        let inlined = self.next_try_is_block || traps;
+        if has_handler && Self::try_region_needs_inner_phaser_scope(body, inlined) {
+            self.next_try_is_block = false;
+            self.next_phaser_scope_hoists = inlined;
             let region = super::helpers_phaser_try::PhaserTryRegion {
                 catch: catch.clone(),
                 traps,
@@ -1541,6 +1543,7 @@ impl Compiler {
         if !traps {
             self.mark_scope_no_block();
         }
+        let hands_over_scope = std::mem::take(&mut self.next_try_hands_over_scope);
         let saved = self.push_dynamic_scope_lexical();
         // Detect duplicate CATCH/CONTROL phasers in the same block: Raku
         // requires at most one of each per block (X::Phaser::Multiple).
@@ -1620,6 +1623,11 @@ impl Compiler {
                 emit: Self::control_block_offer(body, "CX::Emit"),
             })
             .unwrap_or_default();
+        // `nqp::handle` compiles its handler expression itself.
+        if !catch_value {
+            catch_stmts = catch_stmts.map(super::helpers_phaser_try::guarded_handler);
+        }
+        control_stmts = control_stmts.map(super::helpers_phaser_try::guarded_handler);
         // Emit TryCatch placeholder. Mark it a bare-block callframe when the
         // `Stmt::Block` arm requested it for a genuine source
         // `{ ...; CATCH { } }`, or for the source block of an explicit `try`.
@@ -1640,7 +1648,9 @@ impl Compiler {
             && super::body_scans::declares_dynamic_local(body);
         // So does one that hides an enclosing variable: a loop around the
         // block would take it for a declaration of its own body (#23440).
+        // The phaser scope around a region that hands its scope over does this.
         let own_scope = (is_block
+            && !hands_over_scope
             && (binds_value
                 || declares_dynamic
                 || Self::try_body_binds_lexical_types(body)
@@ -1758,6 +1768,7 @@ impl Compiler {
                     if matches!(
                         stmt,
                         Stmt::Assign { .. }
+                            | Stmt::Take(_, crate::ast::TakeKind::Take | crate::ast::TakeKind::Rw)
                             | Stmt::VarDecl { .. }
                             | Stmt::SubDecl { .. }
                             | Stmt::ClassDecl { .. }
@@ -1962,7 +1973,11 @@ impl Compiler {
         if let Some(idx) = own_scope {
             self.code.patch_block_local_body_end(idx);
         }
-        self.pop_dynamic_scope_lexical(saved);
+        if hands_over_scope {
+            self.open_region_scope = Some(saved);
+        } else {
+            self.pop_dynamic_scope_lexical(saved);
+        }
     }
 
     /// Compile a tail-position statement call (`Stmt::Call` as the last

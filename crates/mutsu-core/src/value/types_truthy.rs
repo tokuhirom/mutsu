@@ -129,7 +129,21 @@ impl Value {
             return crate::value::value_buf::with_buf_elems(attributes, |items| !items.is_empty())
                 .unwrap_or(false);
         }
-        true
+        // An object of a class derived from a built-in container or from `Str`
+        // is as true as the value it holds.
+        let map = attributes.as_map();
+        if !map.has_undeclared() {
+            return true;
+        }
+        [
+            crate::symbol::wk::array_storage(),
+            crate::symbol::wk::hash_storage(),
+            crate::symbol::wk::baggy_data(),
+            crate::symbol::wk::str_payload(),
+        ]
+        .into_iter()
+        .find_map(|key| map.get(key))
+        .is_none_or(Value::truthy)
     }
 
     pub fn truthy(&self) -> bool {
