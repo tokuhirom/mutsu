@@ -24,17 +24,30 @@ impl Interpreter {
         if !args.iter().any(Value::is_string_pair_value) {
             return None;
         }
+        // A role mixed in, or `^add_method` on such a value, may hold the method.
+        if target.is_mixin_value() && !crate::value::types::is_plain_allomorph(target) {
+            return None;
+        }
         let renders = matches!(method, "raku" | "gist" | "Str" | "Stringy");
         if !renders && target.plain_instance_class().is_some()
             && !Self::is_buf_value(target) {
             return None;
         }
         let symbol = Symbol::intern(method);
+        // `Array.^mro(:roles)` arrives here without its `^`, and the bodies of
+        // the metamethods read their named arguments from `args`.
+        if !renders && crate::builtins::method_table::owner_declares("Metamodel::ClassHOW", symbol) {
+            return None;
+        }
         let bound = if Self::is_buf_value(target) {
             crate::builtins::strip_nameds_undeclared_by(&["Buf", "Blob"], symbol, args)
         } else {
             crate::builtins::strip_undeclared_nameds_sym(symbol, args)
         }?;
-        (!self.native_lever_a_user_override_sym(target, symbol)).then_some(bound)
+        // Asked with the arguments as written: the program's method gets them.
+        let shadowed = self
+            .user_shadows_builtin(target, symbol, args)
+            .unwrap_or(true);
+        (!shadowed && !self.native_lever_a_user_override_sym(target, symbol)).then_some(bound)
     }
 }

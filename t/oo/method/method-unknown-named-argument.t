@@ -4,7 +4,7 @@ use Test;
 # A named argument that a core method does not know goes to its `*%_` and
 # changes nothing; functions of a Complex on their branch cuts (#25154).
 
-plan 7;
+plan 8;
 
 subtest 'renderers of an object' => {
     plan 11;
@@ -79,4 +79,11 @@ subtest 'powers of a Complex zero' => {
     ok ((0 + 0i) ** -1).isNaN, 'a negative one';
     is (0 + 0i) ** 2, 0 + 0i, 'a positive one';
     is (0 + 0i) ** 0, 1 + 0i, 'the zeroth';
+}
+
+subtest 'metamethods read their named arguments' => {
+    plan 3;
+    is Array.^mro(:roles).map(*.^name), 'Array List Positional Iterable Cool Any Mu', '^mro(:roles)';
+    is Array.^parents(:all).map(*.^name), 'List Cool Any Mu', '^parents(:all)';
+    is [1].^mro(:roles).map(*.^name), 'Array List Positional Iterable Cool Any Mu', 'of an instance';
 }
