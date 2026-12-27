@@ -89,19 +89,43 @@ impl Interpreter {
             },
             _ => positional,
         };
-        crate::runtime::minmax_bounds::minmax_by(values.iter(), &mut |left, right| {
-            if by_arity == 1 {
-                let left = self.call_sub_value(by.clone(), vec![left.clone()])?;
-                let right = self.call_sub_value(by.clone(), vec![right.clone()])?;
-                self.order_by_cmp(&left, &right)
-            } else {
-                let order = self.call_sub_value(by.clone(), vec![left.clone(), right.clone()])?;
-                Ok(order_to_int(&order))
-            }
-        })
+        let mut order = ByOrder {
+            interp: self,
+            by,
+            maps_key: by_arity == 1,
+        };
+        crate::runtime::minmax_bounds::minmax_by(values.iter(), &mut order)
     }
 
 
+}
+
+/// The `:by` of a `minmax`: a sort key of one value, or a comparator of two.
+struct ByOrder<'i> {
+    interp: &'i mut Interpreter,
+    by: Value,
+    maps_key: bool,
+}
+
+impl crate::runtime::minmax_bounds::MinmaxOrder for ByOrder<'_> {
+    fn key(&mut self, value: &Value) -> Result<Value, RuntimeError> {
+        if self.maps_key {
+            self.interp
+                .call_sub_value(self.by.clone(), vec![value.clone()])
+        } else {
+            Ok(value.clone())
+        }
+    }
+
+    fn compare(&mut self, left: &Value, right: &Value) -> Result<i32, RuntimeError> {
+        if self.maps_key {
+            return self.interp.order_by_cmp(left, right);
+        }
+        let order = self
+            .interp
+            .call_sub_value(self.by.clone(), vec![left.clone(), right.clone()])?;
+        Ok(order_to_int(&order))
+    }
 }
 
 /// Whether a value is a Range (any exclusivity) or GenericRange.

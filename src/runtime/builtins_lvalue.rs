@@ -1053,6 +1053,13 @@ impl Interpreter {
         // error the store raises instead.
         if let Some(lhs) = args.first() {
             Self::unhandled_failure_error(lhs)?;
+            // rakudo shows a named routine as `&f`.
+            if let ValueView::Sub(code) = lhs.view()
+                && !code.name.resolve().is_empty()
+            {
+                let shown = format!("&{}", code.name.resolve());
+                return Err(RuntimeError::assignment_ro_value_with_gist(lhs.clone(), &shown));
+            }
             return Err(RuntimeError::assignment_ro_value(lhs.clone()));
         }
         Err(RuntimeError::assignment_ro(None))

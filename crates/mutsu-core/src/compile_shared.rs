@@ -83,6 +83,7 @@ pub const BUILTIN_ROLE_NAMES: &[&str] = &[
     "Enumeration",
     "NumericEnumeration",
     "StringyEnumeration",
+    "NumericStringyEnumeration",
 ];
 
 /// Is `name` one of [`BUILTIN_ROLE_NAMES`]?

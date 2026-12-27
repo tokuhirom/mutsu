@@ -1970,6 +1970,13 @@ impl Interpreter {
                     );
                 }
                 for name in public {
+                    // An `is rw` accessor hands over the attribute's container.
+                    if !self.types.class_has_user_method(&cn, &name)
+                        && let Some(cell) = self.rw_accessor_container(target, &cn, &name)
+                    {
+                        named.insert(name, cell);
+                        continue;
+                    }
                     match self.call_method_with_values(target.clone(), &name, vec![]) {
                         Ok(v) => {
                             named.insert(name, v);
@@ -1987,7 +1994,8 @@ impl Interpreter {
     /// stringified via `.Str`, so a custom-class key uses its `method Str`), every
     /// other element a positional. Mirrors `List.Capture`.
     fn list_to_capture(&mut self, list: &Value) -> Result<Value, RuntimeError> {
-        let items = Self::value_to_list(list);
+        let items = crate::builtins::methods_0arg::coercion::captured_cells(list)
+            .unwrap_or_else(|| Self::value_to_list(list));
         let mut positional = Vec::new();
         let mut named = ValueMap::default();
         for item in items {

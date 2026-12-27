@@ -805,6 +805,11 @@ impl Compiler {
             }
         }
         self.suppress_list_var_alias = saved_suppress;
+        // `$p` that holds an Array without a Scalar (`Positional $p`,
+        // `my $p := @a`) hands out the elements of the Array, as `@$p` does.
+        let bare_scalar = !synthetic_scalar_wrap
+            && matches!(iterable.peel_parens(), Expr::Var(name)
+                if name.starts_with(|c: char| c.is_alphabetic()));
         // The topic of `for @a.kv { }`, or the one parameter of
         // `for @a.kv -> \v { }`, is an index or an element, by turns: the items
         // are not the source's, one for one, and an element is its container.
@@ -819,7 +824,17 @@ impl Compiler {
             let source_name = self
                 .placeholder_name_for(&source_name)
                 .unwrap_or(source_name);
-            let source_slot = self.local_map.get(source_name.as_str()).copied();
+            // The writes reach the elements; none is owed to `$p` itself.
+            let source_slot = self
+                .local_map
+                .get(source_name.as_str())
+                .copied()
+                .filter(|_| !bare_scalar);
+            let source_name = if bare_scalar {
+                format!("${source_name}")
+            } else {
+                source_name
+            };
             let source_idx = self.variable_name_constant(&source_name);
             if Self::for_iterable_is_reversed(iterable) {
                 self.code
@@ -1284,7 +1299,9 @@ impl Compiler {
                     .collect(),
                 loop_var_wraps_element: Self::for_iterable_wraps_pair(iterable),
                 values_mode: Self::for_iterable_is_values_alias(iterable),
-                scalar_list_source: Self::for_iterable_is_scalar_list_source(iterable),
+                // An `is raw` `$p` bound to a Scalar is the one item.
+                scalar_list_source: bare_scalar && may_write_items
+                    || Self::for_iterable_is_scalar_list_source(iterable),
                 single_array_source: Self::for_single_array_source(iterable),
                 single_array_source_local: self
                     .for_single_array_source_local(&Self::for_single_array_source(iterable)),
@@ -1292,7 +1309,8 @@ impl Compiler {
                 // The one item of `for $s` is the Scalar, whatever it holds.
                 source_items_are_bare: !synthetic_scalar_wrap
                     && self.receiver_provably_yields_bare_items(iterable)
-                    || self.is_readonly_scalar_iterable(iterable),
+                    // A bare `$p` hands out the elements of what it holds.
+                    || synthetic_scalar_wrap && self.is_readonly_scalar_iterable(iterable),
                 source_has_bare_items: Self::list_literal_has_bare_items(iterable)
                     || has_rw && !has_copy && Self::choice_has_bare_operand(iterable)
                     || self.is_element_loop_source(iterable)

@@ -98,7 +98,11 @@ impl Compiler {
             return super::body_scans::writes_topic(&[Stmt::Expr(rhs.clone())]);
         }
         match rhs.peel_parens() {
-            Expr::AnonSub { body, .. } => super::body_scans::writes_topic(body),
+            Expr::AnonSub {
+                body,
+                is_block: true,
+                ..
+            } => super::body_scans::writes_topic(body),
             Expr::AnonSubParams { param_defs, .. } => param_defs.first().is_some_and(|param| {
                 param
                     .traits

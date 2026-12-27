@@ -71,7 +71,7 @@ impl Interpreter {
         &mut self,
         values: impl Iterator<Item = &'a Value>,
     ) -> Result<Value, RuntimeError> {
-        crate::runtime::minmax_bounds::minmax_by(values, &mut |left, right| {
+        crate::runtime::minmax_bounds::minmax_by(values, &mut |left: &Value, right: &Value| {
             self.default_order(left, right)
         })
     }

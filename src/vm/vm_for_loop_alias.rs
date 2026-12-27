@@ -228,7 +228,10 @@ impl Interpreter {
                     .filter(|v| !v.is_nil())
                     .or_else(|| self.get_env_with_main_alias(bare));
                 if current.is_some_and(|v| {
-                    crate::vm::vm_loop_writeback::loop_var_unchanged(&items[0], &v)
+                    crate::vm::vm_loop_writeback::loop_var_unchanged(
+                        items[0].descalarize(),
+                        v.deref_container().descalarize(),
+                    )
                 }) {
                     return ForElementAlias::ScalarVar(source.to_string(), source_slot);
                 }

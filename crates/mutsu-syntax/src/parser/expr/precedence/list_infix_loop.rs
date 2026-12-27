@@ -334,7 +334,9 @@ fn parse_list_infix_loop_impl<'a>(
                         continue;
                     }
                     // Resolve plain op to a Binary expr
-                    if let Some(tk) = op_str_to_token_kind(&op) {
+                    if op == "~~" {
+                        *left = super::chain_cmp::bracketed_smartmatch(left.clone(), right);
+                    } else if let Some(tk) = op_str_to_token_kind(&op) {
                         *left = Expr::Binary {
                             left: Box::new(left.clone()),
                             op: tk,
@@ -454,6 +456,7 @@ fn parse_list_infix_loop_impl<'a>(
                         let at = opened - usize::from(nested.starts_with(']'));
                         return Err(missing_infix_inside_brackets(&bracket[at..]));
                     }
+                    super::custom_infix::refuse_missing_level(&name, &r[len..])?;
                     let r = &r[len..];
                     let (r, _) = ws(r)?;
                     let (r, right) = structural_expr(r).map_err(|err| {
