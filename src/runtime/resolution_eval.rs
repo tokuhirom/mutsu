@@ -351,11 +351,13 @@ impl Interpreter {
             // An `EVAL` inside a block that `use`s a module sees what the
             // block imported (ADR-8751): its bareword calls read the sets of
             // the blocks running around it.
-            compiler.seed_lexical_import_chain(self.eval_call_import_chain());
+            let import_chain = self.eval_call_import_chain();
+            compiler.seed_lexical_import_chain(import_chain.clone());
             // Every scope of the chunk stands for a call that did not say
             // which one it runs in: nothing is known then.
             if let [scope] = self.eval_scope_names() {
                 compiler.seed_eval_nearest_code_vars(&scope.code_vars);
+                compiler.seed_hidden_imports(scope.imports_hidden_from(&import_chain));
                 compiler.seed_outside_eval_names(&scope.names);
                 // A `\x` of the calling code is a variable, which a routine of
                 // the unit closes over.
@@ -402,7 +404,9 @@ impl Interpreter {
             // imported. A built-in operator's fallback evaluation sees no
             // operator candidates (`builtin_op_fallback_depth`).
             compiler.seed_lexical_import_chain(self.eval_lexical_import_chain());
-            compiler.seed_enclosing_lexsubs(self.carrier_regex_routines(is_eval_unit));
+            let around = self.carrier_regex_routines(is_eval_unit);
+            compiler.seed_routines_over_imports(&self.carrier_package_routines(body, &around));
+            compiler.seed_enclosing_lexsubs(around);
             // `my &x; / a {&x = {9}} /` stores in the variable (#24508).
             if let Some(code) = self.running_code() {
                 let slots = code.locals.iter().filter(|name| name.starts_with('&'));

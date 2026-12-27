@@ -10,27 +10,31 @@ use crate::ast::Stmt;
 use crate::symbol::Symbol;
 
 impl Compiler {
+    /// The routines the body of a class, role or package declares at its top
+    /// level that hide an imported routine of their name.
+    // Cost: O(s), s = the body's top-level statements.
+    pub fn import_hiding_routines(body: &[Stmt]) -> impl Iterator<Item = Symbol> + '_ {
+        crate::ast::scope_members(body).filter_map(|stmt| match stmt {
+            // The candidates of an imported family are registered too: a call
+            // dispatches over them and those of the body by name.
+            Stmt::SubDecl { name, .. }
+            | Stmt::ProtoDecl {
+                name,
+                is_method: false,
+                ..
+            } => Some(*name),
+            Stmt::VarDecl { name, .. } => name.strip_prefix('&').map(Symbol::intern),
+            _ => None,
+        })
+    }
+
     /// Enter the body of a class or role for `lexical_import_chain_idx`.
     /// Returns the length to cut `type_body_import_hiders` back to behind it.
     // Cost: O(s), s = the body's top-level statements.
     pub(super) fn enter_type_body_routines(&mut self, body: &[Stmt]) -> usize {
         let around = self.type_body_import_hiders.len();
         self.type_body_import_hiders
-            .extend(
-                crate::ast::scope_members(body).filter_map(|stmt| match stmt {
-                    // A `multi` without a `proto` adds to the imported family.
-                    Stmt::SubDecl {
-                        name, multi: false, ..
-                    }
-                    | Stmt::ProtoDecl {
-                        name,
-                        is_method: false,
-                        ..
-                    } => Some(*name),
-                    Stmt::VarDecl { name, .. } => name.strip_prefix('&').map(Symbol::intern),
-                    _ => None,
-                }),
-            );
+            .extend(Self::import_hiding_routines(body));
         around
     }
 
@@ -50,8 +54,52 @@ impl Compiler {
             .copied()
             .chain(hiders)
             .collect();
+        sub.hidden_imports = std::sync::Arc::clone(&self.hidden_imports);
         sub.lexical_set_decl_mark = self.lexical_set_decl_mark.clone();
         sub.unit_set_line = self.unit_set_line.clone();
         sub.unit_active_sets = self.unit_active_sets.clone();
+    }
+
+    /// `(set, name)` for each open import set and each routine of the scopes
+    /// around the code compiled here that hides the set's `name`, sorted: what
+    /// an `EVAL` called here must know of them.
+    // Cost: O(c * d), c = open import sets, d = the routines declared around.
+    pub(super) fn hidden_imports_here(&self) -> Vec<(Symbol, Symbol)> {
+        let mut hidden = self.hidden_imports.to_vec();
+        for &set in &self.lexical_import_chain {
+            let mark = self.lexical_set_decl_mark.get(&set).copied().unwrap_or(0);
+            hidden.extend(
+                self.inherited_scope_routine_decls
+                    .iter()
+                    .chain(self.scope_routine_decls.iter())
+                    .skip(mark)
+                    .map(|&(_, name)| (set, name))
+                    .filter(|&(set, name)| {
+                        self.use_set_may_bind(set, name) && !Self::set_extends_family(set, name)
+                    }),
+            );
+        }
+        // The list is part of the precompiled unit: sorted by text.
+        hidden.sort_unstable_by_key(|(set, name)| (set.as_str(), name.as_str()));
+        hidden.dedup();
+        hidden
+    }
+
+    /// Compile a unit from which `hidden` (`(set, name)`) imports are hidden.
+    // Cost: O(h), h = `hidden`.
+    pub fn seed_hidden_imports(&mut self, hidden: Vec<(Symbol, Symbol)>) {
+        self.hidden_imports = std::sync::Arc::new(hidden);
+    }
+
+    /// Compile the code of a regex from which `routines`, those around its
+    /// literal, hide every import of their names.
+    // Cost: O(c * r), c = open import sets, r = `routines`.
+    pub fn seed_routines_over_imports(&mut self, routines: &[Symbol]) {
+        let hidden = self
+            .lexical_import_chain
+            .iter()
+            .flat_map(|&set| routines.iter().map(move |&name| (set, name)))
+            .collect();
+        self.seed_hidden_imports(hidden);
     }
 }

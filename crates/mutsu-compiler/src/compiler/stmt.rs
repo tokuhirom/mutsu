@@ -4467,18 +4467,7 @@ impl Compiler {
                 }
             }
 
-            Stmt::PackageRuntimeBody {
-                name,
-                body,
-                lexicals,
-                our_names,
-                constants,
-                decl,
-            } => {
-                self.compile_package_runtime_body(
-                    *name, body, lexicals, our_names, constants, *decl,
-                );
-            }
+            Stmt::PackageRuntimeBody { .. } => self.compile_package_runtime_body(stmt),
 
             // ADR-0048 Phase 2: no phaser body takes a signature in raku
             // (`$^c` inside `BEGIN`/`ENTER`/`LEAVE`/`CONTROL`/`CATCH`/... is

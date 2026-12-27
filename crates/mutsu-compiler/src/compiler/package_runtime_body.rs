@@ -24,15 +24,20 @@ impl Compiler {
     /// This is the same `PackageScope` a `package Foo { ... }` body runs in:
     /// the package is current, so the body's lexicals resolve through the
     /// package's static store as they do from its methods and subs.
-    pub(super) fn compile_package_runtime_body(
-        &mut self,
-        name: Symbol,
-        body: &[Stmt],
-        lexicals: &[String],
-        our_names: &[String],
-        constants: &[String],
-        decl: PackageRuntimeDecl,
-    ) {
+    pub(super) fn compile_package_runtime_body(&mut self, stmt: &Stmt) {
+        let Stmt::PackageRuntimeBody {
+            name,
+            body,
+            lexicals,
+            our_names,
+            constants,
+            routines,
+            decl,
+        } = stmt
+        else {
+            unreachable!("the caller matched a PackageRuntimeBody");
+        };
+        let (name, decl) = (*name, *decl);
         // A package body takes no signature: a placeholder directly in it is
         // `X::Placeholder::Block`, as for a body that was not split.
         if self.emit_block_placeholder_die(body) {
@@ -138,6 +143,9 @@ impl Compiler {
                     *entry = Some(*slot);
                 }
             }
+        }
+        for &routine in routines {
+            self.note_scope_routine(routine);
         }
         self.keys_shared_ahead.extend(outer_keys.iter().cloned());
         let has_handler = Self::has_catch_or_control(body);
