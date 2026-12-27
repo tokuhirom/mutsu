@@ -101,6 +101,14 @@ impl Interpreter {
             .sub_decl_plans
             .get(plan_idx as usize)
             .is_some_and(|plan| plan.frame_lexical_value);
+        // The scope's entry made this activation's clone.
+        let entered = code
+            .sub_decl_plans
+            .get(plan_idx as usize)
+            .is_some_and(|plan| plan.pass.entered);
+        if entered && self.lexicals.frame_lexical_routines.contains_key(&r) {
+            return Ok(());
+        }
         if let Some(target) = self.lexicals.frame_lexical_routines.get(&r) {
             // Each entry of the scope makes a new clone of the routine
             // (rakudo): a run-time wrap of the previous entry's clone, made

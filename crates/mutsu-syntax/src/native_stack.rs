@@ -9,7 +9,7 @@
 use std::cell::Cell;
 
 /// Stack kept below the guard on a full-size (256 MiB) stack -- the one every
-/// VM-running thread normally gets (`main.rs`'s `mutsu-main`, and
+/// VM-running thread normally gets (`mutsu::program_stack`, and
 /// `stack_budget::initial_stack_bytes` for `start`/Promise/Supply workers
 /// when the address space is unlimited). It has
 /// to cover three things once the guard fires: building the error, unwinding,

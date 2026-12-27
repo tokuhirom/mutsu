@@ -50,6 +50,7 @@ pub fn package_decl_with_scope(input: &str, is_my: bool) -> PResult<'_, Stmt> {
     let (rest, mut traits) = super::package_traits::parse_package_is_traits(rest)?;
     super::package_syntax::require_definition(header, rest, "package")?;
     super::package_syntax::require_block(rest, "package")?;
+    super::super::simple::note_type_traits(&traits.custom, std::iter::empty());
     // The body, too, can name the package (`package Q { say (Q, 1) }`).
     if !is_anon {
         super::super::simple::register_user_type(&name);

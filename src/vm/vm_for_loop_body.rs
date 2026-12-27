@@ -1163,6 +1163,13 @@ impl Interpreter {
                         item = self.bind_typed_loop_item(name, tc, item)?;
                     }
                 } else if !spec.multi_param_type_constraints.is_empty()
+                    && let Some(unboxed) =
+                        self.loop_chunk_unboxed(&spec.multi_param_type_constraints, &item)
+                {
+                    item = unboxed;
+                }
+                if param_name.is_none()
+                    && !spec.multi_param_type_constraints.is_empty()
                     && let ValueView::Array(chunk, ..) = item.view()
                 {
                     for (i, tc) in spec.multi_param_type_constraints.iter().enumerate() {

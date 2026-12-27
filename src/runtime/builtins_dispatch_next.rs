@@ -2486,9 +2486,8 @@ impl crate::runtime::type_state::TypeState {
     /// When a user BUILDALL/POPULATE/clone method (typically installed by a
     /// custom HOW's `add_method` — OO::Monitors) exhausts the user MRO via
     /// `callsame`/`nextsame`, provide the NATIVE Mu base behavior as the final
-    /// candidate: the already-built instance for BUILDALL/POPULATE (mutsu's
-    /// native build ran before the user hook — see `run_user_buildall_hook`),
-    /// and the native attribute-copying clone for `clone`.
+    /// candidate: the native build into the allocated object for
+    /// BUILDALL/POPULATE, and the native attribute-copying clone for `clone`.
     ///
     /// `new` is the same shape and by far the most common one: `Mu.new
     /// (*%attrinit)` is always the final candidate of a user `method new`'s

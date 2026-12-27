@@ -319,6 +319,10 @@ impl Interpreter {
             }
             _ => val,
         };
+        let val = self
+            .types
+            .native_value_in_object(&c.ty, &val)
+            .unwrap_or(val);
         // Type-check before narrowing: a user `subset int8 of Int where ...`
         // shares its name with a native width, and wrapping first would turn
         // an out-of-range value into an in-range one that then passes (the

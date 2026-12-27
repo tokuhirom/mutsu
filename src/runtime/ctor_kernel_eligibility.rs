@@ -29,7 +29,7 @@ impl Interpreter {
             || plan.has_container_defaults
             || plan.boxing_base.is_some()
             || plan.has_subset_attr
-            || plan.user_buildall.is_some()
+            || plan.user_populate
             || !plan.attr_is_types.is_empty()
             || plan.attr_binds.iter().any(|&b| b)
         {
