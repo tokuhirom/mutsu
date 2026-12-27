@@ -1175,6 +1175,23 @@ impl Compiler {
                     listop: *listop,
                 });
             }
+            // `slip($a, $b)` is the Slip of the List `($a, $b)`, which holds
+            // the variables' containers.
+            Expr::Call { name, args, listop }
+                if *name == crate::sym!("slip")
+                    && args.len() > 1
+                    && !self.routine_name_taken(*name, "slip")
+                    && !args.iter().any(|arg| {
+                        super::deferred_slip::slip_operand(arg).is_none()
+                            && Self::is_named_arg_expr(arg)
+                    }) =>
+            {
+                self.compile_expr(&Expr::Call {
+                    name: *name,
+                    args: vec![Expr::ArrayLiteral(args.clone())],
+                    listop: *listop,
+                });
+            }
             Expr::Call { .. } if super::list_item_cells::kept_slice(expr).is_some() => {
                 if let Some(slice) = super::list_item_cells::kept_slice(expr) {
                     self.compile_expr(slice);

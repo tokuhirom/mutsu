@@ -424,6 +424,10 @@ fn listify(target: &Value, want_array: bool) -> Option<Result<Value, RuntimeErro
         }
         // The `Seq.list`/`Seq.Array` rows' implementation (`method_table::seq`).
         ValueView::Seq(_) => super::seq::listify(target, want_array),
+        // A new Array copies the values out of the containers a Slip holds.
+        ValueView::Slip(items) if want_array => Some(Ok(wrap(
+            items.iter().map(|item| item.clone().into_deref()).collect(),
+        ))),
         ValueView::Slip(items) => Some(Ok(wrap(items.to_vec()))),
         // A genuinely-lazy list stays lazy through `.Array`/`.list`:
         // tag it with the target context so `.WHAT` reports `Array`/`List`
