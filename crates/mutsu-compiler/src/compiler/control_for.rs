@@ -1184,7 +1184,9 @@ impl Compiler {
         // eigenstates).
         let autothread_junctions = match param_def.as_ref() {
             Some(def) => match def.type_constraint.as_deref() {
-                None | Some("Mu") | Some("Junction") => false,
+                // `@r` and `%r` ask for a role that no Junction does.
+                None => !def.slurpy && def.name.starts_with(['@', '%']),
+                Some("Mu") | Some("Junction") => false,
                 Some(_) => true,
             },
             // No param_def means default (Mu) — no autothreading.

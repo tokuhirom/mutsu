@@ -968,6 +968,15 @@ pub const fn marks_unsigned_native(literal_native_args: u32, position: usize) ->
     bits != 0 && literal_native_args & bits == bits
 }
 
+/// Whether the mask `literal_native_args` marks argument `position` as written
+/// as a literal.
+// Cost: O(1).
+pub const fn marks_literal(literal_native_args: u32, position: usize) -> bool {
+    position < LITERAL_MASK_SHIFT as usize
+        && literal_native_args & unsigned_native_bits(position)
+            == 1 << (position as u32 + LITERAL_MASK_SHIFT)
+}
+
 /// The [`OpCode::ExistsIndexAdv`] flag of a subscript that also has `:delete`.
 pub const EXISTS_THEN_DELETE: u32 = 1 << 12;
 /// The [`OpCode::ExistsIndexAdv`] flag of a subscript with a false `:delete`.

@@ -39,7 +39,7 @@ pub(crate) fn unbox_type_object_error(v: &Value, what: &str) -> Option<RuntimeEr
 /// signed integer type, `an unsigned int` for an unsigned one, `a num`,
 /// `a str`. `None` for a non-native type.
 // Cost: O(1).
-fn native_unbox_target(constraint: &str) -> Option<&'static str> {
+pub(crate) fn native_unbox_target(constraint: &str) -> Option<&'static str> {
     if crate::runtime::native_types::is_native_int_type(constraint) {
         let unsigned = constraint.starts_with('u') || matches!(constraint, "byte" | "size_t");
         Some(if unsigned { "an unsigned int" } else { "int" })

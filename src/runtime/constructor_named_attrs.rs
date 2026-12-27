@@ -58,9 +58,7 @@ impl Interpreter {
                     continue;
                 }
                 if let Some(i) = key_idx.filter(|&i| plan.attr_binds[i]) {
-                    if let Err(error) = self.check_attr_store_type(
-                        cn_resolved, key, '$', val.deref_container().clone(),
-                    ) {
+                    if let Err(error) = self.check_bound_attr_value(cn_resolved, key, '$', val) {
                         return Some(Err(error));
                     }
                     crate::runtime::constructor_binding::bind_constructor_attribute(

@@ -32,6 +32,8 @@ pub(super) fn malformed_scope(scope_name: &str, at: &str) -> PError {
 /// State accumulated during `my_decl_inner` that is passed to the
 /// assignment/binding continuation in `my_decl_assign`.
 pub(super) struct MyDeclState {
+    /// What the arguments of an `of TYPE` declare.
+    pub hoisted: Vec<(usize, Stmt)>,
     pub apply_modifier: bool,
     pub is_state: bool,
     pub is_our: bool,
@@ -552,6 +554,7 @@ fn my_decl_hoisting<'a>(
         shape_dims,
         &mut hash_key_constraint,
     )?;
+    hoisted.append(&mut state.hoisted);
     state.anonymous = anonymous;
     state.marks.declared_at = declared_at;
     // Rakudo places a worry about the declaration behind its shape and traits.
@@ -656,6 +659,7 @@ fn parse_variable_traits<'a>(
         || name.starts_with("%*")
         || name.starts_with("&*");
     let mut has_export_trait = false;
+    let mut hoisted: Vec<(usize, Stmt)> = Vec::new();
     let mut export_tags: Vec<String> = Vec::new();
     let mut custom_traits: Vec<(String, Option<Expr>)> = Vec::new();
     let mut marks = crate::ast::var_marks::VarMarks::default();
@@ -938,7 +942,13 @@ fn parse_variable_traits<'a>(
         let mut progressed = false;
         if let Some(after_of) = keyword("of", rest) {
             let (r, _) = ws1(after_of)?;
-            let (r, tc) = parse_type_constraint_expr(r).ok_or_else(|| PError::expected("type"))?;
+            let source = r;
+            let (r, mut tc) =
+                parse_type_constraint_expr(r).ok_or_else(|| PError::expected("type"))?;
+            if let Some((mut decls, spelled)) = super::type_arg_decl::hoist(source, &tc)? {
+                hoisted.append(&mut decls);
+                tc = spelled;
+            }
             let (r, _) = ws(r)?;
             super::refused_variable::refuse_native_hash(declared, Some(&tc))?;
             if let Some(outer) = type_constraint.as_ref() {
@@ -1090,6 +1100,7 @@ fn parse_variable_traits<'a>(
     Ok((
         rest,
         MyDeclState {
+            hoisted,
             apply_modifier,
             is_state,
             is_our,

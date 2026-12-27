@@ -2647,7 +2647,7 @@ impl RegexParser<'_> {
                                 negated: true,
                                 items: vec![ClassItem::Char('\t')],
                             }),
-                            'r' => RegexAtom::Literal('\r'),
+                            'r' => super::regex_parse_escape::apart_from_an_escape(&chars),
                             // Every backslash class letter negates by its upper
                             // case: `\R` is "not a carriage return" (not Perl 5's
                             // any-newline), `\E` "not ESC" (#11444).
@@ -2675,7 +2675,9 @@ impl RegexParser<'_> {
                                     ignore_case,
                                     ignore_mark,
                                 ) {
-                                    Ok(atom) => atom,
+                                    Ok(atom) => {
+                                        super::regex_parse_escape::apart_from_the_next(atom, &chars)
+                                    }
                                     Err(error) => {
                                         super::regex_parse_escape::report_escape(
                                             &error,

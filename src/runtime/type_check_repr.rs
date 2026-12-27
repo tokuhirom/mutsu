@@ -205,6 +205,14 @@ impl Interpreter {
             let nominal = crate::value::user_facing_type_name(&nominal).into_owned();
             return self.typecheck_binding_parameter_failure(param, &nominal, value);
         }
+        // A native parameter unboxes its argument, and a type object has
+        // nothing in it.
+        if let Some(target) = crate::runtime::box_native::native_unbox_target(spelled)
+            && let Some(error) =
+                crate::runtime::box_native::unbox_type_object_error(&value.deref_container(), target)
+        {
+            return error;
+        }
         // Rakudo iterates what an `@` parameter is given, and a Failure throws.
         if expected == "Positional"
             && let Some(error) = self.failure_to_runtime_error_if_unhandled(value.descalarize())

@@ -4,6 +4,9 @@
 //! the variable exists, unset, from the start of that block, and the phaser
 //! assigns it when it runs.
 
+use super::prefix_phaser_decls::{fresh_name, var_decl};
+use super::sigilless_decl::term_decl_group;
+use super::var_marks::{TermMark, VarMarks};
 use super::{AssignOp, Expr, HashSpelling, Literal, PhaserKind, Stmt};
 
 /// `stmt`, a `my` declaration, without its initializer.
@@ -56,6 +59,8 @@ struct Lift {
     /// The variables the block declares itself.
     own: Vec<String>,
     declarations: Vec<Stmt>,
+    /// The terms of the phaser at hand, declared behind it.
+    terms: Vec<Stmt>,
 }
 
 impl Lift {
@@ -85,7 +90,14 @@ impl Lift {
                 ref name,
                 ref marks,
                 ..
-            } if name.starts_with("@__") || marks.bound || marks.sigilless_decl => Some(stmt),
+            } if name.starts_with("@__") || marks.bound => Some(stmt),
+            Stmt::TermDeclGroup(mut group) if !valued && group.len() == 1 => {
+                self.term(group.remove(0), Some("Mu"))
+            }
+            Stmt::VarDecl { ref marks, .. } if marks.term == TermMark::Readonly && !valued => {
+                self.term(stmt, None)
+            }
+            Stmt::VarDecl { ref marks, .. } if marks.sigilless_decl => Some(stmt),
             Stmt::VarDecl { .. } => {
                 let Some(unset) = uninitialized_decl(&stmt) else {
                     return Some(stmt);
@@ -121,8 +133,14 @@ impl Lift {
                 self.declarations.push(stmt);
                 None
             }
-            Stmt::DestructureGroup(group) | Stmt::SyntheticBlock(group) => {
-                Some(Stmt::SyntheticBlock(self.statements(group, false)))
+            Stmt::DestructureGroup(mut group) | Stmt::SyntheticBlock(mut group) => {
+                let terms = self.terms.len();
+                let answer = group.pop_if(|last| matches!(last, Stmt::Expr(_)));
+                let mut group = self.statements(group, false);
+                // The answer of a group names its terms, which are declared
+                // behind the phaser.
+                group.extend(answer.filter(|_| self.terms.len() == terms));
+                Some(Stmt::SyntheticBlock(group))
             }
             Stmt::Phaser {
                 kind: PhaserKind::First,
@@ -132,6 +150,50 @@ impl Lift {
             } => Some(Stmt::SyntheticBlock(self.statements(body, false))),
             other => Some(other),
         }
+    }
+
+    /// The declaration `decl` of a term, which cannot be assigned when the
+    /// phaser runs: a variable takes the value there, `unset` or `Any` until
+    /// then, and the term is declared behind the phaser as what it holds.
+    // Cost: O(n), n = size of `decl`.
+    fn term(&mut self, mut decl: Stmt, unset: Option<&str>) -> Option<Stmt> {
+        // The value a typed term takes is checked where it is declared.
+        let Stmt::VarDecl {
+            expr,
+            type_constraint: None,
+            ..
+        } = &mut decl
+        else {
+            return Some(match unset {
+                Some(_) => term_decl_group(decl),
+                None => decl,
+            });
+        };
+        let holder = fresh_name("term");
+        let value = std::mem::replace(expr, Expr::Var(holder.clone()));
+        let mut variable = var_decl(
+            holder.clone(),
+            Expr::Literal(Literal::NIL),
+            VarMarks::default(),
+            None,
+        );
+        if let Stmt::VarDecl {
+            has_initializer,
+            type_constraint,
+            ..
+        } = &mut variable
+        {
+            *has_initializer = false;
+            *type_constraint = unset.map(str::to_string);
+        }
+        self.declarations.push(variable);
+        self.terms.push(term_decl_group(decl));
+        Some(Stmt::Assign {
+            name: holder,
+            expr: value,
+            op: AssignOp::Assign,
+            target_is_sigilless: false,
+        })
     }
 
     // Cost: O(n * m), n = the statements of the block, m = size of `stmts`.
@@ -158,6 +220,7 @@ pub fn lift(block: &mut Vec<Stmt>) {
             Some(
                 Stmt::VarDecl { .. }
                     | Stmt::SubDecl { .. }
+                    | Stmt::TermDeclGroup(_)
                     | Stmt::DestructureGroup(_)
                     | Stmt::SyntheticBlock(_)
                     | Stmt::Phaser { kind: PhaserKind::First, bare: true, .. }
@@ -167,7 +230,7 @@ pub fn lift(block: &mut Vec<Stmt>) {
     if !block.iter().any(is_candidate) {
         return;
     }
-    let mut stmts = std::mem::take(block);
+    let stmts = std::mem::take(block);
     let own = stmts.iter().filter_map(|stmt| match stmt {
         Stmt::VarDecl { name, .. } => Some(name.clone()),
         _ => None,
@@ -175,9 +238,13 @@ pub fn lift(block: &mut Vec<Stmt>) {
     let mut lift = Lift {
         own: own.collect(),
         declarations: Vec::new(),
+        terms: Vec::new(),
     };
-    for stmt in stmts.iter_mut().filter(|stmt| is_candidate(stmt)) {
-        if let Stmt::Phaser { kind, body, .. } = stmt {
+    let mut lifted = Vec::with_capacity(stmts.len());
+    for mut stmt in stmts {
+        if is_candidate(&stmt)
+            && let Stmt::Phaser { kind, body, .. } = &mut stmt
+        {
             let valued = *kind == PhaserKind::Post;
             let phased = std::mem::take(body);
             *body = lift.statements(phased, valued);
@@ -185,7 +252,10 @@ pub fn lift(block: &mut Vec<Stmt>) {
                 body.push(Stmt::Expr(Expr::Literal(Literal::TRUE)));
             }
         }
+        lifted.push(stmt);
+        lifted.append(&mut lift.terms);
     }
+    let mut stmts = lifted;
     // What a `BEGIN` left stands ahead of every other statement.
     let head = stmts
         .iter()
