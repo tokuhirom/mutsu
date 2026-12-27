@@ -2085,8 +2085,17 @@ impl Compiler {
                         ));
                     }
                 }
-                if type_constraint.is_none() && marks.pointy_param && name.starts_with('&') {
-                    let tc_idx = self.code.add_constant(Value::str("Callable".to_string()));
+                let sigil_role = match name.as_bytes().first() {
+                    Some(b'&') => Some("Callable"),
+                    Some(b'@') => Some("@"),
+                    Some(b'%') => Some("%"),
+                    _ => None,
+                };
+                if type_constraint.is_none()
+                    && marks.pointy_param
+                    && let Some(role) = sigil_role
+                {
+                    let tc_idx = self.code.add_constant(Value::str(role.to_string()));
                     let var_name_idx = self.code.add_constant(Value::str(name.clone()));
                     self.code
                         .emit(OpCode::TypeCheckParam(tc_idx, Some(var_name_idx)));
@@ -3967,7 +3976,11 @@ impl Compiler {
                         let is_last = i == body.len() - 1;
                         self.rw_tail_branch = rw_branch
                             && (is_last || matches!(s, Stmt::When { .. } | Stmt::Default(_)));
-                        if is_last {
+                        if is_last && Self::declares_pointy_param(s) {
+                            // A pointy block with no statement answers Nil.
+                            self.compile_stmt_before_value(s);
+                            self.emit_nil_value();
+                        } else if is_last {
                             if !self.compile_when_tail_stmt(s) {
                                 self.compile_stmt(s);
                             }

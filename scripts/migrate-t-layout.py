@@ -113,6 +113,7 @@ OVERRIDES: dict[str, str] = {
     "rakudo-test-rows-eleventh": "lang",
     "rakudo-test-rows-ninth": "lang",
     "rakudo-test-rows-sixth": "lang",
+    "rakudo-test-rows-tenth": "lang",
     "plain-class-argument-refuted-at-compile-time": "exceptions",
     "whatever-inside-an-index-list": "collections/subscript",
     "exit-phaser-in-an-expression": "control",

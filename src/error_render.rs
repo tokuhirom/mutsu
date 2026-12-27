@@ -227,6 +227,30 @@ fn push_positioned(out: &mut String, err: &RuntimeError, source: &str, program_n
             // The end of a file that ends its last line.
             out.push_str("------> <BOL><HERE><EOL>");
         }
+        push_expected(out, err);
+    }
+}
+
+/// What the exception says the compiler expected instead (`.highexpect`).
+// Cost: O(e), e = length of the expectations.
+fn push_expected(out: &mut String, err: &RuntimeError) {
+    let attribute = |exception: &crate::value::Value, name: &str| match exception.view() {
+        ValueView::Instance { attributes, .. } => attributes.as_map().get(name).cloned(),
+        _ => None,
+    };
+    let Some(exception) = err.exception.as_deref() else {
+        return;
+    };
+    // An error grouped with the unit's worries is the panic of its group.
+    let expected = attribute(exception, "highexpect")
+        .or_else(|| attribute(&attribute(exception, "panic")?, "highexpect"))
+        .map(|expected| crate::value::to_list::value_to_list(&expected))
+        .unwrap_or_default();
+    if !expected.is_empty() {
+        out.push_str("\n    expecting any of:");
+    }
+    for one in expected {
+        out.push_str(&format!("\n        {}", one.to_string_value()));
     }
 }
 

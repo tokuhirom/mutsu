@@ -29,6 +29,10 @@ pub enum RoutineTrait {
     /// `also TRAIT;`: a trait written as a statement of a package body. The
     /// parser applies it as a header trait; it is no part of the header.
     Also(Box<RoutineTrait>),
+    /// The place in a routine's body of one `also` statement with these
+    /// traits, in a record of its own; the record that opens the body holds
+    /// each of them as an `Also`.
+    AlsoStatement(Vec<RoutineTrait>),
     Unsupported(String),
 }
 
@@ -165,6 +169,39 @@ pub fn also(body: &[Stmt]) -> impl Iterator<Item = &RoutineTrait> {
             RoutineTrait::Also(item) => Some(&**item),
             _ => None,
         })
+}
+
+/// What marks the place of an `also` statement with `traits` in a routine's
+/// body: as inert as the record that opens it.
+// Cost: O(1).
+pub fn also_place(traits: Vec<RoutineTrait>) -> Stmt {
+    let record = vec![RoutineTrait::AlsoStatement(traits)];
+    Stmt::Ast(Box::new(ParsedStmt::RoutineTraits(record)))
+}
+
+/// The traits of the `also` statement whose place `stmt` marks.
+// Cost: O(1).
+pub fn also_at(stmt: &Stmt) -> Option<&[RoutineTrait]> {
+    let Stmt::Ast(node) = stmt else {
+        return None;
+    };
+    match node.as_ref() {
+        ParsedStmt::RoutineTraits(record) => match record.as_slice() {
+            [RoutineTrait::AlsoStatement(traits)] => Some(traits),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Whether the record `traits` has `is NAME`, in the header or as an `also`.
+// Cost: O(t), t = traits.
+pub fn applies(traits: &[RoutineTrait], wanted: &str) -> bool {
+    traits.iter().any(|item| match item {
+        RoutineTrait::Is { name, .. } => name == wanted,
+        RoutineTrait::Also(item) => applies(std::slice::from_ref(&**item), wanted),
+        _ => false,
+    })
 }
 
 /// Whether a routine's return type was written as a `returns` / `of` trait
