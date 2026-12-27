@@ -842,8 +842,9 @@ pub(super) fn method_def_compiled_callable(
 /// carries introspection attributes generically, while this attached Sub
 /// is what `CALL-ME` actually runs.
 ///
-/// `of_role`: `owner` is a role, whose method takes any invocant until a class
-/// composes it.
+/// `of_role`: `owner` is a role. Its method takes any invocant, and so does the
+/// copy a class composes from it, although that copy's signature names the
+/// class.
 pub(super) fn method_def_callable(
     owner: &str,
     name: &str,
@@ -857,7 +858,8 @@ pub(super) fn method_def_callable(
     let mut full_param_defs = Vec::with_capacity(def.param_defs.len() + 1);
     if !has_explicit_invocant {
         full_param_defs.push(crate::ast::ParamDef {
-            type_constraint: (!of_role).then(|| owner.to_string()),
+            type_constraint: (!of_role && def.declaring_role().is_none())
+                .then(|| owner.to_string()),
             ..make_invocant_param(owner)
         });
     }

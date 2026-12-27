@@ -509,6 +509,15 @@ impl Walker<'_> {
                 kind: PhaserKind::Begin,
                 body,
             } => {
+                // One whose value is a routine of the scopes around it gives
+                // the scope's own routine, which sees the run-time lexicals:
+                // only what runs ahead of that value is lifted.
+                if let Some((tail, ahead)) = self.scope_routine_tail(body) {
+                    if ahead.is_empty() || self.lift(&ahead, None, &PhaserKind::Begin) {
+                        *expr = tail;
+                    }
+                    return;
+                }
                 let slot = next_slot(crate::anon_names::BEGIN_VALUE_SLOT_PREFIX);
                 // A BEGIN whose value is a unit-level scalar is that scalar's
                 // container: the unit's static lexpad entry, which the

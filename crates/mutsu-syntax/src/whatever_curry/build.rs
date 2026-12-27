@@ -202,7 +202,9 @@ fn contains_hyperwhatever(expr: &Expr) -> bool {
         Expr::WhateverCurry(inner, ..) => contains_hyperwhatever(inner),
         e if super::plant::is_thunk_barrier(e) => false,
         Expr::ChainedCompare { operands, .. } => operands.iter().any(contains_hyperwhatever),
-        Expr::Binary { left, right, .. } | Expr::HyperOp { left, right, .. } => {
+        Expr::Binary { left, right, .. }
+        | Expr::HyperOp { left, right, .. }
+        | Expr::HyperFuncOp { left, right, .. } => {
             contains_hyperwhatever(left) || contains_hyperwhatever(right)
         }
         Expr::Unary { expr, .. } | Expr::PostfixOp { expr, .. } => contains_hyperwhatever(expr),
@@ -347,7 +349,9 @@ pub fn count_whatever(expr: &Expr) -> usize {
         Expr::Binary {
             left, op, right, ..
         } if is_endless_repetition(op, right) => count_whatever(left),
-        Expr::Binary { left, right, .. } | Expr::HyperOp { left, right, .. } => {
+        Expr::Binary { left, right, .. }
+        | Expr::HyperOp { left, right, .. }
+        | Expr::HyperFuncOp { left, right, .. } => {
             count_whatever(left) + count_whatever(right)
         }
         Expr::Unary { expr, .. } | Expr::PostfixOp { expr, .. } => count_whatever(expr),
@@ -375,6 +379,12 @@ pub fn count_whatever(expr: &Expr) -> usize {
         // A zen slice is the empty-subscript postcircumfix; like `Index`, only
         // its target can hold the `*` that decides the arity.
         Expr::ZenSlice(target) => count_whatever(target),
+        // `(* > 1) [xx] *.succ` repeats as `xx` does.
+        Expr::InfixFunc {
+            name, left, right, ..
+        } if name == "xx" && is_repeated_operand(left) => {
+            right.iter().map(count_whatever).sum::<usize>()
+        }
         // User-defined infix operators
         Expr::InfixFunc { left, right, .. } => {
             count_whatever(left) + right.iter().map(count_whatever).sum::<usize>()
@@ -404,15 +414,20 @@ pub fn count_whatever(expr: &Expr) -> usize {
 /// has two.
 // Cost: O(d), d = the parenthesization depth of `left`.
 pub(super) fn is_repeated_value(op: &TokenKind, left: &Expr) -> bool {
-    matches!(op, TokenKind::Ident(name) if name == "xx")
-        && match left {
-            Expr::Whatever | Expr::WhateverArg => true,
-            Expr::Grouped(inner) => matches!(
-                inner.peel_parens(),
-                Expr::Whatever | Expr::WhateverArg | Expr::WhateverCurry(..)
-            ),
-            _ => false,
-        }
+    matches!(op, TokenKind::Ident(name) if name == "xx") && is_repeated_operand(left)
+}
+
+/// The operand half of [`is_repeated_value`], for an operator known to be `xx`.
+// Cost: O(d), d = the parenthesization depth of `left`.
+pub(super) fn is_repeated_operand(left: &Expr) -> bool {
+    match left {
+        Expr::Whatever | Expr::WhateverArg => true,
+        Expr::Grouped(inner) => matches!(
+            inner.peel_parens(),
+            Expr::Whatever | Expr::WhateverArg | Expr::WhateverCurry(..)
+        ),
+        _ => false,
+    }
 }
 
 /// Whether an infix `op` with the right operand `right` is `xx *`, whose `*` is

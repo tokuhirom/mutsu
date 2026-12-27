@@ -26,7 +26,7 @@ use super::routine_copy::{copyable_routine, copyable_token};
 use super::scan::{Scan, is_core_routine, is_pseudo_qualified};
 use super::token_reads::TokenReads;
 use super::{BindingKind, Walker};
-use crate::ast::Stmt;
+use crate::ast::{Expr, Stmt};
 use crate::opcode::CompiledCode;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
@@ -533,6 +533,36 @@ impl Walker<'_> {
         deps.routines
             .iter()
             .map(|&(frame, routine)| &self.frames[frame].routines[routine].decl)
+    }
+
+    /// The last expression of a `BEGIN` body and the statements ahead of it,
+    /// when that expression only takes a routine of a scope around the
+    /// `BEGIN` (`&f`, `&f.clone`).
+    // Cost: O(n + f * r), n = size of `body`, f = frames, r = routines of each.
+    pub(super) fn scope_routine_tail(&self, body: &[Stmt]) -> Option<(Expr, Vec<Stmt>)> {
+        let (Stmt::Expr(tail), ahead) = body.split_last()? else {
+            return None;
+        };
+        let taken = match tail {
+            Expr::MethodCall { target, name, args, modifier: None, .. }
+                if args.is_empty() && name.as_str() == "clone" =>
+            {
+                target.as_ref()
+            }
+            tail => tail,
+        };
+        let Expr::CodeVar(name) = taken else {
+            return None;
+        };
+        let own = ahead.iter().any(|stmt| {
+            matches!(stmt, Stmt::SubDecl { name: own, .. } if own.as_str() == name.as_str())
+        });
+        if own || self.find_routine(name, None).is_none() {
+            return None;
+        }
+        // Position marks alone run nothing.
+        let runs = ahead.iter().any(|stmt| !matches!(stmt, Stmt::SetLine(..)));
+        Some((tail.clone(), if runs { ahead.to_vec() } else { Vec::new() }))
     }
 
     /// The innermost routine called `name`, among the scopes `scope` sees.
