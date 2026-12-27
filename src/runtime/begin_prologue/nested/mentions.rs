@@ -163,6 +163,41 @@ impl<'ast> Visit<'ast> for Mentions {
     }
 }
 
+/// Whether `body` reads or writes an attribute by its private name (`$!x`,
+/// `@!l`) outside a type it declares itself: a method literal in a class body,
+/// which belongs to that class.
+// Cost: O(n), n = size of `body`.
+pub(super) fn reads_outer_attribute(body: &[Stmt]) -> bool {
+    #[derive(Default)]
+    struct Attributes(bool);
+    impl<'ast> Visit<'ast> for Attributes {
+        fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+            if !matches!(
+                stmt,
+                Stmt::ClassDecl { .. } | Stmt::RoleDecl { .. } | Stmt::AugmentClass { .. }
+            ) {
+                walk_stmt(self, stmt);
+            }
+        }
+        fn visit_name(&mut self, name: &str, kind: NameKind) {
+            let variable = matches!(
+                kind,
+                NameKind::Var | NameKind::ArrayVar | NameKind::HashVar | NameKind::AssignTarget
+            );
+            self.0 |= variable
+                && name
+                    .trim_start_matches(['$', '@', '%', '&'])
+                    .strip_prefix('!')
+                    .is_some_and(|rest| !rest.is_empty());
+        }
+    }
+    let mut found = Attributes::default();
+    for stmt in body {
+        found.visit_stmt(stmt);
+    }
+    found.0
+}
+
 impl Mentions {
     /// An `EVAL` (`EVALFILE`) compiles source text the scan cannot read: it
     /// may name any type, and do anything to one. When the text is a literal

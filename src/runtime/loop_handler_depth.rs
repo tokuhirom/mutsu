@@ -37,10 +37,11 @@
 //! an exception first, silently breaking that loop. `git grep -l
 //! 'is_next()\|is_last()\|is_redo()'` is the checklist.
 
-use std::cell::{Cell, RefCell};
+use crate::value::{Value, ValueView};
+use mutsu_core::loop_depth;
+use std::cell::RefCell;
 
 thread_local! {
-    static LOOP_HANDLER_DEPTH: Cell<usize> = const { Cell::new(0) };
     /// The labels of the running loops that have one, innermost last. `None`
     /// stands for a loop that does not know its label: it takes every signal.
     static LOOP_LABELS: RefCell<Vec<Option<String>>> = const { RefCell::new(Vec::new()) };
@@ -61,7 +62,7 @@ fn labeled_loop_in_scope(label: &str) -> bool {
 /// True while some construct on the dynamic chain would handle a loop-control
 /// signal. Consulted by the `Last`/`Next`/`Redo` opcodes.
 pub(crate) fn loop_handler_in_scope() -> bool {
-    LOOP_HANDLER_DEPTH.with(|d| d.get() > 0)
+    loop_depth::depth() > 0
 }
 
 /// How many loop-control handlers are on the dynamic chain now. A loop that
@@ -70,19 +71,21 @@ pub(crate) fn loop_handler_in_scope() -> bool {
 /// a nested loop caught.
 // Cost: O(1).
 pub(crate) fn loop_handler_depth() -> usize {
-    LOOP_HANDLER_DEPTH.with(Cell::get)
+    loop_depth::depth()
 }
 
 /// Raises the loop-control handler depth until dropped.
 pub(crate) struct LoopHandlerGuard {
     /// Whether the guard put an entry on `LOOP_LABELS`.
     has_label: bool,
+    /// Whether it is the loop of a method that was given a label.
+    is_method_loop: bool,
 }
 
 impl LoopHandlerGuard {
     pub(crate) fn new() -> Self {
-        LOOP_HANDLER_DEPTH.with(|d| d.set(d.get() + 1));
-        Self { has_label: false }
+        loop_depth::raise();
+        Self { has_label: false, is_method_loop: false }
     }
 
     /// The guard of a loop with this label, if it has one.
@@ -91,6 +94,21 @@ impl LoopHandlerGuard {
         let mut guard = Self::new();
         if label.is_some() {
             guard.push_label(label.clone());
+        }
+        guard
+    }
+
+    /// The guard of the loop that calls `block` for each element: one with a
+    /// label when the method was given one ([`label_of_method_loop`]).
+    // Cost: O(1).
+    pub(crate) fn calling(block: Option<&Value>) -> Self {
+        let mut guard = Self::new();
+        if let Some(ValueView::Sub(data)) = block.map(Value::view)
+            && let Some(label) = data.loop_label
+        {
+            guard.push_label(Some(label.resolve()));
+            loop_depth::push_method_loop(label);
+            guard.is_method_loop = true;
         }
         guard
     }
@@ -112,7 +130,10 @@ impl LoopHandlerGuard {
 
 impl Drop for LoopHandlerGuard {
     fn drop(&mut self) {
-        LOOP_HANDLER_DEPTH.with(|d| d.set(d.get().saturating_sub(1)));
+        if self.is_method_loop {
+            loop_depth::pop_method_loop();
+        }
+        loop_depth::lower();
         if self.has_label {
             LOOP_LABELS.with(|labels| labels.borrow_mut().pop());
         }
@@ -158,4 +179,26 @@ pub(crate) fn loop_control_signal(
     };
     sig.label = label;
     sig
+}
+
+/// `args`, the arguments of a `.map`, with its block made to answer to the
+/// label a `:label(L)` among them gives.
+// Cost: O(a), a = arguments; O(s) more with a label, s = size of the block's
+// value.
+pub(crate) fn label_of_method_loop(mut args: Vec<Value>) -> Vec<Value> {
+    if args.len() < 2 {
+        return args;
+    }
+    let label = args.iter().find_map(|arg| match arg.view() {
+        ValueView::Pair(key, value) if key == "label" => crate::value::label::label_name(value),
+        _ => None,
+    });
+    if let Some(label) = label
+        && let ValueView::Sub(data) = args[0].view()
+    {
+        let mut data = (**data).clone();
+        data.loop_label = Some(crate::symbol::Symbol::intern(&label));
+        args[0] = Value::sub_value(crate::gc::Gc::new(data));
+    }
+    args
 }

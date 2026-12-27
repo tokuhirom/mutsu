@@ -284,6 +284,13 @@ impl Interpreter {
                 let type_name = crate::value::what_type_name(&posix);
                 return Some(Err(RuntimeError::meta_method_not_found("floor", &type_name)));
             }
+            // The `floor` is read as a native integer, which that of a `Complex`
+            // is not.
+            if crate::runtime::count_argument::reads_as_complex(&posix) {
+                return Some(Err(RuntimeError::new(
+                    "This type cannot unbox to a native integer: P6opaque, Complex",
+                )));
+            }
             let mut attrs = HashMap::new();
             attrs.insert(
                 "value".to_string(),

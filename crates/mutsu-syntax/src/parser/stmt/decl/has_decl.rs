@@ -919,6 +919,7 @@ fn attribute<'a>(
         // the statement parser, which mis-reads it as a class-level `does Foo`
         // composition. Applied to the attribute's value at construction.
         while let Some(r) = keyword("does", rest) {
+            super::malformed_declarator::require_role_name(r)?;
             let Ok((r, _)) = ws1(r) else { break };
             let Ok((r, role_name)) = ident(r) else { break };
             trait_order.push(AttrTrait::Custom);

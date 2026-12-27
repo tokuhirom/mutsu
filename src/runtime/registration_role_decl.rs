@@ -444,6 +444,34 @@ impl crate::runtime::type_state::TypeState {
         prev_parents
     }
 
+    /// Move into `role_def` the methods a method trait of the body added to the
+    /// role by name (`$*PACKAGE.^add_method`): the role is not registered
+    /// while its body is walked, so they were filed under a stub class.
+    // Cost: O(1) without such a method; O(a), a = the methods added.
+    pub(super) fn adopt_methods_added_in_body(&mut self, name: &str, role_def: &mut RoleDef) {
+        if !self.registry().classes.contains_key(name) {
+            return;
+        }
+        let owner = crate::symbol::Symbol::intern(name);
+        let added: Vec<(String, Vec<MethodDef>)> = {
+            let registry = self.registry();
+            registry
+                .owner_method_names(name)
+                .into_iter()
+                .filter_map(|method| {
+                    let defs = registry.user_method_overloads(name, method.as_str())?;
+                    Some((method.resolve(), defs.to_vec()))
+                })
+                .collect()
+        };
+        for (method, defs) in added {
+            role_def.methods.insert(method, defs);
+        }
+        let mut registry = self.registry_mut();
+        registry.classes.remove(name);
+        registry.clear_user_methods_for_owner(owner);
+    }
+
     /// Record a role attribute's custom traits (`has $.x is entry(...)`) for
     /// `apply_pending_role_attribute_traits` to run at the role's first
     /// composition. Rakudo applies them once to the role's own attribute at
