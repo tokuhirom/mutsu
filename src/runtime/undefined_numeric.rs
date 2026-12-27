@@ -112,14 +112,16 @@ pub(crate) fn wants_defined(owner: &str, type_name: &str, method: &str) -> Runti
 }
 
 /// The refusal of the number of the type object `type_name` when it is that of
-/// a defined value: a `Set`'s `total`, an `IO::Path`'s own `Numeric`.
+/// a defined value: a `Set`'s `total`, an `IO::Path`'s or a `utf8`'s own
+/// `Numeric`.
 // Cost: O(|type_name|).
-pub(super) fn uncounted_type_refusal(type_name: &str) -> Option<RuntimeError> {
+pub(crate) fn uncounted_type_refusal(type_name: &str) -> Option<RuntimeError> {
     let (owner, method) = match type_name {
         "Set" | "SetHash" => ("Setty", "total"),
         "Bag" | "Mix" => (type_name, "total"),
         "BagHash" | "MixHash" => return Some(no_attributes(type_name)),
         "IO::Path" => (type_name, "Numeric"),
+        "utf8" | "utf16" | "utf32" => ("Blob", "Numeric"),
         _ => return None,
     };
     Some(wants_defined(owner, type_name, method))

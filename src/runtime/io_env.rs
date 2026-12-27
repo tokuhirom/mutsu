@@ -670,7 +670,14 @@ impl Interpreter {
         method: &str,
         zero: Value,
     ) -> Result<Value, RuntimeError> {
-        if let Some(refusal) = super::undefined_numeric::uncounted_type_refusal(type_name) {
+        // `Blob.Int` wants a defined buffer; `Blob.Real` is `Mu`'s.
+        let is_buffer = crate::runtime::utils::is_buf_or_blob_class(type_name);
+        if is_buffer && method == "Int" {
+            return Err(super::undefined_numeric::wants_defined("Blob", type_name, "Int"));
+        }
+        if !(is_buffer && method == "Real")
+            && let Some(refusal) = super::undefined_numeric::uncounted_type_refusal(type_name)
+        {
             return Err(refusal);
         }
         if type_name == "Bool" && matches!(method, "Numeric" | "Int") {

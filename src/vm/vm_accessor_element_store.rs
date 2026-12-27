@@ -66,6 +66,9 @@ impl Interpreter {
         for key in keys {
             let held =
                 self.try_compiled_method_or_interpret(object.clone(), accessor, vec![key.clone()])?;
+            if slice && accessor == "AT-POS" && !held.is_container_ref() && !held.is_proxy_value() {
+                return Err(RuntimeError::new("Cannot assign to an immutable value"));
+            }
             assigned
                 .push(self.assign_to_accessor_value(held, values.next().unwrap_or(Value::NIL))?);
         }
@@ -73,6 +76,27 @@ impl Interpreter {
             Value::array(assigned)
         } else {
             assigned.pop().unwrap_or(Value::NIL)
+        })
+    }
+
+    /// Whether the `accessor` (`AT-KEY`, `AT-POS`) of the object `target` hands
+    /// out values: the class declares it, not `is rw`, and does not forward it
+    /// to an attribute (`handles <AT-KEY>`), whose own accessor would answer.
+    // Cost: O(m), m = classes in the MRO.
+    pub(crate) fn accessor_answers_values(&mut self, target: &Value, accessor: &str) -> bool {
+        let ValueView::Instance { class_name, .. } = target.view() else {
+            return false;
+        };
+        let class = class_name.as_str();
+        if self.class_method_is_rw_capable(class, accessor) {
+            return false;
+        }
+        let mro = self.types.class_mro(class);
+        mro.iter().any(|class| {
+            self.types
+                .registry()
+                .user_method_overloads(class.as_str(), accessor)
+                .is_some_and(|defs| defs.iter().any(|def| def.delegation.is_none()))
         })
     }
 
@@ -386,7 +410,6 @@ impl Interpreter {
             "Uni",
             "Pair",
             "Range",
-            "Iterable",
         ];
         self.types.instance_is_plain_user_object(class)
             && !self

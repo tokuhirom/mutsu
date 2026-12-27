@@ -61,6 +61,8 @@ pub fn comparison_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
             continue;
         }
         let before = left.take().expect("left operand");
+        let curried_matchee =
+            r.starts_with("~~") && crate::parser::expr::should_wrap_whatevercode(&before);
         let (r2, l2) = if has_reversed {
             comparison_after_reversed(rest, before, mode)?
         } else {
@@ -69,6 +71,9 @@ pub fn comparison_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         let progressed = r2.len() != rest.len();
         if progressed {
             chaining = super::chain_cmp::chaining_op_spelling(r);
+            if curried_matchee {
+                worry_curried_matchee(input);
+            }
         }
         rest = r2;
         let link = left.insert(l2);
@@ -624,4 +629,21 @@ fn comparison_tail_ops(rest: &str, mut left: Expr, mode: ExprMode) -> PResult<'_
     }
 
     Ok((rest, left))
+}
+
+/// Rakudo's worry about `*.abs ~~ Int`, which matches the code on the left; the
+/// smartmatch starts at `input`.
+// Cost: O(l), l = length of the line.
+fn worry_curried_matchee(input: &str) {
+    if crate::parser::stmt::simple::worries_suppressed() {
+        return;
+    }
+    let at = crate::parser::primary::source_span(input, input).from;
+    crate::parser::add_parse_worry(
+        "WhateverCode on LHS of smart-match does not curry the smart-match expression.\n    \
+         Try placing the WhateverCode expression on the RHS instead if results are not as expected."
+            .to_string(),
+        crate::parser::primary::current_line_number(input),
+        crate::parser::primary::span_text::here_pointer(at),
+    );
 }

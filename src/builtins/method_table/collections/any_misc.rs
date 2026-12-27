@@ -224,7 +224,7 @@ pub(crate) fn chrs(target: &Value, _args: &[Value]) -> Result<Value, RuntimeErro
 
 /// `Any.batch(N)` and the named `.batch(:elems(N))`: the invocant's elements in
 /// sublists of at most `N`. An `Array` batches lazily through a live cursor
-/// (`Rakudo::Iterator.Batch`); a `Blob`/`Buf` batches its byte values.
+/// (`Rakudo::Iterator.Batch`); a `Blob`/`Buf` batches its element values.
 // Cost: O(1) per call on an Array (lazy, `ListGen::Batch`), O(n) per batch
 // pulled; O(e) on any other invocant, e = elements (decomposed, then chunked
 // eagerly; a lazy invocant throws X::Cannot::Lazy before reaching here).
@@ -269,10 +269,8 @@ pub(crate) fn batch(target: &Value, args: &[Value]) -> Option<Result<Value, Runt
             false,
         )));
     }
-    let items = match crate::builtins::methods_narg::buf::buf_get_bytes(target) {
-        Some(bytes) => bytes.into_iter().map(|b| Value::int(b as i64)).collect(),
-        None => crate::runtime::value_to_list_for_receiver(target),
-    };
+    let items = crate::runtime::Interpreter::buf_as_byte_items(target)
+        .unwrap_or_else(|| crate::runtime::value_to_list_for_receiver(target));
     let batches: Vec<Value> = items
         .chunks(n)
         .map(|chunk| Value::array(chunk.to_vec()))
