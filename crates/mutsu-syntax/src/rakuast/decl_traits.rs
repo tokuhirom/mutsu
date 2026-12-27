@@ -96,6 +96,32 @@ pub(super) fn split_of<'a>(
     }
 }
 
+/// The traits as written and the type written before the name. The parser put
+/// that type into the trait of `my Str %h is SetHash` (`SetHash[Str]`).
+// Cost: O(n), n = length of the type; plus O(t) for such a declaration, t =
+// its traits.
+pub(super) fn written<'a>(
+    traits: &'a [(String, Option<Expr>)],
+    type_constraint: &Option<String>,
+    marks: &crate::ast::var_marks::VarMarks,
+) -> (
+    std::borrow::Cow<'a, [(String, Option<Expr>)]>,
+    Option<String>,
+) {
+    let mut traits = std::borrow::Cow::Borrowed(traits);
+    if !marks.type_in_trait {
+        let written = marks.written_type(type_constraint).map(str::to_string);
+        return (traits, written);
+    }
+    let written = traits.to_mut().iter_mut().find_map(|(name, _)| {
+        let (class, of) = crate::ast::keyed_hash::split_last_arguments(name)?;
+        let of = of.to_string();
+        *name = class.to_string();
+        Some(of)
+    });
+    (traits, written)
+}
+
 /// Put the `Trait::Of` of [`split_of`] first in `traits`: the parser marks it
 /// only when no other trait came before the `of`.
 // Cost: O(t + |of_type|), t = traits already in the list.
