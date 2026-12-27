@@ -27,6 +27,11 @@ fn lexical_name(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> 
                 })
                 .unwrap_or(Value::NIL)
         }
+        // A routine's is its name's text behind the sigil (`&f`).
+        ValueView::RakuAst(node) if node.class == crate::rakuast::RakuAstClass::Sub => {
+            crate::rakuast::declared_sub_name(node)
+                .map_or(Value::NIL, |name| Value::str(format!("&{name}")))
+        }
         ValueView::RakuAst(node) => {
             crate::value::node_accessor_value(node, "name").unwrap_or(Value::NIL)
         }

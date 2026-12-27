@@ -150,7 +150,7 @@ fn node_value(
     named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
     if let Some(value) = read(target, "value", args) {
-        return Some(value);
+        return Some(value.and_then(|v| super::rakuast_external_value::held_value(interp, v)));
     }
     let native = native_node(target)?;
     let ValueView::RakuAst(node) = native.view() else {

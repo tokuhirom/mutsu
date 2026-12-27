@@ -2,23 +2,12 @@
 //! holds (`vm_kernel_elem`): in the slot's own word, or inside its `:=`
 //! binding cell, and only when the node is one the lane serves.
 
+use super::vm_element_cell::array_node_served;
 use super::*;
 use crate::gc::Gc;
 use crate::value::container_lane::LaneGuard;
 use crate::value::container_lock::{container_node_addr, multi_mutator_threads_live};
 use crate::value::{ArrayData, ContainerCell};
-
-/// Whether the lane serves an array node: an ordinary `Array` with no native
-/// backing, element type, composed role, `is default` or shape.
-// Cost: O(1).
-#[inline(always)]
-pub(super) fn array_node_served(items: &ArrayData) -> bool {
-    !(items.has_native_backing()
-        || items.has_type_meta()
-        || items.composition.is_composed()
-        || items.default.is_some()
-        || items.shape.is_some())
-}
 
 /// Run `f` on the array node the slot holds, in its own word or inside its
 /// binding cell, when the lane serves it ([`array_node_served`]), with every

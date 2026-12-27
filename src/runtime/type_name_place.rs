@@ -325,6 +325,24 @@ fn place(err: &mut RuntimeError, exception: &Value, source: &str, at: usize) {
     err.set_parse_pos(pos);
 }
 
+/// `err` at the declaration of the operator or routine `name`, where rakudo
+/// shows the error of a trait's argument: behind its declarator.
+// Cost: O(s), s = length of `source`.
+pub(crate) fn place_declared(err: &mut RuntimeError, source: &str, name: &str) {
+    let Some(exception) = err.exception.as_deref().cloned() else {
+        return;
+    };
+    let from = err.line().map_or(0, |line| line_offset(source, line));
+    let declared = source[from..].match_indices(name).map(|(at, _)| from + at).find(|&at| {
+        let before = source[..at].trim_end();
+        before.len() < at
+            && ["sub", "multi", "proto", "only"].iter().any(|word| before.ends_with(word))
+    });
+    if let Some(at) = declared {
+        place(err, &exception, source, at);
+    }
+}
+
 /// The byte offset at which the 1-based `line` of `source` starts.
 // Cost: O(s), s = length of `source` up to the line.
 pub(crate) fn line_offset(source: &str, line: usize) -> usize {

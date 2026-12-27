@@ -408,6 +408,10 @@ pub(super) fn sub_value(
             crate::type_captures::note(&name);
             return Some(Ok(Value::package(Symbol::intern(&name))));
         }
+        // `E::a` of the unit's `enum E`, a multi-part core type name.
+        K::DeclarationResolvedConstant => {
+            return super::rakuast_lookup_values::resolution_value(interp, target);
+        }
         // A type name's value is the type its resolution names (#14916).
         K::TypeSimple
         | K::TypeSetting
@@ -458,6 +462,15 @@ pub(super) fn sub_value(
     // index; its `multiness` still says what it declares.
     let multi_index = crate::rakuast::declared_multi_candidate(node);
     let is_multi = multi_index.is_some() || super::rakuast_check_time_routine::declares_multi(node);
+    // A nested scope's `proto` (written, or the one its first `multi`
+    // implies) is not installed before its scope runs: the dispatcher over
+    // the scope's candidates (#17826).
+    if !matches!(routine.view(), ValueView::Sub(_))
+        && let Some(dispatcher) =
+            super::rakuast_check_time_routine::check_time_dispatcher(interp, node, &name)
+    {
+        return Some(dispatcher);
+    }
     // A `sub` declared inside a nested block is installed when its block runs:
     // at CHECK time it is built from the node, with the declaration's identity.
     if !matches!(routine.view(), ValueView::Sub(_))
@@ -467,15 +480,6 @@ pub(super) fn sub_value(
             super::rakuast_check_time_routine::check_time_routine(interp, node, &name)
     {
         return Some(result);
-    }
-    // A nested scope's `proto` (written, or the one its first `multi`
-    // implies) is not installed before its scope runs: the dispatcher over
-    // the scope's candidates (#17826).
-    if !matches!(routine.view(), ValueView::Sub(_))
-        && let Some(dispatcher) =
-            super::rakuast_check_time_routine::check_time_dispatcher(interp, node, &name)
-    {
-        return Some(dispatcher);
     }
     // A `multi sub` is its own candidate of the dispatcher, as in rakudo.
     if is_multi

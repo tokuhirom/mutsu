@@ -9,6 +9,7 @@
 use super::registration_class::AttrValidationCtx;
 use super::registration_class_attr::undeclared_attr_symbol_error;
 use super::*;
+use crate::ast::method_sub_form::is_sub_form;
 use crate::ast::{PackageKind, ParamDef, PhaserKind, RoutineDeclarator, attr_twigils};
 use crate::ast_visit::{NameKind, Visit, walk_expr, walk_param, walk_stmt, walk_stmts};
 
@@ -173,6 +174,7 @@ impl<'ast> Visit<'ast> for UnitAttributes {
                 self.add(name.as_str(), body, &composes);
             }
             Stmt::MethodDecl { .. } => self.has_method = true,
+            _ if is_sub_form(stmt) => self.has_method = true,
             Stmt::HasDecl { .. } => self.has_attribute = true,
             _ => {}
         }
@@ -366,7 +368,7 @@ impl<'ast> Visit<'ast> for UndeclaredAttributes {
                 return;
             }
             Stmt::Package { kind, .. } => self.package_kind = Some(*kind),
-            Stmt::MethodDecl { .. } => {
+            _ if matches!(stmt, Stmt::MethodDecl { .. }) || is_sub_form(stmt) => {
                 let outer = std::mem::replace(&mut self.in_typeless_method, true);
                 walk_stmt(self, stmt);
                 self.in_typeless_method = outer;

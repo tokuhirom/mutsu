@@ -238,3 +238,10 @@ pub(super) fn clone_decl_from_cell(static_decl: &Stmt, cell_name: &str) -> Stmt 
 pub(in crate::runtime::begin_prologue) fn slot_read(slot: String) -> Expr {
     Expr::ZenSlice(Box::new(Expr::Var(slot)))
 }
+
+/// Whether `expr` reads the value slot of a lifted `BEGIN` ([`slot_read`]).
+// Cost: O(1).
+pub(super) fn is_slot_read(expr: &Expr) -> bool {
+    matches!(expr, Expr::ZenSlice(slot)
+        if matches!(&**slot, Expr::Var(name) if name.starts_with(crate::anon_names::BEGIN_VALUE_SLOT_PREFIX)))
+}

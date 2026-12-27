@@ -295,8 +295,24 @@ impl Interpreter {
         &mut self,
         name: &str,
         declared_constraint: Option<&str>,
+        held: Option<&Value>,
         new_val: Value,
     ) -> Result<Value, RuntimeError> {
+        // A `$` variable's container carries its own element type
+        // (`my Array[Str] $s; $s[0]++`).
+        if !name.starts_with(['@', '%']) {
+            let held = held.map(Value::deref_container);
+            let held = held.as_ref().map(Value::descalarize);
+            if let Some(ty) = self.bound_container_element_constraint(held)
+                && !crate::runtime::native_types::is_native_array_element_type(&ty)
+                && !new_val.is_nil()
+            {
+                if !self.declared_type_accepts(&ty, &new_val)? {
+                    return Err(self.element_refusal(held, None, &ty, &new_val, false, None));
+                }
+                return self.coerced_element(&ty, new_val);
+            }
+        }
         if (name.starts_with('@') || name.starts_with('%'))
             && let Some(constraint) = declared_constraint
             && !crate::runtime::native_types::is_native_array_element_type(constraint)
@@ -1102,8 +1118,12 @@ impl Interpreter {
             // The celled container is the variable's own, so its element
             // constraint holds here exactly as on the uncelled path below
             // (#9488: `my Y @x` captured by `throws-like { @x[0]++ }`).
-            let new_val =
-                self.checked_incdec_element(&name, declared_constraint_incdec.as_deref(), new_val)?;
+            let new_val = self.checked_incdec_element(
+                &name,
+                declared_constraint_incdec.as_deref(),
+                container.as_ref(),
+                new_val,
+            )?;
             let mut updated = inner;
             let _write_guard =
                 crate::value::container_lock::ContainerStructGuard::acquire(root_cell_addr);
@@ -1291,8 +1311,12 @@ impl Interpreter {
         } else {
             new_val
         };
-        let new_val =
-            self.checked_incdec_element(&name, declared_constraint_incdec.as_deref(), new_val)?;
+        let new_val = self.checked_incdec_element(
+            &name,
+            declared_constraint_incdec.as_deref(),
+            container.as_ref(),
+            new_val,
+        )?;
         // Modify the container in-place in the env to preserve Arc sharing
         // (e.g. when two variables reference the same array via Arc).
         // First try to modify via env_mut().get_mut() to avoid clone.

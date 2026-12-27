@@ -399,6 +399,7 @@ impl Interpreter {
         }
         for consumer in &self.async_state.supply_stream_consumers {
             visitor.visit_value(&consumer.consumer_cb);
+            visit_slice(visitor, &consumer.last_callbacks);
         }
         // `shared_vars` is genuinely live-shared across threads (not a
         // per-thread snapshot — see `spawn_clone`), so a `Promise`/

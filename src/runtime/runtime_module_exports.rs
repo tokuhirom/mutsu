@@ -777,7 +777,7 @@ impl Interpreter {
                 crate::symbol::Symbol::intern(module),
                 crate::symbol::Symbol::intern(spelled),
             );
-            if let Some(term) = self.lexicals.our_table().term_beside_scalar(qualified) {
+            if let Some(term) = self.lexicals.our_table().package_term(qualified) {
                 return Some(term.clone());
             }
             // The qualified env key also binds a same-named nested TYPE
