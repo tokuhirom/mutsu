@@ -143,7 +143,7 @@ impl Interpreter {
     ) -> Result<Vec<Value>, RuntimeError> {
         let elems = |vm: &mut Self| -> Result<i64, RuntimeError> {
             let elems = vm.try_compiled_method_or_interpret(target.clone(), "elems", Vec::new())?;
-            Ok(i64::from(crate::runtime::to_int(&elems)).max(0))
+            Ok(crate::runtime::to_int(&elems).max(0))
         };
         let plain = normalize_multidim_dim(dim);
         if matches!(plain.view(), ValueView::Whatever) {
@@ -230,7 +230,7 @@ impl Interpreter {
         // The subscript is a slice before 6.e, which takes a list's first value.
         let value = match value.view() {
             ValueView::Array(items, ..) if assoc_multislice(is_positional) => {
-                items.get(0).cloned().unwrap_or(Value::NIL)
+                items.first().cloned().unwrap_or(Value::NIL)
             }
             _ => value.clone(),
         };

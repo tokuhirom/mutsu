@@ -497,28 +497,25 @@ impl<'ast> Visit<'ast> for UndeclaredName<'_> {
     }
 }
 
-/// An `enum` whose body has to run to tell its keys (`enum E (<a b>.reverse)`):
-/// any bareword of the unit may be one of them.
+/// The first `enum` of a unit whose body has to run to tell its keys
+/// (`enum E (<a b>.reverse)`): any bareword after it may be one of them, but
+/// none in the body itself is.
 #[derive(Default)]
-struct ComputedEnum {
-    found: bool,
+struct ComputedEnum<'ast> {
+    body: Option<&'ast Expr>,
 }
 
-impl<'ast> Visit<'ast> for ComputedEnum {
+impl<'ast> Visit<'ast> for ComputedEnum<'ast> {
     // Cost: O(v) at an enum, v = its variants.
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
-        if let Stmt::EnumDecl { variants, .. } = stmt {
-            self.found |= !crate::parser::enum_value_names_are_complete(variants);
+        if let Stmt::EnumDecl { variants, .. } = stmt
+            && self.body.is_none()
+            && !crate::parser::enum_value_names_are_complete(variants)
+        {
+            self.body = variants.iter().find_map(|(_, body)| body.as_ref());
         }
         walk_stmt(self, stmt);
     }
-}
-
-// Cost: O(n), n = the unit's nodes.
-fn names_only_running_tells(stmts: &[Stmt]) -> bool {
-    let mut computed = ComputedEnum::default();
-    walk_stmts(&mut computed, stmts);
-    computed.found
 }
 
 impl Interpreter {
@@ -733,7 +730,7 @@ impl Interpreter {
         // see: no bareword of the unit is judged (as for the mainline check).
         let mut dynamic = super::undeclared_names::DynamicDeclaration::default();
         walk_stmts(&mut dynamic, stmts);
-        if dynamic.found || names_only_running_tells(stmts) {
+        if dynamic.found {
             return Ok(());
         }
         let mut declared = scope_blind_declared_names(stmts);
@@ -762,7 +759,14 @@ impl Interpreter {
         // runs in (ADR-8751): the snippet's bare words read them.
         declared.extend(self.active_lexical_import_hook_terms());
         declared.extend(self.module.eval_unit_hook_terms(stmts));
-        let undeclared = self.undeclared_names(stmts, &declared, false, true);
+        let mut computed = ComputedEnum::default();
+        walk_stmts(&mut computed, stmts);
+        let undeclared = match computed.body {
+            Some(body) => {
+                self.undeclared_names(&[Stmt::Expr(body.clone())], &declared, false, true)
+            }
+            None => self.undeclared_names(stmts, &declared, false, true),
+        };
         // A bareword term is a routine call to rakudo, so it is reported in one
         // "Undeclared routine(s):" list with the snippet's undeclared calls,
         // sorted by name (#20060).
