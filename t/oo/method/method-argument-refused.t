@@ -68,6 +68,9 @@ subtest 'objects and code' => {
     is repeated(Own.new).elems, 0, 'repeated($obj) does not ask the method of the object';
     dies-ok { "a" xx O.new }, 'xx with an object';
     dies-ok { 5.fmt(O.new) }, 'fmt with an object';
+    class Fixed does Real { has $.v; method Bridge { $.v.Num } }
+    is-approx 2.exp(Fixed.new(v => 1.5)), 2.25, 'a Real of the program keeps its fraction in .exp';
+    is-approx 5.7.round(Fixed.new(v => 0.5)), 5.5, 'and in .round';
     like message({ (1..5).roll(O.new) }), /'Cannot resolve caller roll(Range:D: O:D)'/, 'Range.roll';
     like message({ (3, 1).sort(5) }), /'Cannot resolve caller sort('/, 'sort with a number';
 }
