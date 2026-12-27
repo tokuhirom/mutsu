@@ -10,7 +10,6 @@ use super::{AssignOp, Expr, HashSpelling, Literal, PhaserKind, Stmt};
 
 /// Split the `state` declarations of `block` that one of its `ENTER` phasers
 /// names from their initializers.
-// ast-walkers: allow -- looks at the statements of one block only
 // Cost: O(s), s = the statements of the block; O(d * m) more with an `ENTER`,
 // d = its initialized `state` declarations, m = size of the phasers.
 pub(super) fn split(block: &mut Vec<Stmt>) {
