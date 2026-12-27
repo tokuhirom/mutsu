@@ -42,7 +42,11 @@ impl Interpreter {
                     self.eval_deferred_default(pd, default_expr)?
                 };
                 let value = self.checked_default_param_value(pd, value)?;
-                let value = self.bind_itemize_param(cf, i, value);
+                let value = if pd.name.starts_with(['@', '%']) {
+                    self.default_aggregate_value(&pd.name, sym, value)
+                } else {
+                    self.bind_itemize_param(cf, i, value)
+                };
                 self.locals[param_slots[i]] = value.clone();
                 // The bind left its seed in the env too.
                 self.env_mut().insert_sym(sym, value);
@@ -63,6 +67,19 @@ impl Interpreter {
         Ok(())
     }
 
+    /// What an omitted untyped `@x`/`%x` named `name` binds for the value of
+    /// its default: the container itself, without its item wrapper and with
+    /// no variable's name, under no constraint of an outer variable `name`.
+    // Cost: O(1).
+    fn default_aggregate_value(&mut self, name: &str, sym: Symbol, value: Value) -> Value {
+        if crate::runtime::runtime_var_meta::env_type_constraint_seen_for(sym) {
+            self.bind_param_type_constraint_sym(name, sym, None);
+        }
+        let mut value = value.deitemize_for_sigil_bind();
+        value.name_attribute_container(None);
+        value
+    }
+
     /// The value of `default_expr`, the default of the omitted parameter `pd`,
     /// in the finished frame of its call (`crate::param_code::DefaultRun`).
     // Cost: O(1) beyond running the default (a precompiled chunk).
@@ -71,7 +88,12 @@ impl Interpreter {
         pd: &crate::ast::ParamDef,
         default_expr: &crate::ast::Expr,
     ) -> Result<Value, RuntimeError> {
-        match pd.code.chunks().map(|chunks| chunks.default_run) {
+        let chunks = pd.code.chunks();
+        if chunks.is_some_and(|chunks| chunks.default_chunk.is_none()) {
+            // A constant (`@a = ()`) has no chunk.
+            return self.eval_param_default(pd, default_expr);
+        }
+        match chunks.map(|chunks| chunks.default_run) {
             Some(DefaultRun::Operator) => self.eval_operator_default(pd),
             Some(DefaultRun::Simple) => self.eval_param_simple_default(pd),
             Some(DefaultRun::Scoped) | None => self.eval_param_default_scoped(pd, default_expr),

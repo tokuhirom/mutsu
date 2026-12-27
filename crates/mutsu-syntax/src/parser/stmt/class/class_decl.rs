@@ -648,6 +648,7 @@ pub fn augment_class_decl(input: &str) -> PResult<'_, Stmt> {
     // one in the original declaration (`import Name` teaches the parser it).
     let exported_ops = super::export_scan::extract_exported_subs(&body);
     super::super::simple::register_inline_module_exports(&name, exported_ops);
+    super::super::simple::register_inline_module_terms(&name, &body);
     Ok((
         rest,
         Stmt::AugmentClass {
@@ -1084,6 +1085,7 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
     if !exported.is_empty() {
         super::super::simple::register_inline_module_exports(&name, exported);
     }
+    super::super::simple::register_inline_module_terms(&name, &body);
 
     routine_trait::attach(&mut body, written);
     let mut class_stmt = Stmt::ClassDecl {

@@ -525,13 +525,16 @@ impl Value {
         Value::Seq(body.as_list_view())
     }
 
-    /// Listify a repetition of `xx`. A gather, and a `.map` / `.grep` nothing
-    /// has read yet, keep their producer and cache through the shared Seq body
+    /// Listify a repetition of `xx`. A gather, and a `.map` / `.grep` or a
+    /// `Seq.new($iterator)` nothing has read yet, keep their producer and cache through the shared Seq body
     /// as each element is requested.
     // Cost: O(1) for such a Seq or a non-Seq, O(n) for a Seq with n stored elements.
     pub fn listify_repeat_operand(self) -> Self {
         if let ValueView::Seq(body) = self.view() {
-            if body.is_gather_source() || body.is_map_grep_source() {
+            if body.is_gather_source()
+                || body.is_map_grep_source()
+                || body.unpulled_iterator().is_some()
+            {
                 body.mark_cache_requested();
                 return Self::seq_list_view(&body);
             }
@@ -1458,7 +1461,7 @@ impl Value {
         // declaration (`my @a[3]`) made, never an element-by-element copy.
         let shared = matches!(
             self.view(),
-            ValueView::Array(gc, kind) if gc.strong_count() > 1 && kind != ArrayKind::Shaped
+            ValueView::Array(gc, kind) if gc.strong_count() > 1 && !kind.is_shaped()
         );
         let mut detached = self.detach_shared_container();
         if shared {
@@ -1524,9 +1527,7 @@ impl Value {
     pub fn into_list_assignment_container(self) -> Value {
         let mut detached = self.copy_for_list_assignment();
         detached.with_array_mut(|items, kind| {
-            if *kind != ArrayKind::Shaped
-                && (items.initialized.is_some() || items.default.is_some())
-            {
+            if !kind.is_shaped() && (items.initialized.is_some() || items.default.is_some()) {
                 Gc::make_mut(items).settle_for_list_assignment(*kind);
             }
         });

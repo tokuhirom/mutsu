@@ -53,11 +53,12 @@ pub fn value_which_key(value: &Value) -> String {
             "Scalar|{}",
             crate::value::which_id::shown(cell.identity_id())
         ),
-        ValueView::Int(n) => format!("Int|{}", n),
+        // The commonest keys, without the formatting machinery.
+        ValueView::Int(n) => ["Int|", &n.to_string()].concat(),
         ValueView::BigInt(n) => format!("Int|{}", *n),
         ValueView::Num(n) => format!("Num|{}", n),
-        ValueView::Str(s) => format!("Str|{}", *s),
-        ValueView::Bool(b) => format!("Bool|{}", if b { 1 } else { 0 }),
+        ValueView::Str(s) => ["Str|", s.as_str()].concat(),
+        ValueView::Bool(b) => (if b { "Bool|1" } else { "Bool|0" }).to_string(),
         ValueView::Rat(n, d) => format!("Rat|{}/{}", n, d),
         ValueView::FatRat(n, d) => format!("FatRat|{}/{}", n, d),
         ValueView::BigRat(n, d) => {

@@ -1915,13 +1915,12 @@ impl Interpreter {
                     }
                     continue;
                 }
-                // `+@a is raw` / `is rw` alias the caller's scalar containers like
-                // `*@a is raw` does: each element that names a plain caller
+                // `+@a is raw`, `is rw` and `+a` alias the caller's scalar containers
+                // like `*@a is raw` does: each element that names a plain caller
                 // variable (or already is a cell, `$ = 1`) binds as that
                 // variable's shared cell, written back at return.
-                let raw_alias =
-                    !pd.sigilless && !pd.name.is_empty() && pd.traits.iter().any(|t| t == "raw" || t == "rw");
-                let raw_alias_key = if pd.name.starts_with('@') {
+                let raw_alias = !pd.name.is_empty() && pd.collects_containers();
+                let raw_alias_key = if pd.sigilless || pd.name.starts_with('@') {
                     pd.name.clone()
                 } else {
                     format!("@{}", pd.name)

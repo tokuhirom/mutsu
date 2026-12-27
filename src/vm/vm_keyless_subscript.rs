@@ -6,7 +6,6 @@
 //! the Failure, never the element at 1 (#23084).
 
 use super::*;
-use crate::value::ArrayKind;
 
 impl Interpreter {
     /// Whether `target` is a built-in value with no keys, so that a key
@@ -116,7 +115,7 @@ fn keys_in_slice(target: &Value, index: &Value) -> Option<usize> {
             .then(|| crate::runtime::value_to_list(list).len())
     };
     match index.view() {
-        ValueView::Array(_, ArrayKind::ItemList | ArrayKind::ItemArray) => None,
+        ValueView::Array(_, kind) if kind.is_itemized() => None,
         ValueView::Array(..) | ValueView::Seq(_) | ValueView::Slip(_) => count(index),
         ValueView::Whatever => count(target),
         _ if index.is_range() => count(index),

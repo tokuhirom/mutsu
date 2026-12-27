@@ -74,7 +74,9 @@ fn with_pending_builtin_prefix_level<T>(f: impl FnOnce() -> T) -> T {
 /// never to a prefix operator waiting outside (`!($foo.bar() :adv)` adverbs
 /// `.bar()`, not `prefix:<!>`).
 pub fn without_pending_prefix<T>(f: impl FnOnce() -> T) -> T {
-    with_pending_prefix_level(None, f)
+    with_pending_prefix_level(None, || {
+        crate::parser::expr::precedence::brace_goal::with_comma_goal(false, f)
+    })
 }
 
 /// Whether `r`, what follows a method's name, starts with a colon that brings

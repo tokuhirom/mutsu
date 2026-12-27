@@ -165,6 +165,7 @@ fn array_kind_and_container_flags_travel_in_the_tag() {
         ArrayKind::ItemList,
         ArrayKind::ItemArray,
         ArrayKind::Shaped,
+        ArrayKind::ItemShaped,
         ArrayKind::Lazy,
     ] {
         match roundtrip(ValueRepr::Array(Gc::new(ArrayData::default()), kind)) {
@@ -262,6 +263,7 @@ fn sample_sub() -> Gc<SubData> {
         assumed_named: ValueMap::default(),
         id: 12345,
         is_direct_code: false,
+        is_rebuilt: false,
         empty_sig: false,
         is_bare_block: false,
         compiled_code: None,

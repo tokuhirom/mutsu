@@ -111,13 +111,15 @@ enum Outcome {
 impl Interpreter {
     /// The combined per-tap recipe for `kind` (`merge` / `zip` /
     /// `zip-latest`) over `sources`, with `zip`'s `:with` and `zip-latest`'s
-    /// `:with` / `:initial`.
+    /// `:with` / `:initial`. Without a `live` source it is an on-demand supply
+    /// that emits all it has at its tap.
     // Cost: O(n), n = sources.
     pub(in crate::runtime) fn make_multi_source_recipe(
         kind: &str,
         sources: Vec<Value>,
         with_fn: Option<Value>,
         initial: Option<Vec<Value>>,
+        live: bool,
     ) -> Value {
         let first = sources.first().cloned().unwrap_or(Value::NIL);
         let mut producer_attrs = HashMap::new();
@@ -141,7 +143,9 @@ impl Interpreter {
         attrs.insert("derived_on_demand".to_string(), Value::TRUE);
         attrs.insert("derive_source".to_string(), first);
         attrs.insert("derive_mode".to_string(), Value::str(kind.to_string()));
-        attrs.insert(Self::LIVE_RECIPE_KEY.to_string(), Value::TRUE);
+        if live {
+            attrs.insert(Self::LIVE_RECIPE_KEY.to_string(), Value::TRUE);
+        }
         Value::make_instance(crate::sym!("Supply"), attrs)
     }
 
@@ -154,7 +158,7 @@ impl Interpreter {
         let arg = args.into_iter().next().unwrap_or(Value::NIL);
         match method {
             // Cost: O(n) plus each source's own tap, n = sources.
-            "__mutsu_multi_start" => self.multi_start(attributes, arg),
+            "__mutsu_multi_start" => self.multi_start(attributes, arg.deref_container()),
             // Cost: O(n) plus the `:with` call, n = sources.
             "__mutsu_multi_emit" => {
                 let index = attributes.get("index").and_then(Value::as_int).unwrap_or(0) as usize;

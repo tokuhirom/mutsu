@@ -9,10 +9,10 @@
 
 use std::sync::OnceLock;
 
-use super::CompiledFunction;
 use super::default_prologue_scan::{
     named_where_shape_ok, reads_no_later_parameter, scalar_param_shape_ok,
 };
+use super::{CompiledFunction, FastParamCheck};
 use crate::ast::ParamDef;
 use crate::param_code::ParamCode;
 
@@ -126,7 +126,7 @@ fn where_deferrable(param_defs: &[ParamDef], i: usize, shape_ok: fn(&ParamDef) -
     })
 }
 
-/// A plain `$x`, or an untyped `&c`.
+/// A plain `$x`, an untyped `&c`, or an `@x = ...` / `%x = ...` without a type.
 // Cost: O(t + len(tc)), t = traits, tc = the constraint's spelling.
 fn positional_shape_ok(pd: &ParamDef) -> bool {
     !pd.named
@@ -135,7 +135,10 @@ fn positional_shape_ok(pd: &ParamDef) -> bool {
         && pd.sub_signature.is_none()
         && match pd.name.strip_prefix('&') {
             Some(bare) => pd.type_constraint.is_none() && scalar_param_shape_ok(pd, bare),
-            None => scalar_param_shape_ok(pd, &pd.name),
+            None => {
+                scalar_param_shape_ok(pd, &pd.name)
+                    || FastParamCheck::defaulted_aggregate_sigil(pd).is_some()
+            }
         }
 }
 

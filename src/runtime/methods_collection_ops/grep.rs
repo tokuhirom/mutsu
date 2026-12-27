@@ -223,7 +223,7 @@ impl Interpreter {
             // `map`, `sort` and iteration see it -- not over its rows, and
             // without the promoting path below, which rebuilt the outer level
             // and so lost the shape of the array itself.
-            ValueView::Array(items, crate::value::ArrayKind::Shaped)
+            ValueView::Array(items, crate::value::ArrayKind::Shaped | crate::value::ArrayKind::ItemShaped)
                 if items
                     .iter()
                     .any(|v| matches!(v.view(), ValueView::Array(..))) =>
@@ -638,12 +638,14 @@ impl Interpreter {
                 shared_cells.push(promoted[i - start].clone());
                 continue;
             }
-            let cell = match promoted[i - start].view() {
-                ValueView::ContainerRef(_) => promoted[i - start].clone(),
-                _ => Value::container_ref(crate::gc::Gc::new(crate::value::ContainerCell::new(
-                    promoted[i - start].clone(),
-                ))),
-            };
+            // A slot an earlier grep promoted: its cell is shared as it is.
+            if promoted[i - start].is_container_ref() {
+                shared_cells.push(promoted[i - start].clone());
+                continue;
+            }
+            let cell = Value::container_ref(crate::gc::Gc::new(crate::value::ContainerCell::new(
+                promoted[i - start].clone(),
+            )));
             promoted[i - start] = cell.clone();
             shared_cells.push(cell);
         }
@@ -669,7 +671,8 @@ impl Interpreter {
             // A promotion to a shared cell is a slot write, not a store.
             let len = data.len();
             for (i, v) in promoted.into_iter().enumerate() {
-                if start + i < len {
+                // A slot that still holds this very value needs no store.
+                if start + i < len && data[start + i].nanbox_bits() != v.nanbox_bits() {
                     data.replace_elem_raw(start + i, v);
                 }
             }

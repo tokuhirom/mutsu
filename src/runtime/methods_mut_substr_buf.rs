@@ -270,6 +270,22 @@ impl Interpreter {
             )));
         }
 
+        // The method keeps `self.subbuf($from, $elems)` in a `Blob` variable,
+        // which refuses the Failure of a window outside the buffer.
+        if let ValueView::Instance { attributes, .. } = target.view()
+            && let Some(elems) = crate::value::value_buf::buf_len(&attributes)
+        {
+            let from = method_args.first().map_or(0, crate::runtime::to_int);
+            let is_outside = usize::try_from(from).map_or(true, |from| from > elems);
+            if is_outside {
+                let window =
+                    self.call_method_with_values(target.clone(), "subbuf", method_args.clone())?;
+                if crate::value::failure_class::is_failure_value(&window) {
+                    return Err(self.type_check_assignment_failure("$subbuf", "Blob", &window));
+                }
+            }
+        }
+
         // Splice `new_bytes` over the `[from, from+len)` window. Shared by the
         // in-place and the rebuild path below, so the two cannot drift.
         //

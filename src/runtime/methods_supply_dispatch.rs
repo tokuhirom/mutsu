@@ -194,44 +194,16 @@ impl Interpreter {
         &mut self,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        // A gather source is pulled here (the materialized Supply holds its
-        // values); one that dies becomes the supply's quit, which a
-        // `whenever`'s `QUIT` phaser sees, as in Rakudo where the tap
-        // iterates it (#13024).
+        // A list that nothing has read is read by the tap; what it dies of
+        // is the supply's quit, which a `whenever`'s `QUIT` phaser sees
+        // (#13024, #24307).
         if let [source] = args
-            && Self::is_gather_seq(source)
             && let ValueView::Seq(body) = source.view()
+            && (body.is_gather_source()
+                || body.is_map_grep_source()
+                || body.unpulled_iterator().is_some())
         {
-            let body = std::sync::Arc::clone(&body);
-            // Pulled one element at a time (the coroutine resumes where it
-            // stopped), so a body that dies keeps what it took first.
-            let mut want = 1usize;
-            let pulled = loop {
-                if !body.is_gather_source() {
-                    break Ok(());
-                }
-                if let Err(err) = self.reify_seq_body_prefix(&body, want) {
-                    break Err(err);
-                }
-                if body.len() < want {
-                    break Ok(());
-                }
-                want += 1;
-            };
-            if let Err(err) = pulled {
-                let reason = err
-                    .exception
-                    .as_deref()
-                    .cloned()
-                    .unwrap_or_else(|| Value::str(err.message.to_string()));
-                // The values taken before the `die` are emitted first, then
-                // the quit is delivered.
-                return Ok(static_supply_from_stage(
-                    body.to_vec(),
-                    &AttrMap::default(),
-                    Some(reason),
-                ));
-            }
+            return Ok(Self::make_elements_supply(source.clone()));
         }
         // Implement +@ single-arg rule:
         // - Single array/list arg: iterate its elements

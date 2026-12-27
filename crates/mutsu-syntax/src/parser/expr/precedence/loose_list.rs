@@ -1,10 +1,14 @@
 //! The word logicals (`and`, `or`, `xor`, `andthen`, `orelse`, `notandthen`) in
 //! a comma list. They are looser than the comma, but a list parser reads its
 //! elements one by one, so `1, 2 and 3, 4` reaches it as `1`, `2 and 3` and `4`.
+//! The infixes declared looser than the comma are there with them, and the list
+//! infixes (`X`, `Z`, `...`) where such a declared one has to be put around or
+//! below them.
 
 use crate::ast::{BinaryForm, Expr};
 use crate::parser::stmt::simple::{
-    PREC_WORD_AND, PREC_WORD_OR, is_user_defined_infix, lookup_custom_infix_precedence,
+    PREC_COMMA, PREC_SEQUENCE, PREC_WORD_AND, PREC_WORD_OR, is_user_defined_infix,
+    lookup_custom_infix_precedence,
 };
 use crate::token_kind::TokenKind;
 
@@ -22,6 +26,19 @@ enum Operator {
     Core(TokenKind, BinaryForm),
     /// A declared routine (`sub infix:<andthen>`), by its name.
     Declared(String),
+    /// A metaoperator over a list infix (`X`, `Z+`), by its two parts.
+    Meta(String, String),
+}
+
+/// Which infixes a comma list is split at.
+#[derive(Clone, Copy, PartialEq)]
+enum Reach {
+    /// Those that are looser than the list infixes.
+    LooserThanLists,
+    /// Every one but the list infixes.
+    Loose,
+    /// The list infixes too.
+    ListInfixes,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -45,9 +62,9 @@ fn applied(expr: &Expr) -> &Expr {
     }
 }
 
-/// Whether `expr` applies a word logical, or an operator declared at their
-/// level, written without parentheses (which stay an `Expr::Grouped`). A tight
-/// `^^` shares its operator with `xor`, and is told from it by the form.
+/// Whether `expr` applies a word logical, or an operator declared looser than
+/// the comma, written without parentheses (which stay an `Expr::Grouped`). A
+/// tight `^^` shares its operator with `xor`, and is told from it by the form.
 // Cost: O(1) unless `expr` applies a declared operator; then O(s), s =
 // enclosing parser scopes.
 fn is_loose(expr: &Expr) -> bool {
@@ -60,12 +77,84 @@ fn is_loose(expr: &Expr) -> bool {
             name,
             modifier: None,
             ..
-        } => declared_level(name).is_some(),
+        } => declared_level(name).is_some_and(|level| level != PREC_SEQUENCE),
         _ => false,
     }
 }
 
-/// The level of the declared infix `name` when it is one of the word logicals'.
+/// Whether `expr` applies a list infix: one of the compiler's, or one declared
+/// at their level.
+// Cost: as for `is_loose`.
+fn is_list_infix(expr: &Expr) -> bool {
+    match expr {
+        Expr::Binary { op, .. } => {
+            matches!(op, TokenKind::DotDotDot | TokenKind::DotDotDotCaret)
+        }
+        Expr::MetaOp { meta, op, .. } => crate::rakuast::list_infix::is_list_infix_meta(meta, op),
+        Expr::InfixFunc {
+            name,
+            modifier: None,
+            ..
+        } => {
+            declared_level(name) == Some(PREC_SEQUENCE)
+                || (name == "minmax" && lookup_custom_infix_precedence(name).is_none())
+        }
+        _ => false,
+    }
+}
+
+impl Reach {
+    // Cost: as for `is_loose`.
+    fn splits(self, expr: &Expr) -> bool {
+        match self {
+            Self::LooserThanLists => {
+                is_loose(expr)
+                    && !matches!(applied(expr), Expr::InfixFunc { name, .. }
+                        if declared_level(name).is_some_and(|level| level > PREC_SEQUENCE))
+            }
+            Self::Loose => is_loose(expr),
+            Self::ListInfixes => is_loose(expr) || is_list_infix(expr),
+        }
+    }
+
+    /// How far to go for `items`: a list infix next to a declared one has to be
+    /// weighed against it, as each was read before the other was known.
+    // Cost: O(n), n = items plus the operands of their infixes.
+    fn of(items: &[Expr]) -> Self {
+        if !crate::parser::expr::any_user_infix() {
+            return Self::Loose;
+        }
+        let mut pending: Vec<&Expr> = items.iter().collect();
+        let (mut declared, mut list_infix) = (false, false);
+        while let Some(expr) = pending.pop() {
+            let expr = applied(expr);
+            if !Self::ListInfixes.splits(expr) {
+                continue;
+            }
+            match expr {
+                Expr::InfixFunc { name, .. } if declared_level(name).is_some() => declared = true,
+                expr => list_infix |= is_list_infix(expr),
+            }
+            match expr {
+                Expr::Binary { left, right, .. } | Expr::MetaOp { left, right, .. } => {
+                    pending.extend([&**left, &**right]);
+                }
+                Expr::InfixFunc { left, right, .. } => {
+                    pending.push(left);
+                    pending.extend(right);
+                }
+                _ => {}
+            }
+        }
+        if declared && list_infix {
+            Self::ListInfixes
+        } else {
+            Self::Loose
+        }
+    }
+}
+
+/// The level of the declared infix `name` when it is looser than the comma.
 // Cost: O(s), s = enclosing parser scopes.
 fn declared_level(name: &str) -> Option<i32> {
     if !is_user_defined_infix(name) {
@@ -77,7 +166,7 @@ fn declared_level(name: &str) -> Option<i32> {
             "orelse" => Some(PREC_WORD_OR),
             _ => None,
         })
-        .filter(|level| *level <= PREC_WORD_AND)
+        .filter(|level| *level < PREC_COMMA)
 }
 
 // Cost: O(1).
@@ -97,7 +186,7 @@ struct LooseChain {
 
 impl LooseChain {
     // Cost: O(n), n = items plus the operands of their word logicals.
-    fn split(items: Vec<Expr>) -> Self {
+    fn split(items: Vec<Expr>, reach: Reach) -> Self {
         let mut operands: Vec<Vec<Expr>> = Vec::new();
         let mut infixes: Vec<LooseInfix> = Vec::new();
         let mut operand: Vec<Expr> = Vec::new();
@@ -113,7 +202,7 @@ impl LooseChain {
                         continue;
                     }
                 };
-                if !is_loose(&expr) {
+                if !reach.splits(&expr) {
                     operand.push(expr);
                     continue;
                 }
@@ -128,10 +217,10 @@ impl LooseChain {
                         right,
                         form,
                     } => {
-                        let level = if is_and_level(&op) {
-                            PREC_WORD_AND
-                        } else {
-                            PREC_WORD_OR
+                        let level = match &op {
+                            op if is_and_level(op) => PREC_WORD_AND,
+                            TokenKind::DotDotDot | TokenKind::DotDotDotCaret => PREC_SEQUENCE,
+                            _ => PREC_WORD_OR,
                         };
                         pending.push(Ok(*right));
                         pending.push(Err(LooseInfix {
@@ -142,10 +231,25 @@ impl LooseChain {
                         }));
                         pending.push(Ok(*left));
                     }
+                    Expr::MetaOp {
+                        meta,
+                        op,
+                        left,
+                        right,
+                    } => {
+                        pending.push(Ok(*right));
+                        pending.push(Err(LooseInfix {
+                            operator: Operator::Meta(meta, op),
+                            negated,
+                            level: PREC_SEQUENCE,
+                            assoc: Assoc::Left,
+                        }));
+                        pending.push(Ok(*left));
+                    }
                     Expr::InfixFunc {
                         name, left, right, ..
                     } => {
-                        let level = declared_level(&name).unwrap_or(PREC_WORD_AND);
+                        let level = declared_level(&name).unwrap_or(PREC_SEQUENCE);
                         let assoc = match super::custom_infix::declared_assoc(&name).as_str() {
                             "right" => Assoc::Right,
                             "list" => Assoc::List,
@@ -217,6 +321,12 @@ fn apply(left: Expr, infix: LooseInfix, right: Expr) -> Expr {
             right: Box::new(right),
             form,
         },
+        Operator::Meta(meta, op) => Expr::MetaOp {
+            meta,
+            op,
+            left: Box::new(left),
+            right: Box::new(right),
+        },
         Operator::Declared(name) => match left {
             Expr::InfixFunc {
                 name: run,
@@ -252,10 +362,26 @@ pub fn lift_loose_infixes(
     items: Vec<Expr>,
     finish: impl Fn(Vec<Expr>) -> Expr,
 ) -> Result<Expr, Vec<Expr>> {
-    if !items.iter().any(is_loose) {
+    let reach = Reach::of(&items);
+    if !items.iter().any(|item| reach.splits(item)) {
         return Err(items);
     }
-    LooseChain::split(items).build(finish).ok_or_else(Vec::new)
+    LooseChain::split(items, reach)
+        .build(finish)
+        .ok_or_else(Vec::new)
+}
+
+/// [`lift_loose_infixes`] where only a declared infix can be looser than the
+/// comma: the arguments of a listop end before a word logical.
+// Cost: as for `lift_loose_infixes`.
+pub fn lift_declared_infixes(
+    items: Vec<Expr>,
+    finish: impl Fn(Vec<Expr>) -> Expr,
+) -> Result<Expr, Vec<Expr>> {
+    if !crate::parser::expr::any_user_infix() {
+        return Err(items);
+    }
+    lift_loose_infixes(items, finish)
 }
 
 /// `left OP right` for a list infix `OP`, which is tighter than the word
@@ -267,11 +393,13 @@ pub(in crate::parser) fn join_inside_loose(
     right: Vec<Expr>,
     join: impl FnOnce(Vec<Expr>, Vec<Expr>) -> Expr,
 ) -> Expr {
-    if !left.iter().chain(&right).any(is_loose) {
+    let reach = Reach::LooserThanLists;
+    let join = |left, right| join(lift_operand(left), lift_operand(right));
+    if !left.iter().chain(&right).any(|item| reach.splits(item)) {
         return join(left, right);
     }
-    let mut chain = LooseChain::split(left);
-    let after = LooseChain::split(right);
+    let mut chain = LooseChain::split(left, reach);
+    let after = LooseChain::split(right, reach);
     let seeds = chain.operands.pop().unwrap_or_default();
     let mut operands = after.operands.into_iter();
     let joined = join(seeds, operands.next().unwrap_or_default());
@@ -281,6 +409,16 @@ pub(in crate::parser) fn join_inside_loose(
     chain
         .build(crate::rakuast::list_infix::finalize_paren_list)
         .unwrap_or_else(|| Expr::ArrayLiteral(Vec::new()))
+}
+
+/// The items of one operand of a list infix, with the infixes declared between
+/// its level and the comma's applied to their lists.
+// Cost: as for `lift_loose_infixes`.
+fn lift_operand(items: Vec<Expr>) -> Vec<Expr> {
+    match lift_declared_infixes(items, crate::rakuast::list_infix::finalize_paren_list) {
+        Ok(applied) => vec![applied],
+        Err(items) => items,
+    }
 }
 
 /// The first operand of the word logicals `expr` applies, or `expr` itself.

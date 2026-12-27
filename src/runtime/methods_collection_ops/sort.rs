@@ -902,7 +902,7 @@ pub(crate) fn sort_value_generic(
     match target.view() {
         ValueView::Array(items_arc, kind) => {
             // For multi-dim shaped arrays, sort over leaves
-            let use_leaves = kind == crate::value::ArrayKind::Shaped
+            let use_leaves = kind.is_shaped()
                 && items_arc
                     .iter()
                     .any(|v| matches!(v.view(), ValueView::Array(..)));

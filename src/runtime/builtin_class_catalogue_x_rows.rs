@@ -358,6 +358,7 @@ pub(super) const X_CLASS_ROWS: &str = concat!(
     "X::Syntax::Regex::NullRegex\tException\tX::Syntax\n",
     "X::Syntax::Regex::QuantifierValue\tException\tX::Syntax\n",
     "X::Syntax::Regex::SolitaryBacktrackControl\tException\tX::Syntax\n",
+    "X::Syntax::Regex::SolitaryModifier\tX::Syntax::Regex::NullRegex\tX::Syntax\n",
     "X::Syntax::Regex::SolitaryQuantifier\tException\tX::Syntax\n",
     "X::Syntax::Regex::SpacesInBareRange\tException\tX::Syntax\n",
     "X::Syntax::Regex::UnrecognizedBoundary\tException\tX::Syntax\n",

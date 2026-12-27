@@ -132,6 +132,7 @@ impl VisitMut for Ctx {
         // A `for` a `.AST` parse keeps in its RakuAST shape is that loop.
         let stmt = stmt.peel_parsed_mut();
         self.check_redeclared_label(stmt);
+        self.note_declared_names(stmt);
         match stmt {
             Stmt::SetLine(n, span) => {
                 self.reach_line(*n);
@@ -509,6 +510,10 @@ impl VisitMut for Ctx {
                     ParsedStmt::For { .. } | ParsedStmt::BindDecl(_) => {
                         unreachable!("peeled above")
                     }
+                    ParsedStmt::SigillessDecl(decl) => {
+                        self.note_name(&decl.name, decl.is_our);
+                        crate::ast_visit::walk_parsed_mut(self, node)
+                    }
                     ParsedStmt::DoesDecl { .. } => crate::ast_visit::walk_parsed_mut(self, node),
                     ParsedStmt::SignatureDecl(group) => {
                         self.check_redeclared_group(group);
@@ -524,7 +529,6 @@ impl VisitMut for Ctx {
                     }
                     ParsedStmt::DeclTail { .. }
                     | ParsedStmt::DeclCompound { .. }
-                    | ParsedStmt::SigillessDecl(_)
                     | ParsedStmt::PackageHeader { .. }
                     | ParsedStmt::TempDecl(_)
                     | ParsedStmt::CommaDecls(_)
@@ -624,7 +628,9 @@ impl VisitMut for Ctx {
             }
             // The body binds where the heredoc starts, here; whether it means
             // the same where it is written is settled once the walk gets there.
-            Expr::HeredocInterpolation(content, closes) => self.start_heredoc(content, *closes),
+            Expr::HeredocInterpolation(content, closes, body) => {
+                self.start_heredoc(content, *closes, body.as_deref())
+            }
             Expr::ArrayVar(n) => {
                 self.note_placeholder('@', n);
                 self.reference_var('@', n);
@@ -636,6 +642,11 @@ impl VisitMut for Ctx {
             Expr::CodeVar(n) => {
                 self.note_placeholder('&', n);
                 self.reference_code(n);
+                self.reference_routine(n, true);
+            }
+            Expr::Call { name, .. } | Expr::UserRoutineCall { name, .. } => {
+                name.with_str(|n| self.reference_routine(n, false));
+                walk_expr_mut(self, expr);
             }
             Expr::AssignExpr {
                 name,

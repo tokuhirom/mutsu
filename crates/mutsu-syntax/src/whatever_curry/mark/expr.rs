@@ -432,7 +432,7 @@ fn mark_expr_after_plant(expr: &mut Expr) {
         | Expr::ShadowableTermKeyword { .. }
         | Expr::ExportTermOrCall { .. }
         | Expr::BareWord(_)
-        | Expr::HeredocInterpolation(_, _)
+        | Expr::HeredocInterpolation(..)
         | Expr::Var(_)
         | Expr::CaptureVar(_)
         | Expr::ArrayVar(_)

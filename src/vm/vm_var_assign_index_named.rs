@@ -324,6 +324,7 @@ impl Interpreter {
         // with its own `ASSIGN-POS`/`BIND-POS` is handed that `Int`
         // (`@o[2.9] = v` calls `ASSIGN-POS(2, v)`, #15996).
         if is_positional {
+            self.refuse_open_start_index(&idx)?;
             idx = self.aggregate_index_to_int(idx)?;
             let as_written = crate::vm::vm_positional_index_key::is_int_as_written(&idx)
                 && self
@@ -364,7 +365,9 @@ impl Interpreter {
                 idx.view(),
                 ValueView::Array(
                     _,
-                    crate::value::ArrayKind::ItemList | crate::value::ArrayKind::ItemArray
+                    crate::value::ArrayKind::ItemList
+                        | crate::value::ArrayKind::ItemArray
+                        | crate::value::ArrayKind::ItemShaped
                 )
             )
         {
@@ -588,7 +591,8 @@ impl Interpreter {
             // `*-1` reaches the object's own method as the position it stands for.
             let resolved_index = (is_positional
                 && !has_native_assign
-                && crate::vm::vm_var_assign_ops::index_has_code(&idx))
+                && crate::vm::vm_var_assign_ops::index_has_code(&idx)
+                && !self.instance_is_one_item(&target))
             .then(|| self.resolve_whatever_index_for_target(idx.clone(), Some(&target)));
             let idx = resolved_index.as_ref().unwrap_or(&idx);
             // A user-defined `is rw` AT-POS/AT-KEY owns the element container
@@ -760,12 +764,7 @@ impl Interpreter {
                 // but has no `BIND-KEY` cannot bind: rakudo dies `X::Bind`
                 // (LibXML::Dict, `dies-ok { $dict<e> := $e }`).
                 if is_bind {
-                    return Err(RuntimeError::typed(
-                        "X::Bind",
-                        [("target".to_string(), Value::str(cls.clone()))]
-                            .into_iter()
-                            .collect(),
-                    ));
+                    return Err(refused_object_bind(&cls, is_positional));
                 }
                 Some(assign_method)
             } else {
@@ -914,13 +913,10 @@ impl Interpreter {
                 return Ok(());
             }
             let unsubscripted = self.object_without_subscripts(&target);
-            if unsubscripted && self.stack.last().is_some_and(Self::is_bind_index_value) {
-                return Err(RuntimeError::typed(
-                    "X::Bind",
-                    [("target".to_string(), Value::str(cls.clone()))]
-                        .into_iter()
-                        .collect(),
-                ));
+            if self.stack.last().is_some_and(Self::is_bind_index_value)
+                && (unsubscripted || self.types.instance_is_plain_user_object(&cls))
+            {
+                return Err(refused_object_bind(&cls, is_positional));
             }
             // An object without any subscript method is a scalar to the
             // subscript: see `scalar_subscript_protocol_error` below.
@@ -1059,9 +1055,9 @@ impl Interpreter {
             && !var_name.starts_with(['@', '%'])
             && index_target.as_ref().is_some_and(|target| {
                 let target = target.deref_container();
-                target
-                    .descalarize()
-                    .is_one_element_under_positional_subscript()
+                let target = target.descalarize();
+                target.is_one_element_under_positional_subscript()
+                    || self.instance_is_one_item(target)
             });
         let idx = if into_one_item {
             idx
@@ -4076,6 +4072,51 @@ impl Interpreter {
         result
     }
 
+    /// Whether the element of the variable that `key` names is missing and
+    /// reads as the number, string or Bool of its `is default`.
+    // Cost: O(k), k = length of the key.
+    fn element_reads_scalar_default(
+        &mut self,
+        place: StorePlace,
+        var_sym: Symbol,
+        key: &Value,
+        is_positional: bool,
+    ) -> bool {
+        let Some(root) = self.place_env_get_sym(place, var_sym) else {
+            return false;
+        };
+        let root = root.deref_container();
+        let root = root.descalarize();
+        let default = match root.view() {
+            ValueView::Hash(map) if !is_positional && map.key_type.is_none() => {
+                let Some(default) = map.default.as_deref() else {
+                    return false;
+                };
+                let ValueView::Str(key) = key.view() else {
+                    return false;
+                };
+                if map.get(key.as_str()).is_some() {
+                    return false;
+                }
+                default.clone()
+            }
+            ValueView::Array(items, _) if is_positional => {
+                let Some(default) = items.default.as_deref() else {
+                    return false;
+                };
+                let Some(at) = key.as_int().and_then(|at| usize::try_from(at).ok()) else {
+                    return false;
+                };
+                if at < items.len() && !items.hole_at(at) {
+                    return false;
+                }
+                default.clone()
+            }
+            _ => return false,
+        };
+        default.is_numeric() || matches!(default.view(), ValueView::Str(_) | ValueView::Bool(_))
+    }
+
     /// Refuses a chained store through a key the variable's Map does not have
     /// (`%map<b><c> = 1`): the step reads `Nil`, and nothing vivifies in a Map.
     // Cost: O(k), k = length of the key.
@@ -4145,6 +4186,21 @@ impl Interpreter {
         } else {
             outer_idx
         };
+        // `my %h is default(7); %h<c>[0] = 1`: a value that is no list is its
+        // own element 0, so the store is one to the missing element.
+        if outer_positional
+            && outer_idx.as_int() == Some(0)
+            && self.element_reads_scalar_default(place, var_sym, &inner_idx, inner_positional)
+        {
+            self.stack.push(inner_idx);
+            return self.exec_index_assign_expr_named_op_inner(
+                code,
+                name_idx,
+                inner_positional,
+                target_slot,
+                false,
+            );
+        }
         // A finite integer Range as the outer positional subscript
         // (`@a[1][1..2] = <A B>`) is a slice over its elements, same as `(1,2)`.
         let outer_idx = if outer_positional {
@@ -4362,6 +4418,7 @@ impl Interpreter {
         if let Some(target) = self.index_assign_root_object(&var_name) {
             let at = self.object_subscript_accessor(&target, inner_positional);
             if let Some(at) = at {
+                let accessor_answers_values = self.accessor_answers_values(&target, at);
                 // ADR-0067 slice 4: the accessor is called exactly ONCE here and
                 // BOTH its container and its value are kept. The old code
                 // discarded the container on this line, which is why an `is rw`
@@ -4486,6 +4543,23 @@ impl Interpreter {
                         RuntimeError::assignment_ro_value(inner.descalarize().clone())
                             .refusing(held),
                     );
+                }
+                // The step reached a value that has no keys, or a value that is
+                // no element container and holds no elements of its own.
+                if !is_bind_value {
+                    if !outer_positional
+                        && let Some(refusal) = self.element_key_store_refusal(&inner)
+                    {
+                        return Err(refusal);
+                    }
+                    if accessor_answers_values
+                        && (matches!(inner.view(), ValueView::Nil | ValueView::Package(_))
+                            || outer_positional
+                                && matches!(outer_idx.view(), ValueView::Int(0))
+                                && inner.is_one_element_scalar())
+                    {
+                        return Err(self.assignment_ro_error_for(inner));
+                    }
                 }
                 // ADR-0067 slice 4: an `is rw` accessor handed back the element's
                 // LOCATION. Descend into it and store there, instead of falling
@@ -5427,9 +5501,7 @@ impl Interpreter {
         }
         let addressed = pair_value.deref_container();
         match addressed.view() {
-            ValueView::Array(_, kind)
-                if kind.is_real_array() || kind == crate::value::ArrayKind::Shaped =>
-            {
+            ValueView::Array(_, kind) if kind.is_real_array() || kind.is_shaped() => {
                 Some(addressed)
             }
             ValueView::Hash(_) => Some(addressed),
@@ -5458,7 +5530,16 @@ impl Interpreter {
             ));
         }
         let name_sym = code.const_sym(name_idx);
-        if crate::term_names::term_spelling(name_sym.as_str()).is_some()
+        let bound_to_value = self
+            .lexicals
+            .readonly_kind_sym(name_sym)
+            .is_some_and(|kind| {
+                matches!(
+                    kind,
+                    crate::ast::ReadonlyKind::Immutable | crate::ast::ReadonlyKind::ImmutableDeep
+                )
+            });
+        if (bound_to_value || crate::term_names::term_spelling(name_sym.as_str()).is_some())
             && (target_slot.is_some_and(|slot| code.lean_readonly_term_slot(slot as usize))
                 || self.name_is_readonly_binding_for(name_sym.as_str(), Some(name_sym)))
         {
@@ -8588,6 +8669,17 @@ impl crate::runtime::type_state::TypeState {
             .class_mro(class_name)
             .iter()
             .any(|parent| CONTAINER_BASES.contains(&parent.as_str()))
+    }
+}
+
+/// The refusal of `$object{k} := v` / `$object[i] := v` for an object of the
+/// class `class` without a `BIND-KEY` / `BIND-POS`.
+// Cost: O(|class|).
+fn refused_object_bind(class: &str, is_positional: bool) -> RuntimeError {
+    if is_positional {
+        RuntimeError::bind_lhs()
+    } else {
+        RuntimeError::bind(class)
     }
 }
 

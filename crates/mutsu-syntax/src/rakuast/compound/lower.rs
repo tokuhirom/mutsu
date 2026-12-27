@@ -71,9 +71,9 @@ pub fn lower_compound_expression_with(
     }
     let op = operator(&node)?;
     let CompoundAssign { target, source, .. } = node;
-    if let Expr::Var(name) = &target
+    if let Some(name) = super::op::plain_variable_name(&target)
         && let Some(short) =
-            short_circuit_compound_assign_expr(name, target.clone(), op, source.clone())
+            short_circuit_compound_assign_expr(&name, target.clone(), op, source.clone())
     {
         return Ok(compound_assign_marker(target, op, source, short));
     }
@@ -82,7 +82,7 @@ pub fn lower_compound_expression_with(
 
 /// Lower a compound assignment written as a statement. A variable target is
 /// a `Stmt::Assign` of its expansion; any other target, a public attribute
-/// (`$.n`), and a short-circuit operator on a scalar, is the expression form
+/// (`$.n`), and a short-circuit operator, is the expression form
 /// as a statement.
 // Cost: O(n), n = size of the target and source.
 pub fn lower_compound_statement(node: CompoundAssign) -> Result<Stmt, PError> {
@@ -136,7 +136,7 @@ pub fn lower_compound_statement_with(
         _ => return Ok(Stmt::Expr(lower_compound_expression_with(node, is_term)?)),
     };
     let op = operator(&node)?;
-    if matches!(node.target, Expr::Var(_)) && short_circuit_keep(op).is_some() {
+    if short_circuit_keep(op).is_some() {
         return Ok(Stmt::Expr(lower_compound_expression_with(node, is_term)?));
     }
     Ok(Stmt::Assign {

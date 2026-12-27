@@ -51,6 +51,11 @@ pub(super) fn static_execution_policy(pattern: &str) -> Option<(bool, bool, bool
         }
     }
 
+    let control = source.strip_prefix(':');
+    if control.is_some_and(|rest| rest.starts_with(char::is_whitespace)) {
+        // The `:` of backtrack control behind a modifier (`:i: a`).
+        return None;
+    }
     if let Some(body) = source.strip_prefix(mutsu_syntax::regex_source_scan::OPERATOR_BODY_MARK) {
         source = body.trim_start();
     } else if (ratchet || ignore_case || ignore_mark) && source.starts_with(['|', '&']) {

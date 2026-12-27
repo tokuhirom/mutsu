@@ -1634,6 +1634,7 @@ impl Interpreter {
             flat.retain(|k, _| !k.is_attr_twigil_env_key() && !k.is_dynamic_var_env_key());
             self.materialize_bare_callees(cc);
             self.capture_bare_callees(cc, &mut flat);
+            self.carry_code_object_ids(cc, &mut flat);
             // Taken while the program scope itself runs: the closure's frame
             // links to the live program scope when it is called (ADR-12529),
             // so its scalars need no cells.
@@ -1748,6 +1749,7 @@ impl Interpreter {
         // the registry alias, while the escaping closure still owns `&name`.
         self.materialize_bare_callees(cc);
         self.capture_bare_callees(cc, env);
+        self.carry_code_object_ids(cc, env);
     }
 
     /// ADR-0024 §4: while [`Self::mainline_lexical_frame_active`] holds (a

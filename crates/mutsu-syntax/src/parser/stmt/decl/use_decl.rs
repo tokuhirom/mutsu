@@ -952,6 +952,7 @@ pub(in crate::parser::stmt) fn import_stmt(input: &str) -> PResult<'_, Stmt> {
     // so that custom infix operators are recognized in expression parsing.
     if arg.is_none() || !tags.is_empty() {
         super::super::simple::import_inline_module_exports(&module);
+        super::super::simple::import_inline_module_terms(&module, &tags);
         super::super::simple::register_import_tags(&module, &tags);
     }
     Ok((rest, Stmt::Import { module, tags, arg }))

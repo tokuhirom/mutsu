@@ -6717,6 +6717,8 @@ impl CompiledDeclExpr {
                 | OpCode::MakePair
                 | OpCode::ReadonlyParamCell
                 | OpCode::ReadonlyParamLocal(_) => false,
+                // `[1, $x]` and `{ a => $x }` of values on the stack.
+                OpCode::MakeRealArray(_) | OpCode::MakeHash(_) => true,
                 op => crate::light_closure_shape::LightClosureShape::op_is_pure(op),
             })
     }
@@ -14637,6 +14639,43 @@ impl CompiledCode {
         })
     }
 
+    /// The unqualified names this body or a code object nested in it reads as
+    /// `&name`, each with the package of the frame-lexical routine it denotes,
+    /// if it does. A capture keeps the registration id of each, so the routine
+    /// read later is the one of the scope the closure was made in.
+    // Cost: O(1) after the first call on this chunk, which is O(o), o = ops
+    // of this chunk and the chunks nested in it.
+    pub fn code_object_names(&self) -> &[(Symbol, Option<Symbol>)] {
+        self.sub_decl_name_index.code_objects(|| {
+            let mut names = rustc_hash::FxHashSet::default();
+            self.collect_code_object_names(&mut names);
+            let mut names: Vec<_> = names.into_iter().collect();
+            names.sort_unstable_by_key(|(name, package)| (name.id(), package.map(|p| p.id())));
+            names.into_boxed_slice()
+        })
+    }
+
+    fn collect_code_object_names(
+        &self,
+        names: &mut rustc_hash::FxHashSet<(Symbol, Option<Symbol>)>,
+    ) {
+        for op in &self.ops {
+            if let OpCode::GetCodeVar(idx) | OpCode::GetCodeVarLocal { name_idx: idx, .. } = op
+                && let Some(ValueView::Str(_)) = self.constants.get(*idx as usize).map(Value::view)
+                && let name = self.const_sym(*idx)
+                && !crate::qualified::is_qualified(name)
+            {
+                names.insert((name, self.lexical_routine_at(*idx).map(|r| r.package)));
+            }
+        }
+        for nested in &self.closure_compiled_codes {
+            nested.collect_code_object_names(names);
+        }
+        for nested in self.compiled_fns.iter().flat_map(|fns| fns.values()) {
+            nested.code.collect_code_object_names(names);
+        }
+    }
+
     fn collect_bare_callee_names(&self, names: &mut rustc_hash::FxHashSet<Symbol>) {
         for op in &self.ops {
             if let Some(idx) = Self::op_callee_name_const_idx(op)
@@ -18639,7 +18678,15 @@ impl FastParamCheck {
     /// take that bind is decided per call
     /// (`Interpreter::positional_light_aggregate_args_admitted`).
     pub fn light_aggregate_sigil(pd: &ParamDef) -> Option<char> {
-        Self::plain_aggregate_sigil(pd).filter(|_| pd.no_traits())
+        Self::plain_aggregate_sigil(pd).filter(|_| pd.no_traits() && pd.default.is_none())
+    }
+
+    /// The sigil of a positional `@x = ...` / `%x = ...`, plain in every other
+    /// respect (as [`Self::light_aggregate_sigil`]). A given argument binds as
+    /// for a plain one; an omitted one takes the prologue's default.
+    // Cost: O(1).
+    pub fn defaulted_aggregate_sigil(pd: &ParamDef) -> Option<char> {
+        Self::plain_aggregate_sigil(pd).filter(|_| pd.no_traits() && pd.default.is_some())
     }
 
     /// Is `pd` a positional `@x is copy`, plain in every other respect (as
@@ -18648,11 +18695,12 @@ impl FastParamCheck {
     pub fn is_copied_array(pd: &ParamDef) -> bool {
         matches!(pd.traits.as_slice(), [t] if t == "copy")
             && pd.trait_args.is_empty()
+            && pd.default.is_none()
             && Self::plain_aggregate_sigil(pd) == Some('@')
     }
 
     /// The sigil of a positional aggregate parameter that is plain but for
-    /// its traits.
+    /// its traits and its default.
     // Cost: O(1).
     fn plain_aggregate_sigil(pd: &ParamDef) -> Option<char> {
         let mut chars = pd.name.chars();
@@ -18665,7 +18713,6 @@ impl FastParamCheck {
             && !pd.sigilless
             && !pd.is_invocant
             && !pd.optional_marker
-            && pd.default.is_none()
             && pd.type_constraint.is_none()
             && pd.type_capture.is_none()
             && pd.where_constraint.is_none()
@@ -19752,7 +19799,11 @@ impl CompiledFunction {
             .iter()
             .take(64)
             .enumerate()
-            .filter(|(_, pd)| FastParamCheck::light_aggregate_sigil(pd).is_some())
+            .filter(|(_, pd)| {
+                FastParamCheck::light_aggregate_sigil(pd)
+                    .or_else(|| FastParamCheck::defaulted_aggregate_sigil(pd))
+                    .is_some()
+            })
             .fold(0, |mask, (i, _)| mask | (1u64 << i));
         // A trailing slurpy is bound as the aggregate parameter it is once the
         // surplus arguments are packed (`pack_light_slurpies`), which needs

@@ -375,6 +375,16 @@ fn element_needs_trailing_comma(v: &Value) -> bool {
     }
 }
 
+/// What the `.raku` of a shaped array ends with: `.item` in a `$` container.
+/// A row view (`Array::ShapedView`) shows no container.
+// Cost: O(1).
+pub fn shaped_item_suffix(array: &Value) -> &'static str {
+    match array.view() {
+        ValueView::Array(items, ArrayKind::ItemShaped) if !items.row_view => ".item",
+        _ => "",
+    }
+}
+
 fn raku_array_wrap_counted(
     inner: &str,
     kind: ArrayKind,
@@ -385,7 +395,7 @@ fn raku_array_wrap_counted(
     // so the round-trip does not flatten it: `[1..5,]`, `$[(1, 2),]`.
     let array_comma = if count == 1 && single_listy { "," } else { "" };
     match kind {
-        ArrayKind::Array | ArrayKind::Shaped | ArrayKind::Lazy => {
+        ArrayKind::Array | ArrayKind::Shaped | ArrayKind::ItemShaped | ArrayKind::Lazy => {
             format!("[{}{}]", inner, array_comma)
         }
         ArrayKind::List => {
@@ -441,6 +451,8 @@ pub fn itemize_scalar_repr(v: &Value, base: String) -> String {
             // stays valid Raku: `$(Map.new(...))`, not `$Map.new(...)`.
             if base.starts_with(['{', '[', '(']) {
                 format!("${base}")
+            } else if matches!(effective.view(), ValueView::Array(_, kind) if kind.is_shaped()) {
+                format!("{}.item", base.strip_suffix(".item").unwrap_or(&base))
             } else {
                 format!("$({base})")
             }
@@ -478,11 +490,7 @@ fn raku_value_as_element(v: &Value) -> String {
     }
     match v.view() {
         ValueView::Array(items, kind) => {
-            let decontainerized = match kind {
-                ArrayKind::ItemArray => ArrayKind::Array,
-                ArrayKind::ItemList => ArrayKind::List,
-                other => other,
-            };
+            let decontainerized = kind.decontainerize();
             // Re-wrap the value with de-itemized kind for rendering
             let decontainerized_val = Value::array_with_kind(items.clone(), decontainerized);
             raku_value(&decontainerized_val)
@@ -586,7 +594,7 @@ fn raku_value_array(items: &[Value], kind: ArrayKind, v: &Value) -> String {
     }
     let already_in_shaped = IN_SHAPED_RAKU.with(|f| f.get());
     if !already_in_shaped
-        && kind == crate::value::ArrayKind::Shaped
+        && kind.is_shaped()
         && let Some(shape) = crate::value::shaped_array::shaped_array_shape(v)
         && !shape.is_empty()
     {
@@ -618,7 +626,8 @@ fn raku_value_array(items: &[Value], kind: ArrayKind, v: &Value) -> String {
                 .join(", ")
         };
         IN_SHAPED_RAKU.with(|f| f.set(false));
-        return format!("Array.new(:shape({}), {})", shape_str, content);
+        let item = shaped_item_suffix(v);
+        return format!("Array.new(:shape({shape_str}), {content}){item}");
     }
     // A self-referential element is the array itself; `raku_value`'s cycle
     // detector renders it as the `@Array_<ptr>` back-reference, so no special
@@ -707,7 +716,7 @@ fn raku_value_node_into(v: &Value, out: &mut String) {
 /// rendered straight into `out` between them.
 // Cost: O(t), t = total output length of the elements' subtrees.
 fn raku_value_array_into(items: &[Value], kind: ArrayKind, v: &Value, out: &mut String) {
-    if kind == ArrayKind::Shaped || crate::value::shaped_array::jagged_array_shape(v).is_some() {
+    if kind.is_shaped() || crate::value::shaped_array::jagged_array_shape(v).is_some() {
         out.push_str(&raku_value_array(items, kind, v));
         return;
     }
@@ -754,11 +763,7 @@ fn raku_value_as_element_into(v: &Value, out: &mut String) {
     }
     match v.view() {
         ValueView::Array(items, kind) => {
-            let decontainerized = match kind {
-                ArrayKind::ItemArray => ArrayKind::Array,
-                ArrayKind::ItemList => ArrayKind::List,
-                other => other,
-            };
+            let decontainerized = kind.decontainerize();
             raku_value_into(&Value::array_with_kind(items.clone(), decontainerized), out);
         }
         ValueView::ContainerRef(cell) => raku_value_as_element_into(&cell.load(), out),
@@ -917,6 +922,7 @@ fn raku_value_node(v: &Value) -> String {
                     _ => "Seq.new()".to_string(),
                 };
             }
+            items.retain_rendered();
             let inner = items.iter().map(raku_value).collect::<Vec<_>>().join(", ");
             let rendered = if items.len() == 1 {
                 format!("({},).Seq", inner)

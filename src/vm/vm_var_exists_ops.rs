@@ -148,6 +148,9 @@ impl Interpreter {
             // A lazy-tailed array reifies the indices asked about
             // (ADR-19760).
             let (target, index) = (self.stack[n - 2].clone(), self.stack[n - 1].clone());
+            if kind == SubscriptKind::Positional {
+                self.refuse_open_start_index(&index)?;
+            }
             self.reify_array_for_index(&target, &index)?;
         }
 
@@ -344,7 +347,9 @@ impl Interpreter {
                 idx.view(),
                 ValueView::Array(
                     _,
-                    crate::value::ArrayKind::ItemList | crate::value::ArrayKind::ItemArray
+                    crate::value::ArrayKind::ItemList
+                        | crate::value::ArrayKind::ItemArray
+                        | crate::value::ArrayKind::ItemShaped
                 )
             ) {
                 // A hash subscript keeps the itemized value as ONE key. Wrapped
@@ -1037,9 +1042,7 @@ impl Interpreter {
         // Owned clone of the array backing (a view guard's borrow cannot
         // outlive the match), so the slice stays valid below.
         let arr_data: Option<(crate::gc::Gc<crate::value::ArrayData>, bool)> = match target.view() {
-            ValueView::Array(items, kind) => {
-                Some((items.clone(), kind == crate::value::ArrayKind::Shaped))
-            }
+            ValueView::Array(items, kind) => Some((items.clone(), kind.is_shaped())),
             _ => None,
         };
         // An in-range slot exists unless it is a `Nil` (deleted) or an

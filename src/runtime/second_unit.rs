@@ -62,7 +62,7 @@ pub(super) struct FirstUnitRoutines {
         Symbol,
         std::sync::Arc<FunctionDef>,
         bool,
-        super::type_state::PackageItemScope,
+        super::type_state::RoutineScope,
     )>,
     /// The `&name` bindings that went with them.
     amp_env: Vec<(Symbol, Value)>,
@@ -246,7 +246,7 @@ impl Interpreter {
                         .write_guard(),
                 )
                 .remove(&key);
-                let scope = self.types.take_package_item_scope(key.as_str());
+                let scope = self.types.take_routine_scope(key.as_str());
                 hidden.functions.push((key, def, registered, scope));
             }
             let amp = crate::symbol::amp_sym(name);
@@ -268,7 +268,7 @@ impl Interpreter {
         }
         for (key, def, registered, scope) in hidden.functions {
             self.types.routines_mut().functions_mut().insert(key, def);
-            self.types.set_package_item_scope(key.as_str(), scope);
+            self.types.set_routine_scope(key.as_str(), scope);
             if registered {
                 crate::runtime::cow_table_mut(
                     &mut self

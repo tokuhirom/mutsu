@@ -2018,6 +2018,10 @@ pub struct SubData {
     /// bypasses a routine's wrap chain. The NQP representation test reads
     /// this same fact; it must not be inferred from a second marker.
     pub is_direct_code: bool,
+    /// Whether this value was built again from its declaration without the id
+    /// of the registration it stands for: its [`Self::id`] says nothing, and
+    /// `===` goes by the declaration's name.
+    pub is_rebuilt: bool,
     /// When true, this sub has an explicit empty signature `()` and should reject any arguments.
     pub empty_sig: bool,
     /// When true, this sub is a bare block `{ ... }` (not a pointy block or named sub).
@@ -2771,7 +2775,7 @@ pub fn make_big_fat_rat_reduced(n: NumBigInt, d: NumBigInt) -> Value {
 
 pub use mutsu_syntax::rational_float::{bigrat_to_f64, rat_to_f64};
 
-/// Distinguishes the five array/list container kinds.
+/// Distinguishes the array/list container kinds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ArrayKind {
     /// `(1,2,3)` — flattens in slurpy context, `.raku` → `(1, 2, 3)`
@@ -2784,6 +2788,8 @@ pub enum ArrayKind {
     ItemArray,
     /// `my @a[2;3]` — shaped (multidimensional) array declared with fixed dimensions
     Shaped,
+    /// `my $x = @a` of a shaped `@a` — the Scalar-wrapped shaped array
+    ItemShaped,
     /// Lazy array — backed by an infinite range or similar lazy source.
     /// Operations like `pop`, `push`, `elems` should throw `X::Cannot::Lazy`.
     Lazy,

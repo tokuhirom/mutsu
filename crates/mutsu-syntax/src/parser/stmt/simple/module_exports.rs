@@ -9,6 +9,7 @@ mod export_hook;
 pub mod exported_types;
 pub mod exported_vars;
 mod import_tags;
+mod inline_terms;
 mod installed_repo;
 mod loaded_facts;
 mod nested_imports;
@@ -26,6 +27,7 @@ use export_hook::{
     declares_export_sub,
 };
 pub use import_tags::register_import_tags;
+pub use inline_terms::{import_inline_module_terms, register_inline_module_terms};
 pub(super) use loaded_facts::parser_precedence;
 pub use loaded_facts::{apply_loaded_exports, register_loaded_unit_facts};
 use scanned_exports::record_scanned_exports;
@@ -671,7 +673,8 @@ pub fn register_inline_module_exports(module: &str, exports: Vec<InlineModuleExp
         .into_iter()
         .map(|(name, precedence_trait, associativity)| {
             let precedence = precedence_trait.as_ref().and_then(|(trait_name, ref_op)| {
-                trait_reference_level(ref_op).map(|level| relative_precedence(trait_name, level))
+                trait_reference_level(ref_op)
+                    .map(|level| declared_level(&name, trait_name, ref_op, level))
             });
             InlineModuleExport {
                 name,
@@ -1450,7 +1453,7 @@ pub(super) fn sub_export_entry(
     is_test_assertion: bool,
 ) -> InlineModuleExport {
     let precedence = precedence_trait.and_then(|(trait_name, ref_op)| {
-        trait_reference_level(ref_op).map(|level| relative_precedence(trait_name, level))
+        trait_reference_level(ref_op).map(|level| declared_level(&name, trait_name, ref_op, level))
     });
     InlineModuleExport {
         name,

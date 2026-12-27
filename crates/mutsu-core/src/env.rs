@@ -2458,6 +2458,26 @@ impl Env {
         self.inner.get(&key)
     }
 
+    /// `key` as the running code's own scope has it: its frame's tiers, each
+    /// followed by the capture of the closure the frame runs, ahead of the
+    /// frames that called it. ([`Self::get_sym`] asks a capture last.)
+    // Cost: O(t) probes, t = tiers up to the one that answers.
+    pub fn get_sym_own_scope_first(&self, key: Symbol) -> Option<&Value> {
+        let mut tier = Some(self);
+        while let Some(env) = tier {
+            if let Some(value) = env.inner.get(&key) {
+                return Some(value);
+            }
+            if let Some(capture) = &env.fallback
+                && let Some(value) = capture.get(&key)
+            {
+                return Some(value);
+            }
+            tier = env.parent.as_deref();
+        }
+        self.get_sym(key)
+    }
+
     /// Pin this env's own overlay tier so a later [`Self::overlay_unchanged_since`]
     /// can prove that nothing wrote to it, and so the pre-call values stay
     /// readable through [`OverlayPin::get`] without having been copied.

@@ -168,6 +168,8 @@ impl Compiler {
             // compile that closure exactly as before. No new OpCode, no new
             // runtime path.
             Expr::WhateverCurry(body, source) => {
+                let declared = self.declare_thunk_variables(body, false);
+                let body = declared.as_ref().unwrap_or(body);
                 let closure = crate::whatever_curry::build_closure(body);
                 // Only a closure built directly from this scope owns the text
                 // (a `CallOn` wrapper compiles its arguments first).
@@ -1450,6 +1452,26 @@ impl Compiler {
                     sugar: *sugar,
                 });
             }
+            // `&f.assuming($a)` holds `$a` itself (`primed_args.rs`).
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier,
+                quoted: false,
+                sugar,
+            } if *name == crate::sym!("assuming")
+                && let Some(primers) = self.primers_with_containers(args) =>
+            {
+                self.compile_expr(&Expr::MethodCall {
+                    target: target.clone(),
+                    name: *name,
+                    args: primers,
+                    modifier: *modifier,
+                    quoted: false,
+                    sugar: *sugar,
+                });
+            }
             // `.value++ for %h.sort`: the Pairs share the values' containers.
             Expr::MethodCall {
                 target,
@@ -2017,7 +2039,8 @@ impl Compiler {
                 self.code.emit(OpCode::HyperSlice(*adverb as u8));
             }
             // Deferred heredoc interpolation
-            Expr::HeredocInterpolation(content, _) => {
+            Expr::HeredocInterpolation(_, _, Some(body)) => self.compile_expr(body),
+            Expr::HeredocInterpolation(content, _, None) => {
                 super::compile_inputs::mark_uncacheable("compile-time heredoc interpolation");
                 match crate::parser::interpolate_heredoc_content(content) {
                     Ok(resolved) => self.compile_expr(&resolved),
@@ -2124,16 +2147,16 @@ impl Compiler {
                 // frame may hold several same-named slots (see
                 // `OpCode::GetCodeVarLocal`).
                 match self.local_map.get(format!("&{name}").as_str()) {
-                    Some(&slot) => {
+                    Some(&slot) if !self.import_hides_amp(name) => {
                         self.code.emit(OpCode::GetCodeVarLocal { name_idx, slot });
                     }
                     // A bare `&` of the mainline, which has no implicit
                     // `state` declaration, is evaluated once: it holds the
                     // type object of an unset callable.
-                    None if crate::ast::anon_state::is_code(name) => {
+                    _ if crate::ast::anon_state::is_code(name) => {
                         self.compile_expr(&Expr::BareWord("Callable".to_string()));
                     }
-                    None => {
+                    _ => {
                         self.note_unscoped_amp_read(name);
                         self.note_lexsub_code_var(name);
                         // `&g` of a routine a block-scoped `use` bound

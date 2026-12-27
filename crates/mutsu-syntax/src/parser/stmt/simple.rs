@@ -150,10 +150,10 @@ pub use module_exports::exported_vars::{
 pub use module_exports::module_declared_types;
 pub use module_exports::{CanonicalScans, TEST_EXPORTS, canonical_export_scans};
 pub(in crate::parser) use module_exports::{
-    import_inline_module_exports, module_activates_slang, note_type_index_incomplete,
-    register_import_tags, register_inline_module_exports, register_module_exports,
-    register_module_type_names, scanned_module_value_terms, source_declares_export_hook,
-    type_index_is_complete,
+    import_inline_module_exports, import_inline_module_terms, module_activates_slang,
+    note_type_index_incomplete, register_import_tags, register_inline_module_exports,
+    register_inline_module_terms, register_module_exports, register_module_type_names,
+    scanned_module_value_terms, source_declares_export_hook, type_index_is_complete,
 };
 pub use module_exports::{register_loaded_unit_facts, register_module_exports_with_tags};
 pub use pragma_preseed::CallerOperators;
@@ -190,11 +190,11 @@ pub use pragma_preseed::{is_imported_value_term, names_math_constant};
 pub use pragma_preseed::{is_user_declared_enum_value, is_user_declared_type};
 pub use registry::lookup_custom_infix_precedence;
 pub(in crate::parser) use registry::{
-    builtin_infix_level, declare_keywords_snapshot, declared_loop_label_value,
+    builtin_infix_level, declare_keywords_snapshot, declared_level, declared_loop_label_value,
     declared_word_level_infix, is_declared_loop_label, lookup_op_prec, lookup_postfix_precedence,
     lookup_prefix_precedence, lookup_user_infix_assoc, register_loop_label, register_op_prec,
     register_op_precedence, register_user_infix_assoc, register_user_sub,
-    register_user_test_assertion_sub, relative_precedence, reset_user_subs, resolve_op_precedence,
+    register_user_test_assertion_sub, reset_user_subs, resolve_op_precedence,
     restore_declare_keywords, set_eval_language_version_preseed,
 };
 pub use slang_hooks::{
@@ -757,6 +757,8 @@ pub const PREC_SEQUENCE: i32 = 1_000;
 pub const PREC_COMMA: i32 = 2_000;
 /// Item assignment and `=>`.
 pub(in crate::parser) const PREC_ITEM_ASSIGNMENT: i32 = 3_000;
+/// `not` `so`.
+pub(in crate::parser) const PREC_LOOSE_UNARY: i32 = 2_500;
 /// `?? !!` `ff`.
 pub(in crate::parser) const PREC_CONDITIONAL: i32 = 4_000;
 /// `||` `^^` `//` `min` `max`.
@@ -780,6 +782,8 @@ pub(in crate::parser) const PREC_MULTIPLICATIVE: i32 = 14_000;
 /// `**`, which are tighter than a symbolic prefix.
 pub(in crate::parser) const PREC_TIGHTER_THAN_MULTIPLICATIVE: i32 = 15_000;
 pub(in crate::parser) const PREC_POWER: i32 = 16_000;
+/// `++` and the postfixes, for an infix declared next to one.
+pub(in crate::parser) const PREC_TIGHTER_THAN_POWER: i32 = 16_500;
 pub(in crate::parser) const PREC_PREFIX: i32 = 17_000;
 
 impl LexicalScope {

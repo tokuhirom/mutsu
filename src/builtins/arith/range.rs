@@ -74,9 +74,14 @@ pub(crate) fn range_arith(
     let real = real_operand(real)?;
     let (start, end, excl_start, excl_end) =
         crate::builtins::range_bounds_int::arith_bounds(range)?;
+    // An end that is no number is the Failure its own arithmetic answers.
+    let shifted = |end: Value| {
+        crate::runtime::utils::str_numeric_operand_failure(&end)
+            .unwrap_or_else(|| op(end, real.clone()))
+    };
     Some(canonical_int_range(
-        op(start, real.clone()),
-        op(end, real),
+        shifted(start),
+        shifted(end),
         excl_start,
         excl_end,
     ))

@@ -333,7 +333,7 @@ impl Interpreter {
         results
     }
 
-    /// [`Interpreter::regex_find_all`] stopping after `limit` matches.
+    /// The matches of `pattern` in `text`, at most `limit` of them.
     pub(crate) fn regex_find_all_limited(
         &mut self,
         pattern: &str,

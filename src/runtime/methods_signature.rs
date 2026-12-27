@@ -144,7 +144,7 @@ pub(crate) fn coerce_provided_attr_value_by_sigil(val: Value, sigil: char) -> Va
 fn strip_array_type_meta(val: Value) -> Value {
     // A shaped array was built for the attribute (`shaped_attr_value`).
     if let ValueView::Array(arc, kind) = val.view()
-        && kind != crate::value::ArrayKind::Shaped
+        && !kind.is_shaped()
         && (arc.value_type.is_some() || arc.key_type.is_some() || arc.declared_type.is_some())
     {
         let mut data = (**arc).clone();

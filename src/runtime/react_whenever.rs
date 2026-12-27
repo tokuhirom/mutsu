@@ -178,7 +178,12 @@ impl Interpreter {
                 }
                 Some(Ok(()))
             }
-            Err(e) => Some(Err(e)),
+            Err(mut e) => {
+                if e.control.is_none() {
+                    e.set_from_downstream_tap();
+                }
+                Some(Err(e))
+            }
             Ok(_) => Some(Ok(())),
         }
     }

@@ -230,14 +230,10 @@ pub(super) fn assign_array_multidim(
 ) -> Result<(), RuntimeError> {
     // A native element is stored in its width (`my int8 @a[2;2]`).
     let native = target.with_deref(|t| match t.view() {
-        ValueView::Array(items, kind)
-            if indices.len() == 1 || kind == crate::value::ArrayKind::Shaped =>
-        {
-            items
-                .value_type
-                .clone()
-                .filter(|ty| ty.starts_with(|c: char| c.is_ascii_lowercase()))
-        }
+        ValueView::Array(items, kind) if indices.len() == 1 || kind.is_shaped() => items
+            .value_type
+            .clone()
+            .filter(|ty| ty.starts_with(|c: char| c.is_ascii_lowercase())),
         _ => None,
     });
     let val = match native {
@@ -436,7 +432,7 @@ pub(super) fn delete_array_multidim(
         // `Nil` rather than the `Any` hole an unshaped out-of-range delete
         // gives. An explicitly assigned `Any` is not a hole and still
         // deletes to `Any`.
-        let was_hole = *kind == ArrayKind::Shaped && items.hole_at(i);
+        let was_hole = kind.is_shaped() && items.hole_at(i);
         // Container identity (§3): write through a shared backing node.
         let arr = crate::value::gc_data_mut(items);
         if indices.len() == 1 {

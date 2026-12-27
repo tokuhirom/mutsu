@@ -477,7 +477,7 @@ impl Interpreter {
                             std::sync::Arc::new(func_def),
                         );
                         self.invalidate_fn_resolution();
-                        self.types.mark_my_scoped_package_item(qualified_name);
+                        self.types.mark_my_scoped_routine(qualified_name);
                     }
                     // ADR-0019 D3-6: `is export` on an augmented method,
                     // matching the class walker (confirmed against `raku`:
