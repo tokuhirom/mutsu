@@ -55,7 +55,7 @@ impl Interpreter {
         if self.dispatch.any_routine_wrapped() && self.routine_is_wrapped_mut(site.name.as_str()) {
             return None;
         }
-        if !site.link.current_in(compiled_fns) {
+        if !site.link.current_in(compiled_fns) || !site.link.chunk.loop_heat.admits() {
             return None;
         }
         let chunk = site.link.chunk.clone();
@@ -151,7 +151,14 @@ impl Interpreter {
             return None;
         }
         let chunk = if multi { &cf.multi_trir } else { &cf.trir };
-        let chunk = chunk.as_ref()?.clone();
+        let chunk = chunk.as_ref()?;
+        if !chunk
+            .loop_heat
+            .admits_or_judges(|| cf.code.jit.loop_kernels.any_ran())
+        {
+            return None;
+        }
+        let chunk = chunk.clone();
         chunk.note_def_file(cf);
         if self.stack.len() - args_base != chunk.params.len() {
             return None;

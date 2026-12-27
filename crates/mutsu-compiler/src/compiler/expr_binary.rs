@@ -1109,6 +1109,16 @@ impl Compiler {
             {
                 Some(true)
             }
+            // The wrapping `_i` ops answer a native `int` whatever they read.
+            Expr::Call { name, args, .. }
+                if args.len() == 2
+                    && name
+                        .as_str()
+                        .strip_prefix("nqp::")
+                        .is_some_and(super::nqp_typed_lowering::is_wrapping_op) =>
+            {
+                Some(true)
+            }
             _ => None,
         }
     }
