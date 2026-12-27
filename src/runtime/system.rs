@@ -830,6 +830,14 @@ impl Interpreter {
         let outer_unstarted =
             std::mem::replace(&mut self.control.mainline_unstarted, has_end_phasers);
         let mut outcome = self.eval_unit_value(&stmts, &mut free_var_writes);
+        // A `when`/`default` of the unit's own leaves the unit, as it leaves
+        // any block: a `given` or `for` around the `EVAL` goes on.
+        if matches!(&outcome, Err(e) if e.is_succeed())
+            && crate::compiler::Compiler::body_has_toplevel_when(&stmts)
+        {
+            self.topic_state.set_when_matched(false);
+            outcome = outcome.or_else(|e| Ok(e.return_value.unwrap_or(Value::NIL)));
+        }
         if std::mem::replace(&mut self.control.mainline_unstarted, outer_unstarted) {
             self.control.drop_current_compunit_end_phasers();
         }
@@ -897,18 +905,6 @@ impl Interpreter {
             .collect();
         for name in eval_introduced_stubs {
             self.types.registry_mut().reported_stub_errors.insert(name);
-        }
-        // When the last statement is an assignment, the VM pops the
-        // value from the stack, so eval_block_value returns Nil/Any.
-        // In Raku, EVAL returns the value of the last expression,
-        // which for assignments is the assigned value.
-        if let Ok(value) = &mut outcome
-            && (value.is_nil()
-                || matches!(value.view(), ValueView::Package(name) if name == crate::sym!("Any")))
-            && let Some(Stmt::Assign { name, .. }) = stmts.last()
-            && let Some(assigned) = self.env.get(name).cloned()
-        {
-            *value = assigned;
         }
         // Drop the EVAL's own `my` lexicals (plain user lexical keys that
         // did not exist before) so they don't leak into the caller's pad.
