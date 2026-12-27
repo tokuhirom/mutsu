@@ -397,6 +397,37 @@ pub fn register_user_term_symbol(name: &str) {
     });
 }
 
+/// Register the sigilless variable or parameter `name` as a term.
+// Cost: O(1) expected.
+pub fn register_sigilless_variable(name: &str) {
+    register_user_term_symbol(name);
+    note_run_time_term(name);
+}
+
+/// Note that the term `name` of the current scope has no value to read at
+/// compile time.
+// Cost: O(1) expected.
+pub fn note_run_time_term(name: &str) {
+    SCOPES.with(|s| {
+        if let Some(scope) = s.borrow_mut().last_mut() {
+            scope.run_time_terms.insert(name.to_string());
+        }
+    });
+}
+
+/// Whether the innermost declaration of the term `name` is a sigilless
+/// variable or parameter, or a constant that holds a `$x`.
+// Cost: O(s), s = open scopes.
+pub fn names_a_run_time_term(name: &str) -> bool {
+    SCOPES.with(|s| {
+        s.borrow()
+            .iter()
+            .rev()
+            .find(|scope| scope.term_symbols.contains_key(name) || scope.has_user_type(name))
+            .is_some_and(|scope| scope.run_time_terms.contains(name))
+    })
+}
+
 /// Register a value term whose spelling starts with a sigil
 /// (`constant term:<$bar> = ...` declares the term `$bar`). Such a term is
 /// matched before the variable parsers see the sigil, so `$bar` means the

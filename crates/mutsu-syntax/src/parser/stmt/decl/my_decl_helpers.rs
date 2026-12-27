@@ -54,6 +54,7 @@ pub(super) fn parse_sigilless_decl(
 ) -> PResult<'_, Stmt> {
     let (r, source_name) = parse_sigilless_decl_name(input)?;
     register_term_symbol_from_decl_name(&source_name);
+    super::super::simple::note_run_time_term(&source_name);
     let name = source_name.clone();
     let after_name = r;
     let (r, _) = ws(r)?;

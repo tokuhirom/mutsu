@@ -1445,6 +1445,23 @@ impl Value {
         }
     }
 
+    /// Whether this is an Array, a List or a Hash.
+    // Cost: O(1).
+    pub fn is_list_or_hash(&self) -> bool {
+        matches!(self.view(), ValueView::Array(..) | ValueView::Hash(_))
+    }
+
+    /// Whether this and `other` are one Array, List or Hash, whose order beside
+    /// itself needs no walk (it may hold itself).
+    // Cost: O(1).
+    pub fn shares_elements_with(&self, other: &Value) -> bool {
+        match (self.view(), other.view()) {
+            (ValueView::Array(a, _), ValueView::Array(b, _)) => crate::gc::Gc::ptr_eq(&a, &b),
+            (ValueView::Hash(a), ValueView::Hash(b)) => crate::gc::Gc::ptr_eq(&a, &b),
+            _ => false,
+        }
+    }
+
     /// Read through a `ContainerRef` or explicit `.VAR` container view and apply
     /// `f` to the inner value WITHOUT cloning it.
     pub fn with_deref<R>(&self, f: impl FnOnce(&Value) -> R) -> R {

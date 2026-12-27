@@ -755,14 +755,6 @@ impl Interpreter {
                         Err(e) => return Err(e),
                     }
                 }
-                // A native array keeps its type when that holds every result.
-                if crate::builtins::method_table::native_array_result::is_native_array(target) {
-                    let answer = self.hyper_array_answer(target, result.clone(), false)?;
-                    if crate::builtins::method_table::native_array_result::is_native_array(&answer)
-                    {
-                        return Ok(answer);
-                    }
-                }
                 let mut use_real_array = kind.is_real_array()
                     && !crate::value::shaped_array::is_shaped_array(target);
                 // If the source array has a type constraint (e.g. `my Str @a`)
@@ -772,7 +764,13 @@ impl Interpreter {
                 let mut type_info = None;
                 if use_real_array && let Some(info) = self.types.container_type_metadata(target) {
                     let vt = &info.value_type;
-                    if !vt.is_empty() && result.iter().any(|v| !v.isa_check(vt)) {
+                    // A native array keeps its type when that holds every result.
+                    if crate::runtime::native_types::is_native_array_element_type(vt) {
+                        let native = super::native_elements::as_native_elements(vt, &result);
+                        use_real_array = native.is_some();
+                        result = native.unwrap_or(result);
+                        type_info = use_real_array.then_some(info);
+                    } else if !vt.is_empty() && result.iter().any(|v| !v.isa_check(vt)) {
                         use_real_array = false;
                     } else {
                         type_info = Some(info);
