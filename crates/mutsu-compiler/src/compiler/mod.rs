@@ -1655,7 +1655,7 @@ pub struct Compiler {
     /// (`Int $x is copy`): `$x := V` checks `V`, so it is no fused bind
     /// (`bind_local_scalar`). Not in `local_types`, whose other readers judge
     /// declared variables.
-    rebindable_typed_params: HashSet<String>,
+    rebindable_typed_params: HashMap<String, (String, Option<u32>)>,
     /// Names declared by a plain `my <native> $x` scalar declaration, which a
     /// direct read boxes (`SmartMatchLhs::Var::boxed_native`). A parameter of
     /// the same name removes the entry.
@@ -1665,6 +1665,10 @@ pub struct Compiler {
     /// call. The `given` over such a temp binds a read-only topic (#20087);
     /// an `is rw` call still hands back its container, which the op aliases.
     with_value_temps: HashSet<String>,
+    /// The hidden lexicals that hand a control statement's value to its block
+    /// (`if 5 -> *@a { }`), whose source answers a value in no container
+    /// ([`Compiler::note_hidden_arg`]).
+    bare_hidden_args: HashSet<String>,
     /// How the atomic routine being compiled was spelled at its call site, and
     /// whether it is an integer-only `nqp::` op. Set around the lowering of the
     /// call by `with_atomic_spelling`; read by `atomic_target.rs`.
@@ -2234,7 +2238,7 @@ pub struct Compiler {
     /// about to be compiled. `compile_expr_anon_sub(_params)` takes it at
     /// entry and stores it on the closure's `CompiledCode`, so a block nested
     /// inside does not inherit it.
-    pending_declarator_doc: Option<crate::decl_doc::DeclDoc>,
+    pending_declarator_doc: crate::decl_doc::DocSlot,
     /// The source text of the WhateverCode closure about to be compiled
     /// (`Expr::WhateverCurry`'s second field); the closure takes it first.
     pending_wc_source: Option<String>,
@@ -2932,9 +2936,10 @@ impl Compiler {
             slot_constants: Vec::new(),
             type_shells_after: 0,
             local_types: HashMap::new(),
-            rebindable_typed_params: HashSet::new(),
+            rebindable_typed_params: HashMap::new(),
             boxed_native_scalars: HashSet::new(),
             with_value_temps: HashSet::new(),
+            bare_hidden_args: HashSet::new(),
             atomic_spelling: None,
             provably_bare_receiver_vars: HashSet::new(),
             native_rw_params: HashSet::new(),
@@ -3047,7 +3052,7 @@ impl Compiler {
             mint_named_pair: false,
             pending_immutable_topic_block: false,
             pending_topic_site_block: false,
-            pending_declarator_doc: None,
+            pending_declarator_doc: Default::default(),
             decl_in_flight: None,
             lexical_stash_key_filter: None,
             constant_vars: std::collections::HashSet::new(),
@@ -5279,7 +5284,10 @@ impl Compiler {
         if (pd.type_constraint.is_some() || pd.type_capture.is_some())
             && pd.traits.iter().any(|t| t == "copy" || t == "rw")
         {
-            self.rebindable_typed_params.insert(name.to_string());
+            let ty = pd.type_constraint.clone().unwrap_or_default();
+            let slot = self.local_map.get(name.as_ref() as &str).copied();
+            self.rebindable_typed_params
+                .insert(name.to_string(), (ty, slot));
         }
         if pd.sigilless || pd.traits.iter().any(|t| t == "rw" || t == "raw") {
             // The caller's container constrains a store through it, and the
@@ -6104,6 +6112,7 @@ impl Compiler {
         params: &[String],
         params_def: &[crate::ast::ParamDef],
         rw_block: bool,
+        bare_items: bool,
     ) -> Vec<Stmt> {
         use crate::param_destructure::{bind_stmt, bound_term_decl, decl_stmt, destructure_binds};
         // `rw_block` also holds for a block with a parameter that says `is rw`,
@@ -6259,6 +6268,15 @@ impl Compiler {
                     };
                     let taken = Expr::Literal(crate::ast::Literal::int(positional_slot as i64));
                     let mut rest = call(chunk_var(), "skip", vec![taken]);
+                    // `for 1, 2 -> *@a { @a[0] = 7 }`: no element has a
+                    // container to write.
+                    if bare_items && params_def[i].slurpy && params_def[i].elems_exposed {
+                        return Expr::Call {
+                            name: crate::sym!("__mutsu_bare_slurpy"),
+                            args: vec![rest],
+                            listop: false,
+                        };
+                    }
                     if params_def[i].onearg {
                         let one = Expr::Literal(crate::ast::Literal::int(1));
                         rest = call(rest, "flat", vec![one]);

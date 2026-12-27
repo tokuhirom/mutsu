@@ -328,12 +328,28 @@ fn lower_modified(
             other => finish_kept(names, other)?,
         }
     };
-    super::modifier_lower::lower(Modified {
+    let mut modified = crate::ast::parsed::ParsedStmt::Modified(Modified {
         stmt: Box::new(stmt),
         condition,
         loop_,
         body: crate::ast::SrcSpan::NONE,
-    })
+    });
+    // A parsed unit has these blocks' `*%_` written out already.
+    if expression.class == RakuAstClass::Block
+        && super::underscore_bindings::declares_named_only(expression)?
+    {
+        let own = crate::ast::parsed::OuterArgs {
+            hash: true,
+            ..Default::default()
+        };
+        crate::ast::block_slurpies::declare_on_modified(&mut modified, own);
+    }
+    match modified {
+        crate::ast::parsed::ParsedStmt::Modified(modified) => {
+            super::modifier_lower::lower(modified)
+        }
+        other => super::lower_parsed_stmt(names, other),
+    }
 }
 
 /// Lower a signature-literal `:=` through the parser's shared expansion.
@@ -1230,6 +1246,7 @@ fn lower_term_declaration(names: &NameScope, node: &RakuAstNode) -> Result<Stmt,
                 is_state,
                 is_our,
                 form: crate::ast::parsed::SigillessForm::CallAssign,
+                declared_at: Default::default(),
             },
             &|name| super::shadowed_terms::is_declared_term(names, name),
         );
@@ -1248,6 +1265,7 @@ fn lower_term_declaration(names: &NameScope, node: &RakuAstNode) -> Result<Stmt,
             is_state,
             is_our,
             form,
+            declared_at: Default::default(),
         },
         &|name| super::shadowed_terms::is_declared_term(names, name),
     )

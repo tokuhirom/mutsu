@@ -81,6 +81,7 @@ pub(super) use traits::{parse_sub_traits, parse_sub_traits_upto};
 // Parameter list parsing (param_list.rs, return_type.rs).
 pub(in crate::parser) use param_list::after_param_comma;
 pub(super) use param_list::parse_param_list;
+pub(in crate::parser) use param_list::redeclared_variable;
 pub(super) use param_list::{
     any_callable_param, any_sigilless, has_type_capture, register_body_type_captures,
     register_callable_param_terms, register_sigilless_terms,
