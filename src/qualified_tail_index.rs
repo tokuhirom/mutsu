@@ -148,15 +148,33 @@ fn record_members(map: &mut TailMap, sym: Symbol, body: &'static str) {
     }
 }
 
+/// `body` without the signature suffix of a routine registry key: `P::f` for
+/// `P::f/1:Foo::Bar`. The types a suffix spells are no packages the key is a
+/// member of. An operator's own `/` (`P::infix:</>`) starts no suffix, which
+/// begins with the arity.
+// Cost: O(n), n = bytes of `body`.
+fn without_signature_suffix(body: &'static str) -> &'static str {
+    let bytes = body.as_bytes();
+    let suffix = memchr::memchr_iter(b'/', bytes)
+        .find(|&at| bytes.get(at + 1).is_some_and(u8::is_ascii_digit));
+    &body[..suffix.unwrap_or(body.len())]
+}
+
 /// Record `sym` under every package spelling `body` names a member of: each
 /// contiguous run of its components that stops before the last one.
 // Cost: O(c^2 + n), c = `::` components of `body`, n = its bytes.
 fn record_packages(map: &mut TailMap, sym: Symbol, body: &'static str) {
-    let mut start = 0;
-    loop {
-        let mut from = start;
-        while let Some(off) = body[from..].find("::") {
-            let end = from + off;
+    let body = without_signature_suffix(body);
+    // Where the components seen so far start.
+    let mut starts = vec![0];
+    let mut from = 0;
+    while let Some(off) = memchr::memchr(b':', &body.as_bytes()[from..]) {
+        let end = from + off;
+        if body.as_bytes().get(end + 1) != Some(&b':') {
+            from = end + 1;
+            continue;
+        }
+        for &start in &starts {
             let package = &body[start..end];
             if !package.is_empty() {
                 let names = map.entry(package).or_default();
@@ -164,12 +182,9 @@ fn record_packages(map: &mut TailMap, sym: Symbol, body: &'static str) {
                     names.push(sym);
                 }
             }
-            from = end + 2;
         }
-        match body[start..].find("::") {
-            Some(off) => start += off + 2,
-            None => break,
-        }
+        from = end + 2;
+        starts.push(from);
     }
 }
 
@@ -313,6 +328,12 @@ mod tests {
             assert!(names_under_package(package).contains(&sym), "{package}");
         }
         assert!(names_under_package("PkgIdxP::pkgx/2").is_empty());
+        // The types a multi candidate's signature spells hold no member of it.
+        let typed = crate::sym!("PkgIdxQ::pkgy/1:PkgIdxArg::T");
+        assert_eq!(names_under_package("PkgIdxQ"), vec![typed]);
+        assert!(names_under_package("PkgIdxArg").is_empty());
+        let op = crate::sym!("PkgIdxR::infix:</>::pkgz");
+        assert_eq!(names_under_package("PkgIdxR"), vec![op]);
         assert!(names_under_package("pkgx").is_empty());
     }
 

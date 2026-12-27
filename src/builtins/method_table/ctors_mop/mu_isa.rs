@@ -45,17 +45,19 @@ fn isa(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
         _ => {}
     }
     let arg = args.first()?;
+    // A Junction's parent is `Mu`: it is no `Any`.
+    if target.is_junction_value() {
+        return Some(Ok(Value::truth(matches!(
+            isa_arg_name(arg).as_str(),
+            "Junction" | "Mu"
+        ))));
+    }
     // A composed type (`Sub+{is-pure}`) is the interpreter's to read.
     if matches!(arg.view(), ValueView::Mixin(inner, _) if matches!(inner.view(), ValueView::Package(_)))
     {
         return None;
     }
-    let type_name = match arg.view() {
-        ValueView::Package(name) => name.resolve(),
-        ValueView::Str(name) => name.to_string(),
-        ValueView::Instance { class_name, .. } => class_name.resolve(),
-        _ => crate::value::types::what_type_name(arg),
-    };
+    let type_name = isa_arg_name(arg);
     // A block is no routine, though both are the same kind of value here.
     if matches!(target.view(), ValueView::Sub(_))
         && crate::value::type_name::value_type_name(target) == "Block"
@@ -86,4 +88,15 @@ fn isa(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
         return Some(Ok(Value::TRUE));
     }
     Some(Ok(Value::truth(target.isa_check(&type_name))))
+}
+
+/// The name of the type the argument of an `isa` call means.
+// Cost: O(n), n = chars of the name.
+fn isa_arg_name(arg: &Value) -> String {
+    match arg.view() {
+        ValueView::Package(name) => name.resolve(),
+        ValueView::Str(name) => name.to_string(),
+        ValueView::Instance { class_name, .. } => class_name.resolve(),
+        _ => crate::value::types::what_type_name(arg),
+    }
 }

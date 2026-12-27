@@ -369,7 +369,10 @@ impl Interpreter {
     // Cost: O(e), e = elements.
     pub(super) fn result_as_slip(&mut self) {
         if let Some(result) = self.stack.pop() {
-            self.stack.push(crate::runtime::builtins_collection_deepmap::list_as_slip(result));
+            self.stack
+                .push(crate::runtime::builtins_collection_deepmap::list_as_slip(
+                    result,
+                ));
         }
     }
 

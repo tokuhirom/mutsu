@@ -694,7 +694,7 @@ impl LightClosureShape {
                 }
                 OpCode::Return if routine => {}
                 // The value of a routine that ends with a call.
-                OpCode::DerefContainer => {}
+                OpCode::DerefContainer | OpCode::DerefResult => {}
                 // The enclosing method's `self`.
                 OpCode::GetBareWordOverScalar(name_idx, _)
                     if cc.const_sym(*name_idx) == crate::sym!("self")
@@ -826,6 +826,13 @@ impl LightClosureShape {
                 {
                     needs_names = true;
                 }
+                // A named argument whose name and value are constants, as the
+                // line the compiler adds to a call such as `f(|c)`.
+                OpCode::MakeNamedArg { .. }
+                    if ip >= 2
+                        && cc.ops[ip - 2..ip]
+                            .iter()
+                            .all(|op| matches!(op, OpCode::LoadConst(_))) => {}
                 op if Self::op_is_pure(op) => {}
                 _ => return None,
             }

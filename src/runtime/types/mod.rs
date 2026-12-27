@@ -165,7 +165,7 @@ pub(crate) use crate::value::missing_param::strip_type_smiley;
 // Cost: O(1).
 pub(crate) fn binds_through_positional_failover(constraint: &str) -> bool {
     matches!(
-        strip_type_smiley(constraint),
+        strip_type_smiley(constraint.strip_prefix("CORE::").unwrap_or(constraint)),
         ("Positional", None | Some(":D") | Some(":_"))
     )
 }

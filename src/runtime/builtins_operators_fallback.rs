@@ -1347,5 +1347,5 @@ pub(crate) fn enum_no_value_failure(enum_name: &str, value: Value) -> Value {
     let ex = Value::make_instance(crate::sym!("X::Enum::NoValue"), attrs);
     let mut failure_attrs = std::collections::HashMap::new();
     failure_attrs.insert("exception".to_string(), ex);
-    Value::make_instance(crate::sym!("Failure"), failure_attrs)
+    crate::value::failure_class::new_failure(failure_attrs)
 }

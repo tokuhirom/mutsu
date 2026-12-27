@@ -70,9 +70,14 @@ impl Interpreter {
         actual_args: &mut [Value],
     ) -> Result<(), RuntimeError> {
         for (idx, spec) in super::sprintf::sprintf_arg_specs(fmt) {
-            let Some(arg) = actual_args.get(idx) else {
+            let Some(arg) = actual_args.get_mut(idx) else {
                 continue;
             };
+            // An element that a variable was written for is what it holds.
+            if arg.is_container_ref() {
+                *arg = arg.deref_container();
+            }
+            let arg = &*arg;
             let (class_name, is_type_object) = match arg.view() {
                 ValueView::Instance { class_name, .. } => {
                     (Some(class_name.resolve().to_string()), false)

@@ -2166,7 +2166,7 @@ impl Interpreter {
                     let ex = Value::make_instance(crate::sym!("X::OutOfRange"), attrs);
                     let mut failure_attrs = std::collections::HashMap::new();
                     failure_attrs.insert("exception".to_string(), ex);
-                    Value::make_instance(crate::sym!("Failure"), failure_attrs)
+                    crate::value::failure_class::new_failure(failure_attrs)
                 } else if is_arr == crate::value::ArrayKind::Shaped && (i as usize) >= items.len() {
                     // Shaped arrays have fixed size; accessing beyond bounds dies
                     return Err(RuntimeError::new(format!(
@@ -3637,7 +3637,7 @@ impl Interpreter {
                 let ex = Value::make_instance(crate::sym!("X::AdHoc"), attrs);
                 let mut failure_attrs = std::collections::HashMap::new();
                 failure_attrs.insert("exception".to_string(), ex);
-                Value::make_instance(crate::sym!("Failure"), failure_attrs)
+                crate::value::failure_class::new_failure(failure_attrs)
             }
             (ValueView::Set(s, _), ValueView::Array(keys, ..)) => Value::array(
                 keys.iter()
@@ -4277,7 +4277,7 @@ pub(super) fn make_out_of_range_failure(effective_index: i64) -> Value {
     let ex = Value::make_instance(crate::sym!("X::OutOfRange"), attrs);
     let mut failure_attrs = std::collections::HashMap::new();
     failure_attrs.insert("exception".to_string(), ex);
-    Value::make_instance(crate::sym!("Failure"), failure_attrs)
+    crate::value::failure_class::new_failure(failure_attrs)
 }
 
 /// Create a Failure wrapping X::OutOfRange for indexing a scalar value (a

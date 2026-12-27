@@ -10,7 +10,7 @@
 //! would.
 
 use super::vm_jit::{JIT_STATUS_HALT, JIT_STATUS_OK};
-use super::vm_jit_support::{noarg_shim, step_supported};
+use super::vm_jit_support::{is_division, noarg_shim, step_supported};
 use super::*;
 
 /// Whether `op` may be part of a batched run: its `exec_one` arm only ever
@@ -21,6 +21,7 @@ use super::*;
 fn batchable(op: &OpCode) -> bool {
     step_supported(op)
         || noarg_shim(op).is_some()
+        || is_division(op)
         || matches!(
             op,
             OpCode::LoadConst(_) | OpCode::GetLocal(_) | OpCode::SetLocal(_)

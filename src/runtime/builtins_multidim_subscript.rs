@@ -666,6 +666,10 @@ impl Interpreter {
             }
         }
 
+        if delete_after && Self::is_buf_value(args[0].deref_container().descalarize()) {
+            self.refuse_positional_delete(&args[0], None)?;
+        }
+
         let (kind, keep_missing) = match mode.as_str() {
             "kv" => ("kv", false),
             "not-kv" | "kv0" => ("kv", true),

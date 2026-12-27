@@ -96,11 +96,17 @@ pub(super) fn fmt(
     list: &LazyList,
     args: &[Value],
 ) -> Answer {
+    if !list.is_lazy_now() || matches!(target.view(), ValueView::Array(..)) {
+        return None;
+    }
     let takes_text = args
         .first()
         .is_none_or(|format| matches!(format.view(), ValueView::Str(_)));
-    (takes_text && list.is_lazy_now() && !matches!(target.view(), ValueView::Array(..)))
-        .then(|| Ok(Value::str_from("")))
+    Some(if takes_text {
+        Ok(Value::str_from(""))
+    } else {
+        Err(super::lazy_refusal::for_method("fmt", target))
+    })
 }
 
 // Cost: as [`read_whole`].

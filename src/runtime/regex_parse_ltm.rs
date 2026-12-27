@@ -275,7 +275,7 @@ impl Interpreter {
     /// match-time angle value interpolation node. Values synthesized by
     /// runtime code, and trees outside the current execution subset, retain
     /// the established string parser path.
-    pub(super) fn parse_regex_value(&self, value: &Value) -> Option<std::sync::Arc<RegexPattern>> {
+    pub(super) fn parse_regex_value(&mut self, value: &Value) -> Option<std::sync::Arc<RegexPattern>> {
         let _independent = super::regex_parse_numbering::IndependentParseScope::enter();
         // A refcount bump: this runs on every match attempt.
         let pattern: std::sync::Arc<String> = match value.view() {
@@ -297,7 +297,7 @@ impl Interpreter {
     /// (a thread-local probe and a compare of the pattern text) is then not
     /// paid a second time on the same match attempt.
     pub(super) fn parse_regex_value_with_facts(
-        &self,
+        &mut self,
         pattern: &std::sync::Arc<String>,
         tree: &crate::regex_tree::RegexTree,
         facts: &super::regex::regex_value_memo::RegexValueFacts,
@@ -313,7 +313,7 @@ impl Interpreter {
         // even though its inner plan was built from the old array value.
         if facts.contains_array_interpolation {
             return self
-                .parse_regex_uncached(pattern, RegexParseMode::Match)
+                .with_object_texts(|me| me.parse_regex_uncached(pattern, RegexParseMode::Match))
                 .map(std::sync::Arc::new);
         }
         // Angle value interpolation is source-representable, but its lexical
@@ -506,7 +506,7 @@ mod static_execution_tests {
     fn lowers_from_parser_tree_without_using_value_spelling() {
         let tree = RegexTree::parse_static("tree", false).expect("source tree");
         let value = Value::regex("stale".to_string()).with_regex_source_tree(tree);
-        let interp = Interpreter::new();
+        let mut interp = Interpreter::new();
         let parsed = interp.parse_regex_value(&value).expect("execution plan");
         let literals: String = parsed
             .tokens

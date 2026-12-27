@@ -300,6 +300,7 @@ mod vm_closure_capture_cell;
 mod vm_closure_capture_install;
 mod vm_closure_dispatch;
 pub(crate) use vm_closure_dispatch::TopicArgSite;
+mod vm_call_spread_light;
 mod vm_closure_entry_bind;
 mod vm_closure_light_bind;
 mod vm_closure_light_call;

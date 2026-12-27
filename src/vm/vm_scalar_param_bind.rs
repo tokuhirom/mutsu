@@ -208,7 +208,8 @@ impl Interpreter {
 
     // Cost: O(d) role probes, d = subset nesting depth.
     fn user_type_skips_item_wrap_uncached(&self, name: &str) -> bool {
-        let mut name = name.to_string();
+        // `CORE::C` pins the `C` registered under the plain name.
+        let mut name = name.strip_prefix("CORE::").unwrap_or(name).to_string();
         // A subset chain cannot be longer than the registry; the bound only
         // stops a cyclic `subset A of B; subset B of A` from looping.
         for _ in 0..64 {
