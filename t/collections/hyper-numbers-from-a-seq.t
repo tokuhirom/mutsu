@@ -2,7 +2,7 @@
 # are produced first, then combined like those of plain lists.
 use Test;
 
-plan 17;
+plan 20;
 
 my @a = 1, 2, 3;
 is-deeply (@a.map(* * 2) <<+>> 1).List, (3, 5, 7), 'Seq and a number';
@@ -27,3 +27,7 @@ is $n, 3, 'the block ran once per element';
     sub infix:<+>($x, $y) { 'mine' }
     is-deeply (@a.map(* - 0) <<+>> 1).List, ('mine' xx 3).List, 'a user operator';
 }
+sub joined($x, $y) { "$x-$y" }
+is-deeply (@a.map(* + 0) <<[&joined]>> 1).List, ('1-1', '2-1', '3-1'), 'a sub as the operator, Seq on the left';
+is-deeply (1 <<[&joined]>> @a.map(* + 0)).List, ('1-1', '1-2', '1-3'), 'Seq on the right';
+is-deeply ((gather { take 1; take 2 }) <<[&joined]>> (3, 4)).List, ('1-3', '2-4'), 'gather and a sub';

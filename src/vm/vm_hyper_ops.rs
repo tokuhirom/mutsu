@@ -149,7 +149,7 @@ impl Interpreter {
     /// fresh, untouched `.map`/`.grep` result this way saw 0 elements even
     /// though the same value answers its true length once forced (`.elems`,
     /// `say`, ...) — issue #8533.
-    fn materialize_hyper_operand(&mut self, v: &Value) -> Result<Vec<Value>, RuntimeError> {
+    pub(super) fn materialize_hyper_operand(&mut self, v: &Value) -> Result<Vec<Value>, RuntimeError> {
         match v.view() {
             ValueView::Seq(body) if body.needs_touch() => {
                 let body = std::sync::Arc::clone(&body);
