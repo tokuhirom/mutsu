@@ -54,14 +54,15 @@ pub(crate) fn retype(receiver: &Value, method: &str, answer: Value) -> Value {
     }
     let ValueView::Array(
         data,
-        kind @ (ArrayKind::Array | ArrayKind::ItemArray | ArrayKind::Shaped),
+        kind
+        @ (ArrayKind::Array | ArrayKind::ItemArray | ArrayKind::Shaped | ArrayKind::ItemShaped),
     ) = receiver.view()
     else {
         return answer;
     };
     // Only a one-dimensional shaped array has its elements in the node itself,
     // and `sort` and `values` of a shaped array are a `Seq`.
-    if kind == ArrayKind::Shaped
+    if kind.is_shaped()
         && (matches!(method, "sort" | "values")
             || crate::value::shaped_array::shaped_array_has_rows(&receiver))
     {

@@ -16,6 +16,7 @@ fn samples() -> Vec<Value> {
         ArrayKind::ItemList,
         ArrayKind::ItemArray,
         ArrayKind::Shaped,
+        ArrayKind::ItemShaped,
         ArrayKind::Lazy,
     ] {
         out.push(Value::array_with_kind(

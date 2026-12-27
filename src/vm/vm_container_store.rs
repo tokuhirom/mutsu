@@ -184,7 +184,7 @@ impl Interpreter {
             return Ok(container);
         }
         Ok(match container.view() {
-            ValueView::Array(items, kind) if kind != crate::value::ArrayKind::Shaped => {
+            ValueView::Array(items, kind) if !kind.is_shaped() => {
                 let mut data = (**items).clone();
                 for (i, item) in items.iter().enumerate() {
                     let coerced = self.coerced_element(ty, item.deref_container())?;

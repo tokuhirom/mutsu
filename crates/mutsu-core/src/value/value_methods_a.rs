@@ -1429,7 +1429,11 @@ impl Value {
         match self.view() {
             ValueView::Array(_, kind) => matches!(
                 kind,
-                ArrayKind::Array | ArrayKind::Shaped | ArrayKind::Lazy | ArrayKind::ItemArray
+                ArrayKind::Array
+                    | ArrayKind::Shaped
+                    | ArrayKind::ItemShaped
+                    | ArrayKind::Lazy
+                    | ArrayKind::ItemArray
             ),
             // A `Map`, a `Match`'s capture map, a slurpy `*%h` and a
             // `Capture`'s `.hash` all use the `Hash` repr but hold bare values
