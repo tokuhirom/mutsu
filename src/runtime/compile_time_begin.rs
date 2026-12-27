@@ -1264,6 +1264,12 @@ impl Interpreter {
         if let Some(line) = unit.line {
             self.cur_source_line = line;
         }
+        // It runs in the package whose body it stands in, which a string
+        // `EVAL` in it compiles in.
+        let outer_package = self.current_package_sym();
+        if let Some(package) = &package_scope {
+            self.set_current_package_sym(crate::symbol::Symbol::intern(package));
+        }
         let result = crate::runtime::begin_fragment_imports::with_begin_fragment_run(|| {
             // A module may compile inside a running frame (a run-time
             // `require`, `$*REPO.need`), which the run must leave as it was.
@@ -1273,6 +1279,7 @@ impl Interpreter {
                 self.run_top(&code, &compiled_fns)
             }
         });
+        self.set_current_package_sym(outer_package);
         self.cur_source_line = outer_line;
         drop(readonly_frame);
         for (name, key, previous) in scope_our_saved {

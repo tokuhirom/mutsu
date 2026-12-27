@@ -602,7 +602,9 @@ pub(crate) struct Registry {
     /// Roles whose declaration is running a method's `trait_mod:<is>` right
     /// now. The role is not in `roles` yet, so `.HOW` on its `Package` would
     /// fall through to `ClassHOW`; rakudo reports `ParametricRoleHOW`.
-    pub(crate) roles_in_trait_dispatch: Vec<String>,
+    /// The definition is the role as far as its body has been read: a trait
+    /// that lists the role's methods sees the ones declared before its own.
+    pub(crate) roles_in_trait_dispatch: Vec<(String, std::sync::Arc<super::decl_types::RoleDef>)>,
     /// Type name -> the NATIVE `Metamodel::*HOW` metaclass that type
     /// reports from `.HOW`. Populated when a type is minted at runtime through
     /// `Metamodel::<X>HOW.new_type(...)`: the metaclass the call was made on is

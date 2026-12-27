@@ -27,6 +27,11 @@ impl Interpreter {
         let role_def = candidate
             .and_then(|idx| registry.role_candidates.get(role_name)?.get(idx))
             .map(|cand| &cand.role_def)
+            .or_else(|| {
+                let declaring = &registry.roles_in_trait_dispatch;
+                let (_, so_far) = declaring.iter().rev().find(|(role, _)| role == role_name)?;
+                Some(&**so_far)
+            })
             .or_else(|| registry.roles.get(role_name).map(|r| &**r));
         let Some(role_def) = role_def else {
             return result;
@@ -53,6 +58,27 @@ impl Interpreter {
             ));
         }
         result
+    }
+
+    /// The method table of the role type object `receiver` names, `None` for
+    /// anything else: the role's own methods by name, without its submethods.
+    // Cost: O(m), m = methods the role (with its composed parents) holds.
+    pub(super) fn role_method_table(&self, receiver: &Value, owner: &str) -> Option<ValueMap> {
+        let candidate = self.types.role_candidate_receiver(receiver, owner)?;
+        let mut table = ValueMap::default();
+        for method in self.role_own_method_objects(owner, candidate, false) {
+            let ValueView::Instance { class_name, attributes, .. } = method.view() else {
+                continue;
+            };
+            if class_name == crate::sym!("Submethod") {
+                continue;
+            }
+            let Some(name) = attributes.as_map().get("name").map(Value::to_string_value) else {
+                continue;
+            };
+            table.insert(name, method.clone());
+        }
+        Some(table)
     }
 
     /// `R.^attributes`: the attributes declared in the role's own body. Those

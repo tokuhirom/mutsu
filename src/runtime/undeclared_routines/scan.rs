@@ -30,6 +30,7 @@ use crate::ast_visit::{
     NameKind, Visit, walk_call_arg, walk_expr, walk_param, walk_regex_node, walk_regex_tree,
     walk_stmt, walk_stmts,
 };
+use crate::ast_visit::require_targets::is_prefix_try_body;
 use crate::regex_tree::{RegexExtension, RegexNode};
 use crate::symbol::Symbol;
 use std::collections::{HashMap, HashSet};
@@ -882,6 +883,13 @@ impl<'ast> Visit<'ast> for Scan<'_> {
         } = expr
         {
             walk_regex_tree(self, tree);
+        }
+        // Nor does `try STMT`: `try my \x = 5` declares `x` where it stands.
+        if let Expr::Try { body, catch: None } = expr
+            && is_prefix_try_body(body)
+        {
+            walk_stmts(self, body);
+            return;
         }
         // A phaser written without a block opens no scope.
         if let Expr::PhaserExpr { body, .. } = expr

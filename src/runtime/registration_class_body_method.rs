@@ -261,6 +261,9 @@ impl Interpreter {
         // though they also have is_my=true from the parser.
         let prototype = def.value_prototype.clone();
         let mut candidate_idx = 0;
+        // Enters the class's table once its traits have run: a trait that
+        // lists the methods of `$*PACKAGE` sees the earlier ones only.
+        let mut declared = None;
         let is_lexical_only = decl.is_my && !decl.is_submethod;
         let is_our_only = decl.is_our;
         if !is_lexical_only && !is_our_only {
@@ -273,8 +276,9 @@ impl Interpreter {
             if decl.multi {
                 candidate_idx = self
                     .types
-                    .registry_mut()
-                    .push_user_method(owner, method_sym, def);
+                    .registry()
+                    .user_method_overloads(cx.name, &resolved_method_name)
+                    .map_or(0, |defs| defs.len());
             } else {
                 // Check for duplicate non-multi method definition.
                 // Only error if the existing method was defined in
@@ -311,9 +315,11 @@ impl Interpreter {
                     });
                 candidate_idx = self
                     .types
-                    .registry_mut()
-                    .push_user_method(owner, method_sym, def);
+                    .registry()
+                    .user_method_overloads(cx.name, &resolved_method_name)
+                    .map_or(0, |defs| defs.len());
             }
+            declared = Some((owner, method_sym, def));
         }
         // A method declared `is export` is importable as a *sub* whose
         // invocant becomes the first (typed) positional and whose body
@@ -357,6 +363,9 @@ impl Interpreter {
             &method_cell,
             candidate_idx,
         )?;
+        if let Some((owner, method_sym, def)) = declared {
+            self.types.registry_mut().push_user_method(owner, method_sym, def);
+        }
         if decl.custom_traits.iter().any(|(name, _)| !name.starts_with("__")) {
             self.adopt_attributes_added_by_traits(cx);
         }

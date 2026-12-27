@@ -1645,7 +1645,8 @@ pub(crate) fn subset_inline_predicate_shape(
 }
 
 /// Whether a role parameter's bound value is also its `&name` code variable:
-/// a code object, or the `Callable` type object an unsupplied `&cb?` binds
+/// a code object, with roles mixed in or not (`&f o &g` has one), or the
+/// `Callable` type object an unsupplied `&cb?` binds
 /// ([`crate::runtime::types::missing_optional_param_value`]), so the role body reads
 /// `&cb` as a parameterisation of itself passes it on (Red's
 /// `Red::Attr::Relationship[&rel1, &rel2, ...]` after `does R[&ref]`).
@@ -1653,6 +1654,7 @@ pub(crate) fn subset_inline_predicate_shape(
 pub(crate) fn binds_as_code_variable(value: &Value) -> bool {
     match value.view() {
         ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. } => true,
+        ValueView::Mixin(inner, _) => binds_as_code_variable(inner),
         ValueView::Package(name) => name == crate::sym!("Callable"),
         _ => false,
     }
