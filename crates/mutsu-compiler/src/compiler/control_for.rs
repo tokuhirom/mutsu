@@ -732,6 +732,7 @@ impl Compiler {
             if !through_block {
                 self.compile_expr(cells.as_ref().unwrap_or(&normalized_iterable));
             }
+            self.emit_for_nominal_param(iterable, &normalized_iterable);
             if writes_cut_list && cells.is_none() {
                 self.keep_slice_containers(normalized_iterable.peel_parens());
             }

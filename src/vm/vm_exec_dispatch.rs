@@ -3790,6 +3790,11 @@ impl Interpreter {
                 self.exec_for_accessor_item_op(code, *name_idx)?;
                 *ip += 1;
             }
+            // Cost: O(1) once memoized for the current registry generation.
+            OpCode::ForNominalParam(type_idx) => {
+                self.exec_for_nominal_param_op(code, *type_idx);
+                *ip += 1;
+            }
             // Cost: O(a + m), a = the class's attributes, m = its MRO length.
             OpCode::AssignedAccessorContainer(name_idx) => {
                 self.exec_assigned_accessor_container_op(code, *name_idx);

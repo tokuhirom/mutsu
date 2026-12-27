@@ -166,6 +166,23 @@ impl Interpreter {
         }
     }
 
+    /// [`crate::opcode::OpCode::ForNominalParam`]'s handler.
+    // Cost: O(1) once memoized for the current registry generation;
+    // otherwise O(d) role probes, d = subset nesting depth.
+    pub(super) fn exec_for_nominal_param_op(&mut self, code: &CompiledCode, type_idx: u32) {
+        if !self.user_type_skips_item_wrap_sym(code.const_sym(type_idx)) {
+            return;
+        }
+        let bare = match self.stack.last().map(Value::view) {
+            Some(ValueView::Array(items, _)) if items.len() == 1 => {
+                items[0].deref_container().deitemize_for_sigil_bind()
+            }
+            _ => return,
+        };
+        self.stack.pop();
+        self.stack.push(bare);
+    }
+
     /// Whether the user type `name` (a class, role or subset) binds a `$`
     /// parameter without the read-only Scalar: it is registered and does not
     /// compose `Iterable`. A subset answers for its refinee. Rakudo decides

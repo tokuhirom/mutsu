@@ -2521,6 +2521,12 @@ pub enum OpCode {
     /// iterated, as `$(self.w)` is. Operand: the bare attribute name.
     // Cost: O(a + m), a = the class's attributes, m = its MRO length.
     ForAccessorItem(u32),
+    /// `for $x`, `$x` a parameter typed with a class, role or subset: replaces
+    /// the one-item List of `$x` on top of the stack by `$x` itself when such a
+    /// parameter binds without a Scalar, so the loop runs over its elements.
+    /// Operand: the constant-pool index of the type's name.
+    // Cost: O(1) once memoized for the current registry generation.
+    ForNominalParam(u32),
     /// `do { $o.w = 4 }` as the source of a bind: pops the invocant `$o`, and
     /// replaces the assigned value below it with the attribute's cell when `w`
     /// is a generated `is rw` accessor. The method is not called again, so the

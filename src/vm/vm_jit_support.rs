@@ -229,6 +229,7 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::AttrContainerRef(..)
             | OpCode::PublicRwAttrContainerRef(..)
             | OpCode::ForAccessorItem(..)
+            | OpCode::ForNominalParam(..)
             | OpCode::AssignedAccessorContainer(..)
             | OpCode::MarkRwArgRefContext { .. }
             | OpCode::MarkRwArgRefContextCallee(..)

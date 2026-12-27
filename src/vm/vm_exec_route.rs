@@ -110,6 +110,7 @@ impl Interpreter {
             | OpCode::EvalSite(..)
             | OpCode::FlattenSlurpy
             | OpCode::ForAccessorItem(..)
+            | OpCode::ForNominalParam(..)
             | OpCode::ListOfVariable { .. }
             | OpCode::MarkAccessorRefContext
             | OpCode::MarkArrayShareSource(..)

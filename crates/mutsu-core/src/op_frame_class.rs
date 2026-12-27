@@ -292,6 +292,7 @@ impl OpCode {
             | OpCode::AttrContainerRef(..)
             | OpCode::PublicRwAttrContainerRef(..)
             | OpCode::ForAccessorItem(..)
+            | OpCode::ForNominalParam(..)
             | OpCode::AssignedAccessorContainer(..)
             | OpCode::ResolveAttrRwCandidate(..)
             | OpCode::MarkBindContext

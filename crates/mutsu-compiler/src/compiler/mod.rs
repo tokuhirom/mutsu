@@ -1150,6 +1150,7 @@ mod expr_postfix;
 mod expr_routine_literal;
 mod expr_unary;
 mod for_multi_slot;
+mod for_param_source;
 pub mod for_topic_alias;
 mod for_topic_mirror;
 mod frame_lexical_ast_scan;
@@ -2254,6 +2255,15 @@ pub struct Compiler {
     /// so the value's own itemization (a Scalar argument's item) decides.
     /// A body `my $x` re-declaration removes the name (see the `VarDecl` arm).
     decont_scalar_params: std::collections::HashSet<String>,
+    /// `$` parameters whose class, role or subset decides at run time whether
+    /// they bind without a Scalar (`ScalarParamBind::Nominal`), with the
+    /// nominal type (see `for_param_source.rs`).
+    nominal_scalar_params: std::collections::HashMap<String, String>,
+    /// The [`Self::decont_scalar_params`] of the enclosing routines, for a
+    /// name this compiler has not declared itself.
+    enclosing_decont_scalar_params: std::collections::HashSet<String>,
+    /// The same for [`Self::nominal_scalar_params`].
+    enclosing_nominal_scalar_params: std::collections::HashMap<String, String>,
     /// READONLY `$` parameters of the routine being compiled (no `is rw` /
     /// `is raw` / `is copy`, not sigilless): a `return-rw`/`is rw` tail
     /// naming one hands back a value, not a container (#11108), and a call
@@ -2981,6 +2991,9 @@ impl Compiler {
             nqp_fresh_hash_vars: std::collections::HashSet::new(),
             enclosing_noncontainer_bound_vars: std::collections::HashSet::new(),
             decont_scalar_params: std::collections::HashSet::new(),
+            nominal_scalar_params: std::collections::HashMap::new(),
+            enclosing_decont_scalar_params: std::collections::HashSet::new(),
+            enclosing_nominal_scalar_params: std::collections::HashMap::new(),
             readonly_scalar_params: std::collections::HashSet::new(),
             readonly_topic_slot: None,
             readonly_env_topic: false,
@@ -4266,6 +4279,7 @@ impl Compiler {
         // does not declare the same name itself (that declaration shadows it).
         sub.enclosing_noncontainer_bound_vars
             .extend(self.noncontainer_bound_vars.iter().cloned());
+        self.pass_on_bare_params(sub);
         // A name this scope rebinds is writable there, so only the ones it
         // does not declare itself carry over (conservative: unsure = writable).
         if self.readonly_env_topic && !self.local_map.contains_key("_") {
@@ -6892,7 +6906,7 @@ impl Compiler {
             && !name.bytes().all(|b| b.is_ascii_digit())
             && !self.constant_vars.contains(name)
             && !self.noncontainer_bound_vars.contains(name)
-            && !self.decont_scalar_params.contains(name)
+            && !self.is_bare_param(name)
             && !self.captured_noncontainer_bound_var(name)
     }
 
@@ -6929,6 +6943,7 @@ impl Compiler {
                 && !pd.is_invocant
                 && !pd.name.starts_with(['@', '%', '&'])
                 && pd.traits.iter().any(|t| t == "raw");
+            self.note_nominal_scalar_param(pd);
             if !pd.name.is_empty()
                 && (raw_scalar
                     || crate::param_bind_shape::scalar_param_bind(pd)

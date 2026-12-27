@@ -892,7 +892,7 @@ impl Compiler {
                 Expr::Var(name)
                     if !name.starts_with('=')
                         && !Self::is_desugar_temp_name(name)
-                        && !self.decont_scalar_params.contains(name) =>
+                        && !self.is_bare_param(name) =>
                 {
                     Some(name)
                 }
