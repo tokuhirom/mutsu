@@ -524,6 +524,8 @@ mod vm_jit_native_int_step;
 #[cfg(feature = "jit")]
 mod vm_jit_range_scan;
 #[cfg(feature = "jit")]
+mod vm_jit_range_tier;
+#[cfg(feature = "jit")]
 mod vm_jit_scalar_row_arm;
 #[cfg(feature = "jit")]
 mod vm_jit_set_var_dynamic_step;

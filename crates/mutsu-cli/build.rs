@@ -3,9 +3,15 @@
 //! Interpreter start-up executes ~1,800 functions spread over the whole
 //! ~50 MB text segment, so a `say "hello"` used to fault in ~400 distinct
 //! 64 KiB windows of mutsu's own code — kernel time that Raku++'s small static
-//! binary never pays. `linker/startup-text.ld` lists those functions as
-//! input-section patterns and gathers them into one output section in front
-//! of `.text`, so they share a few dozen windows instead.
+//! binary never pays. `linker/startup-text.list` names those functions; the
+//! linker script made from it here gathers them into one output section in
+//! front of `.text`, so they share a few dozen windows instead.
+//!
+//! The list has groups. The first, what every program runs, is applied to every
+//! optimized build. The others, what short scripts with subs, classes and loops
+//! run besides, save such a script about 1 ms more, but matching four times the
+//! patterns takes the linker minutes: `MUTSU_STARTUP_LAYOUT=full` asks for
+//! them, and `scripts/pgo-build.sh`, which makes the shipped binaries, does.
 //!
 //! The script only changes *where* code is placed, never what is linked: a
 //! pattern that matches nothing (a renamed function, an older layout file) is
@@ -95,10 +101,14 @@ fn host_glibc_has_dt_relr() -> bool {
 fn startup_layout() {
     println!("cargo:rerun-if-env-changed=MUTSU_STARTUP_LAYOUT");
     println!("cargo:rerun-if-env-changed=CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER");
-    // The layout file itself is tracked by `crates/mutsu-cli/src/main.rs` (`include_bytes!`),
-    // so editing it relinks the binary without rebuilding the library.
+    // `crates/mutsu-cli`: the list sits at the repository root, beside
+    // `scripts/gen-startup-layout.py`, which regenerates it.
+    let manifest_dir = env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR");
+    let list = format!("{manifest_dir}/../../linker/startup-text.list");
+    println!("cargo:rerun-if-changed={list}");
 
-    if env::var("MUTSU_STARTUP_LAYOUT").as_deref() == Ok("0") {
+    let wanted = env::var("MUTSU_STARTUP_LAYOUT").unwrap_or_default();
+    if wanted == "0" {
         return;
     }
     if env::var("TARGET").as_deref() != Ok("x86_64-unknown-linux-gnu") {
@@ -116,17 +126,44 @@ fn startup_layout() {
     if rustflags.contains("fuse-ld") || rustflags.contains("linker") {
         return;
     }
-    // `crates/mutsu-cli`: the layout file sits at the repository root, beside
-    // `scripts/gen-startup-layout.py`, which regenerates it.
-    let manifest_dir = env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR");
+    let names = std::fs::read_to_string(&list).expect("read the startup layout list");
+    let script = std::path::Path::new(&env::var("OUT_DIR").expect("OUT_DIR"))
+        .join("startup-text.ld")
+        .into_os_string()
+        .into_string()
+        .expect("OUT_DIR is UTF-8");
+    std::fs::write(&script, linker_script(&names, wanted == "full"))
+        .expect("write the startup linker script");
     // `-Xlinker` rather than `-Wl,` so a comma in the checkout path is not
     // split into separate linker arguments.
     for arg in [
         "-Xlinker".to_string(),
         "-T".to_string(),
         "-Xlinker".to_string(),
-        format!("{manifest_dir}/../../linker/startup-text.ld"),
+        script,
     ] {
         println!("cargo:rustc-link-arg-bin=mutsu={arg}");
     }
+}
+
+/// The linker script for the functions in `names` (`linker/startup-text.list`),
+/// in their order: the first group's, or all.
+// Cost: O(n), n = bytes of `names`.
+fn linker_script(names: &str, full: bool) -> String {
+    let mut out = String::from("SECTIONS {\n  .text.mutsu_startup : {\n");
+    for line in names.lines() {
+        if line.starts_with("# group 1") && !full {
+            break;
+        }
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        // With a profile LLVM puts a function it knows to be hot or cold into
+        // `.text.hot.<symbol>` and so on; `#[cold]` does so without one.
+        out.push_str(&format!(
+            "    *(.text.{line} .text.hot.{line} .text.unlikely.{line})\n"
+        ));
+    }
+    out.push_str("  }\n}\nINSERT BEFORE .text;\n");
+    out
 }
