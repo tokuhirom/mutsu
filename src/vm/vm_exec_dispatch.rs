@@ -7970,8 +7970,8 @@ impl Interpreter {
                 *ip += 1;
             }
             // Cost: O(n) plus hashed lookups, n = chars of the looked-up name (stringified and parsed per execution).
-            OpCode::IndirectTypeLookup => {
-                self.exec_indirect_type_lookup_op();
+            OpCode::IndirectTypeLookup { types_idx } => {
+                self.exec_indirect_type_lookup_op(code, *types_idx);
                 *ip += 1;
             }
             // Cost: O(n) plus hashed lookups, n = chars of the qualified name (built per execution).

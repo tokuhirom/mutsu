@@ -2,6 +2,7 @@
 //! scope that wrote it (`CompiledCode::written_packages`, #24689).
 
 use super::*;
+use crate::opcode::NamedPackage;
 use crate::opcode::{CompiledCode, OpCode};
 
 impl Compiler {
@@ -79,6 +80,39 @@ impl Compiler {
         self.code.add_constant(Value::str(key))
     }
 
+    /// The types and packages the scopes around this code declare, as far as
+    /// their full names are known (`EvalScope::packages`).
+    // Cost: O(n log n), n = the types and packages of the scopes.
+    pub(super) fn packages_here(&self) -> Vec<NamedPackage> {
+        let mut found: std::collections::BTreeMap<&str, Option<NamedPackage>> = Default::default();
+        // The types of the class body around this code are looked up through
+        // the class, and hide those of the scopes outside.
+        for name in self.class_body_types.keys() {
+            found.insert(name, None);
+        }
+        for frame in self
+            .local_scopes
+            .iter()
+            .rev()
+            .chain(self.enclosing_scopes.iter().rev())
+            .chain(self.declaring_scopes.iter().rev())
+        {
+            for name in frame.package_names() {
+                found.entry(name).or_insert_with(|| {
+                    let ty = frame
+                        .declared_type(name)
+                        .or_else(|| frame.type_in_scope(name).flatten());
+                    Some(NamedPackage {
+                        name: name.to_string(),
+                        full: ty.or_else(|| frame.package_named(name))?.to_string(),
+                        is_type: ty.is_some(),
+                    })
+                });
+            }
+        }
+        found.into_values().flatten().collect()
+    }
+
     /// The key of the package variable `name` (`P::q`, `@P::a`) whose head is
     /// a lexical package or class where it is written (`P\0<id>::q`), or one
     /// of the package around it (`M::P::q`). The spelling alone is the key of
@@ -86,7 +120,28 @@ impl Compiler {
     // Cost: O(n) for a name whose head no scope declares, plus O(s), n =
     // length of the name, s = scope frames.
     pub(super) fn written_lexical_var(&self, name: &str) -> Option<String> {
-        let head = qualifier_head(name)?;
+        self.written_under_head(name, qualifier_head(name)?)
+    }
+
+    /// The constant that names the stash `P::` or `P::I::`: that of the
+    /// package `P` means where the code is written.
+    // Cost: as `written_lexical_var`.
+    pub(super) fn stash_name_constant(&mut self, stash: &str) -> u32 {
+        let written = stash
+            .strip_suffix("::")
+            .and_then(|package| match package.split_once("::") {
+                Some(_) => qualifier_head(package),
+                None => is_package_head(package).then_some(package),
+            })
+            .and_then(|head| self.written_under_head(stash, head));
+        let name = written.unwrap_or_else(|| stash.to_string());
+        self.code.add_constant(Value::str(name))
+    }
+
+    /// `name` with its first part `head` replaced by the full name of the
+    /// package it means here; `None` where that is the spelling.
+    // Cost: O(n + s), n = length of the name, s = scope frames.
+    fn written_under_head(&self, name: &str, head: &str) -> Option<String> {
         let frame = self
             .local_scopes
             .iter()
@@ -123,12 +178,17 @@ fn pinned_head(text: &str) -> Option<(Symbol, Symbol)> {
 fn qualifier_head(text: &str) -> Option<&str> {
     let (head, member) = text.split_once("::")?;
     let head = head.strip_prefix(['$', '@', '%', '&']).unwrap_or(head);
-    let identifier = head.starts_with(|c: char| c.is_alphabetic() || c == '_')
+    (!member.is_empty() && is_package_head(head)).then_some(head)
+}
+
+/// Whether `head` can name a package: an identifier, and no pseudo-package.
+// Cost: O(n), n = length of the text.
+fn is_package_head(head: &str) -> bool {
+    head.starts_with(|c: char| c.is_alphabetic() || c == '_')
         && head
             .chars()
-            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '\''));
-    (identifier && !member.is_empty() && !crate::compile_shared::is_pseudo_package_name(head))
-        .then_some(head)
+            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '\''))
+        && !crate::compile_shared::is_pseudo_package_name(head)
 }
 
 /// Whether a block of `code` declares a package or a lexical class `head`.

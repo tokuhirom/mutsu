@@ -7,6 +7,7 @@
 //! signature is compiled, and stored in the `ParamCode` slot every clone of the
 //! parse node shares.
 use super::*;
+use crate::opcode::NamedPackage;
 use crate::param_code::ParamCode;
 
 /// Where a signature's chunks are compiled: the declaring package (for
@@ -331,21 +332,36 @@ impl Compiler {
         Some(format!("{}::{member}", frame.lexical_package(head)?))
     }
 
-    /// Seed the compile of an `EVAL` with the lexical packages (`my class O`,
-    /// `my module M`) around it, spelling and storage name: `O::I` in the unit
-    /// names a member of that storage.
-    // Cost: O(p), p = `packages`.
+    /// Seed the compile of an `EVAL` with the packages around it: `visible`,
+    /// the lexical ones (`my class O`, `my module M`) the running environment
+    /// binds, by spelling and storage name, and `written`, those the code of
+    /// the `EVAL` call declares around it. `O::I` in the unit names a member
+    /// of that storage.
+    // Cost: O(p), p = the packages.
     pub fn seed_outer_lexical_packages(
         &mut self,
-        packages: impl IntoIterator<Item = (String, String)>,
+        visible: impl IntoIterator<Item = (String, String)>,
+        written: &[NamedPackage],
     ) {
-        let mut packages = packages.into_iter().peekable();
-        if packages.peek().is_none() {
+        let mut visible = visible.into_iter().peekable();
+        if visible.peek().is_none() && written.is_empty() {
             return;
         }
         let mut frame = super::lex_scope::ScopeFrame::new();
-        for (name, storage) in packages {
+        for (name, storage) in visible {
             frame.note_lexical_package(&name, storage);
+        }
+        for NamedPackage {
+            name,
+            full,
+            is_type,
+        } in written
+        {
+            frame.note_type_ahead(name, is_type.then(|| full.clone()));
+            match full.contains('\u{0}') {
+                true => frame.note_lexical_package(name, full.clone()),
+                false => frame.note_open_package(name, full.clone()),
+            }
         }
         self.declaring_scopes.push(std::rc::Rc::new(frame));
     }

@@ -167,6 +167,17 @@ impl ScopeFrame {
             .or_else(|| self.open_packages.get(name).map(String::as_str))
     }
 
+    /// The types and packages this scope declares, by spelling.
+    // Cost: O(1), the iteration O(n), n = the types and packages.
+    pub fn package_names(&self) -> impl Iterator<Item = &str> {
+        self.lexical_packages
+            .keys()
+            .chain(self.open_packages.keys())
+            .chain(self.types.keys())
+            .chain(self.types_ahead.keys())
+            .map(String::as_str)
+    }
+
     /// What this scope declares under the type spelling `name`, before or
     /// after the point being compiled: `None` for nothing, `Some(None)` for
     /// something whose registered name is not known.

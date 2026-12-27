@@ -224,6 +224,23 @@ impl Compiler {
         words
     }
 
+    /// Emit the lookup of the name on the stack (`::('Dir')`), telling it the
+    /// types that hide a term of their name here.
+    // Cost: O(1) where no type hides a term, else as `packages_here`.
+    pub(super) fn emit_indirect_type_lookup(&mut self) {
+        let hiding = self.words_of_types_over_terms();
+        let types_idx = (!hiding.is_empty()).then(|| {
+            let types = self
+                .packages_here()
+                .into_iter()
+                .filter(|package| hiding.contains(&package.name))
+                .flat_map(|package| [Value::str(package.name), Value::str(package.full)])
+                .collect();
+            self.code.add_constant(Value::array(types))
+        });
+        self.code.emit(OpCode::IndirectTypeLookup { types_idx });
+    }
+
     /// Compile the unit of an `EVAL` where `words` name types that hide the
     /// terms of the same spelling ([`Self::words_of_types_over_terms`]). Called
     /// behind the seeding of those terms.

@@ -1320,8 +1320,11 @@ impl Compiler {
                         return;
                     }
                     self.constant_vars.insert(spelled.clone());
-                    // An inner constant shadows an enclosing `my class` of the
-                    // same spelling in turn.
+                    // An inner constant shadows a sigilless variable and an
+                    // enclosing `my class` of the same spelling in turn.
+                    if constant_key == *spelled {
+                        self.hide_term(spelled);
+                    }
                     self.lexical_type_shadows.remove(spelled.as_str());
                     // A `constant` with a compile-time-constant scalar value is
                     // inlined at its read sites (ADR-0006 §2.2).
