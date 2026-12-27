@@ -1,26 +1,28 @@
 ---
 name: cut-release
-description: Cut a mutsu release — choose the version by semver judgment, land a version-bump pull request, push the `vX.Y.Z` tag on its merge commit, and verify that the tag build publishes all four tarballs, the npm package, and the GitHub Release; and the library crates on crates.io. Use when asked to release, cut a version, tag a release, bump the version, or publish mutsu.
+description: Cut a mutsu release — choose the version by semver judgment, bump it on a `release/vX.Y.Z` branch, merge that branch into `main`, have the maintainer push the `vX.Y.Z` tag on its head, and verify that the tag build publishes all four tarballs, the npm package, and the GitHub Release; and the library crates on crates.io. Use when asked to release, cut a version, tag a release, bump the version, or publish mutsu.
 metadata:
-  short-description: Release mutsu with a bump PR and a hand-pushed tag
+  short-description: Release mutsu from a release branch with a hand-pushed tag
 ---
 
 # Cutting a release
 
-A release needs two steps and no GitHub App:
+A release needs three steps and no GitHub App:
 
-1. A **version-bump pull request**, merged like any other PR after CI.
-2. A **`vX.Y.Z` tag** on its merge commit, pushed by the maintainer's account.
+1. A **`release/vX.Y.Z` branch** cut from `main`, with the version bump as its first commit.
+2. A **pull request that merges the branch into `main`**, when the branch is ready.
+3. A **`vX.Y.Z` tag** on the head of the branch, pushed by the maintainer's account.
 
 The tag push fires `release.yml`. tagpr was removed on 2026-07-25, and the `tag-release.yml` App
 workflow on 2026-10-03. There is no release PR bot, no `CHANGELOG.md`, and no `minor`/`major`
 label to apply on ordinary PRs.
 
-This skill covers release day. What comes before and after it (the freeze 24 hours ahead, the
-`post-vX.Y` branch, the sweeps, the upstream survey) is in
-[docs/release-process.md](../../../docs/release-process.md). For a patch release between two ordinary
-ones, read its [hotfix section](../../../docs/release-process.md#6-a-hotfix-release) first: it says
-what qualifies, and the branch and the tag are not on `main`'s head there.
+This skill covers the version, the tag and what the tag starts. Everything between them (the
+rehearsal, the fixes picked to the branch, the sweeps, the merge into `main`) and after them is in
+[docs/release-process.md](../../../docs/release-process.md): read it first, and follow its order. For a
+patch release between two ordinary ones, read its
+[hotfix section](../../../docs/release-process.md#6-a-hotfix-release) too: it says what qualifies, and
+its branch starts at the previous tag.
 
 **Push a `v*` tag only here, and only when the user asked for a release.** A tag publishes
 binaries, an npm package and a Docker image. Pushing one is never a side effect of other work.
@@ -29,7 +31,7 @@ The `gh` commands below are written for the local dev box. A remote container's 
 (GraphQL), while `gh api`, `gh run` and `gh workflow` work.
 Translate them with the mapping table in
 [docs/agent-environments.md](../../../docs/agent-environments.md): `gh api …/pulls` and
-`…/pulls/<n>/ccr/auto_merge` for the bump PR, `gh run list|view` to follow the run,
+`…/pulls/<n>/ccr/auto_merge` for the PR into `main`, `gh run list|view` to follow the run,
 `gh api repos/tokuhirom/mutsu/releases/tags/vX.Y.Z` to verify the Release. Every `git` command is
 the same in both environments.
 
@@ -46,11 +48,13 @@ Releases come about once a month, and only when the gate in
    git show origin/ecosystem-data:ecosystem/summary.md | sed -n 1,35p
    ```
 
-   The ledger must have been measured at or after the commit you will release, or at a commit
-   whose later merges you have checked cannot change the result.
+   That is the ledger of `main`. For the release read the summary of the sweep that ran on the
+   release branch ([Test the branch](../../../docs/release-process.md#test-the-branch)): it must have
+   measured the commit you will release, or one whose later changes cannot affect the result.
 2. **"Regressed since the previous ledger" is `_None._`** in the same file.
 
-If either check fails, do not cut the release. Report which one fails to the user. A month that
+This holds for the tag, not for cutting the branch. If either check fails, do not go on to the tag.
+Report which one fails to the user, with what the last release and rakudo do in the same test. A month that
 misses the gate skips its release.
 
 ## 1. Pick the version by hand
@@ -67,7 +71,7 @@ git log --oneline "$(git describe --tags --abbrev=0 origin/main)"..origin/main
 - **minor:** a new user-visible feature
 - **major:** a breaking change
 
-## 2. Land the version-bump pull request
+## 2. Bump the version on the release branch
 
 ```bash
 V=0.25.0                                   # no `v` prefix
@@ -78,37 +82,39 @@ sed -i -E 's/(mutsu-(syntax|core|compiler) = \{ path = "[^"]+", version = )"=[^"
     Cargo.toml crates/mutsu-core/Cargo.toml crates/mutsu-compiler/Cargo.toml
 cargo update -p mutsu -p mutsu-cli -p mutsu-syntax -p mutsu-core -p mutsu-compiler --offline
 scripts/check-package-size.sh              # pins match, archives under 9 MiB
-# Also move the version in the install examples (docs/release-process.md, step 3).
+# Also move the version in the install examples (docs/release-process.md, "Cut").
 git diff --stat                            # Cargo.toml, the two crate manifests, Cargo.lock, examples
-git commit -am "Release v$V"
+git commit -am "chore(release): v$V"
 git push -u origin "release/v$V"
-gh pr create --title "chore(release): v$V" --body "Bump the version to $V for the v$V release."
-gh pr merge --auto --merge
 ```
 
 The bump touches the workspace version and the exact pins between the four library crates. `crates/mutsu-lsp` is versioned on its own
-(docs/language-server.md). The PR runs full CI, since `Cargo.toml` is a build input, so the
-commit you are about to tag has passed CI. Wait for GitHub to report the PR `MERGED`.
+(docs/language-server.md). A push to the branch starts no CI: run `ci.yml` on it by hand. The version
+reaches `main` when the branch is merged there.
 
-## 3. Push the tag on the merge commit
+## 3. The tag on the head of the release branch
+
+The maintainer pushes the tag from their own machine. Give them these commands with the commit filled
+in, and wait. Check the commit first:
 
 ```bash
-git fetch origin main
-M=$(git rev-parse origin/main)             # the merge commit of the bump PR...
-git show "$M:Cargo.toml" | grep -m1 '^version'   # ...whose Cargo.toml says $V
+git fetch origin main "release/v$V"
+M=$(git rev-parse "origin/release/v$V")
+git show "$M:Cargo.toml" | grep -m1 '^version'          # says $V
+git merge-base --is-ancestor "$M" origin/main && echo "on main"   # the merge PR has landed
+```
+
+```bash
+git fetch origin
 git tag -a "v$V" "$M" -m "Release v$V"
 git push origin "v$V"
 ```
 
-If other PRs merged right after the bump, tag the bump PR's own merge commit, not whatever
-`main` is now. Any commit on `main` whose `Cargo.toml` says `$V` is valid.
+Tag the head of the branch, not the merge commit on `main`: that one has everything else of `main` in
+it, which the sweeps did not measure.
 
-For v2.0 the user chose to push the tag themselves. Then give them these commands with the merge
-commit filled in, and wait.
-
-The push must come from the maintainer's account: a session's `git push`, or the maintainer at
-a terminal. A tag pushed with a workflow's `GITHUB_TOKEN` does not start `release.yml`. The `v*`
-tag ruleset lets only the maintainer create these tags.
+A tag pushed with a workflow's `GITHUB_TOKEN` does not start `release.yml`. The `v*` tag ruleset lets
+only the maintainer create these tags.
 
 ## 4. What the tag sets in motion
 
@@ -158,7 +164,7 @@ The GitHub Release should carry four `mutsu-vX.Y.Z-*.tar.gz` assets plus
 If `verify-tag` fails, the tag is wrong and nothing was published. Delete it
 (`git push origin :refs/tags/vX.Y.Z`), fix the cause, and tag again.
 
-If a later job fails, the bump commit and the tag are already on `main`, and npm or Docker may
+If a later job fails, the tagged commit is already on `main`, and npm or Docker may
 already be published. Decide with the user whether to fix forward with a new patch version or to
 delete and re-push the tag. Do neither silently.
 
@@ -191,7 +197,10 @@ GitHub sorts each PR into a section by its label:
 
 **So keep the `type:` / `type(scope):` PR title convention.** It is the only thing driving both
 the label and the release-note section. A PR titled without a prefix falls through to "Other
-Changes". The bump PR's own `chore(release):` title lands in Maintenance.
+Changes".
+
+Leave the generated notes as they are (user decision, 2026-12-26). Known issues go into
+`docs/releases/vX.Y.md`.
 
 ## One-time infra prerequisites (already done; do not undo)
 

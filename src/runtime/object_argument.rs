@@ -80,7 +80,15 @@ fn object_arg(method: Symbol, at: usize) -> Option<ObjectArg> {
     }
     if crate::sym_in!(
         method,
-        "starts-with" | "ends-with" | "subst" | "subst-mutate" | "match"
+        "starts-with"
+            | "ends-with"
+            | "subst"
+            | "subst-mutate"
+            | "match"
+            | "samecase"
+            | "samemark"
+            | "samespace"
+            | "chomp"
     ) {
         return Some(Needle { any: false });
     }
@@ -97,6 +105,10 @@ fn object_arg(method: Symbol, at: usize) -> Option<ObjectArg> {
         Some(Reads(&["Numeric", "UInt"]))
     } else if crate::sym_in!(method, "roll") {
         Some(Reads(&["Numeric", "Int"]))
+    } else if crate::sym_in!(method, "exp") {
+        Some(Reads(&["Numeric"]))
+    } else if crate::sym_in!(method, "roots") {
+        Some(CoolParameter("$n"))
     } else if crate::sym_in!(method, "rotate") {
         Some(CoolParameter("$rotate"))
     } else if crate::sym_in!(method, "batch") {
@@ -198,6 +210,14 @@ impl Interpreter {
                 {
                     continue;
                 }
+                // `.comb` takes an `Int` for a count.
+                ObjectArg::Matcher
+                    if method == crate::sym!("comb")
+                        && crate::value::numeric_payload::numeric_subclass_payload(arg)
+                            .is_some_and(|number| self.type_matches_value("Int", &number)) =>
+                {
+                    self.number_of_object(arg, &["Int"])?
+                }
                 ObjectArg::Needle { any: true } => self.text_of_object(arg)?,
                 ObjectArg::Needle { any: false } | ObjectArg::Matcher
                     if self.type_matches_value("Cool", arg) =>
@@ -290,7 +310,8 @@ impl Interpreter {
         }
         // A `Real` of the program is an object itself.
         if is_object(&answer) {
-            answer = self.call_reader(&answer, "Int")?;
+            let whole = matches!(readers.last(), Some(&"Int" | &"UInt"));
+            answer = self.call_reader(&answer, if whole { "Int" } else { "Bridge" })?;
         }
         Ok(crate::value::numeric_payload::numeric_subclass_payload(&answer).unwrap_or(answer))
     }

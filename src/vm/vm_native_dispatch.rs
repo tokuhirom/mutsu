@@ -38,6 +38,13 @@ impl Interpreter {
                 Err(e) => return Some(Err(e)),
             }
         }
+        // A role mixed into a number may declare the `Str` that its text
+        // methods read (#24805).
+        if target.is_mixin_value()
+            && let Some(answer) = self.cool_instance_text_via_str(target, method_sym.as_str(), args)
+        {
+            return Some(answer);
+        }
         // Some interpreter rows inspect receiver state before a pure row of
         // the same owner can answer. A declined row leaves the ordinary table
         // lookup untouched; a user declaration still takes precedence.

@@ -154,6 +154,7 @@ pub(super) fn consuming_call(body: &CompiledCode, at: usize) -> Option<usize> {
             | OpCode::LoadNil => held += 1,
             OpCode::ContainerizePair
             | OpCode::DerefContainer
+            | OpCode::DerefResult
             | OpCode::WrapVarRef { .. }
             | OpCode::MarkRwArgRefContext { .. }
             | OpCode::LexImportBuiltinOp { .. } => {}

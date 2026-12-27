@@ -504,7 +504,8 @@ fn split_quotish_words(
             || word.contains('\\')
         {
             let expr =
-                crate::parser::primary::quote_adverbs::process_content_with_flags(word, &flags)?;
+                crate::parser::primary::quote_adverbs::process_content_with_flags(word, &flags)
+                    .map_err(|error| error.within(content, word))?;
             words.push(WordItem::Atom {
                 string: expr,
                 allomorphic: true,

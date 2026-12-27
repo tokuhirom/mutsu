@@ -437,6 +437,7 @@ fn call_arg_kinds(cc: &CompiledCode, is_param_slot: &dyn Fn(u32) -> bool) -> Opt
             OpCode::Itemize
             | OpCode::ItemizeArg
             | OpCode::DerefContainer
+            | OpCode::DerefResult
             | OpCode::ContainerizePair
             | OpCode::ReadonlyParamCell
             | OpCode::ReadonlyParamCellTyped(_) => {

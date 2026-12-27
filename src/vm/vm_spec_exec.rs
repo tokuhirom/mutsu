@@ -757,7 +757,8 @@ impl Interpreter {
                 }
                 *locals.get_mut(usize::from(k))? = stack.pop()?;
             }
-            SOp::Decont => {
+            SOp::DecontResult if stack.peek(0)?.is_parameter_scalar() => {}
+            SOp::Decont | SOp::DecontResult => {
                 let v = stack.peek(0)?.deref_container();
                 stack.set_top(v)?;
             }

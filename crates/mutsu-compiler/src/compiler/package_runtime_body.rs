@@ -180,13 +180,13 @@ impl Compiler {
     // Cost: O(n), n = size of `body`.
     pub(super) fn compile_package_body_stmts(&mut self, body: &[Stmt], has_handler: bool) {
         if has_handler {
-            self.compile_implicit_try_sunk(body);
+            self.compile_implicit_try(body);
             self.code.emit(OpCode::Pop);
             return;
         }
         // The exit phasers run in the body's own scope, whose `my` variables
         // the package keeps for its routines.
-        for stmt in body {
+        for (i, stmt) in body.iter().enumerate() {
             if !matches!(
                 stmt,
                 Stmt::Phaser {
@@ -194,7 +194,9 @@ impl Compiler {
                     ..
                 }
             ) {
-                self.compile_stmt_discarding_value(stmt);
+                // Rakudo drops what the last statement answers without
+                // sinking it (#24815).
+                self.compile_stmt_of_dropped_block(stmt, true, i + 1 == body.len());
             }
         }
         self.compile_exit_phasers(body, PhaserKind::Keep);

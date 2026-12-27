@@ -50,6 +50,16 @@ fn is_glued(rest: &str) -> bool {
         && !rest.starts_with("::")
 }
 
+/// Whether the keyword `name` with a glued `-` behind it is no keyword but a
+/// routine something is subtracted from (`do-1`).
+// Cost: O(1).
+pub(super) fn is_minuend(name: &str, rest: &str) -> bool {
+    rest.starts_with('-')
+        && !rest.starts_with("->")
+        && operand_of(name).is_some()
+        && !crate::parser::stmt::simple::is_declared_symbol_name(name)
+}
+
 /// Refuses the keyword `name` of a statement, a statement prefix or a statement
 /// modifier when no white space follows it. A declared symbol of that name is
 /// no keyword.
@@ -70,10 +80,10 @@ pub(in crate::parser) fn refuse_glued(name: &str, rest: &str) -> Result<(), PErr
 /// that name is no keyword.
 // Cost: O(w + d), w = white space at `rest`, d = the open scopes.
 pub(in crate::parser) fn refuse(name: &str, rest: &str) -> Result<(), PError> {
+    refuse_glued(name, rest)?;
     let Some(operand) = operand_of(name) else {
         return Ok(());
     };
-    refuse_glued(name, rest)?;
     let next = rest.trim_start();
     // `loop 5`: its block, or a `loop (...)` header, comes first.
     if matches!(name, "loop" | "repeat")

@@ -22,6 +22,8 @@ impl Interpreter {
         match rest {
             "Nil" => return Some(Value::NIL),
             "IterationEnd" => return Some(Value::iteration_end()),
+            // The setting's alias of `Match`.
+            "Cursor" => return Some(Value::package(crate::sym!("Match"))),
             _ => {}
         }
         if let Some(term) = Self::core_numeric_term(rest).or_else(|| Self::builtin_enum_variant_value(rest)) {

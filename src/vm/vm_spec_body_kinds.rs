@@ -38,6 +38,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::LocalGet(_)
         | SOp::LocalSet(_)
         | SOp::Decont
+        | SOp::DecontResult
         | SOp::SlipCallee(_)
         | SOp::SlipArg
         | SOp::Nop
