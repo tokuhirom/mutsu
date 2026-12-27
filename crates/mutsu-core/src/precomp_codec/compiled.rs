@@ -146,7 +146,7 @@ fn require_empty(empty: bool, what: &'static str) -> Result<(), EncodeError> {
     }
 }
 
-/// The routine table, sorted by key. Each entry is `key, nested-export flag, body`,
+/// The routine table, sorted by key. Each entry is `key, facts, body`,
 /// the body being the routine's own encoding as a length-prefixed byte string, so a
 /// decoded table can leave a body encoded until something calls the routine
 /// (ADR-12026 §2.2). Each routine is decoded into a fresh table, which mints its own
@@ -163,7 +163,7 @@ impl Encode for CompiledFns {
             // The bytes of a still-encoded body index the table it was read with,
             // not this one, so the body is decoded and written afresh.
             let func = slot.get();
-            func.has_nested_export_plans().encode(encoder)?;
+            crate::compiled_lazy::BodyFacts::of(func).encode(encoder)?;
             super::encode_nested(func.as_ref())?.encode(encoder)?;
         }
         Ok(())
@@ -177,16 +177,12 @@ impl Decode<DecodeCtx> for CompiledFns {
         let mut fns = CompiledFns::default();
         for _ in 0..len {
             let key = Symbol::decode(decoder)?;
-            let nested_exports = bool::decode(decoder)?;
+            let facts = crate::compiled_lazy::BodyFacts::decode(decoder)?;
             let bytes = Vec::<u8>::decode(decoder)?;
             let symbols = decoder.context().symbols.clone();
             fns.insert_lazy(
                 key,
-                Arc::new(crate::compiled_lazy::LazyFn::encoded(
-                    bytes,
-                    symbols,
-                    nested_exports,
-                )),
+                Arc::new(crate::compiled_lazy::LazyFn::encoded(bytes, symbols, facts)),
             );
         }
         Ok(fns)
