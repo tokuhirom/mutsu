@@ -2234,7 +2234,7 @@ pub struct Compiler {
     /// about to be compiled. `compile_expr_anon_sub(_params)` takes it at
     /// entry and stores it on the closure's `CompiledCode`, so a block nested
     /// inside does not inherit it.
-    pending_declarator_doc: Option<crate::decl_doc::DeclDoc>,
+    pending_declarator_doc: crate::decl_doc::DocSlot,
     /// The source text of the WhateverCode closure about to be compiled
     /// (`Expr::WhateverCurry`'s second field); the closure takes it first.
     pending_wc_source: Option<String>,
@@ -3047,7 +3047,7 @@ impl Compiler {
             mint_named_pair: false,
             pending_immutable_topic_block: false,
             pending_topic_site_block: false,
-            pending_declarator_doc: None,
+            pending_declarator_doc: Default::default(),
             decl_in_flight: None,
             lexical_stash_key_filter: None,
             constant_vars: std::collections::HashSet::new(),

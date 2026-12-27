@@ -259,6 +259,8 @@ pub struct SigillessSource {
     pub is_state: bool,
     pub is_our: bool,
     pub form: SigillessForm,
+    /// Where its declarator, or its type, ends.
+    pub declared_at: crate::ast::var_marks::DeclSite,
 }
 
 /// How a sigilless declaration was initialized.

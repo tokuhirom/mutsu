@@ -95,6 +95,9 @@ struct Scope {
     symbols: rustc_hash::FxHashMap<std::borrow::Cow<'static, str>, redeclared::Declared>,
     /// The types it declares, by the name as written.
     types: std::collections::HashMap<String, redeclared_type::DeclaredType>,
+    /// The terms it declares for their package (`our \x`), which a type may
+    /// share the name of.
+    package_terms: HashSet<String>,
     /// The packages it declares with `my`.
     own_packages: HashSet<String>,
     /// The numeric types, with their smileys, of the scalars it declares.
@@ -125,6 +128,7 @@ enum ScopeKind {
 impl Scope {
     fn new(id: u64) -> Self {
         Scope {
+            package_terms: HashSet::new(),
             id,
             declared: HashSet::new(),
             decl_lines: std::collections::HashMap::new(),
