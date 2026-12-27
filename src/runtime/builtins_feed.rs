@@ -66,14 +66,14 @@ impl Interpreter {
     // Cost: O(n + m) plus one operator call per cycled element, n = target
     // length, m = result length.
     pub(crate) fn builtin_hyper_assign_merge(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
-        let current = crate::runtime::value_to_list(args.first().unwrap_or(&Value::NIL));
-        let result = crate::runtime::value_to_list(args.get(1).unwrap_or(&Value::NIL));
+        let current = crate::runtime::value_to_list_for_receiver(args.first().unwrap_or(&Value::NIL));
+        let result = crate::runtime::value_to_list_for_receiver(args.get(1).unwrap_or(&Value::NIL));
         if current.is_empty() || result.len() == current.len() {
             return Ok(Value::array(result));
         }
         let compound = match (args.get(2), args.get(3)) {
             (Some(right), Some(op)) => {
-                let right = crate::runtime::value_to_list(right);
+                let right = crate::runtime::value_to_list_for_receiver(right);
                 (right.len() == result.len()).then(|| (right, op.to_string_value()))
             }
             _ => None,
@@ -97,13 +97,13 @@ impl Interpreter {
     /// `args[0]` is the array after the store, `args[1]` the hyper op's result.
     // Cost: O(m), m = result length.
     pub(crate) fn builtin_hyper_assign_view(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
-        let slots = crate::runtime::value_to_list(args.first().unwrap_or(&Value::NIL));
-        let result = crate::runtime::value_to_list(args.get(1).unwrap_or(&Value::NIL));
+        let slots = crate::runtime::value_to_list_for_receiver(args.first().unwrap_or(&Value::NIL));
+        let result = crate::runtime::value_to_list_for_receiver(args.get(1).unwrap_or(&Value::NIL));
         if slots.is_empty() {
-            return Ok(Value::array(result));
+            return Ok(Value::real_array(result));
         }
         let n = slots.len();
-        Ok(Value::array(
+        Ok(Value::real_array(
             (0..result.len()).map(|i| slots[i % n].clone()).collect(),
         ))
     }

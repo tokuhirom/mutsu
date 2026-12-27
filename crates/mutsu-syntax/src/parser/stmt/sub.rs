@@ -49,9 +49,11 @@ pub use routine_spans::{
 pub use sub_name::unescape_operator_symbol;
 
 // Sub name / operator name parsing (sub_name.rs, op_name.rs).
+pub(in crate::parser) use colonpair_value::awaited_value_error;
 pub use colonpair_value::{
     DEFERRED_NAME_MARK, declared_paren_name, parse_colonpair_paren_value, resolve_deferred_name,
 };
+pub(in crate::parser) use op_name::interpolated_bracket_error;
 pub use op_name::parse_bracket_op_name;
 pub(in crate::parser) use sub_name::after_leading_name_colons;
 pub(super) use sub_name::{

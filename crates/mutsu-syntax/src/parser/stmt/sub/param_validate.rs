@@ -217,6 +217,7 @@ pub fn static_default_type(expr: &Expr) -> Option<String> {
 pub fn literal_value_from_expr(expr: &Expr) -> Option<crate::ast::Literal> {
     match expr {
         Expr::Literal(v) => Some(v.clone()),
+        Expr::Spelled(spelled) => literal_value_from_expr(&spelled.expr),
         Expr::Unary { op, expr, .. } => {
             let inner = literal_value_from_expr(expr)?;
             match op {

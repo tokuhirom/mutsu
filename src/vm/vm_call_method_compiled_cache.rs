@@ -1475,10 +1475,10 @@ impl Interpreter {
         if has_rw_params {
             return;
         }
-        let has_invocant_constraint = method_def
-            .param_defs
-            .iter()
-            .any(|pd| pd.is_invocant && pd.type_constraint.is_some());
+        // `::T $:` binds `T` as `::T $x` does (below).
+        let has_invocant_constraint = method_def.param_defs.iter().any(|pd| {
+            pd.is_invocant && (pd.type_constraint.is_some() || pd.captured_type_name().is_some())
+        });
         let has_complex_params = method_def.param_defs.iter().any(|pd| {
             if pd.is_invocant {
                 return false;
@@ -1504,6 +1504,9 @@ impl Interpreter {
                 || pd.sub_signature.is_some()
                 || pd.outer_sub_signature.is_some()
                 || pd.code_signature.is_some()
+                // `::T $x` also binds `T`, which only the full binder does:
+                // every cached call after the first answered no type for it.
+                || pd.captured_type_name().is_some()
                 // A sigilless raw-capture parameter (`\x`) binds the
                 // ARGUMENT'S OWN CONTAINER, not a copy -- the callee sees
                 // (and can rebind into, e.g. `$!attr := x`) the caller's

@@ -275,7 +275,8 @@ pub fn parse_sub_traits_upto(mut input: &str, limit: Option<usize>) -> PResult<'
             }
             // Parse optional parenthesized trait args: is export(:DEFAULT), is equiv(&prefix:<+>)
             if r.starts_with('(') {
-                let Some((paren_content, after)) = crate::parser::helpers::parenthesized(r) else {
+                let Some((paren_content, after)) = crate::parser::heredoc_timing::parenthesized(r)
+                else {
                     return Err(PError::expected("closing ')' of a trait argument"));
                 };
                 r = after;

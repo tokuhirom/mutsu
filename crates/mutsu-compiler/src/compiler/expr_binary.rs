@@ -234,11 +234,9 @@ impl Compiler {
                 return;
             }
         }
-        if matches!(op, TokenKind::Ident(name) if name == "xx")
-            && let Some(left) = self.lift_thunk_state(left)
-        {
-            return self.compile_expr_binary(expr, &left, op, right);
-        }
+        let is_repetition = matches!(op, TokenKind::Ident(name) if name == "xx");
+        let lifted = is_repetition.then(|| self.lift_thunk_state(left)).flatten();
+        let left = lifted.as_ref().unwrap_or(left);
         if matches!(op, TokenKind::Ident(name) if name == "xx")
             && let Expr::Literal(n_lit) = right
             && let crate::ast::LitView::Int(n) = n_lit.view()

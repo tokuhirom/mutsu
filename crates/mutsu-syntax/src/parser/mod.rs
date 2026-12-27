@@ -130,6 +130,7 @@ pub fn register_rakuast_user_sub_binding(stmt: &crate::ast::Stmt) {
 }
 pub mod forward_code_vars;
 pub mod helpers;
+mod heredoc_timing;
 pub use helpers::split_angle_words;
 pub mod infix_stopper;
 pub mod later_vars;

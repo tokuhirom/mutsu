@@ -53,7 +53,8 @@ impl Compiler {
             Stmt::SubsetDecl { .. } => self.compile_subset_decl(stmt, true),
             // The name of a `my package` is bound in this scope; any other is
             // installed under its qualified name, which a package around it
-            // does not resolve from the name as written.
+            // does not resolve from the name as written, and which a module
+            // still loading cannot look up (`package EXPORT::DEFAULT`).
             Stmt::Package {
                 name, is_my: true, ..
             } => {
