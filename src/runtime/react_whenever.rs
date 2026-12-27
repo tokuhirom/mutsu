@@ -13,6 +13,8 @@ pub(crate) struct ReactSubscription {
     pub done: bool,
     /// When true, split incoming chunks into lines before calling the callback.
     pub is_lines: bool,
+    /// Whether a line goes to the body without its line break.
+    pub line_chomp: bool,
     /// Buffer for incomplete lines (when is_lines is true).
     pub line_buffer: String,
     /// Optional limit on number of emissions (from .head(N))
@@ -80,6 +82,7 @@ impl ReactSubscription {
             quit_callbacks: Vec::new(),
             done: false,
             is_lines: false,
+            line_chomp: true,
             line_buffer: String::new(),
             head_limit: None,
             emit_count: 0,
@@ -538,11 +541,20 @@ impl Interpreter {
             let supply_val = match supply_val.view() {
                 ValueView::Instance { attributes, .. }
                     if attributes.as_map().contains_key(Self::LIVE_RECIPE_KEY)
+                        && Self::wrap_proc_derived_stages(
+                            &attributes.as_map(),
+                            Value::NIL,
+                            Vec::new(),
+                        )
+                        .is_none()
                         && self
                             .async_state
                             .supply_emit_buffer
                             .last()
-                            .is_some_and(|f| f.is_react) =>
+                            .is_some_and(|f| {
+                                f.is_react
+                                    || crate::runtime::supply_live_recipe::recipe_reads_proc(&supply_val)
+                            }) =>
                 {
                     self.instantiate_live_recipe(&supply_val, true)?
                 }
@@ -621,13 +633,17 @@ impl Interpreter {
             } = supply_val.view()
                 && crate::value::supply_class::is_supply_class(class_name)
             {
+                let whenever_tap = |callback| crate::runtime::native_methods::SupplyTap {
+                    of_whenever: true,
+                    ..crate::runtime::native_methods::SupplyTap::new(callback)
+                };
                 if let Some(ValueView::Int(sid)) =
                     attributes.as_map().get(crate::sym!("supply_id")).map(Value::view)
                 {
                     crate::runtime::native_methods::note_whenever_source_registered(sid as u64);
                     crate::runtime::native_methods::register_supply_tap(
                         sid as u64,
-                        callback_with_id.clone(),
+                        whenever_tap(callback_with_id.clone()),
                     );
                 }
                 // Also register on parent for lines supplies
@@ -636,7 +652,7 @@ impl Interpreter {
                 {
                     crate::runtime::native_methods::register_supply_tap(
                         pid as u64,
-                        callback_with_id,
+                        whenever_tap(callback_with_id),
                     );
                 }
             }

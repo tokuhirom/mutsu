@@ -1,6 +1,7 @@
 //! What `Proc::Async.write` / `.print` / `.say` / `.put` answer.
 //!
-//! The returned Promise is kept once the bytes are in the child's stdin pipe
+//! The returned Promise is kept with the number of bytes once they are in the
+//! child's stdin pipe
 //! and broken when they could not be written, as Rakudo does: a child that
 //! closed its stdin early (`head -1`, `grep -q`) breaks it with `broken pipe`,
 //! and a child that has already been reaped with `Cannot write to process
@@ -32,15 +33,13 @@ pub(super) fn write_child_stdin(pid: u32, bytes: &[u8]) -> Value {
                         .map_err(|e| write_error_message(&e))
                 }
                 // `close-stdin` already ran; the bytes have nowhere to go.
-                // TODO: Rakudo breaks this Promise too; its message has not
-                // been measured, so the write is still reported as kept.
-                None => Ok(()),
+                None => Err("Cannot write to process after close-stdin".to_string()),
             },
             Err(_) => Ok(()),
         },
     };
     match outcome {
-        Ok(()) => promise.keep(Value::TRUE, String::new(), String::new()),
+        Ok(()) => promise.keep(Value::int(bytes.len() as i64), String::new(), String::new()),
         Err(message) => promise.break_with(Value::str(message), String::new(), String::new()),
     }
     Value::promise(promise)
