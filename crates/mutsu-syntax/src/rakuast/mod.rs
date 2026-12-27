@@ -110,6 +110,7 @@ mod sigilless_origins;
 mod supply_lower;
 mod will_decl;
 pub use decl_compound_assign::ZIP_ASSIGN;
+pub use supply_lower::SOLE_EMIT_MARK;
 mod decl_tail;
 mod decl_tail_origins;
 mod decl_traits;

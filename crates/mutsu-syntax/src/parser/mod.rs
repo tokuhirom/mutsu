@@ -260,9 +260,6 @@ impl Drop for NestingGuard {
 /// supply-block body after parsing — both for the out-of-scope `whenever` check
 /// and for `CompiledCode::is_supply_block_body`.
 pub const SUPPLY_EMITTER_PREFIX: &str = "__mutsu_supply_emitter_";
-/// The named argument that marks the `emit` of a `supply { emit EXPR }`, whose
-/// block has no other statement.
-pub const SOLE_EMIT_MARK: &str = "__mutsu_sole_emit";
 
 pub use primary::ident::anon_sub::invocant_param_def;
 pub use primary::var::is_known_word_infix;

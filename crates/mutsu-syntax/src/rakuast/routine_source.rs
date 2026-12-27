@@ -383,10 +383,14 @@ pub(super) fn retain(
     Ok(())
 }
 
-/// Give the node of a routine literal the name `anon method NAME` wrote.
-// Cost: O(f), f = fields of the node.
-pub(super) fn name_literal(node: &mut RakuAstNode, name: Option<crate::symbol::Symbol>) {
-    let Some(name) = name else { return };
+/// Give the node of a routine literal its declarator documentation and the
+/// name `anon method NAME` wrote.
+// Cost: O(f + d), f = fields of the node, d = size of the documentation.
+pub(super) fn mark_literal(node: &mut RakuAstNode, traits: &crate::ast::AnonSubTraits) {
+    super::declarator_docs::attach(node, traits.doc());
+    let Some(name) = traits.routine_name() else {
+        return;
+    };
     let name = name_parts::operator_or_identifier(&name.resolve());
     node.fields.splice(
         0..0,

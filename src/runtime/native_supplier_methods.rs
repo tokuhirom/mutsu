@@ -327,7 +327,7 @@ fn supplier_emit_value(args: &[Value]) -> Result<Value, RuntimeError> {
 /// behind the value (`rakuast/supply_lower.rs`).
 // Cost: O(1).
 fn is_sole_emit_mark(arg: &Value) -> bool {
-    matches!(arg.view(), ValueView::Pair(key, _) if key == crate::parser::SOLE_EMIT_MARK)
+    matches!(arg.view(), ValueView::Pair(key, _) if key == crate::rakuast::SOLE_EMIT_MARK)
 }
 
 /// Settle a supplier's state once its `quit` has reached every current

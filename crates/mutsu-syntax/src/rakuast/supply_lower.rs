@@ -10,6 +10,10 @@ use crate::parser::is_user_declared_sub;
 use crate::regex_tree::RegexNode;
 use crate::symbol::Symbol;
 
+/// The named argument that marks the `emit` of a `supply { emit EXPR }`, whose
+/// block has no other statement.
+pub const SOLE_EMIT_MARK: &str = "__mutsu_sole_emit";
+
 static SUPPLY_EMITTER_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 pub(super) fn supply_method_call(body: Vec<Stmt>) -> Expr {
@@ -77,7 +81,7 @@ fn rewrite_supply_body(mut stmts: Vec<Stmt>, emitter_name: &str) -> Vec<Stmt> {
     {
         args.push(Expr::Binary {
             left: Box::new(Expr::Literal(crate::ast::Literal::str(
-                crate::parser::SOLE_EMIT_MARK.to_string(),
+                SOLE_EMIT_MARK.to_string(),
             ))),
             op: crate::token_kind::TokenKind::FatArrow,
             right: Box::new(Expr::Literal(crate::ast::Literal::TRUE)),
