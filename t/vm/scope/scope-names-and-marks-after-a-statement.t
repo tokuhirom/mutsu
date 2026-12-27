@@ -3,7 +3,7 @@ use Test;
 # What a statement leaves behind for the ones after it: the read-only mark
 # of a binding, and the names of an ended block (#25131).
 
-plan 19;
+plan 21;
 
 class Bound {
     my $x;
@@ -74,4 +74,11 @@ is foo.value, 0, 'is that value';
     my @subs;
     for 1, 2 -> $x is copy { sub up { $x++ }; up; @subs.push: { $x++ } }
     is (@subs[0](), @subs[0](), @subs[1]()), (2, 3, 3), 'each run has its own';
+}
+
+{
+    sub clears($x) { undefine $x }
+    dies-ok { clears(1) }, 'undefine of a read-only parameter is refused';
+    sub clears-own(Int $x is copy) { undefine $x; $x }
+    is clears-own(1).raku, 'Int', 'undefine leaves the type object of the variable';
 }

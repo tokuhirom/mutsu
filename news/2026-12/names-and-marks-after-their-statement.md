@@ -7,3 +7,5 @@
   read as a call of the ended block's routine.
 - `for 5 -> $x is copy { sub g { $x++ }; g; say $x }` prints 6. A named routine
   in a block wrote a copy of the block's `is copy` parameter.
+- `sub f($x) { undefine $x }` refuses the read-only parameter, and `undefine` of
+  an own typed variable leaves its type object, in a sub that runs specialized.
