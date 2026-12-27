@@ -47,16 +47,20 @@ impl Interpreter {
     // Cost: O(1) plus the type check of `initial`.
     pub(crate) fn class_level_scalar(
         &mut self,
-        name: &str,
+        (sigil, name): (char, &str),
         decl: &ClassLevelScalar,
         initial: Option<Value>,
     ) -> Result<Value, RuntimeError> {
         let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(Value::NIL));
-        if let Some(constraint) = &decl.type_constraint {
+        let constraint = decl
+            .type_constraint
+            .as_deref()
+            .or((sigil == '&').then_some("Callable"));
+        if let Some(constraint) = constraint {
             crate::value::register_container_constraint_named(
                 &cell,
                 constraint,
-                &format!("$!{name}"),
+                &format!("{sigil}!{name}"),
             );
         }
         if let Some(default) = &decl.is_default {
@@ -88,12 +92,12 @@ impl Interpreter {
             None => None,
         };
         match decl.sigil {
-            '$' => {
+            '$' | '&' => {
                 let mut scalar = decl.scalar.clone();
                 if let Some(constraint) = &mut scalar.type_constraint {
                     *constraint = constraint.replace("::?CLASS", owner);
                 }
-                self.class_level_scalar(name, &scalar, initial)
+                self.class_level_scalar((decl.sigil, name), &scalar, initial)
             }
             '@' => Ok(initial.unwrap_or_else(|| Value::real_array(Vec::new()))),
             '%' => Ok(initial.unwrap_or_else(|| Value::hash(ValueMap::default()))),

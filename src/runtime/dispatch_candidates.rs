@@ -770,6 +770,22 @@ impl Interpreter {
         }
     }
 
+    /// [`Self::effective_dispatch_constraint`] of the parameter `pd`. The type
+    /// of an `@` or `%` parameter is the one of its elements, which the
+    /// argument itself does not tell: `Int() @a` is as narrow as `Int @a`.
+    // Cost: as `effective_dispatch_constraint`.
+    pub(super) fn parameter_dispatch_constraint<'a>(
+        &self,
+        pd: &ParamDef,
+        constraint: &'a str,
+        arg: Option<&Value>,
+    ) -> &'a str {
+        match crate::type_smiley::split_coercion(constraint) {
+            Some((target, _)) if pd.name.starts_with(['@', '%']) => target,
+            _ => self.effective_dispatch_constraint(constraint, arg),
+        }
+    }
+
     /// Pair each dispatch-visible parameter with the argument that would bind
     /// to it (`None` when the call supplies none), so ranking can ask type
     /// questions about the actual argument.

@@ -123,6 +123,31 @@ pub(super) fn insert_own_attribute(attrs: &mut Vec<ClassAttributeDef>, own: Clas
 }
 
 impl Interpreter {
+    /// The type object the `is default(...)` argument `arg` of a role's
+    /// attribute names when the role is composed with `values` for its
+    /// parameters `names`. `None` when the argument is anything else, which
+    /// is left to be evaluated when the default is wanted.
+    // Cost: O(p) parameters, plus the evaluation of the argument.
+    pub(super) fn default_naming_a_type(
+        &mut self,
+        arg: &crate::opcode::DeclTraitArg,
+        names: &[String],
+        values: &[Value],
+    ) -> Option<Value> {
+        if !matches!(arg, crate::opcode::DeclTraitArg::Compiled(_)) {
+            return None;
+        }
+        let saved = self.env.clone();
+        for (name, value) in names.iter().zip(values) {
+            self.env.insert(name.clone(), value.clone());
+        }
+        let default = self.eval_decl_trait_arg(arg);
+        self.env = saved;
+        default
+            .ok()
+            .filter(|value| matches!(value.view(), ValueView::Package(_)))
+    }
+
     /// The candidate of the role `parent` (`I[X, 3]`) that a role with the
     /// parameters `own_params` does, those among the arguments standing as
     /// placeholders. `None` when the placeholders alone do not select one

@@ -2913,6 +2913,19 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         {
             return Ok((r2, expr));
         }
+        // `f == 3` of a routine `f`: the operator stands where rakudo looks for
+        // the first argument.
+        if !is_type_like_name
+            && !is_user_prefix_sub
+            && !name_is_enum_value
+            && !crate::parser::stmt::simple::is_user_declared_value_term(&name)
+            && !crate::parser::stmt::simple::is_imported_value_term(&name)
+            && !crate::parser::term_keywords_shadowable()
+            && (is_user_sub || is_imported_sub || super::listop_head::is_undeclared_listop(&name))
+            && rest.starts_with(char::is_whitespace)
+        {
+            super::infix_after_listop::refuse(r)?;
+        }
         // A type name followed by a bare anonymous sigil that ends at a
         // closing delimiter (`[@ Int @]`, `(Int @)`) is not a call of the
         // type with an anonymous variable: the sigil belongs to what follows

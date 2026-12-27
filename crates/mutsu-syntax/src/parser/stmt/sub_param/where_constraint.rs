@@ -58,25 +58,22 @@ fn parse_one_constraint(input: &str) -> PResult<'_, Expr> {
         // operand of a longer expression (#23182).
         && !block_is_operand(after)
     {
-        let r = after;
-        if stmts_lead_with_whatever(&body) {
-            return Err(malformed_double_closure_error());
-        }
-        return Ok((
-            r,
-            Expr::AnonSub {
-                body,
-                is_rw: false,
-                is_raw: false,
-                is_block: true,
-                doc: Default::default(),
-            },
-        ));
+        let constraint = Expr::AnonSub {
+            body,
+            is_rw: false,
+            is_raw: false,
+            is_block: true,
+            doc: Default::default(),
+        };
+        refuse_double_closure(&constraint)?;
+        return Ok((after, constraint));
     }
     // Parse the constraint without consuming a trailing `=` default value: in a
     // signature `$x where <constraint> = <default>`, the `=` introduces the
     // parameter default, not an assignment to the constraint expression.
-    crate::parser::expr::tighter_than_assignment(r)
+    let (r, constraint) = crate::parser::expr::tighter_than_assignment(r)?;
+    refuse_double_closure(&constraint)?;
+    Ok((r, constraint))
 }
 
 /// Whether an operator or a postfix follows a block, on its line.
@@ -276,103 +273,68 @@ pub fn reserved_twigil(
     (message, error)
 }
 
-/// A `{ ... }` where-constraint is a "malformed double closure" only when its
-/// body would itself curry into a WhateverCode — i.e. when the LEADING term
-/// (leftmost leaf on the left spine) of a statement is a bare `*`. A `*` nested
-/// as a call/method ARGUMENT (`{ .grep: * > 2 }`, `{ $_.map(* + 1) }`) forms its
-/// own inner WhateverCode confined to that argument and does NOT make the block a
-/// WhateverCode, so it must not trip the guard. Matches raku, which SORRYs on
-/// `{ * > 2 }` (leads with `*`) but accepts `{ $_ > * }` / `{ .grep: * > 2 }`.
-pub fn stmts_lead_with_whatever(stmts: &[Stmt]) -> bool {
-    stmts.iter().any(stmt_leads_with_whatever)
-}
-
-// ast-walkers: allow -- a spine: follows the left operand to the leftmost leaf
-fn stmt_leads_with_whatever(stmt: &Stmt) -> bool {
-    match stmt {
-        // `{ * }` returns a `Whatever`: there is nothing to curry.
-        Stmt::Expr(Expr::Whatever | Expr::HyperWhatever) => false,
-        Stmt::Expr(expr)
-        | Stmt::Return(expr)
-        | Stmt::Take(expr, _)
-        | Stmt::Die(expr)
-        | Stmt::Fail(expr) => expr_leads_with_whatever(expr),
-        Stmt::Label { stmt, .. } => stmt_leads_with_whatever(stmt),
-        _ => false,
+/// Refuses a `where` block whose value is a WhateverCode or is decided by one
+/// (`where {* < 5}`, `where {$_ > 0 and * < 5}`): the closure is written twice.
+// Cost: O(n), n = the operators that decide the value of the block.
+pub fn refuse_double_closure(constraint: &Expr) -> Result<(), PError> {
+    let Expr::AnonSub {
+        body,
+        is_block: true,
+        ..
+    } = constraint.peel_parens()
+    else {
+        return Ok(());
+    };
+    let mut statements = body
+        .iter()
+        .filter(|stmt| !matches!(stmt, Stmt::SetLine(..)));
+    match (statements.next(), statements.next()) {
+        (Some(Stmt::Expr(value)), None) if tests_whatever_code(value) => {
+            Err(malformed_double_closure_error())
+        }
+        _ => Ok(()),
     }
 }
 
-/// Walk the LEFT spine (left operand / receiver / base) to the leftmost leaf and
-/// report whether the block *leads* with a `*`. Does NOT descend into argument
-/// lists or right operands — a `*` there is self-contained and forms its own
-/// inner WhateverCode (`{ .grep: * > 2 }`, `{ $_ > * }`).
-///
-/// Currying rewrites the leading `*` in two shapes, both handled here:
-///   `{ * > 2 }`        -> topic-param `Lambda { is_whatever_code }` (the `*` is
-///                        the standalone leading operand; always a double closure)
-///   `{ * > 2 && * < 9 }`-> `AnonSubParams { is_whatever_code, params:[__wc_N] }`
-///                        whose body's leftmost leaf is a `__wc_N` placeholder
-/// vs the accepted `{ $_ > * }`, also `AnonSubParams`, but whose leftmost leaf is
-/// the genuine `$_` (`Var("_")`), not a `__wc_N` placeholder.
-// ast-walkers: allow -- a spine: follows the left operand to the leftmost leaf
-fn expr_leads_with_whatever(expr: &Expr) -> bool {
-    match expr {
-        Expr::Whatever | Expr::HyperWhatever => true,
-        // A curried whatever placeholder reached as the leftmost leaf. Only
-        // reachable pre-ADR-0033 (a build_closure-substituted body); kept as a
-        // belt-and-suspenders match since it is harmless.
-        Expr::Var(name) if name.starts_with("__wc_") => true,
-        // ADR-0033 Phase 1: the parser no longer builds the closure eagerly —
-        // `{ * > 2 }` / `{ * > 2 && * < 9 }` parse to `WhateverCurry` wrapping
-        // the un-curried body, still with literal `Expr::Whatever` leaves.
-        // Recursing into the body walks the same left spine `build_closure`
-        // would have produced a `__wc_N`/`Whatever` leaf from, so this gives
-        // the identical answer without needing the closure to be built.
-        Expr::WhateverCurry(inner, ..) => expr_leads_with_whatever(inner),
-        // Topic-param WhateverCode: only produced by a standalone leading `*`.
-        // Only reachable pre-ADR-0033; see the `WhateverCurry` arm above.
-        Expr::Lambda {
-            is_whatever_code: true,
+/// Whether testing the value of `expr` can test a WhateverCode. The right
+/// operand of `andthen` and its like is called, not tested.
+// ast-walkers: allow -- follows only the operands that decide a value, not
+// what those are made of
+// Cost: O(n), n = the operators that decide the value.
+fn tests_whatever_code(expr: &Expr) -> bool {
+    match expr.peel_parens() {
+        Expr::WhateverCurry(..) => true,
+        Expr::Unary {
+            op: TokenKind::Bang | TokenKind::Question,
+            expr: tested,
             ..
-        } => true,
-        // `__wc_`-param WhateverCode: descend to its body's leftmost leaf, which
-        // is a `__wc_N` placeholder iff the block actually led with `*`. Only
-        // reachable pre-ADR-0033; see the `WhateverCurry` arm above.
-        Expr::AnonSubParams {
-            is_whatever_code: true,
-            body,
+        } => tests_whatever_code(tested),
+        Expr::Ternary {
+            cond,
+            then_expr,
+            else_expr,
             ..
-        } => body.first().is_some_and(stmt_leads_with_whatever),
-        // A smartmatch does not curry a WhateverCode on its left: in
-        // `{ *.all ~~ Int }` the `*.all` is a closure of its own and the
-        // statement is a smartmatch (LLVM's `where {*.all ~~ ...}`). Only a
-        // bare `*` there makes the whole block a WhateverCode.
+        } => [cond, then_expr, else_expr]
+            .into_iter()
+            .any(|part| tests_whatever_code(part)),
         Expr::Binary {
-            op: TokenKind::SmartMatch,
             left,
+            op:
+                TokenKind::AndAnd
+                | TokenKind::AndWord
+                | TokenKind::OrOr
+                | TokenKind::OrWord
+                | TokenKind::SlashSlash
+                | TokenKind::XorXor,
+            right,
             ..
-        } => matches!(left.as_ref(), Expr::Whatever | Expr::HyperWhatever),
-        Expr::Binary { left, .. }
-        | Expr::HyperOp { left, .. }
-        | Expr::MetaOp { left, .. }
-        | Expr::InfixFunc { left, .. } => expr_leads_with_whatever(left),
-        // `todo/tickets/chained-compare-ast-node.md`: `{ * < 2 < 5 }` leads
-        // with `*` in its first operand, same as an ordinary `Binary` left.
-        Expr::ChainedCompare { operands, .. } => expr_leads_with_whatever(&operands[0]),
-        Expr::MethodCall { target, .. }
-        | Expr::HyperMethodCall { target, .. }
-        | Expr::DynamicMethodCall { target, .. }
-        | Expr::HyperMethodCallDynamic { target, .. }
-        | Expr::CallOn { target, .. }
-        | Expr::Index { target, .. }
-        | Expr::MultiDimIndex { target, .. }
-        | Expr::HyperSlice { target, .. } => expr_leads_with_whatever(target),
-        Expr::Unary { expr: inner, .. }
-        | Expr::PostfixOp { expr: inner, .. }
-        | Expr::Itemize(inner)
-        | Expr::Eager(inner)
-        | Expr::Reduction { expr: inner, .. } => expr_leads_with_whatever(inner),
-        Expr::Ternary { cond, .. } => expr_leads_with_whatever(cond),
-        _ => false,
+        } => tests_whatever_code(left) || tests_whatever_code(right),
+        Expr::Binary {
+            left,
+            op: TokenKind::AndThen | TokenKind::NotAndThen | TokenKind::OrElse,
+            ..
+        } => tests_whatever_code(left),
+        // Not every operand has got its marker yet.
+        operand => crate::parser::expr::should_wrap_whatevercode(operand),
     }
 }

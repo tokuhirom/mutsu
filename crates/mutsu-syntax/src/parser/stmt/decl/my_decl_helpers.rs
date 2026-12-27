@@ -277,7 +277,7 @@ pub(super) fn try_dot_twigil_attr<'a>(
     type_constraint: &Option<String>,
     apply_modifier: bool,
 ) -> Result<Option<(&'a str, Stmt)>, PError> {
-    if (matches!(sigil, b'$' | b'&') || is_array || is_hash)
+    if matches!(sigil, b'$' | b'@' | b'%' | b'&')
         && rest.len() > 2
         && rest.as_bytes()[1] == b'.'
         && rest[2..]
@@ -335,6 +335,7 @@ pub(super) fn try_dot_twigil_attr<'a>(
         if let Some(after_where) = keyword("where", after_name) {
             let (after_where, _) = ws(after_where)?;
             let (after_where, clause) = crate::parser::expr::expression_no_assign(after_where)?;
+            crate::parser::stmt::sub_param::where_constraint::refuse_double_closure(&clause)?;
             where_constraint = Some(Box::new(clause));
             after_name = ws(after_where)?.0;
         }

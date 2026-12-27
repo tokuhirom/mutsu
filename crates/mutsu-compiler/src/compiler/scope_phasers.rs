@@ -27,7 +27,8 @@ impl Compiler {
             return f(self);
         }
         let state_reset = self.emit_phaser_state_reset(body, bare);
-        let saved = self.push_dynamic_scope_lexical();
+        let mut saved = self.push_dynamic_scope_lexical();
+        self.open_own_match_var(&mut saved, body);
         f(self);
         self.pop_dynamic_scope_lexical(saved);
         self.patch_nested_block_state_reset(state_reset);
@@ -69,6 +70,10 @@ impl Compiler {
                 // The value outlives the phaser's scope.
                 Stmt::Expr(expr) => {
                     c.with_escape(true, |c| c.with_stmt_root(|c| c.compile_expr(expr)))
+                }
+                // `POST $_ == 5 if $strict`: what the statement answers.
+                Stmt::If { .. } | Stmt::For { .. } | Stmt::Given { .. } => {
+                    c.compile_expr(&Expr::DoStmt(Box::new(last.clone())));
                 }
                 _ => {
                     c.compile_stmt(last);

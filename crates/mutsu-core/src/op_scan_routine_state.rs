@@ -23,7 +23,31 @@ fn names_routine_state(name: &str) -> bool {
     name == "make" || crate::symbol::is_routine_scoped_implicit_var(name)
 }
 
+/// The methods of a string that set the caller's `$/` before 6.e.
+const STRING_MATCH_METHODS: &[&str] = &["match", "subst", "subst-mutate"];
+
 impl CompiledCode {
+    /// Whether `op` calls a method that would set `$/` in a chunk where such a
+    /// method leaves it alone: in 6.e, and behind a hyper operator in every
+    /// revision.
+    // Cost: O(1).
+    pub(crate) fn sets_foreign_match_var(&self, op: &OpCode) -> bool {
+        let sets = |idx: u32| {
+            matches!(self.constants.get(idx as usize).map(Value::view),
+                Some(ValueView::Str(s)) if STRING_MATCH_METHODS.contains(&s.as_str()))
+        };
+        match op {
+            OpCode::HyperMethodCall { name_idx, .. } => sets(*name_idx),
+            OpCode::CallMethod { name_idx, .. } | OpCode::CallMethodMut { name_idx, .. } => {
+                self.blocks_own_match_var && sets(*name_idx)
+            }
+            OpCode::CallMethodDynamic { .. } | OpCode::CallMethodDynamicMut { .. } => {
+                self.blocks_own_match_var
+            }
+            _ => false,
+        }
+    }
+
     /// `(uses_routine_state, sets_routine_state)` for this chunk, see the fields.
     /// Reads are answered from the constant pool: every by-name read of `$/`
     /// or a capture view puts the name there, so the scan never misses one,

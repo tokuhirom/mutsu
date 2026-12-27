@@ -560,6 +560,18 @@ impl Interpreter {
             self.stack.push(resumed);
             return Ok(());
         }
+        // Prefix `~` calls the member's `Str`, which is its name even where
+        // the value has text of its own (`enum E (A => <1>)`).
+        if let ValueView::Enum {
+            key,
+            value: crate::value::EnumValue::Generic(_),
+            ..
+        } = val.view()
+        {
+            let name = Value::str(key.resolve());
+            self.stack.push(name);
+            return Ok(());
+        }
         // Force LazyList before stringification
         if let ValueView::LazyList(_) = val.view() {
             let result = self.try_compiled_method_or_interpret(val, "Str", vec![])?;
