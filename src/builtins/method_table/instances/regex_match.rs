@@ -56,6 +56,14 @@ pub(super) static ROWS: &[MethodRow] = &[
         flags: RowFlags::OWNER_ONLY,
         named: &[],
     },
+    MethodRow {
+        owner: "Match",
+        name: "gist",
+        arity: 1,
+        handler: Handler::Interp(gist_row),
+        flags: RowFlags::OWNER_ONLY,
+        named: &[],
+    },
     row!("raku", raku_row),
     // The numeric and text views of the matched text: what `Cool` gives any
     // value, applied to `Match.Str`, so the answers are the string's own
@@ -382,12 +390,17 @@ pub(crate) fn chunks(attributes: &AttrMap) -> Value {
 fn gist_row(
     interp: &mut crate::runtime::Interpreter,
     target: &Value,
-    _args: &[Value],
+    args: &[Value],
     _named: crate::builtins::method_table::Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
     if !target.is_match_instance() {
         return None;
     }
+    // `.gist($depth)` is the gist of a match that is a capture of another one.
+    let depth = match args.first() {
+        None => 0.0,
+        Some(depth) => crate::runtime::to_float_value(depth)?,
+    };
     let mut died = None;
     let mut own_text = |matched: &Value| {
         let ValueView::Instance { class_name, .. } = matched.view() else {
@@ -404,7 +417,14 @@ fn gist_row(
             }
         }
     };
-    let text = crate::runtime::utils::match_gist_with(target, 0, &mut own_text);
+    // Below -1 there is no indentation left to take away.
+    let level = depth.clamp(-1.0, 10_000.0) as i64;
+    let text = crate::runtime::utils::match_gist_with(target, level.max(0) as usize, &mut own_text);
+    let text = if depth == 0.0 {
+        text
+    } else {
+        format!("=> {text}\n")
+    };
     Some(died.map_or(Ok(Value::str(text)), Err))
 }
 
