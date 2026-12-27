@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use super::stray_closer::{RegexHome, regex_error};
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast::regex_lit::{RegexLit, RegexLitAdverbs};
 use crate::parser::helpers::parenthesized;
 use crate::parser::parse_result::{PError, PResult};
@@ -18,8 +19,38 @@ pub(super) fn validate_regex_pattern_or_perror(
     text: &str,
     home: RegexHome<'_>,
 ) -> Result<(), PError> {
-    crate::parse_hooks::validate_regex(pattern)
+    check_quoted_terms(pattern)
+        .and_then(|()| crate::parse_hooks::validate_regex(pattern))
         .map_err(|error| regex_error(error, written, text, home))
+}
+
+/// The compile error of a `"…"` term of `pattern` with Perl 5's `->` after an
+/// interpolated variable (`/"$x->y"/`), as in a string.
+// Cost: O(n), n = length of `pattern`.
+fn check_quoted_terms(pattern: &str) -> Result<(), ParseFailure> {
+    if !pattern.contains("->") {
+        return Ok(());
+    }
+    let refused = std::cell::RefCell::new(None);
+    crate::regex_qq_atoms::replace_atoms(pattern, |body| {
+        if body.contains("->")
+            && let Err(error) = crate::parser::interpolate_qq_content(body)
+        {
+            refused.borrow_mut().get_or_insert(error);
+        }
+        None
+    });
+    refused.into_inner().map_or(Ok(()), Err)
+}
+
+/// Validate the body of a `token`, `rule` or `regex` declaration at parse time.
+// Cost: the engine's parse of `pattern`.
+pub(in crate::parser) fn validate_rule_body(
+    pattern: &str,
+    has_sym: bool,
+) -> Result<(), ParseFailure> {
+    check_quoted_terms(pattern)?;
+    crate::parse_hooks::validate_regex_declaration(pattern, has_sym)
 }
 
 /// `construct` does not take `adverb`.

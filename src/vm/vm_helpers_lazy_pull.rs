@@ -202,7 +202,7 @@ impl Interpreter {
         // of its own, so reset to empty for the duration (the fallback
         // by-name env read is always correct here, since the gather body's
         // captures are reachable through the scoped/resumed env below).
-        let saved_upvalues = std::mem::take(&mut self.upvalues);
+        let upvalues = std::mem::take(&mut self.upvalues);
 
         // Each gather instance is its own state-variable scope (a fresh block
         // clone per `gather` evaluation): install its id so `state`
@@ -298,6 +298,8 @@ impl Interpreter {
         // Copying them in and the grown collector back out cost O(cached) per
         // pull, which made a one-element-per-iteration consumer quadratic
         // (#10780).
+        let base = saved_locals_base.base();
+        let puller = self.gather_puller(saved_env, Some(upvalues), base);
         let already_cached = if has_prior_state {
             let items = list.cache.lock().unwrap().take().unwrap_or_default();
             let len = items.len();
@@ -306,6 +308,7 @@ impl Interpreter {
                 items,
                 Some(needed),
                 self.control.control_handlers.len(),
+                puller,
             );
             len
         } else {
@@ -314,6 +317,7 @@ impl Interpreter {
                 Vec::new(),
                 Some(needed),
                 self.control.control_handlers.len(),
+                puller,
             );
             0
         };
@@ -453,7 +457,8 @@ impl Interpreter {
         // into an unrelated later loop.
         self.async_state.gather_suspend_pending = false;
         // Collect gather items
-        let items = self.async_state.close_gather(saved_gather_len);
+        let (items, puller) = self.async_state.close_gather(saved_gather_len);
+        let (saved_env, saved_upvalues) = self.gather_puller_state(puller);
 
         // Sync locals back to env, by their pre-interned symbols (this runs
         // once per pull).

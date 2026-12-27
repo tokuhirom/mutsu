@@ -46,6 +46,10 @@ where
             return None;
         }
     };
+    if after_term.starts_with("->") {
+        super::interp_error::refuse(crate::parser::expr::arrow_postfix_error(after_term));
+        return None;
+    }
     // A zen slice (`[]`, `.[]`, `{}`, `<>`) is the whole value, as after an
     // interpolated `@name` / `%name`.
     let zen = ["[]", ".[]", "{}", ".{}", "<>", ".<>"]

@@ -18,6 +18,23 @@ pub(crate) struct GatherCollector {
     /// The puller reads each item as it gets it: a `Proxy` taken is FETCHed
     /// at its `take` (`PullOut::reads_values`).
     pub(crate) reads_values: bool,
+    /// The frame that runs the body.
+    pub(crate) puller: GatherPuller,
+}
+
+/// The activation that pulls a gather, set aside while the body runs in the
+/// gather's own env. No call frame records it, and an exception handler it
+/// installed runs in it ([`crate::runtime::Interpreter::gather_puller_of`]).
+pub(crate) struct GatherPuller {
+    pub(crate) env: crate::env::Env,
+    /// Its upvalues, when the pull set them aside itself.
+    pub(crate) upvalues: Option<Vec<Option<Value>>>,
+    /// Its base on the shared slot stack.
+    pub(crate) base: usize,
+    /// How many call frames there were.
+    pub(crate) depth: usize,
+    /// How many CATCH handlers were active when the pull began.
+    pub(crate) catch_handlers: usize,
 }
 
 impl GatherCollector {
