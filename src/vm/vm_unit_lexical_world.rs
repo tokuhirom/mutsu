@@ -207,6 +207,22 @@ impl Interpreter {
             }
         }
     }
+
+    /// In the captures of the mainline's subs and of the running package's,
+    /// `name` holds `container` in place of the cell `old`.
+    // Cost: O(1), two table probes.
+    pub(super) fn replace_captured_cell(&mut self, name: &str, old: &Value, container: &Value) {
+        let package = self.current_package_sym();
+        self.lexicals.unit_lexicals_write(|table| {
+            for bucket in [crate::runtime::MAINLINE_UNIT_KEY, package.as_str()] {
+                if let Some(slot) = table.get_value_mut(bucket, name)
+                    && slot.same_binding(old)
+                {
+                    *slot = container.clone();
+                }
+            }
+        });
+    }
 }
 
 /// The package key, along `candidate`'s chain, whose bucket holds `name`:

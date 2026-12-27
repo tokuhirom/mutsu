@@ -670,7 +670,7 @@ impl Interpreter {
         if cur.is_nil() && !code.param_locals.contains(&code.locals_sym[slot]) {
             return None;
         }
-        let boxed = cur.into_container_ref();
+        let boxed = self.cell_of_captured_local(Some(code), slot, name, cur.into_container_ref());
         self.locals[slot] = boxed.clone();
         if shadowed {
             // A plain `my` is writable; a parameter's mark cannot be told here.
@@ -706,8 +706,9 @@ impl Interpreter {
         let container = if cur.is_container_ref() {
             cur
         } else {
-            let boxed = cur.into_container_ref();
             let name = sym.resolve();
+            let boxed =
+                self.cell_of_captured_local(Some(code), slot, &name, cur.into_container_ref());
             if !name.starts_with(['@', '%', '&'])
                 && let Some(declared) = self.held_slot_scalar_type(code, slot, &name)
                 && declared != "Mu"
@@ -797,6 +798,7 @@ impl Interpreter {
             return None;
         }
         let boxed = cur.into_container_ref();
+        let boxed = sym.with_str(|name| self.cell_of_captured_local(Some(code), slot, name, boxed));
         self.locals[slot] = boxed.clone();
         if visible {
             sym.with_str(|name| self.decide_captured_local_writable(&boxed, name));

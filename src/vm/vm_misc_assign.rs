@@ -795,17 +795,22 @@ impl Interpreter {
             self.check_scalar_attr_where_on_assign(&name, &val)?;
         }
         let name_sym = Symbol::intern(&name);
-        if matches!(
-            self.env()
-                .get_sym(MetaNs::SigillessReadonly.key(name_sym))
-                .map(Value::view),
-            Some(ValueView::Bool(true))
-        ) && !matches!(
-            self.env()
-                .get_sym(MetaNs::SigillessAlias.key(name_sym))
-                .map(Value::view),
-            Some(ValueView::Str(_))
-        ) {
+        let refused = self.free_term_is_value(&name).unwrap_or_else(|| {
+            matches!(
+                self.env()
+                    .get_sym(MetaNs::SigillessReadonly.key(name_sym))
+                    .map(Value::view),
+                Some(ValueView::Bool(true))
+            )
+        });
+        if refused
+            && !matches!(
+                self.env()
+                    .get_sym(MetaNs::SigillessAlias.key(name_sym))
+                    .map(Value::view),
+                Some(ValueView::Str(_))
+            )
+        {
             return Err(RuntimeError::assignment_ro(None));
         }
         if let Some(source_name) = bind_source {
@@ -1153,6 +1158,30 @@ impl Interpreter {
         Ok(())
     }
 
+    /// Put the argument on the stack, the value of the sigilless term `sym` of
+    /// an enclosing scope, in a cell that says it is no container, as an `is
+    /// rw` parameter asks: the binder would find a same-named term of the
+    /// calling frame by name.
+    // Cost: O(1) for a variable; else as `free_term_is_value`.
+    pub(super) fn seal_term_value_argument(&mut self, sym: Symbol) {
+        if self.free_term_is_value(sym.as_str()) != Some(true) {
+            return;
+        }
+        // What flattens or is consumed (a List, a Map, a Seq, an object of a
+        // List class) would not in a cell.
+        let Some(value) = self
+            .stack
+            .pop_if(|value| value.is_inert_scalar_store_payload())
+        else {
+            return;
+        };
+        let held = value.into_container_ref();
+        if let ValueView::ContainerRef(cell) = held.view() {
+            cell.set_binding_decision(Some(crate::ast::ReadonlyKind::ImmutableValue));
+        }
+        self.stack.push(held);
+    }
+
     pub(super) fn exec_wrap_var_ref_op(
         &mut self,
         code: &CompiledCode,
@@ -1183,6 +1212,38 @@ impl Interpreter {
             return;
         }
         let sym = code.const_sym(name_idx);
+        // A term of an enclosing scope is the container that scope bound. What
+        // takes the argument would find a same-named term of the calling frame
+        // by name.
+        if slot == u32::MAX
+            && sym.as_str().starts_with('\\')
+            && let Some(bound) = self.free_scalar_binding(sym.as_str(), sym)
+        {
+            // A value is what a `:=` or a Pair takes, out of the cell the
+            // read may have handed on.
+            if self.free_term_is_value(sym.as_str()) == Some(true) {
+                if let Some(top) = self.stack.last_mut()
+                    && top.is_container_ref()
+                {
+                    *top = top.deref_container();
+                }
+                return;
+            }
+            let named_here = self
+                .env()
+                .get_sym(sym)
+                .is_some_and(|named| named.same_binding(&bound));
+            if bound.is_container_ref() && !named_here {
+                self.stack.pop();
+                let argument = if super::vm_check_read_only_binding::boxes_bare_object(&bound) {
+                    bound.deref_container()
+                } else {
+                    Self::bound_container(bound)
+                };
+                self.stack.push(argument);
+                return;
+            }
+        }
         // The `$_` of a WhateverCode (`5 => *`) is its own parameter, which the
         // caller's topic source does not describe (#24798).
         let captures_topic = captures_topic && !code.is_whatever_code;

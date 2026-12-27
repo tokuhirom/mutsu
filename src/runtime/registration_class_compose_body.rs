@@ -45,7 +45,7 @@ impl Interpreter {
         declared: &HashSet<String>,
         bound: &HashSet<String>,
     ) {
-        let new_lexicals: Vec<(String, Value)> = self
+        let mut new_lexicals: Vec<(String, Value)> = self
             .env
             .iter()
             .filter_map(|(k, v)| {
@@ -84,6 +84,9 @@ impl Interpreter {
         if new_lexicals.is_empty() {
             return;
         }
+        super::registration_class_body_exit::share_aliased_term_cells(&mut new_lexicals, |key| {
+            self.env.get_sym(key).cloned()
+        });
         self.lexicals.class_body_static_names.write(|t| {
     let marks = t.entry(owner.to_string()).or_default();
     for (bare, _) in &new_lexicals {
