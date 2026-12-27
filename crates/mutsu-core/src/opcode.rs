@@ -5438,6 +5438,11 @@ pub enum OpCode {
     /// the package's lexical store for the time being, where the body's
     /// routines find them (#23667). Stack: `[] → []`.
     ShadowedBodySlots { slots_idx: u32, publish: bool },
+    /// At the start of a block's body: give the `is copy` parameter in this
+    /// slot a cell when a named routine in the block writes it
+    /// (`needs_cell_named_sub`), as a `my` declaration's store does (#25131).
+    /// Stack: `[] → []`.
+    BoxCopiedParam(u32),
     /// Register a package name so it's accessible as a Package value.
     RegisterPackage { name_idx: u32 },
     /// Apply an `is` trait to an already registered type object.

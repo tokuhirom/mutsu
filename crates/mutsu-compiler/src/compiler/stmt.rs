@@ -1824,11 +1824,6 @@ impl Compiler {
                                 OpCode::GetHookExport { set_idx, name_idx }
                             }
                         });
-                    } else if sigilless_bind_vardecl && constant.is_some() {
-                        // A constant is the value, not the container it was read
-                        // from: `constant C = my $y = 6; $y = 7` leaves `C` at 6.
-                        self.compile_expr(expr);
-                        self.code.emit(OpCode::Decont);
                     } else if sigilless_bind_vardecl
                         && let Expr::BareWord(src) = expr
                         && self

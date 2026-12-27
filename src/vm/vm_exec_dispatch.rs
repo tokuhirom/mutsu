@@ -2506,7 +2506,10 @@ impl Interpreter {
                     && name != "_"
                 {
                     match Self::rebound_value_kind(&val) {
-                        Some(kind) => self.lexicals.mark_readonly_sym_with(name_sym, kind),
+                        Some(kind) => {
+                            self.lexicals.mark_readonly_sym_with(name_sym, kind);
+                            val = Self::readonly_value_binding(val, kind);
+                        }
                         None => self.lexicals.unmark_readonly_sym(name_sym),
                     }
                 }
@@ -7389,6 +7392,19 @@ impl Interpreter {
             // Cost: O(s), s = slots listed.
             OpCode::ShadowedBodySlots { slots_idx, publish } => {
                 self.exec_shadowed_body_slots_op(code, *slots_idx, *publish);
+                *ip += 1;
+            }
+            // Cost: O(c), c = names in `needs_cell_named_sub`.
+            OpCode::BoxCopiedParam(slot) => {
+                let idx = *slot as usize;
+                if code
+                    .locals_sym
+                    .get(idx)
+                    .is_some_and(|sym| code.needs_cell_named_sub.contains(sym))
+                {
+                    self.box_decl_local_cell(code, idx);
+                    self.decide_declared_binding_writable(code, idx);
+                }
                 *ip += 1;
             }
             // Cost: O(s), s = slots listed.

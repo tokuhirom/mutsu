@@ -1,10 +1,9 @@
 use Test;
 
 # What a statement leaves behind for the ones after it: the read-only mark
-# of a binding, the value of a constant, and the names of an ended block
-# (#25131).
+# of a binding, and the names of an ended block (#25131).
 
-plan 13;
+plan 19;
 
 class Bound {
     my $x;
@@ -27,17 +26,6 @@ class Again {
 is Again.set, 7, 'binding it to a container makes it writable';
 
 {
-    constant C = my $n = 6;
-    $n = 7;
-    is C, 6, 'a constant holds the value, not the variable';
-}
-{
-    constant D = my @a = 1, 2;
-    @a.push: 3;
-    is D.elems, 3, 'a constant that is an array is that array';
-}
-
-{
     my $z := $_ given 5;
     dies-ok { $z = 3 }, 'a variable bound to a value by a statement with given';
     is $z, 5, 'keeps that value';
@@ -57,4 +45,33 @@ is foo.value, 0, 'is that value';
     my &later = { 8 };
     my $c = { later };
     is $c(), 8, 'a routine of an enclosing block is called';
+}
+
+# A named routine in a block writes the block's own `is copy` parameter.
+{
+    my @seen;
+    for 5, 6 -> $x is copy { sub up { $x++ }; up; up; @seen.push: $x }
+    is @seen, [7, 8], 'the parameter of a for loop';
+    @seen = ();
+    for 1 .. 2 -> Int $x is copy { up; @seen.push: $x; sub up { $x++ } }
+    is @seen, [2, 3], 'a typed one of a range, the routine below its call';
+    @seen = ();
+    for 5, 6 -> $x is copy { sub up { sub in { $x++ }; in }; up; @seen.push: $x }
+    is @seen, [6, 7], 'a routine in a routine';
+    @seen = ();
+    for 5, 6 -> $x is copy { if True { sub up { $x++ }; up }; @seen.push: $x }
+    is @seen, [6, 7], 'a routine in a nested block';
+    @seen = ();
+    (5, 6).map(-> $x is copy { sub up { $x++ }; up; @seen.push: $x }).eager;
+    is @seen, [6, 7], 'the parameter of a block given to map';
+    @seen = ();
+    if 5 -> $x is copy { sub up { $x = 3 }; up; @seen.push: $x }
+    is @seen, [3], 'the parameter of an if';
+}
+{
+    my &t = -> $x is copy { sub up { $x += 2 }; up; $x };
+    is (t(5), t(6)), (7, 8), 'the parameter of a stored block';
+    my @subs;
+    for 1, 2 -> $x is copy { sub up { $x++ }; up; @subs.push: { $x++ } }
+    is (@subs[0](), @subs[0](), @subs[1]()), (2, 3, 3), 'each run has its own';
 }

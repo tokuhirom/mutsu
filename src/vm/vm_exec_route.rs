@@ -364,6 +364,7 @@ impl Interpreter {
             | OpCode::WhileLoop { .. } => self.exec_ops_group_11(code, ip, compiled_fns),
             OpCode::ApplyPackageTrait { .. }
             | OpCode::BlockMagic
+            | OpCode::BoxCopiedParam(..)
             | OpCode::ClaimTypeTraits { .. }
             | OpCode::ExistsEnvIndex(..)
             | OpCode::ExistsExpr
