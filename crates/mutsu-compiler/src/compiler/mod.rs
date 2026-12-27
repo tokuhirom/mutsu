@@ -1088,6 +1088,7 @@ mod topic_choice;
 mod topic_container;
 mod topic_writing_matcher;
 mod topicless_with;
+mod type_body_hides_imports;
 mod typed_scalar_container;
 mod undefine_target;
 mod unit_hidden_names;
@@ -1469,6 +1470,9 @@ pub struct Compiler {
     /// The routines the type body whose methods are being compiled declares
     /// (`body_routine_names`).
     type_body_routine_names: Vec<Symbol>,
+    /// The routines of the type bodies around the code being compiled that hide
+    /// an import (`type_body_hides_imports.rs`).
+    type_body_import_hiders: Vec<Symbol>,
     /// The routines the scopes around this method body or declaration chunk
     /// declare (`own_list_routines.rs`). They only tell what a name means:
     /// calls reach them by name or through `enclosing_lexsubs`.
@@ -2904,6 +2908,7 @@ impl Compiler {
             enclosing_rules: Vec::new(),
             registered_lexsubs: Vec::new(),
             type_body_routine_names: Vec::new(),
+            type_body_import_hiders: Vec::new(),
             outer_routine_names: Vec::new(),
             block_lexical_type_decls: Vec::new(),
             block_lexical_subset_decls: Vec::new(),
