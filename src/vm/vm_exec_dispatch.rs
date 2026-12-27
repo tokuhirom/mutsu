@@ -8755,6 +8755,14 @@ impl Interpreter {
                 self.exec_publish_export_stash_var_op(code, *name_idx);
                 *ip += 1;
             }
+            // Cost: O(n), n = length of the name.
+            OpCode::PublishHidingConstant { name_idx } => {
+                let key = crate::vm::vm_value_helpers::const_str(code, *name_idx).to_string();
+                if let Some(value) = self.stack.pop() {
+                    self.our_table_insert_repeated_term(key, value);
+                }
+                *ip += 1;
+            }
             // Cost: O(|name|).
             OpCode::BindPackageConstant { name_idx, slot } => {
                 let name = crate::vm::vm_value_helpers::const_str(code, *name_idx).to_string();

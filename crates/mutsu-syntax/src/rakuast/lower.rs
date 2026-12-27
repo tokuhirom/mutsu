@@ -3451,6 +3451,7 @@ fn lower_named_call(names: &NameScope, node: &RakuAstNode) -> Result<Expr, Parse
     // (its argument is evaluated once, in boolean context), not a sub call.
     if matches!(name.as_str(), "not" | "so")
         && args.len() == 1
+        && !matches!(&args[0], Expr::Unary { op, .. } if *op == crate::token_kind::TokenKind::Pipe)
         && !super::declared_routines::is_declared(names, &name)
         && !super::declared_routines::is_user_call(node)
     {

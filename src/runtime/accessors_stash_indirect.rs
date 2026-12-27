@@ -176,6 +176,11 @@ impl Interpreter {
         if let Some(rest) = name.strip_prefix("OUR::")
             && !rest.is_empty()
         {
+            if crate::qualified::is_global_package(self.current_package_sym())
+                && let Some(term) = self.repeated_file_scope_term(rest)
+            {
+                return term;
+            }
             let own = Self::qualify_stash_name(&self.current_package(), rest);
             return self.resolve_indirect_type_name(&own);
         }

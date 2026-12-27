@@ -1264,6 +1264,7 @@ pub use hoist_nested_types::{is_plain_value, nested_type_decls};
 pub use method_sub_forms::is_method_sub_form_mark;
 pub use module_variable::{resolve_module_variable, undeclared_scope_variable};
 pub use package_runtime_body::CLASS_LEXICAL;
+pub use repeated_constants::make_repeated_constants_lexical;
 mod late_hoists;
 pub(crate) mod late_writes;
 mod own_list_routines;
@@ -1271,6 +1272,7 @@ mod param_chunks;
 mod readonly_scalar_binds;
 mod rebound_scalars;
 mod regex_qq_thunks;
+mod repeated_constants;
 mod retry_scan;
 mod static_call_args;
 mod stmt;
@@ -1754,6 +1756,9 @@ pub struct Compiler {
     /// it bare, so it resolves through the package's static store
     /// (`package_lexicals`) as it does from the body's methods.
     pub package_body_lexicals: HashSet<String>,
+    /// The constants and sigilless variables of those bodies that are lexicals,
+    /// under the names they are stored by.
+    package_body_terms: HashSet<String>,
     /// The `our` names the package bodies around a class or role body's
     /// chunk declare, in `VarDecl` naming. Each is also a lexical alias of
     /// its package's variable, which a nested body's statement chunk reaches
@@ -2364,6 +2369,9 @@ pub struct Compiler {
     /// This code is compiled inside an `EVAL` unit, at any depth: its compiler
     /// does not see the declarations of the scope the `EVAL` runs in.
     in_eval_lineage: bool,
+    /// The variables that the scopes around the `EVAL` of this unit declare,
+    /// sorted. Empty where the call did not say which scopes those are.
+    outside_eval_names: std::rc::Rc<[String]>,
     /// The sigilless names a `use` in this frame bound to what the module
     /// exports (`bind_block_imported_vars`): fixed once the import ran.
     imported_terms: std::collections::HashSet<String>,
@@ -2478,6 +2486,14 @@ pub struct Compiler {
     /// declared in, so `enclosing_local_names` does not tell which names they
     /// declare. See [`Self::set_detached_from_scopes`].
     detached_from_scopes: bool,
+    /// The `&name` variables of closed blocks whose name means a scope around
+    /// this code since. A bare `name` is a call then, though nothing here says
+    /// that a routine of the name exists.
+    pub(super) closed_code_vars: HashSet<String>,
+    /// What the statement of the `STATEMENT for LIST` being compiled declares.
+    /// The loop body has a scope of its own here, but the names are those of
+    /// the scope around the statement, and stay visible after it.
+    pub(super) modified_statement_names: HashSet<String>,
     /// This code's `@_` is the implicit slurpy the parser synthesized for a
     /// block that reads it, not a declared one, and no read of it has been
     /// compiled yet. rakudo declares the implicit `@_` where it first reads
@@ -2931,6 +2947,7 @@ impl Compiler {
             type_body_method_writes: None,
             type_body_constants: Default::default(),
             package_body_lexicals: HashSet::new(),
+            package_body_terms: HashSet::new(),
             enclosing_package_ours: HashSet::new(),
             package_runtime_our_names: None,
             eval_unit_lax: false,
@@ -3055,6 +3072,7 @@ impl Compiler {
             use_declared_names: std::collections::HashSet::new(),
             in_eval_unit: false,
             in_eval_lineage: false,
+            outside_eval_names: std::rc::Rc::from([]),
             imported_terms: std::collections::HashSet::new(),
             enclosing_imported_terms: std::collections::HashSet::new(),
             eval_outer_term_names: std::collections::HashSet::new(),
@@ -3079,6 +3097,8 @@ impl Compiler {
             enclosing_type_captures: std::collections::HashSet::new(),
             enclosing_local_names: enclosing_names::EnclosingNames::default(),
             detached_from_scopes: false,
+            closed_code_vars: HashSet::new(),
+            modified_statement_names: HashSet::new(),
             implicit_underscore: false,
             given_binds_args: false,
             implicit_named_underscore: false,
@@ -4255,6 +4275,7 @@ impl Compiler {
         sub.in_closure_body |= self.in_closure_body;
         sub.topic_is_outer |= self.topic_is_outer;
         sub.in_eval_lineage |= self.in_eval_lineage;
+        sub.outside_eval_names.clone_from(&self.outside_eval_names);
         sub.type_body_constants = self.visible_type_body_constants();
         self.inherit_imported_terms(sub);
         sub.outer_write_names = std::sync::Arc::clone(&self.outer_write_names);
@@ -4995,6 +5016,9 @@ impl Compiler {
             if let Some(outer_slot) = prev {
                 if outer_slot == u32::MAX {
                     self.local_map.remove(&name);
+                    if name.starts_with('&') {
+                        self.closed_code_vars.insert(name);
+                    }
                 } else {
                     self.local_map.insert(name, outer_slot);
                 }
@@ -5115,7 +5139,25 @@ impl Compiler {
     /// declare it for all this compile can tell.
     // Cost: as `EnclosingNames::contains`.
     fn enclosing_scope_may_declare(&self, name: &str) -> bool {
-        self.detached_from_scopes || self.enclosing_local_names.contains(name)
+        if self.modified_statement_names.contains(name) {
+            return false;
+        }
+        // A statement of a class body is compiled apart from the scopes around
+        // it.
+        self.detached_from_scopes
+            || self.body_statement_unit
+            || self.enclosing_local_names.contains(name)
+            || self
+                .outside_eval_names
+                .binary_search_by(|outside| outside.as_str().cmp(name))
+                .is_ok()
+    }
+
+    /// `names`, sorted, are the variables of the scopes around the `EVAL` of
+    /// this unit.
+    // Cost: O(n), n = the names, which are copied.
+    pub fn seed_outside_eval_names(&mut self, names: &[String]) {
+        self.outside_eval_names = names.into();
     }
 
     /// A block scope closes: record where each name it declared was visible,
@@ -7086,6 +7128,8 @@ impl Compiler {
         let stmts = lexical.as_deref().unwrap_or(stmts);
         let resolved = module_variable::with_module_variable(stmts);
         let stmts = resolved.as_deref().unwrap_or(stmts);
+        let repeated = repeated_constants::as_lexical(stmts);
+        let stmts = repeated.as_deref().unwrap_or(stmts);
         // A unit's own descriptor is minted inside its session, so a cached
         // module's `<unit>` keeps the id a fresh compile gives it
         // (ADR-21159). A nested chunk compiler keeps the descriptor its

@@ -257,6 +257,9 @@ impl Interpreter {
         method: &str,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
+        if method == "ACCEPTS" {
+            return Some(crate::builtins::method_table::collections::nil_own::accepts(self, args));
+        }
         crate::builtins::method_table::invoke_owner(self, &["Nil"], method, args, || Value::NIL)
     }
 }

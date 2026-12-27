@@ -136,6 +136,10 @@ pub struct VarMarks {
     /// Set by the compiler on a `state` variable of an `ENTER` or a `NEXT`
     /// phaser's own block. Not part of [`VarMarks::is_plain`].
     pub state_site: Option<StateSite>,
+    /// Set by the compiler on a `constant` that is compiled as the `my` of its
+    /// scope and stored in its package besides. Not part of
+    /// [`VarMarks::is_plain`].
+    pub in_package_too: bool,
 }
 
 /// A `state` variable that a run of its block does not start afresh. The copies

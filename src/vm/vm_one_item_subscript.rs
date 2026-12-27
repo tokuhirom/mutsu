@@ -306,6 +306,9 @@ impl Interpreter {
         {
             return Ok(());
         }
+        if index.is_some_and(super::vm_var_delete_ops::names_nothing) {
+            return Ok(());
+        }
         let refused = match held.view() {
             ValueView::Uni(_) => true,
             ValueView::Instance { class_name, .. } => {

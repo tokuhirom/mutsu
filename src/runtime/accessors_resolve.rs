@@ -848,26 +848,22 @@ impl Interpreter {
         if bare_name == "?ROUTINE" {
             return self.enclosing_routine_value();
         }
-        // When SETTING:: (or similar) pseudo-packages are present, resolve to
-        // the builtin directly — these refer to the outer setting scope, not
-        // user-defined overrides.
-        // When pseudo-package qualifiers are present (e.g. SETTING::), resolve
-        // to the builtin directly, bypassing user-defined overrides.
+        // `&CORE::name` / `&SETTING::name` is the setting's routine, whatever the
+        // program or an import declares under that name (#25065).
         if has_packages
             && core_visible
-            && Self::is_builtin_function(lookup_name)
             && matches!(leading_pseudo_packages(name).1, Some("CORE" | "SETTING"))
-            && let Some(bound) = self.core_stash_routine(lookup_name)
         {
-            return bound;
-        }
-        if has_packages
-            && core_visible
-            && Self::is_builtin_function(lookup_name)
-            && matches!(leading_pseudo_packages(name).1, Some("CORE" | "SETTING"))
-            && self.user_declares_routine(lookup_name)
-        {
-            return self.core_routine_sub(lookup_name);
+            if let Some(bound) = self.core_stash_routine(lookup_name) {
+                return bound;
+            }
+            if self.user_declares_routine(lookup_name) {
+                return if super::setting_routine_names::is_setting_routine(lookup_name) {
+                    self.core_routine_sub(lookup_name)
+                } else {
+                    Value::NIL
+                };
+            }
         }
         if has_packages && core_visible && Self::is_builtin_function(lookup_name) {
             return Value::routine_parts(crate::sym!("GLOBAL"), Symbol::intern(lookup_name), false);
