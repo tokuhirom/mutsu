@@ -157,8 +157,7 @@ impl Compiler {
     }
 
     /// The closure a `"..."` atom's `body` lowers to: the body read as a qq
-    /// string, as a block over the topic, `$/` when it reads a numbered
-    /// capture, and the variables of the pattern it names. `None` when the body interpolates nothing.
+    /// string, as a block over the topic, `$/` when it reads a capture, and the variables of the pattern it names. `None` when the body interpolates nothing.
     pub(super) fn regex_qq_thunk_expr(atom: &QqAtom) -> Option<Expr> {
         let body = atom.body.as_str();
         let mut expr = crate::parse_dispatch::parse_qq_interpolation(body).ok()?;
@@ -169,8 +168,8 @@ impl Compiler {
         // pass has taken the parse marks (a late-classified bareword, `{ Q }`)
         // off it: the compiler accepts none.
         crate::ast::spelled::strip_parse_marks(&mut expr);
-        let positional = crate::regex_qq_atoms::body_reads_positional_capture(body);
-        if !positional && atom.declared.is_empty() {
+        let reads_match = crate::regex_qq_atoms::body_reads_match_state(body);
+        if !reads_match && atom.declared.is_empty() {
             return Some(Expr::AnonSub {
                 body: vec![Stmt::Expr(expr)],
                 is_rw: false,
@@ -180,7 +179,7 @@ impl Compiler {
             });
         }
         let mut params = vec!["_".to_string()];
-        if positional {
+        if reads_match {
             params.push("/".to_string());
         }
         params.extend(atom.declared.iter().cloned());
