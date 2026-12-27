@@ -169,7 +169,7 @@ pub(crate) fn immutable_result_error(type_name: &str) -> RuntimeError {
 impl Interpreter {
     /// `deepmap`, `duckmap` or `nodemap` of a QuantHash: the block gets each
     /// weight, and the result is a QuantHash of the same type. `None` for any
-    /// other receiver, and for `Set.nodemap`.
+    /// other receiver.
     // Cost: O(n) block calls, n = elements.
     pub(crate) fn map_quanthash_weights(
         &mut self,
@@ -186,9 +186,6 @@ impl Interpreter {
         };
         if how == WeightMap::Duck && !mutable {
             return Some(Err(immutable_result_error(type_name)));
-        }
-        if how == WeightMap::Node && !mutable && type_name == "Set" {
-            return None;
         }
         Some(self.map_weights_of(kind, block, target, how))
     }
@@ -231,6 +228,11 @@ impl Interpreter {
             }
             kept.push(elem);
             mapped.push(result);
+        }
+        // A Set keeps nothing of what `nodemap` stores into its copy.
+        if how == WeightMap::Node && matches!(kind, QuantHashHyper::Set { mutable: false }) {
+            kept.clear();
+            mapped.clear();
         }
         // `Mix.nodemap` keeps the weights as they are, as a `MixHash` does;
         // `Mix.deepmap` stores them as Ints.

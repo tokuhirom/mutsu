@@ -97,6 +97,7 @@ fn isa_arg_name(arg: &Value) -> String {
         ValueView::Package(name) => name.resolve(),
         ValueView::Str(name) => name.to_string(),
         ValueView::Instance { class_name, .. } => class_name.resolve(),
+        ValueView::Array(_, kind) if !kind.is_real_array() => "List".to_string(),
         _ => crate::value::types::what_type_name(arg),
     }
 }

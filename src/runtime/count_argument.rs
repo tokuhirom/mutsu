@@ -213,6 +213,26 @@ fn list_index(target: &Value, arg: &Value) -> Option<Value> {
     crate::builtins::method_table::index_arg::int_of(arg)
 }
 
+/// Whether `value` has the methods of `Int`: `True`, an enum value, `<42>`.
+// Cost: O(1).
+fn is_int(value: &Value) -> bool {
+    match value.view() {
+        ValueView::Int(_) | ValueView::BigInt(_) => true,
+        ValueView::Mixin(inner, _) => is_int(inner),
+        _ => crate::builtins::method_table::index_arg::int_of(value).is_some(),
+    }
+}
+
+/// Whether `target` is a `Seq` or a `Slip`, which has no `AT-POS` and no
+/// `EXISTS-POS` for an index that is no `Int`.
+// Cost: O(1).
+fn is_seq_like(target: &Value) -> bool {
+    matches!(
+        target.deref_container().descalarize().view(),
+        ValueView::Seq(_) | ValueView::HyperSeq(_) | ValueView::RaceSeq(_) | ValueView::Slip(_)
+    )
+}
+
 /// Whether some argument is one a count has to be read from.
 // Cost: O(a) tag probes, a = arguments.
 #[inline]
@@ -428,9 +448,10 @@ impl Interpreter {
             }
             // A class of the program coerces its own arguments.
             let receiver = target.deref_container();
-            let takes_cool = !matches!(receiver.view(), ValueView::Package(_))
+            let takes_cool = (!matches!(receiver.view(), ValueView::Package(_))
+                || method == crate::sym!("head"))
                 // Only `Int.base` has a candidate for a `Cool`.
-                && (method != crate::sym!("base") || matches!(receiver.view(), ValueView::Int(_) | ValueView::BigInt(_)))
+                && (method != crate::sym!("base") || is_int(&receiver))
                 && super::methods_signature_errors::builtin_type_declares(
                     &receiver,
                     method.as_str(),
@@ -479,6 +500,9 @@ impl Interpreter {
                     } else {
                         list_index(target, &args[0])
                     };
+                    if number.is_none() && is_seq_like(target) {
+                        number = self.list_count(method, &args[0])?;
+                    }
                 }
                 number.map(|number| vec![number])
             }
