@@ -705,7 +705,7 @@ impl Interpreter {
         jump_to: usize,
         can_skip: bool,
     ) -> u32 {
-        let scoped_key = self.lexicals.scoped_state_key(base_key);
+        let scoped_key = self.state_store_key(code, base_key);
         let Some(stored) = self.lexicals.get_state_var(scoped_key) else {
             return GUARD_RUN_INIT;
         };

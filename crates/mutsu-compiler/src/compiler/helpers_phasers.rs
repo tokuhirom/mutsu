@@ -372,7 +372,11 @@ impl Compiler {
                 continue;
             }
             if let Stmt::Phaser {
-                kind, body, bare, ..
+                kind,
+                body,
+                bare,
+                spans,
+                ..
             } = stmt
             {
                 if *bare
@@ -412,7 +416,8 @@ impl Compiler {
                 }
                 match kind {
                     PhaserKind::Enter => {
-                        let body = self.mark_phaser_state(body, *bare, false);
+                        let at = Self::phaser_block_start(spans.as_deref());
+                        let body = self.mark_phaser_state(body, *bare, false, at);
                         enter_ph.push(Self::loop_phaser_body(&body, *bare))
                     }
                     PhaserKind::Leave | PhaserKind::Keep | PhaserKind::Undo => {
@@ -420,7 +425,8 @@ impl Compiler {
                     }
                     PhaserKind::First => first_ph.push(Self::loop_phaser_body(body, *bare)),
                     PhaserKind::Next => {
-                        let body = self.mark_phaser_state(body, *bare, true);
+                        let at = Self::phaser_block_start(spans.as_deref());
+                        let body = self.mark_phaser_state(body, *bare, true, at);
                         next_ph.push(Self::loop_phaser_body(&body, *bare))
                     }
                     PhaserKind::Last => last_ph.push(Self::loop_phaser_body(body, *bare)),

@@ -7674,6 +7674,7 @@ impl Compiler {
                 kind: PhaserKind::Enter,
                 body,
                 bare,
+                spans,
                 ..
             } = s
             {
@@ -7685,7 +7686,8 @@ impl Compiler {
                 if !bare && self.emit_block_placeholder_die(body) {
                     continue;
                 }
-                let body = &self.mark_phaser_state(body, *bare, false);
+                let at = Self::phaser_block_start(spans.as_deref());
+                let body = &self.mark_phaser_state(body, *bare, false, at);
                 if last_is_enter && i == last_idx {
                     self.compile_phaser_body_value(body, *bare);
                     self.code.emit(OpCode::PushEnterResult);

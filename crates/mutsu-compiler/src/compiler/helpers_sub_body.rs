@@ -514,7 +514,7 @@ impl Compiler {
             sub_compiler.code.patch_block_pre_end(idx);
             let mut body_main: Vec<Stmt> = Vec::new();
             // Collect all ENTER phaser bodies for potential value production
-            let mut enter_bodies: Vec<(Vec<Stmt>, bool)> = Vec::new();
+            let mut enter_bodies: Vec<(Vec<Stmt>, bool, u32)> = Vec::new();
             // The routine's plain declarations exist before its ENTER phasers
             // run, so a phaser may assign them (`is_enter_hoistable_decl`).
             let routine_has_enter = body.iter().any(|s| {
@@ -539,9 +539,11 @@ impl Compiler {
                         kind: PhaserKind::Enter,
                         body: enter_body,
                         bare,
+                        spans,
                         ..
                     } => {
-                        enter_bodies.push((enter_body.clone(), *bare));
+                        let at = Self::phaser_block_start(spans.as_deref());
+                        enter_bodies.push((enter_body.clone(), *bare, at));
                     }
                     Stmt::Phaser {
                         kind:
@@ -570,9 +572,9 @@ impl Compiler {
                     ..
                 })
             ) && !sink_last_expr;
-            for (i, (enter_body, bare)) in enter_bodies.iter().enumerate() {
+            for (i, (enter_body, bare, at)) in enter_bodies.iter().enumerate() {
                 let is_last_enter = i == enter_bodies.len() - 1;
-                let enter_body = &sub_compiler.mark_phaser_state(enter_body, *bare, false);
+                let enter_body = &sub_compiler.mark_phaser_state(enter_body, *bare, false, *at);
                 if is_last_enter && last_is_enter {
                     sub_compiler.compile_phaser_body_value(enter_body, *bare);
                     sub_compiler.code.emit(OpCode::PushEnterResult);
@@ -1885,10 +1887,12 @@ impl Compiler {
                     kind: PhaserKind::Enter,
                     body: ph_body,
                     bare,
+                    spans,
                     ..
                 } = stmt
                 {
-                    let ph_body = &sub_compiler.mark_phaser_state(ph_body, *bare, false);
+                    let at = Self::phaser_block_start(spans.as_deref());
+                    let ph_body = &sub_compiler.mark_phaser_state(ph_body, *bare, false, at);
                     if last_is_enter && i == enter_last_idx {
                         sub_compiler.compile_phaser_body_value(ph_body, *bare);
                         sub_compiler.code.emit(OpCode::PushEnterResult);

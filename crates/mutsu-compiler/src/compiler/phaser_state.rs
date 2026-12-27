@@ -16,15 +16,24 @@ use crate::ast::var_marks::{StateSite, VarMarks};
 use crate::ast_visit::{VisitMut, walk_expr_mut, walk_stmt_mut};
 
 impl Compiler {
+    /// Where the block of a phaser starts in its source, `u32::MAX` for one
+    /// nobody wrote.
+    // Cost: O(1).
+    pub(super) fn phaser_block_start(spans: Option<&crate::ast::parsed::BlockSpans>) -> u32 {
+        spans.map_or(u32::MAX, |spans| spans.span.from)
+    }
+
     /// The statements of `body`, the body of an `ENTER` (`per_loop` unset) or
     /// of a loop's `NEXT` (`per_loop` set). Its block's own `state` variables
-    /// are marked, and a `once` in it becomes one.
+    /// are marked, and a `once` in it becomes one. `at` is where the block starts
+    /// ([`Self::phaser_block_start`]).
     // Cost: O(n), n = size of `body`.
     pub(super) fn mark_phaser_state(
         &mut self,
         body: &[Stmt],
         bare: bool,
         per_loop: bool,
+        at: u32,
     ) -> Vec<Stmt> {
         let mut body = body.to_vec();
         if bare {
@@ -48,10 +57,23 @@ impl Compiler {
             _ => (&mut body, false),
         };
         if Self::stmts_declare_state(own) {
+            // The phaser of a term was not written as a statement, but the first
+            // statement of its block says where it is.
+            let at = if at == u32::MAX {
+                own.iter()
+                    .find_map(|stmt| match stmt {
+                        Stmt::SetLine(_, span) => Some(span.from),
+                        _ => None,
+                    })
+                    .unwrap_or(at)
+            } else {
+                at
+            };
             let mut marker = MarkSites {
                 next: &mut self.tmp_counter,
                 per_loop,
                 guarded: false,
+                at,
             };
             for stmt in own.iter_mut() {
                 marker.visit_stmt_mut(stmt);
@@ -123,8 +145,8 @@ impl Compiler {
     pub(super) fn state_var_key(&self, name: &str, marks: &VarMarks, offset: usize) -> Symbol {
         match marks.state_site {
             None => super::compile_session::state_key(&self.current_package, name, offset),
-            Some(StateSite { id, per_loop, .. }) => {
-                super::compile_session::phaser_state_key(&self.current_package, name, id, per_loop)
+            Some(site) => {
+                super::compile_session::phaser_state_key(&self.current_package, name, site)
             }
         }
     }
@@ -136,6 +158,8 @@ struct MarkSites<'a> {
     per_loop: bool,
     /// Whether the walk is under a statement modifier.
     guarded: bool,
+    /// Where the phaser's block starts.
+    at: u32,
 }
 
 impl MarkSites<'_> {
@@ -147,6 +171,7 @@ impl MarkSites<'_> {
             id,
             per_loop: self.per_loop,
             guarded: self.guarded,
+            at: self.at,
         }
     }
 }
