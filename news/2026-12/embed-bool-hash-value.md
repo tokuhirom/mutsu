@@ -10,8 +10,11 @@ A Hash holds a Bool in an item container, and the conversion that turns a
 result into a `RakuValue` read through a container cell but not through an
 item container, so the value fell to the arm for types the host has no form
 for. The conversion now reads through an item container wherever it meets one:
-`%( a => True )`, a Hash filled by assignment, a nested Hash, and `$[1, 2]` or
-`$%( … )` as an element or as the whole result all arrive as the value held.
+`%( a => True )`, a Hash filled by assignment, a nested Hash, a subscript of
+one (`%h<a>`) and `$(True)` all arrive as the Bool held.
+
+An itemized Array or Hash (`$[1, 2]`, `$%( … )`) already arrived as a List or
+a Hash, as the whole result and as an element; that is unchanged.
 
 `tests/embed_api.rs` pins each of these forms
 (`an_itemized_value_arrives_as_what_it_holds`).
