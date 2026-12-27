@@ -994,9 +994,46 @@ impl Interpreter {
         // empty one: this caller owns no `CompiledFns` of its own to offer.
         let empty_fns = CompiledFns::default();
         let fns = cf.compiled_fns.as_deref().unwrap_or(&empty_fns);
+        // A plain positional signature takes the light entry, under the guards
+        // `compile_and_call_function_def` gives it.
+        if self.routine_def_call_is_light(def, &cf, &args) {
+            return self.call_compiled_function_positional_light(
+                &cf,
+                &args,
+                fns,
+                (def.name.as_str(), def.name),
+                None,
+                site,
+            );
+        }
         // `def.package` / `def.name` are already interned: neither the `&str`
         // view nor a re-intern inside the callee is needed (#7766).
         self.call_compiled_function_named(&cf, args, fns, def.package, def.name, site)
+    }
+
+    /// Whether [`Self::call_routine_def_at`] may bind `args` on the
+    /// positional light path. No caller code is at hand, so a call that would
+    /// alias a caller's variable (`is rw`) is refused.
+    // Cost: O(p + a), p = parameters, a = arguments.
+    fn routine_def_call_is_light(
+        &mut self,
+        def: &crate::ast::FunctionDef,
+        cf: &CompiledFunction,
+        args: &[Value],
+    ) -> bool {
+        let unit = self.io.unit_of_source_sym(cf.source_file_sym());
+        let name = def.name.as_str();
+        (unit == self.current_unit || self.module.unit_is_settled_loaded_module(unit))
+            && self.is_positional_light_call_eligible_where(
+                cf,
+                name,
+                Self::positional_light_argc(args),
+                args,
+                None,
+                super::vm_call_eligibility::LightBindTrust::None,
+            )
+            && !loan_env!(self, routine_is_test_assertion_by_name(name, args))
+            && !self.routine_is_wrapped_mut(name)
     }
 
     /// Check if a function name is handled by the interpreter's Rust code
