@@ -326,6 +326,8 @@ impl Interpreter {
                     // except one whose match is the `$/` the body sees.
                     || (pd.where_constraint.is_some()
                         && !(WHERE_TRUSTED && !pd.where_is_regex_match()))
+                    // An only method's `method m("a")`: the binder compares.
+                    || (pd.literal_value.is_some() && !method_def.is_multi)
                     || pd.sub_signature.is_some()
                     || pd.outer_sub_signature.is_some()
                     || pd.code_signature.is_some()

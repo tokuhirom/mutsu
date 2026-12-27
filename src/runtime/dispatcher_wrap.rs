@@ -200,6 +200,40 @@ impl Interpreter {
         Ok(chain.last().map(|(_, wrapper)| wrapper.clone()))
     }
 
+    /// Run the body of `def`, the only method `owner` declares as `method`, on
+    /// `invocant`: its wrappers stay out.
+    // Cost: O(m), m = the invocant's MRO length, plus the body.
+    fn run_method_object_body(
+        &mut self,
+        owner: Symbol,
+        method: &str,
+        def: crate::runtime::MethodDef,
+        invocant: Value,
+        args: &[Value],
+    ) -> Result<Value, RuntimeError> {
+        let attributes = match invocant.view() {
+            ValueView::Instance { attributes, .. } => attributes.to_map(),
+            _ => Default::default(),
+        };
+        let class = self.dispatch_owner_name(&invocant).to_string();
+        self.push_method_samewith_context(owner.as_str(), method, args, Some(invocant.clone()));
+        let run = self.run_resolved_method_compiled_or_treewalk(
+            &class,
+            owner.as_str(),
+            method,
+            def,
+            attributes,
+            args.to_vec(),
+            Some(invocant.clone()),
+        );
+        self.dispatch.pop_method_samewith_context();
+        let (result, updated) = run?;
+        if let ValueView::Instance { attributes, .. } = invocant.view() {
+            attributes.commit_attrs(updated);
+        }
+        Ok(result)
+    }
+
     /// A direct call (`$m($obj, ...)`) of a `Method` object whose own cell
     /// carries a wrap chain (ADR-21055 M1): run that chain around the
     /// object's candidate. The object's chain is its own -- a `.clone`'s
@@ -218,8 +252,7 @@ impl Interpreter {
         }
         let cell = method_object_cell(attrs)?;
         cell.method_owner()?;
-        let chain = cell.wrappers()?;
-        let outermost = chain.last()?.1.clone();
+        let chain = cell.wrappers().filter(|chain| !chain.is_empty());
         let (Some(ValueView::Str(owner)), Some(ValueView::Str(method))) = (
             attrs.get("__mutsu_lookup_class").map(Value::view),
             attrs.get("__mutsu_lookup_method").map(Value::view),
@@ -239,6 +272,20 @@ impl Interpreter {
             .clone();
         let owner = Symbol::intern(owner.as_str());
         let method = method.to_string();
+        let Some(chain) = chain else {
+            // A clone without wrappers of a method that has some
+            // (`$m.WRAPPERS[*-1]`): the body, where a call by name would run
+            // the wrappers of the declaration.
+            if def.is_multi
+                || def.routine_cell.same(&cell)
+                || def.routine_cell.wrappers().is_none_or(|w| w.is_empty())
+                || !self.type_matches_value(owner.as_str(), &invocant)
+            {
+                return None;
+            }
+            return Some(self.run_method_object_body(owner, &method, def, invocant, rest));
+        };
+        let outermost = chain.last()?.1.clone();
         self.push_method_samewith_context(owner.as_str(), &method, rest, Some(invocant.clone()));
         if let Err(e) = self.push_wrapped_method_dispatch_frame(
             owner.as_str(),

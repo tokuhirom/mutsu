@@ -34,7 +34,7 @@ use crate::regex_tree::{RegexExtension, RegexNode};
 use crate::symbol::Symbol;
 use std::collections::{HashMap, HashSet};
 
-use super::{conditional, unit_exports};
+use super::{conditional, operators, unit_exports};
 use super::names::{bare_name, is_term_decl, term_name};
 
 /// The lexical scope of one statement list below the unit's top level.
@@ -348,15 +348,17 @@ impl<'u> Scan<'u> {
     }
 
     /// Note a read of the routine `name` as a value (`&name`), where it is a
-    /// plain identifier.
+    /// plain identifier or an operator the setting does not have.
     // Cost: O(l), l = length of the name.
     fn record_code_var(&mut self, name: &str) {
-        if !self.bail
-            && name.starts_with(|c: char| c.is_alphabetic() || c == '_')
-            && name
-                .chars()
-                .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '\''))
-        {
+        let plain = || {
+            name.starts_with(|c: char| c.is_alphabetic() || c == '_')
+                && name
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '\''))
+        };
+        let foreign_operator = || operators::is_operator(name) && !operators::is_core_operator(name);
+        if !self.bail && (plain() || foreign_operator()) {
             self.code_vars.push((name.to_string(), self.line));
         }
     }
@@ -827,7 +829,7 @@ impl<'ast> Visit<'ast> for Scan<'_> {
         }
         // `&name` names the routine `name` as a value: rakudo rejects an
         // undeclared one at CHECK time like a call (`say &nosuch` is
-        // "Undeclared routine"). Only a plain identifier: `&infix:<+>`,
+        // "Undeclared routine"). Only a plain identifier or an operator:
         // `&?ROUTINE`, `&*dyn` and `&Pkg::name` resolve otherwise.
         if let Expr::CodeVar(name) = expr {
             self.record_code_var(name);

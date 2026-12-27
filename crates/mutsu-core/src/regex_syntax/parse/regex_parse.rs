@@ -764,6 +764,10 @@ pub fn rewrite_tilde_tokens(
             while k < tokens.len() && is_ws_like_token(&tokens[k]) {
                 k += 1;
             }
+            // `'(' ~ ')' <.ws>`: with nothing after it, it is the content.
+            if k == tokens.len() && k > j + 1 {
+                k -= 1;
+            }
             if k >= tokens.len() {
                 return Ok(tokens);
             }
@@ -863,6 +867,12 @@ pub fn try_collapse_alternation_to_charclass(alt_patterns: &[RegexPattern]) -> O
             return None;
         }
         match &token.atom {
+            // A called `<.alpha>` ends what `|` measures, a class with it in
+            // does not.
+            RegexAtom::CharClass(class) if matches!(&class.items[..], [ClassItem::NamedBuiltin(n)] if n == "alpha") =>
+            {
+                return None;
+            }
             RegexAtom::CharClass(class) if !class.negated => {
                 merged_items.extend(class.items.iter().cloned());
             }

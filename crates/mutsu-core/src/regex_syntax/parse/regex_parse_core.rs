@@ -3136,7 +3136,21 @@ impl RegexParser<'_> {
                                 // answers the CLOSER, which differs from the opener
                                 // for every Unicode pair.
                                 let mut quote: Option<char> = None;
+                                let mut open_parens = 0usize;
                                 while let Some(ch) = chars.next() {
+                                    if quote.is_none()
+                                        && let Some(len) =
+                                            crate::regex_code_nested::angle_metachar_len(
+                                                ch,
+                                                chars.clone(),
+                                                angle_depth,
+                                                &mut open_parens,
+                                            )
+                                    {
+                                        inner.push(ch);
+                                        inner.extend(chars.by_ref().take(len - 1));
+                                        continue;
+                                    }
                                     if ch == '\\' {
                                         // Keep an escaped char (and its backslash)
                                         // literally so an escaped delimiter (`\>`,
@@ -5372,9 +5386,13 @@ impl RegexParser<'_> {
             };
             // The name records a builtin subrule CALL (`<alpha>`, `<after x>`),
             // bare or under a sigil alias (`$<a>=<alpha>`, where the builtin
-            // name is the secondary capture) -- see `subrule_call_capture`.
+            // name is the secondary capture) -- see `subrule_call_capture`. An
+            // angle alias on a class (`<x=[0..9]>`) is a call in Rakudo too.
             let subrule_call_capture = secondary_named.is_some()
+                || (primary_is_user_alias && user_alias_is_angle)
                 || (!primary_is_user_alias && pending_builtin_named_capture.is_some());
+            // `$<alpha>=<alpha>` files one capture.
+            let secondary_named = secondary_named.filter(|name| user_alias.as_ref() != Some(name));
             let primary_named = user_alias.or_else(|| pending_builtin_named_capture.take());
             // A proto-token candidate's `<sym>` expansion marks its capture
             // name (`SYM_LITERAL_CAPTURE_MARK`); a written alias cannot.
@@ -5439,7 +5457,9 @@ impl RegexParser<'_> {
             // wrapping group below. Builtin subrules like `<alpha>`/`<digit>`
             // parse as a `CharClass` atom but set a `secondary_named` capture, so
             // that presence is what distinguishes them from a raw `<[a..z]>`.
+            // `@<x>=(\d)?` matches at most once and stays a single Match.
             let force_list_capture = user_alias_is_array
+                && !matches!(quant, RegexQuant::ZeroOrOne)
                 && (matches!(atom, RegexAtom::CaptureGroup(_) | RegexAtom::Named(_))
                     || secondary_named.is_some()
                     || aliased_subrule_call);

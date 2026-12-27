@@ -290,14 +290,20 @@ impl Interpreter {
                     super::super::regex_helpers::count_capture_groups(&program.toks[tok as usize]);
                 levels.edit(|s| s.fold_quantified(regs[pos_base as usize], stride, true));
             }
-            // Cost: O(p + n), p = the padding slots, n = the alternation's
+            // Cost: O(p + n), p = the alternation's slots, n = its
             // list-valued names; O(1) when it has neither.
             RxOp::AltTail {
                 alt,
                 pos_base,
                 suppress_padding,
             } => {
-                let taken = levels.top().caps().positional.len() - regs[pos_base as usize];
+                let pos_base = regs[pos_base as usize];
+                let taken = levels.top().caps().positional.len() - pos_base;
+                let flags = &program.alts[alt as usize].positional;
+                // An enclosing quantifier folds the slots into lists itself.
+                if !suppress_padding && levels.top().has_unlisted_slot(pos_base, flags) {
+                    levels.edit(|s| s.list_slots(pos_base, flags));
+                }
                 if let Some(delta) =
                     alternation_tail_delta(&program.alts[alt as usize], taken, suppress_padding)
                 {

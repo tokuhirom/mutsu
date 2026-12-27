@@ -4,6 +4,7 @@
 
 use std::collections::HashSet;
 
+use super::operators;
 use super::scan::Scan;
 
 impl Scan<'_> {
@@ -19,10 +20,24 @@ impl Scan<'_> {
         }
         let saved_line = self.line;
         for (name, line) in code_vars {
-            let declared_somewhere = self.declared.contains(&name)
-                || self.body_routines.contains(&name)
-                || self.frames.iter().any(|f| f.routines.contains(&name));
-            if !declared_somewhere {
+            let declared_somewhere = |name: &str| {
+                self.declared.contains(name)
+                    || self.body_routines.contains(name)
+                    || self.frames.iter().any(|f| f.routines.contains(name))
+            };
+            if operators::is_operator(&name) {
+                // What it may be a metaoperator of can also come from outside
+                // the unit, where only the name itself is asked about.
+                let from_outside = self.eval
+                    || !self.loaded_uses.is_empty()
+                    || !self.conditional_uses.is_empty();
+                let layered = || operators::is_made_of(&name, &|base| base != name);
+                if !operators::is_made_of(&name, &declared_somewhere)
+                    && !(from_outside && layered())
+                {
+                    self.calls.push((name, line));
+                }
+            } else if !declared_somewhere(&name) {
                 self.line = line;
                 self.record_call(&name);
             }
