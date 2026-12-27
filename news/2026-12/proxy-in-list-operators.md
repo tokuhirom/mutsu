@@ -9,3 +9,6 @@ treat the Proxy as one item.
 `my $r := %h<a>`, a write to the clone's element also changed `%h`.
 The same goes for `$pair.clone`, while a cloned `List` keeps the containers it is
 made of.
+
+The warning about an undefined operand of a hyper operator names the variable:
+`@a »+» $p` says "Use of uninitialized value $p of type Any in numeric context".
