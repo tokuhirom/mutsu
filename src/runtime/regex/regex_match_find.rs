@@ -175,6 +175,29 @@ impl Interpreter {
         found
     }
 
+    /// Whether `:ratchet` is in force where `pattern` ends, as `:!r` and `:r`
+    /// written in it leave it. A last atom that matches nothing carries it.
+    // Cost: O(n), n = the length of the pattern (one parse).
+    fn regex_ends_ratcheted(&mut self, pattern: &str) -> bool {
+        let Some(probe) = self.parse_regex_for_match(&format!("{pattern}\n<?>")) else {
+            return false;
+        };
+        let mut level: &RegexPattern = &probe;
+        while let Some(last) = level.tokens.last() {
+            match &last.atom {
+                RegexAtom::Alternation(branches)
+                | RegexAtom::SequentialAlternation(branches)
+                | RegexAtom::Conjunction(branches)
+                    if !branches.is_empty() =>
+                {
+                    level = &branches[branches.len() - 1];
+                }
+                _ => return last.ratchet,
+            }
+        }
+        false
+    }
+
     // Cost: O(n + r log r) plus engine work, n = chars of `text`, r = matches
     // kept; one MatchTarget shared by every match.
     fn regex_match_captures_impl(
@@ -191,6 +214,10 @@ impl Interpreter {
         // `:ov` looks for the next match one past where the last one starts,
         // which a `<(` moves: `"abc" ~~ m:ov/. <( ./` finds `b` alone.
         let overlapping = canonical_only && !skip_covered;
+        // `:ex` backtracks into the regex for the next match, the scan for a
+        // start included, and one that ends under `:ratchet` has thrown its
+        // backtrack points away: it has only the first match.
+        let first_only = !canonical_only && self.regex_ends_ratcheted(pattern);
         let pkg = self.current_package_sym();
         let target = MatchTarget::new(text);
         let _target_scope = super::regex_helpers::MatchTargetScope::enter(target.clone());
@@ -269,6 +296,9 @@ impl Interpreter {
                         last_stripped_end = end;
                     }
                     out.push(caps);
+                    if first_only {
+                        return out;
+                    }
                     if canonical_only {
                         break;
                     }
@@ -315,6 +345,9 @@ impl Interpreter {
                     last_end = caps.to;
                 }
                 out.push(caps);
+                if first_only {
+                    return out;
+                }
                 if canonical_only {
                     break;
                 }

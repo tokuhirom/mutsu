@@ -160,7 +160,7 @@ pub fn token_decl_scoped(input: &str, scoped: bool) -> PResult<'_, Stmt> {
         pattern = inject_separator_ws(&pattern);
     }
     if is_ratchet {
-        pattern = format!(":ratchet {pattern}");
+        pattern = crate::regex_source_scan::behind_adverbs(":ratchet ", &pattern);
     }
     let kind_word = if is_rule {
         "rule"
