@@ -117,6 +117,7 @@ impl Interpreter {
         let left = left.deitemize_element();
         let right = right.deitemize_element();
         Self::unhandled_failure_error(&right)?;
+        self.read_unread_seq(&left)?;
         // A Seq at the end is a list like any other, once it has been read.
         let right = if right.is_seq_value() {
             self.read_unread_seq(&right)?;
