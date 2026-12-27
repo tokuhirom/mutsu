@@ -27,7 +27,7 @@ plan 6;
     proto sub picky(|) {*}
     multi sub picky(Str $x) { $x }
     my $n = 1; throws-like { picky($n) }, X::Multi::NoMatch,
-        message => /'none of these signatures matches'/,
+        message => /'none of these signatures match'/,
         'a proto with candidates still reports the signatures';
     is picky('ok'), 'ok', 'and dispatches to a matching one';
 }

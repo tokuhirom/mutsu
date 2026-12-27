@@ -123,7 +123,7 @@ impl Interpreter {
         if let Some(ref e) = own_emitter {
             self.async_state.active_supply_emitters.push(e.clone());
         }
-        let tap_result = self.call_supply_callback(tap_cb.clone(), vec![v.clone()]);
+        let tap_result = self.call_sunk_supply_callback(tap_cb.clone(), vec![v.clone()]);
         if own_emitter.is_some() {
             self.async_state.active_supply_emitters.pop();
         }

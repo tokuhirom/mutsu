@@ -58,7 +58,7 @@ impl Compiler {
             self.compile_stmt(&Stmt::Block(body.to_vec()));
         } else {
             for s in body {
-                self.compile_stmt_sunk(s);
+                self.compile_stmt_of_sunk_block(s);
             }
         }
         self.code.emit(OpCode::CheckPhaserEnd);
@@ -135,6 +135,23 @@ impl Compiler {
     // Cost: O(s), s = the block's statements.
     pub(super) fn needs_phaser_block_scope(stmts: &[Stmt]) -> bool {
         Self::has_inline_scope_phasers(stmts) && !Self::has_catch_or_control(stmts)
+    }
+
+    /// Whether `stmt` is an `if`, `with`, `given` or bare block with neither
+    /// handlers nor phasers of its own, whose value a loop body's `KEEP` and
+    /// `UNDO` judge.
+    // Cost: O(s), s = the statements of its blocks.
+    fn is_plain_block_stmt(stmt: &Stmt) -> bool {
+        let plain = |body: &[Stmt]| !Self::has_catch_or_control(body) && !Self::has_phasers(body);
+        match stmt {
+            Stmt::If {
+                then_branch,
+                else_branch,
+                ..
+            } => plain(then_branch) && plain(else_branch),
+            Stmt::Given { body, .. } | Stmt::Block(body) => plain(body),
+            _ => false,
+        }
     }
 
     /// Whether a block inlined into its enclosing code (a bare block, an
@@ -645,6 +662,7 @@ impl Compiler {
         let exit_guard =
             (!next_ph.is_empty() || !early_exit_ph.is_empty()).then(|| Stmt::LoopExitGuard {
                 label: label.map(str::to_string),
+                body_handles: Self::has_catch_or_control(&body_main),
                 next_ph: next_ph.clone(),
                 exit_ph: early_exit_ph,
             });
@@ -761,6 +779,14 @@ impl Compiler {
                             target_is_sigilless: false,
                         });
                     }
+                    // A trailing `if`, `with`, `given` or bare block has the
+                    // value of the block that ran.
+                    block if Self::is_plain_block_stmt(block) => loop_body.push(Stmt::Assign {
+                        name: cap_var,
+                        expr: Expr::DoStmt(Box::new(block.clone())),
+                        op: AssignOp::Assign,
+                        target_is_sigilless: false,
+                    }),
                     other => {
                         loop_body.push(other.clone());
                         loop_body.push(Stmt::Assign {

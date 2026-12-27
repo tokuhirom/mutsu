@@ -35,7 +35,7 @@ impl Interpreter {
         ignore_case: bool,
     ) -> VarInterpTarget {
         let val = self
-            .interpolated_regex_value(val.unwrap_or(Value::NIL));
+            .asserted_regex_value(val.unwrap_or(Value::NIL));
         let is_regex = matches!(
             val.view(),
             ValueView::Regex(_) | ValueView::RegexWithAdverbs(_)
@@ -133,7 +133,7 @@ impl Interpreter {
         Some(crate::runtime::methods_signature_errors::make_no_match_error_with_message(
             format!(
                 "Cannot resolve caller INTERPOLATE_ASSERTION(Match:D: {type_name}:U, BOOTInt, \
-                 BOOTInt, BOOTInt, BOOTInt, PseudoStash:D); none of these signatures matches:\n    \
+                 BOOTInt, BOOTInt, BOOTInt, PseudoStash:D); none of these signatures match:\n    \
                  (Match $:: Associative:D, $, $, $, $, $, *%_)\n    \
                  (Match $:: Iterable:D \\var, int \\im, int \\monkey, int \\s, $, \\context, *%_)\n    \
                  (Match $:: Mu:D \\var, int \\im, int \\monkey, $, $, \\context, *%_)"

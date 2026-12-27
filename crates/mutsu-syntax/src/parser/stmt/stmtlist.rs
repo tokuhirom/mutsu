@@ -953,7 +953,13 @@ fn stmt_list_inner(
                     if r_ws.starts_with([')', ']']) {
                         return Err(stray_closer(r_ws, allow_mainline_capture));
                     }
-                    stmt_list_inner(r_ws, false, false, true)?;
+                    // Another pair of terms further on is not reached.
+                    match stmt_list_inner(r_ws, false, false, true) {
+                        Err(error) if !crate::parser::second_term::is_second_term(&error) => {
+                            return Err(error);
+                        }
+                        _ => {}
+                    }
                     return Err(PError::fatal_at(
                         "Confused. Two terms in a row".to_string(),
                         crate::parser::second_term::start_of(r_ws),

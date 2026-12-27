@@ -287,6 +287,10 @@ impl Interpreter {
             self.types.core_scalar_name_subset = true;
         }
         let canonical = Symbol::intern(&canonical);
+        if is_my && crate::native_types::is_core_native_type_name(name) {
+            crate::runtime::cow_table_mut(&mut self.types.own_native_type_names)
+                .insert(Symbol::intern(name));
+        }
         if !self.qualified_identity_binding_is_redundant(name, canonical.as_str()) {
             self.env
                 .insert(name.to_string(), Value::package(canonical));

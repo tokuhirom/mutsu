@@ -654,6 +654,19 @@ impl RuntimeError {
     pub fn is_next(&self) -> bool {
         self.control == Some(Control::Next)
     }
+    /// A `next` for the innermost loop. One with a label names a loop of the
+    /// source, so the block of a `.map` or a `.grep` lets it pass.
+    pub fn is_own_next(&self) -> bool {
+        self.is_next() && self.label.is_none()
+    }
+    /// A `last` for the innermost loop: see [`Self::is_own_next`].
+    pub fn is_own_last(&self) -> bool {
+        self.is_last() && self.label.is_none()
+    }
+    /// A `redo` for the innermost loop: see [`Self::is_own_next`].
+    pub fn is_own_redo(&self) -> bool {
+        self.is_redo() && self.label.is_none()
+    }
     /// `succeed` control signal (leave the enclosing `when`/`given`).
     pub fn is_succeed(&self) -> bool {
         self.control == Some(Control::Succeed) && self.exception.is_none()

@@ -60,6 +60,11 @@ impl Interpreter {
             }
             return self.compiled_mut_resolved_dispatch(target_name, target, method_sym, args);
         }
+        if self.rule_shadows_core_method(&target, method_sym)
+            && let Some(result) = self.try_internal_grammar_token(&target, method_sym, &args)?
+        {
+            return Ok(result);
+        }
         let method: &str = method_sym.as_str();
         // Decode the receiver's type-object symbol once. The type-object guards
         // below (construction, built-in class methods) are all gated on a
@@ -286,7 +291,9 @@ impl Interpreter {
         // Native built-in class method (mut path twin of the above).
         if let Some(class_name) = package_sym
             && let Some(result) = crate::runtime::Interpreter::try_native_builtin_class_method(
-                class_name, method, &args,
+                self.class_method_owner(class_name, method),
+                method,
+                &args,
             )
         {
             self.dispatch.method_dispatch_pure = true;

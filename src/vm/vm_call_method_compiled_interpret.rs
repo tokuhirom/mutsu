@@ -49,6 +49,11 @@ impl Interpreter {
         {
             return result;
         }
+        if self.rule_shadows_core_method(&target, method_sym)
+            && let Some(result) = self.try_internal_grammar_token(&target, method_sym, &args)?
+        {
+            return Ok(result);
+        }
         self.try_compiled_method_or_interpret_inner(target, method_sym, args)
     }
 
@@ -301,7 +306,9 @@ impl Interpreter {
         // through the interpreter's class-method dispatch.
         if let Some(class_name) = package_sym
             && let Some(result) = crate::runtime::Interpreter::try_native_builtin_class_method(
-                class_name, method, &args,
+                self.class_method_owner(class_name, method),
+                method,
+                &args,
             )
         {
             self.dispatch.method_dispatch_pure = true;

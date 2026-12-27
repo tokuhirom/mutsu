@@ -270,6 +270,9 @@ impl Interpreter {
         {
             return result;
         }
+        if method == "CALL-ME" && Self::is_regex_like_value(&target) {
+            return Err(super::refused_argument::regex_called_directly(&args));
+        }
         if matches!(method, "CALL-ME" | "Range")
             && let Some(result) = self.enum_type_call_or_range(&target, method, &args)
         {
@@ -532,6 +535,9 @@ impl Interpreter {
         {
             return Ok(Value::str(rendered));
         }
+        if let Some(answer) = self.scalar_subclass_answer(&target, method, &args) {
+            return answer;
+        }
         if self.delegates_to_array_storage(&target, method)
             && let ValueView::Instance {
                 class_name,
@@ -539,8 +545,8 @@ impl Interpreter {
                 ..
             } = target.view()
         {
-            if let Some(own) = Self::positional_subclass_as_list(&target, method, &args) {
-                return Ok(own);
+            if let Some(own) = self.positional_subclass_own_answer(&target, method, &args) {
+                return own;
             }
             if let Some(number) =
                 self.number_by_own_elems(&target, class_name.as_str(), method, &args)

@@ -20,6 +20,23 @@ impl RegexParseHost for Interpreter {
         self.resolve_token_defs(name).is_some()
     }
 
+    // Cost: `defines_token`'s without lexical rules, else one registry walk.
+    fn has_rule_method(&self, name: &str) -> bool {
+        if !crate::runtime::lexical_tokens::lexical_tokens_exist() {
+            return self.defines_token(name);
+        }
+        let _hidden = crate::runtime::lexical_tokens::hide_lexical_tokens(true);
+        !self
+            .resolve_token_defs_in_pkg(name, Interpreter::current_package_sym(self))
+            .is_empty()
+    }
+
+    // Cost: O(c), c = the candidates' total pattern length.
+    fn rule_method_patterns_in_pkg(&self, name: &str, pkg: Symbol) -> Vec<StaticTokenPattern> {
+        let _hidden = crate::runtime::lexical_tokens::hide_lexical_tokens(true);
+        Interpreter::resolve_token_patterns_static_in_pkg(self, name, pkg)
+    }
+
     fn has_proto_token_in_pkg(&self, name: &str, pkg: Symbol) -> bool {
         Interpreter::has_proto_token_in_pkg(self, name, pkg)
     }
@@ -66,7 +83,7 @@ impl RegexParseHost for Interpreter {
     }
 
     fn regex_routine_as_regex_value(&self, value: Value) -> Value {
-        Interpreter::interpolated_regex_value(self, value)
+        Interpreter::asserted_regex_value(self, value)
     }
 
     fn listed_regex_value(&self, value: Value) -> Value {

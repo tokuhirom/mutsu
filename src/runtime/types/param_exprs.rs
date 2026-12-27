@@ -36,7 +36,10 @@ impl Interpreter {
             return Err(missing_chunk(pd, "where clause"));
         };
         if !chunks.where_inline_predicate {
-            return self.eval_param_chunk(chunk, record_free_var_writes);
+            // A routine's result may be a read-only `Scalar`.
+            return self
+                .eval_param_chunk(chunk, record_free_var_writes)
+                .map(Value::into_deref);
         }
         // A WhateverCode body is one expression over `$_` that declares
         // nothing; unless it assigns a free variable (whose write the

@@ -17,6 +17,30 @@ fn binds_element_containers(callback: &Value) -> bool {
     })
 }
 
+/// Make the unread grep stage `pipe` answer the form `adverb` names (`:k`,
+/// `:kv`, `:p`), with the positions of its source. False for a stage whose
+/// matcher takes several elements at a time.
+// Cost: O(1), one lock.
+fn number_grep_stage(pipe: &Value, adverb: &GrepAdverb) -> bool {
+    let ValueView::LazyList(list) = pipe.view() else {
+        return false;
+    };
+    let Some(spec) = list.lazy_pipe.as_ref() else {
+        return false;
+    };
+    let mut spec = spec.lock().unwrap_or_else(|e| e.into_inner());
+    if spec.adaptor.is_some() {
+        return false;
+    }
+    spec.index_transform = match adverb {
+        GrepAdverb::V => None,
+        GrepAdverb::K => Some(crate::value::IndexTransform::Keys),
+        GrepAdverb::Kv => Some(crate::value::IndexTransform::Kv),
+        GrepAdverb::P => Some(crate::value::IndexTransform::Pairs),
+    };
+    true
+}
+
 impl Interpreter {
     /// `.grep`. With `:k`, `:kv` or `:p` the matcher runs over the whole list
     /// when the answer is first read, as rakudo's does; not at the call.
@@ -158,6 +182,28 @@ impl Interpreter {
             return Ok(pipe);
         }
 
+        // An adverbed grep of a source that may not end numbers the elements as
+        // the stage pulls them; one that ends is read whole.
+        if !matches!(grep_adverb, GrepAdverb::V)
+            && let ValueView::LazyList(list) = target.view()
+        {
+            if (list.is_lazy_infinite() || list.draws_on_open_source())
+                && let Some(func) = args.first().cloned()
+                && let group = self.routine_group(&func)
+                && let Some(pipe) = crate::runtime::methods_collection::make_lazy_pipe(
+                    target.clone(),
+                    func,
+                    true,
+                    group,
+                )
+                && number_grep_stage(&pipe, &grep_adverb)
+            {
+                return Ok(pipe);
+            }
+            let items = self.force_lazy_list_bridge(&list)?;
+            return self.eval_grep_with_adverb(args.first().cloned(), items, &grep_adverb);
+        }
+
         match target.view() {
             ValueView::Package(class_name) if class_name == crate::sym!("Supply") => Err(RuntimeError::new(
                 "Cannot call .grep on a Supply type object",
@@ -285,9 +331,9 @@ impl Interpreter {
                                         }
                                         break 'redo_item;
                                     }
-                                    Err(e) if e.is_redo() => continue 'redo_item,
-                                    Err(e) if e.is_next() => break 'redo_item,
-                                    Err(e) if e.is_last() => {
+                                    Err(e) if e.is_own_redo() => continue 'redo_item,
+                                    Err(e) if e.is_own_next() => break 'redo_item,
+                                    Err(e) if e.is_own_last() => {
                                         return grep_adverb.transform_result(
                                             Value::array(result),
                                             &result_indices,

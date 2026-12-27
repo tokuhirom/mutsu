@@ -183,6 +183,8 @@ pub(crate) fn values(target: &Value, _args: &[Value]) -> Option<Result<Value, Ru
         ValueView::Seq(body) if body.is_gather_source() || body.is_map_grep_source() => {
             Some(Ok(target.clone()))
         }
+        // `List.values`, which a Slip inherits.
+        ValueView::Slip(items) => Some(Ok(Value::seq(items.to_vec()))),
         _ => Some(Ok(Value::array_with_kind(
             crate::gc::Gc::new(crate::value::ArrayData::new(
                 crate::runtime::utils::value_to_list(target),
@@ -310,6 +312,18 @@ pub(crate) fn antipairs(target: &Value, _args: &[Value]) -> Option<Result<Value,
     )))
 }
 
+/// `X::Pairup::OddNumber`: a key is left without a value.
+// Cost: O(1).
+pub(crate) fn odd_pairup_error() -> RuntimeError {
+    let msg = "Odd number of elements found for .pairup()";
+    let mut attrs = std::collections::HashMap::new();
+    attrs.insert("message".to_string(), Value::str(msg.to_string()));
+    let ex = Value::make_instance(crate::sym!("X::Pairup::OddNumber"), attrs);
+    let mut err = RuntimeError::new(format!("X::Pairup::OddNumber: {msg}"));
+    err.exception = Some(Box::new(ex));
+    err
+}
+
 /// `Any.pairup`: a `Pair` element is kept, any other element takes the next
 /// one as its value; an odd element left over is `X::Pairup::OddNumber`.
 // Cost: O(e), e = elements.
@@ -329,20 +343,15 @@ fn pairup(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>
         if matches!(
             items[i].view(),
             ValueView::Pair(..) | ValueView::ValuePair(..)
-        ) {
+        ) || crate::builtins::map_hash_coerce::subclass_pair(&items[i]).is_some()
+        {
             pairs.push(items[i].clone());
             i += 1;
         } else if i + 1 < items.len() {
             pairs.push(Value::value_pair(items[i].clone(), items[i + 1].clone()));
             i += 2;
         } else {
-            let msg = "Odd number of elements found for .pairup()";
-            let mut attrs = std::collections::HashMap::new();
-            attrs.insert("message".to_string(), Value::str(msg.to_string()));
-            let ex = Value::make_instance(crate::sym!("X::Pairup::OddNumber"), attrs);
-            let mut err = RuntimeError::new(format!("X::Pairup::OddNumber: {msg}"));
-            err.exception = Some(Box::new(ex));
-            return Some(Err(err));
+            return Some(Err(odd_pairup_error()));
         }
     }
     Some(Ok(Value::seq(pairs)))
@@ -374,6 +383,17 @@ pub(crate) fn invert(target: &Value, args: &[Value]) -> Option<Result<Value, Run
     // A `Capture` is `self.list`: its positionals.
     if let ValueView::Capture { positional, .. } = target.view() {
         return invert(&Value::array(positional.to_vec()), args);
+    }
+    // An object that `is Pair` inverts as the pair it is.
+    if let ValueView::Array(items, _) = target.view()
+        && items
+            .iter()
+            .any(|item| crate::builtins::map_hash_coerce::subclass_pair(item).is_some())
+    {
+        let pairs = items.iter().map(|item| {
+            crate::builtins::map_hash_coerce::subclass_pair(item).unwrap_or_else(|| item.clone())
+        });
+        return invert(&Value::array(pairs.collect()), args);
     }
     if let Some(result) = super::list::invert(target, args) {
         return Some(result);

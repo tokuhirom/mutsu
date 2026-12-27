@@ -199,22 +199,24 @@ impl Interpreter {
     }
 }
 
-/// The number an end that is an object of a class derived from `Int`, `Num`,
-/// `Rat` or `FatRat` counts as.
+/// The number or the string an object of a class that is one holds.
 // Cost: O(1).
-pub(super) fn number_of_subclass(end: &Value) -> Option<Value> {
-    crate::value::numeric_payload::numeric_subclass_payload(end)
-        .filter(|number| !matches!(number.view(), ValueView::Complex(..)))
+pub(super) fn held_end(end: &Value) -> Option<Value> {
+    end.plain_instance_class()?;
+    crate::value::numeric_payload::native_base_payload(end).filter(|held| {
+        held.is_str_value()
+            || crate::value::types::is_built_in_number(held)
+                && !matches!(held.view(), ValueView::Complex(..))
+    })
 }
 
-/// The ends a range shows other than it computes with: allomorphs, and
-/// objects of a class derived from a number type. `None` when there is none,
-/// which is told from the tags.
+/// The allomorphs among the ends a range is built from; `None` when there is
+/// none, which is told from the tags.
 // Cost: O(1).
 fn written_ends(left: &Value, right: &Value) -> Option<(Option<Value>, Option<Value>)> {
     let written = |end: &Value| {
         end.as_mixed_in_number()
-            .or_else(|| number_of_subclass(end).map(|_| end.clone()))
+            .or_else(|| held_end(end).map(|_| end.clone()))
     };
     let ends = (written(left), written(right));
     (ends.0.is_some() || ends.1.is_some()).then_some(ends)
@@ -309,8 +311,7 @@ pub(super) fn settled_range(
         ValueView::Mixin(inner, _) if crate::value::types::is_built_in_number(inner) => {
             runtime::coerce_to_numeric(end)
         }
-        ValueView::Instance { .. } => number_of_subclass(&end).unwrap_or(end),
-        _ => end,
+        _ => held_end(&end).unwrap_or(end),
     };
     with_written_ends(
         plain_range(number(left), number(right), excludes_min, excludes_max),
@@ -395,6 +396,11 @@ pub(super) fn scalarize_range_endpoint(value: Value) -> Value {
         }
         ValueView::Instance { .. } if value.is_match_instance() => {
             return runtime::coerce_to_numeric(Value::str(value.to_string_value()));
+        }
+        // An object that is a number or a string (`class V is Int`) counts as
+        // the one it holds (#24805).
+        ValueView::Instance { .. } if let Some(held) = held_end(&value) => {
+            return held;
         }
         ValueView::Array(..)
         | ValueView::Slip(..)

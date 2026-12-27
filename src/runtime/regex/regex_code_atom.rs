@@ -619,7 +619,7 @@ impl Interpreter {
             &matched_so_far,
             case,
         )?;
-        let parsed = self.parse_regex(&source)?;
+        let parsed = self.with_object_texts(|me| me.parse_regex(&source))?;
         Some((parsed, scope))
     }
 

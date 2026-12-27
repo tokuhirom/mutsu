@@ -91,6 +91,7 @@ impl Interpreter {
                     // A Range renders its endpoints' gist: an object endpoint
                     // (`0..^$real-object`) needs dispatch for it.
                     ValueView::GenericRange { start, end, .. } => {
+                        let (start, end) = value.range_shown_ends((start, end));
                         collection_contains_instance_seen(start, seen, depth + 1)
                             || collection_contains_instance_seen(end, seen, depth + 1)
                     }

@@ -58,6 +58,7 @@ impl Interpreter {
             | OpCode::DeitemizeForBind
             | OpCode::DeitemizeZen
             | OpCode::DerefContainer
+            | OpCode::DerefResult
             | OpCode::Div
             | OpCode::EnterPointyTopic
             | OpCode::ExitPointyTopic
@@ -108,6 +109,7 @@ impl Interpreter {
             | OpCode::ContainerEqNamed { .. }
             | OpCode::EvalSite(..)
             | OpCode::FlattenSlurpy
+            | OpCode::ForAccessorItem(..)
             | OpCode::ListOfVariable { .. }
             | OpCode::MarkAccessorRefContext
             | OpCode::MarkArrayShareSource(..)

@@ -1159,7 +1159,6 @@ pub mod frame_lexical_routines;
 mod gather_body;
 mod given_topic_slot;
 mod given_when_ladder;
-
 mod helpers;
 mod helpers_ast_utils;
 mod helpers_block_inline;
@@ -1272,7 +1271,7 @@ mod stmt_synthetic;
 mod subscript_target;
 mod subset_decl;
 mod subst_thunk;
-mod sunk_clause_regex;
+pub mod sunk_tail;
 mod take_stmt;
 mod temp_method;
 mod term_constants;
@@ -1898,6 +1897,15 @@ pub struct Compiler {
     /// throws, a failed `shell` dies and a user `sink` method runs. Unset for
     /// an `EVAL`, a REPL line and a routine body, whose tail is their value.
     pub unit_tail_sinks: bool,
+    /// The next statement compiled ends a block that answers a value, or the
+    /// body of a loop that does: what it drops is not sunk (#24815).
+    /// `compile_stmt` takes the flag for its own statement.
+    pub(super) unsunk_tail: bool,
+    /// The block body this unit is compiled from ends in a loop, which a `Nil`
+    /// the runtime appended follows: the block's answer.
+    pub block_ends_in_loop: bool,
+    /// [`Self::unsunk_tail`] of the statement being compiled.
+    pub(super) stmt_unsunk: bool,
     /// Whether the unit is one statement of a class or role body. The body goes
     /// on after it, so a tail block or branch keeps a scope of its own: inlined
     /// as a unit's tail is, its `my $q` would write the body's `$q` (#23622).
@@ -2351,6 +2359,9 @@ pub struct Compiler {
     /// (`my $f = 10`) does run the assignment. Tracked here so the VarDecl
     /// compiler can suppress the reset for the bare-redeclaration case.
     my_vars_current_scope: std::collections::HashSet<String>,
+    /// Names the current scope's own `my` declares by binding (`my $x := …`,
+    /// `my \x = …`), which are not in `my_vars_current_scope`.
+    bound_vars_current_scope: std::collections::HashSet<String>,
     /// The part of `my_vars_current_scope` whose own declaration, written with
     /// no `:=`, has been compiled: a second `my` of the name in this scope is
     /// an assignment to that same variable.
@@ -2556,6 +2567,10 @@ pub struct Compiler {
     /// consumes it so the emitted `TryCatch` is marked as a bare-block
     /// callframe. Other `compile_try` callers (e.g. `try { }`) leave it false.
     next_try_is_bare_block: bool,
+    /// Consumed one-shot: the next `CATCH`/`CONTROL` region leaves its lexical
+    /// scope open, in `open_region_scope`, for the phaser scope around it.
+    next_try_hands_over_scope: bool,
+    open_region_scope: Option<helpers_dynamic::LexicalScopeSnapshot>,
     /// Set before an implicit try region that is the whole body of a block (a
     /// bare block, a branch), which then owns the routines and lexical types
     /// the body declares. A routine's or unit's body has a scope already.
@@ -2899,6 +2914,9 @@ impl Compiler {
             unit_tail_on_stack: false,
             parse_time_begin_unit: false,
             unit_tail_sinks: false,
+            unsunk_tail: false,
+            block_ends_in_loop: false,
+            stmt_unsunk: false,
             body_statement_unit: false,
             in_closure_body: false,
             topic_is_outer: false,
@@ -2984,6 +3002,7 @@ impl Compiler {
             lexical_types_in_scope: std::collections::HashSet::new(),
             constant_vars_current_scope: std::collections::HashSet::new(),
             my_vars_current_scope: std::collections::HashSet::new(),
+            bound_vars_current_scope: std::collections::HashSet::new(),
             assigned_my_vars: std::collections::HashSet::new(),
             class_names_current_scope: std::collections::HashSet::new(),
             type_names_current_scope: std::collections::HashMap::new(),
@@ -3047,6 +3066,8 @@ impl Compiler {
             next_dynamic_scope_inline_transparent: false,
             suppress_loop_block_state_reset: false,
             next_try_is_bare_block: false,
+            next_try_hands_over_scope: false,
+            open_region_scope: None,
             next_try_is_block: false,
             next_phaser_scope_hoists: false,
             next_try_decays_failure: false,
@@ -3651,15 +3672,26 @@ impl Compiler {
     /// scope the sub itself is declared in, whose top its hoisted registration
     /// runs at. A parameter of that scope (`for 1..4 -> $a, $b`) is bound
     /// before the hoist by no declaration store, so it is not one of them.
+    /// With `bound`, also a name a `my` binds: such a declaration adopts no
+    /// seeded cell, but a sub below it captures what it bound.
     /// See `CompiledSubDeclPlan::hoist_seed_slots`.
-    pub(super) fn own_scope_decl_slots(&self, baked: &[(crate::symbol::Symbol, u32)]) -> Vec<u32> {
+    // Cost: O(b), b = `baked`.
+    pub(super) fn own_scope_decl_slots(
+        &self,
+        baked: &[(crate::symbol::Symbol, u32)],
+        bound: bool,
+    ) -> Vec<u32> {
         let Some(own) = self.local_scopes.last() else {
             return Vec::new();
         };
         baked
             .iter()
             .filter(|(sym, _)| {
-                sym.with_str(|s| own.contains_key(s) && self.my_vars_current_scope.contains(s))
+                sym.with_str(|s| {
+                    own.contains_key(s)
+                        && (self.my_vars_current_scope.contains(s)
+                            || (bound && self.bound_vars_current_scope.contains(s)))
+                })
             })
             .map(|(_, slot)| *slot)
             .collect()
@@ -5181,7 +5213,7 @@ impl Compiler {
         // A constraint naming a `constant` type alias is its target, settled
         // here as rakudo settles it at compile time: resolved at run time by
         // name, a caller's same-named sigilless `my \T` answered (#13728).
-        let tc_idx = self.type_alias_resolved_constant(tc_idx);
+        let tc_idx = self.type_alias_resolved_constant(name, tc_idx);
         // The short name of a scalar `our` ends with its block like a `my`, and
         // its record must not replace an enclosing same-named variable's; the
         // package variable's own cell carries the type (#23620).
@@ -5341,8 +5373,24 @@ impl Compiler {
     /// `$name`, or a later `my $name` -- and bound its unset value:
     /// `for %h.kv -> $name, $v { C.new(:value($name)) }` built `C` with
     /// `Any` (Alma).
-    // Cost: O(1) -- one `local_map` probe.
+    ///
+    /// `$OUR::x` is the package variable it stands for here (`$GLOBAL::x`,
+    /// `$P::x`): a routine that stores through the tag runs in a package of
+    /// its own (#24833).
+    // Cost: O(1) -- one `local_map` probe; O(n) for an `OUR::` name of length n.
     pub(super) fn slot_spelling<'n>(&self, name: &'n str) -> std::borrow::Cow<'n, str> {
+        let sigil = usize::from(name.starts_with(['@', '%']));
+        if let Some(rest) = name[sigil..].strip_prefix("OUR::")
+            && !rest.is_empty()
+        {
+            let package = self.runtime_current_package();
+            // `$OUR::P::x` of a file is `$P::x`.
+            let package = match package == "GLOBAL" && rest.contains("::") {
+                true => String::new(),
+                false => format!("{package}::"),
+            };
+            return std::borrow::Cow::Owned(format!("{}{package}{rest}", &name[..sigil]));
+        }
         if let Some(&slot) = self.local_map.get(name)
             && let Some(hidden) = self.code.locals.get(slot as usize)
             && hidden != name
@@ -5431,7 +5479,14 @@ impl Compiler {
             Expr::AssignExpr { is_bind: false, .. } | Expr::CompoundAssign { .. } => {
                 self.lvalue_root_key(expr, crate::ast::LvaluePeel::ASSIGN)
             }
-            other => other.peel_parens().var_key(),
+            other => {
+                let name = other.peel_parens().var_key()?;
+                // `$LEXICAL::x` and `$MY::x` are the `$x` they name.
+                Some(match self.my_pad_store_name(&name) {
+                    Some(plain) => plain.to_string(),
+                    None => name,
+                })
+            }
         }
     }
 
@@ -7142,7 +7197,12 @@ impl Compiler {
             .iter()
             .any(|s| matches!(s, Stmt::Catch(_) | Stmt::Control(_)));
         if has_catch {
-            self.compile_implicit_try(stmts);
+            // The handler covers the sinking of the program's last statement.
+            if self.unit_tail_sinks {
+                self.compile_implicit_try_sunk(stmts);
+            } else {
+                self.compile_implicit_try(stmts);
+            }
             self.emit_unit_tail_result();
         } else if (self.is_routine && Self::has_block_enter_leave_phasers(stmts))
             || (self.in_eval_unit && Self::has_exit_phasers(stmts))
@@ -7157,7 +7217,7 @@ impl Compiler {
                 .filter(|_| self.in_eval_unit)
                 .map_or(0, |end| end + 1);
             for stmt in &stmts[..split] {
-                self.compile_stmt_sunk(stmt);
+                self.compile_stmt_of_sunk_block(stmt);
             }
             // An EVAL'd unit returns its tail value on the VM stack
             // (`unit_tail_on_stack`), not through the topic: routing it through
@@ -7192,8 +7252,14 @@ impl Compiler {
                     stmt
                 };
                 let sunk_tail = self.unit_tail_sinks
-                    && (matches!(stmt, Stmt::Expr(_) | Stmt::Call { .. } | Stmt::Block(_))
-                        || sunk_clause_regex::evaluates_to_regex(stmt));
+                    && matches!(
+                        stmt,
+                        Stmt::Expr(_)
+                            | Stmt::Call { .. }
+                            | Stmt::Block(_)
+                            | Stmt::If { .. }
+                            | Stmt::Given { .. }
+                    );
                 let is_last = is_last && !sunk_tail;
                 // `also is TRAIT;` of a unit package applies a trait; it has no value.
                 let declares_trait =
@@ -7385,15 +7451,13 @@ impl Compiler {
                         _ => {}
                     }
                 }
-                self.compile_routine_stmt(stmt, is_last);
                 // `given`/`when`/`default` leave their block value on the stack
                 // even in statement (sink) position — the tail-statement arms
-                // above rely on that leaked value being the block result. A
-                // *non-last* one must have it popped, or it would shadow the
-                // block's real tail value (the stack top wins over the topic).
-                if !is_last && Self::stmt_nets_a_stack_value(stmt) {
-                    self.code.emit(OpCode::Pop);
-                }
+                // above rely on that leaked value being the block result. That
+                // of a *non-last* one is popped, or it would shadow the block's
+                // real tail value (the stack top wins over the topic).
+                self.unsunk_tail = self.block_ends_in_loop && i + 2 == stmts.len();
+                self.compile_routine_stmt(stmt, is_last);
             }
         }
         self.record_unit_hidden_lexicals();
@@ -7466,6 +7530,19 @@ impl Compiler {
     }
 
     pub(super) fn compile_phaser_block_scope(&mut self, stmts: &[Stmt], mode: PhaserBlockResult) {
+        // A `CATCH` or `CONTROL` beside the phasers: its region is built first,
+        // with this scope around it (`helpers_phaser_try`).
+        if Self::has_catch_or_control(stmts) {
+            self.next_phaser_scope_hoists = false;
+            self.next_try_is_block = true;
+            if matches!(mode, PhaserBlockResult::Push) {
+                self.compile_implicit_try(stmts);
+            } else {
+                self.compile_implicit_try_sunk(stmts);
+                self.code.emit(OpCode::Pop);
+            }
+            return;
+        }
         self.compile_phaser_block_scope_inner(stmts, mode, None);
     }
 
@@ -7609,13 +7686,22 @@ impl Compiler {
                 .get(last_idx)
                 .is_some_and(crate::ast::is_nil_valued_tail_phaser);
             self.rw_tail_branch = rw_branch && !nil_tail;
-            self.compile_phaser_scope_try_body(&body_stmts, region, nil_tail);
+            let judges_value = stmts.iter().any(|s| {
+                matches!(
+                    s,
+                    Stmt::Phaser {
+                        kind: PhaserKind::Keep | PhaserKind::Undo | PhaserKind::Post,
+                        ..
+                    }
+                )
+            });
+            self.compile_phaser_scope_try_body(&body_stmts, region, nil_tail, judges_value);
         } else if last_is_enter {
             // The block result comes from the trailing ENTER phaser, so none of the
             // (earlier) non-phaser body statements provide the value; compile them
             // all in sink context and materialize the captured ENTER value.
             for s in body_stmts.iter() {
-                self.compile_stmt_sunk(s);
+                self.compile_stmt_before_value(s);
             }
             self.code.emit(OpCode::LoadEnterResult);
             // `Discard` behaves like `Push` here (the value stays on the VM
@@ -7695,13 +7781,10 @@ impl Compiler {
                         }
                     }
                 } else {
-                    self.compile_stmt_sunk(s);
                     // ADR-0052: a non-tail `given`/`when`/`default` statement
                     // nets one stack value; drop it so it cannot shadow the
                     // block's real tail value.
-                    if Self::stmt_nets_a_stack_value(s) {
-                        self.code.emit(OpCode::Pop);
-                    }
+                    self.compile_stmt_discarding_value(s);
                 }
             }
             // A phaser-only block (no value-producing statement) still needs a
@@ -7714,6 +7797,7 @@ impl Compiler {
                 self.emit_nil_value();
             }
         }
+        let region_scope = self.open_region_scope.take();
         self.record_block_scope_protected_slots(idx);
         self.code.patch_block_body_end(idx);
         self.code.patch_block_keep_start(idx);
@@ -7722,6 +7806,9 @@ impl Compiler {
         self.compile_exit_phasers(stmts, PhaserKind::Undo);
         self.code.patch_block_post_start(idx);
         Self::compile_post_phasers(self, stmts);
+        if let Some(scope) = region_scope {
+            self.pop_dynamic_scope_lexical(scope);
+        }
         self.code.patch_loop_end(idx);
         // `Discard` kept the value on the stack through the sections above (so
         // KEEP/UNDO's truthy check and POST's topic read see the real value);

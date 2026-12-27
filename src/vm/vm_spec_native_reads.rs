@@ -109,6 +109,18 @@ extern "C" fn spec_native_decont(word: u64) -> u64 {
     into_word(Some(from_word(word).deref_container()))
 }
 
+/// [`spec_native_decont`] of a routine's result, which keeps a parameter's
+/// read-only `Scalar`.
+// Cost: O(1).
+extern "C" fn spec_native_decont_result(word: u64) -> u64 {
+    let v = from_word(word);
+    into_word(Some(if v.is_parameter_scalar() {
+        v
+    } else {
+        v.deref_container()
+    }))
+}
+
 /// 1 when `word`, which its holder keeps, is a Pair.
 // Cost: O(1).
 extern "C" fn spec_native_is_pair(word: u64) -> u64 {
@@ -216,14 +228,18 @@ impl Emit {
         }
     }
 
-    /// What `x`'s container holds, or `x`.
-    pub(super) fn decont(&self, b: &mut FunctionBuilder, x: Word) -> Word {
+    /// What `x`'s container holds, or `x`; the `result` of a routine keeps a
+    /// parameter's read-only `Scalar`.
+    pub(super) fn decont(&self, b: &mut FunctionBuilder, x: Word, result: bool) -> Word {
         let Word::Any(word) = x else {
             return x;
         };
-        Word::Any(self.on_owned(b, word, |e, b| {
-            e.call_word(b, spec_native_decont as *const (), word)
-        }))
+        let helper = if result {
+            spec_native_decont_result as *const ()
+        } else {
+            spec_native_decont as *const ()
+        };
+        Word::Any(self.on_owned(b, word, |e, b| e.call_word(b, helper, word)))
     }
 
     /// Go on only when `x` is no Pair, else to `slow`.

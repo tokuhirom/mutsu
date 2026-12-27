@@ -583,6 +583,17 @@ pub fn assign_not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
                 crate::parser::stmt::assign::written_assignment(expr, rhs),
             ));
         }
+        // A value is refused when the assignment runs: `map(* = 5, @a)`.
+        if matches!(
+            &expr,
+            Expr::Literal(_) | Expr::LiteralSrc(..) | Expr::Whatever | Expr::HyperWhatever
+        ) {
+            let (r, rhs) = item_expr(after_equals, mode)?;
+            return Ok((
+                r,
+                crate::parser::stmt::assign::written_assignment(expr, rhs),
+            ));
+        }
         if crate::rakuast::is_callable_lvalue_assign_target(&expr)
             || crate::rakuast::is_item_assign_target(&expr)
         {

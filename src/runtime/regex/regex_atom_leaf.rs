@@ -65,7 +65,7 @@ impl Interpreter {
             | RegexAtom::VarAssertion(name) => {
                 let assertion = matches!(atom, RegexAtom::VarAssertion(_));
                 let markless = matches!(atom, RegexAtom::VarInterpMarkless(_));
-                match self.var_interp_target(name, assertion, caps, chars, pos, (ignore_case, markless)) {
+                match self.with_object_texts(|me| me.var_interp_target(name, assertion, caps, chars, pos, (ignore_case, markless))) {
                     VarInterpTarget::End(end) => end,
                     // The walk takes the interpolated pattern's
                     // highest-priority end, as for a `$( … )` atom.
@@ -159,21 +159,15 @@ impl Interpreter {
             // interpolation falls back to it the same way).
             .or_else(|| self.regex_package_chain_var_fallback(&sigiled));
         let val = val.map(|v| {
-            self.interpolated_regex_value(v.into_deref())
+            let v = v.into_deref();
+            // An assertion reads the value itself (`var_assertion_target`).
+            if assertion { v } else { self.interpolated_regex_value(v) }
         });
         // An unbound dynamic variable matches nothing, as its spliced `<!>`
         // did (rakudo dies with "Dynamic variable $*x not found").
         if val.is_none() && name.starts_with('*') {
             return VarInterpTarget::End(None);
         }
-        // An object is the string its `Str` gives.
-        let val = match val {
-            Some(v) => match self.object_as_regex_text(v) {
-                Some(text) => Some(text),
-                None => return VarInterpTarget::End(None),
-            },
-            None => None,
-        };
         if assertion {
             return self.var_assertion_target(val, ignore_case);
         }
@@ -444,7 +438,7 @@ impl Interpreter {
         // `lit` token), it is not an unknown-method error — just a subrule
         // call form we do not fully support yet, so fall through.
         // A dotted `<.name>` is a method call: a lexical rule does not answer it (#22244).
-        let _hidden = crate::runtime::lexical_tokens::hide_lexical_tokens(spec.silent);
+        let _hidden = crate::runtime::lexical_tokens::hide_lexical_tokens(spec.is_method_call());
         let leading_resolves = is_plain_ident
             && !self
                 .resolve_token_patterns_static_in_pkg(&method_name, pkg)

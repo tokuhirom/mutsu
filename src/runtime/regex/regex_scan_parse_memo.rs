@@ -35,7 +35,7 @@ impl Interpreter {
     /// [`Self::parse_regex_for_match`], remembered when static.
     // Cost: O(1) on a reuse; otherwise the parse (cached for a static pattern).
     pub(crate) fn parse_regex_for_scan(
-        &self,
+        &mut self,
         pattern: &str,
         memo: &mut ScanParseMemo,
     ) -> Option<Arc<RegexPattern>> {

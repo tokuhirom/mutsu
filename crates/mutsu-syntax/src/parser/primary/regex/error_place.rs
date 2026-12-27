@@ -115,14 +115,63 @@ fn group_start(read: &str, closer: Option<char>) -> Option<usize> {
 }
 
 /// Where the first range in `written` starts whose ends are the wrong way
-/// round (`z..a`). `None` when an end of it is written as an escape.
+/// round (`z..a`, `\x62..a`). `None` when an end of it is a named character.
 // Cost: O(n), n = length of `written`.
 fn reversed_range(written: &str) -> Option<usize> {
-    written.match_indices("..").find_map(|(at, dots)| {
-        let from = written[..at].trim_end();
-        let first = from.chars().next_back()?;
-        let last = written[at + dots.len()..].trim_start().chars().next()?;
-        let start = from.len() - first.len_utf8();
-        (last < first && last != '\\' && !from[..start].ends_with('\\')).then_some(start)
+    let blank = |at: usize| written.len() - written[at..].trim_start().len();
+    written.match_indices('[').find_map(|(open, _)| {
+        if !written[..open].trim_end().ends_with(['<', '+', '-']) {
+            return None;
+        }
+        let mut at = blank(open + 1);
+        while !written[at..].starts_with(']') {
+            let (first, end) = class_character(written, at)?;
+            let dots = blank(end);
+            if !written[dots..].starts_with("..") {
+                at = blank(end);
+                continue;
+            }
+            let (last, end) = class_character(written, blank(dots + 2))?;
+            if last? < first? {
+                return Some(at);
+            }
+            at = blank(end);
+        }
+        None
     })
+}
+
+/// The character that is written at `at` in a character class, and where it
+/// ends. The character is `None` for an escape that stands for something else.
+// Cost: O(e), e = length of the escape.
+fn class_character(written: &str, at: usize) -> Option<(Option<char>, usize)> {
+    let mut chars = written[at..].chars();
+    let first = chars.next()?;
+    if first != '\\' {
+        return Some((Some(first), at + first.len_utf8()));
+    }
+    let escape = chars.next()?;
+    let start = at + 1 + escape.len_utf8();
+    let radix = match escape {
+        'x' => 16,
+        'o' => 8,
+        'c' => 10,
+        _ if escape.is_alphanumeric() => return Some((None, start)),
+        _ => return Some((Some(escape), start)),
+    };
+    let (body, end) = match written[start..].strip_prefix('[') {
+        Some(inner) => {
+            let length = inner.find(']')?;
+            (&inner[..length], start + length + 2)
+        }
+        None => {
+            let digits = |c: char| c.is_digit(radix);
+            let rest = &written[start..];
+            let length = rest.find(|c| !digits(c)).unwrap_or(rest.len());
+            (&rest[..length], start + length)
+        }
+    };
+    let code = u32::from_str_radix(body.trim(), radix).ok();
+    let named = || crate::token_kind::lookup_unicode_char_by_name(body.trim());
+    Some((code.and_then(char::from_u32).or_else(named), end))
 }

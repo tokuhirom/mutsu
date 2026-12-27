@@ -214,8 +214,8 @@ impl Interpreter {
             };
             let result = match self.call_sub_value(block.clone(), vec![weight.clone()]) {
                 Ok(result) => result.deref_container(),
-                Err(e) if e.is_next() => continue,
-                Err(e) if e.is_last() => break,
+                Err(e) if e.is_own_next() => continue,
+                Err(e) if e.is_own_last() => break,
                 Err(e) if e.is_redo() => return Err(e),
                 Err(_) if how == WeightMap::Duck => weight,
                 Err(e) => return Err(e),

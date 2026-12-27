@@ -277,9 +277,7 @@ impl Interpreter {
             return false;
         }
         if matches!(shape, spelling_shape::CORE | spelling_shape::CORE_SMILEY) {
-            return !self
-                .types
-                .core_type_name_is_imported(strip_type_smiley(constraint).0);
+            return !self.types.core_type_name_is_imported(constraint);
         }
         if crate::symbol::may_have_lexical_storage(spelling) {
             return false;
@@ -508,7 +506,7 @@ impl Interpreter {
                 // instructions each, to answer `None`.
                 if crate::runtime::utils::is_known_type_constraint(base)
                     && crate::builtin_types::catalog::builtin_type_info(base).is_some()
-                    && !self.types.core_type_name_is_imported(base)
+                    && !self.types.core_type_name_is_imported(constraint)
                 {
                     return None;
                 }
@@ -2973,10 +2971,14 @@ impl Interpreter {
         let name = constraint.strip_suffix(":D").unwrap_or(constraint);
         // A block's `my subset` is bound to its storage name where it is in
         // scope (#24157).
-        let bound = self.env.get(name).and_then(|value| match value.view() {
-            ValueView::Package(storage) if storage.as_str() != name => Some(storage),
-            _ => None,
-        });
+        // `CORE::UInt` is what the scope outside those declarations sees.
+        let bound = (self.types.core_pin_depth == 0)
+            .then(|| self.env.get(name))
+            .flatten()
+            .and_then(|value| match value.view() {
+                ValueView::Package(storage) if storage.as_str() != name => Some(storage),
+                _ => None,
+            });
         self.types.registry()
             .subsets
             .get(bound.map_or(name, |storage| storage.as_str()))

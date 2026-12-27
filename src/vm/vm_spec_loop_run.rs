@@ -3,6 +3,7 @@
 //! a running loop from.
 
 use super::vm_spec_body_loop::{LoopSource, MAX_SPEC_LOOPS, SpecLoop};
+use super::vm_spec_loop_source::{array_item, loop_item, plain_array_source};
 use super::*;
 
 impl Interpreter {
@@ -106,7 +107,7 @@ impl Interpreter {
                 LoopSource::Array => {
                     let mut items = vec![Value::NIL; at];
                     items.push(held);
-                    (items, Some(lr.array_now()?))
+                    (items, Some(lr.array_now(l)?))
                 }
                 LoopSource::Kv => {
                     let mut items = Vec::with_capacity(2 * lr.items_of(l).len());
@@ -161,15 +162,21 @@ pub(super) struct LoopRun {
     items: Option<Box<[Vec<Value>; MAX_SPEC_LOOPS]>>,
     /// The innermost loop running now (`SpecLoop::outer` is around it).
     pub(super) active: Option<u8>,
-    /// The Array the running `LoopSource::Array` loop reads, registered so
-    /// that a wholesale assignment to it leaves the loop its elements.
-    array: Option<(
-        Value,
-        Option<super::vm_for_source_detach::ForSourceRegistration>,
-    )>,
+    /// The Array the innermost running `LoopSource::Array` loop reads.
+    array: Option<LoopArray>,
+    /// Those of the loops around it, outermost first.
+    outer_arrays: Vec<LoopArray>,
     /// While a loop runs, a `next`/`last` raised in a call it makes is a
     /// signal for it, as for the frame's loop (`loop_handler_depth`).
     guard: Option<crate::runtime::loop_handler_depth::LoopHandlerGuard>,
+}
+
+/// The Array the loop `l` reads, registered so that a wholesale assignment to
+/// it leaves the loop its elements.
+struct LoopArray {
+    l: u8,
+    array: Value,
+    registration: Option<super::vm_for_source_detach::ForSourceRegistration>,
 }
 
 impl LoopRun {
@@ -180,17 +187,23 @@ impl LoopRun {
             items: None,
             active: None,
             array: None,
+            outer_arrays: Vec::new(),
             guard: None,
         }
     }
 
-    /// The Array the running loop reads: the one it started over, or the node
-    /// now holding that one's elements.
-    // Cost: O(1) unless an array was assigned wholesale since the last call.
-    fn array_now(&self) -> Option<Value> {
-        let (array, registration) = self.array.as_ref()?;
-        let detached = registration.as_ref().and_then(|r| r.take_detached());
-        Some(detached.unwrap_or_else(|| array.clone()))
+    /// The Array the running loop `l` reads: the one it started over, or the
+    /// node now holding that one's elements.
+    // Cost: O(d) unless an array was assigned wholesale since the last call,
+    // d = the running loops.
+    fn array_now(&self, l: u8) -> Option<Value> {
+        let read = self
+            .array
+            .iter()
+            .chain(&self.outer_arrays)
+            .find(|read| read.l == l)?;
+        let detached = read.registration.as_ref().and_then(|r| r.take_detached());
+        Some(detached.unwrap_or_else(|| read.array.clone()))
     }
 
     /// The items loop `l` runs over (empty for a counting loop).
@@ -213,12 +226,16 @@ impl LoopRun {
     /// The innermost running loop ends; the one around it goes on.
     // Cost: O(1).
     pub(super) fn leave(&mut self, spec: &super::vm_spec_body::SpecBody) {
+        if let (Some(l), Some(read)) = (self.active, &self.array)
+            && read.l == l
+        {
+            self.array = self.outer_arrays.pop();
+        }
         self.active = self
             .active
             .and_then(|l| spec.loops.get(usize::from(l)))
             .and_then(|lp| lp.outer);
         if self.active.is_none() {
-            self.array = None;
             self.guard = None;
         }
     }
@@ -247,11 +264,11 @@ impl LoopRun {
             let index = usize::try_from(next).ok()?;
             match lp.source {
                 LoopSource::Array => {
-                    let (array, registration) = self.array.as_mut()?;
-                    if let Some(old) = registration.as_ref().and_then(|r| r.take_detached()) {
-                        *array = old;
+                    let read = self.array.as_mut().filter(|read| read.l == l)?;
+                    if let Some(old) = read.registration.as_ref().and_then(|r| r.take_detached()) {
+                        read.array = old;
                     }
-                    match super::vm_for_loop_items::for_live_array_item(array, index) {
+                    match super::vm_for_loop_items::for_live_array_item(&read.array, index) {
                         Some(item) => Some(array_item(&item, lp.arrays & 1 != 0)?),
                         None => None,
                     }
@@ -344,14 +361,22 @@ impl Interpreter {
                     let array = top.clone();
                     let registration =
                         super::vm_for_source_detach::ForSourceRegistration::register(&array);
-                    lr.array = Some((array, registration));
+                    let read = LoopArray {
+                        l,
+                        array,
+                        registration,
+                    };
+                    if let Some(outer) = lr.array.replace(read) {
+                        lr.outer_arrays.push(outer);
+                    }
                 }
                 // The Array's length is read as the loop goes.
                 (first, (0, i64::MAX))
             }
-            LoopSource::Keys | LoopSource::Reversed | LoopSource::Kv => {
+            LoopSource::Keys | LoopSource::SortedKeys | LoopSource::Reversed | LoopSource::Kv => {
                 let items = match lp.source {
                     LoopSource::Keys => self.spec_loop_keys(top)?,
+                    LoopSource::SortedKeys => self.spec_loop_sorted_keys(top)?,
                     LoopSource::Reversed => {
                         let mut items = self.spec_loop_values(top, crate::sym!("reverse"))?;
                         items.reverse();
@@ -384,123 +409,4 @@ impl Interpreter {
         lr.enter(l, counter);
         Some(pc + 1)
     }
-
-    /// The keys `for %h.keys` runs over, as the built-in `Map.keys` hands
-    /// them to the frame's loop: a plain Hash (no composed role, no typed
-    /// keys) whose `keys` no user changed (no `^find_method`, no wrap, no
-    /// override). `None` for anything else.
-    // Cost: O(k), k = keys.
-    fn spec_loop_keys(&mut self, hash: &Value) -> Option<Vec<Value>> {
-        let ValueView::Hash(map) = hash.view() else {
-            return None;
-        };
-        if map.composition.is_composed() || map.has_typed_keys() {
-            return None;
-        }
-        if self.types.wrap_chains_may_reach(hash)
-            || self.native_lever_a_user_override_sym(hash, crate::sym!("keys"))
-        {
-            return None;
-        }
-        // Another thread may be growing the map under the walk (ADR-0068).
-        let _structure =
-            crate::value::container_lock::ContainerStructGuard::acquire_for(None, hash);
-        Some(crate::value::list_gen_mappy::mappy_snapshot(hash, false))
-    }
-
-    /// The values `for @l.reverse` and `for @l.kv` run over, first to last,
-    /// as the built-in `method` hands them to the frame's loop: an Array's
-    /// element containers, read when their iteration comes (a store the body
-    /// makes is seen), or a List's plain values. A plain source, no hole, and
-    /// a `method` no user changed; `None` for anything else.
-    // Cost: O(k), k = items.
-    fn spec_loop_values(&mut self, list: &Value, method: Symbol) -> Option<Vec<Value>> {
-        let ValueView::Array(items, kind) = list.view() else {
-            return None;
-        };
-        if !plain_array_node(&items, kind, list) {
-            return None;
-        }
-        if self.types.wrap_chains_may_reach(list)
-            || self.native_lever_a_user_override_sym(list, method)
-        {
-            return None;
-        }
-        // Another thread may be restructuring the Array (ADR-0068).
-        let _structure =
-            crate::value::container_lock::ContainerStructGuard::acquire_for(None, list);
-        if let Some(cells) = Self::array_element_cells(list) {
-            return Some(cells);
-        }
-        if kind.is_real_array() || !items.iter().all(plain_loop_item) {
-            return None;
-        }
-        Some(items.to_vec())
-    }
-}
-
-/// Eager, unshaped, with no composed role.
-// Cost: O(1).
-fn plain_array_node(items: &crate::value::ArrayData, kind: ArrayKind, list: &Value) -> bool {
-    !kind.is_lazy()
-        && !items.is_lazy()
-        && !crate::value::shaped_array::is_shaped_array(list)
-        && !items.composition.is_composed()
-}
-
-/// Whether `list` is an eager, unshaped Array or List with no composed role.
-// Cost: O(1).
-pub(super) fn is_plain_array(list: &Value) -> bool {
-    matches!(list.view(), ValueView::Array(items, kind) if plain_array_node(&items, kind, list))
-}
-
-/// Whether `for @l` reads `list` in place, one element per iteration.
-// Cost: O(1).
-pub(super) fn plain_array_source(list: &Value) -> bool {
-    let ValueView::Array(items, kind) = list.view() else {
-        return false;
-    };
-    plain_array_node(&items, kind, list) && Interpreter::for_source_reads_in_place(list)
-}
-
-/// What a loop's parameter over an array's elements gets from `item`: a
-/// `$v` its value, an Array or Hash itemized; an `@v` the element's Array.
-/// `None` for a value the parameter would not hold as it is.
-// Cost: O(1).
-fn array_item(item: &Value, at_sigil: bool) -> Option<Value> {
-    let v = if item.is_container_ref() {
-        item.deref_container()
-    } else {
-        item.clone()
-    };
-    if !at_sigil && plain_loop_item(&v) {
-        return Some(v);
-    }
-    match v.view() {
-        ValueView::Array(items, kind) if plain_array_node(&items, kind, &v) => {}
-        ValueView::Hash(map) if !at_sigil && !map.composition.is_composed() => {}
-        _ => return None,
-    }
-    Some(if at_sigil {
-        v.deitemize_for_sigil_bind()
-    } else {
-        Interpreter::itemize_scalar_store_value(v)
-    })
-}
-
-/// Whether a loop's `$v` parameter can hold `v` as it is.
-// Cost: O(1).
-fn plain_loop_item(v: &Value) -> bool {
-    (v.is_inert_scalar_store_payload() || v.is_inert_instance_store_payload()) && !v.is_nil()
-}
-
-/// What a loop's `$v` parameter gets from `item`, reading an element's
-/// container now; `None` for a value it would not hold as it is.
-// Cost: O(1).
-pub(super) fn loop_item(item: &Value) -> Option<Value> {
-    if item.is_container_ref() {
-        let v = item.deref_container();
-        return plain_loop_item(&v).then_some(v);
-    }
-    Some(item.clone())
 }

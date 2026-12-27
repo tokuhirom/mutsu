@@ -19,7 +19,7 @@ my $err = try {
     WorkingTie.new.has-tie([1, 2, 3]);
 };
 is $!.message,
-   "Cannot resolve caller has-tie(WorkingTie:D: Array:D); none of these signatures matches:\n"
+   "Cannot resolve caller has-tie(WorkingTie:D: Array:D); none of these signatures match:\n"
    ~ "    (WorkingTie \$:: Int \$z, *\%_)\n"
    ~ "    (WorkingTie \$:: Str \$z, *\%_)",
    'candidate signatures show a single *%_ tail, and the arg profile carries its :D smiley';
@@ -42,7 +42,7 @@ my $err3 = try {
     Foo.new.bar(y => [1, 2, 3]);
 };
 is $!.message,
-   "Cannot resolve caller bar(Foo:D: :y(Array)); none of these signatures matches:\n"
+   "Cannot resolve caller bar(Foo:D: :y(Array)); none of these signatures match:\n"
    ~ "    (Foo \$:: :\$x!, *\%_)",
    'a required named param renders as :$x!, not a positional';
 
@@ -54,7 +54,7 @@ my $err4 = try {
     C.new.m("hi", "there");
 };
 is $!.message,
-   "Cannot resolve caller m(C:D: Str:D, Str:D); none of these signatures matches:\n"
+   "Cannot resolve caller m(C:D: Str:D, Str:D); none of these signatures match:\n"
    ~ "    (C \$:: :\$y, *\%_)\n"
    ~ "    (C \$:: Int \$a, *\%_)",
    'an optional named param renders as :$y, no trailing bang';
@@ -66,7 +66,7 @@ my $err5 = try {
     D.new.n(z => "hi");
 };
 is $!.message,
-   "Cannot resolve caller n(D:D: :z(Str)); none of these signatures matches:\n"
+   "Cannot resolve caller n(D:D: :z(Str)); none of these signatures match:\n"
    ~ "    (D \$:: Int :\$y!, *\%_)",
    'a typed required named param keeps its type: Int :$y!';
 

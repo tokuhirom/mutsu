@@ -589,6 +589,10 @@ impl Interpreter {
             &data.body,
         );
         compiler.compile_as_block_body();
+        compiler.block_ends_in_loop = matches!(
+            data.body.last(),
+            Some(Stmt::For { .. } | Stmt::While { .. } | Stmt::Loop { .. })
+        );
         // Inline map/grep/first loops consume the callback result from the
         // stack. Keep the unit tail there, including an output statement's
         // True result, instead of replacing the loop's bound topic.
@@ -968,14 +972,14 @@ impl Interpreter {
                     // contribute the value.
                     let value = match called {
                         Ok(value) => value,
-                        Err(e) if e.is_next() => {
+                        Err(e) if e.is_own_next() => {
                             if let Some(val) = e.return_value {
                                 push_map_value(&mut out.produced, val);
                             }
                             i = end;
                             continue;
                         }
-                        Err(e) if e.is_last() => {
+                        Err(e) if e.is_own_last() => {
                             self.async_state.map_grep_last_depth =
                                 Some(crate::runtime::loop_handler_depth::loop_handler_depth());
                             if let Some(val) = e.return_value {
@@ -1298,12 +1302,12 @@ impl Interpreter {
                         }
                         // v6.e `next VALUE` / `last VALUE`: the value is the
                         // item's contribution to the map's result.
-                        Err(e) if e.is_next() => {
+                        Err(e) if e.is_own_next() => {
                             if let Some(val) = e.return_value {
                                 push_map_value(produced, val);
                             }
                         }
-                        Err(e) if e.is_last() => {
+                        Err(e) if e.is_own_last() => {
                             vm.async_state.map_grep_last_depth =
                                 Some(crate::runtime::loop_handler_depth::loop_handler_depth());
                             if let Some(val) = e.return_value {
@@ -1703,12 +1707,12 @@ impl Interpreter {
                             }
                             break 'body_redo;
                         }
-                        Err(e) if e.is_redo() => continue 'body_redo,
+                        Err(e) if e.is_own_redo() => continue 'body_redo,
                         // `next` skips the element; `last` stops the scan and
                         // returns the CURRENT element as the match (Rakudo
                         // behaviour, mirrored from `find_first_match_generic`).
-                        Err(e) if e.is_next() => break 'body_redo,
-                        Err(e) if e.is_last() => {
+                        Err(e) if e.is_own_next() => break 'body_redo,
+                        Err(e) if e.is_own_last() => {
                             found = Some((idx, item.clone()));
                             return Ok(());
                         }
@@ -1858,8 +1862,8 @@ pub(crate) fn find_first_match_generic(
             // `(5,1,2).first({ last if $_ == 1; $_ > 10 })` returns 1).
             Some(p) => match matcher.item_matches(p, &item) {
                 Ok(m) => m,
-                Err(e) if e.is_next() => false,
-                Err(e) if e.is_last() => return Ok(Some((actual_idx, item))),
+                Err(e) if e.is_own_next() => false,
+                Err(e) if e.is_own_last() => return Ok(Some((actual_idx, item))),
                 Err(e) => return Err(e),
             },
             None => true,

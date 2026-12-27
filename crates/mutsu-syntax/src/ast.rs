@@ -97,6 +97,8 @@ pub fn next_global_decl_id() -> u64 {
 /// stored and restored as is (ADR-11756 §2.3). Any other id came from the
 /// process-global counter and means nothing in another process: a node read
 /// back mints a fresh one, exactly as re-parsing the source would (#9733).
+/// 0 is no id but the mark of a node without a site of its own (the subset of
+/// an attribute's `where`), and stays 0.
 pub mod decl_id_serde {
     use serde::{Deserialize, Deserializer, Serializer};
 
@@ -106,7 +108,7 @@ pub mod decl_id_serde {
 
     pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u64, D::Error> {
         let id = u64::deserialize(deserializer)?;
-        Ok(if crate::anon_names::is_content_id(id) {
+        Ok(if id == 0 || crate::anon_names::is_content_id(id) {
             id
         } else {
             crate::ast::next_class_decl_id()
@@ -3196,8 +3198,13 @@ pub enum Stmt {
     /// a `next` that targets this loop, per `label`) and then `exit_ph`, and
     /// re-raises the signal. Both lists are copies of phaser bodies that also
     /// stay in the tree on the loop's normal-completion path.
+    ///
+    /// `body_handles`: the loop body has a `CATCH` or a `CONTROL` of its own.
+    /// An iteration it ends is over like any other, so `next_ph` runs, after
+    /// `exit_ph`.
     LoopExitGuard {
         label: Option<String>,
+        body_handles: bool,
         next_ph: Vec<Stmt>,
         exit_ph: Vec<Stmt>,
     },

@@ -208,6 +208,40 @@ impl Interpreter {
         Some(Ok(stamp_cursor_regexsub(next, regex)))
     }
 
+    /// `r($cursor, |args)` for a declared `regex r`: matched at the cursor, as
+    /// a call of the `Regex` itself is. An argument that is no cursor is an
+    /// error, as is a wrong number of them. `None` when no regex has the name.
+    /// `G::r(...)` calls the `our regex r` of `G`; any other rule of `G` is a
+    /// method of it, which that name does not reach (#24889).
+    // Cost: O(d) to find the d candidates, then the match.
+    pub(crate) fn call_declared_regex(
+        &mut self,
+        name: &str,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        let defs = if crate::qualified::is_qualified_str(name) {
+            self.our_token_defs(name)?
+        } else {
+            self.resolve_token_defs(name)?
+        };
+        let is_cursor = args.first().is_some_and(|cursor| {
+            cursor_call_position(cursor).is_some() || subrule_invocant_position(cursor).is_some()
+        });
+        if is_cursor {
+            let pattern = match self.eval_token_call_values(name, &args[1..], false) {
+                Ok(pattern) => pattern?,
+                Err(err) => return Some(Err(err)),
+            };
+            return self.try_call_regex_on_cursor(&Value::regex(pattern), args);
+        }
+        let (required, most) = regex_parameter_counts(&defs);
+        Some(Err(
+            crate::runtime::refused_argument::regex_with_parameters_called_directly(
+                args, required, most,
+            ),
+        ))
+    }
+
     /// `$cursor."!reduce"($name)` -- the NQP cursor protocol's reduction: the
     /// live parse's actions run their `$name` method on the cursor (as
     /// `$actions.$name($cursor)`), so a grammar `method` that matched by hand
@@ -422,4 +456,22 @@ fn cursor_class_of(cursor: &Value) -> String {
 /// the attempt started from and sets `$!pos` to [`CURSOR_FAIL_POS`].
 pub(crate) fn cursor_failure(cursor_class: &str, orig: &str, start: usize) -> Value {
     make_cursor_value(cursor_class, orig, start as i64, CURSOR_FAIL_POS, true)
+}
+
+/// How many positional arguments the regex that `defs` declares needs, and how
+/// many it takes (`None`: any number), without the cursor.
+// Cost: O(p), p = parameters.
+pub(super) fn regex_parameter_counts(
+    defs: &[std::sync::Arc<crate::ast::FunctionDef>],
+) -> (usize, Option<usize>) {
+    let Some(def) = defs.first() else {
+        return (0, Some(0));
+    };
+    let params = def.param_defs.iter().filter(|param| !param.named);
+    let required = params
+        .clone()
+        .filter(|param| !param.slurpy && param.default.is_none() && !param.optional_marker)
+        .count();
+    let slurpy = params.clone().any(|param| param.slurpy);
+    (required, (!slurpy).then(|| params.count()))
 }

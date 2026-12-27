@@ -2051,7 +2051,7 @@ pub enum OpCode {
     /// nested class's qualified name inside its parent, then tries the term
     /// constants (`i`, `NaN`, `Inf`, `Empty`), pseudo-package names (`MY`,
     /// `CALLER`, ...), enum values, `env`, types, `our` constants and
-    /// file-scope module constants. Registers `REPL`/`Perl6::Compiler` on
+    /// file-scope module constants. Registers `REPL`/`Raku::Compiler` on
     /// first use. The short name of a type private to some class body raises
     /// `X::Undeclared::Symbols`; any other name nothing claims degrades to
     /// the name itself as a `Str` (the old bareword-string fallback).
@@ -2322,6 +2322,11 @@ pub enum OpCode {
     /// the next iteration of a loop, be written *through* by `SetGlobal`,
     /// storing the cell into itself.
     DerefContainer,
+    /// [`Self::DerefContainer`] on what a routine that is neither `is rw` nor
+    /// `is raw` answers. The read-only `Scalar` of a plain parameter
+    /// ([`Self::ReadonlyParamCell`]) stays: `sub f($a) { g($a) }` hands on the
+    /// one `g` answered.
+    DerefResult,
     /// Strip ONE level of `Scalar` itemization. Stack: `[v] → [v']`; a value
     /// that is not a `Scalar` wrapper passes through.
     ///
@@ -2501,6 +2506,13 @@ pub enum OpCode {
     /// constant-pool index of the bare attribute name.
     // Cost: O(a + m), a = the class's attributes, m = its MRO length.
     PublicRwAttrContainerRef(u32),
+    /// `for $.w { $_ = 3 }`: replaces the item `$.w` on top of the stack by
+    /// the loop's source, a List of that one item. The item is the attribute's
+    /// container when `w` is a public `is rw` one, a container of its own for
+    /// another value, and a value nothing can store into when it can be
+    /// iterated, as `$(self.w)` is. Operand: the bare attribute name.
+    // Cost: O(a + m), a = the class's attributes, m = its MRO length.
+    ForAccessorItem(u32),
     /// `do { $o.w = 4 }` as the source of a bind: pops the invocant `$o`, and
     /// replaces the assigned value below it with the attribute's cell when `w`
     /// is a generated `is rw` accessor. The method is not called again, so the
@@ -4862,7 +4874,14 @@ pub enum OpCode {
     /// silently succeeded. The bind source cannot be confused that way; the
     /// slot inspection survives only as the fallback for a `MarkSigillessBind`
     /// whose declaration emitted no source op (`from_stack: false`).
-    MarkSigillessBind { name_idx: u32, from_stack: bool },
+    ///
+    /// `slot` is the declaration's (`u32::MAX` when it has none): a nested
+    /// block can declare a term of the same name in another slot.
+    MarkSigillessBind {
+        name_idx: u32,
+        from_stack: bool,
+        slot: u32,
+    },
     /// Write the `__mutsu_sigilless_readonly::<name>` marker of a readonly
     /// sigilless term declaration (`my \x = EXPR` in a loop or routine body):
     /// `true` after the store, `false` before it to clear a previous
@@ -5735,11 +5754,16 @@ pub enum OpCode {
     /// `next` aimed at this loop, per `label`) and then the UNDO+LEAVE queue,
     /// and re-raises the signal for the loop runner. Doing this dynamically is
     /// what reaches a `next` raised inside a closure the body called.
+    ///
+    /// `body_handles`: the loop body has a `CATCH` or a `CONTROL`. An
+    /// iteration that one ended runs the UNDO+LEAVE queue and then the NEXT
+    /// queue.
     LoopExitGuard {
         body_end: u32,
         exit_start: u32,
         end: u32,
         label: Option<String>,
+        body_handles: bool,
     },
 
     /// Bracket a callable body with a lexical import scope. A use inside a
@@ -6955,6 +6979,9 @@ pub struct EvalScope {
     /// The terms among [`Self::names`] that name a type there, sorted: an
     /// imported role, a `constant` of a type (`Compiler::bareword_names_type`).
     pub type_terms: Vec<String>,
+    /// The native types' names (`int8`) that mean a type of the program's own
+    /// there, sorted (`Compiler::own_native_named_types`).
+    pub own_native_names: Vec<String>,
     /// The routines the blocks and routine bodies among them declare, which
     /// the code of the unit reaches through their `&name` bindings.
     pub routines: Vec<Symbol>,
@@ -10603,11 +10630,10 @@ impl CompiledCode {
     // Cost: O(o), o = the ops of the body and its closures.
     pub fn regex_calls_lexsub(&self, name: Symbol) -> bool {
         let amp = crate::symbol::amp_sym(name);
-        self.ops.iter().any(|op| match op {
-            OpCode::LoadRegexClosure { captures, .. } => captures
+        self.ops.iter().any(|op| {
+            op.regex_captures()
                 .iter()
-                .any(|&(held, slot)| held == amp && slot == LEXSUB_BINDING),
-            _ => false,
+                .any(|&(held, slot)| held == amp && slot == LEXSUB_BINDING)
         }) || self
             .closure_compiled_codes
             .iter()
@@ -13547,7 +13573,7 @@ impl CompiledCode {
             OpCode::NqpIsTypeC(_) => true,
             // A non-rw routine decontainerizes a tail call's result
             // (`compile_tail_expr`); that reads the stack top only.
-            OpCode::DerefContainer => true,
+            OpCode::DerefContainer | OpCode::DerefResult => true,
             _ => false,
         }
     }
@@ -16352,13 +16378,11 @@ impl CompiledCode {
                 }
             }
         }
-        // A regex literal holds the bindings its code calls: a routine of a
+        // A regex literal holds the bindings its code calls, and a
+        // substitution those of the rules its pattern calls: a routine of a
         // scope around this body is handed on to it like to a closure.
         for op in &self.ops {
-            let OpCode::LoadRegexClosure { captures, .. } = op else {
-                continue;
-            };
-            for (amp, slot) in captures.iter() {
+            for (amp, slot) in op.regex_captures() {
                 if *slot != LEXSUB_BINDING {
                     continue;
                 }
@@ -18079,6 +18103,19 @@ pub struct IndexArgRefMark {
 }
 
 impl OpCode {
+    /// What a regex literal holds of the scopes around it, and a substitution
+    /// for its pattern: (name, slot or marker) pairs. Empty for other ops.
+    // Cost: O(1).
+    pub fn regex_captures(&self) -> &[(Symbol, u32)] {
+        match self {
+            OpCode::LoadRegexClosure { captures, .. } => captures,
+            OpCode::Subst { qq_thunks, .. } | OpCode::NonDestructiveSubst { qq_thunks, .. } => {
+                qq_thunks.as_deref().map_or(&[], Vec::as_slice)
+            }
+            _ => &[],
+        }
+    }
+
     /// The callee of an op that asks a callee's signature about one argument.
     // Cost: O(1).
     pub fn rw_arg_callee_mut(&mut self) -> Option<&mut RwArgCallee> {

@@ -542,7 +542,20 @@ impl Interpreter {
         } else if crate::sym_in!(name, "words" | "lines") {
             return Ok(self.read_limit(name, args, 1)?.or(bound));
         } else if crate::sym_in!(name, "comb" | "split") {
-            return Ok(self.read_limit(name, args, 2)?.or(bound));
+            // The matcher comes before the text.
+            let mut args = args.to_vec();
+            let matcher = self.object_counts(&args[1].clone(), name, &args[..1], 0)?;
+            let read = matcher.is_some();
+            args.splice(..1, matcher.unwrap_or_else(|| args[..1].to_vec()));
+            return Ok(self
+                .read_limit(name, &args, 2)?
+                .or_else(|| read.then_some(args))
+                .or(bound));
+        } else if crate::sym_in!(
+            name,
+            "index" | "rindex" | "indices" | "contains" | "starts-with" | "ends-with" | "samecase"
+        ) {
+            return Ok(self.object_counts(&args[0].clone(), name, args, 1)?.or(bound));
         } else {
             return Ok(bound);
         };

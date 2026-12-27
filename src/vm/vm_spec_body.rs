@@ -31,7 +31,7 @@ use super::vm_spec_body_finish::{ops_have_calls, patch_jumps, spec_return_of};
 use super::vm_spec_body_given::{SpecGiven, given_shape};
 use super::vm_spec_body_kinds::{is_guard, ops_are_leaf};
 use super::vm_spec_body_loop::{
-    LoopShape, LoopSource, MAX_SPEC_LOOPS, SpecLoop, close_loop, for_loop_shape,
+    LoopScopes, LoopShape, LoopSource, MAX_SPEC_LOOPS, SpecLoop, close_loop, for_loop_shape,
     loop_param_local_ok, while_shape, while_test,
 };
 use super::vm_spec_body_nested::{
@@ -108,6 +108,8 @@ impl SpecBody {
         let mut loops: Vec<SpecLoop> = Vec::new();
         // The loop whose body is being compiled, and its end.
         let mut open_loop: Option<(usize, usize)> = None;
+        // The variables whose scope is a loop's body.
+        let mut scopes = LoopScopes::default();
         // The loops around it, each with its first body op.
         let mut outer_loops: Vec<((usize, usize), Option<usize>)> = Vec::new();
         // The loops' parameters, which are readonly: a store into one is the
@@ -177,6 +179,7 @@ impl SpecBody {
                     Some((outer, at)) => (Some(outer), at),
                     None => (None, None),
                 };
+                scopes.end(l, &mut loop_params);
                 let next = close_loop(&mut loops, l, (depth, ops.len()))?;
                 ops.push(next);
                 src_ip.push(at);
@@ -374,6 +377,7 @@ impl SpecBody {
                     &super::vm_spec_body_make::MakeScope {
                         declared: &declared,
                         hashes: &hashes,
+                        arrays: &arrays,
                     },
                 ) =>
                 {
@@ -387,6 +391,7 @@ impl SpecBody {
                     &super::vm_spec_body_make::MakeScope {
                         declared: &declared,
                         hashes: &hashes,
+                        arrays: &arrays,
                     },
                 ) =>
                 {
@@ -440,14 +445,14 @@ impl SpecBody {
                     s
                 }
                 // `for ^$n -> $i {`, `for @l -> $x {` and the other sources of
-                // `LoopSource`: one loop at a time, entered only here.
+                // `LoopSource`, entered only here.
                 OpCode::UptoRange
                 | OpCode::MakeRange
                 | OpCode::MakeRangeExcl
                 | OpCode::TagContainerRef(..)
                 | OpCode::CallMethod { .. }
                 | OpCode::CallMethodMut { .. }
-                    if open_loop.is_none()
+                    if (open_loop.is_none() || !in_given)
                         && !skip.contains(&i)
                         && loops.len() < MAX_SPEC_LOOPS
                         && let Some(LoopShape {
@@ -461,12 +466,22 @@ impl SpecBody {
                         }) = for_loop_shape(body, i)
                         && declared.len() + params as usize <= MAX_SPEC_LOCALS
                         && (param..param + params).all(|p| {
-                            loop_param_local_ok(&plan.locals, p) && !declared.contains(&p)
+                            loop_param_local_ok(&plan.locals, p)
+                                && (!declared.contains(&p)
+                                    || params == 1 && scopes.is_free(p) && !typed.contains(&p))
                         })
                         && !at_target.iter().any(|(t, _)| *t > i && *t <= end) =>
                 {
-                    let first_param = u8::try_from(declared.len()).ok()?;
-                    declared.extend(param..param + params);
+                    scopes.start();
+                    let first_param = match local_index(&declared, param) {
+                        Some(k) => k,
+                        None => {
+                            let k = u8::try_from(declared.len()).ok()?;
+                            declared.extend(param..param + params);
+                            k
+                        }
+                    };
+                    (param..param + params).for_each(|p| scopes.declare(p));
                     loop_params.extend(param..param + params);
                     let takes = source.takes();
                     let l = loops.len();
@@ -480,9 +495,14 @@ impl SpecBody {
                         first: u16::try_from(ops.len() + 1).ok()?,
                         next: 0,
                         source,
-                        outer: None,
+                        outer: match open_loop {
+                            Some((o, _)) => Some(u8::try_from(o).ok()?),
+                            None => None,
+                        },
                     });
-                    open_loop = Some((l, end));
+                    if let Some(outer) = open_loop.replace((l, end)) {
+                        outer_loops.push((outer, *in_loop));
+                    }
                     *in_loop = Some(i);
                     // Past the loop: past its `RestoreForParam`, or past the
                     // `ForNext` its end has (`patch_jumps`).
@@ -503,6 +523,7 @@ impl SpecBody {
                         && !at_target.iter().any(|(t, _)| *t > i && *t < end) =>
                 {
                     let l = loops.len();
+                    scopes.start();
                     loops.push(SpecLoop {
                         loop_ip: u32::from(at),
                         body_end: u32::try_from(end).ok()?,
@@ -525,8 +546,12 @@ impl SpecBody {
                     SOp::WhileStart(u8::try_from(l).ok()?)
                 }
                 OpCode::RestoreForParam if open_loop.is_some_and(|(_, end)| end == i) => {
-                    let (l, _) = open_loop.take()?;
-                    *in_loop = None;
+                    let (l, _) = open_loop?;
+                    (open_loop, *in_loop) = match outer_loops.pop() {
+                        Some((outer, at)) => (Some(outer), at),
+                        None => (None, None),
+                    };
+                    scopes.end(l, &mut loop_params);
                     close_loop(&mut loops, l, (depth, ops.len()))?
                 }
                 // `next` and `last` of the loop, on a branch of its body.
@@ -693,10 +718,13 @@ impl SpecBody {
                     .locals
                     .get(*slot as usize)
                     .is_some_and(|name| plain_scalar_name(name))
-                    && !declared.contains(slot)
-                    && declared.len() < MAX_SPEC_LOCALS =>
+                    && (!declared.contains(slot) && declared.len() < MAX_SPEC_LOCALS
+                        || scopes.is_free(*slot) && !typed.contains(slot)) =>
                 {
-                    declared.push(*slot);
+                    if !declared.contains(slot) {
+                        declared.push(*slot);
+                    }
+                    scopes.declare(*slot);
                     i += 1;
                     continue;
                 }
@@ -865,6 +893,13 @@ impl SpecBody {
                     continue;
                 }
                 OpCode::DerefContainer => SOp::Decont,
+                OpCode::ListRepeat { thunk: false, .. } => SOp::ListRepeat {
+                    stored: matches!(
+                        body.ops.get(i + 1),
+                        Some(OpCode::SetLocalDecl { slot, .. }) if arrays.contains(slot)
+                    ),
+                },
+                OpCode::DerefResult => SOp::DecontResult,
                 OpCode::Add => SOp::Arith(b'+'),
                 OpCode::Sub => SOp::Arith(b'-'),
                 OpCode::Mul => SOp::Arith(b'*'),

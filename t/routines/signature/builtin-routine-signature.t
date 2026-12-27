@@ -49,7 +49,7 @@ is :(Int $ --> Str).gist, '(Int --> Str)', 'with a return type';
 # A named argument that no candidate takes
 sub refused(&code, $call) {
     try code();
-    is $!.message.lines[0], "Cannot resolve caller $call; none of these signatures matches:", $call;
+    is $!.message.lines[0], "Cannot resolve caller $call; none of these signatures match:", $call;
 }
 refused { sin(1, :b) },           'sin(Int:D, :b)';
 refused { chr("a", :x) },         'chr(Str:D, :x)';

@@ -651,8 +651,9 @@ impl Interpreter {
         let unit_docs = crate::parser::decl_doc::take_unit_docs();
         crate::parser::set_parser_source_file(saved_source_file);
         crate::parser::clear_parser_lib_paths();
-        // Emit any parse warnings (e.g. duplicate traits)
-        self.emit_parse_warnings(crate::parser::take_parse_warnings());
+        // The parse warnings (e.g. duplicate traits) go out once the unit has
+        // compiled: an error found after the parse is reported with them.
+        let unit_warnings = crate::parser::take_parse_warnings();
         // A `BEGIN` that ran at parse time called `exit` (ADR-17558 §7.16):
         // the parse stopped there, and the program ends as an `exit` in its
         // prologue would end it, running its END phasers.
@@ -664,6 +665,7 @@ impl Interpreter {
             Ok(parsed) => parsed,
             Err(e) => {
                 let e = super::type_name_place::place_type_name(e, Some(&preprocessed));
+                let e = super::unit_worries::join(e, unit_warnings);
                 // A module the parse already loaded registered its END phasers
                 // (ADR-17558), and rakudo runs them when the compile fails
                 // afterwards, under `-c` too: report the error first, then END.
@@ -770,13 +772,13 @@ impl Interpreter {
         // them (it only looks at the top-level statements).
         let mut stmts = crate::runtime::resolution_call_sub::lift_will_exit_phasers(stmts);
         crate::ast::prefix_phaser_decls::hoist_enter_terms(&mut stmts);
-        let (pre_ph, enter_ph, success_ph, failure_ph, post_ph, body_main) =
+        let (pre_ph, enter_ph, _success_ph, failure_ph, post_ph, body_main) =
             self.split_block_phasers(&stmts);
         // `-c`: the unit's block is never entered, so none of them runs.
-        let (pre_ph, enter_ph, success_ph, failure_ph, post_ph) = if compile_only {
+        let (pre_ph, enter_ph, failure_ph, post_ph) = if compile_only {
             Default::default()
         } else {
-            (pre_ph, enter_ph, success_ph, failure_ph, post_ph)
+            (pre_ph, enter_ph, failure_ph, post_ph)
         };
         // A top-level END is dropped from the body outright: it is installed
         // above, and it closes over the unit scope, which is still alive at
@@ -915,6 +917,7 @@ impl Interpreter {
             });
         let (begin_prologue, head_len) = match checked {
             Ok(guards) => {
+                self.emit_parse_warnings(unit_warnings);
                 if let Some(refutations) = deferred_refutation {
                     crate::unit_diagnostics::defer_refutations(refutations);
                 }
@@ -976,7 +979,7 @@ impl Interpreter {
                         self.current_source_line(),
                     ));
                 }
-                return Err(err);
+                return Err(super::unit_worries::join(err, unit_warnings));
             }
         };
         if compile_only {
@@ -1088,12 +1091,11 @@ impl Interpreter {
             && body_main.iter().any(|s| {
                 matches!(s, Stmt::SubDecl { name, multi: false, .. } if *name == crate::sym!("MAIN"))
             });
-        let success_queue = should_run_success_queue_vm(&body_result, self.env.get("_"));
         let queue_result = if defer_exit_phasers || superseded {
             Ok(())
-        } else if success_queue {
-            self.run_block_raw(&success_ph)
         } else {
+            // The mainline is sunk, so it has no value for a `KEEP`: `UNDO`
+            // runs however it ends.
             self.run_block_raw(&failure_ph)
         };
         if queue_result.is_err() && body_result.is_ok() {
@@ -1207,12 +1209,7 @@ impl Interpreter {
         };
         if defer_exit_phasers && !self.control.is_halted() {
             // An `exit` leaves no scope, so it skips them.
-            let queue = if success_queue && main_result.is_ok() {
-                &success_ph
-            } else {
-                &failure_ph
-            };
-            let queue_result = self.run_block_raw(queue);
+            let queue_result = self.run_block_raw(&failure_ph);
             if main_result.is_ok() {
                 queue_result?;
             }
@@ -1783,7 +1780,9 @@ impl Interpreter {
                         .insert("?FILE".to_string(), Value::str(phaser.unit.resolve()));
                     prev
                 });
-                let body_result = self.run_block(body);
+                // A phaser is sunk as a statement is.
+                let sunk = crate::compiler::sunk_tail::sunk_body(body);
+                let body_result = self.run_block(sunk.as_deref().unwrap_or(body));
                 if let Some(prev) = saved_file {
                     match prev {
                         Some(f) => {
@@ -1941,27 +1940,6 @@ fn should_run_success_queue_raw(
     match body_result {
         Ok(()) => crate::runtime::types::value_is_defined(
             &current_topic.cloned().unwrap_or(Value::NIL),
-        ),
-        Err(e) if !crate::vm::vm_misc_block::is_exceptional_block_exit(e) => {
-            crate::runtime::types::value_is_defined(
-                &e.return_value.clone().unwrap_or(Value::NIL),
-            )
-        }
-        Err(_) => false,
-    }
-}
-
-/// See `should_run_success_queue_raw`.
-fn should_run_success_queue_vm(
-    body_result: &Result<Option<Value>, RuntimeError>,
-    current_topic: Option<&Value>,
-) -> bool {
-    match body_result {
-        Ok(value) => crate::runtime::types::value_is_defined(
-            &value
-                .clone()
-                .or_else(|| current_topic.cloned())
-                .unwrap_or(Value::NIL),
         ),
         Err(e) if !crate::vm::vm_misc_block::is_exceptional_block_exit(e) => {
             crate::runtime::types::value_is_defined(
