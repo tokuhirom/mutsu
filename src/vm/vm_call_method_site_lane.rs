@@ -201,7 +201,8 @@ fn shapeless_receiver_admitted(code: &CompiledCode, name_idx: u32, receiver: &Va
 /// `method` on `receiver` (`for $o.kids.keys`, #22596): a plain `Hash`,
 /// `Array` or `List` is no accessor and no `Pair`, and a method outside the
 /// element producers (`.reverse`, `.sort`, `.values`, ... hand out element
-/// containers to an aliasing loop) gives the same answer either way. The
+/// containers to an aliasing loop) and the methods that answer one element's
+/// container gives the same answer either way. The
 /// full path only consumes the flag for such a call, as the lane does.
 // Cost: O(1), a tag probe and a short name compare.
 pub(super) fn ignores_accessor_ref(receiver: &Value, method: &str) -> bool {
@@ -210,4 +211,5 @@ pub(super) fn ignores_accessor_ref(receiver: &Value, method: &str) -> bool {
         receiver.dispatch_shape(),
         Some(S::Hash | S::Array | S::List)
     ) && !super::vm_element_producers::ELEMENT_PRODUCERS.contains(&method)
+        && !matches!(method, "AT-POS" | "AT-KEY" | "ASSIGN-POS" | "ASSIGN-KEY")
 }

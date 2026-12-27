@@ -98,12 +98,38 @@ fn sees_container(block: &Value) -> bool {
 }
 
 impl Interpreter {
+    /// Run `call`, the callback of one item of `.map` and the like, again for
+    /// each `redo` that leaves it.
+    // Cost: that of `call`, once more per `redo`.
+    pub(crate) fn call_until_no_redo<T>(
+        &mut self,
+        mut call: impl FnMut(&mut Self) -> Result<T, RuntimeError>,
+    ) -> Result<T, RuntimeError> {
+        loop {
+            match call(self) {
+                Err(signal) if signal.is_own_redo() => {}
+                outcome => return outcome,
+            }
+        }
+    }
+
+    /// [`Self::call_once_on_element`], again for each `redo`.
+    // Cost: O(1) beyond the calls.
+    pub(super) fn call_on_element(
+        &mut self,
+        block: &Value,
+        element: &Value,
+        slot: ElementSlot<'_>,
+    ) -> Result<Value, RuntimeError> {
+        self.call_until_no_redo(|vm| vm.call_once_on_element(block, element, slot))
+    }
+
     /// Call `block` on `element`, which lives in `slot`: the result, still the
     /// container if the block answered it. What the block left in `$_` goes
     /// back to the slot, and so does the container itself once something holds
     /// on to it.
     // Cost: O(1) beyond the call.
-    pub(super) fn call_on_element(
+    fn call_once_on_element(
         &mut self,
         block: &Value,
         element: &Value,

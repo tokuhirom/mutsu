@@ -134,7 +134,7 @@ impl Interpreter {
         if let Some(attr) = class_attrs_info.iter().find(|attr| attr.name == key && attr.sigil == sigil)
             && self.attribute_binds_in_mro(class_key, attr)
         {
-            self.check_attr_store_type(class_key, key, sigil, value.deref_container())?;
+            self.check_bound_attr_value(class_key, key, sigil, &value)?;
             let storage = super::attribute_storage_key(class_attrs_info, key, sigil);
             crate::runtime::constructor_binding::bind_constructor_attribute(attrs, storage, key, value);
             return Ok(());

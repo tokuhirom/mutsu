@@ -1578,12 +1578,15 @@ impl Interpreter {
         if crate::runtime::native_types::native_family(base).is_none() {
             return true;
         }
-        // rakudo 2026.09 dispatches a two-argument call that holds a native
-        // argument through the full bind check, where a boxed `Int` binds an
-        // `int` parameter: `multi f(int, int); f 42, my int $y` works, while
-        // `f 42, 7` and a three-argument call with one native do not.
+        // Rakudo passes a literal beside a native argument of a two-argument
+        // call as that native type: `multi f(int, int); f 42, my int $y`
+        // works, while `f 42, 7`, `f $boxed, my int $y`, `f 42, my num $y` and
+        // a three-argument call with one native do not.
         if args.len() == 2
-            && arg_idx.is_some_and(|idx| idx < 2 && self.native_source_arg(args, Some(1 - idx), site))
+            && let Some(idx) = arg_idx.filter(|idx| *idx < 2)
+            && crate::opcode::marks_literal(site.literal_native_args, idx)
+            && !args[idx].is_big_int()
+            && self.native_arg_fits(constraint, args, Some(1 - idx), site)
         {
             return true;
         }

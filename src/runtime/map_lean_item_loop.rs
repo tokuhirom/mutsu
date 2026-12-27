@@ -21,6 +21,8 @@ use crate::runtime::resolution_grep_loop::LoopSource;
 pub(super) enum MapItemFlow {
     /// Go on with the next item.
     Continue,
+    /// `redo`: the same item once more.
+    Redo,
     /// `last` ended the map.
     Last,
 }
@@ -70,6 +72,10 @@ impl Interpreter {
             Err(e) if e.is_own_next() => {
                 writeback(self);
                 Ok(MapItemFlow::Continue)
+            }
+            Err(e) if e.is_own_redo() => {
+                writeback(self);
+                Ok(MapItemFlow::Redo)
             }
             Err(e) if e.is_own_last() => {
                 writeback(self);
@@ -130,10 +136,11 @@ impl Interpreter {
             params.clear();
             let flow =
                 self.settle_map_item(outcome, Some(&topic), saved_when_matched, result, |_| {})?;
-            if matches!(flow, MapItemFlow::Last) {
-                return Ok((i, true));
+            match flow {
+                MapItemFlow::Continue => i += 1,
+                MapItemFlow::Redo => {}
+                MapItemFlow::Last => return Ok((i, true)),
             }
-            i += 1;
         }
         Ok((i, false))
     }

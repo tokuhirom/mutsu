@@ -152,7 +152,7 @@ impl Interpreter {
                 if let Some(value) = provided {
                     let value = if task.code == BIND_OBJ {
                         let (_, bare) = task.sigil_and_bare();
-                        self.check_attr_store_type(&task.owner, bare, '$', value.deref_container())?;
+                        self.check_bound_attr_value(&task.owner, bare, '$', &value)?;
                         value
                     } else {
                         self.plan_store_value(task, value.deref_container())?

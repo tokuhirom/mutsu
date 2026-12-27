@@ -86,6 +86,9 @@ mod key_syms {
         // as the key of an argument.
         proxy_arg => "\u{0}proxy-arg";
         typed_array => "\u{0}typed-array";
+        // The argument is written as a literal: a native parameter takes it
+        // although it is a boxed value.
+        literal_arg => "\u{0}literal-arg";
     }
 }
 
@@ -322,6 +325,10 @@ impl Interpreter {
             let literal_native = pos_idx < 32
                 && named != NamedArgs::KeyedValue
                 && literal_native_args & (1 << pos_idx) != 0;
+            // Only a call of two arguments takes a literal for a native one.
+            if args.len() == 2 && crate::opcode::marks_literal(literal_native_args, pos_idx) {
+                keys.push(key_syms::literal_arg());
+            }
             // The common arguments, answered from their tag. A scalar whose
             // call recorded which variable it came from may be a captured
             // native one, which keys its declared type below. A lane reads its

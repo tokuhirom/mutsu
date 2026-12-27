@@ -308,14 +308,16 @@ impl Interpreter {
                     let call_result = crate::vm::guard_worker_panic(|| {
                         // A Str-keyed Pair element is one positional argument,
                         // not a named one (`pair_as_positional`, as `map`).
-                        vm.vm_call_on_value(
-                            block_clone.clone(),
-                            chunk
-                                .iter()
-                                .map(crate::runtime::utils::pair_as_positional)
-                                .collect(),
-                            None,
-                        )
+                        vm.call_until_no_redo(|vm| {
+                            vm.vm_call_on_value(
+                                block_clone.clone(),
+                                chunk
+                                    .iter()
+                                    .map(crate::runtime::utils::pair_as_positional)
+                                    .collect(),
+                                None,
+                            )
+                        })
                     });
                     match call_result {
                         Ok(val) => {

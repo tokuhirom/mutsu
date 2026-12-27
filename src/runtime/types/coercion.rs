@@ -794,6 +794,12 @@ impl Interpreter {
             if let Some(base) = subset_base
                 && base != *resolved_target
             {
+                // The type at the bottom of the subsets coerces; the check of
+                // the target covers every `where` on the way.
+                let base = match self.types.resolve_subset_base_type(&base) {
+                    bottom if crate::type_smiley::strip_type_smiley(&bottom) == "UInt" => "Int".to_string(),
+                    bottom => bottom,
+                };
                 if self.matches_coercion_target(&resolved_target, &intermediate) {
                     return Ok(intermediate);
                 }

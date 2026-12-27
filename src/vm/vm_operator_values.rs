@@ -235,10 +235,14 @@ impl Interpreter {
             };
             return Ok(Value::truth(holds));
         }
-        // An object beside a Junction is made a string once per eigenstate.
+        // An object beside a Junction is made a string once per eigenstate, and
+        // an undefined value warns as often (#25063).
         let per_state = |object: &Value, states: &Value| {
             matches!(states.view(), ValueView::Junction { .. })
-                && matches!(object.view(), ValueView::Instance { .. })
+                && (matches!(object.view(), ValueView::Instance { .. })
+                    || crate::vm::vm_undefined_operands::is_undefined_operand(
+                        &object.deref_container(),
+                    ))
         };
         if per_state(&left, &right) || per_state(&right, &left) {
             let leaf: fn(&mut Interpreter, Value, Value) -> Result<Value, RuntimeError> = match kind

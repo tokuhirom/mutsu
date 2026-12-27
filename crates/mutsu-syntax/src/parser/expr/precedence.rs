@@ -38,6 +38,7 @@ mod operands;
 mod operator_adverb;
 mod sequential_comma;
 mod structural;
+pub(in crate::parser) mod term_adverb;
 mod ternary;
 
 // ---- Re-exports preserving each public function's original visibility ----

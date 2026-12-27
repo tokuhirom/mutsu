@@ -1243,7 +1243,8 @@ pub(crate) fn cool_text_for_shapeless(method: &str) -> bool {
 /// `fmt` is not: a directive may read the number.
 // Cost: O(m), m = audited names.
 pub(crate) fn reads_receiver_text(method: &str) -> bool {
-    method != "fmt" && (cool_text_for_shapeless(method) || matches!(method, "IO" | "Version" | "substr-eq"))
+    method != "fmt"
+        && (cool_text_for_shapeless(method) || matches!(method, "IO" | "Version" | "substr-eq"))
 }
 
 /// The argument-taking `Cool` search methods, read through a `Cool` instance's

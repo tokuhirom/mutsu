@@ -318,17 +318,29 @@ impl Compiler {
         // `(EXPR while 1)` tests its condition on every turn.
         let mode = match is_statement_modifier {
             true => GatherMode::Loop,
-            false => self.value_loop_mode(Some(cond), body),
+            false => self.value_loop_mode(Some(cond), body, is_until),
         };
         self.compile_loop_sequence(inner, mode);
     }
 
     /// How the values of a loop without a step are handed out: lazily when its
-    /// condition is a constant that always runs the body, which does not take
-    /// it. A loop without a condition is not lazy.
+    /// condition is a literal or a constant that always runs the body, which
+    /// does not take it. A loop without a condition is not lazy, nor one whose
+    /// condition is an operator, even one computed here (`while 1 + 0`). The
+    /// condition of an `until` arrives negated: what it negates counts.
     // Cost: O(c + n), c = size of the condition, n = size of the body.
-    fn value_loop_mode(&self, cond: Option<&Expr>, body: &[Stmt]) -> GatherMode {
-        let endless = cond.and_then(|cond| self.const_condition(cond)) == Some(true);
+    fn value_loop_mode(&self, cond: Option<&Expr>, body: &[Stmt], is_until: bool) -> GatherMode {
+        let written = |cond: &&Expr| {
+            let cond = match cond.peel_parens() {
+                Expr::Unary { expr, .. } if is_until => expr.peel_parens(),
+                cond => cond,
+            };
+            matches!(cond, Expr::Literal(_) | Expr::BareWord(_))
+        };
+        let endless = cond
+            .filter(written)
+            .and_then(|cond| self.const_condition(cond))
+            == Some(true);
         if endless
             && !Self::inlined_body_binds_supplied_value(body)
             && !self.block_takes_own_args(body)
@@ -400,7 +412,7 @@ impl Compiler {
         {
             // The parameter of a `repeat` is declared by its `init`.
             if step.is_none() && !(*repeat && init.is_some()) {
-                mode = self.value_loop_mode(cond.as_ref(), body);
+                mode = self.value_loop_mode(cond.as_ref(), body, false);
             }
             *cond = cond.as_ref().map(|cond| self.value_loop_condition(cond));
             *body = Self::wrap_loop_body_last_in_take(body);

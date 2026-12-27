@@ -316,7 +316,7 @@ fn parse_double_angle_enum_variants(input: &str) -> PResult<'_, Vec<(String, Opt
                 r = after_close;
             } else if after_key.starts_with('[') {
                 // :key[expr, ...] — parse as array expression
-                let (after_expr, expr) = expression(after_key)?;
+                let (after_expr, expr) = crate::parser::primary::primary(after_key)?;
                 variants.push((key.to_string(), Some(expr)));
                 r = after_expr;
             } else if after_key.starts_with('(') {
