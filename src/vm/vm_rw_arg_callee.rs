@@ -207,6 +207,10 @@ impl Interpreter {
                 {
                     return answer;
                 }
+                if self.names_setting_routine(name, name_sym) {
+                    return name == "pair" && index == 1
+                        || crate::vm::vm_zip_rows::reads_columns(name);
+                }
                 let name = name.to_string();
                 match self.resolve_rw_arg_code_var(code, &name) {
                     Some(callee) if matches!(callee.view(), ValueView::Sub(_)) => {
