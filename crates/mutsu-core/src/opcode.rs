@@ -30,6 +30,7 @@ pub use env_free_decl_slots::{
     ENV_FREE_DECL_STAGING,
 };
 mod fixed_container_locals;
+pub mod int_leaf;
 #[cfg(feature = "jit")]
 pub mod kernel_slot;
 pub mod leaf_closure;
