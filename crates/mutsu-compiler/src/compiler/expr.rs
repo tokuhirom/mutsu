@@ -2108,6 +2108,9 @@ impl Compiler {
                 is_bind,
             } => {
                 self.note_copied_list(name, *is_bind, expr);
+                if *is_bind && crate::rakuast::loop_bind::is_while_arg(name) {
+                    self.note_hidden_arg(name, expr);
+                }
                 if !*is_bind && self.compile_scope_name_store(name, expr) {
                     return;
                 }

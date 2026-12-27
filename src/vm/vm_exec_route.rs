@@ -111,7 +111,7 @@ impl Interpreter {
             | OpCode::ContainerEqDeconted { .. }
             | OpCode::ContainerEqNamed { .. }
             | OpCode::EvalSite(..)
-            | OpCode::FlattenSlurpy
+            | OpCode::FlattenSlurpy { .. }
             | OpCode::ForAccessorItem(..)
             | OpCode::ListOfVariable { .. }
             | OpCode::MarkAccessorRefContext

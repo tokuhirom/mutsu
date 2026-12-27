@@ -11,8 +11,8 @@
 
 use std::collections::HashMap;
 
-use super::parsed::{BlockParams, OuterArgs, ParsedBlock, ParsedStmt};
-use super::{Expr, ParamDef, Stmt};
+use super::parsed::{BlockParams, ModifierKind, OuterArgs, ParsedBlock, ParsedStmt};
+use super::{Expr, ParamDef, SrcSpan, Stmt};
 use crate::ast_visit::VisitMut;
 
 /// Per block, statement or closure, by its address, the slurpies it takes itself.
@@ -54,6 +54,12 @@ impl VisitMut for Declare {
         if let ParsedStmt::For { stmt, .. } = node.as_mut() {
             if let Some(&own) = self.0.get(&key(&**stmt)) {
                 declare_on_statement(stmt, own);
+            }
+            return;
+        }
+        if let ParsedStmt::Modified(modified) = node.as_ref() {
+            if let Some(&own) = self.0.get(&key(&*modified.stmt)) {
+                declare_on_modified(node, own);
             }
             return;
         }
@@ -145,6 +151,60 @@ fn declare_on_block(
     } else {
         BlockParams::List(vec![def])
     };
+}
+
+/// `{ say %_ } given 5`: the block takes `*%_` and no value, which a `for` or
+/// a `given` passes all the same. A block that takes a value gets its
+/// parameters from the modifier.
+// Cost: O(n log n), n = size of the block's own placeholder scope.
+fn declare_on_modified(node: &mut ParsedStmt, own: OuterArgs) {
+    let ParsedStmt::Modified(modified) = node else {
+        return;
+    };
+    let (Stmt::Block(body), Some(modifier)) = (&mut *modified.stmt, &mut modified.loop_) else {
+        return;
+    };
+    if own.array || has_named_placeholder(body) {
+        return;
+    }
+    let body = std::mem::take(body);
+    match modifier.kind {
+        ModifierKind::Given => {
+            *node = ParsedStmt::Given {
+                topic: std::mem::replace(&mut modifier.expr, Expr::Literal(super::Literal::NIL)),
+                block: ParsedBlock {
+                    params: BlockParams::Topic {
+                        name: Some("%_".to_string()),
+                        def: Some(Box::new(slurpy("%_", false))),
+                    },
+                    body,
+                    span: SrcSpan::NONE,
+                    blockoid: SrcSpan::NONE,
+                    list: SrcSpan::NONE,
+                },
+            };
+        }
+        ModifierKind::For => {
+            let def = slurpy("%_", false);
+            *modified.stmt = Stmt::Expr(Expr::AnonSubParams {
+                params: vec![def.name.clone()],
+                param_defs: vec![def],
+                return_type: None,
+                body,
+                is_rw: false,
+                is_raw: false,
+                custom_traits: Default::default(),
+                is_whatever_code: false,
+                declarator: super::RoutineDeclarator::PointyBlock,
+            });
+        }
+        _ => {
+            *modified.stmt = Stmt::Expr(Expr::CallOn {
+                target: Box::new(super::make_anon_sub(body)),
+                args: Vec::new(),
+            });
+        }
+    }
 }
 
 /// [`declare_on_block`] for `for` and `whenever`, which hold their parameters

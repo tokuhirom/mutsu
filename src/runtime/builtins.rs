@@ -737,6 +737,7 @@ impl Interpreter {
             // spelling, so a user's own `sub list` cannot capture it.
             "list" => self.builtin_list(&args),
             "__mutsu_word_list" => Ok(Self::builtin_word_list(&args)),
+            "__mutsu_bare_slurpy" => Ok(Self::builtin_bare_slurpy(&args)),
             "__mutsu_val_word_list" => Ok(Self::builtin_val_word_list(&args)),
             "cache" => self.builtin_cache(&args),
             "circumfix:<[ ]>" => Ok(Self::builtin_array_circumfix(&args)),

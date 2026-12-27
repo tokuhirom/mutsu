@@ -34,7 +34,7 @@ pub fn loop_pointy_clause(
         [def] => collects(def) || writes_readonly_param(def, &body),
         _ => defs.len() > 1,
     }) {
-        let tmp = format!("mutsu-while-arg-{}", next_call_arg());
+        let tmp = while_arg();
         let body = call_pointy(defs.clone(), body, vec![Expr::Var(tmp.clone())]);
         // Bound, not assigned: a List a slurpy collects is not itemized.
         let mut param = super::lower::positional_param(&tmp);
@@ -49,7 +49,7 @@ pub fn loop_pointy_clause(
         .as_ref()
         .filter(|def| !def.sigilless && is_plain_scalar_param(def) && creates_closure(&body))
     {
-        let tmp = format!("mutsu-while-arg-{}", next_call_arg());
+        let tmp = while_arg();
         body.insert(
             0,
             simple_pointy_bind(&def.name, &Expr::Var(tmp.clone()), false),
@@ -57,6 +57,21 @@ pub fn loop_pointy_clause(
         param = Some(super::lower::positional_param(&tmp));
     }
     Ok(expand_loop(cond, param, body, is_until, label))
+}
+
+/// The prefix of the names [`while_arg`] makes.
+const WHILE_ARG: &str = "mutsu-while-arg-";
+
+/// A fresh name for the hidden lexical that holds a loop's condition value.
+// Cost: O(1).
+fn while_arg() -> String {
+    format!("{WHILE_ARG}{}", next_call_arg())
+}
+
+/// Whether `name` is one [`while_arg`] made.
+// Cost: O(1).
+pub fn is_while_arg(name: &str) -> bool {
+    name.starts_with(WHILE_ARG)
 }
 
 /// Whether a block with the parameters `defs` takes no positional argument:
@@ -77,7 +92,7 @@ pub(super) fn repeat_call(defs: Vec<ParamDef>, body: Vec<Stmt>) -> (Option<Strin
     if takes_no_positional(&defs) {
         return (None, call_pointy(defs, body, Vec::new()));
     }
-    let tmp = format!("mutsu-while-arg-{}", next_call_arg());
+    let tmp = while_arg();
     let body = call_pointy(defs, body, vec![Expr::Var(tmp.clone())]);
     (Some(tmp), body)
 }
@@ -121,7 +136,7 @@ pub(super) fn repeat_pointy_body(
         Some(def)
             if collects(&def) || refuses_first_pass(&def) || writes_readonly_param(&def, &body) =>
         {
-            let tmp = format!("mutsu-while-arg-{}", next_call_arg());
+            let tmp = while_arg();
             let body = call_pointy(vec![def], body, vec![Expr::Var(tmp.clone())]);
             (Some(tmp), body)
         }
@@ -135,7 +150,7 @@ pub(super) fn repeat_pointy_body(
             (Some(tmp), body)
         }
         Some(def) if is_plain_scalar_param(&def) => {
-            let tmp = format!("mutsu-while-arg-{}", next_call_arg());
+            let tmp = while_arg();
             let mut own = Vec::with_capacity(body.len() + 1);
             own.push(simple_pointy_bind(
                 &def.name,
@@ -171,6 +186,7 @@ pub(super) fn call_pointy(mut defs: Vec<ParamDef>, body: Vec<Stmt>, args: Vec<Ex
     for def in &mut defs {
         def.block_param = false;
     }
+    crate::ast::slurpy_elems::mark_exposed_slurpies(&mut defs, &body);
     vec![Stmt::Expr(Expr::CallOn {
         target: Box::new(Expr::AnonSubParams {
             params: defs.iter().map(|p| p.name.clone()).collect(),
@@ -351,7 +367,7 @@ fn sigilless_loop_tmp(
 ) -> Option<String> {
     let param = param_binding.as_ref().filter(|_| sigilless)?;
     // A name of its own: a nested loop binds its own condition.
-    let tmp = format!("mutsu-while-arg-{}", next_call_arg());
+    let tmp = while_arg();
     body.insert(0, sigilless_bind(param, &tmp));
     Some(tmp)
 }

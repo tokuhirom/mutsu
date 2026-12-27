@@ -434,7 +434,22 @@ impl Compiler {
         let bind_stmts = if multi_slot_params {
             Vec::new()
         } else {
-            Self::build_for_bind_stmts(param, param_def, param_idx, params, params_def, rw_block)
+            let bare_items = params_def.iter().any(|def| def.slurpy)
+                && self.receiver_provably_yields_bare_items(iterable);
+            let mut slurpies = Vec::new();
+            if bare_items {
+                slurpies.extend_from_slice(params_def);
+                crate::ast::slurpy_elems::mark_exposed_slurpies(&mut slurpies, &loop_body);
+            }
+            Self::build_for_bind_stmts(
+                param,
+                param_def,
+                param_idx,
+                params,
+                if bare_items { &slurpies } else { params_def },
+                rw_block,
+                bare_items,
+            )
         };
 
         // A sigilless raw binding (`-> \v`) aliases the source element directly;
@@ -1292,6 +1307,17 @@ impl Compiler {
                             .is_some_and(|def| def.traits.iter().any(|t| t == "copy"))
                     })
                     .collect(),
+                copy_param_types: param_def
+                    .iter()
+                    .chain(params_def)
+                    .filter(|def| {
+                        !def.sigilless
+                            && !def.is_variadic()
+                            && !def.name.starts_with(['@', '%', '&'])
+                            && def.traits.iter().any(|t| t == "copy")
+                    })
+                    .map(|def| (def.name.clone(), def.type_constraint.clone()))
+                    .collect(),
                 multi_param_declared_rw: {
                     // The parser folds "some parameter says `is rw`" into
                     // `rw_block`, so `<->` is only recognisable as a block that
@@ -1413,8 +1439,37 @@ impl Compiler {
             .cloned()
             .collect();
         self.push_local_scope();
+        let bind_start = self.code.ops.len();
         for s in &bind_prefix {
             self.compile_stmt(s);
+        }
+        // The body may bind a typed writable parameter again, to a value of
+        // its type. Any other parameter hides a routine's of the same name.
+        let outer_rebindable = self.rebindable_typed_params.clone();
+        for def in param_def.iter().chain(params_def) {
+            let writable = has_rw || def.traits.iter().any(|t| t == "copy" || t == "rw");
+            match def.type_constraint.clone().filter(|_| writable) {
+                Some(ty) => {
+                    let slot = self.local_map.get(&def.name).copied();
+                    self.rebindable_typed_params
+                        .insert(def.name.clone(), (ty, slot))
+                }
+                None => self.rebindable_typed_params.remove(&def.name),
+            };
+        }
+        // `-> Int $x is copy`: the loop registers the container's type
+        // (`ForLoopSpec::copy_param_types`), so a store has to look it up. An
+        // untyped one only settles that a typed variable of the name outside
+        // the loop does not speak for it.
+        for def in param_def.iter().chain(params_def) {
+            if def.traits.iter().any(|t| t == "copy") {
+                if def.type_constraint.is_some() {
+                    self.code.poison_declared_constraint(&def.name);
+                    self.keep_registered_type(bind_start, &def.name);
+                } else {
+                    self.code.note_untyped_declaration(&def.name);
+                }
+            }
         }
         // The bind statements declare the parameters untyped (their type
         // travels in `ForLoopSpec`), which drops each name's `local_types`
@@ -1567,6 +1622,7 @@ impl Compiler {
         if let Some(p) = &readonly_loop_param {
             self.readonly_scalar_params.remove(p.as_str());
         }
+        self.rebindable_typed_params = outer_rebindable;
         for (name, old) in loop_param_types {
             if let Some(old) = old {
                 self.local_types.insert(name, old);

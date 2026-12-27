@@ -113,6 +113,7 @@ impl Compiler {
             if defer_bind_marks {
                 self.emit_rebind_marks(name);
             }
+            self.emit_param_rebind_check(name);
             self.emit_code_var_check(name, expr, CodeVarStore::Bind);
             self.emit_set_named_var(name);
             // Leave the assigned value on the stack (expression context).

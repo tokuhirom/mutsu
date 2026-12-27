@@ -452,6 +452,7 @@ impl Compiler {
                 ..
             } if custom_traits.is_empty() && crate::with_desugar::is_tmp_name(name) => {
                 let slot = self.declare_local(name);
+                self.note_hidden_arg(name, expr);
                 if Self::with_condition_is_value(expr) {
                     self.with_value_temps.insert(name.clone());
                 }
