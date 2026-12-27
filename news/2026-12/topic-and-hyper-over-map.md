@@ -11,3 +11,6 @@ them in the same loop that two lists of numbers get.
 A hyper operator that calls a sub, `@a.map(…) «[&f]» 1` or an operator
 declared inside a block, answered an empty list when the `.map` had not been
 read yet. It applies the sub to every element now.
+
+`$x ~~ Inf | -Inf`, a number against a junction of numbers, compares the
+numbers directly.
