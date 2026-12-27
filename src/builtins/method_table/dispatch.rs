@@ -1458,6 +1458,10 @@ pub(crate) fn shapeless_row(
             target.view(),
             ValueView::Seq(_) | ValueView::HyperSeq(_) | ValueView::RaceSeq(_) | ValueView::Slip(_)
         );
+    // So does a shaped array.
+    let list_numeric = list_numeric
+        || (name & name_bits::COOL_NUMERIC != 0
+            && matches!(target.view(), ValueView::Array(_, kind) if kind.is_shaped()));
     let coerce = name & name_bits::COERCE != 0 || lazy_complex || list_numeric;
     let text = text || coerce;
     // A shaped array's element type lives in the interpreter's registry, so
@@ -1693,6 +1697,9 @@ pub(crate) fn shapeless_row(
         // with no shape (`RatStr`, `IntStr`) as the `Cool` its catalog MRO
         // reaches.
         ValueView::Array(..) if coerce => cool,
+        // `Cool`'s string methods read a shaped array's string, as any other
+        // array's.
+        ValueView::Array(_, kind) if text && kind.is_shaped() => cool,
         ValueView::Package(name) if coerce => {
             // `UInt`, the one built-in subset, is not in the catalog: it is
             // an `Int`; a user subset is the type it refines (`subset S of

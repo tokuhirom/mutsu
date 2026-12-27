@@ -14,16 +14,9 @@ impl Interpreter {
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
         if crate::builtins::method_table::terminals::is_lazy_tail_target(&target) {
-            let mut attrs = HashMap::new();
-            attrs.insert("action".to_string(), Value::str_from("tail"));
-            attrs.insert(
-                "message".to_string(),
-                Value::str_from("Cannot .tail a lazy list"),
-            );
-            let exception = Value::make_instance(crate::sym!("X::Cannot::Lazy"), attrs);
-            let mut err = RuntimeError::new("X::Cannot::Lazy");
-            err.exception = Some(Box::new(exception));
-            return Err(err);
+            return Err(RuntimeError::from_exception_value(
+                crate::runtime::utils::cannot_lazy_exception("tail", ""),
+            ));
         }
 
         if let ValueView::Seq(items) = target.view()
