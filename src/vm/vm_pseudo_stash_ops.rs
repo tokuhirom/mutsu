@@ -25,7 +25,7 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         if let Some(depth) = Self::caller_stash_depth(name) {
-            let origin = self.caller_frame_package();
+            let origin = self.caller_frame_package_at(depth);
             let origin_routine = self.caller_frame_enclosing_routine();
             let stash = self.caller_stash_value(name, depth);
             Self::stamp_stash_origin_package(&stash, &origin);

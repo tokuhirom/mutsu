@@ -290,9 +290,8 @@ impl Interpreter {
             // argument costs the flat 1000: that is rakudo's arity-mismatch
             // rule, under which the non-slurpy candidate that binds the same
             // call is narrower (`multi f($x)` beats `multi f(*@a)` for `f(1)`).
-            // A single-argument slurpy (`+@a`) binds one argument and ranks as
-            // the ordinary parameter it then is.
-            if pd.slurpy || pd.double_slurpy || (pd.onearg && pd.sigilless) {
+            // So does a single-argument slurpy (`+@a`).
+            if pd.slurpy || pd.double_slurpy || pd.onearg {
                 if next_positional(&mut pos_idx).is_some() {
                     total += 1000;
                 }
@@ -402,16 +401,6 @@ impl Interpreter {
                     Some(distance) => distance,
                     None => self.arg_type_distance(implicit, &arg, var_type.as_deref()),
                 };
-                if distance >= UNRELATED_DISTANCE && pd.onearg {
-                    // The single-argument rule wraps a non-Positional argument
-                    // (`f("x")` for `+@w`) into a one-element list, so the
-                    // candidate binds it and is no unrelated candidate: it
-                    // ranks like any positional slurpy that swallows an
-                    // argument (the flat 1000 above), and stays in rakudo's
-                    // narrowness relation.
-                    total += 1000;
-                    continue;
-                }
                 if distance >= UNRELATED_DISTANCE {
                     profile.mark_unrelated();
                 }

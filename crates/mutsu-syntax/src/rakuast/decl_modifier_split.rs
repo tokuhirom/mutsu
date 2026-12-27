@@ -98,9 +98,79 @@ pub fn repeated_declaration(stmt: &Stmt) -> Result<Option<(Stmt, Option<Stmt>)>,
     if matches!(stmt, Stmt::VarDecl { .. }) || written_signature_declaration(stmt).is_some() {
         return split_decl_for_topic_modifier(stmt);
     }
+    // `my @x := $_ for T`: the modifier runs the bind of the declared name.
+    if let Some(decl) = bound_declaration(stmt) {
+        return split_decl_for_topic_modifier(decl);
+    }
+    // `(my $x = $_ for T)`: the value of each pass is the one variable.
+    if let Stmt::Expr(Expr::DoStmt(inner)) = stmt {
+        return repeated_declaration_value(inner);
+    }
     // `my \x = $_ given T`: the modifier runs the bind.
     Ok(crate::parser::later_vars::split_sigilless(stmt, |_| true)
         .map(|(declaration, bind)| (declaration, Some(bind))))
+}
+
+/// [`repeated_declaration`] of a declaration in expression position: the
+/// second half is an expression whose value is the declared variable.
+// Cost: O(n), n = size of `decl` (it is cloned).
+fn repeated_declaration_value(decl: &Stmt) -> Result<Option<(Stmt, Option<Stmt>)>, ParseFailure> {
+    let split = match decl {
+        Stmt::VarDecl { constant: None, .. } => split_decl_for_topic_modifier(decl)?,
+        Stmt::DeclCompoundGroup(parts) => match parts.as_slice() {
+            [declaration @ Stmt::VarDecl { .. }, assignment] => {
+                Some((declaration.clone(), Some(assignment.clone())))
+            }
+            _ => None,
+        },
+        _ => None,
+    };
+    Ok(split.map(|(declaration, assignment)| {
+        let value = match assignment {
+            Some(assignment) => assignment_value(assignment),
+            None => declared_variable(&declaration),
+        };
+        (declaration, value.map(Stmt::Expr))
+    }))
+}
+
+/// The declaration in the lowered form of `my $x := EXPR` that takes more than
+/// one statement (`ast::bind_decl::expand`); a sigilless one is split apart by
+/// `later_vars::split_sigilless`.
+// Cost: O(1).
+fn bound_declaration(stmt: &Stmt) -> Option<&Stmt> {
+    match stmt {
+        Stmt::BindGroup(_) | Stmt::ReadonlyBindGroup(_) => crate::ast::bind_decl::declared(stmt)
+            .filter(|decl| matches!(decl, Stmt::VarDecl { marks, .. } if !marks.sigilless_decl)),
+        _ => None,
+    }
+}
+
+/// The expression form of the one assignment a split left behind.
+// Cost: O(1).
+fn assignment_value(assignment: Stmt) -> Option<Expr> {
+    let assignment = match assignment {
+        crate::ast::sequence!(parts) => parts.into_iter().next()?,
+        other => other,
+    };
+    match assignment {
+        Stmt::Assign { name, expr, op, .. } => Some(Expr::AssignExpr {
+            name,
+            expr: Box::new(expr),
+            is_bind: matches!(op, crate::ast::AssignOp::Bind),
+        }),
+        Stmt::Expr(value) => Some(value),
+        _ => None,
+    }
+}
+
+/// A read of the variable `decl` declares.
+// Cost: O(1).
+fn declared_variable(decl: &Stmt) -> Option<Expr> {
+    match decl {
+        Stmt::VarDecl { name, .. } => Some(crate::ast::temporize::variable_expr(name)),
+        _ => None,
+    }
 }
 
 /// The declaration of a signature declaration the parser holds as written
@@ -122,6 +192,7 @@ fn is_declaration(stmt: &Stmt) -> bool {
         || written_method_assign_declaration(stmt).is_some()
         || lowered_method_assign_declaration(stmt).is_some()
         || lowered_compound_declaration(stmt).is_some()
+        || bound_declaration(stmt).is_some()
 }
 
 /// A compound declaration as its lowering left it (`ast::decl_compound_assign::
@@ -306,7 +377,8 @@ fn try_split_decl_modifier(
     {
         return Ok(split_lowered_decl_assign(parts, effective_cond, is_unless));
     }
-    Ok(split_simple_declaration(stmt, effective_cond, is_unless))
+    let decl = bound_declaration(stmt).unwrap_or(stmt);
+    Ok(split_simple_declaration(decl, effective_cond, is_unless))
 }
 
 fn split_simple_declaration(stmt: &Stmt, effective_cond: &Expr, is_unless: bool) -> Option<Stmt> {
@@ -351,10 +423,12 @@ fn split_simple_declaration(stmt: &Stmt, effective_cond: &Expr, is_unless: bool)
     let is_hash = name.starts_with('%');
     // A `:=` declaration (`my $x := EXPR with $t`) carries its bound
     // expression the way an `=` one carries its initializer.
-    let is_bind = *bind == Some(crate::ast::bind_decl::BindKind::Scalar);
+    let is_bind = marks.bound || bind.is_some();
     let has_init = is_bind || *has_initializer;
+    let mut marks = marks.clone();
+    marks.bound = false;
     let decl = Stmt::VarDecl {
-        marks: marks.clone(),
+        marks,
         anonymous: *anonymous,
         name: name.clone(),
         expr: crate::parser::default_decl_expr(

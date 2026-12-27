@@ -160,19 +160,25 @@ fn hyper_spelling(op: &str, (dwim_left, dwim_right): (bool, bool)) -> String {
     format!("{open}{op}{close}")
 }
 
+// Cost: O(1).
+fn starts_hyper(r: &str) -> bool {
+    ["»", "«", ">>", "<<"]
+        .iter()
+        .any(|mark| r.starts_with(mark))
+}
+
 /// The hyper operator at the start of `r`, bare or in brackets: its base
 /// operator, DWIM sides and length. `None` for an assignment (`»+=»`, `«+»=`)
 /// and for one whose base operator no layer from `**` to `||` reads.
 // Cost: O(k), k = length of the operator.
 fn hyper_op_at(r: &str) -> Option<(ReverseLevel, Reversed)> {
-    let (op, dwim_left, dwim_right, len) =
-        if r.starts_with(['»', '«']) || r.starts_with(">>") || r.starts_with("<<") {
-            parse_hyper_op(r)?
-        } else if r.starts_with('[') && parse_bracket_meta_assign_op(r).is_none() {
-            parse_bracket_hyper_op(r)?
-        } else {
-            return None;
-        };
+    let (op, dwim_left, dwim_right, len) = if starts_hyper(r.trim_start_matches('S')) {
+        parse_hyper_op(r)?
+    } else if r.starts_with('[') && parse_bracket_meta_assign_op(r).is_none() {
+        parse_bracket_hyper_op(r)?
+    } else {
+        return None;
+    };
     if r[len..]
         .strip_prefix('=')
         .is_some_and(|after| !after.starts_with(['=', '>']))

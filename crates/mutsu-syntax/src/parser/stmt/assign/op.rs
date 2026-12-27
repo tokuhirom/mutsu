@@ -42,6 +42,20 @@ pub fn parse_compound_assign_op(input: &str) -> Option<(&str, CompoundAssignOp)>
     if let Some(rest) = input.strip_prefix("RR") {
         return parse_compound_assign_op(rest);
     }
+    // `$a S+= 2`: the sequential metaoperator changes nothing here. `S,=` is
+    // refused.
+    if let Some(rest) = input.strip_prefix('S') {
+        if rest.starts_with(",=") {
+            return None;
+        }
+        if let Some((after, base)) = bracketed_compound_assign(rest) {
+            let op = COMPOUND_ASSIGN_OPS
+                .iter()
+                .find(|op| op.symbol().strip_suffix('=') == Some(base.as_str()))?;
+            return Some((after, *op));
+        }
+        return parse_compound_assign_op(rest);
+    }
     for op in COMPOUND_ASSIGN_OPS {
         if let Some(stripped) = input.strip_prefix(op.symbol()) {
             return Some((stripped, *op));
@@ -52,6 +66,17 @@ pub fn parse_compound_assign_op(input: &str) -> Option<(&str, CompoundAssignOp)>
     None
 }
 
+/// `[OP]=` at the start of `input`: what follows it, and `OP`.
+// Cost: O(n), n = length of the operator.
+fn bracketed_compound_assign(input: &str) -> Option<(&str, String)> {
+    if !input.starts_with('[') {
+        return None;
+    }
+    let len = super::reversed_meta::bracketed_assign_base(input, false)?;
+    let (base, rest) = input.split_at(len);
+    Some((&rest[1..], super::bracket::flatten_bracket_op(base)))
+}
+
 pub fn parse_custom_compound_assign_op(input: &str) -> Option<(&str, String)> {
     // `$a %%= 2`: the assignment metaoperator over the divisibility infix
     // (rakudo: `$a` becomes `True`). It is no arithmetic compound, so it
@@ -60,6 +85,15 @@ pub fn parse_custom_compound_assign_op(input: &str) -> Option<(&str, String)> {
         && !rest.starts_with('=')
     {
         return Some((rest, "%%".to_string()));
+    }
+    // `$a Smax= 3`: `S` over an infix that exists.
+    if let Some(inner) = input.strip_prefix('S')
+        && !crate::parser::expr::precedence_meta_ops::declared_infix_word_at(input)
+        && let Some((rest, op)) =
+            bracketed_compound_assign(inner).or_else(|| parse_custom_compound_assign_op(inner))
+        && crate::parser::expr::precedence_meta_ops::is_known_infix(&op)
+    {
+        return Some((rest, op));
     }
     // `$a ...= 3`: the assignment metaoperator over the sequence infix.
     for sequence in ["...^", "...", "\u{2026}^", "\u{2026}"] {
@@ -109,6 +143,9 @@ pub fn parse_custom_compound_assign_op(input: &str) -> Option<(&str, String)> {
                 | "X"
                 | "RZ"
                 | "RX"
+                // `S=` and `RR=` are `=` (`plain_assign_at`).
+                | "S"
+                | "RR"
         ) {
             let rest = &input[end..];
             if let Some(rest) = rest.strip_prefix('=') {
@@ -147,6 +184,10 @@ pub fn parse_custom_compound_assign_op(input: &str) -> Option<(&str, String)> {
 }
 
 pub fn parse_meta_compound_assign_op(input: &str) -> Option<(&str, String, String)> {
+    // `$a SR-= 1` is `$a R-= 1`; `SX+=` and `SZ+=` compose to nothing.
+    if let Some(inner) = input.strip_prefix('S') {
+        return parse_meta_compound_assign_op(inner).filter(|(_, meta, _)| meta == "R");
+    }
     let (meta, after_meta) = if let Some(rest) = input.strip_prefix('R') {
         ("R", rest)
     } else if let Some(rest) = input.strip_prefix('X') {
@@ -155,6 +196,11 @@ pub fn parse_meta_compound_assign_op(input: &str) -> Option<(&str, String, Strin
         let rest = input.strip_prefix('Z')?;
         ("Z", rest)
     };
+    // `@a ZS+= 1`: `S` under the meta changes nothing.
+    let after_meta = after_meta
+        .strip_prefix('S')
+        .filter(|inner| !inner.starts_with(|c: char| c.is_alphanumeric() || c == '_'))
+        .unwrap_or(after_meta);
     if after_meta.starts_with('=')
         && !after_meta.starts_with("==")
         && !after_meta.starts_with("=>")

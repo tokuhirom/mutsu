@@ -300,6 +300,7 @@ pub fn expr_stmt(input: &str) -> PResult<'_, Stmt> {
         }
     }
 
+    let rest = crate::parser::stmt::assign::plain_assign_at(rest);
     // Generic assignment on non-variable lhs (e.g. `.key = 1`).
     // TODO: Introduce a dedicated assignment AST form for arbitrary lvalues.
     // Current fallback consumes `lhs = rhs` and preserves both sides as expressions.

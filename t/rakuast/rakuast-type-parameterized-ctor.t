@@ -50,7 +50,7 @@ is Array[Int].^roles(:!transitive).map(*.^name).join(' '),
 is Hash[Int].^roles.map(*.^name).join(' '),
   'Hash::Typed[Int,Str(Any),Int] Associative[Int] Associative Iterable', 'Hash[Int].^roles';
 is Hash[Str,Int].^roles.map(*.^name).join(' '),
-  'Hash::Object[Str,Int,Str] Associative[Str] Associative Iterable', 'Hash[Str,Int].^roles';
+  'Hash::Object[Str,Int,Str] Associative[Str] Associative[Str,Int] Associative Iterable', 'Hash[Str,Int].^roles';
 is Array[Int].^roles.head.^role_arguments.map(*.^name).join(','), 'Int', 'role_arguments of the head role';
 is Array[Array[Int]].^roles.head.^role_arguments.map(*.^name).join(','), 'Array[Int]', 'nested argument';
 

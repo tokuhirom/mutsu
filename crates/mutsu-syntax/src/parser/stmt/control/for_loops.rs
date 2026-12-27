@@ -164,7 +164,11 @@ pub(super) fn for_stmt_with_mode(input: &str, mode: crate::ast::ForMode) -> PRes
     }
     // C-style `for (init; test; incr) { }` is obsolete — Raku uses `loop`.
     // Detected by a top-level `;` inside the parenthesized iterable.
-    if rest.starts_with('(') && paren_has_toplevel_semicolon(rest) && is_c_style_for_header(rest) {
+    if rest.starts_with('(')
+        && !crate::parser::stmt::simple::perl5_isms()
+        && paren_has_toplevel_semicolon(rest)
+        && is_c_style_for_header(rest)
+    {
         return Err(PError::obsolete_at(
             "C-style \"for (;;)\" loop",
             "\"loop (;;)\"",

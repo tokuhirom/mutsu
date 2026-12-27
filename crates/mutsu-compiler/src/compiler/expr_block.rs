@@ -1834,6 +1834,18 @@ impl Compiler {
             | Stmt::LoopCondDeclGroup(inner)
             | Stmt::AttributeDeclGroup(inner)
             | Stmt::PackageHeaderGroup(inner) => {
+                // `(my $x = $_ for LIST)`: the declaration is the enclosing
+                // scope's, the value is the loop's
+                // (`ast::modifier_decl_hoist::around_loop`).
+                if let [
+                    declaration @ Stmt::VarDecl { .. },
+                    run @ (Stmt::For { .. } | Stmt::While { .. } | Stmt::Given { .. }),
+                ] = inner.as_slice()
+                {
+                    self.compile_stmt(declaration);
+                    self.compile_expr_do_stmt(run);
+                    return;
+                }
                 // Synthesized by a compile site, not written as braces, so it
                 // opens no scope a save could resolve at.
                 self.compile_do_block_expr_scoped(inner, &None, crate::ast::DoBlockOrigin::Desugar);
@@ -2016,6 +2028,17 @@ impl Compiler {
             self.compile_expr_call(
                 &Symbol::intern("__mutsu_coercion_type"),
                 &[target.clone(), args[0].clone()],
+            );
+            return;
+        }
+        // `Array[Int]()` is `Array[Int](Any)`.
+        if args.iter().all(Self::is_callsite_line_marker)
+            && matches!(target, Expr::Index { .. })
+            && self.names_a_type(target)
+        {
+            self.compile_expr_call(
+                &Symbol::intern("__mutsu_coercion_type"),
+                &[target.clone(), Expr::BareWord("Any".to_string())],
             );
             return;
         }

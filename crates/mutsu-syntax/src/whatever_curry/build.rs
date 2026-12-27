@@ -341,8 +341,15 @@ pub fn count_whatever(expr: &Expr) -> usize {
             op: TokenKind::SmartMatch | TokenKind::BangTilde,
             left,
             right,
-            ..
+            form: BinaryForm::Infix,
         } => count_whatever(left) + usize::from(is_whatever(right)),
+        // Under `S` every operand of the infix primes: `1 Sxx *`.
+        Expr::Binary {
+            left,
+            right,
+            form: BinaryForm::Sequential,
+            ..
+        } => count_whatever(left) + count_whatever(right),
         Expr::Binary {
             left, op, right, ..
         } if is_repeated_value(op, left) => count_whatever(right),

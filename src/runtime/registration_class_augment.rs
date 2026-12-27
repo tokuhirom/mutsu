@@ -984,6 +984,9 @@ impl Interpreter {
             traits_ran_in_shell: false,
         };
         self.register_class_decl(&pun_name, &parents, modifiers)?;
+        if let Some(repr) = &role.repr {
+            self.register_class_repr(&pun_name, repr);
+        }
         if from_defaults {
             // Rakudo composes the default curry, which is named after the
             // role: `E.new.^roles` is `(E)` and `E.new ~~ E[Any]` is False.
