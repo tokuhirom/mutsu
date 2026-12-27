@@ -30,6 +30,7 @@ use super::adverbs::{
 use super::call_args::{
     has_unescaped_statement_boundary, parse_call_arg_list, parse_colon_method_arg,
 };
+use super::quoted_terms::refuse_interpolated;
 use super::rakuast_adverbs::rakuast_regex_adverbs;
 use super::scan::{scan_to_delim, scan_to_delim_replacement};
 use super::stray_closer::RegexHome;
@@ -259,6 +260,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
         let r = &spec[open_ch.len_utf8()..];
         let scan_result = scan_pattern(r, open_ch, close_ch, is_paired);
         if let Some((pattern, rest)) = scan_result {
+            reject_trailing_p5_modifiers(rest)?;
             validate_regex_pattern_or_perror(
                 pattern,
                 pattern,
@@ -444,6 +446,10 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                         return Err(malformed_replacement_error(close_ch).or_at(r2));
                     }
                     if let Some((replacement, rest)) = replacement_scan {
+                        reject_trailing_p5_modifiers(rest)?;
+                        if open_ch != '\'' {
+                            refuse_interpolated(replacement, r2)?;
+                        }
                         let pattern_raw = pattern;
                         let pattern = apply_inline_match_adverbs(pattern.to_string(), &adverbs);
                         validate_regex_pattern_or_perror(
@@ -584,6 +590,9 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                         // Reject obsolete Perl 5 trailing flags on substitution
                         // (`s/a/b/i` -> use `s:i/a/b/`), mirroring `m//`.
                         reject_trailing_p5_modifiers(rest)?;
+                        if open_ch != '\'' {
+                            refuse_interpolated(replacement, r2)?;
+                        }
                         let pattern_raw = pattern;
                         let pattern = apply_inline_match_adverbs(pattern.to_string(), &adverbs);
                         validate_regex_pattern_or_perror(
@@ -724,6 +733,10 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                         {
                             return Err(PError::expected("substitution"));
                         }
+                        reject_trailing_p5_modifiers(rest)?;
+                        if open_ch != '\'' {
+                            refuse_interpolated(replacement, r2)?;
+                        }
                         let pattern_raw = pattern;
                         let pattern = apply_inline_match_adverbs(pattern.to_string(), &adverbs);
                         validate_regex_pattern_or_perror(
@@ -845,6 +858,9 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
             let rest = &r[rend + close_ch.len_utf8()..];
             check_ranges(from, from_source)?;
             check_ranges(to, r)?;
+            if is_tr_upper {
+                reject_trailing_p5_modifiers(rest)?;
+            }
             return Ok((
                 rest,
                 Expr::Transliterate {
@@ -993,6 +1009,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
     if let Some(r) = input.strip_prefix('/') {
         match scan_pattern(r, '/', '/', false) {
             Some((pattern, rest)) if !pattern.is_empty() => {
+                reject_trailing_p5_modifiers(rest)?;
                 validate_regex_pattern_or_perror(pattern, pattern, r, RegexHome::Slashes)?;
                 let value = RegexLit::plain(pattern.to_string());
                 let regex = static_regex_expr(value, pattern, pattern, r)?;
