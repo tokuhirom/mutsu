@@ -12,7 +12,7 @@ my @stored =
     '@v[0..*].flat', '(1 ?? @v !! 0).reverse', '(@v if 1).sort', '(@v // 0).Seq',
     '(1 ?? @v[0, 1] !! 0).reverse';
 
-plan @loops + @array-loops + @stored + 9;
+plan @loops + @array-loops + @stored + 10;
 
 for @loops -> $list {
     is EVAL('my ($a, $b) = 2, 1; $_ = 0 for ' ~ $list ~ '; "$a$b"'), '00', "a loop over $list";
