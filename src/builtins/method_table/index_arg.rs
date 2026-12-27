@@ -102,6 +102,11 @@ pub(crate) fn invoke(
     {
         return Some(Ok(Value::FALSE));
     }
+    if !flags.contains(RowFlags::INDEX_COERCES)
+        && let Some(failure) = no_position(target, arg)
+    {
+        return Some(Ok(failure));
+    }
     let index = match interp.call_method_with_values(arg.clone(), "Int", Vec::new()) {
         // An instance of a user subclass of `Int` is its own `.Int`; the
         // index is its payload.
@@ -129,6 +134,39 @@ pub(crate) fn invoke(
     Some(Ok(Value::truth(
         matches!(index.view(), ValueView::Int(0)) && !is_type_object,
     )))
+}
+
+/// The `X::Item` Failure of `AT-POS(Inf)`, `EXISTS-POS(NaN)` on `target`;
+/// `None` for an index that has an `Int`.
+// Cost: O(1).
+pub(crate) fn no_position(target: &Value, index: &Value) -> Option<Value> {
+    let ValueView::Num(number) = index.view() else {
+        return None;
+    };
+    if number.is_finite() {
+        return None;
+    }
+    let aggregate = target.descalarize();
+    let class = match aggregate.view() {
+        ValueView::Array(items, _) => match &items.declared_type {
+            Some(declared) if declared.starts_with("array[") => declared.to_string(),
+            _ => crate::value::type_name::value_type_name(aggregate).to_string(),
+        },
+        _ => crate::value::what_type_name(aggregate),
+    };
+    let message = format!("Cannot index {class} with {}", index.to_string_value());
+    let attrs: std::collections::HashMap<String, Value> = [
+        ("aggregate".to_string(), aggregate.clone()),
+        ("index".to_string(), index.clone()),
+        ("message".to_string(), Value::str(message)),
+    ]
+    .into_iter()
+    .collect();
+    let exception = Value::make_instance(crate::sym!("X::Item"), attrs);
+    let failure = [("exception".to_string(), exception)];
+    Some(crate::value::failure_class::new_failure(
+        failure.into_iter().collect(),
+    ))
 }
 
 /// Whether `arg` is a `Failure`.

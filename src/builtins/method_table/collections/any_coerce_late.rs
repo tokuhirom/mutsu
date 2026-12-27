@@ -290,7 +290,7 @@ fn hash(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
 /// (`Provided index 0, which is lower than 3`); the first index past the end
 /// ends the slice. No index is the empty `Seq`.
 // Cost: O(n + k), n = elements of the receiver, k = indices requested.
-fn slice(_: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer {
+fn slice(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer {
     let mut indices = Vec::new();
     for arg in args {
         if matches!(
@@ -300,7 +300,15 @@ fn slice(_: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer
         {
             indices.extend(crate::runtime::utils::value_to_list(arg));
         } else {
-            indices.push(arg.clone());
+            // `Nil` reads as 0, with a warning.
+            indices.push(if arg.is_nil() {
+                match i.call_reader(arg, "Numeric") {
+                    Ok(index) => index,
+                    Err(error) => return Some(Err(error)),
+                }
+            } else {
+                arg.clone()
+            });
         }
     }
     if indices.is_empty() {
@@ -309,7 +317,7 @@ fn slice(_: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer
     let items = if let ValueView::Seq(arc) = t.view() {
         arc.to_vec()
     } else {
-        crate::runtime::utils::value_to_list(t)
+        crate::runtime::utils::value_to_list_for_receiver(t)
     };
     let mut result = Vec::with_capacity(indices.len());
     let mut next_min: i64 = 0;

@@ -426,7 +426,7 @@ fn has_position(method: Symbol) -> bool {
 /// no `Int`. An endless count takes everything.
 // Cost: O(1).
 fn has_no_int(method: Symbol, number: f64) -> bool {
-    if crate::sym_in!(method, "rotate" | "skip" | "combinations" | "substr") {
+    if crate::sym_in!(method, "rotate" | "skip" | "combinations" | "substr" | "roots" | "base") {
         !number.is_finite()
     } else if crate::sym_in!(method, "tail" | "pick" | "roll") {
         number.is_nan() || number == f64::NEG_INFINITY
@@ -676,6 +676,8 @@ impl Interpreter {
         }
         if let ValueView::Num(count) = first.view()
             && has_no_int(method, count)
+            // No other number has a `base` for a `Num`.
+            && (!crate::sym_in!(method, "base") || self.type_matches_value("Int", target))
         {
             // Nothing to turn, to skip or to take, so the count is not read.
             let empty = target
@@ -744,10 +746,22 @@ impl Interpreter {
                         let unit = unit.to_string_value();
                         RuntimeError::new(format!("Can not use a {unit} as a time unit"))
                     }),
+                // The first element is asked for its own first.
+                _ if first.is_range() => {
+                    let unit = self.pull_source_element(&first, 0).ok()??;
+                    Some(RuntimeError::new(format!(
+                        "This type ({}) does not support positional operations",
+                        crate::value::what_type_name(&unit)
+                    )))
+                }
                 _ => (!self.type_matches_value("Positional", &first)).then(no_candidate),
             },
             Takes::Nothing => Some(no_candidate()),
-            Takes::Levels if self.type_matches_value("Blob", target) => Some(no_candidate()),
+            Takes::Levels
+                if ["Blob", "Capture"].iter().any(|kind| self.type_matches_value(kind, target)) =>
+            {
+                Some(no_candidate())
+            }
             Takes::Levels if crate::vm::vm_shaped_bounds::is_native_array(target) => {
                 use crate::runtime::types::arity_message::too_many_positionals;
                 let got = args.iter().filter(|arg| !arg.is_string_pair_value()).count() + 1;
