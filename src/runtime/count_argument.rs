@@ -314,23 +314,6 @@ pub(crate) fn reads_counts(method: Symbol) -> bool {
     reads_values(method) || reads_objects(method) || super::refused_argument::judges(method)
 }
 
-/// Intern every name the lists behind [`reads_counts`] compare with, so that
-/// [`name_reads_counts`] can tell the other names without interning them.
-// Cost: O(l), l = names listed.
-pub(crate) fn intern_count_readers() {
-    // A name on no list is compared with all of them.
-    reads_counts(crate::sym!(""));
-}
-
-/// [`reads_counts`] of the method `name`, after [`intern_count_readers`]: a
-/// name that nothing interned is on no list (#24444).
-// Cost: O(1).
-pub(crate) fn name_reads_counts(name: &str) -> bool {
-    let reads = Symbol::lookup(name).is_some_and(reads_counts);
-    debug_assert_eq!(reads, reads_counts(Symbol::intern(name)), "{name}");
-    reads
-}
-
 impl Interpreter {
     /// The real number a `Complex` stands for under `$*TOLERANCE`; see
     /// [`complex_as_real`].

@@ -3,9 +3,7 @@
 //! `DispatchShape::from_type_symbol`).
 
 use super::DispatchShape;
-use crate::symbol::Symbol;
-use rustc_hash::FxHashMap;
-use std::sync::OnceLock;
+use crate::symbol::{Symbol, SymbolMemo};
 
 /// The built-in classes whose `Instance`s have a shape that is not an opaque
 /// one (those are found by their type name, `opaque.rs`).
@@ -59,34 +57,61 @@ const INSTANCE_CLASSES: [(&str, DispatchShape); 42] = [
     ("Buf[int64]", DispatchShape::Buf),
 ];
 
-/// The shapes whose values are `Instance`s of a built-in class, by interned
-/// class name: one hash lookup, whatever the number of shapes.
-pub(super) fn instance_shapes() -> &'static FxHashMap<Symbol, DispatchShape> {
-    static SHAPES: OnceLock<FxHashMap<Symbol, DispatchShape>> = OnceLock::new();
-    SHAPES.get_or_init(|| {
-        let opaque = DispatchShape::ALL
-            .into_iter()
-            .filter(|shape| shape.is_opaque())
-            .map(|shape| (shape.type_name(), shape));
-        INSTANCE_CLASSES
-            .into_iter()
-            .chain(super::opaque::ALIASES)
-            .chain(opaque)
-            .map(|(name, shape)| (Symbol::intern(name), shape))
-            .collect()
-    })
+/// The shape of an instance of the built-in class `name`.
+// Cost: O(s), s = shapes.
+fn instance_shape(name: &str) -> Option<DispatchShape> {
+    DispatchShape::ALL
+        .into_iter()
+        .find(|shape| shape.is_opaque() && shape.type_name() == name)
+        .or_else(|| {
+            super::opaque::ALIASES
+                .into_iter()
+                .chain(INSTANCE_CLASSES)
+                .find_map(|(class, shape)| (class == name).then_some(shape))
+        })
 }
 
-/// Every shape by its type's interned name, for a type object
-/// (`Package("Int")`).
-pub(super) fn type_shapes() -> &'static FxHashMap<Symbol, DispatchShape> {
-    static SHAPES: OnceLock<FxHashMap<Symbol, DispatchShape>> = OnceLock::new();
-    SHAPES.get_or_init(|| {
-        DispatchShape::ALL
-            .into_iter()
-            .map(|shape| (Symbol::intern(shape.type_name()), shape))
-            .collect()
-    })
+/// The shape of the type named `name`.
+// Cost: O(s), s = shapes.
+fn type_shape(name: &str) -> Option<DispatchShape> {
+    DispatchShape::ALL
+        .into_iter()
+        .rfind(|shape| shape.type_name() == name)
+}
+
+/// What a [`SymbolMemo`] holds for `shape`: 0 for none, or its position in
+/// [`DispatchShape::ALL`] plus one.
+// Cost: O(s), s = shapes.
+fn pack(shape: Option<DispatchShape>) -> u16 {
+    shape
+        .and_then(|shape| DispatchShape::ALL.iter().position(|s| *s == shape))
+        .map_or(0, |at| at as u16 + 1)
+}
+
+// Cost: O(1).
+#[inline]
+fn unpack(packed: u16) -> Option<DispatchShape> {
+    DispatchShape::ALL
+        .get(usize::from(packed).wrapping_sub(1))
+        .copied()
+}
+
+/// The shapes whose values are `Instance`s of a built-in class, by class name.
+/// Worked out for each class that is asked about: a table of all of them took
+/// longer to fill than a one-line program runs (#19197).
+// Cost: O(1) after the first ask for the class, which is O(s), s = shapes.
+#[inline]
+pub(super) fn instance_shape_of(class: Symbol) -> Option<DispatchShape> {
+    static SHAPES: SymbolMemo = SymbolMemo::new();
+    unpack(SHAPES.get(class, |name| pack(instance_shape(name))))
+}
+
+/// The shape by its type's name, for a type object (`Package("Int")`).
+// Cost: as [`instance_shape_of`].
+#[inline]
+pub(super) fn type_shape_of(name: Symbol) -> Option<DispatchShape> {
+    static SHAPES: SymbolMemo = SymbolMemo::new();
+    unpack(SHAPES.get(name, |name| pack(type_shape(name))))
 }
 
 /// The classes [`DispatchShape::from_instance_class`] last answered `None` for,

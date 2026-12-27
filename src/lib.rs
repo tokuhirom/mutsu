@@ -146,6 +146,7 @@ use mutsu_syntax::static_str_set;
 use mutsu_syntax::str_scan;
 #[doc(hidden)]
 pub use mutsu_syntax::symbol;
+pub(crate) use mutsu_syntax::symbol_set;
 pub(crate) use mutsu_syntax::term_names;
 use mutsu_syntax::token_kind;
 use mutsu_syntax::trace;
