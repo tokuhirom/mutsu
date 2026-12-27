@@ -968,6 +968,15 @@ pub const fn marks_unsigned_native(literal_native_args: u32, position: usize) ->
     bits != 0 && literal_native_args & bits == bits
 }
 
+/// Whether the mask `literal_native_args` marks argument `position` as written
+/// as a literal.
+// Cost: O(1).
+pub const fn marks_literal(literal_native_args: u32, position: usize) -> bool {
+    position < LITERAL_MASK_SHIFT as usize
+        && literal_native_args & unsigned_native_bits(position)
+            == 1 << (position as u32 + LITERAL_MASK_SHIFT)
+}
+
 /// The [`OpCode::ExistsIndexAdv`] flag of a subscript that also has `:delete`.
 pub const EXISTS_THEN_DELETE: u32 = 1 << 12;
 /// The [`OpCode::ExistsIndexAdv`] flag of a subscript with a false `:delete`.
@@ -3832,6 +3841,10 @@ pub enum OpCode {
         /// the container the tail left on the stack cannot change what the
         /// caller reads (#15491).
         decont_result: bool,
+        /// True for the body of a routine: a `return` out of it is its
+        /// success, while one that leaves any other block runs that block's
+        /// UNDO.
+        routine_body: bool,
     },
     /// Lightweight block scope for an `if`/`unless`/`else` branch body that
     /// declares a block-local `my`. Unlike `BlockScope` (which does a full
@@ -5799,13 +5812,14 @@ pub enum OpCode {
     ///
     /// `body_handles`: the loop body has a `CATCH` or a `CONTROL`. An
     /// iteration that one ended runs the UNDO+LEAVE queue and then the NEXT
-    /// queue.
+    /// queue. `leave_first`: a `next` does so too.
     LoopExitGuard {
         body_end: u32,
         exit_start: u32,
         end: u32,
         label: Option<String>,
         body_handles: bool,
+        leave_first: bool,
     },
 
     /// Bracket a callable body with a lexical import scope. A use inside a
@@ -6233,7 +6247,8 @@ pub enum OpCode {
         /// must not be replaced with a type-object seed.
         bind_declaration: bool,
         /// The name is bound, in the enclosing scope, only by name in env (an
-        /// enclosing `for`'s single loop parameter has no slot), so the
+        /// enclosing `for`'s single loop parameter has no slot, nor has a
+        /// variable of a frame around this code), so the
         /// shadowed value is recoverable only from env: the loop-exit
         /// restore must record it although no slot is coherent with it.
         shadows_by_name: bool,
@@ -6643,6 +6658,7 @@ mod const_pool_dedup {
             end: 3,
             is_bare_block: true,
             decont_result: false,
+            routine_body: false,
         });
         code.ops.push(OpCode::LoadNil);
         code.ops.push(OpCode::SetLocalDecl {
@@ -8660,9 +8676,9 @@ pub struct CompiledCode {
     /// that can *observe* a line (call/reentry boundaries, error and warning
     /// raise sites) instead of maintaining `cur_source_line` on every statement.
     ///
-    /// The top two bits ([`Self::BARE_ARGS_SITE`]) are a second static fact about a
-    /// method-call instruction, kept here because the call boundary reads this
-    /// entry anyway.
+    /// The top three bits are static facts about a call instruction
+    /// ([`Self::BARE_ARGS_SITE`], [`Self::RECEIVER_CALL_SITE`]), kept here
+    /// because the call boundary reads this entry anyway.
     pub op_lines: Vec<u32>,
     /// The compilation unit `op_lines` belongs to (ADR-0106 Slice 0): the file
     /// whose lines those are. `op_lines` alone answers "instruction 412 is line
@@ -9229,6 +9245,10 @@ pub struct CompiledCode {
     /// be the capturing scope's own: the hoisted pass's seed, or a slot that
     /// scope's `my` already filled (`CompiledSubDeclPlan::own_scope_decl_slots`).
     pub multi_scope_slots: std::collections::HashSet<u32>,
+    /// The slots of variables that a nested block declares and that hide one
+    /// of the scopes around this code. The enclosing variable has no slot
+    /// here: it is the env entry of the name, and never this slot's.
+    pub hiding_block_slots: std::collections::HashSet<u32>,
     /// `(slot, shadowed)` for every slot of a declaration that shadows a
     /// variable of an enclosing scope of this chunk: `shadowed` is the slot the
     /// name denotes around that scope. In ascending order of `slot`.
@@ -11330,6 +11350,7 @@ impl CompiledCode {
             dup_named_locals: Vec::new(),
             has_dup_named_locals: false,
             multi_scope_slots: std::collections::HashSet::new(),
+            hiding_block_slots: std::collections::HashSet::new(),
             shadowed_slots: Vec::new(),
             block_scope_protected_slots: rustc_hash::FxHashMap::default(),
             is_supply_block_body: false,
@@ -16853,7 +16874,7 @@ impl CompiledCode {
     pub fn set_emit_line(&mut self, line: i64) {
         self.emit_line = u32::try_from(line)
             .ok()
-            .filter(|line| line & Self::BARE_ARGS_SITE == 0)
+            .filter(|line| line & Self::SITE_BITS == 0)
             .unwrap_or(0);
     }
 
@@ -16872,6 +16893,31 @@ impl CompiledCode {
     const BARE_POSITIONALS_SITE: u32 = 1 << 31;
     const BARE_NAMEDS_SITE: u32 = 1 << 30;
     const BARE_ARGS_SITE: u32 = Self::BARE_POSITIONALS_SITE | Self::BARE_NAMEDS_SITE;
+    /// The bit of an [`Self::op_lines`] entry that says that an
+    /// [`OpCode::CallOnValue`] is written `$x.$code`.
+    const RECEIVER_CALL_SITE: u32 = 1 << 29;
+    /// Every bit of an entry that is no part of the line.
+    const SITE_BITS: u32 = Self::BARE_ARGS_SITE | Self::RECEIVER_CALL_SITE;
+
+    /// Record that the instruction just emitted is the call of `$x.$code`, if
+    /// it calls a code value.
+    // Cost: O(1).
+    pub fn mark_last_op_receiver_call(&mut self) {
+        if let (Some(OpCode::CallOnValue { .. }), Some(entry)) =
+            (self.ops.last(), self.op_lines.last_mut())
+        {
+            *entry |= Self::RECEIVER_CALL_SITE;
+        }
+    }
+
+    /// Whether the instruction at `ip` is the call of `$x.$code`.
+    // Cost: O(1).
+    #[inline]
+    pub fn is_receiver_call(&self, ip: usize) -> bool {
+        self.op_lines
+            .get(ip)
+            .is_some_and(|entry| entry & Self::RECEIVER_CALL_SITE != 0)
+    }
 
     /// Record `bare` on the instruction just emitted, a method or code-value
     /// call.
@@ -16892,7 +16938,7 @@ impl CompiledCode {
     #[inline]
     pub fn line_and_bare_args_at(&self, ip: usize) -> (Option<i64>, BareArgs) {
         let entry = self.op_lines.get(ip).copied().unwrap_or(0);
-        let line = entry & !Self::BARE_ARGS_SITE;
+        let line = entry & !Self::SITE_BITS;
         (
             (line != 0).then_some(i64::from(line)),
             BareArgs {
@@ -19254,6 +19300,10 @@ pub struct CompiledFunction {
     /// a plain constant (`--> $x`, an enum value, an expression), which keep
     /// the general path.
     pub return_definite_const: Option<Value>,
+    /// The `Stmt::Phaser`s a block keeps in its phaser table, as the body
+    /// wrote them; `None` for a routine without one. `Block.phasers` and its
+    /// kin read them: a compiled routine keeps no body AST.
+    pub block_phasers: Option<Arc<Vec<Stmt>>>,
     /// The package this routine was declared in (e.g. `"P"` for a sub in
     /// `package P { ... }`, `"GLOBAL"` for a top-level sub). The dispatch sets
     /// `current_package` from this on entry so package-scoped variable
@@ -20056,6 +20106,7 @@ mod compiled_fns_identity {
             return_fast_type: None,
             return_smiley: None,
             return_definite_const: None,
+            block_phasers: None,
             package: "GLOBAL".to_string(),
             compiled_fns: None,
             memo_cache: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),

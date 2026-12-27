@@ -195,6 +195,7 @@ fn parse_list_infix_loop_impl<'a>(
                             r.len(),
                         )
                     })?;
+                    super::operator_adverb::reject_adverb_of(&op, r)?;
                     // An operand with a `*` primes the whole negated match.
                     if op == "~~" && (contains_whatever(left) || contains_whatever(&right)) {
                         *left = Expr::MetaOp {
@@ -324,6 +325,7 @@ fn parse_list_infix_loop_impl<'a>(
                             r.len(),
                         )
                     })?;
+                    super::operator_adverb::reject_adverb_of(&op, r)?;
                     if op == "~~" {
                         *left = super::chain_cmp::smartmatch(
                             left.clone(),

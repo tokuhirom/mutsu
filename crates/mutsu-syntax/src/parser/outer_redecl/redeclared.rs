@@ -263,8 +263,15 @@ impl Ctx {
         let Some(symbol) = symbol(name, sigilless) else {
             return Redeclares::No;
         };
-        let line = self.line;
         let site = marks.declared_at;
+        // A constant is declared behind its value.
+        let end = (constant.is_some() && self.statement.is_some()).then_some(self.statement.to);
+        let line = self.line
+            + end
+                .and_then(|end| {
+                    crate::parser::primary::span_text::line_between(self.statement.from, end)
+                })
+                .unwrap_or(0);
         let fatal = marks.signature_element || marks.sigilless_decl || constant.is_some();
         // Anything else is a declaration the parser made, such as the
         // parameter of a `given` block.
@@ -333,7 +340,7 @@ impl Ctx {
                     _ => ScopeDiagnostic::RedeclaredSymbol(
                         symbol.trim_start_matches('\\').to_string(),
                         line,
-                        None,
+                        end,
                     ),
                 });
             }

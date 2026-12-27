@@ -12,7 +12,9 @@ use crate::ast::Stmt;
 use crate::parser::parse_result::PError;
 
 /// The keywords that open a package declaration.
-const PACKAGE_DECLARATORS: &[&str] = &["class", "role", "grammar", "module", "package"];
+const PACKAGE_DECLARATORS: &[&str] = &[
+    "class", "role", "grammar", "module", "package", "enum", "subset",
+];
 
 /// Whether `arg` (a type argument as written) opens a package declaration.
 // Cost: O(k), k = declarator keywords.
@@ -32,6 +34,9 @@ pub(super) type Hoisted = (Vec<(usize, Stmt)>, String);
 /// The name a package declaration statement declares.
 // Cost: O(1).
 fn declared_name(stmt: &Stmt) -> Option<String> {
+    if let Stmt::EnumDecl { name, .. } | Stmt::SubsetDecl { name, .. } = stmt {
+        return Some(name.resolve().to_string());
+    }
     match crate::ast::package_header::declaration(stmt)? {
         Stmt::ClassDecl { name, .. } | Stmt::Package { name, .. } | Stmt::RoleDecl { name, .. } => {
             Some(name.resolve().to_string())

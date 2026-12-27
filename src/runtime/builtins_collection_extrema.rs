@@ -381,7 +381,10 @@ fn extrema_from_values_generic(
             }
             (Some((best, _)), Some(by)) => {
                 let order = interp.call_sub_value(by.clone(), vec![value.clone(), best.clone()])?;
-                Some(crate::runtime::builtins_collection_minmax::order_to_int(&order))
+                Some(
+                    crate::runtime::builtins_collection_minmax::answered_order(&order)
+                        .map_or(0, |order| order as i32),
+                )
             }
             (Some((best, _)), None) => Some(interp.default_order(&value, best)?),
         };

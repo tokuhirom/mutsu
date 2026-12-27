@@ -1574,13 +1574,13 @@ pub(super) fn var_decl_statement(
             unrendered.join(", ")
         )));
     }
-    // build_type_node validates simple/definite and defers the rest. A
-    // key-typed hash (`my Int %h{Str}`) splits into its value `type` and a
-    // `shape`.
+    let (custom_traits, written) = decl_traits::written(custom_traits, type_constraint, marks);
+    // build_type_node validates simple/definite and defers the rest. A keyed
+    // hash (`my Int %h{Str}`) splits into its value `type` and a `shape`.
     let keyed = super::keyed_hash::split(name, type_constraint.as_deref(), marks);
     let type_name = match keyed {
         Some((value, _)) => value,
-        None => marks.written_type(type_constraint),
+        None => written.as_deref(),
     };
     let (type_name, of_type) = decl_traits::split_of(type_name, marks);
     let scope = if is_our {
@@ -1658,7 +1658,7 @@ pub(super) fn var_decl_statement(
     if let Some((dims, _)) = &shaped {
         super::keyed_hash::insert_dimensions(names, &mut decl, dims)?;
     }
-    let mut traits = decl_traits::view_node(names, custom_traits)?;
+    let mut traits = decl_traits::view_node(names, &custom_traits)?;
     decl_traits::push_of(names, &mut traits, of_type)?;
     if is_dynamic && !twigil_dynamic {
         // The parser keeps `is dynamic` as a flag and its written position.

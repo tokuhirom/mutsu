@@ -14,8 +14,16 @@ use crate::parser::{parse_result::PError, primary::source_tail};
 
 /// Parse a block: { stmts }
 /// Pushes/pops a lexical import scope so that `use` inside a block
-/// only affects that block and its children.
+/// only affects that block and its children. The body of a `proto` is no block
+/// of its own: see [`proto_block`].
 pub fn block(input: &str) -> PResult<'_, Vec<Stmt>> {
+    let (rest, body) = proto_block(input)?;
+    crate::parser::decl_doc::attach_block(input, rest);
+    Ok((rest, body))
+}
+
+/// [`block`] for the body of a routine, which `#|` and `#=` do not document.
+pub fn proto_block(input: &str) -> PResult<'_, Vec<Stmt>> {
     let (input, _) =
         parse_char(input, '{').map_err(|_| PError::expected_at(MISSING_BLOCK, input))?;
     simple::push_scope();

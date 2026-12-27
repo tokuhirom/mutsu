@@ -773,6 +773,7 @@ fn declared_level_at(r: &str) -> Option<(String, i32)> {
 pub fn parse_comma_list_of_range_raw<'a>(input: &'a str) -> PResult<'a, Vec<Expr>> {
     let (r, first) = structural_expr(input)
         .map_err(|err| enrich_expected_error(err, "expected expression", input.len()))?;
+    super::term_adverb::refuse_behind_term(input, r, &first)?;
     let mut items = vec![first];
     let mut r = r;
     loop {
@@ -786,6 +787,7 @@ pub fn parse_comma_list_of_range_raw<'a>(input: &'a str) -> PResult<'a, Vec<Expr
             break;
         }
         if let Ok((r3, next)) = structural_expr(r2) {
+            super::term_adverb::refuse_behind_term(r2, r3, &next)?;
             items.push(next);
             r = r3;
         } else {

@@ -54,6 +54,7 @@ impl Encode for CompiledFunction {
             return_fast_type,
             return_smiley,
             return_definite_const,
+            block_phasers,
             package,
             compiled_fns,
             memo_cache: _,
@@ -107,6 +108,7 @@ impl Encode for CompiledFunction {
         return_fast_type.encode(encoder)?;
         return_smiley.encode(encoder)?;
         return_definite_const.encode(encoder)?;
+        Compat(block_phasers).encode(encoder)?;
         package.encode(encoder)?;
         compiled_fns.encode(encoder)?;
         Ok(())
@@ -162,6 +164,7 @@ impl Decode<DecodeCtx> for CompiledFunction {
             return_fast_type: Decode::decode(decoder)?,
             return_smiley: Decode::decode(decoder)?,
             return_definite_const: Decode::decode(decoder)?,
+            block_phasers: decode_serde(decoder)?,
             package: Decode::decode(decoder)?,
             compiled_fns: Decode::decode(decoder)?,
             memo_cache: Default::default(),
