@@ -155,6 +155,7 @@ impl OpCode {
             | OpCode::PublishOuterVar { .. }
             | OpCode::RegisterVarExport { .. }
             | OpCode::PublishExportStashVar { .. }
+            | OpCode::BindPackageConstant { .. }
             | OpCode::ShareLazyArrayInit { .. }
             | OpCode::SetCallerVar { .. }
             | OpCode::CallerVarCell { .. }

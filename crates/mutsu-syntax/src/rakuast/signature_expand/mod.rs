@@ -7,6 +7,7 @@
 use crate::ast::parse_failure::ParseFailure;
 mod bind_arity;
 mod binding_result;
+mod captures;
 mod named;
 mod predeclare;
 mod staged_paths;
@@ -19,6 +20,7 @@ use crate::token_kind::TokenKind;
 use bind_arity::{
     native_type_default, optional_param_default, push_bind_arity_check, staged_exists,
 };
+pub use captures::{captured_names, unbound_capture};
 use staged_paths::{staged_container, staged_element, staging_plan};
 
 /// A declaration as written, not yet lowered: the statement the parser hands
@@ -136,7 +138,7 @@ fn expand_bare(decl: &SignatureDecl) -> Vec<Stmt> {
     let is_state = decl.is_state;
     let type_constraint = &decl.type_constraint;
     let group_default_expr = &decl.group_default;
-    let mut stmts = Vec::new();
+    let mut stmts: Vec<Stmt> = captures::unbound_captures(decl).collect();
     for dvar in vars {
         let effective_tc = dvar
             .per_var_type_constraint
@@ -246,7 +248,7 @@ fn expand_assigned(decl: &SignatureDecl, init: &SignatureInit) -> (Vec<Stmt>, Ex
     // Targets that read a VALUE out of the temp are unaffected -- a `$` target
     // in binding mode is a read-only COPY in raku too (`my ($a,$b) := ($x,$y);
     // $x = 7` leaves `$a` at its original value).
-    let mut stmts = Vec::new();
+    let mut stmts: Vec<Stmt> = captures::unbound_captures(decl).collect();
     // The plain targets are declared before the RHS runs, which already sees
     // them (`predeclare`); their element step below assigns into them.
     let predeclared = predeclare::predeclared_names(decl);

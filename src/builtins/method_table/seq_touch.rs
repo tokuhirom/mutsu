@@ -346,7 +346,8 @@ fn truth_gather(
 /// `.elems` on a `Seq.new($iterator)` nothing has pulled asks the iterator for
 /// its `count-only` (`seq_unpulled_count_only`, a user `PredictiveIterator`'s
 /// included) and leaves the `Seq` and the iterator
-/// unpulled.
+/// unpulled. The `List` that `.cache` answers counts its elements by reading
+/// them.
 // Cost: one `count-only` call, at most.
 fn elems(
     interp: &mut Interpreter,
@@ -354,9 +355,7 @@ fn elems(
     _: &Arc<SeqBody>,
     _: &TouchCtx,
 ) -> Option<Result<Value, RuntimeError>> {
-    interp
-        .seq_predicts_count(target)
-        .then(|| Ok(target.clone()))
+    (!target.is_unread_list() && interp.seq_predicts_count(target)).then(|| Ok(target.clone()))
 }
 
 /// `.tail` / `.Numeric` on a `Seq.new($predictiveIterator)`.
@@ -375,7 +374,7 @@ fn predictive_count_only(
     body: &Arc<SeqBody>,
     _: &TouchCtx,
 ) -> Option<Result<Value, RuntimeError>> {
-    (body.is_empty()
+    (body.unpulled_iterator().is_some()
         && interp
             .types
             .predictive_seq_iter_for(body.identity())

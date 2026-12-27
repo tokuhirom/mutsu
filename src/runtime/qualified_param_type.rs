@@ -69,6 +69,7 @@ impl Interpreter {
             // hierarchy rather than the registry.
             || crate::rakuast::hierarchy::entry(tc).is_some()
             || self.has_type(tc)
+            || self.lexical_member_type(tc).is_some()
             || self.is_type_alias_constant(tc)
             || self.term_value(tc).is_some()
             // An enum value (`Order::Less`).

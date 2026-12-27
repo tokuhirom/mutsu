@@ -107,6 +107,9 @@ impl crate::Interpreter {
             // one still holding a deferred source is left to the caller's own
             // reify guard (`reify_or_consume_seq_target`), which hands the
             // reified value back here.
+            // A `Seq.new($iterator)` nothing has pulled is read by the
+            // interpreter, wherever it stands in the list.
+            ValueView::Seq(..) if Self::is_unread_seq(value) => true,
             ValueView::Seq(..) | ValueView::HyperSeq(..) | ValueView::RaceSeq(..) => value
                 .as_list_items()
                 .is_some_and(|items| {

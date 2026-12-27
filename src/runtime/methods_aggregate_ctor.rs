@@ -325,7 +325,10 @@ ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) =
                 | ValueView::HyperSeq(_)
                 | ValueView::RaceSeq(_)
                 | ValueView::LazyList(_)
-                    if base_class_name != "List" && !arg.is_item_seq() =>
+                    if base_class_name != "List"
+                        // One of several arguments of `Array.new` stays whole.
+                        && (args.len() == 1 || !matches!(base_class_name, "Array" | "array"))
+                        && !arg.is_item_seq() =>
                 {
                     // `Array.new(s)` iterates its one Seq, which consumes it.
                     let arg = if args.len() == 1 {

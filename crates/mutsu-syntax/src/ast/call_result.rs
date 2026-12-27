@@ -87,6 +87,31 @@ pub fn bind_call_result(call: Expr) -> (Stmt, Expr) {
     (super::var_marks::with_bound_mark(decl), Expr::Var(name))
 }
 
+/// The sigil of a contextualizer, `@$r` or `%($r)`.
+// Cost: O(1).
+pub fn contextualized_sigil(expr: &Expr) -> Option<&'static str> {
+    match expr {
+        Expr::MethodCall {
+            name,
+            args,
+            sugar: true,
+            ..
+        } if args.is_empty() && *name == crate::sym!("list") => Some("@"),
+        Expr::MethodCall {
+            name,
+            args,
+            sugar: true,
+            ..
+        } if args.is_empty() && *name == crate::sym!("hash") => Some("%"),
+        Expr::Contextualizer { kind, .. } => match kind {
+            super::ContextKind::List => Some("@"),
+            super::ContextKind::Hash => Some("%"),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 /// `my $tmp := entry` for an expression that names a container which is no
 /// call's: the temporary has the sigil of the variable `entry` reads.
 // Cost: O(1) (`entry` is moved).
@@ -106,7 +131,7 @@ pub fn bind_container(entry: Expr) -> (Stmt, Expr) {
         }
         Expr::SymbolicDeref { sigil, .. } if sigil == "@" => "@",
         Expr::SymbolicDeref { sigil, .. } if sigil == "%" => "%",
-        _ => "",
+        entry => contextualized_sigil(entry).unwrap_or_default(),
     };
     let (mut decl, held) = bind_call_result(entry);
     let (Stmt::VarDecl { name, bind, .. }, Expr::Var(held_name)) = (&mut decl, &held) else {

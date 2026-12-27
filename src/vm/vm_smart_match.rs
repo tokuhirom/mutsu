@@ -309,6 +309,13 @@ pub(crate) fn pure_smart_match(left: &Value, right: &Value) -> Option<bool> {
         (ValueView::Num(a), _) if a.is_nan() && !needs_interpreter_lhs(right) => {
             Some(Interpreter::value_is_nan(right))
         }
+        // `0/0` is NaN too: cross-multiplied it would equal every number.
+        (_, ValueView::Rat(0, 0) | ValueView::FatRat(0, 0)) if !needs_interpreter_lhs(left) => {
+            Some(Interpreter::value_is_nan(left))
+        }
+        (ValueView::Rat(0, 0) | ValueView::FatRat(0, 0), _) if is_numericish_matcher(right) => {
+            Some(Interpreter::value_is_nan(right))
+        }
 
         // Complex comparisons (NaN-aware)
         (ValueView::Complex(ar, ai), ValueView::Complex(br, bi)) => {

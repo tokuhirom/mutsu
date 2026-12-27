@@ -424,8 +424,12 @@ impl Interpreter {
             // `Cool.Real` is `self.Numeric.Real`.
             let number = self.call_method_with_values(target.clone(), "Numeric", Vec::new())?;
             self.call_method_with_values(number, method, Vec::new())
-        } else if method == "Numeric" && self.types.value_is_exception_instance(target) {
-            // `Exception.Numeric` is the number its text reads as.
+        } else if method == "Numeric"
+            && matches!(target.view(), ValueView::Instance { .. })
+            && self.type_matches_value("X::AdHoc", target)
+        {
+            // `X::AdHoc.Numeric` is the number of what `die` was given; no
+            // other exception has one.
             let text = self.call_method_with_values(target.clone(), "Str", Vec::new())?;
             self.call_method_with_values(text, method, Vec::new())
         } else if matches!(method, "Numeric" | "Int" | "Real")

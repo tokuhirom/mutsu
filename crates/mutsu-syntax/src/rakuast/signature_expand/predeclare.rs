@@ -27,12 +27,13 @@ pub(super) struct Predeclared {
 /// (`my ($a, $b) := (1, { $a })`, #23615). A nameless `$` is not among them:
 /// nothing can read it, and all of them have one name, so a second one would
 /// be stored in the first one's container and checked against its type.
-// Cost: O(v), v = targets of the declaration.
+// Cost: O(v * c), v = targets of the declaration, c = types it captures.
 pub(super) fn predeclared_names(decl: &SignatureDecl) -> Vec<Predeclared> {
     let marked = decl.group_traits.is_dynamic || decl.group_traits.is_export;
     if decl.is_state || decl.is_our || marked {
         return Vec::new();
     }
+    let captured = super::captures::captured_names(decl);
     decl.vars
         .iter()
         .filter(|dvar| {
@@ -54,12 +55,26 @@ pub(super) fn predeclared_names(decl: &SignatureDecl) -> Vec<Predeclared> {
         })
         // A typed container keeps its one declaration: its element type is
         // checked by the store that declares it.
-        // A `:D` type has no default to declare the variable with.
+        // A `:D` type has no default to declare the variable with, and a type
+        // the signature captures (`my (::T $x, T $y)`) is known once it bound.
         .filter(|target| match &target.type_constraint {
-            Some(ty) => !target.name.starts_with(['@', '%', '&']) && !ty.contains(":D"),
+            Some(ty) => {
+                !target.name.starts_with(['@', '%', '&'])
+                    && !ty.contains(":D")
+                    && !names_any_of(ty, &captured)
+            }
             None => true,
         })
         .collect()
+}
+
+/// Whether the type `ty` names one of `captured`, itself or in its arguments.
+// Cost: O(|ty| * c), c = captured types.
+fn names_any_of(ty: &str, captured: &[String]) -> bool {
+    !captured.is_empty()
+        && ty
+            .split(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '-' | '\'')))
+            .any(|word| captured.iter().any(|name| name == word))
 }
 
 /// The default-initialized declarations of `names`, run before the RHS, for
