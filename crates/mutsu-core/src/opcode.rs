@@ -2322,6 +2322,11 @@ pub enum OpCode {
     /// the next iteration of a loop, be written *through* by `SetGlobal`,
     /// storing the cell into itself.
     DerefContainer,
+    /// [`Self::DerefContainer`] on what a routine that is neither `is rw` nor
+    /// `is raw` answers. The read-only `Scalar` of a plain parameter
+    /// ([`Self::ReadonlyParamCell`]) stays: `sub f($a) { g($a) }` hands on the
+    /// one `g` answered.
+    DerefResult,
     /// Strip ONE level of `Scalar` itemization. Stack: `[v] → [v']`; a value
     /// that is not a `Scalar` wrapper passes through.
     ///
@@ -13554,7 +13559,7 @@ impl CompiledCode {
             OpCode::NqpIsTypeC(_) => true,
             // A non-rw routine decontainerizes a tail call's result
             // (`compile_tail_expr`); that reads the stack top only.
-            OpCode::DerefContainer => true,
+            OpCode::DerefContainer | OpCode::DerefResult => true,
             _ => false,
         }
     }

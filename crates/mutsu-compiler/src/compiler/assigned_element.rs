@@ -384,7 +384,7 @@ impl Compiler {
             && !matches!(last, Stmt::Expr(_))
             && stmt_may_answer_container(last)
         {
-            self.code.emit(OpCode::DerefContainer);
+            self.code.emit(OpCode::DerefResult);
         }
     }
 
@@ -392,7 +392,7 @@ impl Compiler {
     // Cost: O(n), n = the expressions `expr` chooses from.
     pub(super) fn return_value_of(&mut self, expr: &Expr) {
         if may_answer_container(expr) {
-            self.code.emit(OpCode::DerefContainer);
+            self.code.emit(OpCode::DerefResult);
         }
     }
 

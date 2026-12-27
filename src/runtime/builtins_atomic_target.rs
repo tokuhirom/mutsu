@@ -339,6 +339,9 @@ pub(crate) fn typed_arg_label(value: &Value) -> String {
     if let ValueView::Package(name) = value.view() {
         return format!("{name}:U");
     }
+    if let ValueView::Enum { enum_type, .. } = value.view() {
+        return format!("{}:D", crate::value::user_facing_type_name(enum_type.as_str()));
+    }
     let smiley = if crate::runtime::types::value_is_defined(value) {
         ":D"
     } else {

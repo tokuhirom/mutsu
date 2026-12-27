@@ -44,6 +44,12 @@ impl Interpreter {
                     ))
                 }
             }
+            "isa" if args.len() == 1 => {
+                let special =
+                    Value::make_instance(crate::sym!("IO::Special"), attributes.clone());
+                let isa = self.types.mu_isa_late(&special, &args[0]);
+                Ok(isa.unwrap_or(Value::FALSE))
+            }
             "Bool" => Ok(Value::TRUE),
             "defined" => Ok(Value::TRUE),
             _ => Err(RuntimeError::new(format!(

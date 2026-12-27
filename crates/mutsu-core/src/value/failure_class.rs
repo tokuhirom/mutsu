@@ -16,7 +16,9 @@
 //! `Failure` never stops being one.
 
 use crate::symbol::Symbol;
-use std::collections::HashSet;
+use crate::value::Value;
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
 use std::sync::RwLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -81,4 +83,38 @@ pub fn is_failure_value(value: &crate::value::Value) -> bool {
     // A plain Instance's class is read from its header, without the general
     // view (ADR-22594); a lazy Match is never a Failure.
     value.plain_instance_class().is_some_and(is_failure_class)
+}
+
+// The Failures core routines made on this thread that do not know yet where
+// they were made. The routines are plain functions without an interpreter, so
+// the VM records the place after the op that ran one (`stamp_new_failures`).
+thread_local! {
+    static ANY_NEW: Cell<bool> = const { Cell::new(false) };
+    static NEW: RefCell<Vec<Value>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The `Failure` a core routine answers, with the attributes `attrs` (its
+/// `exception`). Noted for the VM, which records where it was made; a Failure
+/// that brings its own origin is made directly.
+// Cost: O(a), a = attributes.
+pub fn new_failure(attrs: HashMap<String, Value>) -> Value {
+    let failure = Value::make_instance(crate::sym!("Failure"), attrs);
+    NEW.with_borrow_mut(|new| new.push(failure.clone()));
+    ANY_NEW.set(true);
+    failure
+}
+
+/// Whether [`new_failure`] made a Failure on this thread since
+/// [`take_new_failures`] last ran.
+// Cost: O(1).
+#[inline(always)]
+pub fn any_new_failure() -> bool {
+    ANY_NEW.get()
+}
+
+/// The Failures [`new_failure`] noted on this thread.
+// Cost: O(1).
+pub fn take_new_failures() -> Vec<Value> {
+    ANY_NEW.set(false);
+    NEW.take()
 }

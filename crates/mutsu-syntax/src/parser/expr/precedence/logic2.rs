@@ -69,7 +69,7 @@ pub fn not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
 /// tighter than item assignment (`=`) and the comma/list-infix operators. So
 /// `$n == 3 ff $n == 6` parses as `($n == 3) ff ($n == 6)`.
 pub fn flipflop_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
-    let (mut rest, mut left) = or_or_expr_mode(input, mode)?;
+    let (mut rest, mut left) = conditional_operand(input, mode)?;
     let mut current_assoc_key: Option<String> = None;
     loop {
         let (r, _) = ws(rest)?;
@@ -88,7 +88,7 @@ pub fn flipflop_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         }
         let r = &r[len..];
         let (r, _) = ws(r)?;
-        let (r, right) = or_or_expr_mode(r, mode).map_err(|err| {
+        let (r, right) = conditional_operand(r, mode).map_err(|err| {
             enrich_expected_error(err, "expected expression after flip-flop operator", r.len())
         })?;
         left = Expr::InfixFunc {
@@ -103,9 +103,35 @@ pub fn flipflop_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
     Ok((rest, left))
 }
 
+/// The operand of a flip-flop or a conditional: `||` and what is tighter, and
+/// the infixes declared looser than `||`.
+// Cost: O(n), n = length of the expression.
+pub fn conditional_operand(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
+    use crate::parser::stmt::simple::{PREC_COMMA, PREC_OR_OR};
+    with_declared_between(input, PREC_COMMA, PREC_OR_OR, &|s| or_or_expr_mode(s, mode))
+}
+
+/// The operand of `||`: `&&`, and the infixes declared between the two.
+// Cost: O(n), n = length of the expression.
+fn or_or_operand(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
+    use crate::parser::stmt::simple::{PREC_AND_AND, PREC_OR_OR};
+    with_declared_between(input, PREC_OR_OR, PREC_AND_AND, &|s| {
+        and_and_expr_mode(s, mode)
+    })
+}
+
+/// The operand of `&&`: a comparison, and the infixes declared between the two.
+// Cost: O(n), n = length of the expression.
+fn and_and_operand(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
+    use crate::parser::stmt::simple::{PREC_AND_AND, PREC_CHAINING};
+    with_declared_between(input, PREC_AND_AND, PREC_CHAINING, &|s| {
+        comparison_expr_mode(s, mode)
+    })
+}
+
 /// || , ^^ , and //
 pub fn or_or_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
-    let (mut rest, mut left) = and_and_expr_mode(input, mode)?;
+    let (mut rest, mut left) = or_or_operand(input, mode)?;
     let mut chain = None;
     // Whether `left` is an application this loop built (#18907).
     let mut built_here = false;
@@ -126,7 +152,7 @@ pub fn or_or_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
                 &mut left,
                 crate::parser::stmt::simple::PREC_OR_OR - 1,
                 crate::parser::stmt::simple::PREC_OR_OR,
-                &|s| and_and_expr_mode(s, mode),
+                &|s| or_or_operand(s, mode),
             )?
         {
             rest = new_rest;
@@ -138,7 +164,7 @@ pub fn or_or_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
             built_here_before,
             &mut shifted,
             ReverseLevel::TightOr,
-            &|s| tight_operand(s, mode, and_and_expr_mode),
+            &|s| tight_operand(s, mode, or_or_operand),
         )? {
             rest = new_rest;
             continue;
@@ -178,7 +204,7 @@ pub fn or_or_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
                     )
                 })?
             } else {
-                and_and_expr_mode(r, mode).map_err(|err| {
+                or_or_operand(r, mode).map_err(|err| {
                     enrich_expected_error(
                         err,
                         "expected expression after logical operator",
@@ -189,7 +215,7 @@ pub fn or_or_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         } else if is_loose_not_or_so_prefix(r) {
             not_expr_mode(r, mode)?
         } else {
-            and_and_expr_mode(r, mode)?
+            or_or_operand(r, mode)?
         };
         crate::parser::primary::sunk_spans::note_operand(start, r);
         if matches!(op, LogicalOp::Min | LogicalOp::Max) {
@@ -250,7 +276,7 @@ fn tight_operand(
 
 /// &&
 pub fn and_and_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
-    let (mut rest, mut left) = comparison_expr_mode(input, mode)?;
+    let (mut rest, mut left) = and_and_operand(input, mode)?;
     // Whether `left` is an application this loop built (#18907).
     let mut built_here = false;
     let mut shifted = Shifted::default();
@@ -270,7 +296,7 @@ pub fn and_and_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
                 &mut left,
                 crate::parser::stmt::simple::PREC_AND_AND - 1,
                 crate::parser::stmt::simple::PREC_AND_AND,
-                &|s| comparison_expr_mode(s, mode),
+                &|s| and_and_operand(s, mode),
             )?
         {
             rest = new_rest;
@@ -282,7 +308,7 @@ pub fn and_and_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
             built_here_before,
             &mut shifted,
             ReverseLevel::TightAnd,
-            &|s| tight_operand(s, mode, comparison_expr_mode),
+            &|s| tight_operand(s, mode, and_and_operand),
         )? {
             rest = new_rest;
             continue;
@@ -312,11 +338,11 @@ pub fn and_and_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         let (r, right) = if is_loose_not_or_so_prefix(r) {
             not_expr_mode(r, mode)?
         } else if mode == ExprMode::Full {
-            comparison_expr_mode(r, mode).map_err(|err| {
+            and_and_operand(r, mode).map_err(|err| {
                 enrich_expected_error(err, "expected expression after '&&'", r.len())
             })?
         } else {
-            comparison_expr_mode(r, mode)?
+            and_and_operand(r, mode)?
         };
         crate::parser::primary::sunk_spans::note_operand(start, r);
         let binary = Expr::Binary {
@@ -354,10 +380,13 @@ pub fn junctive_expr(input: &str) -> PResult<'_, Expr> {
 // Cost: O(n), n = length of the expression.
 fn junctive_level(input: &str, and_level: bool) -> PResult<'_, Expr> {
     fn operand_of(s: &str, and_level: bool) -> PResult<'_, Expr> {
+        use crate::parser::stmt::simple::{PREC_CONCAT, PREC_JUNCTIVE_AND, PREC_JUNCTIVE_OR};
         if and_level {
-            concat_expr(s)
+            with_declared_between(s, PREC_JUNCTIVE_AND, PREC_CONCAT, &concat_expr)
         } else {
-            junctive_level(s, true)
+            with_declared_between(s, PREC_JUNCTIVE_OR, PREC_JUNCTIVE_AND, &|s| {
+                junctive_level(s, true)
+            })
         }
     }
     let (mut rest, mut left) = operand_of(input, and_level)?;
@@ -425,6 +454,20 @@ fn junctive_level(input: &str, and_level: bool) -> PResult<'_, Expr> {
         }
         if let Some(new_rest) =
             redeclared_set_algebra(r, &mut left, and_level, &|s| operand_of(s, and_level))?
+        {
+            rest = new_rest;
+            continue;
+        }
+        // An infix declared `is equiv(&infix:<|>)`.
+        let own_level = if and_level {
+            crate::parser::stmt::simple::PREC_JUNCTIVE_AND
+        } else {
+            crate::parser::stmt::simple::PREC_JUNCTIVE_OR
+        };
+        if let Some(new_rest) =
+            try_custom_infix_word(r, &mut left, own_level - 1, own_level, &|s| {
+                operand_of(s, and_level)
+            })?
         {
             rest = new_rest;
             continue;

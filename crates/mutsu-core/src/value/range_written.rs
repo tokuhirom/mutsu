@@ -9,13 +9,19 @@ use crate::value::{Value, ValueView};
 use std::sync::Arc;
 
 impl Value {
-    /// The value under containers when it is an allomorph (`<1>`, `<1.5>`) or
-    /// a number with a role (`1 but R`).
+    /// The value under containers when it is an allomorph (`<1>`, `<1.5>`), a
+    /// number with a role (`1 but R`) or an object that is a number
+    /// (`class V is Int`).
     // Cost: O(1).
     pub fn as_mixed_in_number(&self) -> Option<Value> {
         match self.view() {
             ValueView::Mixin(inner, _) => {
                 crate::value::types::is_built_in_number(inner).then(|| self.clone())
+            }
+            ValueView::Instance { .. } => {
+                crate::value::numeric_payload::numeric_subclass_payload(self)
+                    .is_some_and(|held| crate::value::types::is_built_in_number(&held))
+                    .then(|| self.clone())
             }
             ValueView::Scalar(inner) => inner.as_mixed_in_number(),
             ValueView::ContainerRef(_) => self.deref_container().as_mixed_in_number(),
@@ -43,6 +49,15 @@ impl Value {
     // Cost: O(1).
     pub fn range_written_ends(&self) -> Option<&(Value, Value)> {
         self.0.generic_range_written()
+    }
+
+    /// The ends this range shows: the written ones, else `plain`, its own.
+    // Cost: O(1).
+    pub fn range_shown_ends<'a>(&'a self, plain: (&'a Value, &'a Value)) -> (&'a Value, &'a Value) {
+        match self.range_written_ends() {
+            Some((start, end)) => (start, end),
+            None => plain,
+        }
     }
 
     /// The integer range with the elements of this one, which was written with

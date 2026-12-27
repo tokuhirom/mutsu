@@ -482,7 +482,7 @@ impl Interpreter {
                 None => return Ok(Value::NIL),
             },
         };
-        let Some(parsed) = self.parse_regex(&pattern) else {
+        let Some(parsed) = self.with_object_texts(|me| me.parse_regex(&pattern)) else {
             return Ok(Value::NIL);
         };
         let saved_scope = closure_scope.and_then(|scope| self.install_regex_closure_scope_map(&scope));

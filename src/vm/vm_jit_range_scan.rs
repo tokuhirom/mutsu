@@ -1,7 +1,7 @@
 //! The static support scan of a JIT range compile (`vm_jit_compile`): which
 //! opcode ranges the bytecode JIT accepts, and their branch targets.
 
-use super::vm_jit_support::{noarg_shim, step_supported};
+use super::vm_jit_support::{is_division, noarg_shim, step_supported};
 use super::*;
 
 /// The support scan of [`super::vm_jit_compile::compile_range`]: the range's branch targets, or
@@ -34,7 +34,7 @@ pub(super) fn scan_range(
         {
             targets.insert(skip);
         }
-        if noarg_shim(op).is_some() || step_supported(op) {
+        if noarg_shim(op).is_some() || is_division(op) || step_supported(op) {
             continue;
         }
         match op {
@@ -63,7 +63,9 @@ pub(super) fn scan_range(
                                 | OpCode::LexImportCall { .. }
                                 | OpCode::LexImportBuiltinOp { .. }
                                 | OpCode::LexImportInfix { .. }
-                        ) && (noarg_shim(next).is_some() || step_supported(next))
+                        ) && (noarg_shim(next).is_some()
+                            || is_division(next)
+                            || step_supported(next))
                     }) =>
             {
                 targets.insert(i + 2);

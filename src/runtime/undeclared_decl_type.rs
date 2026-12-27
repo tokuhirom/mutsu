@@ -246,6 +246,23 @@ impl crate::runtime::type_state::TypeState {
         self.invalid_typename("X::InvalidType", name, "", &[])
     }
 
+    /// Whether `name` is a class, which no `does` can name: a registered one,
+    /// or a class of the setting. `Blob` and `Buf` are roles in rakudo.
+    // Cost: O(m), m = the length of a setting class's MRO.
+    pub(crate) fn names_a_class(&self, name: &str) -> bool {
+        let registry = self.registry();
+        if registry.roles.contains_key(name)
+            || crate::compile_shared::is_builtin_role_name(name)
+            || matches!(name, "Blob" | "Buf")
+        {
+            return false;
+        }
+        registry.classes.contains_key(name)
+            || name.starts_with(char::is_uppercase)
+                && crate::builtin_types::catalog::builtin_type_info(name)
+                    .is_some_and(|info| info.mro.contains(&"Mu"))
+    }
+
     /// The compile-time error for what the type scan found, at its line.
     // Cost: the cost of `suggest_type_names`.
     pub(crate) fn undeclared_type_error(&self, found: UndeclaredTypeUse) -> RuntimeError {
@@ -282,6 +299,9 @@ impl crate::runtime::type_state::TypeState {
                     attrs.insert(name.to_string(), value);
                 }
                 RuntimeError::typed("X::Undeclared", attrs)
+            }
+            UndeclaredType::NotComposable { composer, target } => {
+                super::registration_class_parents::not_composable_error(&composer, &target)
             }
             UndeclaredType::NotParametric(name) => {
                 super::runtime_class_query::not_parametric_error(crate::symbol::Symbol::intern(&name))

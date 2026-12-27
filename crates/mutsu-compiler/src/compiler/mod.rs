@@ -5447,7 +5447,14 @@ impl Compiler {
             Expr::AssignExpr { is_bind: false, .. } | Expr::CompoundAssign { .. } => {
                 self.lvalue_root_key(expr, crate::ast::LvaluePeel::ASSIGN)
             }
-            other => other.peel_parens().var_key(),
+            other => {
+                let name = other.peel_parens().var_key()?;
+                // `$LEXICAL::x` and `$MY::x` are the `$x` they name.
+                Some(match self.my_pad_store_name(&name) {
+                    Some(plain) => plain.to_string(),
+                    None => name,
+                })
+            }
         }
     }
 
