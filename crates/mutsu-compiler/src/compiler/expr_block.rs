@@ -281,7 +281,7 @@ impl Compiler {
                         self.compile_element_topic_root(target);
                     }
                     self.compile_expr(index);
-                    let container_idx = self.code.add_constant(Value::str(container));
+                    let container_idx = self.variable_name_constant(&container);
                     self.code.emit(OpCode::TagElementSource {
                         container_idx,
                         positional: is_positional,

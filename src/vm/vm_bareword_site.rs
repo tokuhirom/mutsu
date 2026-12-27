@@ -130,6 +130,10 @@ impl Interpreter {
             self.stack.push(Value::package(ty));
             return Ok(());
         }
+        if let Some(term) = self.term_beside_lexical_package(code.const_sym(name_idx)) {
+            self.stack.push(term);
+            return Ok(());
+        }
         // A `my enum` key this code lexically sees (declared here or in an
         // enclosing scope it was written in) is that key, ahead of a nested
         // package type of the same spelling: `my enum <Header Body>` in a

@@ -512,7 +512,8 @@ pub(super) fn may_refuse(method: Symbol, args: &[Value]) -> bool {
         return true;
     }
     if bits & name_bits::STRICT == 0 {
-        return bits & name_bits::TAKES != 0 && has_no_text(&first)
+        // `$text.substr(*-2)` is an ordinary call (#24882).
+        return bits & name_bits::TAKES != 0 && has_no_text(&first) && !reads_as_such(method, &first)
             || bits & name_bits::LIST != 0 && is_list(&first)
             || bits & name_bits::SCALE != 0 && crate::runtime::utils::has_no_number(&first);
     }

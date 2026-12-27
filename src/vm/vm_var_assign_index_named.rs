@@ -324,7 +324,18 @@ impl Interpreter {
         // (`@o[2.9] = v` calls `ASSIGN-POS(2, v)`, #15996).
         if is_positional {
             idx = self.aggregate_index_to_int(idx)?;
-            idx = crate::vm::vm_positional_index_key::positional_index_as_int(idx);
+            let as_written = crate::vm::vm_positional_index_key::is_int_as_written(&idx)
+                && self
+                    .place_env_get_sym(place, var_sym)
+                    .cloned()
+                    .is_some_and(|object| {
+                        ["ASSIGN-POS", "BIND-POS", "AT-POS"]
+                            .iter()
+                            .any(|accessor| self.declares_element_accessor(&object, accessor))
+                    });
+            if !as_written {
+                idx = crate::vm::vm_positional_index_key::positional_index_as_int(idx);
+            }
         }
         idx = self.itemized_seq_subscript(idx)?;
         // ADR-0058: the INDEX may itself be a not-yet-run `.map`/`.grep` Seq
@@ -1019,7 +1030,27 @@ impl Interpreter {
         }
         let index_target = self.place_env_get_sym(place, var_sym).cloned();
         if is_positional && let Some(target) = &index_target {
-            self.shaped_subscript(&target.deref_container(), std::slice::from_ref(&idx))?;
+            let target = target.deref_container();
+            if let Some(shape) = crate::runtime::utils::shaped_array_shape(&target)
+                && shape.len() > 1
+            {
+                // The value lies under the index, which was taken.
+                let bind = self.stack.last().is_some_and(Self::is_bind_index_value);
+                let refusal = if bind {
+                    super::vm_shaped_bounds::slot_refusal(&target, true, 1)
+                } else if idx_is_single_element && idx_is_scalar_subscript {
+                    super::vm_shaped_bounds::dimension_refusal("assign to", &shape, false, 1)
+                } else if matches!(idx.view(), ValueView::Array(keys, _) if keys.is_empty()) {
+                    None
+                } else {
+                    // The rows that a slice lists are values.
+                    Some(RuntimeError::immutable_value())
+                };
+                if let Some(refusal) = refusal {
+                    return Err(refusal);
+                }
+            }
+            self.shaped_subscript(&target, std::slice::from_ref(&idx))?;
         }
         // `$x[*-1]` of a value that is one item is judged where it is stored
         // (`one_item_store_target`).
@@ -1936,10 +1967,13 @@ impl Interpreter {
             && let Some(constraint) = self.decl_type_constraint(decl, &var_name)
             && crate::runtime::native_types::is_native_array_element_type(&constraint)
         {
-            return Err(RuntimeError::new(format!(
-                "Cannot bind to a native {} array",
-                crate::runtime::native_types::native_family_name(&constraint)
-            )));
+            return Err(RuntimeError::typed_msg(
+                "X::Bind",
+                format!(
+                    "Cannot bind to a native {} array",
+                    crate::runtime::native_types::native_family_name(&constraint)
+                ),
+            ));
         }
         self.place_pull_slot(place, code, eff_slot, &var_name);
         // Junction autothreading: when writing back with a junction index,
@@ -2178,6 +2212,11 @@ impl Interpreter {
                 let vals = if var_name.starts_with('@')
                     && let Some(constraint) = self.element_store_constraint(decl, &var_name)
                 {
+                    let vals = if bind_mode {
+                        vals
+                    } else {
+                        self.slice_values_as_native(&constraint, vals)?
+                    };
                     for v in &vals {
                         if !v.is_nil() && !self.declared_type_accepts(&constraint, v)? {
                             return Err(self.type_check_element_failure(&var_name, &constraint, v));
@@ -2905,6 +2944,7 @@ impl Interpreter {
                             && let Some(constraint) =
                                 self.element_store_constraint(decl, &var_name) =>
                     {
+                        let rhs_values = self.slice_values_as_native(&constraint, rhs_values)?;
                         for v in &rhs_values {
                             if !v.is_nil() && !self.declared_type_accepts(&constraint, v)? {
                                 return Err(self.type_check_element_failure(
@@ -4155,6 +4195,20 @@ impl Interpreter {
         }
         if !is_bind_value && !inner_positional {
             self.refuse_absent_map_step(place, var_sym, &inner_idx)?;
+        }
+        if let Some(root) = self.place_get_sym(place, &var_name, var_sym)
+            && let Some(result) = self.store_past_slice_steps(
+                code,
+                (name_idx, target_slot),
+                &root,
+                (
+                    &[inner_idx.clone(), outer_idx.clone()],
+                    &[inner_positional, outer_positional],
+                ),
+                &raw_val,
+            )
+        {
+            return result;
         }
 
         // A slice indexed again (`$n[0..1][0] = v`, `@a[1, 3][1] = v`,
@@ -6011,6 +6065,17 @@ impl Interpreter {
             && flags_for_token.first() == Some(&false)
         {
             self.refuse_absent_map_step(place, var_sym, &indices_val[0])?;
+        }
+        if let Some(root) = self.place_get_sym(place, &var_name, var_sym)
+            && let Some(result) = self.store_past_slice_steps(
+                code,
+                (name_idx, target_slot),
+                &root,
+                (&indices_val, &flags_for_token),
+                &raw_val_for_junction,
+            )
+        {
+            return result;
         }
 
         // Junction / slice OUTERMOST subscript (`%h<a><b>{any('p','q')} = v`):

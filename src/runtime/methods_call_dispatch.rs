@@ -775,7 +775,7 @@ impl Interpreter {
         // consume step above left it untouched, so run the stage before any
         // eager implementation reads the still-empty body.
         if matches!(target.view(), ValueView::Seq(ref body) if body.unpulled_iterator().is_some())
-            && let Some(stage) = self.lazy_stream(&target, method, &args)
+            && let Some(stage) = self.lazy_stream(&target, method, &args)?
         {
             return Ok(stage);
         }
@@ -1410,7 +1410,7 @@ impl Interpreter {
 
         // A streaming method (`skip`, `rotor`, `pairs`, ...) on a receiver
         // that may not end: a lazy stage over it (ADR-13891 §4).
-        if let Some(stage) = self.lazy_stream(&target, method, &args) {
+        if let Some(stage) = self.lazy_stream(&target, method, &args)? {
             return Ok(stage);
         }
 

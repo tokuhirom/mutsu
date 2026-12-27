@@ -525,12 +525,13 @@ impl Value {
         Value::Seq(body.as_list_view())
     }
 
-    /// Listify a repetition of `xx`. A gather keeps its producer and caches
-    /// through the shared Seq body as each element is requested.
-    // Cost: O(1) for a gather or non-Seq, O(n) for a Seq with n stored elements.
+    /// Listify a repetition of `xx`. A gather, and a `.map` / `.grep` nothing
+    /// has read yet, keep their producer and cache through the shared Seq body
+    /// as each element is requested.
+    // Cost: O(1) for such a Seq or a non-Seq, O(n) for a Seq with n stored elements.
     pub fn listify_repeat_operand(self) -> Self {
         if let ValueView::Seq(body) = self.view() {
-            if body.is_gather_source() {
+            if body.is_gather_source() || body.is_map_grep_source() {
                 body.mark_cache_requested();
                 return Self::seq_list_view(&body);
             }
@@ -541,9 +542,15 @@ impl Value {
 
     /// What one repetition of `LHS xx N` holds: a Seq as a List, and any other
     /// value without the container `LHS` reads it from (Rakudo's `nqp::decont`).
+    ///
+    /// A `.map` / `.grep` nothing has read yet becomes a List that runs it when
+    /// it is read, once for all repetitions.
     // Cost: as [`Self::listify_repeat_operand`].
     pub fn into_repetition(self) -> Self {
-        if matches!(self.view(), ValueView::Seq(_)) {
+        if let ValueView::Seq(body) = self.view() {
+            if let Some(list) = body.take_map_grep_as_list() {
+                return Value::seq_body(list);
+            }
             return self.deitemize_element().listify_repeat_operand();
         }
         self.deitemize_element()
@@ -1477,16 +1484,17 @@ impl Value {
             if !data.bare_values && !data.map.values().any(Value::is_container_ref) {
                 return self;
             }
-            let itemized = self.0.is_hash_itemized();
-            let mut data = (**data).clone();
-            for value in data.map.values_mut() {
-                *value = std::mem::replace(value, Value::NIL)
-                    .into_deref()
-                    .itemize_for_hash_element();
-            }
-            data.bare_values = false;
-            data.storage_cells = false;
-            return Value::hash_with_data_itemized(Gc::new(data), itemized);
+            self.with_hash_mut(|data| {
+                let data = Gc::make_mut(data);
+                for value in data.map.values_mut() {
+                    *value = std::mem::replace(value, Value::NIL)
+                        .into_deref()
+                        .itemize_for_hash_element();
+                }
+                data.bare_values = false;
+                data.storage_cells = false;
+            });
+            return self;
         }
         let holds_cells = matches!(
             self.view(),

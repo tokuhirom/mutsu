@@ -474,7 +474,7 @@ impl Compiler {
         if let Some(var) = Self::trait_arg_scalar_name(arg) {
             self.code.emit(OpCode::Pop);
             let local_idx = self.local_map.get(var.as_str()).copied();
-            let name_idx = self.code.add_constant(Value::str(var));
+            let name_idx = self.variable_name_constant(&var);
             self.code.emit(OpCode::GetScalarContainer {
                 name_idx,
                 local_idx,
@@ -1006,7 +1006,7 @@ impl Compiler {
             // raw compiler temporary. Read that location without the ordinary
             // GetGlobal decontainerization before tagging it for the outer
             // bind.
-            let name_idx = self.code.add_constant(Value::str(name.clone()));
+            let name_idx = self.variable_name_constant(name);
             self.code.emit(OpCode::GetCallTempRaw(name_idx));
             self.code
                 .emit(OpCode::wrap_var_ref(name_idx, crate::opcode::NOT_A_LOCAL));
@@ -1137,7 +1137,7 @@ impl Compiler {
         {
             // `my $x := $Pkg::y` aliases the package variable's own cell,
             // not a source resolved by name later (#13941).
-            let name_idx = self.code.add_constant(Value::str(name.clone()));
+            let name_idx = self.variable_name_constant(name);
             self.code.emit(OpCode::WrapPackageVarRef { name_idx });
         } else if is_bind_target
             && let Expr::Var(name) = arg

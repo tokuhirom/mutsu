@@ -32,7 +32,7 @@ impl Compiler {
             // live variable — mirrors the prefix `++temp $c` handling.
             self.emit_temp_save(&var);
             let slot = self.local_map.get(&var).copied();
-            let name_idx = self.code.add_constant(Value::str(var));
+            let name_idx = self.variable_name_constant(&var);
             self.code.emit(OpCode::PostIncrement(name_idx, slot));
         } else if let Expr::Var(name) = expr
             && self.outer_write_undeclared(name)
@@ -46,7 +46,7 @@ impl Compiler {
             if name.starts_with('!') && name.len() > 1 {
                 self.alloc_local(name);
             }
-            let name_idx = self.code.add_constant(Value::str(name.clone()));
+            let name_idx = self.variable_name_constant(name);
             let slot = self.local_map.get(name).copied();
             self.code.emit(OpCode::PostIncrement(name_idx, slot));
         } else if let Expr::BareWord(name) = expr {
@@ -56,7 +56,7 @@ impl Compiler {
                 // The term key of the sigilless binding (ADR-12441).
                 let key = crate::term_names::term_key(name);
                 let slot = self.local_map.get(key.as_str()).copied();
-                let name_idx = self.code.add_constant(Value::str(key));
+                let name_idx = self.variable_name_constant(&key);
                 self.code.emit(OpCode::PostIncrement(name_idx, slot));
             } else {
                 self.compile_incdec_nomatch("postfix:<++>", expr);
@@ -66,7 +66,7 @@ impl Compiler {
             self.compile_expr(expr);
             self.code.emit(OpCode::Pop);
             let slot = self.local_map.get(&var_name).copied();
-            let name_idx = self.code.add_constant(Value::str(var_name));
+            let name_idx = self.variable_name_constant(&var_name);
             self.code.emit(OpCode::PostIncrement(name_idx, slot));
         } else if is_slice_step(expr) {
             self.compile_incdec_nomatch("postfix:<++>", expr);
@@ -87,7 +87,7 @@ impl Compiler {
                     .get(&name)
                     .copied()
                     .or_else(|| self.private_aggregate_attr_slot(&name));
-                let name_idx = self.code.add_constant(Value::str(name));
+                let name_idx = self.variable_name_constant(&name);
                 self.note_subscript_key(index, *is_positional);
                 self.code.emit(OpCode::PostIncrementIndex(
                     name_idx,
@@ -113,7 +113,7 @@ impl Compiler {
             self.compile_expr(expr);
             self.code.emit(OpCode::Pop);
             let slot = self.local_map.get(name).copied();
-            let name_idx = self.code.add_constant(Value::str(name.clone()));
+            let name_idx = self.variable_name_constant(name);
             self.code.emit(OpCode::PostIncrement(name_idx, slot));
         } else {
             self.compile_incdec_nomatch("postfix:<++>", expr);
@@ -154,7 +154,7 @@ impl Compiler {
             // `(temp $c)++` case above).
             self.emit_temp_save(&var);
             let slot = self.local_map.get(&var).copied();
-            let name_idx = self.code.add_constant(Value::str(var));
+            let name_idx = self.variable_name_constant(&var);
             self.code.emit(OpCode::PostDecrement(name_idx, slot));
         } else if let Expr::Var(name) = expr
             && self.outer_write_undeclared(name)
@@ -168,7 +168,7 @@ impl Compiler {
             if name.starts_with('!') && name.len() > 1 {
                 self.alloc_local(name);
             }
-            let name_idx = self.code.add_constant(Value::str(name.clone()));
+            let name_idx = self.variable_name_constant(name);
             let slot = self.local_map.get(name).copied();
             self.code.emit(OpCode::PostDecrement(name_idx, slot));
         } else if let Expr::BareWord(name) = expr {
@@ -177,7 +177,7 @@ impl Compiler {
                 // The term key of the sigilless binding (ADR-12441).
                 let key = crate::term_names::term_key(name);
                 let slot = self.local_map.get(key.as_str()).copied();
-                let name_idx = self.code.add_constant(Value::str(key));
+                let name_idx = self.variable_name_constant(&key);
                 self.code.emit(OpCode::PostDecrement(name_idx, slot));
             } else {
                 self.compile_incdec_nomatch("postfix:<-->", expr);
@@ -186,7 +186,7 @@ impl Compiler {
             self.compile_expr(expr);
             self.code.emit(OpCode::Pop);
             let slot = self.local_map.get(&var_name).copied();
-            let name_idx = self.code.add_constant(Value::str(var_name));
+            let name_idx = self.variable_name_constant(&var_name);
             self.code.emit(OpCode::PostDecrement(name_idx, slot));
         } else if is_slice_step(expr) {
             self.compile_incdec_nomatch("postfix:<-->", expr);
@@ -204,7 +204,7 @@ impl Compiler {
                     .get(&name)
                     .copied()
                     .or_else(|| self.private_aggregate_attr_slot(&name));
-                let name_idx = self.code.add_constant(Value::str(name));
+                let name_idx = self.variable_name_constant(&name);
                 self.note_subscript_key(index, *is_positional);
                 self.code.emit(OpCode::PostDecrementIndex(
                     name_idx,
@@ -230,7 +230,7 @@ impl Compiler {
             self.compile_expr(expr);
             self.code.emit(OpCode::Pop);
             let slot = self.local_map.get(name).copied();
-            let name_idx = self.code.add_constant(Value::str(name.clone()));
+            let name_idx = self.variable_name_constant(name);
             self.code.emit(OpCode::PostDecrement(name_idx, slot));
         } else {
             self.compile_incdec_nomatch("postfix:<-->", expr);

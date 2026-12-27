@@ -674,6 +674,10 @@ impl Interpreter {
             Err(value) => value,
         };
         let hash_val = match value.view() {
+            // A shaped array fills the hash with its leaves.
+            ValueView::Array(_, crate::value::ArrayKind::Shaped) => {
+                build_items(self, runtime::utils::value_to_list(&value), nil_value)?
+            }
             ValueView::Array(items, _) => {
                 // `build_hash_from_items` flattens a bare `%h` element into its
                 // pairs (`%m = %h, a => 42` and the single-element `%m = (%h,)`),

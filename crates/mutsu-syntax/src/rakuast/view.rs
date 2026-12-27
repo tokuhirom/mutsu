@@ -764,7 +764,6 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
             if *is_grammar {
                 if name_expr.is_some()
                     || !hidden_parents.is_empty()
-                    || repr.is_some()
                     || has_package_traits(custom_traits)
                 {
                     return Err(unsupported(&format!(
@@ -786,6 +785,7 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
                     marks.colons,
                 );
                 super::role_header::retain_name(&mut fields, *name);
+                super::package_header::push_repr(&mut fields, repr.as_deref());
                 // The implicit `Grammar` parent is not a written trait.
                 let written: &[String] = if *implicit_grammar_parent {
                     parents.get(1..).unwrap_or(&[])
@@ -875,9 +875,7 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
             super::declare_how::add_field(&mut fields, marks.declarator.as_deref(), "class");
             // Field order matches raku: scope, parsed-declarator, name, repr,
             // traits, body.
-            if let Some(r) = repr {
-                fields.push(leaf_field(Some("repr"), Item::str(r.clone())));
-            }
+            super::package_header::push_repr(&mut fields, repr.as_deref());
             // `also is P;` in the body is a `Statement::Also`, not a trait.
             let also =
                 super::also_statements::parts(names, body, parents, body_parents, parent_args)?;

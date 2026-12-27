@@ -220,6 +220,7 @@ pub use slang_multiness::{Multiness, take_slang_multiness};
 pub use slang_use::apply_slang_overrides;
 pub(in crate::parser) use slang_use::maybe_activate_slang_use;
 pub(in crate::parser) use slang_wrapper_block::announce_routine_body;
+pub(in crate::parser) use user_ops::has_unknown_imports;
 pub use user_ops::{DeclaredNameKind, declared_name_kind};
 pub(in crate::parser) use user_ops::{
     binds_term_name, is_circumfix_close_delimiter, is_circumfix_close_delimiter_word,
@@ -345,6 +346,9 @@ pub(in crate::parser) struct LexicalScope {
     /// import at run time and falls back to the keyword's constant value.
     /// Everywhere else the constant folding is untouched.
     imports_export_hook_module: bool,
+    /// Set once a `use` in this scope named a module whose source the parse
+    /// cannot find: any name may be one of its exports (#24891).
+    imports_unknown_module: bool,
     /// `no worries` lexical pragma: when true, compiler "Potential difficulties"
     /// warnings (e.g. the empty-`<>` colonpair warning) are suppressed in this
     /// scope and any nested scopes (inherited via `push_scope`).
@@ -800,6 +804,7 @@ impl LexicalScope {
     fn nested(parent: &Self) -> Self {
         Self {
             imports_export_hook_module: parent.imports_export_hook_module,
+            imports_unknown_module: false,
             worries_suppressed: parent.worries_suppressed,
             experimental_cached: parent.experimental_cached,
             experimental_will_complain: parent.experimental_will_complain,

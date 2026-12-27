@@ -75,6 +75,8 @@ const EMPTY_ROLES: &[&str] = &[
     // rather than render the capture. Registered here so the composition can
     // happen at all.
     "X::AdHoc::SlurpySentry",
+    // `die $payload, :without-backtrace` mixes this into its exception.
+    crate::runtime::builtins_control_flow::WITHOUT_BACKTRACE_ROLE,
 ];
 
 /// The interface roles with required methods, each stubbed to die when a
@@ -128,9 +130,15 @@ const STUBBED_ROLES: &[(&str, &[&str])] = &[
     ),
 ];
 
-/// An empty-bodied role with `methods`.
+type NoBody = std::sync::Arc<[crate::opcode::DeferredBodyOp]>;
+
+/// An empty-bodied role with `methods`; `no_body` is the empty deferred body
+/// the built-in roles share.
 // Cost: O(1), plus the move of `methods`.
-fn role(methods: super::declared_map::DeclaredMap<Vec<MethodDef>>) -> RoleDef {
+fn role(
+    methods: super::declared_map::DeclaredMap<Vec<MethodDef>>,
+    no_body: &NoBody,
+) -> RoleDef {
     RoleDef {
         attributes: Vec::new(),
         attribute_built: HashMap::new(),
@@ -143,7 +151,7 @@ fn role(methods: super::declared_map::DeclaredMap<Vec<MethodDef>>) -> RoleDef {
         role_id: 0,
         attribute_conflicts: Vec::new(),
         own_attribute_names: std::collections::HashSet::new(),
-        deferred_body: std::sync::Arc::from([]),
+        deferred_body: no_body.clone(),
         body_bind_cells: Vec::new(),
         decl_file: None,
         deferred_custom_traits: Vec::new(),
@@ -151,14 +159,19 @@ fn role(methods: super::declared_map::DeclaredMap<Vec<MethodDef>>) -> RoleDef {
     }
 }
 
-/// A required-method stub: its body dies through `__mutsu_stub_die`.
+/// The body of a required-method stub: it dies through `__mutsu_stub_die`.
 // Cost: O(1).
-fn stub_method() -> MethodDef {
-    let body = vec![Stmt::Expr(Expr::Call {
+fn stub_body() -> Vec<Stmt> {
+    vec![Stmt::Expr(Expr::Call {
         name: crate::sym!("__mutsu_stub_die"),
         args: vec![],
         listop: false,
-    })];
+    })]
+}
+
+/// A required-method stub.
+// Cost: O(1).
+fn stub_method() -> MethodDef {
     MethodDef {
         value_prototype: None,
         syms: Default::default(),
@@ -166,7 +179,7 @@ fn stub_method() -> MethodDef {
         lexical_import_chain: Default::default(),
         params: (Vec::new()).into(),
         param_defs: (Vec::new()).into(),
-        body: std::sync::Arc::new(body),
+        body: std::sync::Arc::new(stub_body()),
         is_rw: false,
         is_raw: false,
         is_private: false,
@@ -196,17 +209,29 @@ fn stub_method() -> MethodDef {
 /// The built-in roles, as the registry's role table.
 // Cost: O(R + M), R = built-in roles, M = their stub methods.
 pub(super) fn builtin_roles() -> RoleTable {
+    let no_body = NoBody::from([]);
+    // One method, cloned: the clones share its empty signature. Each gets its
+    // own body, whose address tells candidates apart, and its own code object.
+    let stub = stub_method();
     let mut roles = ShardedMap::default();
     roles.reserve(EMPTY_ROLES.len() + STUBBED_ROLES.len());
     for name in EMPTY_ROLES {
-        roles.insert((*name).to_string(), role(Default::default()).into());
+        roles.insert((*name).to_string(), role(Default::default(), &no_body).into());
     }
     for (name, required) in STUBBED_ROLES {
         let methods = required
             .iter()
-            .map(|method| ((*method).to_string(), vec![stub_method()]))
+            .map(|method| {
+                let stub = MethodDef {
+                    body: std::sync::Arc::new(stub_body()),
+                    routine_cell: Default::default(),
+                    syms: Default::default(),
+                    ..stub.clone()
+                };
+                ((*method).to_string(), vec![stub])
+            })
             .collect();
-        roles.insert((*name).to_string(), role(methods).into());
+        roles.insert((*name).to_string(), role(methods, &no_body).into());
     }
     roles.into()
 }

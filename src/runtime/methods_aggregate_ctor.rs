@@ -740,6 +740,10 @@ pub(crate) fn extend_flatten_plain_lists(out: &mut Vec<Value>, items: Vec<Value>
             ValueView::Array(inner, crate::value::ArrayKind::Array) => {
                 out.extend(inner.iter().cloned());
             }
+            // A shaped array is read by its leaves, whatever its dimensions.
+            ValueView::Array(_, crate::value::ArrayKind::Shaped) => {
+                out.extend(crate::runtime::value_to_list(&item));
+            }
             ValueView::Hash(_) if !item.hash_is_itemized() => {
                 out.extend(crate::runtime::value_to_list(&item));
             }

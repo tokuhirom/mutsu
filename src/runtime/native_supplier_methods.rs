@@ -305,7 +305,9 @@ impl Interpreter {
 // Cost: O(n), n = number of arguments.
 fn supplier_emit_value(args: &[Value]) -> Result<Value, RuntimeError> {
     match args.iter().find(|a| !a.is_string_pair_value()) {
-        Some(v) => Ok(v.clone()),
+        // The value the variable holds now: `emit $r; $r = []` in a `supply`
+        // block has emitted the old one, however late a stage delivers it.
+        Some(v) => Ok(v.deref_container()),
         None if args.is_empty() => Ok(Value::NIL),
         None => Err(RuntimeError::new(
             "Too few positionals passed; expected 2 arguments but got 1",

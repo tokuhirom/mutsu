@@ -219,6 +219,17 @@ pub(crate) fn note_stage(list: &crate::value::LazyList, method: &str, args: &[Va
     }
 }
 
+/// Record on the new stage `list` that it reads a `.map` / `.grep`, if it does.
+// Cost: O(p), p = the stages below.
+pub(super) fn note_source(list: &crate::value::LazyList) {
+    let over_map_grep = reads_map_grep(list);
+    if let Some(spec) = &list.lazy_pipe {
+        spec.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .over_map_grep = over_map_grep;
+    }
+}
+
 /// Whether the source of the stage `list` is a `.map` / `.grep`, or a stage or
 /// pipe over one.
 // Cost: O(p), p = the pipes between.

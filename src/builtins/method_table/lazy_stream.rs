@@ -45,6 +45,10 @@ macro_rules! streams {
 /// Every stream, in no particular order: the walk asks each owner in turn.
 pub(crate) static STREAMS: &[LazyStream] = streams![
     "Any"."skip" => Interpreter::stream_skip,
+    "Any"."tail" => Interpreter::stream_tail,
+    "Any"."head" => Interpreter::stream_head,
+    "Seq"."rotate" => Interpreter::stream_rotate,
+    "List"."rotate" => Interpreter::stream_rotate,
     "Any"."rotor" => Interpreter::stream_rotor,
     "Any"."batch" => Interpreter::stream_batch,
     "Any"."unique" => Interpreter::stream_unique,
@@ -106,12 +110,41 @@ fn streamed_owners(target: &Value) -> Option<&'static [&'static str]> {
 /// serve and the first owner of its MRO that has one for `method` does.
 // Cost: O(o * s), o = owners in the MRO (at most 5), s = registered streams.
 pub(crate) fn stream_of(target: &Value, method: &str) -> Option<StreamFn> {
+    // These know the end of a `Seq.new($iterator)` by its `count-only`.
+    if matches!(method, "tail" | "rotate")
+        && matches!(target.view(), ValueView::Seq(ref body) if body.unpulled_iterator().is_some())
+    {
+        return None;
+    }
     streamed_owners(target)?.iter().find_map(|&owner| {
         STREAMS
             .iter()
             .find(|entry| entry.owner == owner && entry.name == method)
             .map(|entry| entry.stream)
     })
+}
+
+/// How many elements `method(args)` reads before it answers: Rakudo's `.skip`
+/// passes over them at the call, `.rotate` keeps them for the end, and
+/// `.produce` and `.head(*-n)` stay that far ahead of what they answer.
+// Cost: O(1).
+pub(crate) fn pulled_at_the_call(method: &str, args: &[Value]) -> usize {
+    let count = match args {
+        [] => 1,
+        [count] => match count.view() {
+            ValueView::Int(n) if method == "head" => {
+                usize::try_from(n.min(0).unsigned_abs()).unwrap_or(usize::MAX)
+            }
+            ValueView::Int(n) => usize::try_from(n).unwrap_or(0),
+            _ => 0,
+        },
+        _ => 0,
+    };
+    match method {
+        "skip" | "rotate" | "head" => count,
+        "produce" => 1,
+        _ => 0,
+    }
 }
 
 /// Whether a `Seq` has a stream for `method`.

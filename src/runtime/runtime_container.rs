@@ -768,13 +768,8 @@ impl Interpreter {
 ///
 /// This runs on the declared-constraint assignment chokepoint, i.e. once per
 /// store into a typed container, so it has to be O(1) on the steady state.
-/// Two cheap exits cover everything:
-///
-/// - a **native** array's cells hold real zeros, never a type object, so
-///   `ArrayData::hole_at` never consults `value_type` for one and the walk
-///   would be pure cost;
-/// - the tagging is all-or-nothing, so if the first shaped row already
-///   carries the type, the whole array was tagged on an earlier pass.
+/// The tagging is all-or-nothing, so if the first shaped row already carries
+/// the type, the whole array was tagged on an earlier pass.
 ///
 /// Without this, `my int @mat[10001; 10001]` walked its 10001 rows on every
 /// one of its element stores and
@@ -783,21 +778,13 @@ fn shaped_rows_need_value_type(arr: &crate::gc::Gc<crate::value::ArrayData>) -> 
     let Some(want) = arr.value_type.as_deref() else {
         return false;
     };
-    // A native element type has no type object, so a native array's cells
-    // hold real zeros and `hole_at` never consults `value_type` for one.
-    if crate::runtime::native_types::is_native_array_element_type(want) {
-        return false;
-    }
-    let want = Some(want);
-    arr.items()
-        .iter()
-        .find_map(|item| match item.view() {
-            ValueView::Array(row, crate::value::ArrayKind::Shaped) => {
-                Some(row.value_type.as_deref() != want)
-            }
-            _ => None,
-        })
-        .unwrap_or(false)
+    // The rows of one array are all typed or all untyped.
+    arr.items().first().is_some_and(|item| match item.view() {
+        ValueView::Array(row, crate::value::ArrayKind::Shaped) => {
+            row.value_type.as_deref() != Some(want)
+        }
+        _ => false,
+    })
 }
 
 /// Give every SHAPED row of a multidimensional array the element type its
