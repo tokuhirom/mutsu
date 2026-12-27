@@ -1,6 +1,7 @@
 use super::super::super::expr::{expression, expression_no_word_logical};
 use super::super::super::helpers::ws;
 use super::super::super::parse_result::{PError, PResult, merge_expected_messages, parse_char};
+use super::super::assign::SourceOf;
 use super::super::assign::parse_assign_expr_or_comma_no_word_logical;
 use super::super::keyword;
 use super::helpers::shaped_array_new_with_data_expr;
@@ -454,9 +455,10 @@ fn handle_compound_assign(stripped: &str, s: MyDeclState, op: DeclCompoundOp) ->
         .map_err(PError::from_runtime)
     };
     // `my $x += 1 ... 5` is `(my $x += 1) ... 5`.
-    let stmt = if !takes_list && super::super::assign::is_list_infix_source(&rhs) {
+    let stmt = if !takes_list && SourceOf::Assignment.ends_in(&rhs) {
         Stmt::Expr(super::super::assign::try_wrap_list_infix_left_operand(
             rhs,
+            SourceOf::Assignment,
             |source| declared(source).map(|stmt| Expr::DoStmt(Box::new(stmt))),
         )?)
     } else {
@@ -567,7 +569,7 @@ fn handle_simple_assign(input: &str, s: MyDeclState) -> PResult<'_, Stmt> {
     // statement: `my $x = 1 and 2` runs `my $x = 1`, then `$x and 2`. A
     // declaration inside an expression is the left operand itself: the
     // expression reads the tail (`if (my $x = 0 or 5) { $x }`).
-    let ends_in_list_infix = is_scalar && super::super::assign::is_list_infix_source(&expr);
+    let ends_in_list_infix = is_scalar && SourceOf::Initializer.ends_in(&expr);
     let (rest, post_andthen) = {
         let (rws, _) = ws(rest)?;
         // After `my $x = 1 ... 5` the left operand is that whole sequence.
@@ -585,6 +587,7 @@ fn handle_simple_assign(input: &str, s: MyDeclState) -> PResult<'_, Stmt> {
         expr if ends_in_list_infix => {
             let stmt = Stmt::Expr(super::super::assign::wrap_list_infix_left_operand(
                 expr,
+                SourceOf::Initializer,
                 |value| {
                     Expr::DoStmt(Box::new(Stmt::VarDecl {
                         anonymous: s.anonymous,

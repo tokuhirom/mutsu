@@ -377,15 +377,23 @@ impl Interpreter {
             Ok(Value::int(items.len() as i64))
         } else if matches!(method, "Numeric" | "Int" | "Real")
             && let ValueView::Instance { attributes, .. } = target.view()
-            && let Some(storage) = {
-                let map = attributes.as_map();
-                map.get(crate::symbol::wk::array_storage())
-                    .or_else(|| map.get(crate::symbol::wk::hash_storage()))
-                    .cloned()
-            }
+            && (InstanceBacking::Array.is_in(&attributes) || InstanceBacking::Hash.is_in(&attributes))
         {
-            // An object of a class derived from `Array` or `Hash` is its count.
-            self.call_method_with_values(storage, "elems", Vec::new())
+            // An object of a class derived from `Array` or `Hash` is its
+            // count, which the class's own `elems` gives, else its storage.
+            if let Some(count) = self.container_subclass_own_count(target, method) {
+                return count;
+            }
+            let map = attributes.as_map();
+            let storage = map
+                .get(crate::symbol::wk::array_storage())
+                .or_else(|| map.get(crate::symbol::wk::hash_storage()))
+                .cloned();
+            drop(map);
+            match storage {
+                Some(storage) => self.call_method_with_values(storage, method, Vec::new()),
+                None => Ok(Value::int(0)),
+            }
         } else if matches!(method, "Int" | "Real")
             && matches!(target.view(), ValueView::Instance { .. })
             && self.type_matches_value("Cool", target)
@@ -484,7 +492,7 @@ impl Interpreter {
     /// `MethodDef`s, so the regular MRO chain never reaches it (mirrors
     /// `native_mu_base`). Without this, e.g. `Array::Rounded`'s
     /// `method AT-POS($index) { nextwith $index.round }` silently returned Nil.
-    fn native_array_storage_base(
+    pub(crate) fn native_array_storage_base(
         &mut self,
         invocant: &Value,
         method_name: &str,
@@ -538,6 +546,10 @@ impl Interpreter {
             if let Some(outcome) = outcome {
                 return Some(outcome.map(|value| match method_name {
                     "push" | "append" | "prepend" | "unshift" | "STORE" => invocant.clone(),
+                    // The removed elements come in an object of the class.
+                    "splice" if matches!(value.view(), ValueView::Array(..)) => {
+                        self.box_payload(class_name, "__mutsu_array_storage", value)
+                    }
                     _ => value,
                 }));
             }
@@ -809,6 +821,18 @@ impl Interpreter {
             // its attributes, as Rakudo's `nqp::create(self)` gives.
             if name == "Proxy" && class_name != "Proxy" {
                 return Some(self.construct_proxy_subclass(&class_name, args));
+            }
+            // `callsame` in a `new` of an `is Failure` class.
+            if name == "Failure" && class_name != "Failure" {
+                return Some(self.build_native_failure_of(
+                    crate::symbol::Symbol::intern(&class_name),
+                    args,
+                ));
+            }
+            // An `is Match` object is built by `bless`, which seeds the match
+            // state beside the class's own attributes.
+            if name == "Match" && class_name != "Match" {
+                return Some(self.dispatch_bless(invocant, args.to_vec()));
             }
             if name.starts_with("RakuAST::") && name != class_name {
                 match crate::rakuast_model::construct::construct(&crate::scope::NameScope::default(), &name, "new", args) {

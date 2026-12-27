@@ -66,6 +66,8 @@ impl Interpreter {
                 return value(e.return_value.take());
             }
         } else if e.is_succeed() && !cc.lets_succeed_through(&e) {
+            // The clause is this routine's: a `given` around the call goes on.
+            self.topic_state.set_when_matched(false);
             return value(e.return_value.take());
         } else if e.return_value.is_some()
             && !e.is_supply_body_done()

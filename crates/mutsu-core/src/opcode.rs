@@ -5754,11 +5754,16 @@ pub enum OpCode {
     /// `next` aimed at this loop, per `label`) and then the UNDO+LEAVE queue,
     /// and re-raises the signal for the loop runner. Doing this dynamically is
     /// what reaches a `next` raised inside a closure the body called.
+    ///
+    /// `body_handles`: the loop body has a `CATCH` or a `CONTROL`. An
+    /// iteration that one ended runs the UNDO+LEAVE queue and then the NEXT
+    /// queue.
     LoopExitGuard {
         body_end: u32,
         exit_start: u32,
         end: u32,
         label: Option<String>,
+        body_handles: bool,
     },
 
     /// Bracket a callable body with a lexical import scope. A use inside a
@@ -6974,6 +6979,9 @@ pub struct EvalScope {
     /// The terms among [`Self::names`] that name a type there, sorted: an
     /// imported role, a `constant` of a type (`Compiler::bareword_names_type`).
     pub type_terms: Vec<String>,
+    /// The native types' names (`int8`) that mean a type of the program's own
+    /// there, sorted (`Compiler::own_native_named_types`).
+    pub own_native_names: Vec<String>,
     /// The routines the blocks and routine bodies among them declare, which
     /// the code of the unit reaches through their `&name` bindings.
     pub routines: Vec<Symbol>,

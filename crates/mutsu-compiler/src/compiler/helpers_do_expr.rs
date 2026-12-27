@@ -451,9 +451,8 @@ impl Compiler {
     // ast-walkers: allow -- a shape gate over the nesting of `if` branches only
     pub(super) fn do_if_branch_supported(stmts: &[Stmt]) -> bool {
         // A phaser branch compiles as a value-pushing phaser block scope
-        // (`compile_if_branch`), unless a CATCH/CONTROL makes it a statement
-        // shape (#20847).
-        if Self::has_phasers(stmts) && !Self::needs_phaser_block_scope(stmts) {
+        // (`compile_if_branch`, #20847), a CATCH/CONTROL beside them included.
+        if Self::has_phasers(stmts) && !Self::has_inline_scope_phasers(stmts) {
             return false;
         }
         // A `given` anywhere in the branch is compiled as a statement by

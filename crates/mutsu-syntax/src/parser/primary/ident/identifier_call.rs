@@ -1,7 +1,7 @@
 use super::anon_regex::{anon_regex_term, named_regex_term};
 use crate::ast::{Expr, RoutineDeclarator, Stmt, make_anon_sub, spelled::Spelling};
 use crate::parser::expr::{
-    expression, expression_no_sequence, parse_fat_arrow_value, should_wrap_whatevercode, term_expr,
+    expression, expression_no_sequence, quoted_pair_value, should_wrap_whatevercode, term_expr,
 };
 use crate::parser::helpers::{
     consume_unspace, is_loop_label_name, is_raku_identifier_start, normalize_raku_identifier,
@@ -672,7 +672,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             let r2 = &r[2..];
             let (r2, _) = ws(r2)?;
             let value_start = r2;
-            let (r2, mut value) = parse_fat_arrow_value(r2)?;
+            let (r2, mut value) = quoted_pair_value(r2)?;
             // Wrap WhateverCode in the pair value (e.g. `foo => |*` should have
             // a WhateverCode as the value, not slip(Whatever)).
             if should_wrap_whatevercode(&value) {
@@ -2367,9 +2367,9 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
     if r.starts_with("=>") && !r.starts_with("==>") && !name.contains("::") {
         let r2 = &r[2..];
         let (r2, _) = ws(r2)?;
-        // Use parse_fat_arrow_value for right-associative chaining:
+        // Use quoted_pair_value for right-associative chaining:
         // a => b => c parses as a => (b => c)
-        let (r2, value) = parse_fat_arrow_value(r2)?;
+        let (r2, value) = quoted_pair_value(r2)?;
         return Ok((
             r2,
             Expr::Binary {

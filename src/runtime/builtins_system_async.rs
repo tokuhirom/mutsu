@@ -311,6 +311,13 @@ impl Interpreter {
         // ADR-0058: `await (^10).map({ start { … } })` hands us a Seq whose
         // callback has not run yet — the Promises only exist once it does.
         self.reify_map_grep_seq_args(args)?;
+        // `await $p` answers what the one Awaitable was kept with, a Slip
+        // included; `await @p` answers a List, of however many there are.
+        let one_awaitable = matches!(args, [arg] if {
+            let arg = arg.unwrap_varref().deref_container();
+            matches!(arg.view(), ValueView::Promise(_) | ValueView::Channel(_))
+                || arg.as_list_items().is_none()
+        });
         let mut await_targets: Vec<Value> = Vec::new();
         for arg in args {
             self.await_collect_targets(arg.clone(), &mut await_targets)?;
@@ -362,6 +369,10 @@ impl Interpreter {
         // Drain shared thread output buffers (concurrent output interleaved in real order).
         self.io.drain_shared_thread_output();
 
+        if one_awaitable && results.len() == 1 {
+            return Ok(results.swap_remove(0));
+        }
+
         // Slip results flatten into the surrounding await result list (slip
         // semantics): `await start { (2, 3).Slip }, start { 4 }` yields
         // `(2, 3, 4)`, not `((2, 3), 4)`. A plain List/Array result is NOT a
@@ -381,11 +392,7 @@ impl Interpreter {
             results = flat;
         }
 
-        if results.len() == 1 {
-            Ok(results.into_iter().next().unwrap())
-        } else {
-            Ok(Value::array(results))
-        }
+        Ok(Value::array(results))
     }
 
 

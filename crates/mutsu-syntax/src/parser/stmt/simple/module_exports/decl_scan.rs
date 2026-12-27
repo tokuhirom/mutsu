@@ -72,6 +72,8 @@ pub(super) struct ModuleDecls {
     /// The types the module exports from its package spine
     /// (`exported_types.rs`).
     pub(super) exported_types: Vec<super::exported_types::ExportedType>,
+    /// The `my` types it exports that are spelled like a native one.
+    pub(super) native_named_types: Vec<String>,
     /// Whether the module exports a variable that is no `exported_vars` entry:
     /// an `our` declared directly in an `EXPORT::<tag>` stash (exported by
     /// construction), an `is export` one off the package spine, or an `our`
@@ -274,6 +276,9 @@ impl<'ast> Visit<'ast> for DeclScan {
                 // `my class` in a routine or block included, and under the
                 // class's short name (`class A::B::C is export` imports `C`).
                 let exported = export_tags.is_some();
+                if exported && *is_lexical {
+                    self.note_exported_native_name(&name);
+                }
                 if exported && let Some((_, short)) = name.rsplit_once("::") {
                     self.out.type_names.push(short.to_string());
                 }
@@ -351,6 +356,9 @@ impl<'ast> Visit<'ast> for DeclScan {
                     self.export_type(&name.resolve(), export_tags);
                 } else {
                     self.export_stash_type(&name.resolve(), *is_my);
+                }
+                if *is_export && *is_my {
+                    self.note_exported_native_name(&name.resolve());
                 }
             }
             Stmt::EnumDecl {

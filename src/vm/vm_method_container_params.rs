@@ -287,6 +287,13 @@ impl Interpreter {
                 }
                 continue;
             }
+            if pd.is_plain_capture() {
+                let first = positional.next().map_or(args.len(), |(idx, _)| idx);
+                if !self.method_capture_args_light(method_def, cc, args, first) {
+                    return false;
+                }
+                continue;
+            }
             let consumes = !pd.named && !pd.slurpy && !pd.double_slurpy;
             let arg = if consumes { positional.next() } else { None };
             if !(pd.binds_caller_container() || pd.is_does_target()) {
@@ -348,6 +355,10 @@ impl Interpreter {
         let arg_count = args.len();
         for pd in method_def.param_defs.iter() {
             if pd.is_invocant {
+                continue;
+            }
+            if pd.is_plain_capture() {
+                self.promote_method_capture_args(method_def, args, cursor);
                 continue;
             }
             let consumes = !pd.named && !pd.slurpy && !pd.double_slurpy;

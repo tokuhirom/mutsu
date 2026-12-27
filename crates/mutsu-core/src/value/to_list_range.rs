@@ -18,6 +18,14 @@ pub(super) fn generic_range_to_list(
     excl_start: bool,
     excl_end: bool,
 ) -> Vec<Value> {
+    // `False..True` counts the numbers of its ends.
+    if matches!(start.view(), ValueView::Bool(_)) || matches!(end.view(), ValueView::Bool(_)) {
+        let number = |v: &Arc<Value>| match v.view() {
+            ValueView::Bool(b) => Arc::new(Value::int(i64::from(b))),
+            _ => Arc::clone(v),
+        };
+        return generic_range_to_list(val, &number(start), &number(end), excl_start, excl_end);
+    }
     if matches!(start.view(), ValueView::Enum { .. })
         || matches!(end.view(), ValueView::Enum { .. })
     {
