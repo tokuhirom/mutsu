@@ -45,7 +45,7 @@ impl Compiler {
         // `AssignExpr("self")` would rebind an ordinary object invocant.  The
         // VM accepts this marker only when the implicit invocant is a live
         // aggregate container supplied by the caller.
-        if !is_bind && name == "self" && self.lexically_in_method {
+        if !is_bind && matches!(name, "self" | "\\self") && self.lexically_in_method {
             self.with_escape(true, |c| c.compile_expr(expr));
             let marker = self.code.add_constant(Value::str(
                 crate::env::IMPLICIT_SELF_ASSIGN_NAME.to_string(),

@@ -99,6 +99,9 @@ pub(crate) struct AsyncState {
     /// of firing them on an async body's worker thread (where a write to a
     /// captured react-block lexical would be lost).
     pub(crate) react_active: usize,
+    /// A `whenever` is tapping an `IO::Socket::Async.listen` supply, whose
+    /// connections the block's own loop then handles.
+    pub(crate) listening_whenever: bool,
     /// Async on-demand supplies tapped by a nested `whenever` while a react drive
     /// loop is running: `(done_signal_promise, closing_callbacks)`. The drive
     /// loop fires each entry's `closing` callbacks on the main thread once the

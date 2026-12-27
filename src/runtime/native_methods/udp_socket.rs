@@ -82,8 +82,8 @@ pub(crate) fn register_unbound(id: u64) {
 }
 
 /// Send `bytes` as one datagram from socket `id` to `host:port`. A host with
-/// no address is the outer error; the inner one is what the system said to
-/// the datagram.
+/// no address is the outer error; the inner one is that the socket is closed,
+/// or what the system said to the datagram.
 // Cost: O(n + a), n = bytes, a = addresses `host` resolves to.
 pub(crate) fn send_to(
     id: u64,
@@ -93,13 +93,13 @@ pub(crate) fn send_to(
 ) -> Result<Result<(), RuntimeError>, RuntimeError> {
     let addrs: Vec<SocketAddr> = (host, port)
         .to_socket_addrs()
-        .map_err(|e| RuntimeError::new(format!("Could not resolve {host}: {e}")))?
+        .map_err(|e| crate::runtime::methods_collection_ops::unresolved_host(host, 0, &e))?
         .collect();
     let socket = {
         let mut map = lock_map();
-        let entry = map
-            .get_mut(&id)
-            .ok_or_else(|| RuntimeError::new("Cannot send on a closed UDP socket"))?;
+        let Some(entry) = map.get_mut(&id) else {
+            return Ok(Err(super::socket_async_args::closed_socket()));
+        };
         match &entry.bound {
             Some(bound) => {
                 let v4 = bound.local_addr().map(|a| a.is_ipv4()).unwrap_or(true);
