@@ -62,6 +62,7 @@ pub(crate) static STREAMS: &[LazyStream] = streams![
     // are.
     "Seq"."flat" => Interpreter::stream_flat,
     "List"."flat" => Interpreter::stream_flat,
+    "Any"."tree" => tree,
     "Any"."pairs" => pairs,
     "Any"."antipairs" => antipairs,
     "Any"."kv" => kv,
@@ -180,6 +181,43 @@ fn antipairs(_: &mut Interpreter, target: &Value, args: &[Value]) -> Option<Valu
 // Cost: O(1).
 fn kv(_: &mut Interpreter, target: &Value, args: &[Value]) -> Option<Value> {
     index_pipe(target, args, IndexTransform::Kv)
+}
+
+/// `.tree`, `.tree($depth)`, `.tree(*)`: the elements treed as they are read,
+/// in an itemized `Seq`. A range, which has no callback to run, keeps its row.
+// Cost: O(1).
+fn tree(_: &mut Interpreter, target: &Value, args: &[Value]) -> Option<Value> {
+    if target.is_range() {
+        return None;
+    }
+    let depth = match args {
+        [] => usize::MAX,
+        [spec] => match spec.view() {
+            ValueView::Int(n) => usize::try_from(n).ok().filter(|&n| n > 0)?,
+            ValueView::Whatever => usize::MAX,
+            ValueView::Num(n) if n == f64::INFINITY => usize::MAX,
+            _ => return None,
+        },
+        _ => return None,
+    };
+    let below = if depth == usize::MAX {
+        depth
+    } else {
+        depth - 1
+    };
+    let stage = Value::lazy_list(crate::gc::Gc::new(LazyList::new_index_pipe(
+        target.clone(),
+        IndexTransform::Tree(below),
+    )));
+    let ValueView::LazyList(list) = stage.view() else {
+        return None;
+    };
+    if list.is_genuinely_lazy() {
+        return Some(stage.clone());
+    }
+    Some(Value::scalar(Value::seq_deferred(
+        crate::value::SeqSource::Gather(stage.clone()),
+    )))
 }
 
 /// `pairup` of an endless range; a lazy list has its pull.

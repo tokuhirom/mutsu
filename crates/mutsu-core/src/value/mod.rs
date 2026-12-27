@@ -857,8 +857,8 @@ pub(in crate::value) use nanbox::NanBox;
 use native_backing::NativeBacking;
 pub use seq_body::live_lists;
 pub use seq_body::{
-    HyperRead, HyperStage, MapGrepMode, PrefixSource, PullOut, SeqBody, SeqSource, SeqTaken,
-    SeqView, is_regex_comb_iterator,
+    HyperCall, HyperRead, HyperStage, MapGrepMode, PrefixSource, PullOut, SeqBody, SeqSource,
+    SeqTaken, SeqView, is_regex_comb_iterator,
 };
 pub use sub_decl_index::SubDeclNameIndex;
 pub use type_decl_site::TypeDeclSiteCaches;
@@ -4274,6 +4274,9 @@ pub enum IndexTransform {
     /// so `flat [2,3,4], 10, 11 ... *` spills the nested array's elements
     /// while the sequence stays lazy. The index is unused.
     Flat,
+    /// `.tree`: each pulled element treed this many levels down
+    /// (`flat::tree_to_depth`). The index is unused.
+    Tree(usize),
 }
 
 /// What a [`CatPullSpec`] lazy list pulls from its backing source (an

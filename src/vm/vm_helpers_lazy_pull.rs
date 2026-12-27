@@ -750,6 +750,13 @@ impl Interpreter {
                             crate::builtins::flat_val(&elem, &mut out, true);
                             out
                         }
+                        crate::value::IndexTransform::Tree(depth) => {
+                            // As for `Flat`: the walk is pure.
+                            if depth > 0 {
+                                self.touch_flat_operand(&elem)?;
+                            }
+                            vec![crate::value::flat::tree_to_depth(&elem, depth)]
+                        }
                     };
                     {
                         let mut spec = list.lazy_pipe.as_ref().unwrap().lock().unwrap();

@@ -56,7 +56,7 @@ impl Interpreter {
             return Ok(Value::seq_deferred(crate::value::SeqSource::HyperMapGrep(
                 Box::new(crate::value::HyperStage {
                     source,
-                    is_map: false,
+                    call: crate::value::HyperCall::Grep,
                     args: args.to_vec(),
                     fatal: self.module.fatal_mode,
                 }),
