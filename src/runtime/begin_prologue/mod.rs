@@ -744,8 +744,25 @@ fn is_begin_time_effect(stmt: &Stmt) -> bool {
                         value.as_ref().is_some_and(|value| !is_written_value(value))
                     })
         }
-        Stmt::ClassDecl { custom_traits, .. }
-        | Stmt::Package { custom_traits, .. }
+        // An `is default(...)` is computed when the class is compiled (#24339).
+        Stmt::ClassDecl {
+            custom_traits,
+            body,
+            ..
+        } => {
+            !custom_traits.is_empty()
+                || crate::ast::scope_members(body).any(|member| {
+                    matches!(
+                        member,
+                        Stmt::HasDecl {
+                            type_constraint: Some(_),
+                            is_default: Some(value),
+                            ..
+                        } if !is_written_value(value)
+                    )
+                })
+        }
+        Stmt::Package { custom_traits, .. }
         | Stmt::SubsetDecl { custom_traits, .. } => !custom_traits.is_empty(),
         // A role body's `my constant` is initialised when the role is
         // compiled (#16255), so its initializer sees the unit's lexicals in

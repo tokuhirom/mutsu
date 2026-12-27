@@ -3364,7 +3364,8 @@ fn start_block_placeholder_error(placeholder: &str) -> PError {
     // rebuilds the error keeps the class (see
     // `placeholder_overrides_signature_error`).
     let message = format!(
-        "X::Placeholder::Block: Placeholder variable '{placeholder}' may not be used here because the surrounding block does not take a signature."
+        "X::Placeholder::Block: {}",
+        crate::ast::stray_placeholders::signatureless_block_message(placeholder)
     );
     PError::fatal_with_exception(message, Box::new(exception))
 }
