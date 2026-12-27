@@ -821,6 +821,18 @@ impl<'ast> Visit<'ast> for Scan<'_> {
         {
             self.record_call(term);
         }
+        // `say f = 3`, as in `visit_stmt`.
+        if let Expr::AssignExpr {
+            name,
+            is_bind: false,
+            ..
+        } = expr
+            && let Some(term) = name.strip_prefix('\\')
+            && term.starts_with(|c: char| c.is_ascii_lowercase())
+            && term != "self"
+        {
+            self.record_call(term);
+        }
         // `(&f = 3)`, as in `visit_stmt`.
         if let Expr::AssignExpr {
             name,

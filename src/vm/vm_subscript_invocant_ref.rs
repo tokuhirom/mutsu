@@ -86,6 +86,9 @@ impl Interpreter {
         slice_cells: bool,
         want_cell: bool,
     ) -> Result<(), RuntimeError> {
+        if is_positional && slice_cells && !vivify && self.take_plain_list_span() {
+            return Ok(());
+        }
         if is_positional && vivify {
             self.positional_store_index_on_top(None)?;
         }
@@ -710,6 +713,51 @@ impl Interpreter {
             _ => return None,
         }
         Some(cell)
+    }
+
+    /// `$list[1..3]` for an immutable List, whose elements are values and have
+    /// no container to hand out, and a Range of two small `Int`s within reach:
+    /// the List of those elements. False, with the stack untouched, for
+    /// anything else.
+    // Cost: O(k), k = selected elements.
+    fn take_plain_list_span(&mut self) -> bool {
+        let [.., target, index] = self.stack.as_slice() else {
+            return false;
+        };
+        let (from, to) = match index.view() {
+            ValueView::Range(a, b) if b < i64::MAX => (a, b + 1),
+            ValueView::RangeExcl(a, b) => (a, b),
+            _ => return false,
+        };
+        let ValueView::Array(items, kind) = target.view() else {
+            return false;
+        };
+        let (Ok(from), Ok(to)) = (usize::try_from(from), usize::try_from(to)) else {
+            return false;
+        };
+        if !kind.is_immutable_list()
+            || items.lazy_tail.is_some()
+            || items.has_native_backing()
+            || from >= to
+            || self.dispatch.lexical_postcircumfix_in_scope()
+        {
+            return false;
+        }
+        let Some(span) = items.get(from..to) else {
+            return false;
+        };
+        if span
+            .iter()
+            .any(|v| v.is_container_ref() || v.is_nil() || matches!(v.view(), ValueView::Scalar(_)))
+        {
+            return false;
+        }
+        let list = Value::array(span.to_vec());
+        self.dispatch.skip_postcircumfix_overload = false;
+        let below = self.stack.len() - 2;
+        self.stack.truncate(below);
+        self.stack.push(list);
+        true
     }
 
     /// [`Self::take_subscript_slice_cells`] over an array that may still have a

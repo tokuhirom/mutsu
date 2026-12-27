@@ -321,6 +321,16 @@ impl Interpreter {
             return None;
         }
         let kinds = crate::vm::vm_call_helpers::stack_arg_kinds(code, arg_sources_idx);
+        // A body that only computes on machine integers needs no frame.
+        #[cfg(feature = "jit")]
+        if !kinds.named
+            && !matches!(cc.jit.leaf.int.get(), Some(None))
+            && let Some(value) =
+                self.try_int_leaf_closure(&data, &cc, shape, (&self.stack[start..end], kinds.slip))
+        {
+            self.stack.truncate(keep);
+            return Some(Ok(value));
+        }
         let param_syms = data.param_name_syms();
         let fill = param_syms.light_fill_params.as_ref();
         if kinds.named && (fill.is_none() || kinds.slip) {

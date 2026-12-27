@@ -119,6 +119,11 @@ impl SlotScan {
     }
 }
 
+fn is_match_state(name: &str) -> bool {
+    name != "!" && crate::symbol::is_routine_scoped_implicit_var(name)
+}
+
+// Cost: O(1).
 fn is_topic(expr: &Expr) -> bool {
     matches!(expr, Expr::Var(name) if name == "_")
 }
@@ -233,6 +238,9 @@ impl<'ast> Visit<'ast> for SlotScan {
         }
         let allowed = match expr {
             Expr::Var(_) if self.unused && is_topic(expr) => false,
+            // In 6.e the `$/` of a block starts as its topic.
+            Expr::Var(name) if self.unused && is_match_state(name) => false,
+            Expr::CaptureVar(..) if self.unused => false,
             // A lower-case word may call a routine that acts on `$_`.
             Expr::BareWord(name) if self.unused && !is_type_word(name) => name == "self",
             Expr::Binary {

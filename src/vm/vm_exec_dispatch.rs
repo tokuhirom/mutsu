@@ -8042,6 +8042,11 @@ impl Interpreter {
                     compiled_fns,
                 )?;
             }
+            // Cost: O(c) plus the body, c = capture-shaped symbols interned so far.
+            OpCode::OwnMatchVar { body_end, topic } => {
+                self.sync_source_line(code, *ip);
+                self.exec_own_match_var_op(code, (*body_end, *topic), ip, compiled_fns)?;
+            }
             // Cost: O(1) plus the wait for the lock and the body.
             OpCode::ProtectRegion {
                 body_end,

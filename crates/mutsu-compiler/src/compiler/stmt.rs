@@ -3857,8 +3857,11 @@ impl Compiler {
                         value_on_stack: needs_value,
                     })
                 });
-                let saved_scope =
-                    (!*is_statement_modifier).then(|| self.push_dynamic_scope_lexical());
+                let saved_scope = (!*is_statement_modifier).then(|| {
+                    let mut saved = self.push_dynamic_scope_lexical();
+                    self.open_own_match_var(&mut saved, body);
+                    saved
+                });
                 // A `given`/`with` body is a block the enclosing block re-clones
                 // on every execution, so its own `state` restarts each time
                 // (`for 1..3 { with $_ { state $n = 0; print ++$n } }` prints
@@ -3966,7 +3969,10 @@ impl Compiler {
                         succeed_boundary: false,
                     })
                 });
-                let saved_scope = self.push_dynamic_scope_lexical();
+                let mut saved_scope = self.push_dynamic_scope_lexical();
+                if !*is_statement_modifier {
+                    self.open_own_match_var(&mut saved_scope, body);
+                }
                 // A `when` body is a block the enclosing block re-clones on every
                 // execution, so its own `state` restarts each time -- see
                 // `OpCode::ResetStateLocals`. A statement-modifier `when` has no
@@ -4031,7 +4037,8 @@ impl Compiler {
                         succeed_boundary: false,
                     })
                 });
-                let saved_scope = self.push_dynamic_scope_lexical();
+                let mut saved_scope = self.push_dynamic_scope_lexical();
+                self.open_own_match_var(&mut saved_scope, body);
                 if !Self::has_catch_or_control(body) {
                     self.hoist_sub_decls(body, true);
                 }
