@@ -378,8 +378,8 @@ impl Interpreter {
         let when_matched = self.topic_state.when_matched();
         let (value, last) = match self.call_light_item(block, items)? {
             Ok(value) => (Some(value), false),
-            Err(e) if e.is_next() => (e.return_value, false),
-            Err(e) if e.is_last() => {
+            Err(e) if e.is_own_next() => (e.return_value, false),
+            Err(e) if e.is_own_last() => {
                 self.note_map_grep_last();
                 (e.return_value, true)
             }
@@ -410,10 +410,10 @@ impl Interpreter {
         loop {
             let when_matched = self.topic_state.when_matched();
             return Some(match self.call_light_item(block, items)? {
-                Err(e) if e.is_redo() => continue,
+                Err(e) if e.is_own_redo() => continue,
                 Ok(value) => Ok((Some(value), false)),
-                Err(e) if e.is_next() => Ok((None, false)),
-                Err(e) if e.is_last() => {
+                Err(e) if e.is_own_next() => Ok((None, false)),
+                Err(e) if e.is_own_last() => {
                     self.note_map_grep_last();
                     Ok((None, true))
                 }
