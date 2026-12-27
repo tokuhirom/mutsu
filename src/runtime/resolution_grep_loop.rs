@@ -359,8 +359,8 @@ impl Interpreter {
                     // inline loop below), also in a destructuring block.
                     let pred = match called {
                         Ok(pred) => pred,
-                        Err(e) if e.is_next() => continue,
-                        Err(e) if e.is_last() => {
+                        Err(e) if e.is_own_next() => continue,
+                        Err(e) if e.is_own_last() => {
                             self.async_state.map_grep_last_depth =
                                 Some(crate::runtime::loop_handler_depth::loop_handler_depth());
                             break;
@@ -752,9 +752,9 @@ impl Interpreter {
                                 }
                                 break 'body_redo;
                             }
-                            Err(e) if e.is_redo() => continue 'body_redo,
-                            Err(e) if e.is_next() => break 'body_redo,
-                            Err(e) if e.is_last() => {
+                            Err(e) if e.is_own_redo() => continue 'body_redo,
+                            Err(e) if e.is_own_next() => break 'body_redo,
+                            Err(e) if e.is_own_last() => {
                                 vm.async_state.map_grep_last_depth =
                                     Some(crate::runtime::loop_handler_depth::loop_handler_depth());
                                 stop = true;

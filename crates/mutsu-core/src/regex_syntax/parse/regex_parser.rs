@@ -95,14 +95,15 @@ impl<'a> RegexParser<'a> {
         answer
     }
 
-    /// [`Self::grammar_defines_token`], also counting a `proto` token of that
-    /// name in the current package.
+    /// Whether a character class can call `name` as a method of the current
+    /// package's cursor: its own rule or a `proto` token of that name. A
+    /// lexical `my token name` is no method.
     // Cost: O(|name|) expected, two table probes.
     pub fn grammar_defines_token_or_proto(&self, name: &str) -> bool {
         let answer = self.rt.is_some_and(|rt| {
             let pkg = rt.current_package();
             !pkg.is_empty()
-                && (rt.defines_token(name)
+                && (rt.has_rule_method(name)
                     || rt.has_proto_token_in_pkg(name, crate::symbol::Symbol::intern(&pkg)))
         });
         plan_inputs::record(PlanQuestion::DefinesTokenOrProto(name.into(), answer));
@@ -116,7 +117,7 @@ impl<'a> RegexParser<'a> {
         let answer = self.rt.is_some_and(|rt| {
             !crate::qualified::is_global_package(crate::symbol::Symbol::intern(
                 &rt.current_package(),
-            )) && rt.defines_token(name)
+            )) && rt.has_rule_method(name)
         });
         plan_inputs::record(PlanQuestion::OverridesBuiltin(name.into(), answer));
         answer

@@ -718,7 +718,7 @@ impl Interpreter {
                     spec.done = true;
                     return Ok(());
                 }
-                Some(elem) if index_transform.is_some() => {
+                Some(elem) if index_transform.is_some() && !is_grep => {
                     // `.pairs`/`.antipairs`/`.kv` over a lazy source: emit the
                     // index-based transform using the source position as the key,
                     // bypassing the map/grep callback entirely.
@@ -816,14 +816,14 @@ impl Interpreter {
                     };
                     let produced: Vec<Value> = match applied {
                         Ok(p) => p,
-                        Err(e) if e.is_last() => {
+                        Err(e) if e.is_own_last() => {
                             // `last`: terminate the sequence, current element excluded.
                             let mut spec = list.lazy_pipe.as_ref().unwrap().lock().unwrap();
                             spec.done = true;
                             return Ok(());
                         }
                         // `next`: skip the current element and continue.
-                        Err(e) if e.is_next() => Vec::new(),
+                        Err(e) if e.is_own_next() => Vec::new(),
                         Err(e) => return Err(e),
                     };
                     {
@@ -831,6 +831,21 @@ impl Interpreter {
                         spec.source_idx = source_idx + 1;
                         spec.pending_slip = pending_slip.map(|slipped| (slipped, 0));
                     }
+                    // `.grep(&f, :k)`: the position of an accepted element.
+                    let produced = match (index_transform, produced.as_slice()) {
+                        (Some(transform), [elem]) => {
+                            let at = Value::int(source_idx as i64);
+                            match transform {
+                                crate::value::IndexTransform::Keys => vec![at],
+                                crate::value::IndexTransform::Kv => vec![at, elem.clone()],
+                                crate::value::IndexTransform::Pairs => {
+                                    vec![Value::value_pair(at, elem.clone())]
+                                }
+                                _ => produced,
+                            }
+                        }
+                        _ => produced,
+                    };
                     let mut cache = list.cache.lock().unwrap();
                     cache.get_or_insert_with(Vec::new).extend(produced);
                 }

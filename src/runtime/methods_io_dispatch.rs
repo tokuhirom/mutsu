@@ -344,7 +344,7 @@ impl Interpreter {
             });
             let normalized_encoding = self
                 .io.find_encoding(&encoding)
-                .map(|e| e.name.as_str().to_lowercase())
+                .map(|e| e.name.to_lowercase())
                 .unwrap_or_else(|| encoding.to_lowercase());
             if self.io.find_encoding(&encoding).is_none()
                 && crate::builtins::normalize_builtin_encoding_label(&encoding).is_none()
@@ -389,6 +389,15 @@ impl Interpreter {
     }
 
     pub(crate) fn dispatch_shape(&self, target: &Value) -> Option<Result<Value, RuntimeError>> {
+        // An `Array` type object has no dimensions, as an unshaped array.
+        if let ValueView::Package(name) = target.view() {
+            return self
+                .types
+                .mro_readonly(name.as_str())
+                .iter()
+                .any(|base| base == "Array")
+                .then(|| Ok(Value::array(vec![Value::WHATEVER])));
+        }
         // A shaped hash's shape is its dimension types (#19283).
         if let ValueView::Hash(_) = target.view() {
             let dims = crate::value::shaped_hash::shaped_hash_dims(target)?;

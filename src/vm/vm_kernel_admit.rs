@@ -279,7 +279,8 @@ fn scan_ending(
                 }
                 stack.push(K::Bool);
             }
-            OpCode::ContainerizePair => {
+            // A machine integer is in no container to read (#24881).
+            OpCode::ContainerizePair | OpCode::DerefContainer | OpCode::DerefResult => {
                 if *stack.last()? != K::Int {
                     return None;
                 }

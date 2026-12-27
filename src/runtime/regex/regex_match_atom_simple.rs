@@ -782,22 +782,20 @@ impl Interpreter {
                     // evaluating it (empty args) only when the static resolver finds nothing.
                     let mut candidates = Vec::new();
                     if !pkg.is_empty() {
+                        // An item is a method call on the cursor, which no
+                        // lexical `my token` answers.
+                        let _hidden = crate::runtime::lexical_tokens::hide_lexical_tokens(true);
                         candidates = self.resolve_token_patterns_static_in_pkg(n, pkg);
                         if candidates.is_empty() {
                             candidates = self.resolve_token_patterns_with_args_in_pkg(n, pkg, &[]);
                         }
                     }
                     if candidates.is_empty() {
+                        if !crate::regex_syntax::parse::regex_parser::RegexParser::is_builtin_char_class_name(n) {
+                            self.note_no_such_class_rule(n, pkg, pos);
+                            return false;
+                        }
                         return composite_item_matches(item, chars_to_check);
-                    }
-                    // Only a token of the invocant grammar overrides the
-                    // built-in. A lexical `my token upper` in the mainline is
-                    // not a method of the cursor, so there the built-in still
-                    // applies and the token is only an extra way to match.
-                    if crate::qualified::is_global_package(pkg)
-                        && composite_item_matches(item, chars_to_check)
-                    {
-                        return true;
                     }
                     let measuring = LTM_DECLARATIVE_MODE.with(std::cell::Cell::get);
                     for (sub_pat, sub_pkg, _owner_pkg, _sym_key) in &candidates {
@@ -808,18 +806,18 @@ impl Interpreter {
                         };
                         // Measuring an LTM prefix (ADR-0125), the token is
                         // measured by its own NFA, whose fate is this class's.
-                        let consumes = if measuring {
+                        let matches = if measuring {
                             let nfa = self.ltm_nfa_for(&pattern, *sub_pkg, false);
                             let run = nfa.run(self, chars, pos, &[], *sub_pkg);
                             if let Some(fate) = run.fate {
                                 ltm_record_fate(fate);
                             }
-                            run.ends.iter().any(|&end| end > pos)
+                            !run.ends.is_empty()
                         } else {
                             self.regex_match_end_from_caps_in_pkg(&pattern, chars, pos, *sub_pkg)
-                                .is_some_and(|(end, _)| end > pos)
+                                .is_some()
                         };
-                        if consumes {
+                        if matches {
                             return true;
                         }
                     }
@@ -901,6 +899,25 @@ impl Interpreter {
         } else {
             None
         }
+    }
+
+    /// A character class at `pos` called the rule `name` (`<-name>`), which
+    /// the cursor of `pkg` does not have: park the error for the match driver.
+    /// Measuring an LTM prefix only puts a fate there, as for a `<name>` call.
+    // Cost: `no_such_subrule`'s on the error path; O(t) token-table probes otherwise.
+    fn note_no_such_class_rule(&mut self, name: &str, pkg: Symbol, pos: usize) {
+        if self.has_proto_token_in_pkg(name, pkg) {
+            return;
+        }
+        if LTM_DECLARATIVE_MODE.with(std::cell::Cell::get) {
+            super::regex_ltm_fate::ltm_record_fate(pos);
+            return;
+        }
+        if super::super::regex_parse::PENDING_REGEX_ERROR.with(|e| e.borrow().is_some()) {
+            return;
+        }
+        let error = self.no_such_subrule(name, pkg);
+        super::super::regex_parse::PENDING_REGEX_ERROR.with(|e| *e.borrow_mut() = Some(error));
     }
 
     /// What a call of the rule `name` dies with when nothing answers it. The

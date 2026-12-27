@@ -192,7 +192,7 @@ impl Interpreter {
     /// `topic_readonly`, so this only needs the named/multi-param forms.
     pub(super) fn immutable_quant_param_mutation(
         &self,
-        param_name: &Option<String>,
+        param_name: Option<&str>,
         multi_param_names: &[String],
         item: &Value,
         chunk_before: Option<&[Value]>,
@@ -270,7 +270,7 @@ impl Interpreter {
         code: &CompiledCode,
         source_var: &Option<String>,
         source_slot: Option<u32>,
-        param_name: &Option<String>,
+        param_name: Option<&str>,
         idx: usize,
         reversed: bool,
         total_items: usize,
@@ -376,7 +376,7 @@ impl Interpreter {
         // param (`for @m -> @row {...}` / `-> $row {...}` — Raku aliases the
         // element, so `.push`/`@row[0]=v` propagate), or otherwise the implicit
         // topic `$_` (`for @m {...}`).
-        let loop_var = param_name.as_deref().unwrap_or("_");
+        let loop_var = param_name.unwrap_or("_");
         let Some(current_topic) = self.env().get(loop_var).cloned() else {
             return;
         };

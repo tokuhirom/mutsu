@@ -463,7 +463,7 @@ impl Interpreter {
             }
             self.require_encoding(&encoding)?;
             let encoding = match self.io.find_encoding(&encoding) {
-                Some(entry) => entry.name.clone(),
+                Some(entry) => entry.name.to_string(),
                 None => encoding,
             };
             self.set_handle_encoding(target_val, Some(encoding.clone()))?;
@@ -490,7 +490,7 @@ impl Interpreter {
             Some(enc) => {
                 let enc = enc.to_string_value();
                 let name = match self.io.find_encoding(&enc) {
-                    Some(entry) => entry.name.clone(),
+                    Some(entry) => entry.name.to_string(),
                     None => enc,
                 };
                 attributes.insert("bin".to_string(), Value::FALSE);

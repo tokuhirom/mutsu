@@ -23,12 +23,7 @@ impl Interpreter {
         // would convert the signal into a thrown `X::ControlFlow` and silently
         // break this loop.
         let _loop_handler = crate::runtime::loop_handler_depth::LoopHandlerGuard::new();
-        let param_name = spec
-            .param_idx
-            .map(|idx| match code.constants[idx as usize].view() {
-                ValueView::Str(s) => s.to_string(),
-                _ => unreachable!("ForLoop param must be a string constant"),
-            });
+        let param_name = spec.param_idx.map(|idx| code.const_sym(idx).as_str());
         let saved_topic = self.env().get("_").cloned();
         // The topic's local slot, when this frame has one (see
         // `save_loop_topic_local`): the loop must mirror each item into it.
@@ -65,14 +60,14 @@ impl Interpreter {
         // invariant should hold by construction, not by type coincidence).
         // Gate on `is_rw`: an `<->` rw param writes back to the source, so
         // keep it on its pre-ADR path.
-        let loop_param_names: rustc_hash::FxHashSet<String> = if spec.is_rw {
+        let loop_param_names: rustc_hash::FxHashSet<Symbol> = if spec.is_rw {
             Default::default()
         } else {
             param_name
-                .as_ref()
-                .filter(|n| !n.starts_with('@') && !n.starts_with('%') && !n.starts_with('&'))
-                .map(|n| std::iter::once(n.clone()).collect())
-                .unwrap_or_default()
+                .filter(|n| !n.starts_with(['@', '%', '&']))
+                .map(Symbol::intern)
+                .into_iter()
+                .collect()
         };
         self.topic_state
             .push_loop_local_scope(loop_param_names, Default::default());
@@ -126,7 +121,7 @@ impl Interpreter {
         // insertions. The for loop parameter is readonly for the duration.
         // Skip @-sigil and %-sigil params (mutable containers).
         if !spec.is_rw {
-            if let Some(ref name) = param_name {
+            if let Some(name) = param_name {
                 if !name.starts_with('@') && !name.starts_with('%') {
                     self.lexicals.mark_readonly(name);
                 }
@@ -139,7 +134,6 @@ impl Interpreter {
 
         // A parameter whose type may refuse or coerce an `Int` item.
         let checked_param = param_name
-            .as_deref()
             .zip(spec.param_type_constraint.as_deref())
             .filter(|(_, tc)| !takes_every_int(tc));
 
@@ -163,11 +157,11 @@ impl Interpreter {
             crate::env::note_env_key("_");
             crate::sym!("_")
         });
-        let param_sym = param_name.as_ref().map(|name| {
+        let param_sym = param_name.map(|name| {
             crate::env::note_env_key(name);
             crate::symbol::Symbol::intern(name)
         });
-        let caret_alias_sym = param_name.as_ref().and_then(|name| {
+        let caret_alias_sym = param_name.and_then(|name| {
             let alias = if let Some(bare) = name.strip_prefix("&^") {
                 format!("&{}", bare)
             } else {
@@ -261,7 +255,7 @@ impl Interpreter {
                     }
                     Err(e) => {
                         if !spec.is_rw
-                            && let Some(ref name) = param_name
+                            && let Some(name) = param_name
                         {
                             self.lexicals.unmark_readonly(name);
                         }
@@ -280,7 +274,7 @@ impl Interpreter {
                     Ok(item) => item,
                     Err(e) => {
                         if !spec.is_rw
-                            && let Some(ref name) = param_name
+                            && let Some(name) = param_name
                         {
                             self.lexicals.unmark_readonly(name);
                         }
@@ -351,7 +345,7 @@ impl Interpreter {
                                     code,
                                     &spec.source_var_names,
                                     &spec.source_var_locals,
-                                    &param_name,
+                                    param_name,
                                     (i - start) as usize,
                                 );
                             }
@@ -381,10 +375,10 @@ impl Interpreter {
                             if param_name.is_none() {
                                 self.set_loop_topic(topic_local, chunk_mode, item.clone());
                             }
-                            if let Some(ref name) = param_name
+                            if let Some(name) = param_sym
                                 && !spec.param_slot_only
                             {
-                                self.env_mut().insert(name.clone(), item.clone());
+                                self.env_mut().insert_sym(name, item.clone());
                             }
                             if let Some(slot) = spec.param_local {
                                 self.locals[slot as usize] = item.clone();
@@ -479,7 +473,7 @@ impl Interpreter {
                                     inner: nested.map(Box::new),
                                 });
                             if !spec.is_rw
-                                && let Some(ref name) = param_name
+                                && let Some(name) = param_name
                             {
                                 self.lexicals.unmark_readonly(name);
                             }
@@ -499,7 +493,7 @@ impl Interpreter {
                         }
                         Err(e) => {
                             if !spec.is_rw
-                                && let Some(ref name) = param_name
+                                && let Some(name) = param_name
                             {
                                 self.lexicals.unmark_readonly(name);
                             }
@@ -530,7 +524,7 @@ impl Interpreter {
         }
         // Unmark readonly params after loop completion
         if !spec.is_rw
-            && let Some(ref name) = param_name
+            && let Some(name) = param_name
         {
             self.lexicals.unmark_readonly(name);
         }

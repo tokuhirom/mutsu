@@ -93,6 +93,8 @@ impl Interpreter {
     /// One of the three region ops: `None` bails, `Some(Some(ip))` jumps to
     /// the region's join.
     // Cost: O(1) plus the outer seeding, O(o), o = the callee's free variables.
+    // Out of line: inlined into the op loop, it costs every op registers (#24457).
+    #[inline(never)]
     pub(super) fn exec_trir_inline_op(
         &mut self,
         chunk: &TrChunk,

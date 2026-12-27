@@ -69,6 +69,10 @@ pub(crate) fn lazy_operand_failure(value: &Value) -> Option<Value> {
 /// `None` for every other operand.
 /// Cost: O(n), n = length of a Str operand; O(1) otherwise.
 pub(crate) fn str_numeric_operand_failure(value: &Value) -> Option<Value> {
+    // The usual operand, before the probes for the unusual ones (#24883).
+    if value.as_int().is_some() {
+        return None;
+    }
     // A Str-valued enum numifies through its value (`Enumeration.Numeric` is
     // `$!value.Numeric`), so `enum T (A => "text")` makes `A == A` the same
     // Failure as `"text" == "text"` -- and `A != A` is True, not a throw.

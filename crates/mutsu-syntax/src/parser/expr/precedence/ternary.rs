@@ -266,6 +266,13 @@ pub fn ternary(input: &str) -> PResult<'_, Expr> {
 /// Also handles item assignment (`=`, `~=`, `+=`, etc.) within a single
 /// argument so that `f $a ~= $b, $c` parses as `f(($a ~= $b), $c)`.
 pub fn call_arg_expr(input: &str) -> PResult<'_, Expr> {
+    let (rest, expr) = call_arg_item(input)?;
+    item_infixes_after(input, rest, expr, &call_arg_item)
+}
+
+/// [`call_arg_expr`] without the declared infixes looser than an assignment.
+// Cost: O(n), n = length of the argument.
+fn call_arg_item(input: &str) -> PResult<'_, Expr> {
     // A loose prefix starts an item-level argument, even in a no-paren
     // listop. `grep so *, @items` must leave the comma for `grep` rather
     // than reading `so` as a term followed by infix `*`.

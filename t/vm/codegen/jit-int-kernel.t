@@ -10,7 +10,7 @@
 # (`MUTSU_JIT=off`). The shapes live in t/fixtures/kernel-int-shapes.raku.
 use Test;
 
-plan 9;
+plan 11;
 
 my $fixture = $?FILE.IO.parent(3).add('fixtures/kernel-int-shapes.raku').Str;
 ok $fixture.IO.e, "fixture is where this test expects it ($fixture)";
@@ -51,3 +51,16 @@ is-deeply
 # a kernel's tail call (ADR-19288 amendment A2, #17094); checked against rakudo.
 is-deeply %got<param-cell param-cell-ro>.List, ('Scalar,Scalar,Int,Int', 'X::AdHoc').List,
     'a kernel hands out a parameter returned bare as its Scalar';
+
+# A routine that ends in `return f(...)` keeps its kernel (#24881).
+is-deeply %got<returned-gcd returned-big>.List, ('12,1,1001', '5000000000000000000000000000').List,
+    'a routine that returns a call answers right';
+{
+    my $code = 'sub g($a, $b) { return $a if $b == 0; return g($b, $a % $b) }; g($_, 60) for 1..20; g(48, 36)';
+    my $proc = run($*EXECUTABLE, '-e', $code, :out, :err,
+        :env(|%*ENV, MUTSU_JIT_THRESHOLD => '1', MUTSU_VM_STATS => '1'));
+    $proc.out.slurp(:close);
+    my $line = $proc.err.slurp(:close).lines.first(*.contains('kernel:')) // '';
+    ok $line ~~ / 'compiles=' (\d+) .* 'entries=' (\d+) / && $0 > 0 && $1 > 0,
+        "... and runs as a kernel ($line)";
+}

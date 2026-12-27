@@ -99,6 +99,10 @@ impl Interpreter {
         right: Value,
         f: fn(&mut Interpreter, Value, Value) -> Result<Value, RuntimeError>,
     ) -> Result<Value, RuntimeError> {
+        // Two plain `Int`s are neither junctions, containers nor lists.
+        if left.as_int().is_some() && right.as_int().is_some() {
+            return f(self, left, right);
+        }
         if !operand_is_lazy(&left) && !operand_is_lazy(&right) {
             return self.eval_binary_with_junctions(left, right, f);
         }

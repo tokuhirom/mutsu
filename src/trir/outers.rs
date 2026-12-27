@@ -184,6 +184,8 @@ impl Interpreter {
     /// reseed would.
     // Cost: O(1) for a lazily seeded frame, else O(d) to resolve the
     // binding (see `trir_outer_binding`); plus the constraint check.
+    // Out of line: inlined into the op loop, it costs every op registers (#24457).
+    #[inline(never)]
     pub(crate) fn trir_store_outer(
         &mut self,
         chunk: &TrChunk,

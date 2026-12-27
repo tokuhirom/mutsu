@@ -5,9 +5,8 @@
 
 use super::super::view::leaf_field;
 use super::super::{RakuAstClass as C, RakuAstFieldValue, RakuAstNode};
-use std::collections::HashMap;
 
-use super::{Scopes, opens_scope};
+use super::Scopes;
 use crate::rakuast::{Item, ItemView};
 
 /// Whether `class` is a regex declaration a `<name>` assertion resolves to.
@@ -79,85 +78,6 @@ fn lookup_node(name: &str) -> RakuAstNode {
         origin: Default::default(),
         class: C::VarLexical,
         fields: vec![leaf_field(None, Item::str(format!("&{name}")))],
-    }
-}
-
-/// Record the lookup of every named assertion under `node` against the regex
-/// declarations of the scopes enclosing it, and nothing else: the pass
-/// `Str.AST` runs, which must leave the tree's shape as it is.
-// Cost: O(n * d), n = nodes under `node`, d = scope depth.
-pub(in crate::rakuast) fn annotate_assertions(node: &mut RakuAstNode) {
-    let mut scopes = vec![regex_declarations(node)];
-    walk_assertions(node, &mut scopes);
-}
-
-/// The `&name` of each regex declaration `node`'s own scope makes.
-// Cost: O(size of the scope's own statements).
-fn regex_declarations(node: &RakuAstNode) -> HashMap<String, Item> {
-    let mut found = HashMap::new();
-    let visit = |child: &Item, found: &mut HashMap<String, Item>| {
-        let ItemView::RakuAst(held) = child.view() else {
-            return;
-        };
-        if is_regex_declaration(held.class)
-            && let Some(name) = rule_name(held)
-        {
-            found.insert(
-                format!("&{name}"),
-                Item::rakuast(Box::new(RakuAstNode::clone(held))),
-            );
-        }
-        if !opens_scope(held.class) {
-            found.extend(regex_declarations(held));
-        }
-    };
-    for field in &node.fields {
-        match &field.value {
-            RakuAstFieldValue::Node(child) => visit(child, &mut found),
-            RakuAstFieldValue::List(items) => items.iter().for_each(|i| visit(i, &mut found)),
-            RakuAstFieldValue::Adverb(_) => {}
-        }
-    }
-    found
-}
-
-// Cost: O(n * d), n = nodes under `node`, d = scope depth.
-fn walk_assertions(node: &mut RakuAstNode, scopes: &mut Vec<HashMap<String, Item>>) {
-    let opened = opens_scope(node.class);
-    if opened {
-        scopes.push(regex_declarations(node));
-    }
-    for field in &mut node.fields {
-        let children: &mut [Item] = match &mut field.value {
-            RakuAstFieldValue::Node(child) => std::slice::from_mut(child),
-            RakuAstFieldValue::List(items) => items.as_mut_slice(),
-            RakuAstFieldValue::Adverb(_) => &mut [],
-        };
-        for child in children {
-            let ItemView::RakuAst(held) = child.view() else {
-                continue;
-            };
-            let mut owned = RakuAstNode::clone(held);
-            walk_assertions(&mut owned, scopes);
-            *child = Item::rakuast(Box::new(owned));
-        }
-    }
-    if opened {
-        scopes.pop();
-    }
-    if matches!(
-        node.class,
-        C::RegexAssertionNamed | C::RegexAssertionNamedArgs
-    ) && let Some(name) = rule_name(node)
-    {
-        let lexical = format!("&{name}");
-        let mut lookup = lookup_node(&name);
-        lookup.origin.2 = scopes
-            .iter()
-            .rev()
-            .find_map(|scope| scope.get(&lexical))
-            .cloned();
-        node.origin.2 = Some(Item::rakuast(Box::new(lookup)));
     }
 }
 

@@ -6,6 +6,7 @@ pub(crate) mod attr_assignment_source;
 mod attr_param_assignment;
 mod attr_per_owner;
 pub(crate) mod block_routine_shadow;
+mod boxing_new;
 pub(crate) mod callback_containers;
 pub(crate) mod char_byte_cursor;
 pub(crate) mod class_body_statics_plan;
@@ -1241,12 +1242,9 @@ pub(crate) struct NativeCtorPlan {
     /// (`Attribute.set_build` drops every cached plan, so this stays current):
     /// `bless` looks the closures up per attribute only when it is set.
     pub(crate) has_build_overrides: bool,
-    /// Whether the default `.new` of this class skips `BUILD`/`TWEAK`: the
-    /// class derives from a built-in container (`Hash`, `Map`, `Array`,
-    /// `List`, `Set`, `Bag`, `Mix`, ...) whose `new` builds the object
-    /// without `bless`, so Rakudo never runs the submethods for it (only an
-    /// explicit `self.bless` does). `bless` ignores this.
-    pub(crate) new_skips_phases: bool,
+    /// The built-in type whose `new`, which does not `bless`, the class
+    /// inherits (`boxing_new`). `bless` ignores this.
+    pub(crate) boxing_base: Option<&'static str>,
     pub(crate) has_smiley: bool,
     /// True when some attribute is typed with a user `subset`, whose predicate
     /// is checked at construction (defaults included) like a `where` clause.
@@ -2475,9 +2473,9 @@ pub(crate) fn container_type_metadata_with(
 #[derive(Debug, Clone)]
 pub(crate) struct EncodingEntry {
     /// Canonical encoding name.
-    pub name: String,
+    pub name: std::borrow::Cow<'static, str>,
     /// Alternative names for this encoding.
-    pub alternative_names: Vec<String>,
+    pub alternative_names: Vec<std::borrow::Cow<'static, str>>,
     /// If Some, this is a user-registered encoding (the Value is the type object).
     pub user_type: Option<Value>,
     /// The one object `Encoding::Registry.find` answers for a built-in

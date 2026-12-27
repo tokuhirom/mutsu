@@ -438,7 +438,7 @@ impl Interpreter {
         // `lit` token), it is not an unknown-method error — just a subrule
         // call form we do not fully support yet, so fall through.
         // A dotted `<.name>` is a method call: a lexical rule does not answer it (#22244).
-        let _hidden = crate::runtime::lexical_tokens::hide_lexical_tokens(spec.silent);
+        let _hidden = crate::runtime::lexical_tokens::hide_lexical_tokens(spec.is_method_call());
         let leading_resolves = is_plain_ident
             && !self
                 .resolve_token_patterns_static_in_pkg(&method_name, pkg)

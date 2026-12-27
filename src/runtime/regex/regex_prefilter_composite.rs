@@ -253,6 +253,11 @@ impl Interpreter {
         if pkg.is_empty() {
             return false;
         }
+        // An unknown name dies when the match calls it (`match_class_item`).
+        if !crate::regex_syntax::parse::regex_parser::RegexParser::is_builtin_char_class_name(name) {
+            return true;
+        }
+        let _hidden = crate::runtime::lexical_tokens::hide_lexical_tokens(true);
         !self
             .resolve_token_patterns_static_in_pkg(name, pkg)
             .is_empty()

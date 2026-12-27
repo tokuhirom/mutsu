@@ -54,6 +54,9 @@ pub struct InlineLoopPlan {
     pub param_syms: Vec<Symbol>,
     /// See `block_keeps_outer_topic`.
     pub keeps_outer_topic: bool,
+    /// Whether the callback has a block, which is a frame in a backtrace; the
+    /// expression of a `WhateverCode` has none.
+    pub has_block_frame: bool,
     /// See `CompiledCode::immutable_topic` / `set_loop_topic_readonly`.
     pub immutable_topic: bool,
     /// The topic's writability is decided per ELEMENT
@@ -154,7 +157,8 @@ pub struct MapGrepPlanSlot {
     /// `$x`): a method gets the value, not its container, so `$_` is
     /// read-only however the call spells the receiver.
     pub one_value_source: bool,
-    /// The Seq was made from a `Range`, whose items are fresh values.
+    /// The Seq was made from a `Range`, whose items are fresh values, or from a
+    /// Seq of values (`SeqBody::has_bare_values`).
     pub range_source: bool,
     /// The name of the array the elements come from (`@a`), which a warning
     /// about an uninitialized topic spells.
