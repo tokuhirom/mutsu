@@ -126,8 +126,13 @@ impl Interpreter {
                     SeqClosureCount::All => history,
                     SeqClosureCount::Fixed(n) => &history[history.len().saturating_sub(n)..],
                 };
-                let args = tail.iter().map(crate::runtime::sequence::normalize_sequence_arg).collect();
-                let result = self.vm_call_on_value(generator.clone(), args, None);
+                let result = self.call_until_no_redo(|vm| {
+                    let args = tail
+                        .iter()
+                        .map(crate::runtime::sequence::normalize_sequence_arg)
+                        .collect();
+                    vm.vm_call_on_value(generator.clone(), args, None)
+                });
                 return sequence_step_result(result, suppress_generator_error);
             }
             SeqGeneratorShape::RoutineFixed(arity) => {
@@ -142,7 +147,9 @@ impl Interpreter {
                 let name = data.name.resolve();
                 self.call_function(name.strip_prefix('&').unwrap_or(&name), routine_args)
             }
-            _ => self.call_sub_value(generator.clone(), routine_args),
+            _ => self.call_until_no_redo(|vm| {
+                vm.call_sub_value(generator.clone(), routine_args.clone())
+            }),
         };
         sequence_step_result(result, suppress_generator_error)
     }

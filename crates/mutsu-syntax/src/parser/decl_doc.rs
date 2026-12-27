@@ -114,8 +114,10 @@ pub(in crate::parser) enum SiteIdent {
         slot: DocSlot,
     },
     /// A variable: takes the comments that document it, reports nothing.
-    /// `initialized`: declared before the text of its initializer.
-    Variable { initialized: bool },
+    /// `initialized`: declared before the text of its initializer. `behind`: a
+    /// constant or a sigilless name, declared behind it, so that a `#|` ahead
+    /// of it documents what the initializer declares first.
+    Variable { initialized: bool, behind: bool },
 }
 
 /// One declaration the parse recorded, keyed by its start offset.

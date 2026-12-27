@@ -2234,7 +2234,7 @@ pub struct Compiler {
     /// about to be compiled. `compile_expr_anon_sub(_params)` takes it at
     /// entry and stores it on the closure's `CompiledCode`, so a block nested
     /// inside does not inherit it.
-    pending_declarator_doc: Option<crate::decl_doc::DeclDoc>,
+    pending_declarator_doc: crate::decl_doc::DocSlot,
     /// The source text of the WhateverCode closure about to be compiled
     /// (`Expr::WhateverCurry`'s second field); the closure takes it first.
     pending_wc_source: Option<String>,
@@ -3047,7 +3047,7 @@ impl Compiler {
             mint_named_pair: false,
             pending_immutable_topic_block: false,
             pending_topic_site_block: false,
-            pending_declarator_doc: None,
+            pending_declarator_doc: Default::default(),
             decl_in_flight: None,
             lexical_stash_key_filter: None,
             constant_vars: std::collections::HashSet::new(),
@@ -7708,11 +7708,17 @@ impl Compiler {
         mode: PhaserBlockResult,
         try_region: Option<helpers_phaser_try::PhaserTryRegion>,
     ) {
+        // Nobody takes the value: it is sunk before the exit phasers run.
+        let sunk = matches!(mode, PhaserBlockResult::Discard)
+            .then(|| sunk_tail::sunk_body(stmts))
+            .flatten();
+        let stmts = sunk.as_deref().unwrap_or(stmts);
         // The block is a `:=` source (`$x := do { LEAVE ...; $s }`): its tail
         // hands out its container, and no other statement sees the flag.
         let rw_branch =
             std::mem::take(&mut self.rw_tail_branch) && matches!(mode, PhaserBlockResult::Push);
         let hoists = std::mem::take(&mut self.next_phaser_scope_hoists);
+        let routine_body = std::mem::take(&mut self.next_phaser_scope_is_routine);
         let idx = self.code.emit(OpCode::BlockScope {
             pre_end: 0,
             enter_end: 0,
@@ -7723,9 +7729,18 @@ impl Compiler {
             end: 0,
             is_bare_block: false,
             decont_result: false,
+            routine_body,
         });
         let entry_phaser = self.in_routine_entry_phaser;
-        self.in_routine_entry_phaser |= std::mem::take(&mut self.next_phaser_scope_is_routine);
+        self.in_routine_entry_phaser |= routine_body;
+        // The parameter of a pointy `given` is bound before any phaser of its
+        // body runs (`given 2 -> $z { ENTER say $z }`).
+        let parameter = stmts
+            .first()
+            .filter(|s| crate::ast::var_marks::binds_pointy_topic(s));
+        if let Some(binding) = parameter {
+            self.compile_stmt(binding);
+        }
         Self::compile_pre_phasers(self, stmts);
         self.code.patch_block_pre_end(idx);
         // When the textually-last statement of the block is an ENTER phaser, its
@@ -7795,6 +7810,7 @@ impl Compiler {
         let mut raw_tail = false;
         let body_stmts: Vec<&Stmt> = stmts
             .iter()
+            .skip(usize::from(parameter.is_some()))
             .filter(|s| !(has_enter && Self::is_enter_hoistable_decl(s)))
             .filter(|s| {
                 !matches!(

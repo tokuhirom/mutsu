@@ -152,6 +152,13 @@ impl Interpreter {
             {
                 return Some(Err(err));
             }
+            // `my %h{Int} is Foo`: the storage keeps its keys as objects, which
+            // `Hash.STORE` makes of the pairs.
+            if matches!(storage.view(), ValueView::Hash(hash) if hash.key_type.is_some()) {
+                let mut typed = storage.clone();
+                let stored = self.native_array_storage_mut(&mut typed, "STORE", args)?;
+                return Some(stored.map(|_| outer_target.clone()));
+            }
             let items = args.first().map(crate::runtime::utils::value_to_list);
             let mut map = ValueMap::default();
             if let Some(items) = items {

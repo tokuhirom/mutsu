@@ -371,6 +371,13 @@ impl Interpreter {
             {
                 self.call_method_with_values(target.clone(), "Str", vec![])?
             }
+            // `Bool.match("o")`: a type object is the empty string, with a warning.
+            ValueView::Package(name) if !self.has_user_method(name.as_str(), "Str") => {
+                self.warn_type_object_string_context(name.as_str(), false)?
+            }
+            ValueView::Package(_) => {
+                self.call_method_with_values(target.clone(), "Str", vec![])?
+            }
             _ => target,
         };
         let result = self.with_regex_closure_scope(args.first().cloned(), |me| {

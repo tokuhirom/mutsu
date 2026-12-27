@@ -94,7 +94,7 @@ impl Interpreter {
         let resolved = self
             .resolve_role_candidate_with_args(&role_name_str, pre_args.as_deref())
             .map_err(|err| super::role_candidate_errors::composed_into(err, cx.name))?
-            .ok_or_else(|| self.types.unknown_role_error(&role_name_str))?;
+            .ok_or_else(|| self.types.refused_role_error(&role_name_str, cx.name))?;
 
         let old_composed = self
             .types.registry()

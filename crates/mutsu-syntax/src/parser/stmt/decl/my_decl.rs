@@ -278,7 +278,14 @@ fn my_decl_hoisting<'a>(
 
     // Sigilless variable: my \name = expr / my \name := expr / my \name ::= expr
     if let Some(r) = rest.strip_prefix('\\') {
-        return parse_sigilless_decl(r, is_state, is_our, None, apply_modifier);
+        return parse_sigilless_decl(
+            r,
+            is_state,
+            is_our,
+            None,
+            apply_modifier,
+            site_ahead_of(input, rest),
+        );
     }
 
     // Handle type capture: my ::a $a
@@ -358,13 +365,27 @@ fn my_decl_hoisting<'a>(
 
     // Sigilless variable after type: my Int \name = expr / my Int \name := expr / ::=
     if let Some(r) = rest.strip_prefix('\\') {
-        return parse_sigilless_decl(r, is_state, is_our, type_constraint, apply_modifier);
+        return parse_sigilless_decl(
+            r,
+            is_state,
+            is_our,
+            type_constraint,
+            apply_modifier,
+            site_ahead_of(input, rest),
+        );
     }
 
     // A slang's `sigilless-variable` token (Slang::Nogil, Slang::Emoji): `my NAME`
     // declares the variable exactly as `my \NAME` does.
     if crate::parser::stmt::simple::sigilless_variable_len(rest)?.is_some() {
-        return parse_sigilless_decl(rest, is_state, is_our, type_constraint, apply_modifier);
+        return parse_sigilless_decl(
+            rest,
+            is_state,
+            is_our,
+            type_constraint,
+            apply_modifier,
+            site_ahead_of(input, rest),
+        );
     }
 
     // Signature-literal destructuring bind: `my :($a, $b) := expr`. The `:(...)`
@@ -446,6 +467,7 @@ fn my_decl_hoisting<'a>(
     let (rest, name) = if sigil == b'$' || is_array || is_hash || is_code {
         // Valid to *read* (match captures), but not to declare.
         refuse_match_variable(rest)?;
+        super::refused_variable::refuse_error_variable(rest, scope_name)?;
         if sigil == b'$' {
             let after = &rest[1..];
             // `my $<combining mark>a` — an identifier may not open with a
@@ -689,8 +711,12 @@ fn parse_variable_traits<'a>(
                 super::duplicate_trait::warn("default", declared);
             }
             let is_builtin = is_supported_variable_trait(&trait_name);
-            if is_hash && (trait_name == "Mix" || trait_name == "MixHash") {
-                marks.type_from_trait = type_constraint.is_none();
+            if is_hash
+                && type_constraint.is_none()
+                && hash_key_constraint.is_none()
+                && (trait_name == "Mix" || trait_name == "MixHash")
+            {
+                marks.type_from_trait = true;
                 *type_constraint = Some(trait_name.clone());
             }
             if trait_name == "dynamic" {
@@ -778,6 +804,7 @@ fn parse_variable_traits<'a>(
             // `my @a is array[int]` is `my int @a`, and `my %h is Hash[Int, Str]`
             // is `my Int %h{Str}`; the trait stays for the RakuAST view.
             if type_constraint.is_none()
+                && hash_key_constraint.is_none()
                 && let Some((after, of, key)) =
                     typed_container_trait(&trait_name, r2, is_array, is_hash)
             {
@@ -894,7 +921,12 @@ fn parse_variable_traits<'a>(
     } else {
         '$'
     };
-    marks.imply_element_type(sigil, &custom_traits, type_constraint);
+    marks.imply_element_type(
+        sigil,
+        &custom_traits,
+        type_constraint,
+        hash_key_constraint.is_some(),
+    );
 
     // Parse one or more `will <phaser> { ... }` traits
     let mut will_phasers: Vec<(crate::ast::PhaserKind, Vec<Stmt>)> = Vec::new();
@@ -1083,6 +1115,12 @@ fn parse_variable_traits<'a>(
             (value_tc, None) => value_tc,
         };
     }
+    refuse_unparameterized_container(sigil, &custom_traits, type_constraint, &marks)?;
+    if !marks.type_quant_hash(sigil, &mut custom_traits, type_constraint) {
+        return Err(cannot_parameterize(
+            "Too many positionals passed; expected 3 arguments but got 4",
+        ));
+    }
 
     // Optional `where` constraint on variable: my $x where * > 0
     let where_constraint = if let Some(r) = keyword("where", rest) {
@@ -1136,6 +1174,17 @@ fn with_same_line_modifier(apply_modifier: bool, (rest, stmt): (&str, Stmt)) -> 
     Ok((rest, stmt))
 }
 
+/// The place behind what `input`, a declaration, writes ahead of `rest`.
+// Cost: O(w), w = the white space ahead of `rest`.
+fn site_ahead_of(input: &str, rest: &str) -> crate::ast::var_marks::DeclSite {
+    let ahead = input
+        .len()
+        .checked_sub(rest.len())
+        .and_then(|len| input.get(..len))
+        .map_or(0, |ahead| ahead.trim_end().len());
+    declared_site(input, &input[ahead..])
+}
+
 /// The place of the declared name written between `name` and `rest`, two
 /// tails of the unit's source.
 // Cost: O(1).
@@ -1147,4 +1196,44 @@ pub(in crate::parser::stmt) fn declared_site(
         at: crate::parser::primary::source_span(name, rest).to,
         worries: !crate::parser::stmt::simple::worries_suppressed(),
     }
+}
+
+/// Refuse `my Int %h is Map` and `my Int @a is List`: `is` gives the type
+/// written before the name to the container's class, and these two take none.
+// Cost: O(t), t = the declaration's traits.
+fn refuse_unparameterized_container(
+    sigil: char,
+    traits: &[(String, Option<Expr>)],
+    type_constraint: &Option<String>,
+    marks: &crate::ast::var_marks::VarMarks,
+) -> Result<(), PError> {
+    let typed = matches!(sigil, '@' | '%') && type_constraint.is_some() && !marks.type_from_trait;
+    if typed
+        && traits
+            .iter()
+            .any(|(name, _)| name == "Map" || name == "List")
+    {
+        return Err(cannot_parameterize(
+            "Cannot find method 'parameterize' on object of type Perl6::Metamodel::ClassHOW",
+        ));
+    }
+    Ok(())
+}
+
+/// The compile-time refusal of a container class that does not take the type
+/// of its declaration, in rakudo's words.
+// Cost: O(n), n = length of the message.
+fn cannot_parameterize(message: &str) -> PError {
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(message.to_string()),
+    );
+    PError::fatal_with_exception(
+        message.to_string(),
+        Box::new(crate::ast::compile_error::CompileError::make_instance(
+            crate::symbol::Symbol::intern("X::AdHoc"),
+            attrs,
+        )),
+    )
 }

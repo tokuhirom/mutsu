@@ -141,7 +141,7 @@ impl Compiler {
         // caller set -- see `CompiledCode::immutable_topic`.
         let immutable_topic = std::mem::take(&mut self.pending_immutable_topic_block);
         let topic_site_decided = std::mem::take(&mut self.pending_topic_site_block);
-        let declarator_doc = self.pending_declarator_doc.take().map(std::sync::Arc::new);
+        let declarator_doc = std::mem::take(&mut self.pending_declarator_doc);
         if is_rw {
             // A bare `is rw` block (a `<->`-style loop body) keeps its tail
             // as a value; only an anonymous `sub ... is rw` hands out its

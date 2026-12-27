@@ -1230,6 +1230,7 @@ fn lower_term_declaration(names: &NameScope, node: &RakuAstNode) -> Result<Stmt,
                 is_state,
                 is_our,
                 form: crate::ast::parsed::SigillessForm::CallAssign,
+                declared_at: Default::default(),
             },
             &|name| super::shadowed_terms::is_declared_term(names, name),
         );
@@ -1248,6 +1249,7 @@ fn lower_term_declaration(names: &NameScope, node: &RakuAstNode) -> Result<Stmt,
             is_state,
             is_our,
             form,
+            declared_at: Default::default(),
         },
         &|name| super::shadowed_terms::is_declared_term(names, name),
     )
@@ -3638,7 +3640,7 @@ fn lower_var_decl_plain(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, P
         None => None,
     };
     let super::decl_traits::LoweredTraits {
-        traits: custom_traits,
+        traits: mut custom_traits,
         dynamic: dynamic_trait,
         dynamic_pos,
         of_type,
@@ -3664,7 +3666,15 @@ fn lower_var_decl_plain(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, P
         sigil.chars().next().unwrap_or('$'),
         &custom_traits,
         &mut type_constraint,
+        false,
     );
+    if !marks.type_quant_hash(
+        sigil.chars().next().unwrap_or('$'),
+        &mut custom_traits,
+        &mut type_constraint,
+    ) {
+        return Err(unsupported(node));
+    }
     let anonymous = node.class == RakuAstClass::VarDeclarationAnonymous;
     let desigil = if anonymous {
         // The parser's names for a bare declared `$` / `@` / `%`.

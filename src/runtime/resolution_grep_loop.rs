@@ -341,10 +341,13 @@ impl Interpreter {
                             chunk.len()
                         )));
                     }
-                    let callable = Value::sub_value(data.clone());
-                    let called =
-                        if !data.assumed_positional.is_empty() || !data.assumed_named.is_empty() {
-                            self.vm_call_on_value(callable, chunk.to_vec(), None)
+                    let chunk = |items: &[Value]| items[i..i + arity].to_vec();
+                    let called = loop {
+                        let callable = Value::sub_value(data.clone());
+                        let called = if !data.assumed_positional.is_empty()
+                            || !data.assumed_named.is_empty()
+                        {
+                            self.vm_call_on_value(callable, chunk(&list_items), None)
                         } else if topic_is_element {
                             let (called, written) =
                                 self.call_block_on_element(callable, list_items[i].clone());
@@ -353,8 +356,13 @@ impl Interpreter {
                             }
                             called
                         } else {
-                            self.call_sub_value(callable, chunk.to_vec())
+                            self.call_sub_value(callable, chunk(&list_items))
                         };
+                        match called {
+                            Err(e) if e.is_own_redo() => {}
+                            called => break called,
+                        }
+                    };
                     // `next` skips the element, `last` stops the scan (as in the
                     // inline loop below), also in a destructuring block.
                     let pred = match called {
@@ -409,8 +417,9 @@ impl Interpreter {
                         list_items[i..i + arity].to_vec()
                     };
                     *consumed = consumed_base + i + arity;
-                    let pred =
-                        self.call_sub_value(Value::sub_value(data.clone()), chunk.clone())?;
+                    let pred = self.call_until_no_redo(|vm| {
+                        vm.call_sub_value(Value::sub_value(data.clone()), chunk.clone())
+                    })?;
                     let keep = if arity == 1 {
                         self.grep_predicate_verdict(&pred, &chunk[0])?
                     } else {
@@ -850,7 +859,9 @@ impl Interpreter {
                     if chunk.len() < arity {
                         return Err(RuntimeError::too_few_elements(arity, chunk.len()));
                     }
-                    let verdict = self.vm_call_on_value(pattern.clone(), chunk.clone(), None)?;
+                    let verdict = self.call_until_no_redo(|vm| {
+                        vm.vm_call_on_value(pattern.clone(), chunk.clone(), None)
+                    })?;
                     if self.eval_predicate_truthy(&verdict)? {
                         result.push(Value::array(chunk));
                     }
@@ -890,7 +901,9 @@ impl Interpreter {
             let mut matched = Vec::new();
             for (i, item) in list_items.iter().enumerate() {
                 *consumed = consumed_base + i + 1;
-                let pred = self.call_sub_value(func.clone(), vec![item.clone()])?;
+                let pred = self.call_until_no_redo(|vm| {
+                    vm.call_sub_value(func.clone(), vec![item.clone()])
+                })?;
                 if self.grep_predicate_verdict(&pred, item)? {
                     result.push(item.clone());
                     matched.push(i);

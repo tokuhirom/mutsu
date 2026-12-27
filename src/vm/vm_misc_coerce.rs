@@ -617,7 +617,7 @@ impl Interpreter {
                 row?
             }
         };
-        let pure = method_table::row(row).handler.is_pure()
+        let pure = method_table::row(row).is_pure()
             && !method_table::row(row)
                 .flags
                 .contains(method_table::RowFlags::EFFECTS);
