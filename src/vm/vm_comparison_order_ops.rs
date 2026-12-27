@@ -125,14 +125,31 @@ impl Interpreter {
         else {
             return Ok(None);
         };
-        if crate::runtime::utils::normalize_buf_type_name(&left_class)
-            != crate::runtime::utils::normalize_buf_type_name(&right_class)
-        {
-            return Err(RuntimeError::new(format!(
-                "Type check failed in binding to parameter 'other'; expected {left_class} but got {right_class}"
-            )));
+        // `utf8` and `utf16` are classes of their own, no other names of a
+        // `Blob[uint8]`.
+        let own_name = |class: &str| {
+            if class.starts_with("utf") {
+                class.to_string()
+            } else {
+                crate::runtime::utils::normalize_buf_type_name(class)
+            }
+        };
+        if own_name(&left_class) != own_name(&right_class) {
+            let shown = match crate::builtins::method_table::blob::render(right, true) {
+                Some(Ok(text)) => text.to_string_value(),
+                _ => String::new(),
+            };
+            return Err(
+                crate::runtime::utils::typecheck_binding_parameter_with_hint(
+                    "other",
+                    &left_class,
+                    right,
+                    &crate::runtime::utils::short_repr_of_raku(&shown),
+                    None,
+                ),
+            );
         }
-        Ok(Some(buf_cmp_bytes(left, right)))
+        Ok(Some(Interpreter::buf_order(left, right)))
     }
 
     /// The six string-comparison opcodes: pop the operands and run the shared
@@ -1058,12 +1075,6 @@ fn decode_utf8_compare_operand(v: Value) -> Value {
         return decoded;
     }
     v
-}
-
-fn buf_cmp_bytes(l: &Value, r: &Value) -> std::cmp::Ordering {
-    let lb = crate::runtime::Interpreter::extract_buf_bytes(l);
-    let rb = crate::runtime::Interpreter::extract_buf_bytes(r);
-    lb.cmp(&rb)
 }
 
 /// Whether an object's reserved attributes make it a `Date` or a `DateTime`.

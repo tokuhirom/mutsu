@@ -373,7 +373,7 @@ impl Interpreter {
             ">=" => Ok(Value::truth(to_num(left) >= to_num(right))),
             "eq" | "ne" => {
                 let equal = if Self::is_buf_value(left) && Self::is_buf_value(right) {
-                    Self::extract_buf_bytes(left) == Self::extract_buf_bytes(right)
+                    Self::buf_order(left, right).is_eq()
                 } else {
                     Self::stringify_compare_operand(left)?
                         == Self::stringify_compare_operand(right)?

@@ -2044,9 +2044,7 @@ impl Interpreter {
                 is_buf(&a) && is_buf(&b)
             } =>
             {
-                let lb = crate::runtime::Interpreter::extract_buf_bytes(left);
-                let rb = crate::runtime::Interpreter::extract_buf_bytes(right);
-                lb == rb
+                crate::runtime::Interpreter::buf_order(left, right).is_eq()
             }
             // Instance ~~ Instance: value types (Date, DateTime) use eqv,
             // other classes use identity comparison
@@ -2090,13 +2088,18 @@ impl Interpreter {
                     false
                 }
             }
-            // `Str.ACCEPTS(Blob)` stringifies the buffer, which dies
-            // (`X::Buf::AsStr`).
-            (ValueView::Instance { class_name, .. }, ValueView::Str(_))
+            // `Str.ACCEPTS(Blob)` stringifies the buffer: a `utf8`/`utf16`
+            // decodes, any other dies (`X::Buf::AsStr`).
+            (ValueView::Instance { class_name, .. }, ValueView::Str(text))
                 if crate::runtime::utils::is_buf_or_blob_class(class_name.as_str()) =>
             {
-                err.get_or_insert(Self::buf_as_str_error(left, "Stringy"));
-                false
+                match crate::vm::vm_coerce_concat_ops::concat_operand_stringy(left.clone()) {
+                    Ok(decoded) => decoded.to_string_value() == text.as_str(),
+                    Err(refused) => {
+                        err.get_or_insert(refused);
+                        false
+                    }
+                }
             }
             // IO::Path ~~ Str: compare path string representation with string.
             // In Raku, Str.ACCEPTS(IO::Path) stringifies the IO::Path and compares.

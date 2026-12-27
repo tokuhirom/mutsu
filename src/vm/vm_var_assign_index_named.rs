@@ -324,6 +324,7 @@ impl Interpreter {
         // with its own `ASSIGN-POS`/`BIND-POS` is handed that `Int`
         // (`@o[2.9] = v` calls `ASSIGN-POS(2, v)`, #15996).
         if is_positional {
+            self.refuse_open_start_index(&idx)?;
             idx = self.aggregate_index_to_int(idx)?;
             let as_written = crate::vm::vm_positional_index_key::is_int_as_written(&idx)
                 && self
