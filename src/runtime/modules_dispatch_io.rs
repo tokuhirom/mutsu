@@ -56,6 +56,7 @@ mod undeclared_attributes;
 mod undeclared_labels;
 mod objectless_self;
 mod unresolved_packages;
+mod self_initializer_place;
 pub(crate) mod type_name_place;
 mod unit_worries;
 pub(crate) mod undeclared_decl_type;

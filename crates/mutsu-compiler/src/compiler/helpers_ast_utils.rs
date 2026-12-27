@@ -916,6 +916,7 @@ impl Compiler {
             routines: self.lexsubs_in_scope(),
             scopes: self.outside_scopes_here(),
             import_chain: self.lexical_import_chain.iter().rev().copied().collect(),
+            hidden_imports: self.hidden_imports_here(),
         };
         self.capture_hidden_names();
         // The unit can name any of them, so this body captures them all.
