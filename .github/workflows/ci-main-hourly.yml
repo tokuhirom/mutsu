@@ -11,7 +11,11 @@ name: Start CI on main once an hour
 # no later push would. A run that finds `main` unchanged skips its builds.
 #
 # A workflow of its own, because ci.yml has a read-only token (release.yml calls
-# it) and starting a run needs `actions: write`. This job checks nothing out.
+# it) and starting a run needs `actions: write`.
+#
+# The `report` job looks at the last finished run on `main` that this workflow
+# started. ci-main-report.yml cannot: such a run triggers no `workflow_run`. So a
+# red run reaches the `ci:main` issue at the next merge.
 
 on:
   push:
@@ -47,4 +51,33 @@ jobs:
           if [ "$age" -ge 3600 ]; then
             gh api -X POST "$RUNS/dispatches" -f ref=main
             echo "started CI on main"
+          fi
+
+  report:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Report the last run this workflow started, if it is red
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # The newest finished run on `main`, whoever started it: a red run that a newer
+          # green one has followed is no longer news.
+          last=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=50" --jq '
+            [.workflow_runs[] | select(.event != "pull_request" and .conclusion != "cancelled")][0]
+            | select(.conclusion == "failure" and .actor.login == "github-actions[bot]")
+            | "\(.id) \(.html_url) \(.head_sha)"')
+          if [ -n "$last" ]; then
+            read -r id url sha <<<"$last"
+            .github/scripts/report-main-ci.sh "$id" "$url" "$sha"
           fi
