@@ -810,7 +810,8 @@ impl Interpreter {
 // Cost: O(n + c), n = arguments, c = candidate signatures.
 pub(crate) fn sort_no_match(target: &Value, args: &[Value]) -> RuntimeError {
     let type_name = match crate::runtime::utils::value_type_name(target) {
-        "Seq" => "List",
+        // A type object sorts the list of itself.
+        "Seq" | "Package" => "List",
         other => other,
     };
     let call = crate::runtime::dispatch_proto_call::multi_call_profile("sort", args);

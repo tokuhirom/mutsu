@@ -32,6 +32,16 @@ impl Interpreter {
             if !owners.iter().any(|owner| owner == "Cool") {
                 return None;
             }
+            if owners.iter().any(|owner| owner == "Str") {
+                return Some(Err(RuntimeError::parameter_invalid_concreteness(
+                    "Str",
+                    &crate::value::user_facing_type_name(name.as_str()),
+                    method,
+                    "self",
+                    true,
+                    true,
+                )));
+            }
             return Some(
                 self.warn_type_object_string_context(&name.resolve(), false)
                     .map(|_| Value::version(Vec::new(), false, false)),
@@ -68,9 +78,13 @@ impl Interpreter {
         if method == "Order" && args.is_empty() && owners.iter().any(|owner| owner == "Cool") {
             return Some(
                 self.call_method_with_values(target.clone(), "Int", Vec::new())
-                    .and_then(|int| match Self::unhandled_failure_error(&int) {
-                        Ok(()) => Ok(make_order(crate::runtime::to_int(&int).cmp(&0))),
-                        Err(err) => Err(err),
+                    .and_then(|int| match int.view() {
+                        // `Inf.Int` is a Failure, which is the answer.
+                        _ if crate::value::failure_class::is_failure_value(&int) => Ok(int),
+                        ValueView::BigInt(big) => {
+                            Err(RuntimeError::cannot_unbox_bigint(big.bits()))
+                        }
+                        _ => Ok(make_order(crate::runtime::to_int(&int).cmp(&0))),
                     }),
             );
         }
@@ -129,11 +143,28 @@ impl Interpreter {
         if !is_numeric_method {
             return None;
         }
+        let type_name = crate::value::what_type_name(target);
+        if let Some(err) = type_object_refusal::core_arity_refusal(&type_name, method, args) {
+            return Some(Err(err));
+        }
         let number = match target.view() {
             ValueView::Slip(items) => Value::int(items.len() as i64),
             _ if method == "Numeric" => return None,
             _ => match self.call_method_with_values(target.clone(), "Numeric", Vec::new()) {
                 Ok(number) if number.is_numeric() => number,
+                // A conversion hands on the Failure of `"a".IO.Numeric`, any
+                // other method dies with it.
+                Ok(failure) if crate::value::failure_class::is_failure_value(&failure) => {
+                    let converts = matches!(
+                        method,
+                        "Int" | "UInt" | "Num" | "Rat" | "FatRat" | "Complex" | "Real"
+                    );
+                    return Some(if converts {
+                        Ok(failure)
+                    } else {
+                        Self::unhandled_failure_error(&failure).map(|()| Value::NIL)
+                    });
+                }
                 Ok(_) => return None,
                 Err(err) => return Some(Err(err)),
             },

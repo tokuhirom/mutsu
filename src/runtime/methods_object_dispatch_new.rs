@@ -342,6 +342,18 @@ impl Interpreter {
         skip_user_new: bool,
     ) -> Result<Value, RuntimeError> {
         let target = self.types.normalize_role_type_object(&target);
+        // These have `Mu`'s constructor only.
+        let named_only = match target.view() {
+            ValueView::Package(name) => Some(name),
+            ValueView::Instance { class_name, .. } => Some(class_name),
+            _ => None,
+        };
+        if let Some(name) = named_only
+            && crate::sym_in!(name, "Match" | "Capture" | "Signature")
+            && args.iter().any(|arg| !arg.is_string_pair_value())
+        {
+            return Err(constructor_positional_error(name.as_str()));
+        }
         // A role with defaulted type parameters materialises to its default
         // parameterisation before constructing — but not while it is already
         // constructing through its own pun, where re-materialising would send

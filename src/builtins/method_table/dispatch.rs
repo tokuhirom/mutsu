@@ -753,6 +753,11 @@ fn type_object_refusal(
     }
     // The invocant binds before the arguments do, so a row of any arity
     // refuses the type object (`IO::Path.split` with no argument).
+    if let Some(err) =
+        crate::runtime::type_object_refusal::undefined_list_refusal(name.as_str(), method)
+    {
+        return Some(err);
+    }
     let instance = Receiver::instance(receiver.shape);
     let id = std::iter::once(arity)
         .chain(0..=7)

@@ -1868,11 +1868,12 @@ impl Interpreter {
                     ValueView::Nil => Ok(Value::NIL),
                     // `Array`/`Hash` answer with their container descriptor's
                     // name: the variable they were declared as, else "element".
-                    ValueView::Hash(data) => Ok(Value::str(
+                    ValueView::Hash(data) if crate::value::what_type_name(&target) != "Map" => Ok(Value::str(
                         data.descriptor_name.as_deref().unwrap_or("element").to_string(),
                     )),
                     ValueView::Array(data, _)
-                        if crate::runtime::value_type_name(&target) == "Array" =>
+                        if crate::runtime::value_type_name(&target) == "Array"
+                            && !crate::value::what_type_name(&target).starts_with("array[") =>
                     {
                         Ok(Value::str(
                             data.descriptor_name.as_deref().unwrap_or("element").to_string(),
@@ -2354,6 +2355,17 @@ impl Interpreter {
         target: Value,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
+        // The type is `Mu:U`: a value is not one.
+        if args.len() > 1
+            || args.first().is_some_and(|arg| {
+                !matches!(arg.view(), ValueView::Junction { .. } | ValueView::Proxy { .. })
+                    && crate::runtime::types::value_is_defined(&arg.deref_container())
+            })
+        {
+            return Err(methods_signature_errors::builtin_method_no_match(
+                &target, "are", args,
+            ));
+        }
         // `.are` walks the invocant's `iterator`, so a class with its own
         // (a `does Positional` linked list) is judged by the elements it
         // yields, not as one item (Functional::LinkedList via ValueClass's

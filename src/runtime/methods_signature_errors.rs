@@ -402,6 +402,17 @@ pub(crate) fn builtin_receiver_type_name(target: &Value) -> String {
     }
 }
 
+/// [`crate::runtime::value_type_name`], except that a type object is named
+/// itself (`Any`), not `Package`.
+// Cost: O(1) for a defined value; O(n) for a type object, n = chars of its
+// name.
+pub(crate) fn invocant_type_name(target: &Value) -> std::borrow::Cow<'static, str> {
+    match target.view() {
+        crate::value::ValueView::Package(_) => crate::value::what_type_name(target).into(),
+        _ => crate::runtime::value_type_name(target).into(),
+    }
+}
+
 /// The error a built-in method call on `target` raises when no candidate of
 /// `method` takes its number of positionals, as rakudo reports it: a multi
 /// whose proto binds the call raises `X::Multi::NoMatch` listing its

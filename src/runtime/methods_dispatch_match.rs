@@ -618,6 +618,13 @@ impl Interpreter {
             {
                 return None;
             }
+            if let Some(err) = super::type_object_refusal::core_arity_refusal(
+                class_name.as_str(),
+                method,
+                &args,
+            ) {
+                return Some(Err(err));
+            }
             // An `Int` subclass's `.Numeric` is the instance itself, so it
             // takes its `Int` payload instead of re-entering this dispatch.
             let coerced = if let Some(payload) =

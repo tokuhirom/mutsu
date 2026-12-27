@@ -180,6 +180,25 @@ pub(crate) fn core_arity_refusal(
     arity_refusal(facts.signature, args)
 }
 
+/// The error of `method` on the type object `List` or `Array`, whose own
+/// method reads the elements although `Any`'s takes a type object.
+// Cost: O(1), then the message's length.
+pub(crate) fn undefined_list_refusal(type_name: &str, method: Symbol) -> Option<RuntimeError> {
+    if !matches!(type_name, "List" | "Array") {
+        return None;
+    }
+    crate::sym_in!(method, "join" | "rotate").then(|| {
+        RuntimeError::parameter_invalid_concreteness(
+            "List",
+            type_name,
+            method.as_str(),
+            "self",
+            true,
+            true,
+        )
+    })
+}
+
 /// The error of a call that passes `args` to a method with `signature` when
 /// their number does not fit: it comes before the check of the invocant.
 // Cost: O(s + a), s = length of the signature (it is parsed), a = arguments.
