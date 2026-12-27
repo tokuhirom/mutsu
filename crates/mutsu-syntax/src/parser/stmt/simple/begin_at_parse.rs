@@ -380,6 +380,8 @@ fn plain_code_var_decl_name(stmt: &Stmt) -> Option<String> {
     if let Stmt::VarDecl { name, marks, .. } = &mut unsigiled {
         *name = bare.to_string();
         marks.name_colonpairs = None;
+        // An element of `my (&g, $x) = …` is declared like `my &g`.
+        marks.signature_element = false;
     }
     plain_var_decl_name(&unsigiled)
         .is_some()
