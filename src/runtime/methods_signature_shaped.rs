@@ -473,6 +473,9 @@ impl crate::runtime::type_state::TypeState {
                 _ => return Ok(None),
             }
         };
+        if dims_vals.is_empty() {
+            return Err(super::methods::no_dimensions_error());
+        }
         let mut dims = Vec::with_capacity(dims_vals.len());
         for dim in &dims_vals {
             // A shape dimension sourced from a scalar variable (`my int

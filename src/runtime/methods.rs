@@ -141,6 +141,26 @@ pub(crate) fn make_not_enough_dimensions_error(
     err
 }
 
+/// rakudo's `X::NotEnoughDimensions` for an array made with a shape of no
+/// dimension (`my @a[]`). It names no number that is needed.
+// Cost: O(1).
+pub(crate) fn no_dimensions_error() -> RuntimeError {
+    let message = "Cannot create a  dimension array with only 0 dimensions";
+    let attrs = [
+        ("operation", Value::str_from("create")),
+        ("aggregate", Value::str_from("array")),
+        ("got-dimensions", Value::int(0)),
+        ("needed-dimensions", Value::str(String::new())),
+        ("message", Value::str_from(message)),
+    ];
+    let mut err = RuntimeError::new(message);
+    err.exception = Some(Box::new(Value::make_instance(
+        crate::sym!("X::NotEnoughDimensions"),
+        std::collections::HashMap::from(attrs.map(|(name, value)| (name.to_string(), value))),
+    )));
+    err
+}
+
 /// The array one level of a multi-dimensional `*-POS` walk writes into: the
 /// level itself, or the array a `ContainerRef` element cell holds (the cell
 /// shares the array's node, so writing into it writes the element).

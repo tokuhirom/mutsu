@@ -4290,6 +4290,7 @@ pub mod signature_decl;
 pub mod slurpy_elems;
 pub mod spelled;
 pub mod stable_hash;
+pub mod statement_phasers;
 pub mod stub;
 mod stub_completion;
 pub mod subscript_adverb;

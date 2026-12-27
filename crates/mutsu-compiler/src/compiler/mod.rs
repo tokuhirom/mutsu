@@ -2302,6 +2302,9 @@ pub struct Compiler {
     late_cells: Vec<*const Expr>,
     /// The operands below a call that a later operand writes ([`late_hoists`]).
     late_hoists: Vec<late_hoists::HoistedOperand>,
+    /// The plain declarations of this body that already stand ahead of its
+    /// `FIRST` phasers, by name and place ([`Self::declare_ahead_of_first`]).
+    declared_ahead: Vec<(String, u32)>,
     /// The enclosing routines' [`Self::readonly_scalar_params`], seen by a nested
     /// closure body: a captured readonly parameter stays one there (#14209).
     enclosing_readonly_scalar_params: std::collections::HashSet<String>,
@@ -2996,6 +2999,7 @@ impl Compiler {
             unit_writes: Default::default(),
             late_cells: Vec::new(),
             late_hoists: Vec::new(),
+            declared_ahead: Vec::new(),
             enclosing_readonly_scalar_params: std::collections::HashSet::new(),
             constant_vars_in_scope: std::collections::HashSet::new(),
             lexical_type_shadows: std::collections::HashSet::new(),

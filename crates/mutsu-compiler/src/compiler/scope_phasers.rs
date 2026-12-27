@@ -68,6 +68,10 @@ impl Compiler {
                 Stmt::Expr(expr) => {
                     c.with_escape(true, |c| c.with_stmt_root(|c| c.compile_expr(expr)))
                 }
+                // `POST $_ == 5 if $strict`: what the statement answers.
+                Stmt::If { .. } | Stmt::For { .. } | Stmt::Given { .. } => {
+                    c.compile_expr(&Expr::DoStmt(Box::new(last.clone())));
+                }
                 _ => {
                     c.compile_stmt(last);
                     c.compile_expr(&Expr::Literal(crate::ast::Literal::TRUE));

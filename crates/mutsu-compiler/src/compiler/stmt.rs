@@ -618,6 +618,9 @@ impl Compiler {
     }
 
     pub(super) fn compile_stmt(&mut self, stmt: &Stmt) {
+        if self.is_declared_ahead(stmt) {
+            return;
+        }
         // An exemption a statement records for its condition never outlives
         // it (a rewritten statement compiles a copy of the condition).
         let exempt_mark = self.fatalize_exempt.len();

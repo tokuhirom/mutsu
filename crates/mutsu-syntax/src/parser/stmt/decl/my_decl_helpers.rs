@@ -333,6 +333,7 @@ pub(super) fn try_dot_twigil_attr<'a>(
         if let Some(after_where) = keyword("where", after_name) {
             let (after_where, _) = ws(after_where)?;
             let (after_where, clause) = crate::parser::expr::expression_no_assign(after_where)?;
+            crate::parser::stmt::sub_param::where_constraint::refuse_double_closure(&clause)?;
             where_constraint = Some(Box::new(clause));
             after_name = ws(after_where)?.0;
         }
