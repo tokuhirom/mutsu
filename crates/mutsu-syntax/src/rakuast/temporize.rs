@@ -450,6 +450,8 @@ fn lower_method_assign(
         )
     } else {
         let (target, name, args, modifier) = match lower_expr(names, operand)? {
+            // `temp %$h`: a contextualizer, no call of a method.
+            Expr::MethodCall { sugar: true, .. } => return Ok(None),
             Expr::MethodCall {
                 target,
                 name,
