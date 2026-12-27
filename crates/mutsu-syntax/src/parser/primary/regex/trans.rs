@@ -1,11 +1,14 @@
 //! tr/// escape helpers and adverb parsing.
 
 use crate::parser::parse_result::PError;
+use crate::parser::primary::string::unrecognized_backslash_perror;
 
 /// Process escape sequences in a tr/// from/to string.
-/// Handles \n, \t, \r, \x.., \o.., \\, etc.
+/// Handles \n, \t, \r, \x.., \o.., \\, etc. A backslash before any other
+/// word character (`\d`) is an error, as in a string. `source` is the text
+/// from `raw` on.
 // Cost: O(n), n = length of the half.
-pub(super) fn process_trans_escapes(raw: &str) -> Result<String, PError> {
+pub(super) fn process_trans_escapes(raw: &str, source: &str) -> Result<String, PError> {
     let mut result = String::new();
     let mut rest = raw;
     while !rest.is_empty() {
@@ -16,6 +19,12 @@ pub(super) fn process_trans_escapes(raw: &str) -> Result<String, PError> {
                 }
                 Err(error) => return Err(error),
                 Ok(None) => {
+                    if let Some(letter) = rest[1..].chars().next()
+                        && (letter.is_alphanumeric() || letter == '_')
+                    {
+                        return Err(unrecognized_backslash_perror(letter)
+                            .or_at(&source[raw.len() - rest.len() + 1..]));
+                    }
                     // Unknown escape: keep as-is
                     result.push('\\');
                     rest = &rest[1..];

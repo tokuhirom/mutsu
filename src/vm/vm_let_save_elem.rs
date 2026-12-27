@@ -5,13 +5,12 @@ use super::*;
 
 impl Interpreter {
     /// `LetSaveElem` / `LetSaveElemVivified`: save the element `container[key]`
-    /// (every element of a slice key), to be written back into it in place at
-    /// scope exit. Rakudo temporizes the element container the same way, so
+    /// to be written back into it in place at scope exit. Rakudo temporizes the element container the same way, so
     /// the rest of the container -- and anything else bound to a part of it --
     /// is left alone (#9434). `vivified` is the second half of a save whose
     /// container did not exist yet: the temporizing assignment just created
     /// the element, so it is saved as holding `Any`.
-    // Cost: O(1) for one key; O(k) for a slice, k = its keys.
+    // Cost: O(1).
     pub(super) fn exec_let_save_elem_op(
         &mut self,
         is_temp: bool,
@@ -27,6 +26,14 @@ impl Interpreter {
         let storage = crate::vm::vm_storage_backed_instance::backing_container(&container);
         let saved_in = container;
         let container = storage.unwrap_or_else(|| saved_in.clone());
+        // A slice is a list, which is no container.
+        if names_slice(&key) {
+            return Err(RuntimeError::localizer_no_container(if is_temp {
+                "temp"
+            } else {
+                "let"
+            }));
+        }
         // A `Buf` element or a QuantHash weight has no container to save; its
         // value is, and the restore stores it back (#23213).
         // (`is_positional` is not asked: `$b<a>` on a scalar arrives with it set.)
@@ -56,21 +63,13 @@ impl Interpreter {
         } else {
             key
         };
-        let keys: Vec<Value> = match key.view() {
-            ValueView::Array(items, ..) => items.items().to_vec(),
-            ValueView::Seq(_) | ValueView::Slip(_) => Self::value_to_list(&key),
-            _ if key.is_range() => Self::value_to_list(&key),
-            _ => vec![key.clone()],
+        let old = if vivified {
+            Value::package(crate::symbol::wk::any())
+        } else {
+            element_value_for_save(&container, &key)
         };
-        for key in keys {
-            let old = if vivified {
-                Value::package(crate::symbol::wk::any())
-            } else {
-                element_value_for_save(&container, &key)
-            };
-            self.control
-                .let_saves_push_elem(saved_in.clone(), key, old, is_temp);
-        }
+        self.control
+            .let_saves_push_elem(saved_in.clone(), key, old, is_temp);
         if !vivified {
             self.stack.push(Value::FALSE);
         }
@@ -80,7 +79,7 @@ impl Interpreter {
     /// Save what `reference` reads (each of the references a slice lists), to
     /// be stored back through it at scope exit.
     // Cost: O(1) for one element; O(k) for a slice, k = its elements.
-    fn save_referenced_elements(
+    pub(super) fn save_referenced_elements(
         &mut self,
         reference: &Value,
         is_temp: bool,
@@ -95,6 +94,17 @@ impl Interpreter {
         self.control
             .let_saves_push_elem(reference.clone(), Value::NIL, old, is_temp);
         Ok(())
+    }
+}
+
+/// Whether the subscript `key` names several elements.
+/// An itemized list is one key.
+// Cost: O(1).
+fn names_slice(key: &Value) -> bool {
+    match key.view() {
+        ValueView::Array(_, kind) => !kind.is_itemized(),
+        ValueView::Seq(_) | ValueView::Slip(_) | ValueView::Whatever => true,
+        _ => key.is_range(),
     }
 }
 

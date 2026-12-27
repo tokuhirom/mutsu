@@ -398,6 +398,7 @@ pub(super) fn subset_decl_scoped(input: &str, is_my: bool) -> PResult<'_, Stmt> 
     let (rest, _) = ws1(rest)?;
     let name_start = rest;
     let (rest, name) = qualified_ident(rest)?;
+    crate::parser::stmt::class::refuse_pseudo_package(&name, "subset name")?;
     let mut spans = crate::ast::parsed::TypeDeclSpans {
         name: crate::parser::primary::source_span(name_start, rest),
         ..Default::default()

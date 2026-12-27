@@ -94,6 +94,30 @@ pub fn will_phase(name: &str) -> Option<&str> {
     name.strip_prefix(WILL_MARK)
 }
 
+/// What marks a `custom_traits` entry as a `does` trait: the entry of `does
+/// Role` is named `does Role`, and its argument is the role's expression.
+const DOES_MARK: &str = "does ";
+
+/// The `custom_traits` entry of `does TYPE` on a routine, a parameter or a
+/// variable, whose `trait_mod:<does>` the program declares itself.
+// Cost: O(|name|).
+pub fn does_entry(name: &str, role: Expr) -> (String, Option<Expr>) {
+    (does_name(name), Some(role))
+}
+
+/// The name of [`does_entry`]'s entry.
+// Cost: O(|name|).
+pub fn does_name(name: &str) -> String {
+    format!("{DOES_MARK}{name}")
+}
+
+/// The type a `custom_traits` entry named `name` applies when it is a `does`
+/// trait.
+// Cost: O(1).
+pub fn does_type(name: &str) -> Option<&str> {
+    name.strip_prefix(DOES_MARK)
+}
+
 /// Add a trait the parser has just read to the record being built.
 // Cost: O(1) plus building the trait.
 pub fn note(written: &mut Vec<RoutineTrait>, make: impl FnOnce() -> RoutineTrait) {

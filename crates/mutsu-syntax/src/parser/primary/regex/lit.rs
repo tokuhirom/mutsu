@@ -848,8 +848,8 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
             return Ok((
                 rest,
                 Expr::Transliterate {
-                    from: process_trans_escapes(from)?,
-                    to: process_trans_escapes(to)?,
+                    from: process_trans_escapes(from, from_source)?,
+                    to: process_trans_escapes(to, r)?,
                     delete,
                     complement,
                     squash,
@@ -1165,7 +1165,10 @@ pub(in crate::parser::primary) fn topic_method_call(input: &str) -> PResult<'_, 
                 let (r, _) = ws(r)?;
                 let (r, _) = parse_char(r, ')')?;
                 (r, args)
-            } else if r_before_ws.starts_with(':') && !r_before_ws.starts_with("::") {
+            } else if r_before_ws.starts_with(':')
+                && !r_before_ws.starts_with("::")
+                && !r_before_ws.starts_with(":=")
+            {
                 // Colon-arg form: .=method: arg. The arg list is a comma-list at
                 // listop precedence, so each element stops before the loose
                 // word-logical ops (`andthen`/`and`/`or`): `.=new: 1 andthen $y`
@@ -1444,7 +1447,7 @@ pub(in crate::parser::primary) fn topic_method_call(input: &str) -> PResult<'_, 
             let (rest, _) = parse_char(rest, ')')?;
             rest
         } else if let Ok((r2, _)) = ws(rest) {
-            if r2.starts_with(':') && !r2.starts_with("::") {
+            if r2.starts_with(':') && !r2.starts_with("::") && !r2.starts_with(":=") {
                 let r3 = &r2[1..];
                 let (r3, _) = ws(r3)?;
                 let (r3, first_arg) = expression(r3)?;
@@ -1674,7 +1677,7 @@ pub(in crate::parser::primary) fn topic_method_call(input: &str) -> PResult<'_, 
             },
         ));
     }
-    if r2.starts_with(':') && !r2.starts_with("::") {
+    if r2.starts_with(':') && !r2.starts_with("::") && !r2.starts_with(":=") {
         let (r_inner, args) =
             crate::parser::stmt::assign::parse_colon_args_with(r2, parse_colon_method_arg)?;
         return Ok((

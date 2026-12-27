@@ -106,6 +106,7 @@ mod decl_compound_assign;
 mod decl_compound_origins;
 mod decl_modifier_split;
 mod sigilless_lower;
+pub use sigilless_lower::fresh_alias_source_name;
 mod sigilless_origins;
 mod supply_lower;
 mod will_decl;

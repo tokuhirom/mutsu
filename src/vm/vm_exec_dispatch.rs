@@ -8745,6 +8745,13 @@ impl Interpreter {
                 self.exec_publish_export_stash_var_op(code, *name_idx);
                 *ip += 1;
             }
+            // Cost: O(|name|).
+            OpCode::BindPackageConstant { name_idx, slot } => {
+                let name = crate::vm::vm_value_helpers::const_str(code, *name_idx).to_string();
+                let bound = self.locals[*slot as usize].clone();
+                self.set_our_var(name, bound);
+                *ip += 1;
+            }
             // Cost: O(1) (one lazy-list header clone; the generation cache is shared lazily); a Seq held elsewhere too costs its pull.
             OpCode::ShareLazyArrayInit { name_idx } => {
                 self.exec_share_lazy_array_init_op(code, *name_idx)?;
