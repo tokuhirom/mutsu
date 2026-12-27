@@ -1874,6 +1874,8 @@ impl Compiler {
 pub(super) struct PackageChunkLexicals {
     pub(super) names: std::collections::HashSet<String>,
     pub(super) ours: std::collections::HashSet<String>,
-    /// The body's own sigilless variables (`my \v`).
+    /// The body's own sigilless variables (`my \v`). Its `our` constants need no
+    /// entry: the package store holds them under a term key (`P::\x`), beside
+    /// an `our $x`.
     pub(super) sigilless: Vec<String>,
 }

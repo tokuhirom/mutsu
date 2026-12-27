@@ -11,9 +11,9 @@ use crate::compiled_lazy::RoutineBodySlot;
 use crate::symbol::Symbol;
 
 impl Interpreter {
-    /// Give the `subs` that the body of `class` declares the variables of the
-    /// running frame they name. `around` holds the frame's slots the body can
-    /// see.
+    /// Give the subs that the body of `class` declares (`own`: its names) the
+    /// variables of the running frame they name. `around` holds the frame's
+    /// slots the body can see.
     // Cost: O(s * (k + v * (l + d))), s = `subs`, k = the routines of the program
     // with the name of one, v = its free variables, l = `around`, d = the env
     // tiers probed.
@@ -21,22 +21,22 @@ impl Interpreter {
         &mut self,
         code: &CompiledCode,
         class: &str,
-        subs: &[Symbol],
+        own: &crate::opcode::ClassBodyNames,
         around: &[(Symbol, u32)],
     ) {
-        if subs.is_empty() {
+        if own.subs.is_empty() {
             return;
         }
         let owner = Symbol::intern(class);
         let bucket = class_capture_bucket(class);
         let mut seen: Vec<Symbol> = Vec::new();
-        for name in subs {
+        for name in &own.subs {
             if seen.contains(name) {
                 continue;
             }
             seen.push(*name);
             for body in self.bodies_of_type_sub(owner, *name) {
-                self.capture_class_sub(code, class, name.as_str(), &body, &bucket, around);
+                self.capture_class_sub(code, (class, own), name.as_str(), &body, &bucket, around);
             }
         }
     }
@@ -74,7 +74,7 @@ impl Interpreter {
         type_params: &[crate::ast::ParamDef],
         around: &[(Symbol, u32)],
     ) {
-        let (subs, own, cells) = {
+        let (own, cells) = {
             let registry = self.types.registry();
             let Some(def) = registry.roles.get(role) else {
                 return;
@@ -89,14 +89,19 @@ impl Interpreter {
                     .iter()
                     .map(|param| Symbol::intern(&param.storage_name())),
             );
-            (role_sub_names(def), own, def.body_bind_cells.clone())
+            let own = crate::opcode::ClassBodyNames {
+                subs: role_sub_names(def),
+                vars: own,
+                ..Default::default()
+            };
+            (own, def.body_bind_cells.clone())
         };
-        if subs.is_empty() {
+        if own.subs.is_empty() {
             return;
         }
         let cells: Vec<(String, Value)> = cells
             .into_iter()
-            .filter(|(name, _)| !own.contains(name))
+            .filter(|(name, _)| !own.vars.contains(name))
             .map(|(name, cell)| (name.as_str().to_string(), cell))
             .collect();
         if !cells.is_empty() {
@@ -105,12 +110,7 @@ impl Interpreter {
                 table.entry(bucket).or_default().extend(cells);
             });
         }
-        let around: Vec<(Symbol, u32)> = around
-            .iter()
-            .filter(|(name, _)| !own.contains(name))
-            .copied()
-            .collect();
-        self.capture_declared_class_subs(code, role, &subs, &around);
+        self.capture_declared_class_subs(code, role, &own, around);
         self.share_role_sub_captures(role);
     }
 
@@ -192,7 +192,7 @@ impl Interpreter {
     fn capture_class_sub(
         &mut self,
         code: &CompiledCode,
-        class: &str,
+        (class, own): (&str, &crate::opcode::ClassBodyNames),
         name: &str,
         body: &crate::opcode::CompiledFunction,
         bucket: &str,
@@ -210,6 +210,9 @@ impl Interpreter {
         for sym in free {
             let variable = sym.as_str();
             if !crate::env::is_user_variable_key(variable) || crate::qualified::is_qualified(sym) {
+                continue;
+            }
+            if own.vars.contains(&sym) || own.ours.contains(&sym) {
                 continue;
             }
             let slot = around.iter().find(|(outer, _)| *outer == sym);
