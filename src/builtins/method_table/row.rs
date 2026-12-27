@@ -80,7 +80,7 @@ pub(crate) enum Handler {
     /// tried first, on the positional arguments of a call with no named
     /// argument; when it declines, the interpreter function answers. Every
     /// entry that reads a row's need for an interpreter
-    /// ([`Handler::needs_interp`]) treats it as an `Interp` row; the VM's
+    /// ([`PackedRow::needs_interp`](super::PackedRow::needs_interp)) treats it as an `Interp` row; the VM's
     /// call-site lane runs its pure half on the arguments where they sit,
     /// without the copies an interpreter call takes.
     InterpPureFirst(PureFirstFn, InterpFn),

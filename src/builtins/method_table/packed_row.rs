@@ -116,7 +116,7 @@ impl PackedRow {
         }
     }
 
-    /// [`Handler::is_pure`] of the row's handler, without reading it.
+    /// Whether the row's handler can be run without an interpreter.
     // Cost: O(1).
     #[inline]
     pub(crate) const fn is_pure(&self) -> bool {
@@ -126,7 +126,8 @@ impl PackedRow {
         )
     }
 
-    /// [`Handler::needs_interp`] of the row's handler, without reading it.
+    /// Whether the row's handler may need an interpreter to answer (a
+    /// [`Handler::InterpPureFirst`] whose pure half declines does).
     // Cost: O(1).
     #[inline]
     pub(crate) const fn needs_interp(&self) -> bool {
