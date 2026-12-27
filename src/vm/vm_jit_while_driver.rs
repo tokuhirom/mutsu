@@ -19,11 +19,11 @@
 //!   body, so the interpreter loop handles it exactly as it handles an
 //!   interpreted iteration's outcome.
 
-use super::vm_jit::{JIT_ENTRY_BAILOUT, JIT_STATUS_ERR, JIT_STATUS_PANIC};
+use super::vm_jit::{JIT_STATUS_ERR, JIT_STATUS_PANIC};
 use super::vm_jit_helpers::{panic_boundary, park_err};
 use super::vm_jit_loop_driver::LOOP_DONE;
+use super::vm_jit_range_tier::RangeEntry;
 use super::*;
-use std::sync::atomic::Ordering;
 
 /// [`while_advance`]'s status when the next iteration must start in the
 /// interpreter loop (a gather suspension, a halt, the iteration budget).
@@ -37,16 +37,6 @@ pub(crate) type JitWhileFn = unsafe extern "C" fn(
     *const CompiledFns,
     *mut WhileState,
 ) -> u32;
-
-/// What one iteration of an eligible loop asks of its driver body.
-enum WhileEntry {
-    /// Run it.
-    Ready(JitWhileFn),
-    /// Not hot yet: run this iteration on the plain path.
-    Cold,
-    /// Never: it failed to compile (or the JIT is off).
-    Never,
-}
 
 /// The loop's state, shared by the interpreter loop and its native body.
 #[repr(C)]
@@ -178,14 +168,15 @@ impl WhileDriver {
     }
 
     /// The driver body for the loop with condition `[cond_start, cond_end)`
-    /// and body `[cond_end, end)`, when it is hot.
-    // Cost: O(1); O(b) once to compile, b = the loop's opcodes.
+    /// and body `[cond_end, end)`, when it is hot, and the iterations it may
+    /// run before it is asked again (`None`: any number).
+    // Cost: O(1); O(b) at most twice to compile, b = the loop's opcodes.
     pub(super) fn entry(
         &mut self,
         interp: &Interpreter,
         code: &CompiledCode,
         (cond_start, cond_end, end): (usize, usize, usize),
-    ) -> Option<JitWhileFn> {
+    ) -> Option<(JitWhileFn, Option<u32>)> {
         if !self.live {
             return None;
         }
@@ -194,60 +185,25 @@ impl WhileDriver {
         let st = self.state.get_or_insert_with(|| {
             super::vm_jit_loop_driver::driver_state(code, cond_start | (1 << 30), end)
         });
-        match while_driver_entry(
-            interp,
-            code,
-            st,
-            (cond_start, cond_end, end),
-            self.step_start,
-        ) {
-            WhileEntry::Ready(f) => Some(f),
-            WhileEntry::Cold => None,
-            WhileEntry::Never => {
+        let step_start = self.step_start;
+        let compile = |tier| {
+            let arms = interp.jit_site_arms(code, cond_start, end);
+            let range = (cond_start, cond_end, end);
+            compile_while_driver(code, range, step_start, &arms, tier).map(|f| f as usize as u64)
+        };
+        match super::vm_jit_range_tier::enter(code, (cond_start, end), st, 0, compile) {
+            RangeEntry::Ready { addr, left } => {
+                // SAFETY: the address is a finalized driver body with
+                // `JitWhileFn`'s signature in a leaked JIT module
+                // (`compile_while_driver`).
+                let f = unsafe { std::mem::transmute::<usize, JitWhileFn>(addr as usize) };
+                Some((f, left))
+            }
+            RangeEntry::Cold => None,
+            RangeEntry::Never => {
                 self.live = false;
                 None
             }
-        }
-    }
-}
-
-/// As `vm_jit_loop_driver::driver_entry`, for a condition loop.
-// Cost: O(1); O(b) once to compile.
-fn while_driver_entry(
-    interp: &Interpreter,
-    code: &CompiledCode,
-    st: &crate::opcode::JitRangeState,
-    (cond_start, cond_end, end): (usize, usize, usize),
-    step_start: Option<usize>,
-) -> WhileEntry {
-    match st.entry.load(Ordering::Acquire) {
-        JIT_ENTRY_BAILOUT => WhileEntry::Never,
-        0 => {
-            if !crate::jit_flag::jit_enabled() {
-                return WhileEntry::Never;
-            }
-            let calls = st.calls.fetch_add(1, Ordering::Relaxed) + 1;
-            if super::vm_jit_heat::still_cold(code, cond_start, end, calls) {
-                return WhileEntry::Cold;
-            }
-            let arms = interp.jit_site_arms(code, cond_start, end);
-            match compile_while_driver(code, (cond_start, cond_end, end), step_start, &arms) {
-                Some(f) => {
-                    st.entry.store(f as usize as u64, Ordering::Release);
-                    crate::vm::vm_stats::record_jit_compile();
-                    WhileEntry::Ready(f)
-                }
-                None => {
-                    st.entry.store(JIT_ENTRY_BAILOUT, Ordering::Release);
-                    WhileEntry::Never
-                }
-            }
-        }
-        // SAFETY: the entry word only ever goes 0 -> fn pointer (or the
-        // bailout mark), and the pointee is finalized code in the leaked JIT
-        // module with `JitWhileFn`'s signature.
-        entry => {
-            WhileEntry::Ready(unsafe { std::mem::transmute::<usize, JitWhileFn>(entry as usize) })
         }
     }
 }
@@ -366,13 +322,14 @@ impl Interpreter {
         (iterations, kernel_at): (&mut u32, Option<u32>),
         compiled_fns: &CompiledFns,
     ) -> Driven {
-        let Some(f) = driver.entry(self, code, (cond_start, body_start, loop_end)) else {
+        let Some((f, left)) = driver.entry(self, code, (cond_start, body_start, loop_end)) else {
             return Driven::Interpreted;
         };
         let budget = kernel_at
             .and_then(|at| at.saturating_add(1).checked_sub(*iterations))
             .filter(|&b| b > 0)
-            .unwrap_or(u32::MAX);
+            .unwrap_or(u32::MAX)
+            .min(left.unwrap_or(u32::MAX));
         let mut done = 0u32;
         let run = self.run_while_driver(
             code,
@@ -381,6 +338,12 @@ impl Interpreter {
             &mut done,
             compiled_fns,
         );
+        if left.is_some()
+            && let Some(counts) = &driver.state
+        {
+            // The first of them was counted when the driver was entered.
+            super::vm_jit_range_tier::note_iterations(counts, u64::from(done.saturating_sub(1)));
+        }
         match run {
             WhileRun::Done => Driven::Done,
             WhileRun::Yield => {
@@ -434,6 +397,7 @@ pub(super) fn compile_while_driver(
     (start, cond_end, end): (usize, usize, usize),
     step_start: Option<usize>,
     arms: &super::vm_jit_compile::SiteArms,
+    tier: super::vm_jit_engine::Tier,
 ) -> Option<JitWhileFn> {
     if !(start < cond_end && cond_end < end) {
         return None;
@@ -456,7 +420,7 @@ pub(super) fn compile_while_driver(
         cond_end,
         step_start,
     });
-    let addr = super::vm_jit_compile::build(code, start, end, &targets, arms, driver)?;
+    let addr = super::vm_jit_compile::build_tier(code, start, end, &targets, arms, driver, tier)?;
     // SAFETY: `addr` is finalized code for the four-parameter signature
     // `build_in` declares with a driver, which matches `JitWhileFn`; the
     // module (and thus the code memory) lives for the process lifetime.

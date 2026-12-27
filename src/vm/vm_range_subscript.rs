@@ -169,7 +169,10 @@ impl Interpreter {
         for position in &positions {
             let computed = self.eval_whatever_code_index(position, len);
             let position = computed.as_ref().unwrap_or(position);
-            if position.is_range() || position.as_list_items().is_some() {
+            if position.is_range()
+                || position.as_list_items().is_some()
+                || matches!(position.view(), ValueView::Whatever)
+            {
                 self.stack.push(range.clone());
                 self.stack.push(position.clone());
                 self.exec_index_op_with_positional(is_positional)?;

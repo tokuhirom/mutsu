@@ -68,10 +68,13 @@ impl Interpreter {
         &mut self,
         _compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
-        if self.collect_main_candidates().is_empty() {
+        let no_routine = self.collect_main_candidates().is_empty();
+        let main = self.resolve_code_var("MAIN");
+        // `constant &MAIN = sub { ... }` and `my &MAIN = ...` are a `MAIN` too.
+        if no_routine && !matches!(main.deref_container().view(), ValueView::Sub(_)) {
             return Ok(());
         }
-        let main = self.resolve_code_var("MAIN");
+        let main = if no_routine { main.deref_container() } else { main };
         self.run_main(main, Value::NIL)
     }
 

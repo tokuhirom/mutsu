@@ -1759,6 +1759,12 @@ impl Interpreter {
                 });
             }
             self.light_check_return_type(rt, cf.return_fast_type, cf.return_smiley, check_val)?;
+            if !fail_bypass
+                && !cf.returns_container()
+                && let Some(unboxed) = self.native_return(rt, check_val)
+            {
+                return unboxed.map(Some);
+            }
         }
         Ok(definite_value)
     }
@@ -1778,6 +1784,7 @@ impl Interpreter {
                     && !val.is_container_ref()
                     && !val.is_proxy_value()
                     && self.light_return_check(val, kind, name_sym)
+                    && (!kind.is_native() || is_unboxed_value(val))
         )
     }
 
@@ -1833,11 +1840,13 @@ impl Interpreter {
             ),
             _ => light_return_type_check(check_val, rt),
         };
-        // An object of a class that is an `Int` unboxes too.
+        // An object of a class that is an `Int`, or that has a box target,
+        // unboxes too.
         let passed = passed
             || (matches!(check_val.view(), ValueView::Instance { .. })
                 && crate::native_types::is_native_array_element_type(rt)
-                && self.type_matches_value(rt, check_val));
+                && (self.type_matches_value(rt, check_val)
+                    || self.box_target_returned(rt, check_val).is_some()));
         if !passed {
             // The SAME typed `X::TypeCheck::Return` the general return-value
             // path raises. A bare `RuntimeError` here was invisible to
@@ -1939,6 +1948,17 @@ pub(crate) fn light_arg_any_needs_lookup(val: &Value) -> bool {
         || val.is_instance_view_value()
         || val.is_mixin_value()
         || val.is_vm_array()
+}
+
+/// Whether `val` is a plain integer, number or string, which a native return
+/// type hands back as it is.
+// Cost: O(1).
+#[inline]
+pub(super) fn is_unboxed_value(val: &Value) -> bool {
+    matches!(
+        val.view(),
+        ValueView::Int(_) | ValueView::Num(_) | ValueView::Str(_)
+    )
 }
 
 /// Whether `val` is a value a routine of the native return type `kind` may

@@ -753,8 +753,8 @@ impl Interpreter {
         Some(self.multi_dim_hash_read(None, &answers, &first, &rest[1..]))
     }
 
-    /// Read the dimensions `rest` below an array's element. A hash there is a
-    /// list of one, like any value that is no array: `@a[0;0]` is the hash
+    /// Read the dimensions `rest` below an array's element. A hash or a pair
+    /// there is a list of one, like any value that is no array: `@a[0;0]` is the hash
     /// `@a[0]` and `@a[0;1]` is out of range.
     // Cost: that of `multi_dim_index_read`.
     fn multi_dim_element_read(
@@ -762,8 +762,13 @@ impl Interpreter {
         element: &Value,
         rest: &[Value],
     ) -> Result<Value, RuntimeError> {
-        let is_hash = element.with_deref(|v| matches!(v.descalarize().view(), ValueView::Hash(..)));
-        if rest.is_empty() || !is_hash {
+        let is_associative = element.with_deref(|v| {
+            matches!(
+                v.descalarize().view(),
+                ValueView::Hash(..) | ValueView::Pair(..) | ValueView::ValuePair(..)
+            )
+        });
+        if rest.is_empty() || !is_associative {
             return self.multi_dim_index_read(element, rest);
         }
         if let Some(answer) = scalar_level_read(element, rest) {
@@ -837,6 +842,13 @@ impl Interpreter {
             ) {
                 return self.multi_dim_index_read(&inner, dims);
             }
+        }
+        // A range or a buffer is a list of its elements.
+        let plain = target.deref_container().into_descalarized();
+        if (plain.is_range() || matches!(plain.view(), ValueView::Instance { .. }))
+            && let Some(elements) = crate::vm::vm_multidim_level_read::list_as_level(&plain)
+        {
+            return self.multi_dim_index_read(&elements, dims);
         }
         // A `$`-itemized aggregate that isn't an Array/Hash/Slip (a Seq, a
         // Range, ...) is wrapped in a genuine `Scalar` container by
@@ -2690,7 +2702,10 @@ fn not_associative_leaves(value: &Value, rest: &[Value]) -> Value {
 fn scalar_level_read(target: &Value, dims: &[Value]) -> Option<Value> {
     let plain = target.deref_container().into_descalarized();
     if !(crate::vm::vm_multidim_level_read::is_core_scalar(&plain)
-        || matches!(plain.view(), ValueView::Hash(..)))
+        || matches!(
+            plain.view(),
+            ValueView::Hash(..) | ValueView::Pair(..) | ValueView::ValuePair(..)
+        ))
     {
         return None;
     }
@@ -2750,7 +2765,7 @@ pub(super) fn expand_pipe_multidim_dims(dims: Vec<Value>) -> Vec<Value> {
     dims
 }
 
-pub(super) fn normalize_multidim_dim(dim: &Value) -> Value {
+pub(crate) fn normalize_multidim_dim(dim: &Value) -> Value {
     // An unbounded-end range (`1..*` lowered to an Inf / i64::MAX end)
     // cannot be expanded eagerly (capacity overflow); the indexing sites
     // expand it per level via `expand_unbounded_range_dim`. Classify it as

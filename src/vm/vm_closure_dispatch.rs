@@ -364,7 +364,14 @@ impl Interpreter {
         let pushed_samewith = cc.uses_samewith
             && !cc.is_routine
             && self.dispatch.push_captured_samewith_context(&data.env);
-        let result = self.call_compiled_closure_in_unit(data, cc, args, topic, compiled_fns);
+        let (deferral, result) = match self.push_method_value_dispatch(data, cc, &args) {
+            Ok(pushed) => (
+                pushed,
+                self.call_compiled_closure_in_unit(data, cc, args, topic, compiled_fns),
+            ),
+            Err(error) => (Default::default(), Err(error)),
+        };
+        self.pop_method_value_dispatch(deferral);
         self.dispatch.pop_captured_samewith_context(pushed_samewith);
         if let Some(saved) = saved_topic_source {
             self.topic_state.restore_topic_source(saved);
@@ -2135,12 +2142,13 @@ impl Interpreter {
                     Some(value) => Err(RuntimeError::return_signal(value)),
                     None => Ok(ret_val),
                 };
+                let kept = Self::kept_by_block(cc, effective_return_spec.as_deref(), &result);
                 let finished = loan_env!(
                     self,
                     finalize_return_with_spec(result, effective_return_spec.as_deref())
                 );
                 if !cc.is_routine {
-                    return finished;
+                    return finished.map(|value| kept.unwrap_or(value));
                 }
                 self.with_returning_frame(finished, || {
                     super::vm_return_check_frame::ReturningRoutine::of_closure(data, cc)
