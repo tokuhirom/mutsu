@@ -497,6 +497,30 @@ impl<'ast> Visit<'ast> for UndeclaredName<'_> {
     }
 }
 
+/// An `enum` whose body has to run to tell its keys (`enum E (<a b>.reverse)`):
+/// any bareword of the unit may be one of them.
+#[derive(Default)]
+struct ComputedEnum {
+    found: bool,
+}
+
+impl<'ast> Visit<'ast> for ComputedEnum {
+    // Cost: O(v) at an enum, v = its variants.
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        if let Stmt::EnumDecl { variants, .. } = stmt {
+            self.found |= !crate::parser::enum_value_names_are_complete(variants);
+        }
+        walk_stmt(self, stmt);
+    }
+}
+
+// Cost: O(n), n = the unit's nodes.
+fn names_only_running_tells(stmts: &[Stmt]) -> bool {
+    let mut computed = ComputedEnum::default();
+    walk_stmts(&mut computed, stmts);
+    computed.found
+}
+
 impl Interpreter {
     /// Every undeclared bareword term (`collect_all`), else only the first:
     /// a bareword of `stmts` that names nothing in `declared` or in the
@@ -709,7 +733,7 @@ impl Interpreter {
         // see: no bareword of the unit is judged (as for the mainline check).
         let mut dynamic = super::undeclared_names::DynamicDeclaration::default();
         walk_stmts(&mut dynamic, stmts);
-        if dynamic.found {
+        if dynamic.found || names_only_running_tells(stmts) {
             return Ok(());
         }
         let mut declared = scope_blind_declared_names(stmts);
