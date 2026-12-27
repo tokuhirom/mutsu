@@ -16,6 +16,14 @@ impl Compiler {
         }
         let mut found: Vec<(Symbol, Symbol)> = Vec::new();
         for constant in &code.constants {
+            // The compiler named the variable already: what an `EVAL` or a
+            // recompile of the body as a loop needs to know of its head.
+            if let Some((head, full)) = constant.as_str().and_then(pinned_head) {
+                if !found.iter().any(|(seen, _)| *seen == head) {
+                    found.push((head, full));
+                }
+                continue;
+            }
             let Some(head) = constant.as_str().and_then(qualifier_head) else {
                 continue;
             };
@@ -60,6 +68,53 @@ impl Compiler {
         }
         found
     }
+
+    /// The constant that names the variable `name` in an operation on it
+    /// ([`Self::written_lexical_var`]).
+    // Cost: as `written_lexical_var`.
+    pub(super) fn variable_name_constant(&mut self, name: &str) -> u32 {
+        let key = self
+            .written_lexical_var(name)
+            .unwrap_or_else(|| name.to_string());
+        self.code.add_constant(Value::str(key))
+    }
+
+    /// The key of the package variable `name` (`P::q`, `@P::a`) whose head is
+    /// a lexical package or class where it is written (`P\0<id>::q`), or one
+    /// of the package around it (`M::P::q`). The spelling alone is the key of
+    /// a global `P`'s `q` (#24689), and the answer is `None` for it.
+    // Cost: O(n) for a name whose head no scope declares, plus O(s), n =
+    // length of the name, s = scope frames.
+    pub(super) fn written_lexical_var(&self, name: &str) -> Option<String> {
+        let head = qualifier_head(name)?;
+        let frame = self
+            .local_scopes
+            .iter()
+            .rev()
+            .chain(self.enclosing_scopes.iter().rev())
+            .chain(self.declaring_scopes.iter().rev())
+            .find(|frame| frame.type_in_scope(head).is_some())?;
+        let full = frame
+            .package_named(head)
+            .or_else(|| frame.declared_type(head))?;
+        (full != head).then(|| {
+            let start = name.find(head).unwrap_or(0);
+            [&name[..start], full, &name[start + head.len()..]].concat()
+        })
+    }
+}
+
+/// `P` and its full name `M::P\0<id>` in the key `$M::P\0<id>::I::q` of a
+/// variable.
+// Cost: O(n), n = length of the text.
+fn pinned_head(text: &str) -> Option<(Symbol, Symbol)> {
+    let id = text.find('\u{0}')?;
+    let end = id + text[id..].find("::")?;
+    let full = text[..end].trim_start_matches(['$', '@', '%', '&']);
+    let (_, last) = full.rsplit_once("::").unwrap_or(("", full));
+    let (head, digits) = last.split_once('\u{0}')?;
+    (!head.is_empty() && !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| (Symbol::intern(head), Symbol::intern(full)))
 }
 
 /// `P` of the name `$P::q`, with or without a sigil. A string of the program

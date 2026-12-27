@@ -3239,6 +3239,9 @@ impl Compiler {
     }
 
     pub fn qualify_variable_name(&self, name: &str) -> String {
+        if let Some(lexical) = self.written_lexical_var(name) {
+            return lexical;
+        }
         if self.current_package.contains("::&") {
             // Sub/method state scopes use package-like names (e.g. GLOBAL::&foo/1)
             // that should not be used to qualify runtime variable access.
@@ -7752,7 +7755,7 @@ impl Compiler {
                         {
                             // The slot is promoted to a shared cell, so a
                             // phaser's write lands in the container pushed here.
-                            let name_idx = self.code.add_constant(Value::str(name));
+                            let name_idx = self.variable_name_constant(&name);
                             self.code.emit(OpCode::GetScalarContainer {
                                 name_idx,
                                 local_idx: Some(slot),

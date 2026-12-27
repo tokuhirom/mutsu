@@ -5,7 +5,6 @@ use crate::ast::{Expr, Stmt};
 use crate::opcode::OpCode;
 use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
-use crate::value::Value;
 
 impl Compiler {
     /// `temp $obj.m = v`, `let Type.^meta = v`, a bare `temp $obj.m;`: save
@@ -54,7 +53,7 @@ impl Compiler {
         let frame_invocant = invocant_expr.is_none() && (var_name == "self" || is_attribute);
         if frame_invocant {
             let slot = self.local_map.get(var_name).copied();
-            let name_idx = self.code.add_constant(Value::str(var_name.clone()));
+            let name_idx = self.variable_name_constant(var_name);
             self.code.emit(OpCode::LetSave {
                 name_idx,
                 is_temp: !is_let,

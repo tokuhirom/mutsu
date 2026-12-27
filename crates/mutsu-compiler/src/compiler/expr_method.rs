@@ -256,7 +256,7 @@ impl Compiler {
                 .get(&target_name)
                 .copied()
                 .or_else(|| self.private_aggregate_attr_slot(&target_name));
-            let target_name_idx = self.code.add_constant(Value::str(target_name));
+            let target_name_idx = self.variable_name_constant(&target_name);
             self.code.emit(OpCode::ArrayPush {
                 target_name_idx,
                 target_slot,
@@ -508,7 +508,7 @@ impl Compiler {
                 .get(&target_name)
                 .copied()
                 .or_else(|| self.private_aggregate_attr_slot(&target_name));
-            let target_name_idx = self.code.add_constant(Value::str(target_name));
+            let target_name_idx = self.variable_name_constant(&target_name);
             let named_spec_idx = (!named_entries.is_empty()).then(|| {
                 self.code
                     .add_named_arg_spec(crate::opcode::NamedArgsSpec::new(named_entries))
@@ -560,7 +560,7 @@ impl Compiler {
             let arity = args.len() as u32;
             let modifier_idx =
                 modifier.map(|m| self.code.add_unshared_constant(Value::str(m.to_string())));
-            let var_name_idx = self.code.add_constant(Value::str(var_name));
+            let var_name_idx = self.variable_name_constant(&var_name);
             self.compile_expr(idx_target);
             self.compile_expr(idx_key);
             self.code.emit(OpCode::IndexElemAutoviv {
@@ -658,7 +658,7 @@ impl Compiler {
         let (&(last_key, last_positional), inters) = chain.split_last().unwrap();
         for (j, &(key, is_positional)) in inters.iter().enumerate() {
             let next_positional = chain[j + 1].1;
-            let name_idx = self.code.add_constant(Value::str(cur_name.clone()));
+            let name_idx = self.variable_name_constant(&cur_name);
             self.compile_expr(key);
             self.code.emit(OpCode::IndexElemAutoviv {
                 name_idx,
@@ -921,7 +921,7 @@ impl Compiler {
                 }
                 self.compile_expr(delete_index);
                 let slot = self.local_map.get(&var_name).copied();
-                let name_idx = self.code.add_constant(Value::str(var_name));
+                let name_idx = self.variable_name_constant(&var_name);
                 self.emit_lex_import_subscript(*delete_positional);
                 self.note_subscript_key(delete_index, *delete_positional);
                 self.code.emit(OpCode::DeleteIndexNamed(
@@ -1468,7 +1468,7 @@ impl Compiler {
             modifier.map(|m| self.code.add_unshared_constant(Value::str(m.to_string())));
         if let Some(var_name) = target_var_name {
             let target_slot = self.local_map.get(&var_name).copied();
-            let target_name_idx = self.code.add_constant(Value::str(var_name));
+            let target_name_idx = self.variable_name_constant(&var_name);
             self.note_coercion_receiver(None, args, target);
             self.code.emit(OpCode::CallMethodDynamicMut {
                 arity,
