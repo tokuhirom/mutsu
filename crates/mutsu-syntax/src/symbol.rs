@@ -95,15 +95,15 @@ macro_rules! sym {
 }
 
 /// Whether a [`Symbol`] is one of several constant names:
-/// `sym_in!(class_name, "Instant" | "Duration")`. It expands to one
-/// [`sym!`](crate::sym) compare per name, so it never resolves the symbol's
-/// text.
+/// `sym_in!(class_name, "Instant" | "Duration")`. Once a site is warm it is
+/// one integer compare per name ([`SymbolSet`](crate::symbol_set::SymbolSet)).
 // Cost: O(k), k = names listed.
 #[macro_export]
 macro_rules! sym_in {
     ($sym:expr, $($name:literal)|+ $(,)?) => {{
-        let sym_in_subject: $crate::symbol::Symbol = $sym;
-        false $(|| sym_in_subject == $crate::sym!($name))+
+        static SYM_IN_SET: $crate::symbol_set::SymbolSet<{ [$($name),+].len() }> =
+            $crate::symbol_set::SymbolSet::new();
+        SYM_IN_SET.contains($sym, concat!($($name, "\0"),+))
     }};
 }
 
@@ -798,13 +798,32 @@ static FLAG_TABLE: [OnceLock<Box<[AtomicU32; FLAG_CHUNK_LEN]>>; FLAG_CHUNKS] =
     [const { OnceLock::new() }; FLAG_CHUNKS];
 
 /// [`FLAG_CHUNK_BITS`] of a [`SymbolMemo`] and a [`SymbolSymMemo`]. Their
-/// chunks are 8 and 16 KiB, and few of them are filled at start-up; a longer
-/// chunk table would cost every memo that is allocated on the heap.
-const MEMO_CHUNK_BITS: u32 = 12;
+/// chunks are 16 and 32 KiB, large enough for the allocator to map them fresh,
+/// so a short program only takes the pages it uses; a longer chunk table would
+/// cost every memo that is allocated on the heap.
+const MEMO_CHUNK_BITS: u32 = 13;
 /// Ids per memo chunk.
 const MEMO_CHUNK_LEN: usize = 1 << MEMO_CHUNK_BITS;
 /// How many chunks a memo can address: the ids [`FLAG_TABLE`] reaches.
 const MEMO_CHUNKS: usize = (FLAG_CHUNKS * FLAG_CHUNK_LEN) >> MEMO_CHUNK_BITS;
+
+/// An empty chunk of a [`SymbolMemo`]. Zeroed by the allocator, not written:
+/// a chunk is large enough to be mapped fresh, and a short program then only
+/// takes the pages of the ids it asks about (#19197).
+// Cost: O(1) for fresh memory; O(MEMO_CHUNK_LEN) for reused memory.
+#[cold]
+fn zeroed_u16_chunk() -> Box<[AtomicU16; MEMO_CHUNK_LEN]> {
+    // SAFETY: an array of atomic integers is valid when all its bytes are 0.
+    unsafe { Box::new_zeroed().assume_init() }
+}
+
+/// [`zeroed_u16_chunk`] for a [`SymbolSymMemo`].
+// Cost: as `zeroed_u16_chunk`.
+#[cold]
+fn zeroed_u32_chunk() -> Box<[AtomicU32; MEMO_CHUNK_LEN]> {
+    // SAFETY: as in `zeroed_u16_chunk`.
+    unsafe { Box::new_zeroed().assume_init() }
+}
 
 /// A lock-free, process-global memo of a pure function of a symbol's string,
 /// indexed by symbol id: the [`FLAG_TABLE`] mechanism for a caller that needs
@@ -859,7 +878,7 @@ impl SymbolMemo {
             v & Self::COMPUTED == 0,
             "memo value must leave bit 15 clear"
         );
-        let chunk = cell.get_or_init(|| Box::new([const { AtomicU16::new(0) }; MEMO_CHUNK_LEN]));
+        let chunk = cell.get_or_init(zeroed_u16_chunk);
         chunk[idx & (MEMO_CHUNK_LEN - 1)].store(v | Self::COMPUTED, Ordering::Relaxed);
         v
     }
@@ -880,9 +899,8 @@ impl Default for SymbolSymMemo {
 }
 
 impl SymbolSymMemo {
-    /// No symbol has id `u32::MAX` (ids are a `Vec`'s length), so it marks an
-    /// entry not computed yet.
-    const EMPTY: u32 = u32::MAX;
+    /// An entry not computed yet. The others hold the answer plus one.
+    const EMPTY: u32 = 0;
 
     pub const fn new() -> Self {
         Self {
@@ -891,8 +909,8 @@ impl SymbolSymMemo {
     }
 
     /// Marks an entry whose memoized answer is "no symbol" ([`Self::get_opt`]).
-    /// Ids are a `Vec`'s length, so neither this nor [`Self::EMPTY`] is ever
-    /// a real id.
+    /// Ids are a `Vec`'s length, so neither this nor `u32::MAX`, which has no successor, is
+    /// ever a real id.
     const NONE: u32 = u32::MAX - 1;
 
     /// `compute(sym.as_str())`, computed once per symbol. An id past the
@@ -934,13 +952,12 @@ impl SymbolSymMemo {
         if let Some(chunk) = cell.get() {
             let v = chunk[idx & (MEMO_CHUNK_LEN - 1)].load(Ordering::Relaxed);
             if v != Self::EMPTY {
-                return v;
+                return v - 1;
             }
         }
         let v = compute(sym.as_str());
-        let chunk =
-            cell.get_or_init(|| Box::new([const { AtomicU32::new(Self::EMPTY) }; MEMO_CHUNK_LEN]));
-        chunk[idx & (MEMO_CHUNK_LEN - 1)].store(v, Ordering::Relaxed);
+        let chunk = cell.get_or_init(zeroed_u32_chunk);
+        chunk[idx & (MEMO_CHUNK_LEN - 1)].store(v + 1, Ordering::Relaxed);
         v
     }
 }

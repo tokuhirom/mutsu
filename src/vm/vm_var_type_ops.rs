@@ -375,7 +375,17 @@ impl Interpreter {
                     *ip += 1;
                     return Ok(());
                 }
-                self.set_env_with_main_alias_sym(name, Some(name_sym), init_val.clone());
+                // A routine's own plain `my TYPE $x` is a fresh binding: no
+                // alias, package or unit redirect applies to it, so it takes
+                // the writer its own store takes (`exec_set_local_op`).
+                if scoped
+                    && !hoisted
+                    && declaration_slot.is_some_and(|slot| code.is_plain_local(slot))
+                {
+                    self.set_env_plain_lexical(name, Some(name_sym), init_val.clone());
+                } else {
+                    self.set_env_with_main_alias_sym(name, Some(name_sym), init_val.clone());
+                }
                 if let Some(slot) = declaration_slot {
                     self.update_local_at_slot(code, slot, name, &init_val);
                 } else {

@@ -824,11 +824,20 @@ impl Interpreter {
                 );
             // `f(); my $x; sub f { $x = 4 }`: a declaration without an
             // initializer keeps what the sub stored (#23696).
+            let constant = self.constant_context().get();
             let early = (!is_bind && !self.explicit_initializer_context().get())
                 .then(|| pending.take_early())
                 .flatten();
             self.exec_set_local_op_body(code, idx)?;
             self.adopt_hoist_pending_cell(code, idx as usize, pending, is_bind);
+            let held = &self.locals[idx as usize];
+            if let ValueView::ContainerRef(cell) = held.view() {
+                if constant {
+                    cell.set_binding_decision(Some(crate::ast::ReadonlyKind::Immutable));
+                } else {
+                    self.decide_captured_cell(&code.locals[idx as usize], held);
+                }
+            }
             if let Some(early) = early
                 && let Some(ValueView::ContainerRef(cell)) =
                     self.locals.get(idx as usize).map(Value::view)
@@ -1274,6 +1283,11 @@ impl Interpreter {
             && let Some(cell) = self.capture_topic_element(code, &raw_popped)
         {
             raw_popped = cell;
+        }
+        // An `@`/`%` variable is bound to the object itself, never to the item a
+        // scalar holds it as (`my @z := $x` of an `is Array` object).
+        if marks.bind() && local_name.starts_with(['@', '%']) {
+            raw_popped = raw_popped.into_descalarized();
         }
         let topic_rebind_source_kind =
             if is_rebind && local_name == "_" && self.topic_state.given_topic_depth > 0 {

@@ -124,6 +124,23 @@ impl Registry {
             && self.user_method_overloads(owner, "POPULATE").is_none()
     }
 
+    /// Whether building an object of the class with this MRO calls a
+    /// `POPULATE` the program declared: the class's own, or an inherited method
+    /// when no class nearer than its owner was given the composed submethod.
+    // Cost: O(m) expected, m = the MRO's length.
+    pub(super) fn builds_through_user_populate(&self, mro: &[String]) -> bool {
+        for (level, owner) in mro.iter().enumerate() {
+            if let Some(overloads) = self.user_method_overloads(owner, "POPULATE") {
+                if level == 0 || overloads.iter().any(|def| !def.is_my) {
+                    return true;
+                }
+            } else if self.has_composed_populate(owner) {
+                return false;
+            }
+        }
+        false
+    }
+
     /// Full-table consistency check between [`Self::owner_method_names`](Registry::
     /// owner_method_names) and the `user_candidates` half of `method_entries`:
     /// every indexed name must have a live row and every row with a

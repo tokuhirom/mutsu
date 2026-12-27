@@ -260,8 +260,15 @@ impl Interpreter {
         // fast binder's gate checks it: a supplied value against its
         // precomputed plan, an omitted one by its constant default.
         let named_ok = def.param_defs.iter().enumerate().all(|(idx, pd)| {
-            !pd.named
-                || crate::value::attr_twigil_base(&pd.name).is_some()
+            if !pd.named {
+                return true;
+            }
+            if let Some(plan) = def.plain_named_fast(idx)
+                && crate::vm::vm_named_param_keys::plain_named_admits(pd, plan, args) == Some(true)
+            {
+                return true;
+            }
+            crate::value::attr_twigil_base(&pd.name).is_some()
                 || crate::vm::vm_call_eligibility::named_param_fast_eligible(
                     pd,
                     args,

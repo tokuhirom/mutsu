@@ -30,18 +30,24 @@ impl ExportedType {
     /// the run-time import applies (see `ExportedVar::imported_by`).
     // Cost: O(t * i), t = the type's tags, i = the import's tags.
     pub fn imported_by(&self, import_tags: &[String]) -> bool {
-        if import_tags.iter().any(|t| t == "ALL") {
-            return true;
-        }
-        self.tags.iter().any(|tag| {
-            tag == "MANDATORY"
-                || if import_tags.is_empty() {
-                    tag == "DEFAULT"
-                } else {
-                    import_tags.contains(tag)
-                }
-        })
+        imports(&self.tags, import_tags)
     }
+}
+
+/// Whether a `use` naming `import_tags` imports what is exported under `tags`.
+// Cost: O(t * i), t = the tags, i = the import's tags.
+pub(super) fn imports(tags: &[String], import_tags: &[String]) -> bool {
+    if import_tags.iter().any(|t| t == "ALL") {
+        return true;
+    }
+    tags.iter().any(|tag| {
+        tag == "MANDATORY"
+            || if import_tags.is_empty() {
+                tag == "DEFAULT"
+            } else {
+                import_tags.contains(tag)
+            }
+    })
 }
 
 thread_local! {

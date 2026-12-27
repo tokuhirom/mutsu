@@ -1194,7 +1194,7 @@ impl Interpreter {
             if self.types.routines().functions.contains_key(&fq_sym)
                 && self.dispatch.parse_installed_subs.remove(&fq_sym)
             {
-                self.note_registration_callable_id(&self.current_package(), name);
+                self.note_declared_callable_id(&self.current_package(), name, pass);
                 return Ok(SubRegisterOutcome::Unchanged);
             }
         }
@@ -1235,8 +1235,12 @@ impl Interpreter {
                                 .map(|file| file.as_str())
                 });
             if already_installed {
-                self.note_registration_callable_id(&self.current_package(), name);
-                self.reclone_wrapped_registration(fq_sym);
+                self.note_declared_callable_id(&self.current_package(), name, pass);
+                // The routine the scope's entry installed may be wrapped or
+                // handed out by now: it stays the one.
+                if !pass.entered {
+                    self.reclone_wrapped_registration(fq_sym);
+                }
                 return Ok(SubRegisterOutcome::Unchanged);
             }
         }
@@ -1313,7 +1317,7 @@ impl Interpreter {
                 if !crate::qualified::is_global_name(&pkg) {
                     self.types.mark_my_scoped_routine(fq);
                 }
-                self.note_registration_callable_id(&pkg, name);
+                self.note_declared_callable_id(&pkg, name, pass);
                 return Ok(SubRegisterOutcome::Installed {
                     multi_keys: Vec::new(),
                 });
@@ -1378,7 +1382,7 @@ impl Interpreter {
             // `exec_register_sub_op_in_registry`). Only a signature-less
             // routine's implicit `*@_`/`*%_` comes from the plan.
             let defs = if param_defs.is_empty() {
-                std::sync::Arc::new(metadata.effective_param_defs.clone())
+                std::sync::Arc::new(metadata.implicit_param_defs.clone())
             } else {
                 shared_signature
                     .map(|(_, defs)| (*defs).clone())
@@ -1849,7 +1853,7 @@ impl Interpreter {
                     crate::runtime::cow_table_mut(&mut self.dispatch.registered_stub_decl_sites)
                         .insert((single_key_sym, fp));
                 }
-                self.note_registration_callable_id(&self.current_package(), name);
+                self.note_declared_callable_id(&self.current_package(), name, pass);
                 return Ok(SubRegisterOutcome::Unchanged);
             }
             // When re-registering a hoisted sub with custom traits, skip redeclaration
@@ -1868,7 +1872,7 @@ impl Interpreter {
                 let decl_body_is_empty =
                     metadata.map_or_else(|| body.is_empty(), |m| m.body_is_empty);
                 if decl_body_is_empty && same_signature {
-                    self.note_registration_callable_id(&self.current_package(), name);
+                    self.note_declared_callable_id(&self.current_package(), name, pass);
                     return Ok(SubRegisterOutcome::Unchanged);
                 }
             }
@@ -1941,7 +1945,7 @@ impl Interpreter {
                         .registered_stub_decl_sites
                         .contains(&(single_key_sym, fp))
                 {
-                    self.note_registration_callable_id(&self.current_package(), name);
+                    self.note_declared_callable_id(&self.current_package(), name, pass);
                     return Ok(SubRegisterOutcome::Unchanged);
                 }
                 return Err(RuntimeError::redeclaration_routine(name));
@@ -2093,6 +2097,14 @@ impl Interpreter {
             {
                 def.set_routine_cell(self.dispatch.fresh_clone_cell(altered.routine_cell()));
             }
+            // The same declaration, registered at its scope's entry, is the
+            // same routine: what was done to it since then stays on it.
+            if pass.entered
+                && let Some(entered) = self.types.routines().functions.get(&fq_sym)
+                && self.hoisted_twin_of(entered, &def, multi, restarting_unit).0
+            {
+                def.set_routine_cell(entered.routine_cell().clone());
+            }
             let arc = std::sync::Arc::new(def);
             // Record this declaration's fingerprint so a later re-execution of the
             // same `RegisterSub` site is recognized as an idempotent no-op. Reuse
@@ -2218,7 +2230,7 @@ impl Interpreter {
             let fq = self.current_package_qualified(name).to_string();
             self.types.mark_my_scoped_routine(fq);
         }
-        self.note_registration_callable_id(&self.current_package(), name);
+        self.note_declared_callable_id(&self.current_package(), name, pass);
         if is_method_value_decl {
             // Build from the def just installed so the value carries the
             // plan's bytecode — a `my method foo {...}` used as a wrap

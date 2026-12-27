@@ -135,6 +135,7 @@ mod heredoc_hoist;
 mod heredoc_readers;
 mod heredoc_timing;
 pub use helpers::split_angle_words;
+mod class_body_vars;
 pub mod infix_stopper;
 pub mod later_vars;
 pub(in crate::parser) mod memo;
@@ -563,6 +564,7 @@ pub fn restore_slang_state(
     stmt::simple::set_slang_modes(modes);
     stmt::simple::set_l10n_vocabulary(vocabulary);
 }
+pub(in crate::parser) use stmt::simple::installed_by;
 /// Re-exported crate-wide for the same twin: an imported `constant` may be a
 /// type alias, which only the runtime can tell (#11706).
 pub use stmt::simple::is_imported_value_term;

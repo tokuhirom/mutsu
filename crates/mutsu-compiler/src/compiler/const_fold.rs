@@ -164,6 +164,13 @@ pub fn declares_operator(name: &str) -> bool {
     name.contains("infix:") || name.contains("prefix:") || name.contains("postfix:")
 }
 
+/// How the compiler's tables of constants spell `constant $name`; a sigilless
+/// `constant name` is there as `name`.
+// Cost: O(|name|).
+pub(super) fn scalar_constant_key(name: &str) -> String {
+    format!("${name}")
+}
+
 impl Compiler {
     /// True when this unit may fold. Cheap enough to call per binary expression.
     ///
@@ -320,7 +327,9 @@ impl Compiler {
             // resolved in the BEGIN-time mode, whose result is a *name*, not a
             // value substituted into running code.
             Expr::BareWord(name) => self.lookup_const(name, begin_time).cloned(),
-            Expr::Var(name) if begin_time => self.compile_time_constant(name).cloned(),
+            Expr::Var(name) if begin_time => self
+                .compile_time_constant(&scalar_constant_key(name))
+                .cloned(),
             _ => None,
         }
     }

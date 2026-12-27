@@ -866,9 +866,8 @@ impl Compiler {
                     // too, so the block's value is the assigned one — and that
                     // is exactly what `OpCode::LetBlock` reads to decide whether
                     // the block succeeded (#7646).
-                    Stmt::Let { name, .. } => {
-                        let name = name.clone();
-                        self.compile_let_stmt_as_value(stmt, &name);
+                    Stmt::Let { .. } | Stmt::TempMethodAssign { .. } => {
+                        self.compile_let_stmt_as_value(stmt);
                         self.pop_dynamic_scope_lexical(saved);
                         return;
                     }

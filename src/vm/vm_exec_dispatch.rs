@@ -1268,6 +1268,14 @@ impl Interpreter {
                 // is stripped.
                 let bind_source_slot = raw_val.varref_slot();
                 let (raw_val, bind_source) = match raw_val.as_varref() {
+                    // `$x := my $ = 4` binds the anonymous container itself, as
+                    // `SetLocal` does.
+                    Some((source_name, inner, _))
+                        if source_name.as_str().starts_with("__ANON_STATE") =>
+                    {
+                        let held = inner.clone();
+                        (self.anon_state_cell(source_name.as_str(), held), None)
+                    }
                     Some((source_name, inner, _)) => (inner.clone(), Some(source_name.resolve())),
                     None => (raw_val, None),
                 };
@@ -4786,6 +4794,7 @@ impl Interpreter {
             }
             // Cost: see `Interpreter::list_assign_source`.
             OpCode::ListAssignRhs => {
+                self.fetch_proxy_on_stack(0)?;
                 let val = self.stack.pop().unwrap_or(Value::NIL);
                 let val = self.list_assign_source(val)?;
                 self.stack.push(val);
@@ -7732,7 +7741,13 @@ impl Interpreter {
                     return Err(self.assignment_ro_error_for(held));
                 }
                 let assigning = code.compound_store_at(*ip).is_some();
-                self.exec_hyper_op(*op, *dwim_left, *dwim_right, assigning)?;
+                if self.hyper_names_operand(code, *ip) {
+                    self.at_operand_site(code, *ip, |vm| {
+                        vm.exec_hyper_op(*op, *dwim_left, *dwim_right, assigning)
+                    })?;
+                } else {
+                    self.exec_hyper_op(*op, *dwim_left, *dwim_right, assigning)?;
+                }
                 *ip += 1;
             }
 
