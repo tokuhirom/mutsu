@@ -19,6 +19,13 @@ pub fn is_method_sub_form_mark(name: &str) -> bool {
     declarator_of_mark(name).is_some()
 }
 
+/// Whether `stmt` is the sub form of a method.
+// Cost: O(t), t = traits of the declaration.
+pub fn is_sub_form(stmt: &Stmt) -> bool {
+    matches!(stmt, Stmt::SubDecl { custom_traits, .. }
+        if custom_traits.iter().any(|(name, _)| is_method_sub_form_mark(name)))
+}
+
 /// The declarator the mark `name` stands for; `None` for any other trait.
 // Cost: O(1).
 pub fn declarator_of_mark(name: &str) -> Option<RoutineDeclarator> {
