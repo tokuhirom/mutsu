@@ -1,4 +1,5 @@
 use super::*;
+use crate::parser::expr::precedence::brace_goal::with_comma_goal;
 
 pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
     let sigil = input.as_bytes().first().copied().unwrap_or(0);
@@ -157,36 +158,6 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
     // after it (`$n = $n.abs if $n.WHAT`) take their own ranges.
     crate::parser::primary::note_origin(input, after_var, &written_target(&var_expr));
 
-    // Mutating method compound assignment: $x.m += expr
-    if let Some(after_dot) = rest.strip_prefix('.')
-        && !after_dot.starts_with('=')
-    {
-        let (after_name, method_name) = take_while1(after_dot, |c: char| {
-            c.is_alphanumeric() || c == '_' || c == '-'
-        })?;
-        let method_name = method_name.to_string();
-        let (after_name, _) = ws(after_name)?;
-        if let Some((after_op, op)) = parse_compound_assign_op(after_name) {
-            let (after_op, _) = ws(after_op)?;
-            let (rest, rhs) = parse_assign_expr_or_comma(after_op)?;
-            let source_target = Expr::MethodCall {
-                target: Box::new(var_expr.clone()),
-                name: Symbol::intern(&method_name),
-                args: Vec::new(),
-                modifier: None,
-                quoted: false,
-                sugar: false,
-            };
-            let stmt = super::written_compound_assignment_stmt(
-                source_target,
-                op,
-                crate::ast::parsed::CompoundMeta::Plain,
-                rhs,
-            )?;
-            return parse_statement_modifier(rest, stmt);
-        }
-    }
-
     // Meta-op assignment: @a [X+]= @b → @a = @a X+ @b
     // Also handles reduction assignment: $x [+]= 6 → $x += 6
     if let Some((after_eq, meta, op)) = parse_bracket_meta_assign_op(rest) {
@@ -344,23 +315,29 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
         // compound assignment has item-assignment precedence: `$x += 1, 2` is
         // `($x += 1), 2`. That is a comma-list statement, which the
         // expression grammar builds (#9566) -- so decline here.
+        // Every parse of the source has the same goal, or a `BEGIN` in it would
+        // run again.
+        let ends_at_comma = sigil == b'$' && !matches!(op, CompoundAssignOp::Comma);
         if !matches!(op, CompoundAssignOp::Comma)
-            && let Ok((after_item, _)) = crate::parser::expr::item_level_expr(rest)
+            && let Ok((after_item, _)) =
+                with_goal(ends_at_comma, || crate::parser::expr::item_level_expr(rest))
             && let Ok((after_ws, _)) = ws(after_item)
             && after_ws.starts_with(',')
             && !after_ws.starts_with(",,")
         {
             return Err(PError::expected("assignment"));
         }
-        let (rest, rhs) =
-            parse_assign_expr_or_comma_no_word_logical(rest).map_err(|err| PError {
-                messages: merge_expected_messages(
-                    "expected right-hand expression after compound assignment",
-                    &err.messages,
-                ),
-                remaining_len: err.remaining_len.or(Some(rest.len())),
-                exception: err.exception,
-            })?;
+        let (rest, rhs) = with_goal(ends_at_comma, || {
+            parse_assign_expr_or_comma_no_word_logical(rest)
+        })
+        .map_err(|err| PError {
+            messages: merge_expected_messages(
+                "expected right-hand expression after compound assignment",
+                &err.messages,
+            ),
+            remaining_len: err.remaining_len.or(Some(rest.len())),
+            exception: err.exception,
+        })?;
         // Use the sigil-appropriate lvalue expression so `%h ,= %g` / `@a ,= 3`
         // read the current container as a Hash/Array (not a scalar `Var("%h")`),
         // giving the comma operator the two containers to merge/append.
@@ -602,8 +579,9 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
     {
         let rhs_rest = rest[1..].trim_start();
         if rhs_rest.starts_with('"') || rhs_rest.starts_with('\'') {
-            return Err(PError::fatal(
+            return Err(PError::fatal_at(
                 "X::Syntax::Perl5Var: Unsupported use of $/ variable; in Raku please use the filehandle's .nl-in attribute".to_string(),
+                after_var,
             ));
         }
     }
@@ -973,4 +951,14 @@ fn dot_assign_stmt(name: String, method_call: Expr) -> Stmt {
         crate::rakuast::dotty_assign::dot_assign_target(&name),
         method_call,
     ))
+}
+
+/// Run `parse` over a source that a comma ends, if it `ends_at_comma`.
+// Cost: O(1) besides `parse`.
+fn with_goal<T>(ends_at_comma: bool, parse: impl FnOnce() -> T) -> T {
+    if ends_at_comma {
+        with_comma_goal(true, parse)
+    } else {
+        parse()
+    }
 }

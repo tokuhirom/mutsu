@@ -348,6 +348,8 @@ impl Interpreter {
             && self.user_infix_override(op_name)
             && self.has_multi_function_cached(op_name)
         {
+            // Candidates that tie are X::Multi::Ambiguous.
+            self.resolve_function_with_types(op_name, &call_args)?;
             return Err(self.multi_no_match_error(op_name, &call_args));
         }
         // A user `proto sub infix:<op>` with no candidate: the operator parsed

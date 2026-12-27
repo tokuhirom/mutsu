@@ -7,6 +7,7 @@ use super::helpers::{
 };
 use super::parse_statement_modifier;
 use crate::ast::{Expr, Stmt};
+use crate::parser::fat_arrow::FatArrow;
 use crate::parser::stmt::assign::parse_feed_operand;
 use crate::symbol::Symbol;
 
@@ -18,7 +19,7 @@ pub(in crate::parser::stmt) fn constant_decl(input: &str) -> PResult<'_, Stmt> {
         keyword("constant", input).ok_or_else(|| PError::expected("constant declaration"))?;
     let (rest, _) = ws1(rest)?;
     // `constant => 3` is a pair.
-    if rest.starts_with("=>") {
+    if rest.starts_with_fat_arrow() {
         return Err(PError::expected("a constant's name"));
     }
     // `constant ($a, $b) = ...` is a syntax error (X::Syntax::Missing)
@@ -431,6 +432,7 @@ pub(super) fn subset_decl_scoped(input: &str, is_my: bool) -> PResult<'_, Stmt> 
     let name_start = rest;
     let (rest, name) = crate::parser::stmt::sub::declared_or_known_name(rest)?;
     crate::parser::stmt::class::refuse_pseudo_package(&name, "subset name")?;
+    let is_my = is_my || super::super::simple::hides_used_type(&name);
     let mut spans = crate::ast::parsed::TypeDeclSpans {
         name: crate::parser::primary::source_span(name_start, rest),
         ..Default::default()

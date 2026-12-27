@@ -68,7 +68,7 @@ pub(super) fn require_proto_body_boundary(rest: &str) -> Result<(), PError> {
 }
 
 /// The error for text after a block's `}`; `rest` starts just after the brace.
-pub(super) fn missing_block_separator(rest: &str) -> PError {
+pub(in crate::parser) fn missing_block_separator(rest: &str) -> PError {
     PError::fatal_at(
         "X::Syntax::Confused: Strange text after block (missing semicolon or comma?)".to_string(),
         rest,
@@ -88,7 +88,7 @@ pub(super) fn text_after_block(rest: &str) -> PError {
 
 /// `consumed`, the text of a statement, without the comments and Pod after it.
 // Cost: O(1) amortized.
-pub(super) fn without_trailing_pod(consumed: &str) -> &str {
+pub(in crate::parser) fn without_trailing_pod(consumed: &str) -> &str {
     let end = consumed.as_ptr() as usize + consumed.len();
     crate::parser::primary::trivia_runs::start_of_run_ending_at(end)
         .and_then(|start| start.checked_sub(consumed.as_ptr() as usize))
@@ -206,7 +206,7 @@ pub(super) fn routine_decl_continuation_follows(stmt: &Stmt, rest: &str, next: &
 }
 
 /// The characters that end a line, and with it a statement after a block.
-pub(super) const LINE_ENDS: [char; 7] = [
+pub(in crate::parser) const LINE_ENDS: [char; 7] = [
     '\n', '\r', '\u{000b}', '\u{000c}', '\u{0085}', '\u{2028}', '\u{2029}',
 ];
 

@@ -1103,6 +1103,7 @@ mod block_lexical_routines;
 mod block_lexical_types;
 mod block_lexsubs;
 mod block_operator_sets;
+mod body_constants;
 pub mod body_scans;
 mod call_arg_index_assign;
 pub mod compile_inputs;
@@ -1767,7 +1768,7 @@ pub struct Compiler {
     /// code declares in another chunk, as spelled. This chunk must not take an
     /// outer constant of the same name for one of them
     /// (`Compiler::type_body_constant`).
-    pub type_body_constants: std::sync::Arc<HashMap<String, package_runtime_body::BodyConstant>>,
+    pub type_body_constants: std::sync::Arc<HashMap<String, body_constants::BodyConstant>>,
     /// The `my` lexicals a class or package body declares at its top level,
     /// in `VarDecl` naming (`x`, `@a`). A class-body statement compiles in a
     /// chunk of its own, and the run-time part of a body the BEGIN prologue
@@ -3311,15 +3312,15 @@ impl Compiler {
         }
     }
 
-    /// Whether `my @name := expr` binds `@name` to the value held in a Scalar
+    /// Whether `@name := expr` or `%name := expr` binds the name to the value held in a Scalar
     /// container rather than aliasing that container: the RHS is a `$`
     /// variable or a single array element (`@a[0]`, `@a[*-1]`). The `@` name
     /// then holds the Array itself, so a later `$s = [..]` / `@a[0] = [..]`
     /// replaces the container's content without touching `@name`, and
     /// `@a[0] =:= @name` is False (rakudo). A slice (`@a[1,2]`) and an index
     /// whose arity is only known at run time keep the element-aliasing route.
-    fn array_bind_takes_item_value(name: &str, expr: &Expr) -> bool {
-        if !name.starts_with('@') {
+    fn aggregate_bind_takes_item_value(name: &str, expr: &Expr) -> bool {
+        if !name.starts_with(['@', '%']) {
             return false;
         }
         match expr {
@@ -4325,7 +4326,7 @@ impl Compiler {
         sub.topic_is_outer |= self.topic_is_outer;
         sub.in_eval_lineage |= self.in_eval_lineage;
         sub.outside_eval_names.clone_from(&self.outside_eval_names);
-        sub.type_body_constants = self.visible_type_body_constants();
+        sub.type_body_constants = self.type_body_constants_of_chunk();
         self.inherit_imported_terms(sub);
         sub.outer_write_names = std::sync::Arc::clone(&self.outer_write_names);
         sub.caller_scope_names = std::sync::Arc::clone(&self.caller_scope_names);
@@ -5971,14 +5972,18 @@ impl Compiler {
     /// which arguments are native values (#23866).
     // Cost: O(n), n = AST nodes of the arguments.
     fn add_typed_arg_sources_constant(&mut self, args: &[Expr]) -> Option<u32> {
-        self.add_arg_sources(args, true)
+        self.add_arg_sources(args, native_args::NativeNotes::Values)
     }
 
     fn add_arg_sources_constant(&mut self, args: &[Expr]) -> Option<u32> {
-        self.add_arg_sources(args, false)
+        self.add_arg_sources(args, native_args::NativeNotes::None)
     }
 
-    fn add_arg_sources(&mut self, args: &[Expr], native_values: bool) -> Option<u32> {
+    fn add_arg_sources(&mut self, args: &[Expr], notes: native_args::NativeNotes) -> Option<u32> {
+        let native_values = notes != native_args::NativeNotes::None;
+        let native_literal = (notes == native_args::NativeNotes::ValuesAndLiteral)
+            .then(|| self.literal_beside_native(args))
+            .flatten();
         let mut entries = Vec::with_capacity(args.len());
         // `f(:$x, y => 1)`: the call as a whole passes no bare named arguments
         // (`BareArgs::named`), so each one that is bare says so itself.
@@ -5991,7 +5996,7 @@ impl Compiler {
                 }
             ) && !self.is_bare_named_arg(arg)
         });
-        for arg in args {
+        for (position, arg) in args.iter().enumerate() {
             if Self::is_slip_interpolation_arg(arg) {
                 // ADR-0054 S1/S2 (third entry shape): a `|EXPR` position
                 // spreads into zero or more runtime arguments, so it carries
@@ -6045,7 +6050,11 @@ impl Compiler {
             let is_named =
                 Self::is_named_arg_expr(arg) && Self::callsite_line_marker_const(arg).is_none();
             // `[TYPE, source]` is an argument known to be a native value.
-            let source = match self.native_arg_type(arg) {
+            let native = match native_literal {
+                Some((at, native)) if at == position => Some(native),
+                _ => self.native_arg_type(arg),
+            };
+            let source = match native {
                 Some(native) if native_values && !is_named => {
                     Value::array(vec![Value::str_from(native), source])
                 }

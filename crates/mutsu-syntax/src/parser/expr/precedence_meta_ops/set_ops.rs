@@ -115,11 +115,11 @@ fn parse_set_op_plain(input: &str) -> Option<(TokenKind, usize)> {
         Some((TokenKind::Ident("⊅".to_string()), '⊅'.len_utf8()))
     } else if input.starts_with("(elem)") {
         Some((TokenKind::SetElem, 6))
-    } else if input.starts_with('∈') {
+    } else if input.starts_with(['∈', '∊']) {
         Some((TokenKind::SetElem, '∈'.len_utf8()))
     } else if input.starts_with("(cont)") {
         Some((TokenKind::SetCont, 6))
-    } else if input.starts_with('∋') {
+    } else if input.starts_with(['∋', '∍']) {
         Some((TokenKind::SetCont, '∋'.len_utf8()))
     } else {
         None
@@ -148,6 +148,13 @@ fn parse_set_op_plain(input: &str) -> Option<(TokenKind, usize)> {
 /// the negation applies per eigenstate; the `!` meta-prefix instead negates the
 /// collapsed Bool.
 fn parse_negated_set_op(input: &str) -> Option<(TokenKind, usize, bool)> {
+    if input.starts_with('[') {
+        // `1 [∉] $s`, `1 [!(elem)] $s`.
+        return crate::parser::expr::operators::bracketed_op(input, |inner| {
+            parse_negated_set_op(inner).map(|(tok, len, threaded)| ((tok, threaded), len))
+        })
+        .map(|((tok, threaded), len)| (tok, len, threaded));
+    }
     if let Some(rest) = input.strip_prefix('!') {
         let (tok, len) = parse_set_op(rest)?;
         if !is_iffy_set_op(&tok) {
@@ -261,7 +268,7 @@ pub fn set_relation_tail<'a>(
                 r.len(),
             )
         })?;
-        let written = &op_text[..len];
+        let written = op_text[..len].trim_start_matches('[').trim_end_matches(']');
         let l = left.take().expect("left operand");
         *left = Some(Expr::spelled(
             Expr::Unary {

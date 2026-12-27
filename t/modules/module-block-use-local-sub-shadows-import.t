@@ -1,16 +1,18 @@
 use Test;
 use lib 't/lib';
 
-# A sub the scope declares itself wins over an import of the same name, in a
-# block as at the top level (Rakudo reports a redeclaration; mutsu has always
-# let the local sub win), for a bare call.
+# A sub declared in a block inside the one of the `use` wins over the import,
+# for a bare call.
 
-plan 2;
+plan 3;
 
 {
     use Issue8214ImportShadow <shadowed>;
-    sub shadowed() { "local" }
-    is shadowed(), "local", 'a local sub shadows a sub EXPORT import in a block';
+    {
+        sub shadowed() { "local" }
+        is shadowed(), "local", 'an inner sub shadows a sub EXPORT import';
+    }
+    is shadowed(), "imported", 'outside of its block the import is back';
 }
 
 {

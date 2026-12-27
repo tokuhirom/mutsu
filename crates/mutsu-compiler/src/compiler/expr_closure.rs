@@ -809,8 +809,9 @@ impl Compiler {
         }
         if outer_positional
             && !matches!(value, Expr::IndexBindValue(_))
-            && let Some(cells) =
-                self.core_list_cells(target, super::list_item_cells::containers_source)
+            && let Some(cells) = self
+                .core_list_cells(target, super::list_item_cells::containers_source)
+                .or_else(|| self.core_list_cells(target, super::list_item_cells::sorted_copies))
         {
             self.compile_expr_index_assign(&cells, index, value, outer_positional, spelling);
             return;

@@ -321,6 +321,7 @@ impl Compiler {
         }
         self.enclosing_imported_terms
             .extend(origin.type_term_names.iter().cloned());
+        self.seed_constants_over_terms(&origin.constants_over_terms);
         self.seed_eval_code_vars_from(origin);
         // A `&name` of an enclosing scope hides an imported routine of that
         // name here as it did in `origin` (#23665).

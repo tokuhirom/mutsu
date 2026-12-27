@@ -1,4 +1,5 @@
 use crate::ast::Expr;
+use crate::parser::expr::precedence::brace_goal::with_comma_goal;
 use crate::parser::helpers::ws;
 use crate::parser::parse_result::{PResult, parse_char};
 use crate::symbol::Symbol;
@@ -91,7 +92,7 @@ pub fn parse_bracket_indices_inner(input: &str) -> PResult<'_, ParsedBracketInde
     // A subscript holds a `semilist`, whose statements are numbered for `use trace`.
     let semilist = crate::parser::stmt::trace::semilist_open(input);
     let result = crate::parser::unclosed::inside(crate::parser::unclosed::SUBSCRIPT, input, || {
-        parse_bracket_indices_body(input)
+        with_comma_goal(false, || parse_bracket_indices_body(input))
     });
     match (&result, semilist) {
         (Ok((rest, _)), Some(list)) => list.close_at(ws(rest).map_or(rest, |(r, _)| r)),

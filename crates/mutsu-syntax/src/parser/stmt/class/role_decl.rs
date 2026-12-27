@@ -518,7 +518,7 @@ fn role_decl_parts<'a>(input: &'a str, kw: &str, as_term: bool) -> PResult<'a, S
         export_tags,
         body,
         is_rw: role_is_rw,
-        is_lexical: false,
+        is_lexical: super::super::simple::hides_used_type(&name),
         language_version: super::super::simple::current_language_version(),
         custom_traits,
         decl_id: crate::ast::next_class_decl_id(),

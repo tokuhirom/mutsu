@@ -7075,6 +7075,11 @@ pub struct EvalScope {
     /// The terms among [`Self::names`] that name a type there, sorted: an
     /// imported role, a `constant` of a type (`Compiler::bareword_names_type`).
     pub type_terms: Vec<String>,
+    /// The words that name a type there which hides a sigilless term of an
+    /// outer scope, sorted (`Compiler::types_over_terms`).
+    pub types_over_terms: Vec<String>,
+    /// As `CompiledCode::constants_over_terms`, there.
+    pub constants_over_terms: Vec<(String, String)>,
     /// The native types' names (`int8`) that mean a type of the program's own
     /// there, sorted (`Compiler::own_native_named_types`).
     pub own_native_names: Vec<String>,
@@ -9937,6 +9942,10 @@ pub struct CompiledCode {
     /// not as terms holding a value: `Pointer[$_]` parameterizes the type
     /// (#23159).
     pub type_term_names: std::collections::HashSet<String>,
+    /// `(word, qualified name)` of each `our` constant of a package or type
+    /// body around this closure that hides a sigilless term of an outer scope,
+    /// sorted. A recompile of the body finds the outer term by the word.
+    pub constants_over_terms: Vec<(String, String)>,
     /// For each scope this chunk calls `EVAL` in, the sorted names of the
     /// lexicals the static scopes around the call declare, including those
     /// declared later in the source (#10511):
@@ -10237,6 +10246,11 @@ pub struct CompiledCode {
     /// path alone -- the "Use of uninitialized value $x of type Any in numeric
     /// context" warning names the variable the way rakudo's does (#9359).
     pub numeric_operand_names: Vec<(u32, [Option<Symbol>; 2])>,
+    /// The divisions (`div`, `%`, `%%`, `!%%`, also in an assignment) of
+    /// two native integers, by op index, sorted: one by zero dies at once
+    /// ("Division by zero"), where that of `Int`s answers a Failure. Read only
+    /// when an op made a Failure.
+    pub native_divisions: Vec<u32>,
     /// The rakudo spelling (`$x`, `%h{'k'}`, `@a[3]`) of each part of a string
     /// interpolation, keyed by the index of its [`OpCode::StringConcat`] in
     /// [`Self::ops`] and sorted by it. Recorded only when some part is a plain
@@ -11538,6 +11552,7 @@ impl CompiledCode {
             captures_own_declaration: Vec::new(),
             outer_code_var_names: std::collections::HashSet::new(),
             type_term_names: std::collections::HashSet::new(),
+            constants_over_terms: Vec::new(),
             eval_scopes: Vec::new(),
             eval_routine_scoped_names: Vec::new(),
             unscoped_amp_reads: Vec::new(),
@@ -11567,6 +11582,7 @@ impl CompiledCode {
             rebound_free_names: Vec::new(),
             outer_captures: Vec::new(),
             numeric_operand_names: Vec::new(),
+            native_divisions: Vec::new(),
             interp_part_names: Vec::new(),
             free_var_rebinds: Vec::new(),
             static_info: None,

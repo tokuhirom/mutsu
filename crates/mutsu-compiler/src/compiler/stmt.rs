@@ -1087,13 +1087,7 @@ impl Compiler {
                 }
                 // A member of `my ($*x, @*y)` has the twigil but not the flag.
                 let is_dynamic = &(*is_dynamic || super::body_scans::has_dynamic_twigil(name));
-                let cells = self.core_list_cells(expr, |list| {
-                    super::list_item_cells::stored_containers(
-                        name,
-                        bind.is_some() || marks.bound,
-                        list,
-                    )
-                });
+                let cells = self.stored_source(name, bind.is_some() || marks.bound, expr);
                 let expr = cells.as_ref().unwrap_or(expr);
                 // ADR-19656: `my &f` declares the routine name `f` too.
                 if let Some(routine) = name.strip_prefix('&') {
@@ -1779,7 +1773,7 @@ impl Compiler {
                     let idx = self.code.add_constant(Value::str(qualified));
                     self.code.emit(OpCode::GetOurVar(idx));
                 } else if bind_vardecl
-                    && !Self::array_bind_takes_item_value(name, expr)
+                    && !Self::aggregate_bind_takes_item_value(name, expr)
                     && (!name.starts_with('@') && !name.starts_with('%')
                         || Self::is_simple_var_expr(expr)
                         // `my @slice := @array[1,2]` (an `@`-sigil bind to an
@@ -2546,13 +2540,7 @@ impl Compiler {
                 // parameter, the reserved `$self` lexical key names that
                 // parameter (which binds `"self"`).
                 let name = &name.to_string();
-                let cells = self.core_list_cells(expr, |list| {
-                    super::list_item_cells::stored_containers(
-                        name,
-                        matches!(op, AssignOp::Bind),
-                        list,
-                    )
-                });
+                let cells = self.stored_source(name, matches!(op, AssignOp::Bind), expr);
                 let expr = cells.as_ref().unwrap_or(expr);
                 self.note_copied_list(name, matches!(op, AssignOp::Bind), expr);
                 if matches!(op, AssignOp::Assign) && self.compile_scope_name_store(name, expr) {
@@ -2784,6 +2772,10 @@ impl Compiler {
                         self.raw_list_elem_terminal = saved_raw;
                         self.scalar_bind_autovivify = false;
                         self.bind_terminal = false;
+                    } else if Self::aggregate_bind_takes_item_value(effective_name, expr) {
+                        // `@a := $x` binds the array `$x` holds, so a later
+                        // assignment to `$x` leaves `@a` alone.
+                        self.compile_expr(expr);
                     } else if let Expr::BareWord(word) = expr
                         && !self.bareword_denotes_variable(word)
                     {
@@ -4445,11 +4437,13 @@ impl Compiler {
                     let saved_fatalize_calls = self.fatalize_calls;
                     self.enter_fatal_scope(body);
                     let outer_split = std::mem::take(&mut self.package_body_split);
+                    let outer_constants = self.enter_package_body_constants(body);
                     self.hoist_sub_decls(body, true);
                     self.hoist_type_decl_shells(body);
                     self.compile_package_body_stmts(body, has_handler);
                     self.fatalize_calls = saved_fatalize_calls;
                     self.fatal_pragma_cancelled = saved_fatal_cancelled;
+                    self.type_body_constants = outer_constants;
                     self.package_body_level = outer_level;
                     self.package_body_split = outer_split;
                     let own_my = self.scope_my_beside_our();

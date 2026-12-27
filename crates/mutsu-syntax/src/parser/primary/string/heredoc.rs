@@ -301,7 +301,8 @@ fn heredoc_terminator_missing(delimiter: &str) -> PError {
             ),
         ],
     );
-    PError::fatal_with_exception(message, Box::new(exception))
+    // Rakudo has looked for it up to the end of the source.
+    PError::fatal_with_exception_at(message, Box::new(exception), "")
 }
 
 /// The terminator line of a heredoc body, from its indentation through the

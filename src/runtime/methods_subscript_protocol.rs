@@ -239,7 +239,8 @@ impl crate::runtime::Interpreter {
                 let step =
                     match self.call_method_with_values(target.clone(), "AT-POS", vec![(*first).clone()])
                     {
-                        Ok(step) => step,
+                        // The element's container is read through.
+                        Ok(step) => step.into_deref(),
                         Err(error) => return Some(Err(error)),
                     };
                 if crate::runtime::types::is_failure_value(&step) {

@@ -6,6 +6,16 @@ pub fn parse_custom_infix_word(input: &str) -> Option<(String, usize)> {
     if crate::parser::stmt_ending_brace::infix_barred_by_stmt_ending_brace(input) {
         return None;
     }
+    // A declared infix in brackets (`1 [cat] 2`) is that infix, at its level.
+    if input.starts_with('[') {
+        if !crate::parser::expr::any_user_infix() {
+            return None;
+        }
+        return crate::parser::expr::operators::bracketed_op(input, |inner| {
+            parse_custom_infix_word(inner)
+                .filter(|(name, _)| crate::parser::stmt::simple::is_user_defined_infix(name))
+        });
+    }
     // L10N infix entries are aliases of the canonical operator name. The
     // dedicated precedence parsers consume built-ins first; this fallback is
     // for list-level operators such as `minmax` and set-style names that do
@@ -104,6 +114,9 @@ pub fn parse_flipflop_infix(input: &str) -> Option<(String, usize)> {
         )
     {
         return Some((canonical, len));
+    }
+    if input.starts_with('[') {
+        return crate::parser::expr::operators::bracketed_op(input, parse_flipflop_infix);
     }
     const OPS: &[&str] = &["^fff^", "^fff", "fff^", "fff", "^ff^", "^ff", "ff^", "ff"];
     for op in OPS {

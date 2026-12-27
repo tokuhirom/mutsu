@@ -18,6 +18,7 @@
 
 use crate::ast::{ControlFlowKind, Expr};
 use crate::parser::expr::{expression, term_expr};
+use crate::parser::fat_arrow::FatArrow;
 use crate::parser::helpers::ws;
 use crate::parser::parse_result::{PError, PResult, parse_char};
 use crate::symbol::Symbol;
@@ -39,6 +40,7 @@ pub(in crate::parser) fn control_flow_slip_args(input: &str) -> PResult<'_, Opti
 /// `last VALUE`. An empty `next()` stays the plain control flow term (the
 /// caller's ordinary path), as does every other form.
 pub(super) fn loop_control_call_form<'a>(name: &str, input: &'a str) -> PResult<'a, Option<Expr>> {
+    super::infix_after_listop::refuse_spaced_comma(input)?;
     if let (rest, Some(slip)) = control_flow_slip_args(input)? {
         return Ok((rest, Some(loop_control_call(name, vec![slip]))));
     }
@@ -117,7 +119,7 @@ fn starts_with_v6e_bareword_value(input: &str) -> bool {
     };
     !crate::parser::helpers::is_loop_label_name(&word)
         && !crate::parser::primary::ident::predicates::is_infix_word_op(&word)
-        && !rest.trim_start().starts_with("=>")
+        && !rest.trim_start().starts_with_fat_arrow()
 }
 
 /// `-1`, `+$x`, `!$ok`, `~$s`, `?$v`: a symbolic prefix operator directly

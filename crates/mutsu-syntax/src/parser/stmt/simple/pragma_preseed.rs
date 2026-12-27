@@ -512,6 +512,50 @@ pub fn register_imported_type(name: &str) {
     });
 }
 
+/// Note that a `use` of `module` with `tags` stands in the current scope.
+// Cost: O(n), n = the names of the module.
+pub(super) fn note_used_types(module: &str, tags: Option<&[String]>) {
+    let installed = super::installed_by(module, Some(tags.unwrap_or_default()));
+    let types = installed.into_iter().map(|installed| installed.name);
+    SCOPES.with(|s| {
+        if let Some(current) = s.borrow_mut().last_mut() {
+            let types = types.filter(|name| !name.starts_with(['$', '@', '%', '&']));
+            current.used_types.extend(types);
+        }
+    });
+}
+
+/// Whether the current scope, which is in no package, declares its type `name`
+/// beside one of that name that a `use` imports into a scope around it. The
+/// run time finds an `our` type of `GLOBAL` and an import by the same bare
+/// name, so such a declaration gets a storage name of its own, as a `my` one.
+/// It is then no member of `GLOBAL::`, which the import keeps from being named
+/// without the qualifier anyway.
+// Cost: O(s), s = open scopes.
+pub fn hides_used_type(name: &str) -> bool {
+    if name.contains("::") || current_package_prefix().is_some() {
+        return false;
+    }
+    SCOPES.with(|s| match s.borrow().as_slice() {
+        [outer @ .., current] => {
+            !current.used_types.contains(name)
+                && outer.iter().any(|scope| scope.used_types.contains(name))
+        }
+        [] => false,
+    })
+}
+
+/// Whether a `use` at the unit's own level imports the type `name`.
+// Cost: O(1) expected.
+pub fn unit_uses_type(name: &str) -> bool {
+    SCOPES.with(|s| {
+        let scopes = s.borrow();
+        scopes
+            .first()
+            .is_some_and(|unit| unit.used_types.contains(name))
+    })
+}
+
 /// Register an enum type name harvested from a `use`d module. Keep the
 /// spelling verbatim: module scans already compose nested declarations before
 /// replaying them into the importing scope.

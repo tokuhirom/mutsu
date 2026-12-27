@@ -18,6 +18,7 @@ mod call_args;
 mod error_place;
 mod lit;
 mod open_walk;
+mod quoted_terms;
 mod rakuast_adverbs;
 mod scan;
 pub(in crate::parser) mod solitary_modifier;

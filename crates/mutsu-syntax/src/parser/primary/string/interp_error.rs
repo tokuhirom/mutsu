@@ -24,16 +24,18 @@ pub(super) fn refuse(error: PError) {
     });
 }
 
-/// File rakudo's "Two terms in a row" when `leftover`, the text after the
-/// expression of a subscript or a `$( … )`, is another term.
-// Cost: O(n), n = the leading whitespace.
-pub(super) fn refuse_second_term(leftover: &str) {
-    let leftover = leftover.trim_start();
-    if leftover.starts_with(|c: char| c.is_alphanumeric() || matches!(c, '$' | '@' | '\'' | '"')) {
-        refuse(PError::fatal(
-            "X::Syntax::Confused: Two terms in a row".to_string(),
-        ));
+/// File what is wrong in the brackets that `text` starts with (`(1 +)`,
+/// `(1 2)`), and answer whether something is.
+// Cost: O(n), n = length of the text up to the mistake.
+pub(super) fn refuse_brackets(text: &str) -> bool {
+    let error = text
+        .strip_prefix(['(', '[', '{'])
+        .and_then(crate::parser::broken_list::error_in);
+    let wrong = error.is_some();
+    if let Some(error) = error {
+        refuse(error);
     }
+    wrong
 }
 
 /// File the failure to read the subscript `text` starts with: its own compile
@@ -42,6 +44,8 @@ pub(super) fn refuse_second_term(leftover: &str) {
 pub(super) fn refuse_subscript(error: PError, text: &str) {
     refuse(if error.is_fatal() {
         error
+    } else if refuse_brackets(text) {
+        return;
     } else {
         let goal = if text.starts_with('[') { "']'" } else { "'}'" };
         crate::parser::primary::container::fail_goal_error_at("subscript", goal, Some(text))
@@ -84,6 +88,9 @@ pub fn interpolate_var<'a>(
     parts: &mut Vec<Expr>,
     current: &mut String,
 ) -> Result<Option<&'a str>, PError> {
+    if let Some(error) = crate::parser::primary::var::perl5_var_in_string(rest) {
+        return Err(error);
+    }
     let outer = REFUSED.take();
     let read = try_interpolate_var(rest, parts, current);
     match REFUSED.replace(outer) {

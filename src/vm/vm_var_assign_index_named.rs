@@ -7304,6 +7304,25 @@ hash.insert(
         {
             return Err(RuntimeError::bind_lhs());
         }
+        // `@a.squish[1] = 7`: a Seq that is pulled one element at a time is
+        // pulled up to the element that is written.
+        if is_positional
+            && !Self::is_bind_index_value(&raw_val)
+            && Self::is_gather_seq(&target)
+            && let Some(position) = crate::vm::vm_var_multidim_helpers::index_to_usize(&idx)
+        {
+            let at = Value::int(position as i64);
+            self.pull_pos_method_gather_prefix(&target, "AT-POS", &[at])?;
+            let element = target
+                .as_list_items()
+                .and_then(|items| items.get(position).cloned())
+                .unwrap_or(Value::NIL);
+            let stored = self
+                .assign_lvalue_container(&element, Self::itemize_value(raw_val))
+                .unwrap_or_else(|| Err(RuntimeError::assignment_ro_value(element)))?;
+            self.stack.push(stored);
+            return Ok(());
+        }
         if is_positional
             && !Self::is_bind_index_value(&raw_val)
             && let Some(stored) = self.store_list_slice(&target, &idx, &raw_val)?

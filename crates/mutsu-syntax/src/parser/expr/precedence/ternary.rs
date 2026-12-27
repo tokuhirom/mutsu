@@ -150,14 +150,14 @@ pub fn ternary_missing_bang_bang_error(
     remaining_len: usize,
 ) -> PError {
     if residual.starts_with("::") && !residual.starts_with("::=") {
-        return conditional_second_part_invalid_error("::");
+        return conditional_second_part_invalid_error("::").or_at(residual);
     }
     if let Ok((rest, _)) = colonpair_expr(residual) {
         let spelled = &residual[..residual.len() - rest.len()];
-        return conditional_precedence_too_loose_error(spelled);
+        return conditional_precedence_too_loose_error(spelled).or_at(residual);
     }
     if residual.starts_with(':') && !residual.starts_with(":=") {
-        return conditional_second_part_invalid_error(":");
+        return conditional_second_part_invalid_error(":").or_at(residual);
     }
     missing_second_part(residual, err, remaining_len)
 }
