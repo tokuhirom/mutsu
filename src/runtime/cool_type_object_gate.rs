@@ -338,6 +338,11 @@ impl Interpreter {
             return Some(Err(allomorph_refusal(name.as_str(), method)));
         }
         let type_name = cool_type_object(target)?;
+        if let Some(refusal) =
+            super::type_object_refusal::core_arity_refusal(&type_name, method, args)
+        {
+            return Some(Err(refusal));
+        }
         if type_name == "Str" && STR_UNDEFINED_STRINGIFIES.contains(&method) {
             return Some(self.warn_type_object_string_context("Str", false).map(|_| {
                 if matches!(method, "chars" | "codes") {

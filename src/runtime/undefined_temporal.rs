@@ -61,6 +61,10 @@ pub(crate) fn refusal(
         "Instant" | "Duration" => return moment_refusal(core, type_name, method),
         _ => return None,
     };
+    // The one that takes a year instead.
+    if method == "days-in-year" && arity > 0 {
+        return None;
+    }
     if READERS.contains(&method) || (is_datetime && DATETIME_READERS.contains(&method)) {
         return Some(crate::runtime::undefined_numeric::no_attributes(type_name));
     }

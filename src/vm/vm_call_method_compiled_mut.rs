@@ -11,7 +11,10 @@ impl Interpreter {
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
         // A native array's `sort`/`reverse`/... answer is a native array.
-        if !crate::builtins::method_table::native_array_result::retypes(method_sym.as_str()) {
+        if !crate::builtins::method_table::native_array_result::retypes_call(
+            method_sym.as_str(),
+            args.len(),
+        ) {
             return self.try_compiled_method_mut_or_interpret_sym_inner(
                 target_name,
                 target,
