@@ -49,7 +49,7 @@ use super::*;
 use crate::value::container_lane::LaneGuard;
 
 /// The most holes a lean array store opens past the end.
-const MAX_LEAN_GAP: usize = 1024;
+pub(super) const MAX_LEAN_GAP: usize = 1024;
 
 /// The container node a store addresses: an ordinary `Array` (or itemized
 /// `Array`) node, or a `Hash` node.

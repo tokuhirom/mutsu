@@ -282,6 +282,11 @@ impl Interpreter {
             return;
         }
         Value::store_through_cell(&pending.cell, &new);
+        // A sigilless term bound to a value: the cell is no container of the
+        // program (`cell_of_captured_local`).
+        if pending.name.starts_with('\\') {
+            super::vm_check_read_only_binding::mark_term_value_cell(&pending.cell);
+        }
         let boxed = Value::container_ref(pending.cell.clone());
         // The cell is the variable from here on: a store that reaches it by
         // name from another frame (an `EVAL` in the sub, #13746) checks the

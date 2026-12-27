@@ -69,7 +69,7 @@ pub(super) fn mu_subscript_refusal(positional: bool, index: Option<&Value>) -> R
         "X::Multi::NoMatch",
         format!(
             "Cannot resolve caller postcircumfix:<[ ]>((Mu){index}); none of these signatures \
-             matches:"
+             match:"
         ),
     )
 }

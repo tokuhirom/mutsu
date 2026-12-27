@@ -417,16 +417,26 @@ impl Interpreter {
             .iter()
             .map(|p| p.trim_start_matches(['$', '@', '%', '&', ':', '!', '.', '*']).to_string())
             .collect();
+        let bare_names: Vec<String> = param_names.iter().cloned().collect();
+        let thunks: Vec<(String, Value)> = if bare_names.is_empty() {
+            Vec::new()
+        } else {
+            crate::runtime::regex::regex_qq_token_scope::body_qq_thunks(&def.body).collect()
+        };
+        let instantiate_sym = |this: &mut Self, pat: &str| -> String {
+            let pat = instantiate_sym(pat);
+            this.splice_param_qq_results(pat, &thunks, &bare_names)
+        };
         let rendered = match result {
             Ok(v) => {
                 if let ValueView::Regex(pat) = v.view() {
-                    let pat = instantiate_sym(&pat);
+                    let pat = instantiate_sym(self, &pat);
                     let pat = self.bake_bound_params_into_regex_code_blocks(&pat, &slurpy_names);
                     Ok(Some(self.bake_bound_params_into_regex_arguments(
                         &self.interpolate_bound_regex_params(&pat, &param_names), &def.params,
                     )))
                 } else if let ValueView::Str(s) = v.view() {
-                    let s = instantiate_sym(&s);
+                    let s = instantiate_sym(self, &s);
                     let s = self.bake_bound_params_into_regex_code_blocks(&s, &slurpy_names);
                     Ok(Some(self.bake_bound_params_into_regex_arguments(
                         &self.interpolate_bound_regex_params(&s, &param_names), &def.params,
@@ -440,13 +450,13 @@ impl Interpreter {
             Err(e) if e.is_value_exit() => {
                 let rv = e.return_value.unwrap();
                 if let ValueView::Regex(pat) = rv.view() {
-                    let pat = instantiate_sym(&pat);
+                    let pat = instantiate_sym(self, &pat);
                     let pat = self.bake_bound_params_into_regex_code_blocks(&pat, &slurpy_names);
                     Ok(Some(self.bake_bound_params_into_regex_arguments(
                         &self.interpolate_bound_regex_params(&pat, &param_names), &def.params,
                     )))
                 } else if let ValueView::Str(s) = rv.view() {
-                    let s = instantiate_sym(&s);
+                    let s = instantiate_sym(self, &s);
                     let s = self.bake_bound_params_into_regex_code_blocks(&s, &slurpy_names);
                     Ok(Some(self.bake_bound_params_into_regex_arguments(
                         &self.interpolate_bound_regex_params(&s, &param_names), &def.params,

@@ -197,6 +197,12 @@ impl Compiler {
                     .map(str::to_string)
             }),
         );
+        // The type body's own `my \s` is a lexical of its methods too.
+        if let Some(body) = &self.type_body_scope {
+            method_compiler
+                .enclosing_sigilless
+                .extend(body.future_sigilless().map(str::to_string));
+        }
         // A constant whose value is known is that value in the method, as it is
         // in a sub, and one of a scope further out is read by its term key.
         method_compiler.outer_constant_values = self.visible_constant_values();

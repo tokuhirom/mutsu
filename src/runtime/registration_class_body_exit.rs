@@ -102,7 +102,7 @@ impl Interpreter {
         for sym in stale_nested {
             self.env.remove(sym.as_str());
         }
-        let body_lexicals: Vec<(String, Value)> = self
+        let mut body_lexicals: Vec<(String, Value)> = self
             .env
             .iter()
             .filter_map(|(k, v)| {
@@ -173,6 +173,7 @@ impl Interpreter {
                 Some((bare, v.clone()))
             })
             .collect();
+        share_aliased_term_cells(&mut body_lexicals, |key| self.env.get_sym(key).cloned());
         if !body_lexicals.is_empty() {
             self.lexicals.class_body_static_names.write(|t| {
     let marks = t.entry(name.to_string()).or_default();
@@ -538,4 +539,40 @@ pub(crate) fn share_body_static_scalar(bare: &str, value: Value) -> Value {
         return value;
     }
     Value::container_ref(crate::gc::Gc::new(crate::value::ContainerCell::new(value)))
+}
+
+/// Give each sigilless term among a body's `lexicals` that is bound to one of
+/// the body's own scalars (`my $z = 5; my \s = $z`) that scalar's container:
+/// a routine of the body finds the term in the package store, where the alias
+/// the body's frame followed is gone, and stores to it reach `$z`.
+/// `body_entry` reads the body's env.
+// Cost: O(t * (a + l)), t = terms, a = aliases in a chain, l = lexicals.
+pub(crate) fn share_aliased_term_cells(
+    lexicals: &mut [(String, Value)],
+    body_entry: impl Fn(Symbol) -> Option<Value>,
+) {
+    for term in 0..lexicals.len() {
+        let (name, value) = &lexicals[term];
+        if !name.starts_with(crate::term_names::TERM_PREFIX) || value.is_container_ref() {
+            continue;
+        }
+        let mut source = None;
+        let mut at = name.clone();
+        for _ in 0..lexicals.len() {
+            let key = crate::runtime::sigilless_alias_key(&at);
+            let Some(next) = body_entry(key).and_then(|v| v.as_str().map(str::to_string)) else {
+                break;
+            };
+            at = next;
+            source = lexicals.iter().position(|(bare, _)| *bare == at);
+        }
+        let Some(source) = source.filter(|&source| source != term) else {
+            continue;
+        };
+        let shared = share_body_static_scalar(&lexicals[source].0, lexicals[source].1.clone());
+        if shared.is_container_ref() {
+            lexicals[source].1 = shared.clone();
+            lexicals[term].1 = shared;
+        }
+    }
 }

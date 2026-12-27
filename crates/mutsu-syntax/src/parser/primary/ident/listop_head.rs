@@ -25,6 +25,36 @@ pub(super) fn is_undeclared_listop(name: &str) -> bool {
         || crate::parser::primary::unit_declares_routine(name)
 }
 
+/// Whether `before`, the text up to some place, ends with the name of a routine
+/// and white space, so that its arguments start there.
+// Cost: O(w), w = length of the name and the space, plus O(s), s = the open
+// scopes.
+pub(in crate::parser::primary) fn ends_before_arguments(before: &str) -> bool {
+    use crate::parser::stmt::simple;
+    let head = before.trim_end_matches([' ', '\t']);
+    if head.len() == before.len() {
+        return false;
+    }
+    let start = head
+        .char_indices()
+        .rev()
+        .take_while(|&(_, c)| is_raku_identifier_continue(c) || c == '-')
+        .last()
+        .map_or(head.len(), |(at, _)| at);
+    let (ahead, name) = head.split_at(start);
+    // A variable, a method or a part of a longer name is no routine.
+    if !name.starts_with(is_raku_identifier_start)
+        || ahead.ends_with(|c: char| "$@%&.:!?*^<'\"\\-/".contains(c))
+        || super::predicates::is_term_keyword(name)
+        || super::predicates::is_infix_word_op(name)
+        || crate::core_type_names::contains(name)
+    {
+        return false;
+    }
+    is_undeclared_listop(name)
+        || simple::is_user_declared_sub(name) && !simple::is_user_declared_value_term(name)
+}
+
 /// The names that follow `sub`, `multi` or `proto` in `text`. A name in a
 /// comment or a string is taken too: it only lets a call be read where the
 /// text would otherwise not parse.

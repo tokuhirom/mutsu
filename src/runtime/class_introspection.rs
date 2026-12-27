@@ -586,10 +586,10 @@ pub(super) fn hardcoded_native_method(class_name: &str, method_name: &str) -> bo
     {
         return true;
     }
-    // Perl6::SysConfig -- the object `nqp::gethllsym("default",
+    // Raku::SysConfig -- the object `nqp::gethllsym("default",
     // "SysConfig")` hands back (see `Interpreter::bootstrap_hll_syms`
     // and `native_sys_config`).
-    if class_name == "Perl6::SysConfig" && method_name == "rakudo-build-config" {
+    if class_name == "Raku::SysConfig" && method_name == "rakudo-build-config" {
         return true;
     }
     // VM native methods

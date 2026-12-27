@@ -46,7 +46,9 @@ impl NativeCtorPlan {
 
 /// The early TWEAK steps of a class with `mro` (most derived first): the
 /// leading `tweak_steps` that belong to an ancestor, when a class after the
-/// first of them has a BUILD step or an initializer to compute; else none.
+/// first of them has a BUILD step, an initializer to compute or an attribute
+/// that `is required`; else none. `owner_of` is the class that has an attribute
+/// a class or a role declares.
 // Cost: O((b + t + a) * m), b, t = steps, a = attributes, m = MRO length; run
 // once per class shape, at plan build.
 pub(crate) fn early_tweaks(
@@ -54,6 +56,7 @@ pub(crate) fn early_tweaks(
     build_steps: &[ConstructionPhaseStep],
     tweak_steps: &[ConstructionPhaseStep],
     class_attrs: &[ClassAttributeDef],
+    owner_of: impl Fn(Symbol) -> Symbol,
     has_build_overrides: bool,
 ) -> Vec<EarlyTweak> {
     let Some(class) = mro.first() else {
@@ -64,16 +67,18 @@ pub(crate) fn early_tweaks(
         return Vec::new();
     };
     // A smaller position is a more derived class, which is built later. An
-    // unknown owner (an attribute of a role) counts as the class itself.
+    // unknown owner counts as the class itself.
     let position = |c: Symbol| mro.iter().position(|m| *m == c).unwrap_or(0);
     let first_position = position(first);
     let builds_later = build_steps.iter().any(|s| position(s.owner()) < first_position);
     let computes_later = has_build_overrides
         || class_attrs.iter().any(|a| {
-            !a.default_is_seed
+            // The check of an `is required` attribute is a step of its class.
+            let computed = !a.default_is_seed
                 && !a.default_is_trait
-                && a.default.as_ref().is_some_and(|d| d.literal().is_none())
-                && a.declaring_package.map_or(0, position) < first_position
+                && a.default.as_ref().is_some_and(|d| d.literal().is_none());
+            (computed || a.is_required.is_some())
+                && a.declaring_package.map_or(0, |p| position(owner_of(p))) < first_position
         });
     if !builds_later && !computes_later {
         return Vec::new();
@@ -116,6 +121,14 @@ impl Interpreter {
             {
                 return Ok(Err(failure));
             }
+            let writes = self.types.build_writes_so_far();
+            self.enforce_required_attributes_through(
+                class_name,
+                inv,
+                args,
+                &writes,
+                Some(tweak.owner),
+            )?;
             if let Some(cell) = Self::self_instance_attrs(inv) {
                 self.apply_staged_ancestor_attr_defaults(
                     inv,

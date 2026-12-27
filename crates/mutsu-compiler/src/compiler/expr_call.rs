@@ -2283,50 +2283,45 @@ impl Compiler {
         }
         // sink: evaluate the expression (including calling blocks), discard result, push Nil
         else if *name == crate::sym!("sink") && args.len() == 1 {
-            match &args[0] {
+            let target = match &args[0] {
                 // ADR-0048 Phase 2: `sink {}` does not take a signature in
                 // raku. A bare `{ $^c }` argument was parsed (before this
                 // point) directly into `AnonSubParams` with the placeholder
                 // already consumed as that closure's own parameter — mirror
-                // the plain `AnonSub` arm below (both route through
-                // `DoBlock`, which rejects a stray placeholder in its body)
-                // instead of falling to the generic `_` arm, which would
-                // compile it as a genuine arity-N closure and merely sink the
-                // closure *value* itself.
+                // the plain `AnonSub` arm (both route through `DoBlock`,
+                // which rejects a stray placeholder in its body) instead of
+                // falling to the generic `_` arm, which would compile it as a
+                // genuine arity-N closure and merely sink the closure *value*
+                // itself.
                 Expr::AnonSub { body, .. } | Expr::AnonSubParams { body, .. } => {
                     // sink { ... } -- execute the block body inline via do block.
                     // Re-hosted user braces, so the node keeps that block's
                     // identity (GH-7635).
-                    let do_block = Expr::DoBlock {
+                    Expr::DoBlock {
                         body: body.clone(),
                         label: None,
                         origin: crate::ast::DoBlockOrigin::SourceBlock,
-                    };
-                    self.compile_expr(&do_block);
-                    // Discard the block result and push Nil
-                    self.code.emit(OpCode::Pop);
-                    self.code.emit(OpCode::LoadNil);
+                    }
                 }
-                _ => {
-                    // sink expr -- `expr.sink`, discard, push Nil. The prefix
-                    // is an explicit sink request, as the `.sink` method is:
-                    // a Seq held in a variable runs (`my $s = gather {...};
-                    // sink $s` -- a bare `$s;` statement leaves it alone), a
-                    // user iterator's own `sink-all` is called (#17628), an
-                    // unhandled Failure throws and a user `sink` method runs.
-                    let method_call = Expr::MethodCall {
-                        target: Box::new(args[0].clone()),
-                        name: Symbol::intern("sink"),
-                        args: Vec::new(),
-                        modifier: None,
-                        quoted: false,
-                        sugar: false,
-                    };
-                    self.compile_expr(&method_call);
-                    self.code.emit(OpCode::Pop);
-                    self.code.emit(OpCode::LoadNil);
-                }
-            }
+                expr => expr.clone(),
+            };
+            // `target.sink`, discard, push Nil. The prefix is an explicit sink
+            // request, as the `.sink` method is: a Seq held in a variable runs
+            // (`my $s = gather {...}; sink $s` -- a bare `$s;` statement leaves
+            // it alone), a user iterator's own `sink-all` is called (#17628),
+            // an unhandled Failure throws and a user `sink` method runs. So
+            // for the value of a block.
+            let method_call = Expr::MethodCall {
+                target: Box::new(target),
+                name: Symbol::intern("sink"),
+                args: Vec::new(),
+                modifier: None,
+                quoted: false,
+                sugar: false,
+            };
+            self.compile_expr(&method_call);
+            self.code.emit(OpCode::Pop);
+            self.code.emit(OpCode::LoadNil);
         }
         // ADR-0048 Phase 2: `start {}` does not take a signature in raku. A
         // bare `{ $^c }` argument was parsed (before this point) directly
