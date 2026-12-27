@@ -439,7 +439,7 @@ pub fn try_interpolate_var<'a>(
                 after_brace
             });
         }
-        if next == '('
+        if (next == '(' || super::interp_contextualizer::starts_leading_colon_name(rest))
             && let Some(result) = super::interp_contextualizer::try_contextualizer_interp(
                 rest,
                 parts,
@@ -497,7 +497,7 @@ pub fn try_interpolate_var<'a>(
         {
             return Some(result);
         }
-        if next == '('
+        if (next == '(' || super::interp_contextualizer::starts_leading_colon_name(rest))
             && let Some(result) = super::interp_contextualizer::try_contextualizer_interp(
                 rest,
                 parts,
@@ -571,7 +571,7 @@ pub fn try_interpolate_var<'a>(
         {
             return Some(result);
         }
-        if next == '('
+        if (next == '(' || super::interp_contextualizer::starts_leading_colon_name(rest))
             && let Some(result) = super::interp_contextualizer::try_contextualizer_interp(
                 rest,
                 parts,
