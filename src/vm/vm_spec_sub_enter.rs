@@ -79,7 +79,13 @@ impl Interpreter {
             return Some(Step::Next);
         }
         if !plain_builtin_takes(name, stack.top(n)?) {
-            return None;
+            let [arg] = stack.top(n)? else {
+                return None;
+            };
+            let arg = arg.clone();
+            let answer = self.collection_routine_answer(name, &arg)?;
+            stack.set_top(answer)?;
+            return Some(Step::Next);
         }
         // The routine may do something (`srand`), so the body must not run
         // again from its start.

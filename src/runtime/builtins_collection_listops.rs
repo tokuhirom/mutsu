@@ -721,6 +721,7 @@ impl Interpreter {
             items.reverse();
             return Ok(Value::seq(items));
         }
+        self.caches.native_arm_answered = Some(crate::sym!("reverse"));
         // Single arg: delegate to the single shared native `reverse` (Array / Seq
         // / Slip / Range / 1-D shaped / Str), instead of a drifting second copy
         // that lacked Range/Slip/shaped arms.

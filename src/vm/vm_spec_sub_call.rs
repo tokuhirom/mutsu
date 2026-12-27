@@ -157,6 +157,7 @@ pub(super) fn consuming_call(body: &CompiledCode, at: usize) -> Option<usize> {
             | OpCode::DerefResult
             | OpCode::WrapVarRef { .. }
             | OpCode::MarkRwArgRefContext { .. }
+            | OpCode::ResolveAttrRwCandidate(_)
             | OpCode::LexImportBuiltinOp { .. } => {}
             // The receiver's place takes the result.
             OpCode::CallMethod { arity, .. } | OpCode::CallMethodMut { arity, .. } => {

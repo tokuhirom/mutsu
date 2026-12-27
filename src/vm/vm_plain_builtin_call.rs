@@ -12,11 +12,16 @@
 //! frame's declaring activation, a wrap, an EXPORT-hook override, and an lvalue
 //! context.
 //!
+//! `keys(%h)` and the other routines that only call the method on their one
+//! collection take the row the method call takes.
+//!
 //! `defined` is the one routine asked about undefined values as often as about
 //! defined ones, so it also takes `Nil`, type objects and plain objects whose
 //! class has no `defined` of its own.
 
+use super::vm_native_call_site::ROUTE_PLAIN;
 use super::*;
+use crate::builtins::method_table::{self, Receiver};
 use crate::runtime::call_site::CallSite;
 use crate::runtime::dispatch_key;
 
@@ -41,18 +46,75 @@ impl Interpreter {
         }
         let start = self.stack.len().checked_sub(arity as usize)?;
         let name = code.const_sym(name_idx);
-        let answer = if name == crate::sym!("defined") {
-            let [arg] = &self.stack[start..] else {
-                return None;
-            };
-            let arg = arg.deref_container();
-            Ok(Value::truth(self.plain_defined(&arg)?))
+        let answer = if arity == 1 {
+            let arg = bare_arg(&self.stack[start]);
+            if name == crate::sym!("defined") {
+                Ok(Value::truth(self.plain_defined(&arg)?))
+            } else if let Some(answer) = plain_builtin_answer(name, std::slice::from_ref(&arg)) {
+                answer
+            } else {
+                Ok(self.collection_routine_answer(name, &arg)?)
+            }
         } else {
-            plain_builtin_answer(name, &self.stack[start..])?
+            let args = &self.stack[start..];
+            if args.iter().any(|a| a.is_varref() || a.is_container_ref()) {
+                let args: Vec<Value> = args.iter().map(bare_arg).collect();
+                plain_builtin_answer(name, &args)?
+            } else {
+                plain_builtin_answer(name, args)?
+            }
         };
         self.stack.truncate(start);
         crate::vm::vm_stats::record_dispatch_entry_outcome("callfunc", "plain-builtin");
         Some(answer)
+    }
+
+    /// `keys(%h)`, `elems(@a)` and their like on a plain Array or Hash: the
+    /// pure row of the method, which the routine calls. The receiver checks are
+    /// those of the method call's own short way (`vm_list_row_front`).
+    // Cost: O(1) plus the row's handler, and the nested-Proxy scan for a row
+    // that reads the elements.
+    pub(super) fn collection_routine_answer(
+        &mut self,
+        name: Symbol,
+        target: &Value,
+    ) -> Option<Value> {
+        if !crate::sym_in!(
+            name,
+            "elems" | "end" | "keys" | "values" | "kv" | "pairs" | "reverse"
+        ) {
+            return None;
+        }
+        let (composed, itemized) = match target.view() {
+            ValueView::Array(node, kind) => (node.composition.is_composed(), kind.is_itemized()),
+            ValueView::Hash(node) => (node.composition.is_composed(), target.hash_is_itemized()),
+            _ => return None,
+        };
+        // The routine lists a native array where the method keeps its type.
+        if composed
+            || itemized
+            || method_table::native_array_result::is_native_array(target)
+            || !self.coherence.pending_rw_writeback_sources.is_empty()
+            || !self.coherence.pending_local_updates.is_empty()
+            || self.accessor_ref().get()
+            || self.dispatch.native_base_bypass.is_some()
+            || self.types.wrap_chains_may_reach(target)
+            || self.native_lever_a_user_override_sym(target, name)
+        {
+            return None;
+        }
+        let receiver = Receiver::of(target).filter(|r| !r.type_object)?;
+        let row = method_table::resolve(receiver, name, 0)?;
+        let entry = method_table::row(row);
+        if !entry.handler.is_pure()
+            || entry.flags.contains(method_table::RowFlags::EFFECTS)
+            || crate::runtime::proxy_store::row_owes_element_fetch(entry.name_facts(), target)
+        {
+            return None;
+        }
+        Some(Self::hllize_value(
+            method_table::invoke(row, target, &[])?.ok()?,
+        ))
     }
 
     /// Whether the `CallFunc` of constant `name_idx` is known to reach the
@@ -65,7 +127,7 @@ impl Interpreter {
             name_idx as usize,
             self.types.registry_write_generation(),
         );
-        if route != Some(super::vm_native_call_site::ROUTE_PLAIN) || self.in_lvalue_assignment {
+        if !matches!(route, Some(ROUTE_PLAIN)) || self.in_lvalue_assignment {
             return false;
         }
         let name = code.const_sym(name_idx);
@@ -104,6 +166,13 @@ impl Interpreter {
             && !self.has_user_method_memo(class, crate::sym!("defined")))
         .then_some(answer)
     }
+}
+
+/// The value of an argument written as a variable (a `VarRef`, for a routine
+/// that binds the variable; no built-in answered here does) or held in a cell.
+// Cost: O(1).
+fn bare_arg(arg: &Value) -> Value {
+    arg.unwrap_varref().clone().into_deref()
 }
 
 /// Whether every one of `args` is a defined plain scalar and a candidate of
