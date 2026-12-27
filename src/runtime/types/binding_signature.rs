@@ -3402,13 +3402,11 @@ impl Interpreter {
                     }
                     // For renamed named params like :foo($y) = $x, also bind the
                     // sub-signature variable ($y) to the default value.
-                    if let Some(sub_params) = &pd.sub_signature {
-                        bind_named_rename_sub_signature(
-                            self,
-                            sub_params,
-                            &Box::new(value),
-                            &pd.traits,
-                        )?;
+                    if let Some(parts) = pd.omitted_parts() {
+                        self.bind_param_parts(pd, parts, &value)?;
+                    }
+                    if let Some(sub_params) = pd.sub_signature.as_ref().filter(|_| pd.named_alias) {
+                        bind_named_rename_sub_signature(self, sub_params, &value, &pd.traits)?;
                     }
                 } else if !found && pd.required {
                     // Rakudo checks the positional arity before it looks for a
@@ -3454,24 +3452,11 @@ impl Interpreter {
                     // variable(s); bind them to the same unsupplied default so
                     // the body's `$colour` read finds an (undefined) value
                     // instead of throwing "not declared".
-                    if let Some(sub_params) = &pd.sub_signature {
-                        // `:exitcode([$e = 0, :pass($p) = True])` with no `:exitcode`
-                        // passed destructures an empty list, so the inner
-                        // defaults apply; the placeholder would unpack as one
-                        // undefined element and hide them.
-                        let anonymous_unpack = matches!(
-                            sub_params.as_slice(),
-                            [only] if matches!(only.name.as_str(), "@" | "%")
-                                && only.sub_signature.is_some()
-                        );
-                        let empty;
-                        let target = if anonymous_unpack {
-                            empty = Value::real_array(Vec::new());
-                            &empty
-                        } else {
-                            &value
-                        };
-                        bind_named_rename_sub_signature(self, sub_params, target, &pd.traits)?;
+                    if let Some(parts) = pd.omitted_parts() {
+                        self.bind_param_parts(pd, parts, &Value::real_array(Vec::new()))?;
+                    }
+                    if pd.named_alias {
+                        self.bind_omitted_alias(pd, &value)?;
                     }
                 }
                 // Check the where constraint against the *bound* value, whether it
@@ -5050,6 +5035,9 @@ impl Interpreter {
                             pd_name_sym(),
                             self.param_container_type(pd).as_deref(),
                         );
+                    }
+                    if let Some(parts) = &pd.sub_signature {
+                        self.bind_param_parts(pd, parts, &Value::real_array(Vec::new()))?;
                     }
                 }
             }
