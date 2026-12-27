@@ -897,7 +897,7 @@ impl Interpreter {
                 return Err(RuntimeError::typed_msg(
                     "X::Multi::NoMatch",
                     format!(
-                        "Cannot resolve caller prefix:<->({n}:U); none of these signatures match:\n    (\\a)"
+                        "Cannot resolve caller prefix:<->({n}:U); none of these signatures matches:\n    (\\a)"
                     ),
                 ));
             }

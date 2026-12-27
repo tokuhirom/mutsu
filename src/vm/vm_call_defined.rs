@@ -35,6 +35,9 @@ impl crate::runtime::Interpreter {
             let defined = self.value_is_defined_dispatch(&val);
             return Ok((Value::truth(defined), false));
         }
+        if val.is_junction_value() {
+            return Ok((Value::truth(self.value_is_defined_dispatch(&val)), false));
+        }
         // Check if the value has a user-defined .defined method
         let class_name = match val.view() {
             ValueView::Package(name) => Some(name),

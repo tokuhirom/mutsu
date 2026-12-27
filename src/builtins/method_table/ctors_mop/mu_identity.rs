@@ -97,7 +97,7 @@ fn self_(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
 
 /// Whether `v` is defined, a `Junction` collapsing its eigenstates' answers.
 // Cost: O(e), e = eigenstates (nested ones included).
-fn value_defined(v: &Value) -> bool {
+pub(crate) fn value_defined(v: &Value) -> bool {
     match v.view() {
         ValueView::Nil | ValueView::Package(_) | ValueView::ParametricRole { .. } => false,
         ValueView::Slip(items) if items.is_empty() => false,

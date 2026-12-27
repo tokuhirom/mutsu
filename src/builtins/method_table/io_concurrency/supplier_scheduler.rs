@@ -65,6 +65,7 @@ pub(super) static ROWS: &[MethodRow] = &[
     row!("Supplier", "done", 0, SLURPY, true),
     row!("Supplier", "quit", 0, SLURPY, true),
     row!("Supplier", "Supply", 0, ONE, false),
+    row!("Supplier", "unsanitized-supply", 0, ONE, false),
     row!("ThreadPoolScheduler", "cue", 0, SCHED_SLURPY, false, named: CUE_NAMED),
     row!("ThreadPoolScheduler", "loads", 0, SCHED_ONE, false),
     row!("ThreadPoolScheduler", "max_threads", 0, SCHED_ONE, false),

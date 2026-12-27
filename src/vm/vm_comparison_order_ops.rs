@@ -6,6 +6,7 @@ use super::vm_comparison_ops::{
 };
 use super::vm_undefined_operands::{refuse_mu_operand, version_operands};
 use super::*;
+use crate::builtins::native_base::pair_of as carried_pair;
 use crate::value::SeqTaken;
 use std::sync::Arc;
 
@@ -197,7 +198,7 @@ impl Interpreter {
             // operand throws X::Numeric::Uninitialized, matching rakudo.
             let (l, r) = version_operands(l, r);
             refuse_mu_operand("<=>", &l, &r)?;
-            crate::vm::vm_comparison_ops::check_numeric_operand_pair(&l, &r, "Real")?;
+            vm.check_numeric_operand_pair(&l, &r, "Real")?;
             if let Some(failure) = crate::runtime::utils::lazy_operand_failure(&l)
                 .or_else(|| crate::runtime::utils::lazy_operand_failure(&r))
             {
@@ -372,6 +373,18 @@ impl Interpreter {
         }
         Self::unhandled_failure_error(&left)?;
         Self::unhandled_failure_error(&right)?;
+        // Two pairs, objects of an `is Pair` class among them, compare by key
+        // and value, whatever `Str` the class declares.
+        let (left, right) = match (carried_pair(&left), carried_pair(&right)) {
+            (None, None) => (left, right),
+            (l, r)
+                if (l.is_some() || pair_parts(&left).is_some())
+                    && (r.is_some() || pair_parts(&right).is_some()) =>
+            {
+                (l.unwrap_or(left), r.unwrap_or(right))
+            }
+            _ => (left, right),
+        };
         // A `Match` compares by the string it matched.
         if left.is_match_instance() || right.is_match_instance() {
             let matched = |v: Value| {

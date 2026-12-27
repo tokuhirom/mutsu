@@ -104,7 +104,7 @@ impl Interpreter {
         // `%%` asks for `.Real`, which an enum answers through `self.new`.
         let method = if op == "%%" { "Real" } else { "Numeric" };
         if matches!(op, "+" | "-" | "*" | "/" | "%" | "**") {
-            crate::vm::vm_comparison_ops::check_numeric_operand_pair(
+            self.check_numeric_operand_pair(
                 &left,
                 &right,
                 crate::runtime::infix_operand_coercion(op),

@@ -165,7 +165,7 @@ impl Interpreter {
                 return Some(Self::multi_no_match_exception(
                     name,
                     format!(
-                        "Cannot resolve caller {call}; none of these signatures match:\n    {signature}"
+                        "Cannot resolve caller {call}; none of these signatures matches:\n    {signature}"
                     ),
                 ));
             }
