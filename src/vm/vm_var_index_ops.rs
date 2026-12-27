@@ -4160,6 +4160,21 @@ impl Interpreter {
                     Value::NIL
                 }
             }
+            // Any other key of a Pair, by its string form too.
+            // Cost: O(k), k = key length.
+            (
+                ValueView::Pair(..) | ValueView::ValuePair(..),
+                ValueView::Int(_) | ValueView::Num(_) | ValueView::Rat(..) | ValueView::Bool(_),
+            ) if !is_positional => {
+                let key = index.to_string_value();
+                match target.view() {
+                    ValueView::Pair(held, value) if *held == key => value.clone(),
+                    ValueView::ValuePair(held, value) if held.to_string_value() == key => {
+                        value.clone()
+                    }
+                    _ => Value::NIL,
+                }
+            }
             // Array + Str is only reachable for an ASSOCIATIVE subscript: a
             // positional one numified its index up front, so it never arrives
             // here as a Str. A List or Array does not support associative

@@ -220,7 +220,9 @@ pub(crate) use vm_mixin_type_new::MixinDefaultNewVerdict;
 pub(crate) use vm_routine_reference::RoutineReferences;
 pub(crate) use vm_upvalue_unit_memo::UnitReadMemo;
 pub(crate) use vm_var_assign_coerce::hash_initializer_has_nil;
-pub(crate) use vm_var_delete_ops::{delete_unnamed_array_slots, native_delete_refusal};
+pub(crate) use vm_var_delete_ops::{
+    delete_unnamed_array_slots, native_delete_refusal, refuse_list_removal,
+};
 mod vm_call_light_named_prologue;
 mod vm_call_light_nominal;
 mod vm_call_light_prologue;
