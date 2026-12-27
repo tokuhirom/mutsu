@@ -2040,9 +2040,13 @@ impl Compiler {
                 } else if vname.starts_with('@') || vname.starts_with('%') {
                     let name_idx = self.variable_name_constant(&vname);
                     self.code.emit(OpCode::UndefineAggregate(name_idx));
+                } else if vname == "_" {
+                    // A loop's topic is the element's own container, which
+                    // the block binds as an argument (#25198).
+                    self.compile_expr(&super::undefine_target::undefine_call(&args[0]));
                 } else {
-                    self.code.emit(OpCode::LoadNil);
-                    self.emit_assign_local_or_name(&vname);
+                    let undefined = super::undefine_target::undefine_variable(&args[0], &vname);
+                    self.compile_expr(&undefined);
                 }
             } else if matches!(&args[0], Expr::Index { target, .. } if matches!(**target, Expr::HashVar(_) | Expr::ArrayVar(_) | Expr::Var(_)))
             {

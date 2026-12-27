@@ -144,6 +144,7 @@ fn role(
         attribute_built: HashMap::new(),
         methods,
         is_stub_role: false,
+        repr: None,
         is_hidden: false,
         captured_env: None,
         wildcard_handles: Vec::new(),

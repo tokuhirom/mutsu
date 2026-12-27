@@ -30,7 +30,8 @@ impl Interpreter {
     }
 
     /// A bind the compiler of an `EVAL` refused, or a method it saw twice, or a
-    /// placeholder in a method, as the compile error it is: rakudo throws `X::Bind::Rebind+{X::Comp}`,
+    /// placeholder in a method, or a worry about a Whatever under `use fatal`,
+    /// as the compile error it is: rakudo throws `X::Bind::Rebind+{X::Comp}`,
     /// with the position on the role. Classes that do `X::Comp` themselves,
     /// and every other error, are kept as they are.
     // Cost: O(1) besides the role mixin.
@@ -48,7 +49,11 @@ impl Interpreter {
         };
         if !matches!(
             class_name.as_str(),
-            "X::Bind" | "X::Bind::Rebind" | "X::Method::Duplicate"
+            "X::Bind"
+                | "X::Bind::Rebind"
+                | "X::Method::Duplicate"
+                | "X::Whatever::ShortCircuit"
+                | "X::WhateverCode::SmartMatch::LHS"
         ) && !(class_name == crate::sym!("X::AdHoc")
             && attributes.as_map().contains_key("placeholder"))
         {

@@ -534,10 +534,17 @@ ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) =
         // the real key (`Int(1)`, not `"1"`). Populated below only when the key
         // type is a non-`Str` type.
         let mut original_keys: ValueMap = ValueMap::default();
-        let str_keyed = type_args
-            .as_ref()
-            .and_then(|args| args.get(1))
+        let hash_args = type_args.as_ref().map(|args| {
+            crate::ast::hash_type_arguments::HashTypeArguments::of(args.iter().map(String::as_str))
+        });
+        let str_keyed = hash_args
+            .and_then(|args| args.key)
             .is_none_or(|key| key == "Str");
+        // The type each key is bound to: not that of a shaped hash's list.
+        let key_type = hash_args
+            .and_then(|args| args.key)
+            .filter(|key| !key.starts_with('('))
+            .map(str::to_string);
         let total = flat.len();
         let mut iter = flat.into_iter();
         while let Some(item) = iter.next() {
@@ -545,25 +552,10 @@ ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) =
             // in an element cell is still a Pair to rakudo's `Map.STORE`; read it
             // the way every other hash initializer does.
             let item = crate::builtins::map_hash_coerce::unwrap_contained_pair(&item);
-            match item.view() {
-                ValueView::Pair(k, v) => {
-                    map.insert(k.clone(), v.clone());
-                    original_keys.insert(k.clone(), Value::str(k.clone()));
-                }
-                ValueView::ValuePair(k, v) => {
-                    if str_keyed
-                        && Self::key_runs_str(k)
-                        && let Some(word) = self.coerced_hash_key(k)?
-                    {
-                        map.insert(word, v.clone());
-                        continue;
-                    }
-                    let str_key = k.to_string_value();
-                    original_keys.insert(str_key.clone(), (*k).clone());
-                    map.insert(str_key, v.clone());
-                }
+            let (key, value) = match item.view() {
+                ValueView::Pair(k, v) => (Value::str(k.clone()), v.clone()),
+                ValueView::ValuePair(k, v) => ((*k).clone(), v.clone()),
                 _ => {
-                    let str_key = item.to_string_value();
                     // A key with no value left dies, as in rakudo's `Map.STORE`.
                     let Some(value) = iter.next() else {
                         return Err(crate::builtins::map_hash_coerce::odd_number_error(
@@ -571,17 +563,31 @@ ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) =
                             Some(&item),
                         ));
                     };
-                    if str_keyed
-                        && Self::key_runs_str(&item)
-                        && let Some(word) = self.coerced_hash_key(&item)?
-                    {
-                        map.insert(word, value);
-                        continue;
-                    }
-                    original_keys.insert(str_key.clone(), item.clone());
-                    map.insert(str_key, value);
+                    (item.clone(), value)
                 }
-            }
+            };
+            let Some(key_type) = &key_type else {
+                if str_keyed
+                    && Self::key_runs_str(&key)
+                    && let Some(word) = self.coerced_hash_key(&key)?
+                {
+                    map.insert(word, value);
+                    continue;
+                }
+                let str_key = key.to_string_value();
+                original_keys.insert(str_key.clone(), key);
+                map.insert(str_key, value);
+                continue;
+            };
+            let key = self.prepare_object_hash_key(key_type, key.deref_container())?;
+            // Two keys of one text (`1` and `"1"`) are two entries.
+            let place = if str_keyed {
+                key.to_string_value()
+            } else {
+                crate::runtime::utils::value_which_key(&key)
+            };
+            original_keys.insert(place.clone(), key);
+            map.insert(place, value);
         }
         // Type check for typed hashes (e.g. Hash[Int].new("a","b") should die)
         if let Some(ta) = type_args
@@ -617,10 +623,9 @@ ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) =
             Value::hash(map)
         };
         if type_args.is_some() || is_map {
-            let (value_type, key_type) = if let Some(ta) = type_args {
-                (ta.first().cloned().unwrap_or_default(), ta.get(1).cloned())
-            } else {
-                (String::new(), None)
+            let (value_type, key_type) = match hash_args {
+                Some(args) => (args.value.to_string(), args.key.map(str::to_string)),
+                None => (String::new(), None),
             };
             let info = crate::runtime::ContainerTypeInfo {
                 value_type,
@@ -637,7 +642,11 @@ ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) =
             } else {
                 crate::runtime::utils::set_hash_original_keys(result, original_keys)
             };
-            let result = self.tag_container_metadata(result, info);
+            let mut result = self.tag_container_metadata(result, info);
+            if let Some(default) = hash_args.and_then(|args| args.default) {
+                let default = self.type_arg_value_from_name(default);
+                result = self.tag_container_default(result, default);
+            }
             // ADR-0049 slice 2: decay a `Nil` value to the tagged element type.
             return Ok(self.decay_nil_container_elements(result));
         }

@@ -32,26 +32,14 @@ pub(crate) fn incdec_requires_mutable_error(op: &str, arg: Option<&Value>) -> Ru
         }
         return crate::runtime::methods_signature_errors::make_no_match_error_with_message(msg);
     };
-    let (rw, mut other): (Vec<&str>, Vec<&str>) = candidates
+    let (rw, other): (Vec<&str>, Vec<&str>) = candidates
         .iter()
         .partition(|cand| first_param_accepts(cand, arg));
-    let mut msg = format!(
-        "Cannot resolve caller {op}({}); the following candidates\n\
-         match the type but require mutable arguments:",
-        crate::runtime::builtins_atomic_target::typed_arg_label(arg)
+    let msg = format!(
+        "Cannot resolve caller {op}({}); {}",
+        crate::runtime::builtins_atomic_target::typed_arg_label(arg),
+        crate::runtime::mutable_candidates::mutable_candidates_text(&rw, other)
     );
-    for cand in &rw {
-        msg.push_str("\n    ");
-        msg.push_str(cand);
-    }
-    if !other.is_empty() {
-        other.sort_unstable();
-        msg.push_str("\n\nThe following do not match for other reasons:");
-        for cand in &other {
-            msg.push_str("\n    ");
-            msg.push_str(cand);
-        }
-    }
     crate::runtime::methods_signature_errors::make_no_match_error_with_message(msg)
 }
 

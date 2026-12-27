@@ -33,8 +33,9 @@ pub(super) use meta_bracket::{
     parse_bracket_hyper_op, parse_bracket_infix_op, parse_meta_op,
 };
 pub use meta_bracket::{
-    cannot_meta_because, op_str_to_token_kind as infix_spelling_to_token,
-    parse_meta_op as parse_meta_op_spelling, strip_sequence_op,
+    cannot_meta_because, declared_infix_word_at, is_known_infix,
+    op_str_to_token_kind as infix_spelling_to_token, parse_meta_op as parse_meta_op_spelling,
+    strip_sequence_op,
 };
 pub(in crate::parser) use meta_bracket::{
     is_looser_than_assignment, parse_bracket_infix_op as bracket_infix_at,

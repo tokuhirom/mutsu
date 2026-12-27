@@ -396,10 +396,11 @@ impl Interpreter {
             // A curried role (`R[Int,Str].^pun`) puns to the same class its
             // `.new` constructs through, so an instance's `.WHAT` is `=:=`
             // its pun (Rake's tests check exactly that).
+            let role = self.curried_role_of_spelling(&args[0]);
             if let ValueView::ParametricRole {
                 base_name,
                 type_args,
-            } = args[0].view()
+            } = role.as_ref().unwrap_or(&args[0]).view()
                 && let Some(punned) =
                     self.ensure_parametric_role_pun_class(base_name.as_str(), type_args)?
             {
@@ -430,6 +431,24 @@ impl Interpreter {
                 return Ok(Value::package(Symbol::intern(&canonical)));
             }
             self.punned_role_type_object(&role_name)
+    }
+
+    /// The curried role a type object that only carries its spelling stands
+    /// for (`S[Int]` in the `.^roles` of a role that does it), unless a class
+    /// has that name.
+    // Cost: O(n), n = bytes of the name, plus the lookup of its arguments.
+    fn curried_role_of_spelling(&self, role: &Value) -> Option<Value> {
+        let name = role.package_symbol()?;
+        let (base, args) = name.as_str().split_once('[')?;
+        let args = args.strip_suffix(']')?;
+        if !self.types.registry().role_candidates.contains_key(base)
+            || self.types.has_class(name.as_str())
+        {
+            return None;
+        }
+        let args = crate::runtime::split_balanced_comma_list(args);
+        let values = args.iter().map(|arg| self.type_arg_value_from_name(arg.trim()));
+        Some(Value::parametric_role(Symbol::intern(base), values.collect()))
     }
 
     /// The role a punned object (`R.new`, `R.^pun`) was made from.

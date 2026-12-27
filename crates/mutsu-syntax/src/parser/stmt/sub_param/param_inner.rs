@@ -508,6 +508,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
         return Ok((r, p));
     }
 
+    super::type_constraint::refuse_unknown_pseudo_type(rest)?;
     // Handle ::?CLASS and ::?ROLE pseudo-types in signatures (must come before named check)
     if rest.starts_with("::?CLASS") || rest.starts_with("::?ROLE") {
         let end = if rest.starts_with("::?CLASS") { 8 } else { 7 };

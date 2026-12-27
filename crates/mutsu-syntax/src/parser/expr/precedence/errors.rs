@@ -352,12 +352,13 @@ pub fn refuse_meta_of_fixed_infix(r: &str) -> Result<(), PError> {
         Some(b'R') => ("reverse the args of", &r[1..]),
         Some(b'X') => ("cross with", &r[1..]),
         Some(b'Z') => ("zip with", &r[1..]),
+        Some(b'S') => ("sequence the args of", &r[1..]),
         _ => return Ok(()),
     };
     if inner.starts_with(":=") {
         let (dba, reason) = match meta {
             "negate" => ("list assignment", "not iffy enough"),
-            "reverse the args of" => ("list assignment", FIDDLY),
+            "reverse the args of" | "sequence the args of" => ("list assignment", FIDDLY),
             _ => ("list-infix", FIDDLY),
         };
         return Err(cannot_meta_because(meta, ":=", dba, reason, r.len()));
@@ -372,6 +373,10 @@ pub fn refuse_meta_of_fixed_infix(r: &str) -> Result<(), PError> {
                 "X::Obsolete: Perl . is dead. Please use ~ to concatenate strings."
             };
             return Err(PError::expected_at(message, r));
+        }
+        // `1 S. 2`: before a blank it is Perl's `.`, as without the `S`.
+        if r.starts_with('S') && after.starts_with(char::is_whitespace) {
+            return Err(PError::obsolete_at(". to concatenate strings", "~", after));
         }
         let op = if after.starts_with('=') { ".=" } else { "." };
         return Err(cannot_meta_because(
