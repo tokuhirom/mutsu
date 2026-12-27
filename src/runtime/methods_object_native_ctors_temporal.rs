@@ -1,5 +1,6 @@
 use super::*;
 use num_traits::ToPrimitive;
+use std::collections::HashMap;
 
 fn string_has_numeric_tz_offset(s: &str) -> bool {
     match s.find(['T', 't']) {
@@ -12,10 +13,10 @@ fn string_has_numeric_tz_offset(s: &str) -> bool {
 }
 
 
-/// The message of `Date.new` and `DateTime.new` for a call with neither a
+/// The Failure of `Date.new` and `DateTime.new` for a call with neither a
 /// positional argument nor a `:year` (or `:date`).
 // Cost: O(a), a = arguments.
-fn no_candidate_for_named(class: &str, args: &[Value]) -> RuntimeError {
+fn no_candidate_for_named(class: &str, args: &[Value]) -> Value {
     let names: Vec<String> = args
         .iter()
         .filter_map(|arg| match arg.view() {
@@ -23,14 +24,16 @@ fn no_candidate_for_named(class: &str, args: &[Value]) -> RuntimeError {
             _ => None,
         })
         .collect();
-    RuntimeError::new(if names.is_empty() {
+    let refusal = RuntimeError::new(if names.is_empty() {
         format!("Cannot call {class}.new with no parameters")
     } else {
         format!(
             "Cannot call {class}.new with these named parameters: {}",
             names.join(" ")
         )
-    })
+    });
+    let exception = HashMap::from([("exception".to_string(), refusal.exception_value())]);
+    crate::value::failure_class::new_failure(exception)
 }
 
 pub(crate) fn build_native_date(args: &[Value]) -> Result<Value, RuntimeError> {
@@ -144,7 +147,7 @@ pub(crate) fn build_native_date(args: &[Value]) -> Result<Value, RuntimeError> {
             }
         }
     } else if !has_named {
-        return Err(no_candidate_for_named("Date", args));
+        return Ok(no_candidate_for_named("Date", args));
     }
     temporal::validate_date(year, month, day)?;
     Ok(temporal::make_date_with_formatter(
@@ -395,7 +398,7 @@ pub(crate) fn build_native_datetime(args: &[Value]) -> Result<Value, RuntimeErro
         }
     }
     if !has_named {
-        return Err(no_candidate_for_named("DateTime", args));
+        return Ok(no_candidate_for_named("DateTime", args));
     }
     let parts = (year, month, day, hour, minute, second, timezone);
     temporal::validate_datetime(&parts)?;

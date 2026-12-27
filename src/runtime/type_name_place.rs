@@ -161,6 +161,7 @@ pub(crate) fn place_type_name(mut err: RuntimeError, source: Option<&str>) -> Ru
                 place(&mut err, &exception, source, name_end - name.len());
             }
         }
+        Some("X::Comp::BeginTime") => place_begin_time(&mut err, source),
         Some("X::Comp::Group") => return place_declaration_type(err, &exception, source, from),
         _ => {}
     }
@@ -470,6 +471,49 @@ pub(crate) fn place_declared(err: &mut RuntimeError, source: &str, name: &str) {
     if let Some(at) = declared {
         place(err, &exception, source, at);
     }
+}
+
+/// `err`, which left a `BEGIN`, a `CHECK` or the initializer of a `constant`,
+/// at the word that introduces it. A line with several of these words tells
+/// them apart only for `constant x = BEGIN …`, where the `BEGIN` raised it.
+// Cost: O(s), s = length of `source`.
+pub(crate) fn place_begin_time(err: &mut RuntimeError, source: &str) {
+    let Some(exception) = err.exception.as_deref().cloned() else {
+        return;
+    };
+    let Some(line) = err.line().filter(|_| err.column().is_none()) else {
+        return;
+    };
+    let start = line_offset(source, line);
+    let text = source[start..].lines().next().unwrap_or_default();
+    let name_char = |c: char| c.is_alphanumeric() || "_-'$@%&:".contains(c);
+    let is_word = |at: usize, word: &str| {
+        let (before, after) = (&text[..at], &text[at + word.len()..]);
+        // Neither a part of a name nor in a comment or a string.
+        !before.ends_with(name_char)
+            && !after.starts_with(|c: char| c.is_alphanumeric() || "_-'".contains(c))
+            && !before.contains('#')
+            && before.matches('"').count() % 2 == 0
+            && before.matches('\'').count() % 2 == 0
+    };
+    let mut places: Vec<usize> = ["BEGIN", "CHECK", "constant"]
+        .iter()
+        .flat_map(|word| text.match_indices(word).filter(|(at, word)| is_word(*at, word)))
+        .map(|(at, _)| at)
+        .collect();
+    places.sort_unstable();
+    let at = match places[..] {
+        [at] => at,
+        [outer, inner]
+            if text[outer..inner].starts_with("constant")
+                && text[outer..inner].trim_end().ends_with('=')
+                && !text[outer..inner].contains(';') =>
+        {
+            inner
+        }
+        _ => return,
+    };
+    place(err, &exception, source, start + at);
 }
 
 /// The byte offset at which the 1-based `line` of `source` starts.

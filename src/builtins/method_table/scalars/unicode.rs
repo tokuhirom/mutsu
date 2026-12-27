@@ -222,7 +222,14 @@ fn cool_codepoint(target: &Value) -> Option<Result<Value, RuntimeError>> {
     {
         return None;
     }
-    let number = super::numify::numify(target).ok()?;
+    let number = if crate::runtime::undefined_numeric::is_io_path(target) {
+        match super::numify::numify(&Value::str(target.to_string_value())) {
+            Ok(number) => std::borrow::Cow::Owned(number.into_owned()),
+            Err(failure) => return Some(Err(super::numify::thrown(failure))),
+        }
+    } else {
+        super::numify::numify(target).ok()?
+    };
     if let ValueView::Complex(re, im) = number.view()
         && im != 0.0
     {

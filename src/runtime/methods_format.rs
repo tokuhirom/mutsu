@@ -235,12 +235,10 @@ impl Interpreter {
             None => "%s".to_string(),
         };
 
-        let format_pair = |me: &mut Self, k: Value, v: Value| -> Result<String, RuntimeError> {
-            let mut vals = [k, v];
+        let format_pair = |me: &mut Self, mut vals: Vec<Value>| -> Result<String, RuntimeError> {
             super::sprintf::validate_sprintf_arg_types(&fmt, &vals)?;
             me.coerce_sprintf_args(&fmt, &mut vals)?;
-            let [k, v] = vals;
-            Ok(super::sprintf::format_sprintf_args(&fmt, &[k, v]))
+            Ok(super::sprintf::format_sprintf_args(&fmt, &vals))
         };
         let format_one = |me: &mut Self, v: Value| -> Result<String, RuntimeError> {
             let mut vals = [v];
@@ -267,14 +265,15 @@ impl Interpreter {
                 }
                 let lines = entries
                     .into_iter()
-                    .map(|(k, v)| format_pair(self, k, v))
+                    .map(|(k, v)| format_pair(self, vec![k, v]))
                     .collect::<Result<Vec<_>, _>>()?;
                 Ok(Value::str(lines.join(entry_sep)))
             }
             _ => {
                 if let Some((k, v)) = crate::builtins::pair_key_value(target) {
-                    super::sprintf::validate_sprintf_call(&fmt, &[k.clone(), v.clone()])?;
-                    return Ok(Value::str(format_pair(self, k, v)?));
+                    let arguments = crate::builtins::pair_fmt_arguments(k, v);
+                    super::sprintf::validate_sprintf_call(&fmt, &arguments)?;
+                    return Ok(Value::str(format_pair(self, arguments)?));
                 }
                 if crate::builtins::fmt_joinable_target(target) {
                     let items: Vec<Value> = match target.as_list_items() {
@@ -310,7 +309,7 @@ impl Interpreter {
                             continue;
                         }
                         let rendered = match crate::builtins::list_item_pair_split(&fmt, &item)? {
-                            Some((k, v)) => format_pair(self, k, v)?,
+                            Some(arguments) => format_pair(self, arguments)?,
                             None => format_one(self, item)?,
                         };
                         parts.push(rendered);

@@ -87,6 +87,7 @@ mod regex_resolve;
 mod regex_resolve_delegate;
 mod regex_silent_action;
 mod regex_span_finish;
+pub(in crate::runtime) use regex_match_find::MatchWalk;
 pub(crate) use regex_span_finish::RegexCapturesRegexSpanFinishExt;
 mod regex_sub_eval;
 mod regex_subrule_filing;

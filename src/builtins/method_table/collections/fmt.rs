@@ -9,7 +9,7 @@
 //! `.Str`/`.Int`/`.Numeric`.
 
 use super::{Handler, MethodRow, RowFlags};
-use crate::value::{RuntimeError, Value};
+use crate::value::{RuntimeError, Value, ValueView};
 
 macro_rules! rows {
     ($($owner:literal),*) => {
@@ -50,5 +50,17 @@ pub(super) static ROWS: &[MethodRow] = rows!(
 /// `.fmt`, `.fmt($format)` and `.fmt($format, $separator)`.
 // Cost: O(f + n), f = chars of the format, n = chars of the rendering.
 fn fmt(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+    // `QuantHash.fmt(Str:D $format)`, not coerced.
+    if matches!(
+        target.view(),
+        ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
+    ) && args
+        .first()
+        .is_some_and(crate::runtime::refused_argument::is_number_or_list)
+    {
+        return Some(Err(
+            crate::runtime::methods_signature_errors::builtin_method_no_match(target, "fmt", args),
+        ));
+    }
     crate::builtins::fmt_native(target, args)
 }

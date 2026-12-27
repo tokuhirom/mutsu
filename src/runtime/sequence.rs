@@ -339,6 +339,19 @@ impl Interpreter {
             return Ok(result);
         }
 
+        // A Junction steps up until it matches the end.
+        if generator.is_none()
+            && let [seed] = seeds.as_slice()
+            && matches!(seed.view(), ValueView::Junction { .. })
+        {
+            let end = match endpoint_kind.as_ref() {
+                None => None,
+                Some(EndpointKind::Value(end)) => Some((end, true)),
+                Some(_) => endpoint.as_ref().map(|end| (end, false)),
+            };
+            return self.eval_junction_sequence(seed, end, exclusive, extra_rhs);
+        }
+
         // Objects step towards an endpoint of their class (`$date ... $later`).
         if generator.is_none()
             && extra_rhs.is_empty()
@@ -1020,6 +1033,7 @@ impl Interpreter {
                 }
                 SeqMode::Closure
                 | SeqMode::Objects(_)
+                | SeqMode::Junction
                 | SeqMode::Undeducible(_)
                 | SeqMode::ExactStep(_)
                 | SeqMode::ExactRatio(_) => None,
