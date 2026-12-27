@@ -192,11 +192,16 @@ pub(super) static ROWS: &[MethodRow] = &[
         target,
         args.get(2)
     ))),
-    base_row!("POPULATE", |interp, target, args, _named| Some(build_base(
-        interp,
-        target,
-        args.get(1)
-    ))),
+    // (Its arity counts the receiver, which a base gets as an argument, and so
+    // tells it from the row of a plain call.)
+    MethodRow {
+        arity: 2,
+        ..base_row!("POPULATE", |interp, target, args, _named| Some(build_base(
+            interp,
+            target,
+            args.get(1)
+        )))
+    },
     MethodRow {
         owner: "Mu",
         name: "clone",
