@@ -22,3 +22,7 @@ Also:
 - `.deepmap` of a native array answers one of the same type when the results
   fit.
 - `.flat(:hammer)` takes a `Set`, a `Bag`, a `Mix` or a `Buf` apart.
+- `eq`, `lt`, `leg`, `x`, `===`, `..` and their relatives throw
+  `X::Multi::NoMatch` for an operand that is not `Any`: `Mu`, `Junction` and a
+  class declared `is Mu`. `Mu eq "a"` warned and `3 === Mu` answered `False`.
+  Two type objects are still compared (`Mu === Mu`).
