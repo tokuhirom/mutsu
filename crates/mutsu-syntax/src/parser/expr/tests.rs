@@ -140,12 +140,23 @@ fn parse_parenthesized_metaassign_chain_as_lvalue_expression() {
     let Expr::CompoundAssign { expanded, .. } = expr else {
         panic!("expected a compound-assignment marker, got {expr:?}");
     };
-    match *expanded {
-        Expr::AssignExpr { name, expr, .. } => {
-            assert_eq!(name, "@a");
-            assert!(matches!(*expr, Expr::Binary { .. }));
+    // `||=` keeps a true `@a`, so each branch adds to what `||=` left there.
+    let Expr::Ternary {
+        then_expr,
+        else_expr,
+        ..
+    } = *expanded
+    else {
+        panic!("expected a conditional, got {expanded:?}");
+    };
+    for branch in [*then_expr, *else_expr] {
+        match branch {
+            Expr::AssignExpr { name, expr, .. } => {
+                assert_eq!(name, "@a");
+                assert!(matches!(*expr, Expr::Binary { .. }));
+            }
+            other => panic!("expected nested AssignExpr, got {other:?}"),
         }
-        other => panic!("expected nested AssignExpr, got {other:?}"),
     }
 }
 
