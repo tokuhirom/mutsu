@@ -9,7 +9,7 @@ use nqp;
 plan 20;
 
 my $compiler = nqp::getcomp("Raku");
-is $compiler.^name, 'Perl6::Compiler', 'nqp::getcomp("Raku") is the compiler object';
+is $compiler.^name, 'Raku::Compiler', 'nqp::getcomp("Raku") is the compiler object';
 ok nqp::isnull(nqp::getcomp('NoSuchLang')), 'an unknown language has no compiler';
 my $host-lexical = 1;
 dies-ok { $compiler.eval('$host-lexical') }, '.eval without a context sees the setting only';
