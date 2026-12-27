@@ -466,7 +466,7 @@ impl Interpreter {
         &mut self,
         src: &str,
         op_names: &[String],
-        op_assoc: &HashMap<String, String>,
+        caller_operators: &crate::parser::CallerOperators,
     ) -> Result<Value, RuntimeError> {
         let user_sub_names = self.collect_eval_user_sub_names();
         let (user_type_names, world_names) = self.eval_world_names();
@@ -475,7 +475,7 @@ impl Interpreter {
         match crate::parser::parse_program_with_operators_and_user_subs(
             src,
             op_names,
-            op_assoc,
+            caller_operators,
             &user_sub_names,
             &user_type_names,
             &user_value_term_names,
@@ -522,7 +522,7 @@ impl Interpreter {
             }
             Err(parse_err) => {
                 let (partial_stmts, _) =
-                    crate::parser::parse_program_partial_with_operators(src, op_names, op_assoc);
+                    crate::parser::parse_program_partial_with_operators(src, op_names, caller_operators);
                 self.execute_begin_phasers(&partial_stmts, 0);
                 Err(parse_err.into())
             }
@@ -538,8 +538,8 @@ impl Interpreter {
         let saved_in_eval = self.env.get("__mutsu_in_eval").cloned();
         self.env.insert("__mutsu_in_eval".to_string(), Value::TRUE);
         let op_names = self.collect_operator_sub_names();
-        let op_assoc = self.dispatch.collect_operator_assoc_map();
-        let result = self.parse_and_check_only_with_operators(trimmed, &op_names, &op_assoc);
+        let caller_operators = self.caller_operators();
+        let result = self.parse_and_check_only_with_operators(trimmed, &op_names, &caller_operators);
         if let Some(saved) = saved_in_eval {
             self.env.insert("__mutsu_in_eval".to_string(), saved);
         } else {

@@ -2322,6 +2322,11 @@ pub enum OpCode {
     /// the next iteration of a loop, be written *through* by `SetGlobal`,
     /// storing the cell into itself.
     DerefContainer,
+    /// [`Self::DerefContainer`] on what a routine that is neither `is rw` nor
+    /// `is raw` answers. The read-only `Scalar` of a plain parameter
+    /// ([`Self::ReadonlyParamCell`]) stays: `sub f($a) { g($a) }` hands on the
+    /// one `g` answered.
+    DerefResult,
     /// Strip ONE level of `Scalar` itemization. Stack: `[v] → [v']`; a value
     /// that is not a `Scalar` wrapper passes through.
     ///
@@ -2501,6 +2506,13 @@ pub enum OpCode {
     /// constant-pool index of the bare attribute name.
     // Cost: O(a + m), a = the class's attributes, m = its MRO length.
     PublicRwAttrContainerRef(u32),
+    /// `for $.w { $_ = 3 }`: replaces the item `$.w` on top of the stack by
+    /// the loop's source, a List of that one item. The item is the attribute's
+    /// container when `w` is a public `is rw` one, a container of its own for
+    /// another value, and a value nothing can store into when it can be
+    /// iterated, as `$(self.w)` is. Operand: the bare attribute name.
+    // Cost: O(a + m), a = the class's attributes, m = its MRO length.
+    ForAccessorItem(u32),
     /// `do { $o.w = 4 }` as the source of a bind: pops the invocant `$o`, and
     /// replaces the assigned value below it with the attribute's cell when `w`
     /// is a generated `is rw` accessor. The method is not called again, so the
@@ -13547,7 +13559,7 @@ impl CompiledCode {
             OpCode::NqpIsTypeC(_) => true,
             // A non-rw routine decontainerizes a tail call's result
             // (`compile_tail_expr`); that reads the stack top only.
-            OpCode::DerefContainer => true,
+            OpCode::DerefContainer | OpCode::DerefResult => true,
             _ => false,
         }
     }

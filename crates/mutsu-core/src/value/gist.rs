@@ -317,6 +317,11 @@ pub fn pair_key_gist(key: &Value, mut gist: impl FnMut(&Value) -> String) -> Str
     let text = gist(key);
     match key.view() {
         ValueView::Pair(..) | ValueView::ValuePair(..) => format!("({text})"),
+        ValueView::Instance { attributes, .. }
+            if attributes.contains_key(crate::symbol::wk::pair_payload()) =>
+        {
+            format!("({text})")
+        }
         _ => text,
     }
 }

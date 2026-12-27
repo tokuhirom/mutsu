@@ -10,7 +10,7 @@
 use super::vm_jit::JitEntryFn;
 use super::vm_jit_engine::{Engine, Tier, tier_for, with_tier};
 use super::vm_jit_helpers as helpers;
-use super::vm_jit_support::{noarg_shim, step_supported};
+use super::vm_jit_support::{is_division, noarg_shim, step_supported};
 use super::vm_jit_tier_b::{IntArith, IntDivMod, NqpIntOp, NumCmp, TierB};
 use super::*;
 
@@ -552,21 +552,18 @@ fn build_in(
                 };
                 tb.emit_int_bitop(&mut b, bop, shim);
             }
-            OpCode::IntDiv if tier_b.is_some() => {
-                let tb = tier_b.as_ref().unwrap();
-                tb.emit_int_divmod(
-                    &mut b,
-                    IntDivMod::Div,
-                    helpers::int_div as *const () as usize,
-                );
-            }
-            OpCode::IntMod if tier_b.is_some() => {
-                let tb = tier_b.as_ref().unwrap();
-                tb.emit_int_divmod(
-                    &mut b,
-                    IntDivMod::Mod,
-                    helpers::int_mod as *const () as usize,
-                );
+            OpCode::IntDiv | OpCode::IntMod if let Some(tb) = &tier_b => {
+                let kind = match op {
+                    OpCode::IntDiv => IntDivMod::Div,
+                    _ => IntDivMod::Mod,
+                };
+                let slow = super::vm_jit_tier_b_stack::StepFallback {
+                    sig: sigs.s_call,
+                    step_fn: helpers::division as *const () as usize,
+                    fnsp,
+                    opidx: i as u32,
+                };
+                tb.emit_int_divmod(&mut b, kind, &slow);
             }
             OpCode::NumLt if tier_b.is_some() => {
                 let tb = tier_b.as_ref().unwrap();
@@ -1123,6 +1120,12 @@ fn build_in(
                         i as u32,
                         fnsp,
                     );
+                } else if is_division(op) {
+                    let opidx = b.ins().iconst(types::I32, i as i64);
+                    let f = helpers::division as *const () as usize;
+                    let status =
+                        call_helper(&mut b, sigs.s_call, f, &[interp, codep, opidx, fnsp])?;
+                    check_status(&mut b, status);
                 } else if let Some(f) = noarg_shim(op) {
                     // Dedicated payload-free shim (arith / compare).
                     let status = call_helper(&mut b, sigs.s1, f, &[interp])?;

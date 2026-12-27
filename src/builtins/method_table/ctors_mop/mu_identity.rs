@@ -297,6 +297,8 @@ fn clone(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>>
         | ValueView::Version { .. }
         | ValueView::Capture { .. }
         | ValueView::Uni(_)
+        | ValueView::Whatever
+        | ValueView::HyperWhatever
         | ValueView::Enum { .. } => Some(Ok(target.clone())),
         // A built-in class declares no `has @x = ...` default, so its clone is
         // the plain attribute copy. A user class's clone needs its attribute

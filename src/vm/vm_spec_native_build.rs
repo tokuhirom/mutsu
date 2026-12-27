@@ -67,6 +67,7 @@ fn emits_inline(op: &SOp, spec: &SpecBody, body: &CompiledCode) -> bool {
         | SOp::Pop
         | SOp::Nip
         | SOp::Decont
+        | SOp::DecontResult
         | SOp::Not
         | SOp::NumCmp(_)
         | SOp::PosArg
@@ -220,7 +221,11 @@ fn emit_op(
         }
         SOp::Decont => {
             let x = held.pop()?;
-            held.push(e.decont(b, x));
+            held.push(e.decont(b, x, false));
+        }
+        SOp::DecontResult => {
+            let x = held.pop()?;
+            held.push(e.decont(b, x, true));
         }
         SOp::PosArg => e.not_pair(b, *held.last()?, slow),
         // A value that owns nothing is its own value.

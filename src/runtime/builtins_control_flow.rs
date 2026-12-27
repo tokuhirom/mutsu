@@ -21,6 +21,17 @@ pub(crate) fn global_exit_requested() -> Option<i64> {
     }
 }
 
+/// `args`, each read out of the container a call may have answered it in
+/// (`die f($x)`).
+// Cost: O(n), n = arguments; copies only when one is a container.
+fn read_containers(args: &[Value]) -> std::borrow::Cow<'_, [Value]> {
+    if args.iter().any(Value::is_container_ref) {
+        args.iter().map(Value::deref_container).collect()
+    } else {
+        args.into()
+    }
+}
+
 impl Interpreter {
     /// The payload of `die LIST` with ONE list argument (`die <x y>`,
     /// `die @a`, `die (1, 2)`): an `X::AdHoc` whose payload is the list and
@@ -52,6 +63,7 @@ impl Interpreter {
     }
 
     pub(super) fn builtin_die(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
+        let args = &read_containers(args)[..];
         // Several arguments are one list of messages (`die "a", "b"` is `ab`);
         // a single List argument (`die <x y>`, `die @a`) is one value whose
         // message is its `.Str` (`x y`).
@@ -100,6 +112,7 @@ impl Interpreter {
     }
 
     pub(super) fn builtin_fail_signal(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
+        let args = &read_containers(args)[..];
         if let Some(v) = args.first().cloned() {
             // When fail() receives a Failure:D, extract the inner exception
             // and re-arm it (Raku behavior: fail(Failure:D) re-arms, even a
@@ -370,6 +383,7 @@ impl Interpreter {
 
 
     pub(super) fn builtin_warn(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
+        let args = &read_containers(args)[..];
         let mut message = String::new();
         // The messages are a slurpy: a list among them is its elements.
         let spread;

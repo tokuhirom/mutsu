@@ -52,6 +52,18 @@ impl Interpreter {
             })
         };
         let pool = pool?;
+        // `E.pick(* - 1)` calls the code with the number of values.
+        if let Some(arg) = args.first()
+            && arg.as_sub().is_some()
+        {
+            let count = crate::builtins::method_table::collections::sampling::callable_count(
+                self,
+                &Value::array(pool.clone()),
+                arg,
+                false,
+            )?;
+            return Some(count.and_then(|count| pick_roll_from_pool(method, &[count], pool)));
+        }
         Some(pick_roll_from_pool(method, args, pool))
     }
 

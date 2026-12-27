@@ -131,7 +131,7 @@ impl TierB {
 
     /// Fill `slow` with the generic step of the op, returning its non-zero
     /// status from the JIT function and joining `done` otherwise.
-    fn emit_step_fallback(
+    pub(super) fn emit_step_fallback(
         &self,
         b: &mut FunctionBuilder,
         slow: Block,

@@ -1284,16 +1284,18 @@ fn raku_value_node(v: &Value) -> String {
             excl_end,
         } => {
             let plain = (start, end);
-            let (start, end) = match v.range_written_ends() {
-                Some((start, end)) => (start, end),
-                None => (start.as_ref(), end.as_ref()),
-            };
+            let (start, end) = v.range_shown_ends((start, end));
             // `0 ..^ <3>` is shown as the `^3` it equals.
             if excl_end
                 && !excl_start
                 && let (Some(0), Some(n)) = (plain.0.as_int(), plain.1.as_int())
             {
-                return format!("^{n}");
+                // An allomorph counts as its number here, an object that is an
+                // `Int` shows itself.
+                return match end.view() {
+                    ValueView::Mixin(..) => format!("^{n}"),
+                    _ => format!("^{}", raku_value(end)),
+                };
             }
             if excl_end && !excl_start && plain.0.as_int() == Some(0) && plain.1.is_big_int() {
                 return format!("^{}", raku_value(end));

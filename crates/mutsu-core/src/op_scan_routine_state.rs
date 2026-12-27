@@ -131,6 +131,7 @@ impl CompiledCode {
                 | OpCode::Itemize
                 | OpCode::ItemizeArg
                 | OpCode::DerefContainer
+                | OpCode::DerefResult
                 | OpCode::ContainerizePair
                 | OpCode::Return
                 | OpCode::Not

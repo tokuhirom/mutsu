@@ -222,3 +222,35 @@ impl crate::runtime::type_state::TypeState {
         Some(Value::truth(result))
     }
 }
+
+impl Interpreter {
+    /// What a method that takes its invocant as an item, or as a list of one,
+    /// answers for a scalar with roles mixed in (`(5 but R).self`,
+    /// `("a" but R).sort`): the value with its roles, not the bare one the
+    /// roles are mixed into. `None` for any other method, and for a list, a
+    /// hash or an instance of a class.
+    // Cost: O(1) for an item; the method's own on a list of one otherwise.
+    pub(super) fn mixed_scalar_as_item(
+        &mut self,
+        target: &Value,
+        inner: &Value,
+        method: &str,
+    ) -> Option<Result<Value, RuntimeError>> {
+        if !(inner.is_builtin_scalar() || matches!(inner.view(), ValueView::Enum { .. })) {
+            return None;
+        }
+        match method {
+            "self" | "item" | "head" | "tail" | "min" | "max" | "tree" => Some(Ok(target.clone())),
+            // An enum value picks from its enum.
+            "pick" | "roll" if !matches!(inner.view(), ValueView::Enum { .. }) => {
+                Some(Ok(target.clone()))
+            }
+            "WHICH" => Some(Ok(crate::builtins::methods_0arg::which::which_of(target))),
+            "Slip" | "cache" | "reverse" | "sort" | "unique" | "values" => {
+                let list = Value::array(vec![target.clone()]);
+                Some(self.call_method_with_values(list, method, Vec::new()))
+            }
+            _ => None,
+        }
+    }
+}
