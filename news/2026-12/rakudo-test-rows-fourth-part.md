@@ -10,5 +10,4 @@ A fourth set of differences that rakudo's own test files showed (#25020).
 - `constant &MAIN` and `my &MAIN` run as the program's `MAIN`.
 - `<->` blocks ignore `is copy`, as rakudo does.
 - `class ::("Foo")` and the other package declarators take a name that is known while compiling.
-- `self` in a default or a `where` clause of a method literal or a `my method` is the invocant (#25027).
 - Refused while compiling: `enum $foo`, hashes and subsets of a native type, a package named by a variable, `has ($.a, $.b) = ...`, `my %h{5}`, an unknown `::?NAME`, and an `augment` that declares a type of the class again.

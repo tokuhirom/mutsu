@@ -1049,16 +1049,6 @@ impl Interpreter {
             arg_sources,
             bare_args,
         } = usage;
-        // `method ($x = self) { }` called as `$o.$m`: the invocant is `self`
-        // for the defaults and the `where` clauses, before the frame of the
-        // call takes it.
-        let self_scope = param_defs
-            .first()
-            .filter(|pd| pd.is_invocant || pd.is_implicit_invocant())
-            .and_then(|_| {
-                crate::runtime::accessors_stack::function_invocant_arg(param_defs, params, args)
-            })
-            .map(|invocant| self.begin_scoped_invocant(invocant));
         let bound = self.bind_function_args_values_inner(
             param_defs,
             params,
@@ -1076,9 +1066,6 @@ impl Interpreter {
                 bare_args,
             },
         );
-        if let Some(mark) = self_scope {
-            self.end_scoped_fixtures(mark);
-        }
         bound.map_err(|e| {
             // Rakudo counts the positionals before it checks any type or looks
             // for a required named argument.
