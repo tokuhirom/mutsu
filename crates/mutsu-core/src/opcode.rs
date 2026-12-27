@@ -10615,11 +10615,10 @@ impl CompiledCode {
     // Cost: O(o), o = the ops of the body and its closures.
     pub fn regex_calls_lexsub(&self, name: Symbol) -> bool {
         let amp = crate::symbol::amp_sym(name);
-        self.ops.iter().any(|op| match op {
-            OpCode::LoadRegexClosure { captures, .. } => captures
+        self.ops.iter().any(|op| {
+            op.regex_captures()
                 .iter()
-                .any(|&(held, slot)| held == amp && slot == LEXSUB_BINDING),
-            _ => false,
+                .any(|&(held, slot)| held == amp && slot == LEXSUB_BINDING)
         }) || self
             .closure_compiled_codes
             .iter()
@@ -16364,13 +16363,11 @@ impl CompiledCode {
                 }
             }
         }
-        // A regex literal holds the bindings its code calls: a routine of a
+        // A regex literal holds the bindings its code calls, and a
+        // substitution those of the rules its pattern calls: a routine of a
         // scope around this body is handed on to it like to a closure.
         for op in &self.ops {
-            let OpCode::LoadRegexClosure { captures, .. } = op else {
-                continue;
-            };
-            for (amp, slot) in captures.iter() {
+            for (amp, slot) in op.regex_captures() {
                 if *slot != LEXSUB_BINDING {
                     continue;
                 }
@@ -18091,6 +18088,19 @@ pub struct IndexArgRefMark {
 }
 
 impl OpCode {
+    /// What a regex literal holds of the scopes around it, and a substitution
+    /// for its pattern: (name, slot or marker) pairs. Empty for other ops.
+    // Cost: O(1).
+    pub fn regex_captures(&self) -> &[(Symbol, u32)] {
+        match self {
+            OpCode::LoadRegexClosure { captures, .. } => captures,
+            OpCode::Subst { qq_thunks, .. } | OpCode::NonDestructiveSubst { qq_thunks, .. } => {
+                qq_thunks.as_deref().map_or(&[], Vec::as_slice)
+            }
+            _ => &[],
+        }
+    }
+
     /// The callee of an op that asks a callee's signature about one argument.
     // Cost: O(1).
     pub fn rw_arg_callee_mut(&mut self) -> Option<&mut RwArgCallee> {
