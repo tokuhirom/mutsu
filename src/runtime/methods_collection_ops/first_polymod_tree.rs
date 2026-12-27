@@ -360,6 +360,11 @@ impl Interpreter {
                     Some("polymod"),
                 ));
             }
+            // `n mod $d` floors `n / $d`, which has no floor when the
+            // denominator is zero.
+            if matches!(n.view(), ValueView::Rat(_, 0) | ValueView::FatRat(_, 0)) {
+                return Err(RuntimeError::round_by_zero(None));
+            }
             // For infinite lists, stop when n reaches 0
             if has_infinite && is_zero(&n) {
                 stopped = true;

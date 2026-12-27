@@ -40,9 +40,13 @@ impl Interpreter {
         if method == "Order" && args.is_empty() && owners.iter().any(|owner| owner == "Cool") {
             return Some(
                 self.call_method_with_values(target.clone(), "Int", Vec::new())
-                    .and_then(|int| match Self::unhandled_failure_error(&int) {
-                        Ok(()) => Ok(make_order(crate::runtime::to_int(&int).cmp(&0))),
-                        Err(err) => Err(err),
+                    .map(|int| {
+                        if Self::is_failure_value(&int) {
+                            // The Failure `.Int` answered is the answer.
+                            int
+                        } else {
+                            make_order(crate::runtime::to_int(&int).cmp(&0))
+                        }
                     }),
             );
         }

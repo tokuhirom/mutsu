@@ -357,6 +357,7 @@ impl Interpreter {
         }
 
         let right = self.repeat_count_operand(right)?;
+        crate::runtime::Interpreter::refuse_zero_denominator_count(&right)?;
         let Some(n_raw) = crate::runtime::Interpreter::parse_repeat_count(&right)? else {
             // `'a' x Inf` is a Failure (X::NYI), not an exception.
             self.stack.push(RuntimeError::nyi_failure("Cat object"));
