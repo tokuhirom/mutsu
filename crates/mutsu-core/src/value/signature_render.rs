@@ -56,7 +56,10 @@ fn render(info: &SigInfo, interp: Option<&dyn SubsetBases>, gist: bool) -> Strin
     if let Some(ret) = &info.return_type {
         // The arrow stays spaced with no parameters: `( --> Int)`.
         out.push_str(" --> ");
-        out.push_str(&type_spelling(ret));
+        match super::signature::return_literal_value(ret) {
+            Some(value) => out.push_str(&crate::value::raku_repr::raku_value(&value)),
+            None => out.push_str(&type_spelling(ret)),
+        }
     }
     out.push(')');
     out

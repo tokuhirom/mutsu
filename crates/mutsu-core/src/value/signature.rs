@@ -208,11 +208,29 @@ pub trait SubsetBases {
     fn resolve_parameterized_type(&mut self, constraint: &str) -> Option<Value>;
 }
 
+/// The value a constant return (`--> 5`, `--> "x"`, `--> True`) is spelled as;
+/// `None` for a type.
+// Cost: O(n), n = the spelling's length.
+pub(crate) fn return_literal_value(spelling: &str) -> Option<Value> {
+    match spelling {
+        "True" => return Some(Value::TRUE),
+        "False" => return Some(Value::FALSE),
+        "pi" => return Some(Value::num(std::f64::consts::PI)),
+        _ => {}
+    }
+    crate::parser::numeric_literal_value(spelling)
+        .map(Value::from)
+        .or_else(|| crate::rakuast::string_literal_value(spelling).map(Value::str))
+}
+
 /// The type object a type spelling in a signature denotes: an evaluated
 /// `C[T]` (see [`SubsetBases::parameterized_type`]), an imported type term
 /// ([`SubsetBases::type_term`]), else the name itself.
 // Cost: O(1) expected.
 fn signature_type_value(name: &str, interp: Option<&dyn SubsetBases>) -> Value {
+    if let Some(value) = return_literal_value(name) {
+        return value;
+    }
     interp
         .and_then(|i| {
             i.parameterized_type(name)

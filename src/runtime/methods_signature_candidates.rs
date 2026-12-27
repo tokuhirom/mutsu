@@ -205,19 +205,23 @@ impl Interpreter {
                 .is_some_and(crate::runtime::types::is_coercion_constraint)
         }) {
             let mut widened = (**data).clone();
-            let defs: Vec<crate::ast::ParamDef> = data
-                .param_defs
-                .iter()
-                .map(|p| {
-                    let mut p = p.clone();
-                    if let Some(c) = p.type_constraint.as_deref()
-                        && let Some((_, source)) = crate::runtime::types::parse_coercion_type(c)
-                    {
-                        p.type_constraint = Some(source.unwrap_or("Any").to_string());
-                    }
-                    p
-                })
-                .collect();
+            let mut positionals = call_args.iter().filter(|arg| !matches!(arg.view(), ValueView::Pair(..)));
+            let mut defs: Vec<crate::ast::ParamDef> = Vec::with_capacity(data.param_defs.len());
+            for p in data.param_defs.iter() {
+                let mut p = p.clone();
+                let arg = if p.named { None } else { positionals.next() };
+                if let Some(c) = p.type_constraint.as_deref()
+                    && let Some((target, source)) = crate::runtime::types::parse_coercion_type(c)
+                {
+                    // A value of the target type needs no coercion:
+                    // `Int(Str) $a` accepts 1 as it is.
+                    let ready = source.is_some()
+                        && arg.is_some_and(|arg| self.type_matches_value(target, arg));
+                    let accepted = if ready { target } else { source.unwrap_or("Any") };
+                    p.type_constraint = Some(accepted.to_string());
+                }
+                defs.push(p);
+            }
             widened.param_defs = std::sync::Arc::new(defs);
             Some(Value::sub_value(crate::gc::Gc::new(widened)))
         } else {

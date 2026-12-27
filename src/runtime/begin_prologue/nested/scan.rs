@@ -23,6 +23,8 @@ pub(super) struct Scan {
     /// (`1 plus 2` calls `infix:<plus>`): a word operator's routine, which is
     /// core only if the setting has one of that name.
     pub(super) operator_callees: HashSet<crate::symbol::Symbol>,
+    /// The bare words it reads: types, and terms such as a `constant c`.
+    pub(super) words: HashSet<crate::symbol::Symbol>,
 }
 
 impl Scan {
@@ -45,6 +47,7 @@ impl Scan {
             code_uses: super::code_uses::CodeUses::of(stmts),
             reflective: false,
             operator_callees: HashSet::new(),
+            words: HashSet::new(),
         };
         scan.absorb_code(&code);
         scan.absorb(&fns);
@@ -69,6 +72,7 @@ impl Scan {
         self.callees.extend(other.callees);
         self.code_reads.extend(other.code_reads);
         self.operator_callees.extend(other.operator_callees);
+        self.words.extend(other.words);
         self.reflective |= other.reflective;
     }
 
@@ -100,6 +104,12 @@ impl Scan {
         for op in &code.ops {
             let read = CompiledCode::op_code_var_read_const_idx(op);
             let called = CompiledCode::op_callee_name_const_idx(op);
+            if let crate::opcode::OpCode::GetBareWord(word, _)
+            | crate::opcode::OpCode::GetBareWordOverScalar(word, _) = op
+                && let Some(word) = const_str(*word)
+            {
+                self.words.insert(crate::symbol::Symbol::intern(&word));
+            }
             if let Some(name) = read.and_then(const_str) {
                 self.code_reads.insert(crate::symbol::Symbol::intern(&name));
             }
