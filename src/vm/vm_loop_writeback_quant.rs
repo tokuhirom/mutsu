@@ -131,7 +131,7 @@ impl Interpreter {
             let var = rw_param_names
                 .first()
                 .map(String::as_str)
-                .or(param_name.as_deref())
+                .or(param_name)
                 .unwrap_or("_");
             let Some(value) = self.env().get(var).cloned() else {
                 return Ok(());

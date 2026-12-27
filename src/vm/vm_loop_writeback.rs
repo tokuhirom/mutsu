@@ -376,7 +376,7 @@ impl Interpreter {
         // param (`for @m -> @row {...}` / `-> $row {...}` — Raku aliases the
         // element, so `.push`/`@row[0]=v` propagate), or otherwise the implicit
         // topic `$_` (`for @m {...}`).
-        let loop_var = param_name.as_deref().unwrap_or("_");
+        let loop_var = param_name.unwrap_or("_");
         let Some(current_topic) = self.env().get(loop_var).cloned() else {
             return;
         };

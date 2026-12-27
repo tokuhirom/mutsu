@@ -121,7 +121,7 @@ impl Interpreter {
         // insertions. The for loop parameter is readonly for the duration.
         // Skip @-sigil and %-sigil params (mutable containers).
         if !spec.is_rw {
-            if let Some(ref name) = param_name {
+            if let Some(name) = param_name {
                 if !name.starts_with('@') && !name.starts_with('%') {
                     self.lexicals.mark_readonly(name);
                 }
@@ -134,7 +134,6 @@ impl Interpreter {
 
         // A parameter whose type may refuse or coerce an `Int` item.
         let checked_param = param_name
-            .as_deref()
             .zip(spec.param_type_constraint.as_deref())
             .filter(|(_, tc)| !takes_every_int(tc));
 
@@ -158,11 +157,11 @@ impl Interpreter {
             crate::env::note_env_key("_");
             crate::sym!("_")
         });
-        let param_sym = param_name.as_ref().map(|name| {
+        let param_sym = param_name.map(|name| {
             crate::env::note_env_key(name);
             crate::symbol::Symbol::intern(name)
         });
-        let caret_alias_sym = param_name.as_ref().and_then(|name| {
+        let caret_alias_sym = param_name.and_then(|name| {
             let alias = if let Some(bare) = name.strip_prefix("&^") {
                 format!("&{}", bare)
             } else {
@@ -256,7 +255,7 @@ impl Interpreter {
                     }
                     Err(e) => {
                         if !spec.is_rw
-                            && let Some(ref name) = param_name
+                            && let Some(name) = param_name
                         {
                             self.lexicals.unmark_readonly(name);
                         }
@@ -275,7 +274,7 @@ impl Interpreter {
                     Ok(item) => item,
                     Err(e) => {
                         if !spec.is_rw
-                            && let Some(ref name) = param_name
+                            && let Some(name) = param_name
                         {
                             self.lexicals.unmark_readonly(name);
                         }
@@ -474,7 +473,7 @@ impl Interpreter {
                                     inner: nested.map(Box::new),
                                 });
                             if !spec.is_rw
-                                && let Some(ref name) = param_name
+                                && let Some(name) = param_name
                             {
                                 self.lexicals.unmark_readonly(name);
                             }
@@ -494,7 +493,7 @@ impl Interpreter {
                         }
                         Err(e) => {
                             if !spec.is_rw
-                                && let Some(ref name) = param_name
+                                && let Some(name) = param_name
                             {
                                 self.lexicals.unmark_readonly(name);
                             }
@@ -525,7 +524,7 @@ impl Interpreter {
         }
         // Unmark readonly params after loop completion
         if !spec.is_rw
-            && let Some(ref name) = param_name
+            && let Some(name) = param_name
         {
             self.lexicals.unmark_readonly(name);
         }
