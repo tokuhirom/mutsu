@@ -24,6 +24,22 @@
 use super::vm_method_frame_plan::LocalInit;
 use super::*;
 
+/// The local slots op `op` names.
+// Cost: O(1).
+pub(super) fn named_slots(op: &OpCode) -> [Option<u32>; 2] {
+    match op {
+        OpCode::GetLocal(s)
+        | OpCode::SetLocal(s)
+        | OpCode::PostIncrement(_, Some(s))
+        | OpCode::PreIncrement(_, Some(s))
+        | OpCode::PostDecrement(_, Some(s))
+        | OpCode::PreDecrement(_, Some(s))
+        | OpCode::StrEqLocalConst { slot: s, .. } => [Some(*s), None],
+        OpCode::StrCmpLocals { left, right, .. } => [Some(*left), Some(*right)],
+        _ => [None, None],
+    }
+}
+
 /// The most loops one compiled body holds.
 pub(super) const MAX_SPEC_LOOPS: usize = 8;
 
@@ -365,6 +381,33 @@ pub(super) fn loop_param_local_ok(locals: &[LocalInit], slot: u32) -> bool {
         locals.get(slot as usize),
         Some(LocalInit::Declared | LocalInit::Nil | LocalInit::Outer)
     )
+}
+
+/// Whether the `my $x` declared at body op `at` in local `slot` gets its value
+/// before anything reads the slot. The same name declared in another branch
+/// shares the slot, so `my $x = $x` must not see that branch's value.
+// Cost: O(n), n = the ops of the initializer.
+pub(super) fn stored_before_read(body: &CompiledCode, at: usize, slot: u32) -> bool {
+    for op in body.ops.iter().skip(at + 1) {
+        match op {
+            OpCode::SetLocalDecl { slot: s, .. } if *s == slot => return true,
+            OpCode::SetVarDynamic { .. } => return false,
+            OpCode::GetLocalDeferred(s)
+            | OpCode::GetLocalRaw(s)
+            | OpCode::WrapVarRef { slot: s, .. }
+                if *s == slot =>
+            {
+                return false;
+            }
+            OpCode::CallMethodMut {
+                target_slot: Some(s),
+                ..
+            } if *s == slot => return false,
+            _ if named_slots(op).contains(&Some(slot)) => return false,
+            _ => {}
+        }
+    }
+    false
 }
 
 /// The scalars and loop parameters a body declares, by the loop whose body is

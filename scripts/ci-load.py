@@ -3,9 +3,9 @@
 
 Reads the last runs of the `CI` workflow with `gh api` and prints, per hour, how
 long jobs waited for a runner and how many ran at once; then the runner minutes
-per run and the share spent on runs that were cancelled. Whether `test-suites`
-should be split depends on the first table: a split only helps while runners are
-free.
+per run and the share spent on runs that were cancelled. The suites run in three
+jobs next to each other, which only helps while runners are free: the first table
+says whether they are.
 
 Usage: scripts/ci-load.py [--runs N]     (default 100; one API call per run)
        scripts/ci-load.py --self-test

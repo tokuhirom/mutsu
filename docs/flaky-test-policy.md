@@ -27,7 +27,7 @@ So four out of ten red builds were noise, and essentially every red build on
 independent instruments:
 
 **(a) Job spread — free, from CI history.** Every PR runs the `t/` suite twice:
-`test-suites` on the release binary and `debug-tap` on a debug binary (`test` is
+`test-tap` on the release binary and `debug-tap` on a debug binary (`test` is
 an aggregator job that runs no tests). A genuine regression fails in both,
 because the code is broken in every configuration. A test that fails in exactly
 ONE of them, with the other green on the same commit, is most likely

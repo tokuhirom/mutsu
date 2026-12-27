@@ -494,7 +494,7 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
             };
             // `for @a <-> $x { }`: each parameter is a writable container
             // (`default-rw => True`, before its target).
-            if super::routine_origins::default_rw(*rw_block, explicit_defs) {
+            if *rw_block {
                 mark_default_rw(&mut body_node)?;
             }
             let mode_name = match mode {
