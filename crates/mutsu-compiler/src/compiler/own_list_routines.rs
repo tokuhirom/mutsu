@@ -28,6 +28,13 @@ fn is_core_list_routine(name: &str) -> bool {
     )
 }
 
+/// The routines whose call by name `compile_expr_call_inner` compiles into
+/// something else than a call.
+// Cost: O(1).
+fn is_core_call_form(name: &str) -> bool {
+    matches!(name, "map" | "grep" | "first" | "undefine" | "return-rw")
+}
+
 /// Marks the calls of the program's own list routines.
 struct MarkOwnCalls<'a> {
     compiler: &'a Compiler,
@@ -77,7 +84,11 @@ impl Compiler {
     pub(super) fn own_rewritten_routines(&self) -> Vec<Symbol> {
         self.routines_around()
             .filter(|name| {
-                name.with_str(|n| is_core_list_routine(n) || super::mop_macro_call::is_rewritten(n))
+                name.with_str(|n| {
+                    is_core_list_routine(n)
+                        || is_core_call_form(n)
+                        || super::mop_macro_call::is_rewritten(n)
+                })
             })
             .collect()
     }
@@ -90,6 +101,14 @@ impl Compiler {
             || !matches!(self.amp_binding_state(text), AmpBinding::None)
             || self.enclosing_local_names.contains(&format!("&{text}"))
             || super::compile_inputs::is_imported_function(text)
+    }
+
+    /// Whether a call of `name` is one of the program's own routine by the name
+    /// of a core one that is compiled as a form of its own.
+    // Cost: O(1); O(d) for such a name, d = routines the enclosing scopes
+    // declare.
+    pub(super) fn calls_own_call_form(&self, name: Symbol) -> bool {
+        name.with_str(is_core_call_form) && self.routine_name_taken(name, name.as_str())
     }
 
     /// `rewrite` (an entry of `list_item_cells`) of `list`, in which only the
