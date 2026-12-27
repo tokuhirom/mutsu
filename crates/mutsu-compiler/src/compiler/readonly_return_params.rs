@@ -53,10 +53,11 @@ pub fn param_type_itemizes(type_name: Option<&str>) -> bool {
 }
 
 /// The base spelling of a parameter's nominal type: `Int(Str)` coerces to
-/// `Int`, `Any:D` keeps `Any`.
+/// `Int`, `Any:D` keeps `Any`, `CORE::Any` pins `Any`.
 // Cost: O(|type_name|).
 fn nominal_base(raw: &str) -> &str {
-    let base = raw.split('(').next().unwrap_or(raw);
+    let base = raw.strip_prefix("CORE::").unwrap_or(raw);
+    let base = base.split('(').next().unwrap_or(base);
     base.split(':').next().unwrap_or(base)
 }
 
