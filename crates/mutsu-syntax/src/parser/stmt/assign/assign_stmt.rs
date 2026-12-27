@@ -42,19 +42,6 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
             {
                 return Err(PError::expected("assignment"));
             }
-            // The invocant is immutable, unless a parameter `\self` names a
-            // container.
-            if bare_name == "self"
-                && !crate::parser::binds_term_name(&bare_name)
-                && let (value, _) = ws(after_ident)?
-                && let Some(value) = value.strip_prefix('=')
-                && !value.starts_with(['=', '>', ':', '~'])
-            {
-                let (rest, expr) = parse_assign_expr_or_comma(ws(value)?.0)?;
-                let target = Expr::BareWord(bare_name);
-                let refused = crate::rakuast::literal_assign_ro_expr(target, expr);
-                return parse_statement_modifier(rest, Stmt::Expr(refused));
-            }
             // `f=3` writes to what the routine `f` answers.
             if after_ident.starts_with('=')
                 && !crate::parser::binds_term_name(&bare_name)

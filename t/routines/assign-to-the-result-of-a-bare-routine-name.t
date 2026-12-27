@@ -67,7 +67,9 @@ throws-like 'now = 3', X::Assignment::RO, message => /'immutable Instant'/, 'now
 throws-like 'my $x = (time = 3)', X::Assignment::RO, message => /'immutable Int'/, 'time = 3';
 throws-like 'Inf = 3', X::Assignment::RO,
     message => 'Cannot modify an immutable Num (Inf)', 'Inf = 3';
-throws-like 'class C { method m { self = 3 } }; C.new.m', X::Assignment::RO,
-    message => 'Cannot modify an immutable C (C.new)', 'self = 3';
+{
+    class A is Array { method fill { self = 1, 2; self } }
+    is A.new.fill.join(' '), '1 2', 'self = ... stores into an array';
+}
 throws-like 'role R { } = 3', X::Assignment::RO,
     message => "Cannot modify an immutable 'R' type object", 'a role declaration';
