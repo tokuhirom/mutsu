@@ -71,7 +71,9 @@ pub fn match_user_declared_prefix_op(input: &str) -> Option<(String, usize)> {
                 let next = input[consumed..].chars().next();
                 if op.ends_with(|c: char| c.is_alphabetic() || c.is_ascii_digit() || c == '_')
                     && next.is_some_and(|c| {
-                        c.is_alphabetic()
+                        // `neg(1)` calls a routine of that name.
+                        c == '('
+                            || c.is_alphabetic()
                             || c.is_ascii() && crate::parser::helpers::is_ident_char(Some(c as u8))
                     })
                 {

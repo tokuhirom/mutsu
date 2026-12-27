@@ -116,7 +116,7 @@ pub fn parse_hash_literal_body(input: &str) -> PResult<'_, Option<Expr>> {
             let (after_key, _) = ws_inner(r_key);
             if let Some(after_arrow) = after_key.strip_prefix("=>") {
                 let (after_arrow, _) = ws_inner(after_arrow);
-                let (r_val, val) = pair_value(after_arrow)?;
+                let (r_val, val) = pair_value(after_arrow, written.is_none())?;
                 let val = match &written {
                     Some((written, form)) => written_key_value(written, val, *form),
                     None => val,
@@ -220,10 +220,14 @@ pub fn parse_hash_literal_body(input: &str) -> PResult<'_, Option<Expr>> {
 }
 
 /// The value of a pair, which stops before the list infixes and the
-/// word-logicals.
+/// word-logicals. `quoted_key`: the key is a word, not a term.
 // Cost: O(n), n = length of the value.
-fn pair_value(input: &str) -> PResult<'_, Expr> {
-    let (rest, value) = crate::parser::expr::parse_fat_arrow_value(input)?;
+fn pair_value(input: &str, quoted_key: bool) -> PResult<'_, Expr> {
+    let (rest, value) = if quoted_key {
+        crate::parser::expr::quoted_pair_value(input)?
+    } else {
+        crate::parser::expr::parse_fat_arrow_value(input)?
+    };
     Ok((
         rest,
         crate::parser::expr::wrap_finished_expr_at(value, input, rest),
