@@ -94,7 +94,11 @@ pub(super) unsafe fn write_report(sig: c_int, info: *mut libc::siginfo_t, ctx: *
     if code > 0 {
         buf.s("0x");
         // SAFETY: as above.
-        buf.hex(unsafe { fault_addr(info) } as u64);
+        let addr = unsafe { fault_addr(info) };
+        buf.hex(addr as u64);
+        if super::handler::is_stack_overflow(addr) {
+            buf.s(" (the program's stack overflowed)");
+        }
     } else {
         buf.s("n/a (signal was sent, not a fault)");
     }

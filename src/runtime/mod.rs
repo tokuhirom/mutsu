@@ -19,6 +19,7 @@ pub(crate) mod element_loans;
 pub(crate) mod eval_caller_world;
 mod eval_expression_lane;
 pub(crate) mod eval_pure_unit;
+pub(crate) mod hash_type_arguments;
 pub(crate) mod minmax_bounds;
 mod module_check_restart;
 mod mop_macro_refute;
@@ -1334,13 +1335,9 @@ pub(crate) struct NativeCtorPlan {
     pub(crate) attr_buildable: Arc<[bool]>,
     /// Object attributes whose construction binds the supplied container.
     pub(crate) attr_binds: Arc<[bool]>,
-    /// Which user-defined whole-object build hook this class's MRO declares —
-    /// `Some("BUILDALL")`, `Some("POPULATE")`, or `None` (the overwhelmingly
-    /// common case). `run_user_buildall_hook` probed this per construction with
-    /// an MRO walk x 2 method names of `user_method_overloads` lookups, each
-    /// interning both names; the answer is pure class shape, so it belongs in
-    /// the plan next to `has_build`/`has_tweak`/`has_custom_bless`.
-    pub(crate) user_buildall: Option<&'static str>,
+    /// Whether building an object calls a `POPULATE` the program declared
+    /// (`Registry::builds_through_user_populate`).
+    pub(crate) user_populate: bool,
     /// The attribute map a `CREATE` / `nqp::create` of this class starts
     /// with: every declared attribute under its bare name, holding its
     /// type-default empty value (see `create_default_attr_slots`). It is pure

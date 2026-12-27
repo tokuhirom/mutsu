@@ -25,13 +25,14 @@ pub fn join(value_type: Option<&str>, key_type: &str) -> String {
 
 /// The type constraint an `is Hash[V]` / `is Hash[V, K]` trait gives a `%`
 /// variable: `my %h is Hash[Int, Str]` declares what `my Int %h{Str}` does.
+/// A third argument, the default, is no part of it.
 /// `None` for any other trait.
 // Cost: O(n), n = length of the trait name.
 pub fn from_is_trait(trait_name: &str) -> Option<String> {
     let args = trait_name.strip_prefix("Hash[")?.strip_suffix(']')?;
     match split_top_level_commas(args)[..] {
         [value] if !value.trim().is_empty() => Some(value.trim().to_string()),
-        [value, key] => Some(join(Some(value.trim()), key.trim())),
+        [value, key] | [value, key, _] => Some(join(Some(value.trim()), key.trim())),
         _ => None,
     }
 }

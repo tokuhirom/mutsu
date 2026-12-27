@@ -158,7 +158,7 @@ impl Compiler {
         self.methods_by_name_reads(&plan.method_name_chunks, &plan.method_decls, &mut names)?;
         for op in &plan.body_plan {
             match op {
-                ClassBodyOp::Attr { .. } | ClassBodyOp::Method => {}
+                ClassBodyOp::Attr { .. } | ClassBodyOp::Method | ClassBodyOp::AlsoIs { .. } => {}
                 ClassBodyOp::Does { name, args } => {
                     name.with_str(|s| push_type_name_tokens(s, &mut names));
                     for arg in args.iter().flatten() {

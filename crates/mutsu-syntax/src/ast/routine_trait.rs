@@ -143,12 +143,17 @@ pub fn retain(body: &mut Vec<Stmt>, traits: Vec<RoutineTrait>) {
     }
 }
 
-/// Add `traits` to the record that opens `body`, which may have none yet.
+/// Add `traits` to the record that opens `body`, which may have none yet. The
+/// mark of an `also` statement's place is no such record.
 // Cost: O(n + t), n = statements in the body, t = traits.
 pub fn append(body: &mut Vec<Stmt>, traits: Vec<RoutineTrait>) {
     let record = body.iter_mut().find_map(|stmt| match stmt {
         Stmt::Ast(node) => match node.as_mut() {
-            ParsedStmt::RoutineTraits(record) => Some(record),
+            ParsedStmt::RoutineTraits(record)
+                if !matches!(record.as_slice(), [RoutineTrait::AlsoStatement(_)]) =>
+            {
+                Some(record)
+            }
             _ => None,
         },
         _ => None,
@@ -177,6 +182,22 @@ pub fn also(body: &[Stmt]) -> impl Iterator<Item = &RoutineTrait> {
 pub fn also_place(traits: Vec<RoutineTrait>) -> Stmt {
     let record = vec![RoutineTrait::AlsoStatement(traits)];
     Stmt::Ast(Box::new(ParsedStmt::RoutineTraits(record)))
+}
+
+/// What marks the place of `also is NAME`, the trait `item`, in the body of a
+/// type: the registration of the type runs the trait there.
+// Cost: O(1).
+pub fn type_also_place(item: RoutineTrait) -> Stmt {
+    also_place(vec![RoutineTrait::Also(Box::new(item))])
+}
+
+/// The trait whose place in the body of a type `stmt` marks.
+// Cost: O(1).
+pub fn type_also_at(stmt: &Stmt) -> Option<&RoutineTrait> {
+    match also_at(stmt)? {
+        [RoutineTrait::Also(item)] => Some(item),
+        _ => None,
+    }
 }
 
 /// The traits of the `also` statement whose place `stmt` marks.

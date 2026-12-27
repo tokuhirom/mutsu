@@ -108,6 +108,7 @@ impl Interpreter {
         };
         let parents = [role_name.to_string()];
         let modifiers = super::registration_class::ClassDeclModifiers {
+            type_traits: None,
             is_grammar: false,
             class_is_rw: false,
             is_hidden: false,

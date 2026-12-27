@@ -473,6 +473,14 @@ pub(super) fn note_unit_var(stmt: &Stmt) {
         && custom_traits.is_empty()
         && super::statement_package().is_none()
     {
+        // The pad has one entry for `$c` and `c`, which is the variable's,
+        // whichever is declared first.
+        let beside_variable = UNIT_VARS
+            .with(|vars| vars.borrow().iter().any(|(var, _)| var == name))
+            && !UNIT_CONSTANTS.with(|consts| consts.borrow().contains(name));
+        if beside_variable {
+            return;
+        }
         UNIT_CONSTANTS.with(|consts| {
             let mut consts = consts.borrow_mut();
             if !consts.contains(name) {
@@ -1582,6 +1590,35 @@ pub(in crate::parser) fn note_unit_prologue_effects_of(stmt: &Stmt) {
     {
         UNIT_PROLOGUE_EFFECT_SEEN.with(|seen| seen.set(true));
         trace_prologue_effect(stmt);
+    }
+}
+
+/// Note the user traits of a type whose body starts here: they run in the
+/// prologue, ahead of the body, so no `BEGIN` of the body may run now (#23411).
+/// A lowercase parent that names no type is a trait.
+// Cost: O(t + p), t = `custom`, p = `parents`.
+pub(in crate::parser) fn note_type_traits<'a>(
+    custom: &[(String, Option<crate::ast::Expr>)],
+    mut parents: impl Iterator<Item = &'a String>,
+) {
+    let user = |name: &str| {
+        name.starts_with(|c: char| c.is_lowercase())
+            && !matches!(
+                name,
+                "array_type"
+                    | "ctype"
+                    | "export"
+                    | "hidden"
+                    | "implementation-detail"
+                    | "nativesize"
+                    | "repr"
+                    | "rw"
+                    | "unsigned"
+            )
+            && !super::is_user_declared_type(name)
+    };
+    if custom.iter().any(|(name, _)| user(name)) || parents.any(|parent| user(parent)) {
+        UNIT_PROLOGUE_EFFECT_SEEN.with(|seen| seen.set(true));
     }
 }
 
