@@ -95,8 +95,8 @@ impl Interpreter {
                 Some((token, crate::value::CatchInlineVerdict::Handled))
                     if self.control.is_innermost_region(token)
             );
-        let next_of_loop = err.is_next()
-            && crate::vm::vm_helpers_lazy::label_matches(&err.label, label);
+        let next_of_loop =
+            err.is_next() && crate::vm::vm_helpers_lazy::label_matches(&err.label, label);
         let next_last = ends_iteration || (leave_first && next_of_loop);
         let queue_start =
             // A `when` that matched ends the iteration, not the loop.

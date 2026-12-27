@@ -976,6 +976,7 @@ impl Interpreter {
                     // contribute the value.
                     let value = match called {
                         Ok(value) => value,
+                        Err(e) if e.is_own_redo() => continue,
                         Err(e) if e.is_own_next() => {
                             if let Some(val) = e.return_value {
                                 push_map_value(&mut out.produced, val);
@@ -1025,8 +1026,10 @@ impl Interpreter {
                     };
                     out.consumed = consumed_base + i + arity;
                     let bare = super::callback_containers::bare_chunk(slot.immutable_source || slot.range_source, &chunk);
-                    let value = self.with_bare_call(bare, |vm| {
-                        vm.call_sub_value(Value::sub_value(data.clone()), chunk)
+                    let value = self.call_until_no_redo(|vm| {
+                        vm.with_bare_call(bare, |vm| {
+                            vm.call_sub_value(Value::sub_value(data.clone()), chunk.clone())
+                        })
                     })?;
                     let value = self.reify_finite_pipe_value(value)?;
                     push_map_value(&mut out.produced, value);
@@ -1491,7 +1494,9 @@ impl Interpreter {
         let mut found = Vec::new();
         let mut indices = Vec::new();
         for (i, item) in list_items.into_iter().enumerate() {
-            let verdict = self.vm_call_on_value(callback.clone(), vec![item.clone()], None)?;
+            let verdict = self.call_until_no_redo(|vm| {
+                vm.vm_call_on_value(callback.clone(), vec![item.clone()], None)
+            })?;
             if self.eval_predicate_truthy(&verdict)? {
                 found.push(item);
                 indices.push(i);
@@ -1826,9 +1831,9 @@ impl FirstMatcher for InterpFirstMatcher<'_> {
             // otherwise bind as a named arg, leaving the block with zero
             // positionals (`%h.first({ .value > 1 })`).
             let call_item = crate::runtime::utils::pair_as_positional(item);
-            let pred = self
-                .0
-                .call_sub_value(pattern.clone(), vec![call_item])?;
+            let pred = self.0.call_until_no_redo(|vm| {
+                vm.call_sub_value(pattern.clone(), vec![call_item.clone()])
+            })?;
             if pred.is_match_instance() {
                 self.0
                     .env_mut()

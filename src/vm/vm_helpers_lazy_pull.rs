@@ -809,19 +809,19 @@ impl Interpreter {
                         self.call_until_no_redo(|vm| {
                             vm.vm_call_on_value(func.clone(), vec![elem.clone()], None)
                         })
-                            .and_then(|v| self.reify_finite_pipe_value(v))
-                            .map(|v| {
-                                if v.is_lazy_tail_slip() {
-                                    // Its tail cannot be seen to end: the stage
-                                    // reads it before the next callback call.
-                                    pending_slip = Some(Self::lazy_slip_receiver(v, ""));
-                                    return Vec::new();
-                                }
-                                match v.view() {
-                                    ValueView::Slip(items) => items.to_vec(),
-                                    _ => vec![v],
-                                }
-                            })
+                        .and_then(|v| self.reify_finite_pipe_value(v))
+                        .map(|v| {
+                            if v.is_lazy_tail_slip() {
+                                // Its tail cannot be seen to end: the stage
+                                // reads it before the next callback call.
+                                pending_slip = Some(Self::lazy_slip_receiver(v, ""));
+                                return Vec::new();
+                            }
+                            match v.view() {
+                                ValueView::Slip(items) => items.to_vec(),
+                                _ => vec![v],
+                            }
+                        })
                     };
                     let produced: Vec<Value> = match applied {
                         Ok(p) => p,

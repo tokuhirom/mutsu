@@ -7646,6 +7646,11 @@ impl Compiler {
         mode: PhaserBlockResult,
         try_region: Option<helpers_phaser_try::PhaserTryRegion>,
     ) {
+        // Nobody takes the value: it is sunk before the exit phasers run.
+        let sunk = matches!(mode, PhaserBlockResult::Discard)
+            .then(|| sunk_tail::sunk_body(stmts))
+            .flatten();
+        let stmts = sunk.as_deref().unwrap_or(stmts);
         // The block is a `:=` source (`$x := do { LEAVE ...; $s }`): its tail
         // hands out its container, and no other statement sees the flag.
         let rw_branch =
@@ -7666,6 +7671,14 @@ impl Compiler {
         });
         let entry_phaser = self.in_routine_entry_phaser;
         self.in_routine_entry_phaser |= routine_body;
+        // The parameter of a pointy `given` is bound before any phaser of its
+        // body runs (`given 2 -> $z { ENTER say $z }`).
+        let parameter = stmts
+            .first()
+            .filter(|s| crate::ast::var_marks::binds_pointy_topic(s));
+        if let Some(binding) = parameter {
+            self.compile_stmt(binding);
+        }
         Self::compile_pre_phasers(self, stmts);
         self.code.patch_block_pre_end(idx);
         // When the textually-last statement of the block is an ENTER phaser, its
@@ -7735,6 +7748,7 @@ impl Compiler {
         let mut raw_tail = false;
         let body_stmts: Vec<&Stmt> = stmts
             .iter()
+            .skip(usize::from(parameter.is_some()))
             .filter(|s| !(has_enter && Self::is_enter_hoistable_decl(s)))
             .filter(|s| {
                 !matches!(

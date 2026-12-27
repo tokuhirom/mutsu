@@ -618,7 +618,9 @@ impl Interpreter {
                     let verdict = if test.is_nil() {
                         Value::NIL
                     } else {
-                        self.call_sub_value(test, vec![elem.clone()])?
+                        self.call_until_no_redo(|vm| {
+                            vm.call_sub_value(test.clone(), vec![elem.clone()])
+                        })?
                     };
                     // A block ending in a regex literal (`{ /foo/ }`) matches
                     // it against its topic.

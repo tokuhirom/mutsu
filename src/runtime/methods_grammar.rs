@@ -1200,9 +1200,6 @@ impl Interpreter {
         pattern: Option<&str>,
         known_end: usize,
     ) -> Value {
-        if let Some(goal) = pattern.and_then(extract_tilde_goal_from_source) {
-            return self.make_goal_failure_value(&goal, text.chars().count());
-        }
         // A 6.c/6.d grammar's failed `.parse` returns `Nil`: the Failure built
         // here is dropped unseen, so the diagnostic probe (a second full
         // match of the start rule) would be wasted (#22602).
@@ -1507,12 +1504,6 @@ pub(crate) fn dynamic_decl_var_key(decl: &str) -> Option<String> {
         return None;
     }
     Some(format!("{sigil}*{name}"))
-}
-
-fn extract_tilde_goal_from_source(pattern: &str) -> Option<String> {
-    tilde_goal_texts_from_source(pattern)
-        .into_iter()
-        .next()
 }
 
 /// Advance past a run of pattern *separators* — literal whitespace and the

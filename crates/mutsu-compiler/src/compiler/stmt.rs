@@ -2970,8 +2970,13 @@ impl Compiler {
                 is_until,
                 is_bare_term: _,
             } => {
-                let (pre_stmts, loop_body, post_stmts) =
-                    self.expand_loop_phasers(body, label.as_deref(), false, &[], super::helpers_phasers::PhasedLoop::Conditional);
+                let (pre_stmts, loop_body, post_stmts) = self.expand_loop_phasers(
+                    body,
+                    label.as_deref(),
+                    false,
+                    &[],
+                    super::helpers_phasers::PhasedLoop::Conditional,
+                );
                 for s in &pre_stmts {
                     self.compile_stmt_of_sunk_block(s);
                 }
@@ -3168,8 +3173,13 @@ impl Compiler {
                 label,
                 ..
             } if !*repeat => {
-                let (pre_stmts, loop_body, post_stmts) =
-                    self.expand_loop_phasers(body, label.as_deref(), false, &[], super::helpers_phasers::PhasedLoop::Conditional);
+                let (pre_stmts, loop_body, post_stmts) = self.expand_loop_phasers(
+                    body,
+                    label.as_deref(),
+                    false,
+                    &[],
+                    super::helpers_phasers::PhasedLoop::Conditional,
+                );
                 // Compile init statement (if any) before the loop opcode
                 if let Some(init_stmt) = init {
                     self.compile_stmt(init_stmt);
@@ -3816,7 +3826,7 @@ impl Compiler {
                 let inline_given = topic_slot.is_some()
                     && (*is_statement_modifier || !Self::branch_declares_block_local(body))
                     && (*is_statement_modifier || !Self::has_let_deep(body))
-                    && !Self::has_block_leave_worthy_phasers(body)
+                    && !Self::given_body_needs_phaser_scope(body)
                     && !Self::has_catch_or_control(body)
                     && !super::body_scans::declares_dynamic_local(body);
                 let ladder = ladder && inline_given;
@@ -3887,7 +3897,7 @@ impl Compiler {
                 // 111) -- see `OpCode::ResetStateLocals`. A statement modifier
                 // has no block of its own.
                 let state_reset = self.emit_branch_state_reset(body, *is_statement_modifier);
-                if Self::has_block_leave_worthy_phasers(body) {
+                if Self::given_body_needs_phaser_scope(body) {
                     // A `given`/`with` body with a LEAVE/KEEP/UNDO phaser is a
                     // real block scope. Like every other `given`, it nets one
                     // value (`stmt_nets_a_stack_value`): a non-final statement

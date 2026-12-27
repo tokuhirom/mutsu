@@ -964,13 +964,7 @@ impl Interpreter {
         let facts = code.block_range_facts(*ip, bounds[6] as usize);
         let nested =
             self.open_nested_declarations(facts.declared_names.iter().map(|&(name, _)| name));
-        let result = self.exec_block_scope_op_inner(
-            code,
-            bounds,
-            kind,
-            ip,
-            compiled_fns,
-        );
+        let result = self.exec_block_scope_op_inner(code, bounds, kind, ip, compiled_fns);
         self.close_nested_declarations(nested);
         result
     }
@@ -1170,10 +1164,9 @@ impl Interpreter {
         } else {
             None
         };
-        let ran_undo = !crate::vm::vm_misc_block::should_run_success_queue(
-            &body_result,
-            body_value.clone(),
-        ) || matches!(&body_result, Err(e) if e.is_return() && !kind.routine_body
+        let ran_undo =
+            !crate::vm::vm_misc_block::should_run_success_queue(&body_result, body_value.clone())
+                || matches!(&body_result, Err(e) if e.is_return() && !kind.routine_body
             || self.return_passes_through_innermost_routine(e));
 
         // Set $! before LEAVE/UNDO phasers run so they can see the exception

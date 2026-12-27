@@ -5,7 +5,7 @@ use Test;
 # and `with`, the order of LEAVE and NEXT, UNDO of a block that a `return`
 # leaves, and comparators.
 
-plan 31;
+plan 48;
 
 my @log;
 sub log(&code) { @log = (); code(); @log.join(' ') }
@@ -70,3 +70,34 @@ throws-like { <a B c>.sort({ $^b <=> $^a }).eager }, X::Str::Numeric, '... and d
 grammar G { token TOP { "(" ~ ")" \w+ }; method FAILGOAL($goal) { die "goal $goal" } }
 nok G.subparse("ab"), 'no FAILGOAL when the opening text does not match';
 is (grammar { token TOP { \w+ } }).subparse("ab cd", :c(3)).Str, 'ab', 'subparse has no :c';
+
+{
+    my $n = 0;
+    is-deeply (1..3).map(-> Int $x { redo if $x == 2 && !$n++; $x }).List, (1, 2, 3), 'redo with a typed parameter';
+    $n = 0;
+    is-deeply (1..3).grep(-> Int $x { redo if $x == 2 && !$n++; $x > 1 }).List, (2, 3), '... in .grep';
+    $n = 0;
+    is-deeply (1..Inf).grep({ redo if $_ == 2 && !$n++; $_ %% 2 }).head(2).List, (2, 4), '... in .grep of an endless list';
+    $n = 0;
+    is (1..3).first(-> Int $x { redo if $x == 1 && !$n++; $x > 1 }), 2, '... in .first';
+}
+
+is log({ @log.push: do given 2 { FIRST @log.push: 'F'; LEAVE @log.push: 'L'; $_ + 1 } }), 'F L 3', 'phasers of do given';
+is log({ do given 2 { UNDO @log.push: 'U'; KEEP @log.push: 'K'; Nil } }), 'U', '... judged by its value';
+dies-ok { my $x = do given 2 { PRE { $_ == 3 }; 1 } }, '... with a PRE';
+is log({ given 2 -> $z { ENTER @log.push: "E$z"; LEAVE @log.push: "L$z"; @log.push: $z } }), 'E2 2 L2',
+    'the parameter of given in ENTER';
+is log({ with 2 -> $z { FIRST @log.push: "F$z"; @log.push: $z } }), 'F2 2', '... of with, in FIRST';
+is log({ given 2 -> $z is copy { ENTER $z++; @log.push: $z } }), '3', '... is copy';
+is log({ given 2 -> $z { PRE { $z == 2 }; @log.push: $z } }), '2', '... in PRE';
+is log({ @log.push: do given 2 { POST { $_ == 3 }; $_ + 1 } }), '3', 'POST in given has the value of the block';
+
+{
+    my $n = 0;
+    is-deeply (1, { redo if $_ == 2 && !$n++; $_ + 1 } ... 4).List, (1, 2, 3, 4), 'redo in the block of a sequence';
+}
+
+is log({ given 2 { KEEP @log.push: 'K'; UNDO @log.push: 'U'; $_ + 1 }; 1 }), 'K', 'KEEP of a given whose value nobody takes';
+is log({ given 2 { KEEP @log.push: 'K'; (1..2).map({ @log.push: $_ }) }; 1 }), 'K', '... which is not sunk then';
+is log({ if 2 { LEAVE @log.push: 'L'; (1..2).map({ @log.push: $_ }) }; 1 }), '1 2 L', 'an if with LEAVE sinks its value first';
+is log({ { LEAVE @log.push: 'L'; (1..2).map({ @log.push: $_ }) }; 1 }), '1 2 L', '... and so does a bare block';

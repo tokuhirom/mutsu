@@ -203,8 +203,7 @@ impl Compiler {
 
     /// Like [`Self::has_block_enter_leave_phasers`], but restricted to the
     /// phaser kinds that actually need `compile_phaser_block_scope`'s
-    /// LEAVE-on-any-exit machinery: ENTER/LEAVE/KEEP/UNDO, and FIRST, which
-    /// runs in that scope's prologue (`emit_first_phasers`). PRE/POST are
+    /// LEAVE-on-any-exit machinery: ENTER/LEAVE/KEEP/UNDO. PRE/POST are
     /// excluded on purpose — they are plain inline truthiness checks (see
     /// `compile_pre_phasers`/`compile_post_phasers`) with no unwind-safety
     /// need, and the loop-phaser lowering in this module synthesizes
@@ -225,12 +224,34 @@ impl Compiler {
                     kind: PhaserKind::Enter
                         | PhaserKind::Leave
                         | PhaserKind::Keep
-                        | PhaserKind::Undo
-                        | PhaserKind::First,
+                        | PhaserKind::Undo,
                     ..
                 }
             )
         })
+    }
+
+    /// Whether the body of a `given` or `with` runs as a phaser block scope:
+    /// it has a phaser of [`Self::has_block_leave_worthy_phasers`], a `FIRST`,
+    /// which runs in that scope's prologue (`emit_first_phasers`), or a
+    /// `POST`, whose `$_` is the value of the body. A body of nothing but
+    /// phasers has no such value (the wrappers of a loop's `POST`).
+    // Cost: O(s), s = statements.
+    pub(super) fn given_body_needs_phaser_scope(body: &[Stmt]) -> bool {
+        let has_first = body.iter().any(|s| {
+            matches!(
+                s,
+                Stmt::Phaser {
+                    kind: PhaserKind::First,
+                    ..
+                }
+            )
+        });
+        has_first
+            || Self::has_block_leave_worthy_phasers(body)
+            || (Self::has_inline_scope_phasers(body)
+                && crate::ast::last_value_stmt_index(body, crate::ast::TailSkip::Markers)
+                    .is_some_and(|i| !matches!(body[i], Stmt::Phaser { .. })))
     }
 
     /// The body of a FIRST/NEXT/LAST phaser as a single statement. A
@@ -437,11 +458,12 @@ impl Compiler {
         };
         // Save $_ from each iteration so LAST phasers can see it. A block with
         // no `$_` of its own sees the enclosing one there too (#24094).
-        let last_topic_var = if last_ph.is_empty() || !matches!(kind, PhasedLoop::For { owns_topic: true }) {
-            None
-        } else {
-            Some(self.next_tmp_name("__mutsu_loop_last_topic_"))
-        };
+        let last_topic_var =
+            if last_ph.is_empty() || !matches!(kind, PhasedLoop::For { owns_topic: true }) {
+                None
+            } else {
+                Some(self.next_tmp_name("__mutsu_loop_last_topic_"))
+            };
         // Capture block return value for POST phasers (POST sees $_ as block result)
         let post_topic_var = if post_ph.is_empty() {
             None

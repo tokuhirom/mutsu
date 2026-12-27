@@ -26,7 +26,7 @@ impl super::Compiler {
             || self.given_binds_args
             || Self::inlined_body_binds_supplied_value(body)
             || Self::has_let_deep(body)
-            || Self::has_block_leave_worthy_phasers(body)
+            || Self::given_body_needs_phaser_scope(body)
             || Self::has_catch_or_control(body)
             || super::body_scans::declares_dynamic_local(body)
         {

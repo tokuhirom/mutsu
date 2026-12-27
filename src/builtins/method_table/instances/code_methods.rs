@@ -319,7 +319,11 @@ fn phaser_holder(target: &Value) -> Option<Option<crate::gc::Gc<crate::value::Su
         ValueView::Sub(data) => Some(Some(data.clone())),
         ValueView::Routine { .. } => Some(None),
         ValueView::Instance { attributes, .. } => {
-            match attributes.as_map().get(crate::sym!("__mutsu_method_callable"))?.view() {
+            match attributes
+                .as_map()
+                .get(crate::sym!("__mutsu_method_callable"))?
+                .view()
+            {
                 ValueView::Sub(data) => Some(Some(data.clone())),
                 _ => Some(None),
             }
