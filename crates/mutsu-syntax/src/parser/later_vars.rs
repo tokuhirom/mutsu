@@ -525,6 +525,18 @@ pub(super) fn split_declaration(stmt: &mut Stmt, name: &str) -> Option<Stmt> {
     match stmt {
         decl if moves_as_term(decl) => return split_term(decl),
         Stmt::VarDecl { .. } => {}
+        // `my $x := 5`: a binding of the declared variable marks it itself.
+        Stmt::ReadonlyBindGroup(inner)
+            if matches!(
+                inner.as_slice(),
+                [Stmt::MarkReadonly(..), Stmt::VarDecl { .. }]
+            ) =>
+        {
+            let mut bind = inner.pop()?;
+            let declaration = split_declaration(&mut bind, name);
+            *stmt = bind;
+            return declaration;
+        }
         crate::ast::sequence!(inner) => {
             let at = inner.iter().position(|decl| declares(decl, name))?;
             let declaration = split_declaration(&mut inner[at], name);

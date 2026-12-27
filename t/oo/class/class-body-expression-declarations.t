@@ -3,7 +3,7 @@ use Test;
 # Every variable that a class body declares is the body's own, wherever in a
 # statement its `my` stands: under a modifier or inside an expression.
 
-plan 38;
+plan 47;
 
 class Given { my $x = $_ given 5; method m { $x } }
 is Given.m, 5, 'a declaration under given';
@@ -124,3 +124,58 @@ is-deeply Signature.m, (1, 'b', 3, 4), 'typed and sigilless lists under given';
 
 class Inner-Block { { my $x = 5 }; try { my $y = 6 }; method m { EVAL '$x' } }
 throws-like { Inner-Block.m }, X::Undeclared, 'a variable of a nested block is not the body\'s';
+
+# The value of a group is the list of its variables.
+{
+    my $given;
+    class Handed {
+        $given = (my ($x, @y)).elems;
+        method both { $x = 3; @y.push(4); $x + @y[0] }
+    }
+    is $given, 2, 'a group of variables in an expression';
+    is Handed.both, 7, 'and the methods read them';
+}
+{
+    class BoundToGroup {
+        my (\a, \b) := my ($x, $y);
+        method set { $x = 1; $y = 2; a + b }
+    }
+    is BoundToGroup.set, 3, 'names bound to a group of variables';
+}
+
+# The names of a signature are the body's own, too.
+{
+    my $inside;
+    class Unpacked {
+        my (\a, $b, @c) := (3, 4, [5]);
+        $inside = a;
+        method sum { a + $b + @c[0] }
+        method assign { a = 9 }
+    }
+    is $inside, 3, 'a sigilless name of a signature in a later statement';
+    is Unpacked.sum, 12, 'and in a method';
+    dies-ok { Unpacked.assign }, 'a value cannot be assigned to';
+}
+{
+    class ToElement {
+        my @list = 1, 2;
+        my \first := @list[0];
+        method set { first = 5; @list }
+    }
+    is-deeply ToElement.set, [5, 2], 'a name bound to an element writes it';
+}
+{
+    role OfType[\T] {
+        my (\a, \b) := (T, 4);
+        method total { a + b }
+    }
+    is (OfType[5].total, OfType[6].total), (9, 10), 'in a role with an argument';
+}
+
+# Binding a variable of the body leaves another body's variable writable.
+{
+    class Binds { (my $n := 5); method n { $n } }
+    class Assigns { (our $n = 5); method n { $n } }
+    { class Nested { my $n; } }
+    is (Binds.n, Assigns.n, $Assigns::n), (5, 5, 5), 'a variable bound in parentheses';
+}

@@ -20,3 +20,6 @@ after `my $v := $x; { my $v = 2 }` an `EVAL` or a class body read `$x` as `Nil`.
 
 `$_` in a class body is the topic around the class. It was the value of the
 statement before: `given 9 { class A { my $x = 3; say $_ } }` printed 3.
+
+The names of a signature are the body's own as well: `class C { my (\a, \b) :=
+(3, 4); method m { a + b } }` was refused, because `a` was "undeclared".

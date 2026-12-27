@@ -37,6 +37,8 @@ impl<'a> Visit<'a> for SigillessPredecls<'a> {
             // `BindGroup` when it binds a container) with no lexical scope of
             // its own.
             Stmt::TermDeclGroup(inner) => self.visit_stmts(inner),
+            // `my (\a, \b) := (1, 2)`: one step for each name.
+            Stmt::DestructureGroup(inner) => self.visit_stmts(inner),
             Stmt::BindGroup(inner)
                 if crate::ast::sigilless_decl::is_single_statement_wrapper(inner) =>
             {
