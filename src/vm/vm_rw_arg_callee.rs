@@ -546,6 +546,11 @@ fn sub_binds_container_at(data: &crate::value::SubData, positional: usize) -> bo
             .iter()
             .any(|c| code_value_binds_container_at(c, positional));
     }
+    if positional == crate::opcode::RWARG_NAMED as usize
+        && crate::runtime::rw_arg_container::named_binds_container(&data.param_defs)
+    {
+        return true;
+    }
     let mut positionals = data.param_defs.iter().filter(|p| !p.named);
     crate::runtime::rw_arg_container::positional_binds_container_at(positionals.clone(), positional)
         || positionals

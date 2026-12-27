@@ -324,7 +324,18 @@ impl Interpreter {
         // (`@o[2.9] = v` calls `ASSIGN-POS(2, v)`, #15996).
         if is_positional {
             idx = self.aggregate_index_to_int(idx)?;
-            idx = crate::vm::vm_positional_index_key::positional_index_as_int(idx);
+            let as_written = crate::vm::vm_positional_index_key::is_int_as_written(&idx)
+                && self
+                    .place_env_get_sym(place, var_sym)
+                    .cloned()
+                    .is_some_and(|object| {
+                        ["ASSIGN-POS", "BIND-POS", "AT-POS"]
+                            .iter()
+                            .any(|accessor| self.declares_element_accessor(&object, accessor))
+                    });
+            if !as_written {
+                idx = crate::vm::vm_positional_index_key::positional_index_as_int(idx);
+            }
         }
         idx = self.itemized_seq_subscript(idx)?;
         // ADR-0058: the INDEX may itself be a not-yet-run `.map`/`.grep` Seq
@@ -4185,6 +4196,23 @@ impl Interpreter {
         if !is_bind_value && !inner_positional {
             self.refuse_absent_map_step(place, var_sym, &inner_idx)?;
         }
+        if !inner_positional && let Some(root) = self.place_env_get_sym(place, var_sym).cloned() {
+            self.check_chained_hash_step(&root, &inner_idx, &outer_idx, outer_positional)?;
+        }
+        if let Some(root) = self.place_get_sym(place, &var_name, var_sym)
+            && let Some(result) = self.store_past_slice_steps(
+                code,
+                (name_idx, target_slot),
+                &root,
+                (
+                    &[inner_idx.clone(), outer_idx.clone()],
+                    &[inner_positional, outer_positional],
+                ),
+                &raw_val,
+            )
+        {
+            return result;
+        }
 
         // A slice indexed again (`$n[0..1][0] = v`, `@a[1, 3][1] = v`,
         // `%h<a b>[1] = v`; here `inner_idx` is the subscript next to the
@@ -5792,7 +5820,13 @@ impl Interpreter {
             ValueView::Hash(map) => (
                 map.value_type.clone()?,
                 map.get(inner_key).cloned(),
-                format!("{var_name}{{'{inner_key}'}}"),
+                format!(
+                    "{var_name}{{'{}'}}",
+                    inner_key
+                        .strip_prefix("Str|")
+                        .filter(|_| map.key_type.is_some())
+                        .unwrap_or(inner_key)
+                ),
             ),
             _ => return None,
         };
@@ -5995,6 +6029,11 @@ impl Interpreter {
                 .unwrap_or(Value::NIL);
             self.chain_as_stored_keys(&root, &mut indices_val, &flags_for_token)?;
         }
+        if let [false, next_positional, ..] = flags_for_token[..]
+            && let Some(root) = self.place_env_get_sym(place, var_sym).cloned()
+        {
+            self.check_chained_hash_step(&root, &indices_val[0], &indices_val[1], next_positional)?;
+        }
         // indices_val[0] = innermost, indices_val[depth-1] = outermost
         // `@a[0][0][1..2] = 8, 9` is the slice `[1, 2]`, as at two levels.
         if flags_for_token.get(depth - 1) == Some(&true) {
@@ -6040,6 +6079,17 @@ impl Interpreter {
             && flags_for_token.first() == Some(&false)
         {
             self.refuse_absent_map_step(place, var_sym, &indices_val[0])?;
+        }
+        if let Some(root) = self.place_get_sym(place, &var_name, var_sym)
+            && let Some(result) = self.store_past_slice_steps(
+                code,
+                (name_idx, target_slot),
+                &root,
+                (&indices_val, &flags_for_token),
+                &raw_val_for_junction,
+            )
+        {
+            return result;
         }
 
         // Junction / slice OUTERMOST subscript (`%h<a><b>{any('p','q')} = v`):

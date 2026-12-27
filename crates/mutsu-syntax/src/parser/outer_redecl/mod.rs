@@ -70,6 +70,7 @@ pub use errors::{
 };
 pub(in crate::parser) use redeclared::RedeclarationWorry;
 
+use crate::ast::var_marks::Redeclares;
 use crate::ast::{ParamDef, SrcSpan, Stmt};
 use crate::ast_visit::VisitMut;
 use std::collections::HashSet;
@@ -476,7 +477,7 @@ fn split_sigil(name: &str) -> (char, &str) {
 /// Walk a declaration; `check_self` arms the self-initializer check.
 fn walk_var_decl(stmt: &mut Stmt, check_self: bool, ctx: &mut Ctx) {
     ctx.note_var_decl(stmt);
-    ctx.check_redeclared_variable(stmt);
+    let redeclares = ctx.check_redeclared_variable(stmt);
     ctx.check_declared_literal(stmt);
     ctx.check_native_variable_default(stmt);
     ctx.note_multi_type_constant(stmt);
@@ -500,6 +501,9 @@ fn walk_var_decl(stmt: &mut Stmt, check_self: bool, ctx: &mut Ctx) {
     else {
         return;
     };
+    if redeclares != Redeclares::No {
+        marks.redeclares = redeclares;
+    }
     let key = decl_key(name);
     // A `where` clause is parsed before the variable is introduced (rakudo
     // reports `my $x where $x` as an undeclared `$x`), so it reads the

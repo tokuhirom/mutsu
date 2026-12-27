@@ -3552,7 +3552,26 @@ impl Interpreter {
                     )?;
                     self.bind_param_parts(pd, sub_params, &arg)?;
                     positional_idx = target_idx + 1;
-                } else if pd.default.is_none() && !pd.optional_marker {
+                } else if let Some(default_expr) = &pd.default {
+                    let value = match self.take_matched_default(pd, skip_constraint_recheck) {
+                        Some(value) => value,
+                        None => self.eval_param_default(pd, default_expr)?,
+                    };
+                    let value = self.checked_default_param_value(pd, value)?;
+                    self.check_positional_param_where_constraint(
+                        pd,
+                        binding_name,
+                        pd_name_sym(),
+                        &value,
+                        skip_constraint_recheck,
+                        false,
+                        false,
+                    )?;
+                    self.bind_param_parts(pd, sub_params, &value)?;
+                } else if pd.optional_marker {
+                    let value = self.omitted_optional_param_value(pd);
+                    self.bind_param_parts(pd, sub_params, &value)?;
+                } else {
                     return Err(RuntimeError::new(format!(
                         "Too few positionals passed; expected {} arguments but got {}",
                         param_defs.len(),

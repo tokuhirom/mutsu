@@ -20,7 +20,7 @@ sub eval-local() { my $x = 5; $x = 10; $x = $x + 1; EVAL('$x * 2') }
 is eval-local(), 22, 'EVAL sees reassigned slot-only local by name';
 
 # Slot-only local read by symbolic dereference.
-sub sym-local() { my $w = 7; $w = 99; my $nm = "w"; ::($nm) }
+sub sym-local() { my $w = 7; $w = 99; my $nm = '$w'; ::($nm) }
 is sym-local(), 99, 'symbolic deref sees slot-only local by name';
 
 # Loop body mutating an outer local (conservative full-mirror path).

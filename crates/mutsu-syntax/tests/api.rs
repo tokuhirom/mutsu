@@ -719,3 +719,109 @@ fn a_stray_character_after_a_heredoc_marker_is_reported() {
     });
     assert!(reported);
 }
+
+/// #24891: rows of a module corpus that rakudo reads. `Foo` is not found, so
+/// a name nothing declares may be one of its exports.
+#[test]
+fn rakudo_parse_parity_24891() {
+    const ROWS: &[&str] = &[
+        "use Foo; my T ($a, $b);",
+        "use Foo; class C { has T ($.x, $.y); }",
+        "use Foo; my $x = POST;",
+        "use Foo; my %h; %h{POST};",
+        "use Foo; say (1 == QUIT);",
+        "use Foo; my $x = default;",
+        "default: say 1;",
+        "CATCH { default: say 1 }",
+        "if: say 1;",
+        "(repeat -> $x { $x } while 0);",
+        "sub f { take-rw if 1 }",
+        "grammar G is repr('P6opaque') { }",
+        "use v6.e.*;\nsay 1;",
+        "use v6.d.2+;\nsay 1;",
+        "use Foo; my $x = color .5, .01;",
+        "class A { has $.θ = 1; method s { \"$.θ\" } }",
+        "class A { method é { 1 }; method s { qq|$.é()| } }",
+        "$_ = \"a5b\"; my $r = S[\\d] += 3;",
+        "$_ = \"a5b\"; my $r = S{\\d} ~= \"x\";",
+        "sub f(Int ($y, $z) = 1) { }",
+        "my $s = :(Int ($y, $z) = 1);",
+        "\"{ 1 \\ }\"",
+        "$_ = \"a\"; s/a/{q:to/E/}/\n x\n E",
+        "my &infix:<> = { $_ };",
+        "my &postfix:<> = { $_ };",
+        "my &prefix:<> = { $_ };",
+    ];
+    let failures = on_parser_thread(|| {
+        ROWS.iter()
+            .filter_map(|row| {
+                let parsed = parse(row, &ParseOptions::default());
+                (!parsed.diagnostics.is_empty()).then(|| format!("{row}: {:?}", parsed.diagnostics))
+            })
+            .collect::<Vec<_>>()
+    });
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// #24891: rows rakudo refuses, which used to panic.
+#[test]
+fn unreadable_rows_of_24891_are_reported() {
+    const ROWS: &[(&str, &str)] = &[
+        ("5 [[]] 3;", "Missing infix inside []"),
+        ("sub f() is DEPRECATED(') { }", "single quotes"),
+        ("my T ($a, $b);", "Type 'T' is not declared"),
+        ("my $x = POST;", "Whitespace required after keyword 'POST'"),
+    ];
+    let failures = on_parser_thread(|| {
+        ROWS.iter()
+            .filter(|(row, message)| {
+                let parsed = parse(row, &ParseOptions::default());
+                !parsed
+                    .diagnostics
+                    .iter()
+                    .any(|diagnostic| diagnostic.message.contains(message))
+            })
+            .collect::<Vec<_>>()
+    });
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// #24919: without the module scan the result depends on the source alone.
+#[test]
+fn module_scan_can_be_switched_off() {
+    let dir = std::env::temp_dir().join(format!("mutsu-syntax-no-scan-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("a temporary directory");
+    std::fs::write(
+        dir.join("ScanFoo.rakumod"),
+        "unit module ScanFoo;\nsub infix:<plus>($a, $b) is export { $a + $b }\n",
+    )
+    .expect("the module is written");
+    let source = format!(
+        "use lib '{}';\nuse ScanFoo;\nsub f($a) {{ $a plus 3 }}\n",
+        dir.display()
+    );
+    let missing = "use NoSuchModuleAnywhere;\nsub f($a) { $a plus 3 }\n";
+    let found = on_parser_thread(move || {
+        let errors = |source: &str, options: &ParseOptions| parse(source, options).diagnostics;
+        let scan = ParseOptions::default();
+        let no_scan = ParseOptions::default().with_module_scan(false);
+        let with_builtin = "use Test;\nplan 1;\nok 1, 'fine';\n";
+        [
+            errors(&source, &scan),
+            errors(&source, &no_scan),
+            // The option holds for its own parse only.
+            errors(&source, &scan),
+            errors(missing, &scan),
+            errors(with_builtin, &no_scan),
+        ]
+    });
+    std::fs::remove_dir_all(&dir).expect("the directory is removed");
+    let [scanned, unscanned, again, missing, with_builtin] = found;
+    assert!(scanned.is_empty(), "{scanned:?}");
+    assert_eq!(unscanned.len(), 1, "{unscanned:?}");
+    assert_eq!(unscanned[0].line, Some(3));
+    assert!(again.is_empty(), "{again:?}");
+    // The same report as for a module that is not found.
+    assert_eq!(unscanned[0].message, missing[0].message);
+    assert!(with_builtin.is_empty(), "{with_builtin:?}");
+}

@@ -1064,7 +1064,7 @@ impl Interpreter {
         // A streaming method (`skip`, `rotor`, `pairs`, ...) on a receiver
         // that may not end: a lazy stage over it instead of forcing the
         // (possibly infinite) source (ADR-13891 §4).
-        if let Some(stage) = self.lazy_stream(&target, method, &args) {
+        if let Some(stage) = self.lazy_stream(&target, method, &args)? {
             crate::vm::vm_stats::record_dispatch_entry_intercept("callmethod", "lazy-stream");
             self.stack.push(stage);
             return Ok(());
@@ -1170,7 +1170,10 @@ impl Interpreter {
                 crate::vm::vm_stats::record_dispatch_entry_intercept("callmethod", "modifier-star");
                 match self.call_method_all_with_fallback(&target, method, &args, skip_native) {
                     Ok(vals) => self.stack.push(Value::array(vals)),
-                    Err(e) if crate::vm::vm_call_helpers::is_method_not_found_error(&e) => {
+                    Err(e)
+                        if crate::vm::vm_call_helpers::is_method_not_found_error(&e)
+                            || e.is_invalid_qualifier_for(method) =>
+                    {
                         self.stack.push(Value::array(vec![]))
                     }
                     Err(e) => return Err(e),

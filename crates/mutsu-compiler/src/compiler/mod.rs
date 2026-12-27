@@ -1178,6 +1178,7 @@ mod method_body_captures;
 mod my_over_our;
 mod pending_dynamics;
 pub mod readonly_return_params;
+mod redeclared_variable;
 mod routine_block_return;
 mod scalar_source_callback;
 mod scope_phasers;
@@ -1906,6 +1907,9 @@ pub struct Compiler {
     pub block_ends_in_loop: bool,
     /// [`Self::unsunk_tail`] of the statement being compiled.
     pub(super) stmt_unsunk: bool,
+    /// The statement being compiled is `$c()` of `$c() for LIST`: the value of
+    /// a variable that the call hands back is not sunk.
+    pub(super) for_modifier_call: bool,
     /// Whether the unit is one statement of a class or role body. The body goes
     /// on after it, so a tail block or branch keeps a scope of its own: inlined
     /// as a unit's tail is, its `my $q` would write the body's `$q` (#23622).
@@ -2362,6 +2366,9 @@ pub struct Compiler {
     /// Names the current scope's own `my` declares by binding (`my $x := …`,
     /// `my \x = …`), which are not in `my_vars_current_scope`.
     bound_vars_current_scope: std::collections::HashSet<String>,
+    /// Parameters a `my` of their own scope names again: a further `my` names
+    /// them too, and none is in the two sets above.
+    redeclared_params: std::collections::HashSet<String>,
     /// The part of `my_vars_current_scope` whose own declaration, written with
     /// no `:=`, has been compiled: a second `my` of the name in this scope is
     /// an assignment to that same variable.
@@ -2917,6 +2924,7 @@ impl Compiler {
             unsunk_tail: false,
             block_ends_in_loop: false,
             stmt_unsunk: false,
+            for_modifier_call: false,
             body_statement_unit: false,
             in_closure_body: false,
             topic_is_outer: false,
@@ -3003,6 +3011,7 @@ impl Compiler {
             constant_vars_current_scope: std::collections::HashSet::new(),
             my_vars_current_scope: std::collections::HashSet::new(),
             bound_vars_current_scope: std::collections::HashSet::new(),
+            redeclared_params: std::collections::HashSet::new(),
             assigned_my_vars: std::collections::HashSet::new(),
             class_names_current_scope: std::collections::HashSet::new(),
             type_names_current_scope: std::collections::HashMap::new(),
@@ -3235,6 +3244,9 @@ impl Compiler {
     }
 
     pub fn qualify_variable_name(&self, name: &str) -> String {
+        if let Some(lexical) = self.written_lexical_var(name) {
+            return lexical;
+        }
         if self.current_package.contains("::&") {
             // Sub/method state scopes use package-like names (e.g. GLOBAL::&foo/1)
             // that should not be used to qualify runtime variable access.
@@ -5307,6 +5319,7 @@ impl Compiler {
     /// Slip-flatten pass; `|EXPR` args (already a `MakeSlip`) are left to flatten.
     fn compile_slurpy_out_args(&mut self, exprs: &[Expr]) {
         self.expect_late_writes_in(exprs);
+        let mut rendering_runs_code = false;
         for expr in exprs {
             // These statement-form listops have the same `**@` / `**%`
             // split as their routine forms.  Preserve the in-band named
@@ -5319,6 +5332,10 @@ impl Compiler {
             }
             self.note_slip_argument(expr);
             self.compile_expr(expr);
+            if rendering_runs_code {
+                self.keep_printed_cell(expr);
+            }
+            rendering_runs_code |= Self::rendering_can_run_code(expr);
             if !Self::is_slip_interpolation_arg(expr) {
                 self.code.emit(OpCode::DeSlip);
             }
@@ -7743,7 +7760,7 @@ impl Compiler {
                         {
                             // The slot is promoted to a shared cell, so a
                             // phaser's write lands in the container pushed here.
-                            let name_idx = self.code.add_constant(Value::str(name));
+                            let name_idx = self.variable_name_constant(&name);
                             self.code.emit(OpCode::GetScalarContainer {
                                 name_idx,
                                 local_idx: Some(slot),

@@ -160,7 +160,7 @@ impl Compiler {
         // Its cycled steps apply the operator again, so keep the right side.
         let cycled_right = (dwim_left && !dwim_right && base_op != "=").then(|| {
             let name = format!("__mutsu_tmp_hyper_rhs_{}", self.code.constants.len());
-            let idx = self.code.add_constant(Value::str(name));
+            let idx = self.variable_name_constant(&name);
             self.code.emit(OpCode::Dup);
             self.emit_store_by_name(idx);
             idx

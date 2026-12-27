@@ -123,7 +123,9 @@ impl Interpreter {
         // never reaches (a `:&cb` named param read back as Nil). Checked
         // against the executing frame's own `code.locals`, so it can never
         // pick up an enclosing frame's slot numbering.
-        let slot = slot.or_else(|| self.find_local_slot(code, &format!("&{}", name)));
+        let slot = slot.or_else(|| {
+            crate::runtime::dispatch_key::with_amp_name(name, |amp| self.find_local_slot(code, amp))
+        });
         if let Some(slot) = slot.filter(|&slot| slot < self.locals.len()) {
             // Read through a shared cell (ADR-0055 §7.3): `&cb` as a VALUE
             // (`.defined`, `~~ Callable`, passed as an argument) must be the
@@ -245,7 +247,7 @@ impl Interpreter {
         let name_sym = code.const_sym(name_idx);
         let mut val = match self.declared_scope_amp_var_for(code, name, name_sym) {
             Some(v) => v,
-            None => self.resolve_amp_var_for(code, name, name_sym),
+            None => self.routine_reference(code, name, name_sym),
         };
         // The same module-scope lexical the bare-call path consults (see
         // `lexical_amp_var_callable`): an imported CODE variable outlives its
@@ -277,8 +279,14 @@ impl Interpreter {
         {
             val = attr_val;
         }
-        // A routine declared below the BEGIN-time code that reads it (#9927).
-        if val.is_nil() && !name_is_qualified && self.begin_time_hides(name) {
+        // A routine declared below the BEGIN-time code that reads it (#9927),
+        // or an operator that nobody declared (#24834).
+        if val.is_nil()
+            && !name_is_qualified
+            && (self.begin_time_hides(name)
+                || self.control.in_begin_time()
+                    && crate::runtime::undeclared_routines::operators::needs_declaration(name))
+        {
             let line = i64::from(self.current_source_line().unwrap_or(0));
             return Err(
                 crate::runtime::undeclared_routines::no_compile_time_value_error(name, line),
@@ -543,7 +551,12 @@ impl Interpreter {
                 && Self::is_pseudo_package_name(first)
             {
                 let mut current = self.build_pseudo_stash(Some(code), first);
-                let mut found = true;
+                // The store holds an `our $x` under its bare name too, which
+                // `OUR::("x")` does not name (#24904).
+                let mut found = !matches!(
+                    crate::qualified::segments(Symbol::intern(&name)),
+                    [_, word] if self.names_our_scalar_only(first, word.as_str())
+                );
                 for part in parts {
                     let next = match current.view() {
                         // Unlike ordinary stash indexing, a symbolic name is
@@ -834,6 +847,12 @@ impl Interpreter {
         // `$::('OUR')::A::x = v` is `$OUR::A::x = v`: keyed in the current
         // package, as the literal spelling stores it.
         let store_name = self.our_pseudo_var_key(&store_name).unwrap_or(store_name);
+        // `@::('A::x') = v` of a lexical `A` is stored as `@A::x = v` is: under
+        // the name `A` is registered with.
+        let store_name = match self.lexical_package_key(&store_name) {
+            Some(own) => own.as_str().to_string(),
+            None => store_name,
+        };
         if by_symbol {
             self.refuse_symbolic_store_miss(code, &sigil, &name, &store_name)?;
         }

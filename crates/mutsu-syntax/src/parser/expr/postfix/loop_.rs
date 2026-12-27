@@ -558,7 +558,7 @@ pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
         )
     {
         let r = &input[4..];
-        crate::parser::primary::ident::lone_keyword::refuse("lazy", r)?;
+        crate::parser::primary::ident::lone_keyword::refuse("lazy", input, r)?;
         let (r, _) = ws(r)?;
         // Try to parse as `lazy for ...` first
         if let Ok((r2, stmt)) = crate::parser::stmt::lazy_for_stmt_pub(r) {
@@ -612,7 +612,7 @@ pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
         )
     {
         let r = &input[5..];
-        crate::parser::primary::ident::lone_keyword::refuse("hyper", r)?;
+        crate::parser::primary::ident::lone_keyword::refuse("hyper", input, r)?;
         let (r, _) = ws(r)?;
         if let Ok((r2, stmt)) = crate::parser::stmt::hyper_for_stmt_pub(r) {
             return Ok((r2, Expr::DoStmt(Box::new(stmt))));
@@ -644,7 +644,7 @@ pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
         )
     {
         let r = &input[4..];
-        crate::parser::primary::ident::lone_keyword::refuse("race", r)?;
+        crate::parser::primary::ident::lone_keyword::refuse("race", input, r)?;
         let (r, _) = ws(r)?;
         if let Ok((r2, stmt)) = crate::parser::stmt::race_for_stmt_pub(r) {
             return Ok((r2, Expr::DoStmt(Box::new(stmt))));
@@ -675,7 +675,7 @@ pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
         )
     {
         let r = &input[5..];
-        crate::parser::primary::ident::lone_keyword::refuse("eager", r)?;
+        crate::parser::primary::ident::lone_keyword::refuse("eager", input, r)?;
         let (r, _) = ws(r)?;
         let operand_start = r;
         let (r, expr) = parse_prefix_listop_operand(r)?;

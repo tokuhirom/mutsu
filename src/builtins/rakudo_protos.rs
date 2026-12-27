@@ -167,11 +167,18 @@ pub(crate) fn refused_named<'k>(
 }
 
 /// Whether a signature takes the named argument `key`: it has a parameter
-/// `:$key` or `:key($var)`, or one that takes any (`|c`, `*%_`).
+/// `:$key` or `:key($var)`, or one that takes any (`|c`, `*%_`). A capture with
+/// a signature of its own (`|cap (*@msg)`) takes what that one does.
 // Cost: O(s), s = length of the signature.
 pub(crate) fn takes_named(signature: &str, key: &str) -> bool {
-    signature.split([' ', '(']).any(|word| {
-        if word.starts_with('|') || word.starts_with("*%") {
+    signature.split([' ', '(']).enumerate().any(|(at, word)| {
+        let has_signature = || {
+            signature
+                .split([' ', '('])
+                .nth(at + 1)
+                .is_some_and(str::is_empty)
+        };
+        if word.starts_with('|') && !has_signature() || word.starts_with("*%") {
             return true;
         }
         let Some(name) = word.strip_prefix(':') else {

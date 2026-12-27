@@ -503,21 +503,19 @@ fn branch_with_inline_adverbs(
     sigspace: bool,
     ratchet: bool,
 ) -> String {
-    let mut pattern = branch.to_string();
-    if ignore_case && !branch.starts_with(":i") {
-        pattern = format!(":i {}", pattern);
-    }
-    if sigspace {
-        pattern = format!(":s {}", pattern);
-    }
-    if ratchet {
-        // `:ratchet` is scoped to the whole regex, so it must reach every
-        // top-level branch -- `token TOP { 'z' | \d+ \d }` is as possessive as
-        // `token TOP { \d+ \d }`. Losing it here also let an ordered
-        // alternation inside such a branch backtrack into its later branches.
-        pattern = format!(":ratchet {}", pattern);
-    }
-    pattern
+    // `:ratchet` is scoped to the whole regex, so it must reach every
+    // top-level branch -- `token TOP { 'z' | \d+ \d }` is as possessive as
+    // `token TOP { \d+ \d }`. Losing it here also let an ordered
+    // alternation inside such a branch backtrack into its later branches.
+    with_adverbs(
+        branch,
+        &[
+            (ratchet, ":ratchet "),
+            (sigspace, ":s "),
+            (ignore_case && !branch.starts_with(":i"), ":i "),
+        ],
+    )
+    .into_owned()
 }
 
 fn strip_inner_prop_negation(prop: &str) -> (&str, bool) {
@@ -675,7 +673,7 @@ impl RegexParser<'_> {
                     }
                     // A string is source of this pattern: its `:i` holds in it.
                     if ignore_case {
-                        format!(":i {text}")
+                        with_adverbs(&text, &[(true, ":i ")]).into_owned()
                     } else {
                         text
                     }
@@ -844,6 +842,7 @@ impl RegexParser<'_> {
         mode: RegexParseMode,
         sigspace: bool,
         ratchet: bool,
+        (ignore_case, ignore_mark): (bool, bool),
     ) -> SeparatorParse {
         let mut result = SeparatorParse::default();
         if matches!(quant, RegexQuant::One | RegexQuant::ZeroOrOne) {
@@ -878,13 +877,24 @@ impl RegexParser<'_> {
             chars.next();
         }
         let sep_source = sep_atom_str.trim();
+        let sep_source = with_adverbs(
+            sep_source,
+            &[
+                (ratchet, ":ratchet "),
+                (sigspace, ":s "),
+                (ignore_mark, ":m "),
+                (ignore_case, ":i "),
+            ],
+        );
         if !sigspace {
-            result.separator = self.parse_regex_with_mode(sep_source, mode).map(|pattern| {
-                Box::new(RegexSeparatorSpec {
-                    pattern,
-                    allow_trailing,
-                })
-            });
+            result.separator = self
+                .parse_regex_with_mode(&sep_source, mode)
+                .map(|pattern| {
+                    Box::new(RegexSeparatorSpec {
+                        pattern,
+                        allow_trailing,
+                    })
+                });
             return result;
         }
         // The separator atom is itself parsed under sigspace (`% [ "," ]`
@@ -895,7 +905,7 @@ impl RegexParser<'_> {
             chars.next();
         }
         result.separator = self
-            .parse_regex_with_mode(&format!(":s {sep_source}"), mode)
+            .parse_regex_with_mode(&sep_source, mode)
             .map(|mut pattern| {
                 if ws_after_sep {
                     pattern.tokens.push(sigspace_ws_token(ratchet));
@@ -1360,6 +1370,17 @@ impl RegexParser<'_> {
             source = rest.trim_start();
         }
         let had_modifier = source.len() != unmarked.trim_start().len();
+        // The modifiers written in front of an operator are a first branch
+        // that matches the empty string (`/:i || b/`), those the pattern
+        // stands behind (`m:i/|| b/`) are not.
+        let modifier_branch =
+            match source.strip_prefix(mutsu_syntax::regex_source_scan::OPERATOR_BODY_MARK) {
+                Some(body) => {
+                    source = body.trim_start();
+                    false
+                }
+                None => had_modifier && source.starts_with(['|', '&']),
+            };
         let ends_blank = source.ends_with(char::is_whitespace);
         source = if sigspace {
             source.trim_start()
@@ -1375,14 +1396,7 @@ impl RegexParser<'_> {
             // the modifiers are an atom-less construct that matches the empty
             // string.
             if had_modifier {
-                return Some(RegexPattern::from_syntax(RegexPatternSyntax {
-                    tokens: Vec::new(),
-                    anchor_start: false,
-                    anchor_end: false,
-                    ignore_case,
-                    ignore_mark,
-                    exact_mark: false,
-                }));
+                return Some(empty_pattern(ignore_case, ignore_mark));
             }
             PENDING_REGEX_ERROR.with(|e| *e.borrow_mut() = Some(make_null_regex_error()));
             return None;
@@ -1414,6 +1428,9 @@ impl RegexParser<'_> {
                     alt.trim()
                 };
                 if regex_branch_is_blank(alt_src) {
+                    if modifier_branch {
+                        alt_patterns.push(empty_pattern(ignore_case, ignore_mark));
+                    }
                     continue;
                 }
                 // Re-apply inline adverbs for each alternative. Both `:i`
@@ -1486,6 +1503,9 @@ impl RegexParser<'_> {
                     part.trim()
                 };
                 if regex_branch_is_blank(part_src) {
+                    if modifier_branch {
+                        conj_patterns.push(empty_pattern(ignore_case, ignore_mark));
+                    }
                     continue;
                 }
                 let part_pat = branch_with_inline_adverbs(part_src, ignore_case, sigspace, ratchet);
@@ -1590,7 +1610,14 @@ impl RegexParser<'_> {
                     let SeparatorParse {
                         separator,
                         ws_after_quant,
-                    } = self.consume_repeat_separator(&mut chars, &quant, mode, sigspace, ratchet);
+                    } = self.consume_repeat_separator(
+                        &mut chars,
+                        &quant,
+                        mode,
+                        sigspace,
+                        ratchet,
+                        (ignore_case, ignore_mark),
+                    );
                     let mut span_tokens: Vec<RegexToken> = tokens.split_off(start);
                     if span_tokens.len() == 1 {
                         // A single-char interpolated value: quantify that one
@@ -3136,7 +3163,21 @@ impl RegexParser<'_> {
                                 // answers the CLOSER, which differs from the opener
                                 // for every Unicode pair.
                                 let mut quote: Option<char> = None;
+                                let mut open_parens = 0usize;
                                 while let Some(ch) = chars.next() {
+                                    if quote.is_none()
+                                        && let Some(len) =
+                                            crate::regex_code_nested::angle_metachar_len(
+                                                ch,
+                                                chars.clone(),
+                                                angle_depth,
+                                                &mut open_parens,
+                                            )
+                                    {
+                                        inner.push(ch);
+                                        inner.extend(chars.by_ref().take(len - 1));
+                                        continue;
+                                    }
                                     if ch == '\\' {
                                         // Keep an escaped char (and its backslash)
                                         // literally so an escaped delimiter (`\>`,
@@ -4197,17 +4238,13 @@ impl RegexParser<'_> {
                                         let scoped_pat = if is_regex_value && !ignore_case {
                                             // Off explicitly: the enclosing literal's `:i`
                                             // also reaches a nested parse at match time.
-                                            format!(":!i {pat_str}")
+                                            with_adverbs(&pat_str, &[(true, ":!i ")]).into_owned()
                                         } else if ignore_case || ignore_mark {
-                                            let mut s = String::new();
-                                            if ignore_case {
-                                                s.push_str(":i ");
-                                            }
-                                            if ignore_mark {
-                                                s.push_str(":m ");
-                                            }
-                                            s.push_str(&pat_str);
-                                            s
+                                            with_adverbs(
+                                                &pat_str,
+                                                &[(ignore_case, ":i "), (ignore_mark, ":m ")],
+                                            )
+                                            .into_owned()
                                         } else {
                                             pat_str
                                         };
@@ -4727,20 +4764,15 @@ impl RegexParser<'_> {
                                     continue;
                                 }
                                 let parsed_alt = if needs_capture_scope {
-                                    let mut scoped = String::new();
-                                    if ignore_case {
-                                        scoped.push_str(":i ");
-                                    }
-                                    if sigspace {
-                                        scoped.push_str(":s ");
-                                    }
-                                    if ratchet {
-                                        scoped.push_str(":ratchet ");
-                                    }
-                                    if ignore_mark && !mark_exact {
-                                        scoped.push_str(":m ");
-                                    }
-                                    scoped.push_str(alt);
+                                    let scoped = with_adverbs(
+                                        alt,
+                                        &[
+                                            (ignore_case, ":i "),
+                                            (sigspace, ":s "),
+                                            (ratchet, ":ratchet "),
+                                            (ignore_mark && !mark_exact, ":m "),
+                                        ],
+                                    );
                                     self.parse_regex_with_mode(&scoped, mode)
                                 } else {
                                     self.parse_regex_with_mode(alt, mode)
@@ -4790,20 +4822,15 @@ impl RegexParser<'_> {
                             }
                         } else {
                             let parsed_group = if needs_capture_scope {
-                                let mut scoped = String::new();
-                                if ignore_case {
-                                    scoped.push_str(":i ");
-                                }
-                                if sigspace {
-                                    scoped.push_str(":s ");
-                                }
-                                if ratchet {
-                                    scoped.push_str(":ratchet ");
-                                }
-                                if ignore_mark {
-                                    scoped.push_str(":m ");
-                                }
-                                scoped.push_str(&group_pattern);
+                                let scoped = with_adverbs(
+                                    &group_pattern,
+                                    &[
+                                        (ignore_case, ":i "),
+                                        (sigspace, ":s "),
+                                        (ratchet, ":ratchet "),
+                                        (ignore_mark, ":m "),
+                                    ],
+                                );
                                 self.parse_regex_with_mode(&scoped, mode)
                             } else {
                                 self.parse_regex_with_mode(&group_pattern, mode)
@@ -4892,22 +4919,17 @@ impl RegexParser<'_> {
                                     continue;
                                 }
                                 let parsed_alt = if needs_scope {
-                                    let mut scoped = String::new();
-                                    if ignore_case || bracket_ignore_case {
-                                        scoped.push_str(":i ");
-                                    }
-                                    if sigspace {
-                                        scoped.push_str(":s ");
-                                    }
-                                    if ratchet {
-                                        scoped.push_str(":ratchet ");
-                                    }
-                                    if ignore_mark && !mark_exact {
-                                        scoped.push_str(":m ");
-                                    }
                                     // A trailing blank counts under `:s`, which the
                                     // branch may switch on itself.
-                                    scoped.push_str(alt);
+                                    let scoped = with_adverbs(
+                                        alt,
+                                        &[
+                                            (ignore_case || bracket_ignore_case, ":i "),
+                                            (sigspace, ":s "),
+                                            (ratchet, ":ratchet "),
+                                            (ignore_mark && !mark_exact, ":m "),
+                                        ],
+                                    );
                                     self.parse_regex_with_mode(&scoped, mode)
                                 } else {
                                     self.parse_regex_with_mode(alt, mode)
@@ -4945,20 +4967,15 @@ impl RegexParser<'_> {
                             }
                         } else {
                             let parsed_group = if needs_scope {
-                                let mut scoped = String::new();
-                                if ignore_case {
-                                    scoped.push_str(":i ");
-                                }
-                                if sigspace {
-                                    scoped.push_str(":s ");
-                                }
-                                if ratchet {
-                                    scoped.push_str(":ratchet ");
-                                }
-                                if ignore_mark {
-                                    scoped.push_str(":m ");
-                                }
-                                scoped.push_str(&group_pattern);
+                                let scoped = with_adverbs(
+                                    &group_pattern,
+                                    &[
+                                        (ignore_case, ":i "),
+                                        (sigspace, ":s "),
+                                        (ratchet, ":ratchet "),
+                                        (ignore_mark, ":m "),
+                                    ],
+                                );
                                 self.parse_regex_with_mode(&scoped, mode)
                             } else {
                                 self.parse_regex_with_mode(&group_pattern, mode)
@@ -5329,7 +5346,23 @@ impl RegexParser<'_> {
             let SeparatorParse {
                 separator: token_separator,
                 ws_after_quant,
-            } = self.consume_repeat_separator(&mut chars, &quant, mode, sigspace, ratchet);
+            } = self.consume_repeat_separator(
+                &mut chars,
+                &quant,
+                mode,
+                sigspace,
+                ratchet,
+                (ignore_case, ignore_mark),
+            );
+            // Rakudo's plan for `%%` leaves the repetition out of the `:ratchet`
+            // around it: `/:r 1+ %% ',' ',1'/` matches `1,1`. A written `:`
+            // still commits it, and each separator commits by itself.
+            let token_ratchet = token_ratchet
+                && (colon_mark == Some(true)
+                    || starstar_ratchet
+                    || !token_separator
+                        .as_ref()
+                        .is_some_and(|sep| sep.allow_trailing));
             // When both a user alias ($<name>=) and a builtin class name are pending,
             // the alias becomes the primary capture and the builtin name becomes secondary.
             // See the `'<'` arm: an aliased negated subrule assertion can never
@@ -5372,9 +5405,13 @@ impl RegexParser<'_> {
             };
             // The name records a builtin subrule CALL (`<alpha>`, `<after x>`),
             // bare or under a sigil alias (`$<a>=<alpha>`, where the builtin
-            // name is the secondary capture) -- see `subrule_call_capture`.
+            // name is the secondary capture) -- see `subrule_call_capture`. An
+            // angle alias on a class (`<x=[0..9]>`) is a call in Rakudo too.
             let subrule_call_capture = secondary_named.is_some()
+                || (primary_is_user_alias && user_alias_is_angle)
                 || (!primary_is_user_alias && pending_builtin_named_capture.is_some());
+            // `$<alpha>=<alpha>` files one capture.
+            let secondary_named = secondary_named.filter(|name| user_alias.as_ref() != Some(name));
             let primary_named = user_alias.or_else(|| pending_builtin_named_capture.take());
             // A proto-token candidate's `<sym>` expansion marks its capture
             // name (`SYM_LITERAL_CAPTURE_MARK`); a written alias cannot.
@@ -5439,7 +5476,9 @@ impl RegexParser<'_> {
             // wrapping group below. Builtin subrules like `<alpha>`/`<digit>`
             // parse as a `CharClass` atom but set a `secondary_named` capture, so
             // that presence is what distinguishes them from a raw `<[a..z]>`.
+            // `@<x>=(\d)?` matches at most once and stays a single Match.
             let force_list_capture = user_alias_is_array
+                && !matches!(quant, RegexQuant::ZeroOrOne)
                 && (matches!(atom, RegexAtom::CaptureGroup(_) | RegexAtom::Named(_))
                     || secondary_named.is_some()
                     || aliased_subrule_call);
@@ -5562,6 +5601,7 @@ impl RegexParser<'_> {
                     mode,
                     sigspace,
                     ratchet,
+                    (ignore_case, ignore_mark),
                 );
                 let aliased = tokens.pop().expect("aliased token was just pushed");
                 tokens.push(RegexToken {
@@ -5667,18 +5707,32 @@ fn quote_with_nested_quotes(
     None
 }
 
+/// A pattern that matches the empty string.
+// Cost: O(1).
+fn empty_pattern(ignore_case: bool, ignore_mark: bool) -> RegexPattern {
+    RegexPattern::from_syntax(RegexPatternSyntax {
+        tokens: Vec::new(),
+        anchor_start: false,
+        anchor_end: false,
+        ignore_case,
+        ignore_mark,
+        exact_mark: false,
+    })
+}
+
 /// The source `body` of a sub-pattern behind the `adverbs` in force around it.
 // Cost: O(n), n = length of the body; O(1) with no adverb in force.
 fn with_adverbs<'b>(body: &'b str, adverbs: &[(bool, &str)]) -> std::borrow::Cow<'b, str> {
     if adverbs.iter().all(|(on, _)| !on) {
         return std::borrow::Cow::Borrowed(body);
     }
-    let mut source: String = adverbs
+    let adverbs: String = adverbs
         .iter()
         .filter_map(|(on, adverb)| on.then_some(*adverb))
         .collect();
-    source.push_str(body);
-    std::borrow::Cow::Owned(source)
+    std::borrow::Cow::Owned(mutsu_syntax::regex_source_scan::behind_adverbs(
+        &adverbs, body,
+    ))
 }
 
 /// What a `?` / `!` assertion body looks ahead for when that is a routine, a

@@ -123,7 +123,7 @@ impl Compiler {
             }
             // Tag for container-ref consumers.
             let source_slot = self.local_map.get(name).copied();
-            let name_idx = self.code.add_constant(Value::str(name.to_string()));
+            let name_idx = self.variable_name_constant(name);
             self.code.note_rebound_slot(source_slot);
             if source_slot.is_none() {
                 self.code.note_rebound_name(name);
@@ -190,7 +190,7 @@ impl Compiler {
         let bound = modifies && !is_bind && self.unit_writes.bound.contains(name);
         if !bound && self.try_compile_fused_compound_assign(name, expr, None) {
             let source_slot = self.local_map.get(name).copied();
-            let name_idx = self.code.add_constant(Value::str(name.to_string()));
+            let name_idx = self.variable_name_constant(name);
             self.code
                 .emit(OpCode::TagContainerRef(name_idx, source_slot));
             return;
@@ -231,18 +231,18 @@ impl Compiler {
             // `f(&Pkg::name = ...)` stores into the package stash exactly as
             // the statement `&Pkg::name = ...;` does, and yields the stored
             // value (#20580).
-            let name_idx = self.code.add_constant(Value::str(name.to_string()));
+            let name_idx = self.variable_name_constant(name);
             self.code.emit(OpCode::CheckReadOnly(name_idx));
             self.emit_store_by_name(name_idx);
             self.emit_read_by_name(name_idx);
         } else {
-            let name_idx = self.code.add_constant(Value::str(name.to_string()));
+            let name_idx = self.variable_name_constant(name);
             self.code.emit(OpCode::AssignExpr(name_idx, dot_twigil_rmw));
         }
         // Preserve lvalue container identity for expression-context consumers
         // (e.g. collected postfix `for` results).
         let source_slot = self.local_map.get(name).copied();
-        let name_idx = self.code.add_constant(Value::str(name.to_string()));
+        let name_idx = self.variable_name_constant(name);
         self.code
             .emit(OpCode::TagContainerRef(name_idx, source_slot));
         if let Some(stored) = stored {
@@ -255,7 +255,7 @@ impl Compiler {
     /// the value; answers the jump to patch.
     // Cost: O(1).
     fn emit_bound_aggregate_store(&mut self, name: &str) -> usize {
-        let name_idx = self.code.add_constant(Value::str(name.to_string()));
+        let name_idx = self.variable_name_constant(name);
         let slot = self.local_map.get(name).copied().unwrap_or(u32::MAX);
         self.code
             .emit(OpCode::BoundAggregateStore { name_idx, slot });
@@ -539,7 +539,7 @@ impl Compiler {
             self.note_subscript_key(index, *is_positional);
         }
         if let Some(name) = array_var_name {
-            let name_idx = self.code.add_constant(Value::str(name));
+            let name_idx = self.variable_name_constant(&name);
             self.code
                 .emit(OpCode::ExistsIndexNamedAdv { name_idx, flags });
         } else {
@@ -585,7 +585,7 @@ impl Compiler {
                     None => self.compile_expr(delete_index),
                 }
                 let slot = self.local_map.get(&var_name).copied();
-                let name_idx = self.code.add_constant(Value::str(var_name));
+                let name_idx = self.variable_name_constant(&var_name);
                 self.emit_lex_import_subscript(delete_positional);
                 self.note_subscript_key(delete_index, delete_positional);
                 self.code
@@ -919,7 +919,7 @@ impl Compiler {
                 for (path_index, _) in &path {
                     self.compile_subscript_index(path_index);
                 }
-                let container_idx = self.code.add_constant(Value::str(container));
+                let container_idx = self.variable_name_constant(&container);
                 self.code.emit(OpCode::TagElementSourcePath {
                     container_idx,
                     positionals,
@@ -932,7 +932,7 @@ impl Compiler {
             if path_matches {
                 self.compile_element_topic_root(root);
                 self.compile_subscript_index(index);
-                let container_idx = self.code.add_constant(Value::str(container));
+                let container_idx = self.variable_name_constant(&container);
                 self.code.emit(OpCode::TagElementSource {
                     container_idx,
                     positional: is_positional,
@@ -1490,7 +1490,7 @@ impl Compiler {
             match self.local_map.get(name.as_str()).copied() {
                 Some(slot) => self.code.emit(OpCode::GetLocalDeferred(slot)),
                 None => {
-                    let idx = self.code.add_constant(Value::str(name.clone()));
+                    let idx = self.variable_name_constant(name);
                     self.emit_deferred_read_by_name(idx)
                 }
             };
@@ -1549,7 +1549,7 @@ impl Compiler {
         match term_slot.or_else(plain_slot) {
             Some(slot) => {
                 if self.compile_nested_index_bind_source {
-                    let name_idx = self.code.add_constant(Value::str(storage));
+                    let name_idx = self.variable_name_constant(&storage);
                     self.code.emit(OpCode::GetScalarContainer {
                         name_idx,
                         local_idx: Some(slot),
@@ -1562,7 +1562,7 @@ impl Compiler {
             // A scalar captured from an enclosing routine has no slot here; the
             // container is reached by name (the capture is a shared cell).
             None if self.compile_nested_index_bind_source && matches!(target, Expr::Var(_)) => {
-                let name_idx = self.code.add_constant(Value::str(storage));
+                let name_idx = self.variable_name_constant(&storage);
                 self.code.emit(OpCode::GetScalarContainer {
                     name_idx,
                     local_idx: None,
@@ -1573,7 +1573,7 @@ impl Compiler {
             // container only while it holds nothing yet (#23307).
             None if matches!(target, Expr::Var(_)) => {
                 self.register_deferred_root_if_free(name);
-                let name_idx = self.code.add_constant(Value::str(storage));
+                let name_idx = self.variable_name_constant(&storage);
                 self.emit_deferred_read_by_name(name_idx);
                 true
             }

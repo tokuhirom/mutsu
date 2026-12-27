@@ -15,6 +15,7 @@ use crate::opcode::{
     ENV_FREE_DECL_OK, FrameLexicalRef, OpCode, RwArgCallee,
 };
 use crate::symbol::Symbol;
+use crate::value::ValueView;
 
 /// The body features the light closure call does not provide. A read of `$_`
 /// is decided apart: it may be the closure's own parameter.
@@ -814,6 +815,8 @@ impl LightClosureShape {
                 OpCode::MakeRealArray(_) | OpCode::MakeHash(_) => {}
                 // `$x ~~ Int`: a type object's own `ACCEPTS`, which sets no
                 // `$/`; a user class's may be a method, which needs a frame.
+                // So may the `.Numeric` or `.Str` that `$x ~~ 3` and
+                // `$x ~~ 'a'` ask of an object.
                 OpCode::SmartMatchExpr {
                     rhs_end,
                     rhs_is_match_regex: false,
@@ -821,8 +824,16 @@ impl LightClosureShape {
                     rhs_is_bare_topic: false,
                     ..
                 } if *rhs_end as usize == ip + 2
-                    && matches!(cc.ops.get(ip + 1), Some(OpCode::GetBareWord(idx, _))
-                        if cc.const_sym(*idx).with_str(plain_bare_word)) =>
+                    && match cc.ops.get(ip + 1) {
+                        Some(OpCode::GetBareWord(idx, _)) => {
+                            cc.const_sym(*idx).with_str(plain_bare_word)
+                        }
+                        Some(OpCode::LoadConst(idx)) => matches!(
+                            cc.constants[*idx as usize].view(),
+                            ValueView::Int(_) | ValueView::Str(_)
+                        ),
+                        _ => false,
+                    } =>
                 {
                     needs_names = true;
                 }

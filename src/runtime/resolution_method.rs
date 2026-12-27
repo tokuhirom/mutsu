@@ -1,6 +1,17 @@
 use super::multi_rank::RankProfile;
 use super::*;
 
+/// One class of an MRO that has the method of a `.*`/`.+` call.
+pub(crate) enum MroLevel {
+    /// The method, or the multi candidate, that takes the call, with the
+    /// class that declares it.
+    Runs(Symbol, Box<MethodDef>),
+    /// No candidate of this class takes the arguments.
+    Unmatched(Symbol),
+    /// Several do, none of them the narrowest.
+    Ambiguous(Box<RuntimeError>),
+}
+
 impl Interpreter {
     /// Resolve `method_name` for `invocant`. The invocant must be passed: a
     /// candidate's `where` clause can read `self` / `$!attr` (CSS::Module's
@@ -604,28 +615,20 @@ impl Interpreter {
         matches.retain(|(owner, _)| !doomed.contains(owner));
     }
 
-    /// Resolve methods for .*/,+ dispatch: one resolution per MRO level.
-    /// For multi methods, dispatches through the proto at each level.
-    ///
-    /// Returns `(matches, any_failed)`. `any_failed` is true only when a
-    /// defining MRO level's own multi candidates don't cover this call's
-    /// arguments — mirroring real Rakudo, where `.*name`/`.+name` invokes
-    /// each level in order and raises the moment a level fails to resolve,
-    /// WITHOUT undoing the side effects of levels that already ran
-    /// successfully before it. The caller must still invoke every entry in
-    /// `matches` (in order) before consulting `any_failed`, so that those
-    /// earlier levels' side effects happen exactly as they would in Rakudo;
-    /// only after that should it report a dispatch error instead of a
-    /// successful result. A single level's own signature mismatch used to
-    /// discard the WHOLE result (every other level's match too), turning a
-    /// partial success into total silence — see
-    /// news/2026-08/mro-level-any-failed-partial-match.md.
+    /// What `.*`/`.+` call, an [`MroLevel`] for each class of the MRO that
+    /// has the method. Of a multi method each level dispatches on its own,
+    /// through its proto. Rakudo calls the levels in order and the first one
+    /// that cannot dispatch raises, after the ones before it ran: such a level
+    /// is the last one an error can come from, so the caller runs them in
+    /// order and stops at the error.
+    // Cost: O(l) resolutions, l = the levels that have the method.
     pub(crate) fn resolve_methods_per_mro_level(
         &mut self,
         class_name: &str,
         method_name: &str,
         arg_values: &[Value],
-    ) -> Result<(Vec<(Symbol, MethodDef)>, bool), RuntimeError> {
+        invocant: &Value,
+    ) -> Result<Vec<MroLevel>, RuntimeError> {
         let mro = self.types.class_mro(class_name);
         let mut defining_levels: Vec<Symbol> = Vec::new();
         for cn in mro.iter() {
@@ -645,7 +648,7 @@ impl Interpreter {
             }
         }
         if defining_levels.is_empty() {
-            return Ok((Vec::new(), false));
+            return Ok(Vec::new());
         }
         let any_multi = defining_levels.iter().any(|cn| {
             self.types.registry()
@@ -671,26 +674,42 @@ impl Interpreter {
                 }
             }
             self.drop_flattened_role_duplicates(&mut matches);
-            return Ok((matches, false));
+            return Ok(matches.into_iter().map(|(owner, def)| MroLevel::Runs(owner, Box::new(def))).collect());
         }
-        // Multi methods: dispatch through proto at each level
-        let mut matches = Vec::new();
-        let mut any_failed = false;
+        let mut levels = Vec::with_capacity(defining_levels.len());
         for cn in &defining_levels {
-            if let Some(resolved) = self.resolve_method_with_owner_impl(
+            // A proto starts a candidate set of its own.
+            let boundary = self
+                .lookup_proto_method(cn.as_str(), method_name)
+                .map(|(owner, _)| Symbol::intern(&owner));
+            let resolved = self.resolve_method_with_owner_impl(
                 cn.as_str(),
                 method_name,
                 arg_values,
-                None,
-                None,
-            )? {
-                matches.push(resolved);
-            } else {
-                any_failed = true;
-            }
+                Some(invocant),
+                boundary,
+            )?;
+            levels.push(match self.take_dispatch_ambiguity(cn.as_str(), method_name, arg_values) {
+                Err(ambiguous) => MroLevel::Ambiguous(Box::new(ambiguous)),
+                Ok(()) => match resolved {
+                    Some((owner, def)) => MroLevel::Runs(owner, Box::new(def)),
+                    None => MroLevel::Unmatched(*cn),
+                },
+            });
         }
-        self.drop_flattened_role_duplicates(&mut matches);
-        Ok((matches, any_failed))
+        let mut kept: Vec<(Symbol, MethodDef)> = levels
+            .iter()
+            .filter_map(|level| match level {
+                MroLevel::Runs(owner, def) => Some((*owner, MethodDef::clone(def))),
+                _ => None,
+            })
+            .collect();
+        self.drop_flattened_role_duplicates(&mut kept);
+        levels.retain(|level| match level {
+            MroLevel::Runs(owner, _) => kept.iter().any(|(k, _)| k == owner),
+            _ => true,
+        });
+        Ok(levels)
     }
 }
 

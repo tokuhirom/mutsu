@@ -3,7 +3,7 @@ use Test;
 # Each kind of code object does the role `Routine::Wrapped` once it is wrapped,
 # and what the program mixes into a routine stays on that object.
 
-plan 41;
+plan 42;
 
 my constant W = '+{Routine::Wrapped}';
 
@@ -29,6 +29,7 @@ my constant W = '+{Routine::Wrapped}';
     my $w = A.^lookup('m').WRAPPERS;
     is $w.elems, 2, '.WRAPPERS of a method';
     is $w[1](A), 1, 'whose last one is the method itself';
+    is $w[1](A.new), 1, '... on an object too';
     is $w[1].^name, 'Method', 'unwrapped';
     is A.m, 2, 'the method stays wrapped';
 }

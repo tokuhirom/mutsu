@@ -487,6 +487,7 @@ pub(super) fn register_module_exports_deferring_routines(
     } else {
         if !import_is_pragma_like(module) {
             note_type_index_incomplete();
+            super::user_ops::note_unknown_module();
         }
         None
     }
@@ -938,6 +939,11 @@ fn find_module_file(module: &str) -> Option<String> {
     {
         let paths = parser_lib_paths();
         for base in paths.iter() {
+            if crate::parser::module_files::no_module_files()
+                && !crate::bundle_paths::is_builtin(std::path::Path::new(base))
+            {
+                continue;
+            }
             if let Some(prefix) = base.strip_prefix("inst#") {
                 if let Some(found) = installed_repo::find_in_installed_repo(prefix, module) {
                     return Some(found);

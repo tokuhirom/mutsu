@@ -689,7 +689,7 @@ pub(super) fn lower_stmt_kept(names: &NameScope, node: &RakuAstNode) -> Result<S
         }
         RakuAstClass::CallName | RakuAstClass::CallNameWithoutParentheses => {
             let name = call_name_str(node)?;
-            let args = arg_exprs(names, node)?;
+            let mut args = arg_exprs(names, node)?;
             match name.as_str() {
                 "say" => Ok(Stmt::Say(args)),
                 "put" => Ok(Stmt::Put(args)),
@@ -748,10 +748,9 @@ pub(super) fn lower_stmt_kept(names: &NameScope, node: &RakuAstNode) -> Result<S
                     Expr::ArrayLiteral(args),
                     crate::ast::TakeKind::of_name(&name),
                 )),
-                "take" | "take-rw" => Ok(Stmt::Take(
-                    args.into_iter()
-                        .next()
-                        .unwrap_or(Expr::Literal(crate::ast::Literal::NIL)),
+                // `take if $x` stays a call, which dies where it runs.
+                "take" | "take-rw" if args.len() == 1 => Ok(Stmt::Take(
+                    args.remove(0),
                     crate::ast::TakeKind::of_name(&name),
                 )),
                 // Without arguments these are the control-flow statements;
@@ -1588,10 +1587,7 @@ fn lower_class(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailu
     let class_is_rw = also.is_rw || class_is_rw;
     let is_hidden = also.is_hidden || is_hidden;
     written_traits.extend(also.custom_traits);
-    let repr = match node.fields.iter().find(|f| f.name == Some("repr")) {
-        Some(_) => Some(leaf_str(node, "repr")?),
-        None => None,
-    };
+    let repr = written_repr(node)?;
     let name_expr = match node.fields.iter().any(|f| f.name == Some("name")) {
         true => super::symbolic_deref::lower_declarator_name(names, named_child(node, "name")?)?
             .map(|(_, expr)| expr),
@@ -1774,6 +1770,15 @@ pub(super) fn package_head(
     }
 }
 
+/// The representation a class or grammar node names (`is repr('P6opaque')`).
+// Cost: O(1), a node has a handful of fields.
+fn written_repr(node: &RakuAstNode) -> Result<Option<String>, ParseFailure> {
+    if !node.fields.iter().any(|f| f.name == Some("repr")) {
+        return Ok(None);
+    }
+    leaf_str(node, "repr").map(Some)
+}
+
 fn lower_grammar(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     let retained = super::role_header::retained_name(node)?;
     let head = package_head(names, node, || {
@@ -1823,7 +1828,7 @@ fn lower_grammar(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFai
         is_lexical: head.is_lexical,
         hidden_parents,
         does_parents,
-        repr: None,
+        repr: written_repr(node)?,
         body,
         language_version: crate::parser::current_language_version(),
         custom_traits: written_traits,
@@ -1906,11 +1911,13 @@ fn lower_regex_declaration(names: &NameScope, node: &RakuAstNode) -> Result<Stmt
     let source = tree.to_source();
     let execution_pattern = match node.class {
         RakuAstClass::RegexDeclaration => source,
-        RakuAstClass::TokenDeclaration => format!(":ratchet {source}"),
+        RakuAstClass::TokenDeclaration => {
+            crate::regex_source_scan::behind_adverbs(":ratchet ", &source)
+        }
         RakuAstClass::RuleDeclaration => {
             let pattern = crate::parser::inject_implicit_rule_ws(&source);
             let pattern = crate::parser::inject_separator_ws(&pattern);
-            format!(":ratchet {pattern}")
+            crate::regex_source_scan::behind_adverbs(":ratchet ", &pattern)
         }
         _ => unreachable!("declaration kind was checked above"),
     };

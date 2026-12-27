@@ -9,6 +9,7 @@ use super::{
     Ctx, Scope, ScopeKind, decl_key, dynamic_key, param_keys, ref_key, walk_list, walk_var_decl,
 };
 use crate::ast::parsed::{ParsedBlock, ParsedExpr};
+use crate::ast::var_marks::Redeclares;
 use crate::ast::{
     AssignOp, Expr, ParamDef, PhaserKind, ReadonlyKind, RoutineDeclarator, Stmt, SubScope,
 };
@@ -320,6 +321,15 @@ impl VisitMut for Ctx {
                 let outer = std::mem::replace(&mut self.in_signature_bind, true);
                 walk_stmt_mut(self, stmt);
                 self.in_signature_bind = outer;
+            }
+            Stmt::DeclCompoundGroup(_) => {
+                walk_stmt_mut(self, stmt);
+                if let Stmt::DeclCompoundGroup(parts) = stmt
+                    && let Some(Stmt::VarDecl { marks, .. }) = parts.first()
+                    && marks.redeclares == Redeclares::Parameter
+                {
+                    crate::ast::decl_compound_assign::assign_when_taken(parts);
+                }
             }
             Stmt::TokenDecl {
                 name,

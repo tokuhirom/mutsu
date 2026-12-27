@@ -64,7 +64,7 @@ impl Compiler {
             c.code.emit(OpCode::IndexBindValue);
         });
         let target_slot = self.local_map.get(&name).copied();
-        let name_idx = self.code.add_constant(Value::str(name));
+        let name_idx = self.variable_name_constant(&name);
         let flags = vec![Value::truth(is_positional); dimensions.len()];
         let positional_flags_idx = self.code.add_constant(Value::array_with_kind(
             crate::gc::Gc::new(crate::value::ArrayData::new(flags)),

@@ -482,6 +482,7 @@ impl Interpreter {
             | OpCode::GetOuterCapture { .. }
             | OpCode::GetOuterVar { .. }
             | OpCode::GetScalarContainer { .. }
+            | OpCode::KeepLocalCell(..)
             | OpCode::LocalHasElementContainers(..)
             | OpCode::LocalHoldsContainer(..)
             | OpCode::MarkSigillessBindSource

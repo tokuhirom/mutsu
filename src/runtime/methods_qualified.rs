@@ -1022,10 +1022,51 @@ impl Interpreter {
                 return Some(res);
             }
             let as_qualifier = Value::make_instance(Symbol::intern(qualifier), attributes.to_map());
-            return Some(self.call_method_with_values(as_qualifier, actual_method, args));
+            return Some(self.call_past_qualifier(
+                as_qualifier,
+                (qualifier, actual_method),
+                args,
+                target,
+                &inst_cn_str,
+            ));
+        }
+        // Candidates it has, and none takes the call.
+        if self.types.has_visible_user_method(qualifier, actual_method) {
+            return Some(self.user_multi_no_match(qualifier, actual_method, args, target.clone(), None));
         }
 
         None
+    }
+
+    /// The end of a qualified call `target.Qualifier::method(...)` whose
+    /// qualifier has no user method of that name: an ordinary dispatch on
+    /// `receiver`, for the built-in one. When there is none either, the call is
+    /// rakudo's `X::Method::InvalidQualifier`, and a method the class of
+    /// `target` (`type_name`) declares under that name is not the one meant.
+    // Cost: O(m), m = MRO length, plus the dispatch.
+    fn call_past_qualifier(
+        &mut self,
+        receiver: Value,
+        (qualifier, method): (&str, &str),
+        args: Vec<Value>,
+        target: &Value,
+        type_name: &str,
+    ) -> Result<Value, RuntimeError> {
+        let invalid = |this: &Self| {
+            RuntimeError::invalid_qualifier(method, this.known_qualifier(qualifier), target.clone(), type_name)
+        };
+        if self.types.has_visible_user_method(type_name, method)
+            && !self.types.has_visible_user_method(qualifier, method)
+            && !self.class_reaches_builtin_method(qualifier, method)
+        {
+            return Err(invalid(self));
+        }
+        self.call_method_with_values(receiver, method, args).map_err(|err| {
+            match crate::runtime::methods_call_dispatch::is_method_not_found_for(&err, method) {
+                true => invalid(self),
+                false => err,
+            }
+        })
     }
 
 
@@ -1412,6 +1453,16 @@ impl Interpreter {
             }
             if let Some((owner, mut def)) = resolved {
                 self.types.bind_composing_class(Symbol::intern(&pkg_name), owner, &mut def);
+                if let Some(result) = self.check_method_wrap_chain(
+                    qualifier,
+                    owner,
+                    actual_method,
+                    crate::runtime::MethodDefRef::Borrowed(&def),
+                    target,
+                    &args,
+                ) {
+                    return Some(result);
+                }
                 if def.is_multi
                     && let Some(result) =
                         self.run_proto_from_class(target, qualifier, actual_method, &args)
@@ -1483,7 +1534,7 @@ impl Interpreter {
             }
             // No user method in the qualifier class (e.g. a builtin like
             // `Int::abs`): fall back to ordinary unqualified dispatch.
-            return Some(self.call_method_with_values(target.clone(), actual_method, args));
+            return Some(self.call_past_qualifier(target.clone(), (qualifier, actual_method), args, target, &pkg_name));
         }
         // ADR-0019 E1b: authoritative TypeId classifier chain (was
         // `value_type_name` + the `type_inherits`/`builtin_type_mro_chain`
@@ -1515,9 +1566,9 @@ impl Interpreter {
                 && !mixins.contains_key(qualifier)
             {
                 let inner = Value::clone(inner);
-                return Some(self.call_method_with_values(inner, actual_method, args));
+                return Some(self.call_past_qualifier(inner, (qualifier, actual_method), args, target, type_name));
             }
-            return Some(self.call_method_with_values(target.clone(), actual_method, args));
+            return Some(self.call_past_qualifier(target.clone(), (qualifier, actual_method), args, target, type_name));
         }
         Some(Err(RuntimeError::invalid_qualifier(
             actual_method,

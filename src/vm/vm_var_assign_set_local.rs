@@ -2175,14 +2175,11 @@ impl Interpreter {
                             raw_popped.clone()
                         } else {
                             // Call .cache on non-Positional to coerce.
-                            // Skip native methods so user-defined .cache is called.
-                            let cached = self.call_method_all_with_fallback(
-                                &raw_popped,
+                            let cached_val = self.try_compiled_method_or_interpret(
+                                raw_popped.clone(),
                                 "cache",
-                                &[],
-                                true,
+                                vec![],
                             )?;
-                            let cached_val = cached.into_iter().next().unwrap_or(Value::NIL);
                             // Check that .cache returned a Positional
                             let is_pos = matches!(
                                 cached_val.view(),
@@ -2266,10 +2263,14 @@ impl Interpreter {
                         // pipe / `lazy`-marked) survives `@`-assign as the
                         // lazy tail of the Array (ADR-19760). A plain finite
                         // gather (or a pipe over one) is `.is-lazy` False and
-                        // materializes eagerly.
-                        if list.preserve_lazy_on_array_assign() {
-                            if crate::vm::vm_var_assign_nil_decay::is_destructure_staging_temp(name)
-                            {
+                        // materializes eagerly, but for the staging temp of a
+                        // destructuring: each target pulls what it takes.
+                        let staging =
+                            crate::vm::vm_var_assign_nil_decay::is_destructure_staging_temp(name);
+                        if list.preserve_lazy_on_array_assign()
+                            || (staging && list.draws_on_open_source())
+                        {
+                            if staging {
                                 // The destructuring staging temp is the RHS list
                                 // itself, not a user Array.
                                 raw_popped.clone()

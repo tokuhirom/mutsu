@@ -139,12 +139,13 @@ pub fn pull_closure_heredocs(code: &str, after: &str) -> Option<(String, &'stati
     let tail = after[pos..].strip_prefix('\n').unwrap_or(&after[pos..]);
     let leaked: &'static str = Box::leak(format!("{rest_of_line}\n{tail}").into_boxed_str());
     let line = crate::parser::primary::current_line_number(after);
-    let body_lines = code.matches('\n').count() as i64;
+    // An earlier closure's heredoc may have been taken out of `after` too.
+    let last_line = crate::parser::primary::current_line_number(&after[pos..]);
     crate::parser::primary::register_leaked_region_with_jump(
         leaked,
         line_end + 1,
         line,
-        line + body_lines,
+        last_line + 1,
         rest_of_line,
         tail,
     );

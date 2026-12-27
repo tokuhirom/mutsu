@@ -116,6 +116,14 @@ impl Compiler {
     // once the block's own `@_` is set up.
     // Cost: O(n), n = size of `stmt`.
     pub(super) fn compile_expr_do_stmt(&mut self, stmt: &Stmt) {
+        if let Some(again) = self.redeclared_variable(stmt) {
+            self.compile_redeclaration_term(again);
+            return;
+        }
+        if let Some(own) = self.native_redeclaration(stmt) {
+            self.compile_expr_do_stmt(&own);
+            return;
+        }
         if let Some((bare, block)) = crate::ast::will_complain::split(stmt) {
             self.compile_complaining_decl_value(&bare, &block);
             return;
@@ -281,7 +289,7 @@ impl Compiler {
                         self.compile_element_topic_root(target);
                     }
                     self.compile_expr(index);
-                    let container_idx = self.code.add_constant(Value::str(container));
+                    let container_idx = self.variable_name_constant(&container);
                     self.code.emit(OpCode::TagElementSource {
                         container_idx,
                         positional: is_positional,

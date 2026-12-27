@@ -15,6 +15,32 @@
 use super::*;
 use crate::compiled_operator::{InfixRef, InfixShape, MetaLayer};
 
+/// Whether the infix `op` answers an operand, or one built of its operands,
+/// without looking at the elements of either.
+// Cost: O(1).
+fn hands_on_operands(op: &str) -> bool {
+    matches!(
+        op,
+        "," | "=>"
+            | "="
+            | "=:="
+            | "==="
+            | "&&"
+            | "||"
+            | "//"
+            | "^^"
+            | "and"
+            | "or"
+            | "xor"
+            | "andthen"
+            | "notandthen"
+            | "orelse"
+            | "&"
+            | "|"
+            | "^"
+    )
+}
+
 /// Whether the core infix `op` sees its operands themselves, not only their
 /// values: it compares the containers, or its value is one of the operands.
 // Cost: O(1).
@@ -86,6 +112,34 @@ impl Interpreter {
         self.eval_infix_shape(shape.as_ref(), left, right)
     }
 
+    /// Read the operands of the infix `op` that are a Seq nothing has read yet
+    /// (`[~] @a.map({...}), 5`): the operator looks at their elements through
+    /// pure code, which would find none. An operator that hands on or compares
+    /// the operand itself, and a user's, leaves it unread.
+    // Cost: O(1) unless an operand is a Seq, or a list under `~`; then O(n),
+    // n = its elements, plus reading it.
+    fn read_operands_of_infix(
+        &mut self,
+        op: &str,
+        operands: [&Value; 2],
+    ) -> Result<(), RuntimeError> {
+        for operand in operands {
+            let joined = op == "~" && operand.as_list_items().is_some();
+            if !joined && !operand.with_deref(Value::holds_seq_body) {
+                continue;
+            }
+            if hands_on_operands(op) || self.user_infix_override(op) {
+                return Ok(());
+            }
+            let operand = operand.deref_container();
+            self.read_unread_seq(&operand)?;
+            if op == "~" {
+                self.reify_nested_map_grep_for_read(&operand)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Apply an already-decoded infix operator to two values, peeling one
     /// meta-operator layer per recursion.
     pub(super) fn eval_infix_shape(
@@ -95,6 +149,7 @@ impl Interpreter {
         right: &Value,
     ) -> Result<Value, RuntimeError> {
         let Some((layer, inner)) = op.split_first() else {
+            self.read_operands_of_infix(op.canonical(), [left, right])?;
             // A `Proxy` item of an operand list is read, as an operand of the
             // plain infix is. A user's operator binds its own parameters.
             if (left.is_proxy_value() || right.is_proxy_value())

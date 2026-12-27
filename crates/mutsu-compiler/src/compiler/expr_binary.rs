@@ -815,7 +815,7 @@ impl Compiler {
                     self.compile_expr(left);
                     let tuple = self.compile_mixin_rhs(right, true);
                     let slot = self.local_map.get(&name).copied();
-                    let name_idx = self.code.add_constant(Value::str(name));
+                    let name_idx = self.variable_name_constant(&name);
                     self.code.emit(OpCode::DoesVar {
                         name_idx,
                         slot,
@@ -1106,6 +1106,16 @@ impl Compiler {
             // (ADR-9291 K1).
             Expr::Call { name, args, .. }
                 if name.as_str() == "nqp::getattr_i" && args.len() == 3 =>
+            {
+                Some(true)
+            }
+            // The wrapping `_i` ops answer a native `int` whatever they read.
+            Expr::Call { name, args, .. }
+                if args.len() == 2
+                    && name
+                        .as_str()
+                        .strip_prefix("nqp::")
+                        .is_some_and(super::nqp_typed_lowering::is_wrapping_op) =>
             {
                 Some(true)
             }

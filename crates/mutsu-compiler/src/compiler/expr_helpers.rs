@@ -226,7 +226,7 @@ impl Compiler {
             self.code
                 .emit(Self::read_only_check_op(check_idx, modifies));
         }
-        let name_idx = self.code.add_constant(Value::str(name.to_string()));
+        let name_idx = self.variable_name_constant(name);
         self.emit_lex_import_builtin_compound(compound_op);
         self.code.emit(OpCode::AtomicCompoundVar {
             name_idx,

@@ -154,6 +154,9 @@ impl Interpreter {
             return threaded;
         }
         let sep = self.join_separator_text(args.first(), false)?;
+        // (A later call of the site on plain values skips the way here:
+        // `vm_plain_builtin_call.rs`.)
+        self.caches.native_arm_answered = Some(crate::sym!("join"));
         // `join(sep, *@rest)` joins the flattened rest. Force any lazy lists
         // (join is eager over the flattened list) then run the single shared
         // `join_flat` helper — the same one the pure `native_function("join", ..)`
@@ -706,6 +709,7 @@ impl Interpreter {
             let body = std::sync::Arc::clone(&body);
             let mut items = self.reify_seq_body(&body)?;
             items.reverse();
+            self.caches.native_arm_answered = Some(crate::sym!("reverse"));
             return Ok(Value::seq(items));
         }
         // `gather` produces a finite LazyList whose elements are supplied by
@@ -721,6 +725,7 @@ impl Interpreter {
             items.reverse();
             return Ok(Value::seq(items));
         }
+        self.caches.native_arm_answered = Some(crate::sym!("reverse"));
         // Single arg: delegate to the single shared native `reverse` (Array / Seq
         // / Slip / Range / 1-D shaped / Str), instead of a drifting second copy
         // that lacked Range/Slip/shaped arms.
