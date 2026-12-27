@@ -659,6 +659,10 @@ impl Compiler {
             self.compile_stmt_body(&own);
             return;
         }
+        if let Some(bind) = Self::constant_as_variable_bind(stmt) {
+            self.compile_constant_bind(stmt, &bind, false);
+            return;
+        }
         if let Some((bare, block)) = crate::ast::will_complain::split(stmt) {
             self.compile_complaining_decl(&bare, &block);
             return;
