@@ -157,7 +157,7 @@ fn declare_on_block(
 /// a `given` passes all the same. A block that takes a value gets its
 /// parameters from the modifier.
 // Cost: O(n log n), n = size of the block's own placeholder scope.
-fn declare_on_modified(node: &mut ParsedStmt, own: OuterArgs) {
+pub fn declare_on_modified(node: &mut ParsedStmt, own: OuterArgs) {
     let ParsedStmt::Modified(modified) = node else {
         return;
     };

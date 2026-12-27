@@ -552,7 +552,10 @@ impl Interpreter {
                             &value,
                         )
                     } else {
-                        self.type_check_binding_failure(base_constraint, &value)
+                        // `Int:D`, not `Int`: the smiley may be what refused.
+                        let whole = var_name.is_some_and(|name| name.starts_with('$'));
+                        let expected = if whole { constraint } else { base_constraint };
+                        self.type_check_binding_failure(expected, &value)
                     });
                 }
                 let coerced = match base_constraint {
