@@ -861,6 +861,7 @@ mod vm_list_assign_contents;
 mod vm_list_slice_entry;
 mod vm_method_value;
 mod vm_mixin_type_new;
+mod vm_mu_operands;
 pub(crate) mod vm_multidim_level_read;
 mod vm_multidim_user_at_pos;
 mod vm_named_root_guard;

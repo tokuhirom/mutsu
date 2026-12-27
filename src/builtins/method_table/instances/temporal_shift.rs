@@ -256,7 +256,7 @@ pub(crate) fn rebless_date_result(
 /// The count of a `Date` shift: a native int, which takes an Int and nothing
 /// else.
 // Cost: O(1).
-fn native_count(value: &Value) -> Result<i64, RuntimeError> {
+pub(crate) fn native_count(value: &Value) -> Result<i64, RuntimeError> {
     let value = value.deref_container();
     match value.view() {
         ValueView::Package(name) => Err(RuntimeError::new(format!(

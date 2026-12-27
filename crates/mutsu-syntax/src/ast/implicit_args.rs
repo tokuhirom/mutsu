@@ -7,11 +7,11 @@ use super::Stmt;
 ///
 /// The slurpy belongs to the innermost block that can take a signature, so
 /// only the reads directly in the body count: `sub f { for 1 { say @_ } }`
-/// declares no parameter.
+/// declares no parameter. A `my @_` is the parameter declared again.
 // Cost: O(n), n = size of the body's own placeholder scope.
 pub fn auto_signature_uses(stmts: &[Stmt]) -> (bool, bool) {
     let reads = super::collect_unattached_placeholders(stmts);
-    let takes = |name: &str| reads.iter().any(|ph| ph == name);
+    let takes = |name: &str| reads.iter().any(|ph| ph == name) || declares_args(stmts, name);
     (takes("@_"), takes("%_"))
 }
 
@@ -39,6 +39,7 @@ mod tests {
         assert_eq!(uses("if 1 { say @_[0] }"), (false, false));
         assert_eq!(uses("for @_ { say %_<k> }"), (true, false));
         assert_eq!(uses("my &c = { @_ }; sub g { @_ }"), (false, false));
+        assert_eq!(uses("my @_"), (true, false));
     }
 
     #[test]

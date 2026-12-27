@@ -280,11 +280,22 @@ fn parent_row(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeErr
     let ctx = PathCtx::of(target)?;
     let p = &ctx.path;
     let mut levels = 1i64;
-    if let Some(ValueView::Int(i)) = args.first().map(Value::view) {
+    if let Some(depth) = args.first() {
+        let number = crate::builtins::method_table::index_arg::int_of(depth);
+        let depth = number.as_ref().unwrap_or(depth);
+        let ValueView::Int(i) = depth.view() else {
+            return Some(Err(
+                crate::runtime::methods_signature_errors::builtin_method_no_match(
+                    target, "parent", args,
+                ),
+            ));
+        };
         if i < 0 {
-            return Some(Err(RuntimeError::new(format!(
-                "X::OutOfRange: Depth of .parent out of range. Is: {i}, should be in 0..*"
-            ))));
+            return Some(Err(RuntimeError::out_of_range_named(
+                "Depth of .parent",
+                Value::int(i),
+                "0..*",
+            )));
         }
         levels = i;
     }

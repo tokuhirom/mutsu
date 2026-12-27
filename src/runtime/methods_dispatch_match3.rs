@@ -187,6 +187,11 @@ impl Interpreter {
                 true,
             ));
         }
+        // `$date.skip("l")`: a count that is no number is refused whatever is
+        // skipped.
+        args.iter()
+            .filter(|count| count.is_str_value())
+            .try_for_each(crate::runtime::utils::check_str_numeric)?;
         // The skip/produce specs are resolved against the length alone and
         // turned into index spans; only the produced items are cloned out of
         // the borrowed invocant at the end.

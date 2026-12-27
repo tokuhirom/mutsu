@@ -63,7 +63,9 @@ impl Interpreter {
         daycount: &Value,
         formatter: Option<&Value>,
     ) -> Result<Value, RuntimeError> {
-        let date = temporal::epoch_days_to_civil(crate::runtime::to_int(daycount) - 40587);
+        let daycount =
+            crate::builtins::method_table::date_native_count(daycount)?;
+        let date = temporal::epoch_days_to_civil(daycount - 40587);
         self.date_of_class(target, date, formatter)
     }
 
