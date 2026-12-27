@@ -74,9 +74,14 @@ impl Compiler {
                 per_loop,
                 guarded: false,
                 at,
+                renamed: Vec::new(),
             };
             for stmt in own.iter_mut() {
                 marker.visit_stmt_mut(stmt);
+            }
+            let renamed = marker.renamed;
+            if !renamed.is_empty() {
+                RenameAnonymous(&renamed).visit_stmts_mut(own);
             }
         }
         // An `ENTER` runs before the statements around it: a variable of its
@@ -160,6 +165,39 @@ struct MarkSites<'a> {
     guarded: bool,
     /// Where the phaser's block starts.
     at: u32,
+    /// The bare `$` of an `ENTER` that the parser named as one that starts
+    /// afresh with each call, and the name of one that does not.
+    renamed: Vec<(String, String)>,
+}
+
+/// Gives anonymous scalars the names of `MarkSites::renamed`.
+struct RenameAnonymous<'a>(&'a [(String, String)]);
+
+impl RenameAnonymous<'_> {
+    // Cost: O(r), r = renamed variables.
+    fn rename(&self, name: &mut String) {
+        if let Some((_, new)) = self.0.iter().find(|(old, _)| old == name) {
+            name.clone_from(new);
+        }
+    }
+}
+
+impl VisitMut for RenameAnonymous<'_> {
+    // ast-walkers: allow -- a visitor hook that leaves the walk to
+    // `walk_stmt_mut`; it shares its name with the walker of `MarkSites`.
+    fn visit_stmt_mut(&mut self, stmt: &mut Stmt) {
+        if let Stmt::VarDecl { name, .. } | Stmt::Assign { name, .. } = stmt {
+            self.rename(name);
+        }
+        walk_stmt_mut(self, stmt);
+    }
+
+    fn visit_expr_mut(&mut self, expr: &mut Expr) {
+        if let Expr::Var(name) | Expr::AssignExpr { name, .. } = expr {
+            self.rename(name);
+        }
+        walk_expr_mut(self, expr);
+    }
 }
 
 impl MarkSites<'_> {
@@ -185,10 +223,18 @@ impl VisitMut for MarkSites<'_> {
     fn visit_stmt_mut(&mut self, stmt: &mut Stmt) {
         match stmt {
             Stmt::VarDecl {
+                name,
                 is_state: true,
                 marks,
                 ..
-            } => marks.state_site = Some(self.site()),
+            } => {
+                marks.state_site = Some(self.site());
+                if !self.per_loop
+                    && let Some(new) = crate::ast::anon_state::across_calls(name)
+                {
+                    self.renamed.push((name.clone(), new));
+                }
+            }
             // Neither opens a scope.
             Stmt::SyntheticBlock(body) | Stmt::GroupDecl(body) | Stmt::DestructureGroup(body) => {
                 for stmt in body {

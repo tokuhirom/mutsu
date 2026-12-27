@@ -68,6 +68,15 @@ fn is_minted(name: &str, prefix: &str) -> bool {
         .is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
 }
 
+/// The name of the anonymous scalar `name` for one that no call starts afresh:
+/// the parser's name without the mark of a block below a routine body. `None`
+/// for one without that mark.
+// Cost: O(|name|).
+pub fn across_calls(name: &str) -> Option<String> {
+    is_minted(name, STATE_PER_CALL_PREFIX)
+        .then(|| name.replacen(STATE_PER_CALL_PREFIX, STATE_PREFIX, 1))
+}
+
 /// Whether `name` is a minted anonymous scalar (`__ANON_STATE#<id>__`).
 // Cost: O(|name|).
 pub fn is_scalar(name: &str) -> bool {
