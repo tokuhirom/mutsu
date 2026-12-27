@@ -749,6 +749,18 @@ impl<'ast> Visit<'ast> for UndeclaredVars<'_> {
             Stmt::Block(_) => {
                 self.in_scope(|v| v.judging(true, |v| walk_stmt(v, stmt)))
             }
+            // `:($a) := …` stores into `$a` as a call binds a parameter,
+            // whichever scope declares it.
+            crate::ast::sequence!(stmts)
+                if self.bind_mode && crate::ast::signature_bind::is_expansion(stmts) =>
+            {
+                for stmt in stmts {
+                    match stmt {
+                        Stmt::Assign { expr, .. } => self.visit_expr(expr),
+                        _ => self.visit_stmt(stmt),
+                    }
+                }
+            }
             crate::ast::sequence!(_) => self.judging(true, |v| walk_stmt(v, stmt)),
             // Every other statement with a body opens a scope for it (its
             // parameters, reported as names, are declared there).
