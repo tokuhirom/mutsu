@@ -251,7 +251,10 @@ fn deferred_flat(target: &Value) -> Option<Value> {
 // Cost: as [`flat`] without the instance scan.
 pub(crate) fn flat_plain(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     match target.view() {
-        ValueView::Array(_, crate::value::ArrayKind::Shaped) => {
+        ValueView::Array(
+            _,
+            crate::value::ArrayKind::Shaped | crate::value::ArrayKind::ItemShaped,
+        ) => {
             let leaves = crate::runtime::utils::shaped_array_leaves(target);
             Some(Ok(Value::seq(leaves)))
         }
@@ -310,7 +313,7 @@ pub(crate) fn sort(target: &Value, _args: &[Value]) -> Option<Result<Value, Runt
                     keyed.into_iter().map(|(_, item)| item).collect(),
                 )));
             }
-            let mut sorted = if kind == crate::value::ArrayKind::Shaped
+            let mut sorted = if kind.is_shaped()
                 && items
                     .iter()
                     .any(|value| matches!(value.view(), ValueView::Array(..)))

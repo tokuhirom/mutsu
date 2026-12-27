@@ -223,7 +223,7 @@ impl Interpreter {
             // `map`, `sort` and iteration see it -- not over its rows, and
             // without the promoting path below, which rebuilt the outer level
             // and so lost the shape of the array itself.
-            ValueView::Array(items, crate::value::ArrayKind::Shaped)
+            ValueView::Array(items, crate::value::ArrayKind::Shaped | crate::value::ArrayKind::ItemShaped)
                 if items
                     .iter()
                     .any(|v| matches!(v.view(), ValueView::Array(..))) =>

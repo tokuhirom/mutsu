@@ -229,6 +229,14 @@ pub fn list_infix_after<'a>(
         }
         break;
     }
+    // Read from left to right so far, whatever their levels are.
+    left = match super::loose_list::lift_declared_infixes(
+        vec![left],
+        crate::rakuast::list_infix::finalize_paren_list,
+    ) {
+        Ok(left) => left,
+        Err(mut items) => items.pop().unwrap_or(Expr::Whatever),
+    };
     rest = attach_trailing_adverbs(rest, &mut left)?;
     Ok((rest, left))
 }

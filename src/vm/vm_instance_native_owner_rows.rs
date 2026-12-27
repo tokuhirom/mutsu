@@ -262,6 +262,7 @@ impl Interpreter {
                 | "__SupplyDeriveMulti"
                 | "__ChannelSupply"
                 | "__PromiseSupply"
+                | "__ElementsSupply"
         ) || !self.is_native_method(class_name.as_str(), method.as_str())
         {
             return None;

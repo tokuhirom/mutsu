@@ -61,6 +61,7 @@ pub(super) const CORE_CLASS_ROWS: &str = concat!(
     "X::TypeCheck::Binding::Parameter\t\t\n",
     "X::TypeCheck::Return\t\t\n",
     "__ChannelSupply\t\t\n",
+    "__ElementsSupply\t\t\n",
     "__PromiseSupply\t\t\n",
     "__ScheduledTapPump\t\t\n",
     "__SupplyCollector\t\t\n",

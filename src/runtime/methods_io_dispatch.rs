@@ -1,6 +1,6 @@
 use super::*;
 use crate::value::ValueView;
-use crate::value::value_buf::{buf_bytes_or_empty, with_buf_elems};
+use crate::value::value_buf::{buf_raw_bytes_or_empty, with_buf_elems};
 
 impl Interpreter {
     pub(crate) fn dispatch_say(&mut self, target: &Value) -> Result<Value, RuntimeError> {
@@ -373,7 +373,7 @@ impl Interpreter {
                 })
                 .unwrap_or_default()
             } else {
-                buf_bytes_or_empty(&attributes)
+                buf_raw_bytes_or_empty(&attributes)
             };
             let decoded = match self.decode_with_encoding_and_replacement(
                 &bytes,
@@ -419,7 +419,7 @@ impl Interpreter {
             )));
         }
         if let ValueView::Array(_, kind) = target.view() {
-            if kind == crate::value::ArrayKind::Shaped
+            if kind.is_shaped()
                 && let Some(shape) = crate::runtime::methods_signature_shaped::infer_array_shape(target)
             {
                 return Some(Ok(Value::array(

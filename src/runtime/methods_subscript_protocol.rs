@@ -367,7 +367,7 @@ impl Interpreter {
     pub(crate) fn array_delete_pos_value(&mut self, target: &Value, index: usize) -> Value {
         let mut container = target.clone();
         let deleted = container.with_array_mut(|gc, kind| {
-            let shaped = *kind == crate::value::ArrayKind::Shaped;
+            let shaped = kind.is_shaped();
             delete_pos_in_array_data(crate::value::gc_data_mut(gc), index, shaped)
         });
         deleted.unwrap_or(Value::NIL)

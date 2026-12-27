@@ -6,6 +6,7 @@ pub fn parse_single_param(input: &str) -> PResult<'_, ParamDef> {
     let anon_states_before = crate::parser::stmt::simple::current_scope_anon_state_count();
     let (mut rest, mut p) = parse_single_param_inner(input)?;
     reject_shape_in_parens(input, rest, &p)?;
+    refuse_non_scalar_rw(input, &p)?;
     crate::parser::stmt::decl::warn_repeated_traits(p.traits.iter().map(String::as_str), input);
     super::helpers::forget_anonymous_param_state(anon_states_before, &p);
     // A capture parameter (`|`, `|c`) takes no default, but rakudo parses one
@@ -31,6 +32,34 @@ pub fn parse_single_param(input: &str) -> PResult<'_, ParamDef> {
     crate::parser::decl_doc::attach_param(input, rest, &p);
     p.spans = param_spans(input, rest, &p);
     Ok((rest, p))
+}
+
+/// Refuses `is rw` on a named parameter `p` that is no `$` one; `input` starts
+/// with it. An array or a hash can be written to anyway.
+// Cost: O(|name|).
+pub fn refuse_non_scalar_rw(input: &str, p: &ParamDef) -> Result<(), PError> {
+    use crate::ast::ParamTarget;
+    let leaf = p.alias_leaf();
+    let sigil = leaf.name.chars().next().unwrap_or('$');
+    if !p.traits.iter().any(|t| t == "rw")
+        || !(leaf.sigilless || matches!(sigil, '@' | '%' | '&'))
+        || crate::ast::is_anonymous_param_name(&leaf.name)
+        || leaf.name.contains("__ANON_")
+        || matches!(leaf.target, ParamTarget::Anonymous(_))
+    {
+        return Ok(());
+    }
+    let name = &leaf.name;
+    let mut message = String::new();
+    if matches!(sigil, '@' | '%') {
+        message = format!(
+            "For parameter '{name}', '{sigil}' sigil containers don't need 'is rw' to be writable\n"
+        );
+    }
+    message.push_str(&format!(
+        "Can only use 'is rw' on a scalar ('$' sigil) parameter, not '{name}'"
+    ));
+    Err(PError::comp_adhoc_at(message, input))
 }
 
 /// `@($a)`, `$x($a)`: a parenthesis glued to the variable is no subsignature
@@ -290,6 +319,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
                 let (r, sub_params) = super::super::sub::parse_param_list(r)?;
                 let (r, _) = ws(r)?;
                 let (r, _) = parse_char(r, ')')?;
+                super::helpers::refuse_after_sub_signature(r)?;
                 p.sub_signature = Some(sub_params);
                 let (r, tail) = super::helpers::parse_subsig_tail(r)?;
                 tail.apply(&mut p);
@@ -315,6 +345,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
                 let (r_ident, sub_params) = super::super::sub::parse_param_list(r_ident)?;
                 let (r_ident, _) = ws(r_ident)?;
                 let (r_ident, _) = parse_char(r_ident, ')')?;
+                super::helpers::refuse_after_sub_signature(r_ident)?;
                 p.sub_signature = Some(sub_params);
                 let (r_ident, tail) = super::helpers::parse_subsig_tail(r_ident)?;
                 tail.apply(&mut p);
@@ -982,6 +1013,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
             let (r2, sub_params) = super::super::sub::parse_param_list(r2)?;
             let (r2, _) = ws(r2)?;
             let (r2, _) = parse_char(r2, ')')?;
+            super::helpers::refuse_after_sub_signature(r2)?;
             (r2, Some(sub_params))
         } else {
             (r, None)
@@ -1083,17 +1115,12 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
                     let (r4, _) = ws(r4)?;
                     let (r4, outer_sub) = super::super::sub::parse_param_list(r4)?;
                     let (r4, _) = ws(r4)?;
-                    let (r3_new, _) = parse_char(r4, ')')?;
+                    let (rest, _) = parse_char(r4, ')')?;
+                    super::helpers::refuse_after_sub_signature(rest)?;
                     p.outer_sub_signature = Some(outer_sub);
-                    let (rest, post_required, post_opt) =
-                        super::helpers::parse_required_suffix(r3_new);
-                    p.required = pre_required || post_required;
-                    p.optional_marker = pre_opt || post_opt;
+                    p.required = pre_required;
+                    p.optional_marker = pre_opt;
                     let (rest, _) = ws(rest)?;
-                    let (rest, (param_traits, param_trait_args)) =
-                        super::helpers::param_traits(rest)?;
-                    p.traits = param_traits;
-                    p.trait_args = param_trait_args;
                     let (rest, where_constraint) =
                         if let Some(r) = super::super::keyword("where", rest) {
                             let (r, _) = ws(r)?;
@@ -1435,12 +1462,11 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
             let (r, (sig_params, sig_ret)) = super::super::sub::parse_param_list_with_return(r)?;
             let (r, _) = ws(r)?;
             let (r, _) = parse_char(r, ')')?;
-            let (r, _) = ws(r)?;
-            let (r, post_required, post_opt_marker) = super::helpers::parse_required_suffix(r);
+            super::helpers::refuse_after_sub_signature(r)?;
             let (r, tail) = super::helpers::parse_subsig_tail(r)?;
             let mut p = super::helpers::make_param(format!("&{name}"));
-            p.required = required || post_required;
-            p.optional_marker = opt_marker || post_opt_marker;
+            p.required = required;
+            p.optional_marker = opt_marker;
             p.named = named;
             p.slurpy = slurpy;
             p.double_slurpy = double_slurpy;
@@ -1458,9 +1484,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
         let (r, sub_params) = super::super::sub::parse_param_list(r)?;
         let (r, _) = ws(r)?;
         let (r, _) = parse_char(r, ')')?;
-        let (r, _) = ws(r)?;
-        // Handle optional (?) / required (!) suffix after sub-signature
-        let (r, post_required, post_opt_marker) = super::helpers::parse_required_suffix(r);
+        super::helpers::refuse_after_sub_signature(r)?;
         let (r, tail) = super::helpers::parse_subsig_tail(r)?;
         let param_name = if slurpy {
             match slurpy_sigil {
@@ -1478,8 +1502,8 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
             }
         };
         let mut p = super::helpers::make_param(param_name);
-        p.required = required || post_required;
-        p.optional_marker = opt_marker || post_opt_marker;
+        p.required = required;
+        p.optional_marker = opt_marker;
         p.named = named;
         p.slurpy = slurpy;
         p.double_slurpy = double_slurpy;
@@ -1501,9 +1525,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
         let (r, sub_params) = super::super::sub::parse_param_list(r)?;
         let (r, _) = ws(r)?;
         let (r, _) = parse_char(r, ']')?;
-        let (r, _) = ws(r)?;
-        // Handle optional (?) / required (!) suffix after sub-signature
-        let (r, post_required, post_opt_marker) = super::helpers::parse_required_suffix(r);
+        super::helpers::refuse_after_sub_signature(r)?;
         let (r, tail) = super::helpers::parse_subsig_tail(r)?;
         let param_name = if slurpy {
             match slurpy_sigil {
@@ -1521,8 +1543,8 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
             }
         };
         let mut p = super::helpers::make_param(param_name);
-        p.required = required || post_required;
-        p.optional_marker = opt_marker || post_opt_marker;
+        p.required = required;
+        p.optional_marker = opt_marker;
         p.named = named;
         p.slurpy = slurpy;
         p.double_slurpy = double_slurpy;

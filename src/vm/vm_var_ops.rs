@@ -113,7 +113,7 @@ impl Interpreter {
                 // uninitialized in-range slot reads as the element default
                 // (e.g. 0 for `array[int]`). Non-shaped arrays may legitimately
                 // hold Nil values, so this only applies to Shaped arrays.
-                ValueView::Nil if kind == ArrayKind::Shaped && !default.is_nil() => default,
+                ValueView::Nil if kind.is_shaped() && !default.is_nil() => default,
                 // Phase 2 element container: a `:=`-bound element holds a shared
                 // `ContainerRef` cell. Reading the element decontainerizes it (the
                 // single read chokepoint), so value contexts never see the cell.

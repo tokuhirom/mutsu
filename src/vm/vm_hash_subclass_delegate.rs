@@ -225,6 +225,14 @@ impl Interpreter {
         // native `BIND-KEY` lives on the opcode path, which a re-targeted
         // by-value dispatch never reaches.
         if method == "BIND-KEY" && args.len() == 2 && matches!(storage.view(), ValueView::Hash(_)) {
+            if storage.is_immutable_map() {
+                return Some(Err(RuntimeError::typed(
+                    "X::Bind",
+                    [("target".to_string(), Value::str(inst_class.resolve()))]
+                        .into_iter()
+                        .collect(),
+                )));
+            }
             // Bound as the `Hash` row binds it (a cell, so `.values` hands the
             // bound value out and not a fresh Scalar), on the shared node.
             // A source that is a variable (`self.BIND-KEY($k, $lval)`) binds as

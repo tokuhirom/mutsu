@@ -1189,6 +1189,11 @@ impl Interpreter {
                         crate::runtime::utils::is_buf_or_blob_class(&cn)
                     } =>
                     {
+                        if crate::value::value_buf::buf_elem_width(&class_name.resolve()) != 1 {
+                            return Err(RuntimeError::new(
+                                "asyncwritebytes requires a native array of uint8 or int8",
+                            ));
+                        }
                         crate::value::value_buf::buf_bytes_or_empty(&attributes)
                     }
                     ValueView::Str(s) => {

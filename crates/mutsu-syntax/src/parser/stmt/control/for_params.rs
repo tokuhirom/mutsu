@@ -559,6 +559,7 @@ fn destructure_spans(input: &str, rest: &str, ty: Option<&str>) -> crate::ast::p
 
 fn parse_for_pointy_param(input: &str) -> PResult<'_, ParamDef> {
     let (rest, mut p) = parse_for_pointy_param_inner(input)?;
+    crate::parser::stmt::sub_param::refuse_non_scalar_rw(input, &p)?;
     if !input.starts_with("::") {
         let names = p.traits.iter().map(String::as_str);
         crate::parser::stmt::decl::warn_repeated_traits(names, input);

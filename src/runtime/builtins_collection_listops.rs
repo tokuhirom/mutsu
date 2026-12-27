@@ -18,7 +18,7 @@ pub(crate) fn slurped_elements(args: &[Value]) -> Vec<Value> {
 // Cost: O(1).
 fn refuse_shaped(args: &[Value], operation: &str) -> Result<(), RuntimeError> {
     let shaped = args.first().is_some_and(|array| {
-        matches!(array.view(), ValueView::Array(_, crate::value::ArrayKind::Shaped))
+        matches!(array.view(), ValueView::Array(_, crate::value::ArrayKind::Shaped | crate::value::ArrayKind::ItemShaped))
     });
     if shaped {
         return Err(RuntimeError::illegal_on_fixed_dimension_array(operation));
@@ -777,6 +777,13 @@ impl Interpreter {
         } else {
             Value::array(positional)
         };
+        if method_args.is_empty() && self.is_plain_list_for(&target, method) {
+            return match method {
+                "unique" => self.dispatch_unique(target, &[]),
+                "squish" => self.dispatch_squish(target, &[]),
+                _ => self.dispatch_repeated(target, &[]),
+            };
+        }
         if method == "unique" {
             self.warm_which_identity(&target);
         }

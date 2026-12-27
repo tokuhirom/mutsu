@@ -271,7 +271,7 @@ impl Interpreter {
         let ValueView::Array(items, kind) = val.view() else {
             return None;
         };
-        if kind == crate::value::ArrayKind::Shaped
+        if kind.is_shaped()
             || items.lazy_tail.is_some()
             || crate::value::container_lock::multi_mutator_threads_live()
         {
@@ -1182,6 +1182,16 @@ impl Interpreter {
                 (Some(l), Some(r)) if l == r => l,
                 _ => crate::sym!("Buf"),
             };
+            // Two buffers of one type keep whole elements; a mixed pair becomes
+            // a `Buf` of the low byte of each.
+            if left_class == right_class {
+                let mut bytes = Self::extract_buf_raw_bytes(&left);
+                bytes.extend(Self::extract_buf_raw_bytes(&right));
+                return Ok(crate::value::value_buf::make_buf_from_raw_bytes(
+                    result_class,
+                    bytes,
+                ));
+            }
             let mut bytes = Self::extract_buf_bytes(&left);
             bytes.extend(Self::extract_buf_bytes(&right));
             return Ok(crate::value::value_buf::make_buf_from_bytes(
@@ -1261,6 +1271,21 @@ impl Interpreter {
             return crate::value::value_buf::buf_raw_bytes_or_empty(&attributes);
         }
         Vec::new()
+    }
+
+    /// How `cmp`, `eq` and `~~` order two buffers ([`value_buf::buf_order`]);
+    /// a value that is no instance counts as an empty buffer.
+    ///
+    /// [`value_buf::buf_order`]: crate::value::value_buf::buf_order
+    // Cost: O(n), n = the elements of the shorter buffer.
+    pub(crate) fn buf_order(l: &Value, r: &Value) -> std::cmp::Ordering {
+        match (l.view(), r.view()) {
+            (
+                ValueView::Instance { attributes: l, .. },
+                ValueView::Instance { attributes: r, .. },
+            ) => crate::value::value_buf::buf_order(&l, &r),
+            _ => std::cmp::Ordering::Equal,
+        }
     }
 
     pub fn extract_buf_bytes(val: &Value) -> Vec<u8> {

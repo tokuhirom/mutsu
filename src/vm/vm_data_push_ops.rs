@@ -264,7 +264,7 @@ impl Interpreter {
         // A shaped array refuses to grow: `push` on it is always
         // `X::IllegalOnFixedDimensionArray`, as for the jagged case above.
         if let Some(ValueView::Array(_, kind)) = self.push_target(decl, target_sym).map(Value::view)
-            && kind == crate::value::ArrayKind::Shaped
+            && kind.is_shaped()
         {
             return Err(RuntimeError::illegal_on_fixed_dimension_array("push"));
         }
