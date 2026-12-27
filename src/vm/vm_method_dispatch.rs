@@ -1748,6 +1748,15 @@ impl Interpreter {
                 );
                 continue;
             }
+            // A `|c`: the arguments left, as the caller promoted them
+            // (`vm_method_capture_param`).
+            if pd.is_some_and(crate::ast::ParamDef::is_plain_capture) {
+                let val = super::vm_method_capture_param::method_capture_value(&args, arg_idx);
+                arg_idx = args.len();
+                self.mark_light_sigilless_param(binding_sym, false);
+                param_values.push_at(idx, (binding_name, binding_sym, val));
+                continue;
+            }
             // A plain `*@x`: the remaining positional arguments, flattened.
             if pd.is_some_and(crate::vm::vm_method_array_slurpy::method_array_slurpy_light) {
                 array_slurpy_bind = Some(param_values.len());
