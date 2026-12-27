@@ -328,7 +328,8 @@ impl Interpreter {
         // (or find an ordinary package's own binding, which answers `None`).
         // An import of a type spelled like a core one is the exception: it is
         // what the importing scope reads (#24712).
-        let imported_core = self.types.imported_core_type_names.contains(&head);
+        let imported_core = self.types.imported_core_type_names.contains(&head)
+            && !self.types.is_name_suppressed(head.as_str());
         if !(imported_core || crate::symbol::may_have_lexical_storage(head))
             || crate::qualified::is_qualified(head)
         {
@@ -395,11 +396,13 @@ impl Interpreter {
 }
 
 impl crate::runtime::type_state::TypeState {
-    /// Whether an import bound the core type name `name` to another type.
-    // Cost: O(1); one load when no import did.
+    /// Whether an import, or a `my subset` whose scope is open, binds the core
+    /// type name `name` to another type.
+    // Cost: O(1); one load when nothing did.
     pub(crate) fn core_type_name_is_imported(&self, name: &str) -> bool {
         !self.imported_core_type_names.is_empty()
             && Symbol::lookup(name).is_some_and(|sym| self.imported_core_type_names.contains(&sym))
+            && !self.is_name_suppressed(name)
     }
 
     /// Note the type stored as `storage` when a lexical package declares it

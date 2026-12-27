@@ -276,7 +276,8 @@ pub(crate) struct TypeState {
     /// name (#23902). Nearly every program has none.
     pub(crate) lexical_package_members: std::sync::Arc<HashSet<crate::symbol::Symbol>>,
     /// The core type names (`Failure`, `int8`) some import bound to a module's
-    /// own type; see `Interpreter::note_imported_core_type_name`.
+    /// own type (`Interpreter::note_imported_core_type_name`), and the native
+    /// types' names a `my subset` declares (#24875).
     pub(crate) imported_core_type_names: std::sync::Arc<HashSet<crate::symbol::Symbol>>,
     /// Keys of enums declared inside a class body whose body has exited with
     /// no outer binding of the same name (`class CC { enum E <bar> }`). A
