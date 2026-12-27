@@ -636,6 +636,16 @@ impl Interpreter {
                         block_ended = Some(body_ran_done);
                         opening_member = had_whenever && !body_ran_done;
                     }
+                    // A counted source may finish while it is tapped, before a
+                    // cold `whenever` beside it is read. The block goes on
+                    // until every source is open, so the loop that opens them
+                    // is a member of the group as well (#24975).
+                    let setup_member = whenever_supplier_count > 0
+                        && emitted
+                            .iter()
+                            .filter(|item| Self::is_supply_subscription_registration(item))
+                            .count()
+                            > whenever_supplier_count;
                     let mut done_group_id: Option<u64> = None;
                     if whenever_supplier_count > 0 || opening_member {
                         // A shared block always needs its done group: its
@@ -665,7 +675,11 @@ impl Interpreter {
                             None => close_marker,
                         };
                         let group_id =
-                            create_whenever_done_group(whenever_supplier_count.max(1), group_done, emitter_supplier_id);
+                            create_whenever_done_group(
+                                whenever_supplier_count.max(1) + usize::from(setup_member),
+                                group_done,
+                                emitter_supplier_id,
+                            );
                         done_group_id = Some(group_id);
                         done_group_marker = Some(crate::runtime::native_supply_methods::make_whenever_done_group_marker(group_id));
                     }
@@ -1321,6 +1335,13 @@ impl Interpreter {
                     let whenever_ran_done =
                         supplier_done_call_count(emitter_supplier_id) > emitter_done_calls_before;
                     let body_done = body_done || whenever_ran_done;
+                    if setup_member
+                        && !body_done
+                        && !supply_completed
+                        && let Some(marker) = done_group_marker.clone()
+                    {
+                        self.invoke_done_callback(marker)?;
+                    }
                     if opening_member && let Some(gid) = done_group_id {
                         if body_done
                             || supply_completed
@@ -1362,7 +1383,10 @@ impl Interpreter {
                         } else if !(shared_on_demand && done_group_marker.is_some()) {
                             register_supplier_done_callback(emitter_supplier_id, complete_marker);
                             // A body died while the sources were being tapped.
-                            if supplier_block_is_closed(emitter_supplier_id) {
+                            // The live sources beside it are closed.
+                            if on_demand_quit.is_some()
+                                || supplier_block_is_closed(emitter_supplier_id)
+                            {
                                 self.tear_down_quit_block(emitter_supplier_id)?;
                             }
                         }
