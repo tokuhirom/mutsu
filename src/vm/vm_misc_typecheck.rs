@@ -968,7 +968,9 @@ impl Interpreter {
         if let Some(idx) = types_idx
             && let ValueView::Array(types, ..) = code.constants[idx as usize].view()
             && let Some([_, registered]) = types
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .find(|pair| pair[0].as_str() == Some(name.as_str()))
         {
             let registered = registered.to_string_value();
