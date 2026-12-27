@@ -861,6 +861,11 @@ impl Interpreter {
         value: &Value,
         why: &mut Option<Box<RuntimeError>>,
     ) -> bool {
+        if constraint.ends_with(']')
+            && let Some(array) = self.described_array(value)
+        {
+            return self.type_matches_value_why_for(constraint, None, &array, why);
+        }
         self.type_matches_value_why_for(constraint, None, value, why)
     }
 
