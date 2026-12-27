@@ -314,7 +314,11 @@ impl Interpreter {
                     && let Some(rx) = take_supply_channel(sid)
                 {
                     let thread_interp = self.fork_for_callback();
-                    let cb = tap_cb.clone();
+                    let cb = if tap_cb.is_nil() {
+                        Self::ignoring_tap_callback()
+                    } else {
+                        tap_cb.clone()
+                    };
                     let delay = delay_seconds;
                     let done = done_cb.clone();
                     let quit = quit_cb.clone();
@@ -358,6 +362,12 @@ impl Interpreter {
                         "act_loop_close_ids".to_string(),
                         Value::array(vec![Value::int(close_id as i64)]),
                     );
+                    if let Some(callbacks) = attrs.get("on_close_callbacks") {
+                        tap_handle_attrs.insert(
+                            crate::runtime::native_ctor::TAP_ON_CLOSE.to_string(),
+                            callbacks.clone(),
+                        );
+                    }
                     let tap_instance =
                         Value::make_instance(crate::sym!("Tap"), tap_handle_attrs);
                     return Ok((tap_instance, attrs));
@@ -2135,6 +2145,7 @@ impl Interpreter {
             id: crate::value::next_instance_id(),
             is_direct_code: false,
             is_rebuilt: false,
+            loop_label: None,
             empty_sig: false,
             is_bare_block: true,
             compiled_code: None,

@@ -482,6 +482,7 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
         };
         let r_before_ws = r;
         let (r, _) = ws(r)?;
+        crate::parser::expr::precedence::term_adverb::refuse_signature(input, r)?;
         let (r, args) = if r.starts_with('(') {
             let (r, _) = parse_char(r, '(')?;
             let (r, _) = ws(r)?;

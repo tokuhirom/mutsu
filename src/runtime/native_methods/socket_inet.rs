@@ -11,6 +11,23 @@ fn inet_handle(attributes: &AttrMap) -> Result<usize, RuntimeError> {
     }
 }
 
+/// What a method answers on a socket that is closed, or one that listens.
+// Cost: O(1).
+pub(crate) fn socket_not_available() -> RuntimeError {
+    RuntimeError::new("Socket not available")
+}
+
+/// Refuse any number of positional arguments but one.
+// Cost: O(1).
+fn one_positional(args: &[Value]) -> Result<(), RuntimeError> {
+    use crate::runtime::types::arity_message::{too_few_positionals, too_many_positionals};
+    match args.len() {
+        1 => Ok(()),
+        0 => Err(RuntimeError::new(too_few_positionals(2, Some(2), 1))),
+        n => Err(RuntimeError::new(too_many_positionals(2, 2, n + 1))),
+    }
+}
+
 /// The methods of an `IO::Socket::INET`, each the handler of one row
 /// (ADR-11276 §9.158).
 impl Interpreter {
@@ -21,32 +38,13 @@ impl Interpreter {
     /// `write($buf)`: send the bytes.
     // Cost: O(n), n = bytes sent.
     pub(crate) fn inet_write(&mut self, attributes: &AttrMap, args: &[Value]) -> Result<Value, RuntimeError> {
-        let id = inet_handle(attributes)?;
-        let buf_data = if let Some(arg) = args.first() {
-            crate::runtime::native_methods::socket_helpers::extract_bytes(arg)
-                .ok_or_else(|| RuntimeError::new("write expects a Buf argument"))?
-        } else {
-            return Err(RuntimeError::new("write expects a Buf argument"));
-        };
-        let handle = self
-            .io.io_handles()
-            .get(id)
-            .ok_or_else(|| RuntimeError::new("Invalid socket handle"))?;
-        let mut guard = io_handles::write(&handle);
-        let state = &mut *guard;
-        if let Some(ref mut stream) = state.socket {
-            use std::io::Write;
-            stream
-                .write_all(&buf_data)
-                .map_err(|e| RuntimeError::new(format!("write failed: {}", e)))?;
-            stream
-                .flush()
-                .map_err(|e| RuntimeError::new(format!("flush failed: {}", e)))?;
-            Ok(Value::TRUE)
-        } else {
-            Err(RuntimeError::new("Socket not connected"))
+        one_positional(args)?;
+        let buf = &args[0];
+        if !self.type_matches_value("Blob", buf) {
+            return Err(self.typecheck_binding_parameter_failure("$buf", "Blob", buf));
         }
-    
+        let bytes = crate::runtime::native_methods::socket_helpers::extract_bytes(buf).unwrap_or_default();
+        self.io.inet_send(inet_handle(attributes)?, &bytes)
     }
 
     /// `recv($limit?, :bin)`.
@@ -72,6 +70,7 @@ impl Interpreter {
     /// `read($bytes)`.
     // Cost: O(n), n = bytes read.
     pub(crate) fn inet_read(&mut self, attributes: &AttrMap, args: &[Value]) -> Result<Value, RuntimeError> {
+        one_positional(args)?;
         let id = inet_handle(attributes)?;
         let nbytes = args
             .first()
@@ -84,36 +83,26 @@ impl Interpreter {
     
     }
 
-    /// `print` / `put`: send the arguments' text, `put` with the socket's line end.
+    /// `print($string)` / `put($string)`: send the text, `put` with the
+    /// socket's line end.
     // Cost: O(n), n = bytes sent.
     pub(crate) fn inet_print(&mut self, attributes: &AttrMap, args: &[Value], newline: bool) -> Result<Value, RuntimeError> {
+        one_positional(args)?;
+        let mut data = self.render_str_value_checked(&args[0])?;
         let id = inet_handle(attributes)?;
-        let mut data = String::new();
-        for arg in args {
-            data.push_str(&arg.to_string_value());
-        }
         let handle = self
             .io.io_handles()
             .get(id)
             .ok_or_else(|| RuntimeError::new("Invalid socket handle"))?;
-        if newline {
-            data.push_str(&io_handles::read(&handle).nl_out);
-        }
-        let mut guard = io_handles::write(&handle);
-        let state = &mut *guard;
-        let bytes = self.encode_with_encoding(&data, &state.encoding)?;
-        if let Some(ref mut stream) = state.socket {
-            use std::io::Write;
-            stream
-                .write_all(&bytes)
-                .map_err(|e| RuntimeError::new(format!("print failed: {}", e)))?;
-            stream
-                .flush()
-                .map_err(|e| RuntimeError::new(format!("flush failed: {}", e)))?;
-            Ok(Value::TRUE)
-        } else {
-            Err(RuntimeError::new("Socket not connected"))
-        }
+        let encoding = {
+            let state = io_handles::read(&handle);
+            if newline {
+                data.push_str(&state.nl_out);
+            }
+            state.encoding.clone()
+        };
+        let bytes = self.encode_with_encoding(&data, &encoding)?;
+        self.io.inet_send(id, &bytes)
     }
 
     /// `get`: the next line.
@@ -132,6 +121,23 @@ impl Interpreter {
 }
 
 impl crate::runtime::io_state::IoState {
+    /// Send `bytes` over the socket with the handle `id`.
+    // Cost: O(n), n = bytes.
+    fn inet_send(&mut self, id: usize, bytes: &[u8]) -> Result<Value, RuntimeError> {
+        use std::io::Write;
+        let handle = self
+            .io_handles()
+            .get(id)
+            .ok_or_else(|| RuntimeError::new("Invalid socket handle"))?;
+        let mut state = io_handles::write(&handle);
+        let stream = state.socket.as_mut().ok_or_else(socket_not_available)?;
+        stream.write_all(bytes).and_then(|()| stream.flush()).map_err(|e| {
+            let reason = crate::runtime::native_io::fs_errors::strerror_text(&e);
+            RuntimeError::new(format!("Could not send data to socket: {reason}"))
+        })?;
+        Ok(Value::TRUE)
+    }
+
     /// `getpeername`: the peer address of a connected socket.
     // Cost: O(1).
     pub(crate) fn inet_getpeername(&mut self, attributes: &AttrMap) -> Result<Value, RuntimeError> {
@@ -155,6 +161,35 @@ impl crate::runtime::io_state::IoState {
     
     }
 
+    /// `native-descriptor`: the number of the system's file descriptor, -1
+    /// where there is none.
+    // Cost: O(1).
+    pub(crate) fn inet_native_descriptor(&mut self, attributes: &AttrMap) -> Result<Value, RuntimeError> {
+        let id = inet_handle(attributes)?;
+        let handle = self
+            .io_handles()
+            .get(id)
+            .ok_or_else(|| RuntimeError::new("Invalid socket handle"))?;
+        let state = io_handles::read(&handle);
+        if state.closed {
+            return Err(socket_not_available());
+        }
+        #[cfg(unix)]
+        let descriptor = {
+            use std::os::unix::io::AsRawFd;
+            match (&state.socket, &state.listener) {
+                (Some(SocketStream::Tcp(stream)), _) => stream.as_raw_fd(),
+                (Some(SocketStream::Unix(stream)), _) => stream.as_raw_fd(),
+                (None, Some(SocketListener::Tcp(listener))) => listener.as_raw_fd(),
+                (None, Some(SocketListener::Unix(listener))) => listener.as_raw_fd(),
+                (None, None) => -1,
+            }
+        };
+        #[cfg(not(unix))]
+        let descriptor = -1;
+        Ok(Value::int(descriptor as i64))
+    }
+
     /// `close`.
     // Cost: O(1).
     pub(crate) fn inet_close(&mut self, attributes: &AttrMap) -> Result<Value, RuntimeError> {
@@ -165,7 +200,9 @@ impl crate::runtime::io_state::IoState {
             .ok_or_else(|| RuntimeError::new("Invalid socket handle"))?;
         let mut guard = io_handles::write(&handle);
         let state = &mut *guard;
-        state.closed = true;
+        if std::mem::replace(&mut state.closed, true) {
+            return Err(RuntimeError::new("Not connected!"));
+        }
         state.socket = None;
         state.listener = None;
         Ok(Value::TRUE)
@@ -177,7 +214,7 @@ impl crate::runtime::io_state::IoState {
     pub(crate) fn inet_accept(&mut self, attributes: &AttrMap) -> Result<Value, RuntimeError> {
         let id = inet_handle(attributes)?;
         // Take listener out temporarily to avoid borrow issues
-        let (listener, line_separators) = {
+        let (listener, line_separators, closed) = {
             let handle = self
                 .io_handles()
                 .get(id)
@@ -187,40 +224,22 @@ impl crate::runtime::io_state::IoState {
             (
                 state.listener.as_ref().and_then(|l| l.try_clone().ok()),
                 state.line_separators.clone(),
+                state.closed,
             )
         };
-        let listener =
-            listener.ok_or_else(|| RuntimeError::new("Socket is not listening"))?;
-        let stream = listener
-            .accept()
-            .map_err(|e| RuntimeError::new(format!("accept failed: {}", e)))?;
-        // Create a new handle for the accepted connection
-        let state = super::super::IoHandleState {
-            given_nl_in: None,
-            target: super::super::IoHandleTarget::Socket,
-            mode: super::super::IoHandleMode::ReadWrite,
-            path: None,
-            line_separators,
-            line_chomp: true,
-            encoding: "utf8".to_string(),
-            file: None,
-            socket: Some(stream),
-            listener: None,
-            closed: false,
-            out_buffer_capacity: None,
-            out_buffer_pending: Vec::new(),
-            bin: false,
-            nl_out: "\n".to_string(),
-            bytes_written: 0,
-            read_attempted: false,
-            stream_hit_eof: false,
-            utf16_bom_written: false,
-            utf16_detected_be: None,
-            pending_words: std::collections::VecDeque::new(),
-            close_on_exhaust: false,
-            seq_reader: None,
-            read_ahead: Vec::new(),
+        if closed {
+            return Err(socket_not_available());
+        }
+        let refused = |e: std::io::Error| {
+            let reason = crate::runtime::native_io::fs_errors::strerror_text(&e);
+            RuntimeError::new(format!("Could not accept socket connection: {reason}"))
         };
+        let listener = listener
+            .ok_or_else(|| RuntimeError::new("Could not accept socket connection: Invalid argument"))?;
+        let stream = listener.accept().map_err(refused)?;
+        // Create a new handle for the accepted connection
+        let mut state = crate::runtime::methods_collection_ops::socket_handle(Some(stream), None);
+        state.line_separators = line_separators;
         let new_id = self.insert_handle_state(state);
         let mut attrs = HashMap::new();
         attrs.insert("handle".to_string(), Value::int(new_id as i64));

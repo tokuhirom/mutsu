@@ -292,7 +292,7 @@ impl Interpreter {
             // call is narrower (`multi f($x)` beats `multi f(*@a)` for `f(1)`).
             // A single-argument slurpy (`+@a`) binds one argument and ranks as
             // the ordinary parameter it then is.
-            if pd.slurpy || pd.double_slurpy {
+            if pd.slurpy || pd.double_slurpy || (pd.onearg && pd.sigilless) {
                 if next_positional(&mut pos_idx).is_some() {
                     total += 1000;
                 }

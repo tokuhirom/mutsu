@@ -1439,6 +1439,10 @@ fn raku_value_node(v: &Value) -> String {
                 // one names the role with it: `Set+{R}.new("a")`. Every other
                 // kind renders through its inner value unchanged.
                 rendered
+            } else if let ValueView::Capture { positional, named } = inner.view()
+                && let Some(suffix) = crate::value::types::role_mixin_suffix(mixins)
+            {
+                mixed_capture_raku(&suffix, positional, named)
             } else if let ValueView::Enum { key, .. } = inner.view() {
                 enum_raku_repr(&crate::value::types::what_type_name(v), key.as_str())
             } else {
@@ -1678,4 +1682,33 @@ fn range_endpoint_display(v: i64) -> String {
     } else {
         v.to_string()
     }
+}
+
+/// `.raku` of a `Capture` with a role mixed in: `Capture+{R}.new(list => (1),
+/// hash => {:a})`, the attributes that are not empty.
+// Cost: O(n log n) plus the rendering of n parts.
+pub fn mixed_capture_raku(
+    suffix: &str,
+    positional: &[Value],
+    named: &crate::value::ValueMap,
+) -> String {
+    let mut attributes = Vec::new();
+    if !positional.is_empty() {
+        let items: Vec<String> = positional.iter().map(raku_value).collect();
+        attributes.push(format!("list => ({})", items.join(", ")));
+    }
+    if !named.is_empty() {
+        let mut keys: Vec<&String> = named.keys().collect();
+        keys.sort();
+        let pairs: Vec<String> = keys
+            .into_iter()
+            .map(|key| raku_value(&Value::pair(key.clone(), named[key].clone())))
+            .collect();
+        attributes.push(format!("hash => {{{}}}", pairs.join(", ")));
+    }
+    let class = format!("Capture{suffix}.new");
+    if attributes.is_empty() {
+        return class;
+    }
+    format!("{class}({})", attributes.join(", "))
 }

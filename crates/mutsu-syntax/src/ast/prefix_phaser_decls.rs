@@ -130,14 +130,17 @@ pub fn is_enter_hoistable_decl(stmt: &Stmt) -> bool {
             custom_traits,
             ..
         } => custom_traits.iter().all(is_fixed_default),
-        // The variable of a `$`, which an `ENTER` may count with.
+        // A variable that keeps its value, which an `ENTER` may count with.
         Stmt::VarDecl {
-            anonymous: true,
             is_state: true,
             has_initializer: false,
+            is_our: false,
+            constant: None,
+            bind: None,
+            where_constraint: None,
             custom_traits,
             ..
-        } => custom_traits.is_empty(),
+        } => custom_traits.iter().all(is_fixed_default),
         Stmt::VarDecl {
             constant: Some(super::ConstantSigil::Code),
             expr: Expr::Literal(_) | Expr::Host(_),
@@ -724,6 +727,9 @@ impl VisitMut for Hoist {
             super::statement_phasers::lift(stmts);
         }
         self.visit_scope(stmts);
+        if is_scope && !self.enter_only {
+            super::enter_state::split(stmts);
+        }
         if is_scope {
             self.unreachable.truncate(reachable);
         }

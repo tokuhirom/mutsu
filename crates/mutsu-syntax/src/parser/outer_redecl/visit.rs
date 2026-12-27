@@ -396,6 +396,7 @@ impl VisitMut for Ctx {
             // accepts `has $.a = $y; my $y`).
             Stmt::HasDecl { .. } => {
                 self.check_attribute_literal(stmt);
+                self.check_code_attribute_default(stmt);
                 if !self.check_native_attribute_default(stmt) {
                     self.check_attribute_default(stmt);
                 }

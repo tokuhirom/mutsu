@@ -413,6 +413,12 @@ impl Interpreter {
         {
             return result;
         }
+        if let Some(built) = self.construct_by_layer(
+            class_name, &args, super::ctor_phase_plan::ConstructionPhase::BlessBuild,
+            into,
+        ) {
+            return built;
+        }
         crate::alloc_scope_named!(_sc_defaults, "bless:attr-defaults");
         let cn_resolved = class_name.as_str();
         let mut attributes = AttrMap::with_layout(plan.layout.clone());
@@ -499,6 +505,17 @@ impl Interpreter {
                     && !arg_attr_idx.contains(&Some(i as u32))
                     && !attributes.contains_key(plan.attr_syms[i])
                 {
+                    // An argument that does not fit its attribute comes first.
+                    for (arg, idx) in args.iter().zip(&arg_attr_idx) {
+                        if let (ValueView::Pair(_, value), Some(idx)) = (arg.view(), idx) {
+                            let given = &plan.class_attrs[*idx as usize];
+                            let constraint = plan.attr_constraints[*idx as usize].as_deref();
+                            let value = self.attr_assignment_source(
+                                cn_resolved, &given.name, given.sigil, value.clone())?;
+                            self.checked_attr_initial_value(
+                                cn_resolved, &given.name, given.sigil, constraint, value)?;
+                        }
+                    }
                     return Err(RuntimeError::attribute_required(
                         &format!("{}!{}", attr.sigil, attr.name),
                         reason.as_deref(),
@@ -567,7 +584,7 @@ impl Interpreter {
                 && let Some(lit_val) = default
                     .as_ref()
                     .and_then(|a| a.literal())
-                    .filter(|value| super::literal_needs_no_type_check(*sigil, value))
+                    .filter(|value| super::literal_needs_no_type_check(*sigil, value, attr_type_constraint.as_deref()))
             {
                 // Fast path: simple literal defaults (e.g. native type
                 // defaults like Int(0)) don't need interpretation. A `Nil`
@@ -704,6 +721,7 @@ impl Interpreter {
                     build_override,
                     seed: val.clone(),
                     default_is_seed: attr.default_is_seed,
+                    default_is_trait: attr.default_is_trait,
                     plan_index: Some(i),
                 });
             }
@@ -716,6 +734,7 @@ impl Interpreter {
                 val
             } else {
                 self.checked_attr_initial_value(
+                    cn_resolved,
                     attr_name,
                     *sigil,
                     attr_type_constraint.as_deref(),

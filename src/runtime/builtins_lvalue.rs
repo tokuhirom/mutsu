@@ -474,7 +474,7 @@ impl Interpreter {
                     .replace_container_contents(&coerced)
                     .then(|| result.clone())
             }
-            ValueView::Hash(_) => {
+            ValueView::Hash(_) if !result.is_immutable_map() => {
                 if let Some(err) = crate::builtins::map_hash_coerce::hash_coercion_odd_error(&value) {
                     return Err(err);
                 }
