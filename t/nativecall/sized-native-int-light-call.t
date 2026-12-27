@@ -3,7 +3,7 @@ use Test;
 # #9506: a routine with a sized native-int parameter (`uint32 $n`, `int8 $x`,
 # ...) now takes the light call path. It must bind exactly what the general
 # binder binds -- the same width wrap (see #9533 for how that differs from
-# rakudo), the same accepted shapes and the same errors.
+# rakudo), the same accepted shapes and the same errors, which are rakudo's.
 
 plan 14;
 
@@ -33,10 +33,11 @@ ok introspect(5), 'the parameter still smartmatches its native type';
 # Held in untyped variables: rakudo refuses the literal at compile time.
 my $str = "x";
 my $rat = 1.5;
-throws-like { u8($str) }, X::TypeCheck::Binding::Parameter,
-    'a Str is rejected with the binder error';
-like (try { u8($str) } // $!.message), /'expected uint8 but got Str'/,
-    '... with the binder message';
+throws-like { u8($str) }, X::AdHoc, message => /'cannot unbox to a native unsigned integer: P6opaque, Str'/,
+    'a Str does not unbox';
+throws-like { i8($str) }, X::AdHoc, message => /'cannot unbox to a native integer: P6opaque, Str'/,
+    '... nor for a signed parameter';
 throws-like { u8(Int) }, Exception, message => /'Cannot unbox a type object'/,
     'a type object is refused as the binder refuses it';
-throws-like { u8($rat) }, X::TypeCheck::Binding::Parameter, 'a Rat is rejected';
+throws-like { u8($rat) }, X::AdHoc, message => /'cannot unbox to a native unsigned integer: P6opaque, Rat'/,
+    'a Rat does not either';

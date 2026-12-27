@@ -2828,6 +2828,7 @@ impl Compiler {
                     for mark in deferred_bind_marks {
                         self.code.emit(mark);
                     }
+                    self.emit_param_rebind_check(effective_name);
                 } else {
                     if self.compile_call_result_store(effective_name, execution_expr) {
                         self.code.emit(OpCode::Pop);

@@ -370,7 +370,7 @@ pub fn topicalize(expr: &Expr) -> Stmt {
 
 /// The hidden lexical that holds the topic of `given EXPR -> Type $x` while
 /// the block is called with it (see [`given_pointy_body`]).
-const GIVEN_POINTY_ARG: &str = "__mutsu_given_pointy_arg";
+pub const GIVEN_POINTY_ARG: &str = "__mutsu_given_pointy_arg";
 
 /// The body of `given EXPR -> PARAM { BODY }` after the parser's expansion: the
 /// parameter bind (or the autothreading call) around the written body.

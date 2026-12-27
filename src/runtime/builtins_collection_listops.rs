@@ -475,6 +475,20 @@ impl Interpreter {
         Value::array(args.iter().flat_map(Self::value_to_list).collect())
     }
 
+    /// What a `*@a` holds that gets the elements of the list `args[0]`, all
+    /// values in no container: they stay without one, unless a list among them
+    /// is flattened.
+    // Cost: O(n), n = elements after flattening.
+    pub(super) fn builtin_bare_slurpy(args: &[Value]) -> Value {
+        let items: Vec<Value> = args.iter().flat_map(Self::value_to_list).collect();
+        if crate::runtime::callback_containers::all_bare_scalars(&items) {
+            return Value::real_array(items.into_iter().map(Value::bound_element).collect());
+        }
+        let mut flat = Vec::new();
+        crate::runtime::types::flatten_into_slurpy(&items, &mut flat);
+        Value::real_array(flat)
+    }
+
     /// [`Self::builtin_word_list`] for a `val` quote: one word is that word.
     // Cost: O(n), n = words.
     pub(super) fn builtin_val_word_list(args: &[Value]) -> Value {

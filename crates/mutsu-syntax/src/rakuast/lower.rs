@@ -328,12 +328,28 @@ fn lower_modified(
             other => finish_kept(names, other)?,
         }
     };
-    super::modifier_lower::lower(Modified {
+    let mut modified = crate::ast::parsed::ParsedStmt::Modified(Modified {
         stmt: Box::new(stmt),
         condition,
         loop_,
         body: crate::ast::SrcSpan::NONE,
-    })
+    });
+    // A parsed unit has these blocks' `*%_` written out already.
+    if expression.class == RakuAstClass::Block
+        && super::underscore_bindings::declares_named_only(expression)?
+    {
+        let own = crate::ast::parsed::OuterArgs {
+            hash: true,
+            ..Default::default()
+        };
+        crate::ast::block_slurpies::declare_on_modified(&mut modified, own);
+    }
+    match modified {
+        crate::ast::parsed::ParsedStmt::Modified(modified) => {
+            super::modifier_lower::lower(modified)
+        }
+        other => super::lower_parsed_stmt(names, other),
+    }
 }
 
 /// Lower a signature-literal `:=` through the parser's shared expansion.
