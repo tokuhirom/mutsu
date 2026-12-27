@@ -1091,7 +1091,10 @@ impl Interpreter {
                 // binding cell (#9307): note the cell before the store replaces
                 // the env entry, so the new binding can be seated inside it.
                 let binding_cell = if is_rebind && !self.vardecl_context().get() {
-                    self.env().get_sym(name_sym).and_then(Self::binding_cell_of)
+                    self.env()
+                        .get_sym(name_sym)
+                        .and_then(Self::binding_cell_of)
+                        .or_else(|| self.eval_caller_rebind_cell(code, name_sym))
                 } else {
                     None
                 };
@@ -1728,7 +1731,6 @@ impl Interpreter {
                 // slot (`(my $p := (1,2))` in the mainline) lands here, and
                 // without it `@a = $p` itemized it (#9262). The rebind arms
                 // below ask what was bound, not the holder seated for it.
-                let bound_a_container = val.is_container_ref();
                 if !is_internal_temp {
                     let binds = was_scalar_bind || is_bind_ctx;
                     if binds && name.starts_with('!') {
@@ -2108,7 +2110,7 @@ impl Interpreter {
                         // cell-reuse the SetLocal `bind_source` twin already
                         // does (`vm_var_assign_set_local.rs`, both the
                         // whole-container and the scalar branch).
-                        let container = match val.view() {
+                        let source_container = match val.view() {
                             ValueView::ContainerRef(arc) => Value::container_ref(arc.clone()),
                             _ => {
                                 // A `__mutsu_bind_index_ref_N` source (a subscript
@@ -2164,6 +2166,12 @@ impl Interpreter {
                                 }
                             }
                         };
+                        // A source that holds a binding cell is bound through
+                        // to its container, as in the `SetLocal` twin: a later
+                        // `:=` of the source reseats the binding cell and
+                        // leaves this name alone (#25162). The source's own
+                        // stores below keep the binding cell.
+                        let container = Self::bound_container(source_container.clone());
                         // A bound `@`/`%` variable adopts the *source*
                         // container's declared element/key type, not its own
                         // (`my Int %a; my Cool %b := %a` ⇒ `%b.of` is `Int`).
@@ -2221,10 +2229,10 @@ impl Interpreter {
                             self.reseat_env_binding_cell(name_sym, cell, source_kind);
                         }
                         let source_is_unit_lexical =
-                            self.unit_scope_lexical_bind(&resolved_source, &container);
+                            self.unit_scope_lexical_bind(&resolved_source, &source_container);
                         if !source_is_unit_lexical {
                             self.env_mut()
-                                .insert(resolved_source.clone(), container.clone());
+                                .insert(resolved_source.clone(), source_container.clone());
                         }
                         // When rebinding to a new source, the old alias target
                         // keeps its existing value/ContainerRef — we only break
@@ -2240,7 +2248,7 @@ impl Interpreter {
                                 &resolved_source,
                             )
                         {
-                            self.locals[source_idx] = container.clone();
+                            self.locals[source_idx] = source_container.clone();
                             self.flush_local_to_env(code, source_idx);
                         }
                         // Propagate to saved call frame envs so the binding
@@ -2261,7 +2269,7 @@ impl Interpreter {
                             self.propagate_bind_to_ancestor_frames(
                                 &resolved_source,
                                 resolved_source_is_own_lexical,
-                                &container,
+                                &source_container,
                             );
                         }
                         // Persist ContainerRef in our_vars for `our` variables.
@@ -2408,7 +2416,7 @@ impl Interpreter {
                 // the same resolver `unit_scope_lexical_write` calls again,
                 // unconditionally, further down for the general `unit`
                 // compunit case.
-                if is_rebind && !bound_a_container && {
+                if is_rebind && {
                     // A value rebound from a readonly binding (`$m := $p`,
                     // `$p` a parameter) keeps that binding's kind.
                     let source_kind = bind_source
@@ -2422,7 +2430,7 @@ impl Interpreter {
                 // A `:=` of a package-block / class-body `my` lexical reached
                 // by bare name from a routine replaces the store's container
                 // rather than writing through it (#12129).
-                if is_rebind && !bound_a_container && {
+                if is_rebind && {
                     let source_kind = bind_source
                         .as_deref()
                         .and_then(|source| self.source_readonly_kind(source));
@@ -2450,7 +2458,6 @@ impl Interpreter {
                 // see; replacing the env entry would change only this code's
                 // copy of the binding.
                 if is_rebind
-                    && !bound_a_container
                     && !code.locals.iter().any(|l| l.as_str() == name)
                     && let Some(cell) = self.env().get(&name).and_then(|v| match v.view() {
                         // A binding cell, or the cell a `:=` of an immutable
@@ -2483,7 +2490,6 @@ impl Interpreter {
                 // `our` sub: reads resolve through the persisted binding cell
                 // (`escaping_our_read`), so seat the new binding in it (#12130).
                 if is_rebind
-                    && !bound_a_container
                     && let Some(cell_val) = self.escaping_our_write_cell(code, &name)
                     && let Some(cell) = Self::binding_cell_of(&cell_val)
                 {
@@ -2499,6 +2505,22 @@ impl Interpreter {
                     );
                     *ip += 1;
                     return Ok(());
+                }
+                // A statement of a class body rebinds a variable of the body that
+                // no routine shares yet (`my $x; $x := 5`): the name is as
+                // writable as what it is bound to now, as after a `my $x := 5`.
+                if is_rebind
+                    && bind_source.is_none()
+                    && name.starts_with(|c: char| c.is_alphabetic() || c == '_')
+                    && name != "_"
+                {
+                    match Self::rebound_value_kind(&val) {
+                        Some(kind) => {
+                            self.lexicals.mark_readonly_sym_with(name_sym, kind);
+                            val = Self::readonly_value_binding(val, kind);
+                        }
+                        None => self.lexicals.unmark_readonly_sym(name_sym),
+                    }
                 }
                 // A bare package alias has its own canonical cell. Resolve it
                 // before a generic env-cell store can reach the caller's
@@ -7386,6 +7408,19 @@ impl Interpreter {
             // Cost: O(s), s = slots listed.
             OpCode::ShadowedBodySlots { slots_idx, publish } => {
                 self.exec_shadowed_body_slots_op(code, *slots_idx, *publish);
+                *ip += 1;
+            }
+            // Cost: O(c), c = names in `needs_cell_named_sub`.
+            OpCode::BoxCopiedParam(slot) => {
+                let idx = *slot as usize;
+                if code
+                    .locals_sym
+                    .get(idx)
+                    .is_some_and(|sym| code.needs_cell_named_sub.contains(sym))
+                {
+                    self.box_decl_local_cell(code, idx);
+                    self.decide_declared_binding_writable(code, idx);
+                }
                 *ip += 1;
             }
             // Cost: O(s), s = slots listed.

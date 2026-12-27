@@ -334,10 +334,15 @@ pub(super) fn add_row(target: &Value, args: &[Value]) -> Option<Result<Value, Ru
     for value in args {
         crate::builtins::flat_val(value, &mut children, true);
     }
-    Some(join_children(
-        &ctx,
-        children.iter().map(Value::to_string_value),
-    ))
+    let mut segments: Vec<String> = children.iter().map(Value::to_string_value).collect();
+    // The children are joined with `/`, so an empty last one leaves it.
+    if let [.., last, end] = segments.as_mut_slice()
+        && end.is_empty()
+        && !last.is_empty()
+    {
+        last.push('/');
+    }
+    Some(join_children(&ctx, segments.into_iter()))
 }
 
 fn join_children(

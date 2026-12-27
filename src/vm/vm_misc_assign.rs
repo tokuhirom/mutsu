@@ -1367,7 +1367,7 @@ impl Interpreter {
         } else if slot == u32::MAX
             && let Some(cell) = self.outer_store_lexical_cell(code, sym)
         {
-            value = cell;
+            value = Self::bound_container(cell);
         } else if slot == u32::MAX
             && code.writable_free_scalars.contains(&sym)
             // The variable the running code closes over, not a parameter of
@@ -1404,7 +1404,10 @@ impl Interpreter {
             && let Some(captured) = self.env().get_sym(sym)
             && captured.is_container_ref()
         {
-            value = captured.clone();
+            // The container, not the cell that says which one the variable is
+            // bound to now: a later `$z := ...` is no business of what took
+            // `$z` before it (#25162).
+            value = Self::bound_container(captured.clone());
         } else if let Some(token) = self
             .locals
             .get(slot as usize)
