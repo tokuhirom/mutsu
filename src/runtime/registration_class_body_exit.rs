@@ -150,7 +150,7 @@ impl Interpreter {
                     // in the qualified `our` store and can be set from outside
                     // the package; a bare declaration-time snapshot here would
                     // stale-shadow it.
-                    if self.has_our_var(&qualified) || self.env.contains_key(&qualified) {
+                    if self.bare_name_is_our_var(&qualified) || self.env.contains_key(&qualified) {
                         return None;
                     }
                 }

@@ -341,6 +341,12 @@ pub fn count_whatever(expr: &Expr) -> usize {
             right,
             ..
         } => count_whatever(left) + usize::from(is_whatever(right)),
+        Expr::Binary {
+            left, op, right, ..
+        } if is_repeated_value(op, left) => count_whatever(right),
+        Expr::Binary {
+            left, op, right, ..
+        } if is_endless_repetition(op, right) => count_whatever(left),
         Expr::Binary { left, right, .. } | Expr::HyperOp { left, right, .. } => {
             count_whatever(left) + count_whatever(right)
         }
@@ -392,6 +398,30 @@ pub fn count_whatever(expr: &Expr) -> usize {
     }
 }
 
+/// Whether `left` is what an `xx` with the operator `op` repeats as it is: a
+/// bare `*` or a finished `(* > 1)`. In `(* > 1) xx * - 1` only the count
+/// primes, so the whole is a WhateverCode of one parameter; `*.succ xx * - 1`
+/// has two.
+// Cost: O(d), d = the parenthesization depth of `left`.
+pub(super) fn is_repeated_value(op: &TokenKind, left: &Expr) -> bool {
+    matches!(op, TokenKind::Ident(name) if name == "xx")
+        && match left {
+            Expr::Whatever | Expr::WhateverArg => true,
+            Expr::Grouped(inner) => matches!(
+                inner.peel_parens(),
+                Expr::Whatever | Expr::WhateverArg | Expr::WhateverCurry(..)
+            ),
+            _ => false,
+        }
+}
+
+/// Whether an infix `op` with the right operand `right` is `xx *`, whose `*` is
+/// no parameter: `* - 1 xx *` has one.
+// Cost: O(d), d = the parenthesization depth of `right`.
+pub(super) fn is_endless_repetition(op: &TokenKind, right: &Expr) -> bool {
+    matches!(op, TokenKind::Ident(name) if name == "xx") && is_whatever(right)
+}
+
 /// Check if an expression contains a reference to `$_` (the topic variable).
 /// Used to determine whether a WhateverCode lambda should avoid using `$_` as
 /// its param: a `Lambda` with param `_` would shadow the outer topic the
@@ -401,6 +431,28 @@ pub fn expr_contains_topic(expr: &Expr) -> bool {
     let mut v = MentionsTopic { found: false };
     v.visit_expr(expr);
     v.found
+}
+
+/// Whether `code` is a block with parameters none of which is `$_`: its `$_`
+/// is the enclosing one.
+// Cost: O(p), p = parameters.
+fn reads_outer_topic(code: &Expr) -> bool {
+    match code {
+        Expr::Lambda { param, .. } => !matches!(param.as_str(), "_" | ""),
+        Expr::AnonSubParams {
+            params, declarator, ..
+        } => {
+            *declarator == crate::ast::RoutineDeclarator::Block
+                && !params.is_empty()
+                && !params
+                    .iter()
+                    .any(|name| name.trim_start_matches('$') == "_")
+        }
+        Expr::Block(body) => crate::ast::collect_unattached_placeholders(body)
+            .iter()
+            .any(|name| !matches!(name.as_str(), "@_" | "%_")),
+        _ => false,
+    }
 }
 
 struct MentionsTopic {
@@ -415,9 +467,10 @@ impl<'ast> Visit<'ast> for MentionsTopic {
     }
 
     fn visit_expr(&mut self, expr: &'ast Expr) {
-        // A code object (block, pointy block, sub, an already-built
-        // WhateverCode) binds a `$_` of its own.
-        if !self.found && !is_code_object(expr) {
+        // A code object (block, sub, an already-built WhateverCode) binds a
+        // `$_` of its own; a pointy block or one with placeholders reads the
+        // one around it.
+        if !self.found && (!is_code_object(expr) || reads_outer_topic(expr)) {
             walk_expr(self, expr);
         }
     }

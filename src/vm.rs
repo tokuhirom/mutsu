@@ -526,6 +526,8 @@ mod vm_jit_native_int_step;
 #[cfg(feature = "jit")]
 mod vm_jit_range_scan;
 #[cfg(feature = "jit")]
+mod vm_jit_range_tier;
+#[cfg(feature = "jit")]
 mod vm_jit_scalar_row_arm;
 #[cfg(feature = "jit")]
 mod vm_jit_set_var_dynamic_step;
@@ -982,6 +984,7 @@ mod vm_spec_stack;
 mod vm_spec_str_cmp;
 mod vm_spec_sub;
 mod vm_spec_sub_call;
+mod vm_spec_sub_default;
 mod vm_spec_sub_enter;
 mod vm_spec_sub_import;
 mod vm_spec_sub_named;

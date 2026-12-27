@@ -8,7 +8,7 @@ use crate::symbol::Symbol;
 /// The fatal error `class` with `message`, where `at` starts. `extra_attrs`
 /// are more attributes of the exception (`twigil`, `scope`).
 // Cost: O(n), n = length of the message and the attributes.
-pub(in crate::parser::stmt) fn refusal(
+pub(in crate::parser) fn refusal(
     class: &str,
     message: &str,
     extra_attrs: &[(&str, &str)],
@@ -145,6 +145,35 @@ pub(super) fn refuse_match_variable(variable: &str) -> Result<(), PError> {
         ));
     }
     Ok(())
+}
+
+/// Refuses the hash that starts at `variable` when its values have the native
+/// type `value_type` (`my int %h`, `has %.h of str`), which rakudo has not
+/// implemented. Any other variable passes.
+// Cost: O(s), s = open scopes, for a hash of a native type; O(1) otherwise.
+pub(super) fn refuse_native_hash(variable: &str, value_type: Option<&str>) -> Result<(), PError> {
+    if !variable.starts_with('%') || !value_type.is_some_and(names_native_type) {
+        return Ok(());
+    }
+    Err(not_implemented("native value types for hashes", variable))
+}
+
+/// Whether `name` means a native type here: no declared type has the name.
+// Cost: O(s), s = open scopes, for the name of a native type; O(1) otherwise.
+pub(super) fn names_native_type(name: &str) -> bool {
+    crate::native_types::is_native_array_element_type(name)
+        && !crate::parser::stmt::simple::is_user_declared_type(name)
+}
+
+/// The `X::Comp::NYI` for `feature`, met where `at` starts.
+// Cost: O(n), n = length of the message.
+pub(super) fn not_implemented(feature: &str, at: &str) -> PError {
+    refusal(
+        "X::Comp::NYI",
+        &format!("{feature} not yet implemented. Sorry."),
+        &[("feature", feature)],
+        at,
+    )
 }
 
 /// Refuses the brackets that `rest` starts with, tight behind the name of the

@@ -1,7 +1,7 @@
 use super::super::super::expr::expression;
 use super::super::super::helpers::{skip_balanced_parens, ws, ws1};
 use super::super::super::parse_result::{PError, PResult, parse_char, take_while1};
-use super::super::{keyword, qualified_ident};
+use super::super::keyword;
 use super::enum_decl_traits::{parse_enum_trait_clauses, skip_trailing_enum_does_clause};
 use super::take_while_opt;
 use crate::ast::{EnumVariantForm, Expr, Stmt};
@@ -115,8 +115,10 @@ pub fn enum_decl(input: &str) -> PResult<'_, Stmt> {
         return parse_anon_enum_body(rest);
     }
     if let Some(r) = rest.strip_prefix("::") {
+        // `enum ::("Foo") <a b>` has a name, `enum :: (a => 1)` has none.
+        let named = r.starts_with('(');
         let (r, _) = ws(r)?;
-        if r.starts_with(['<', '(', '\u{ab}'])
+        if !named && r.starts_with(['<', '(', '\u{ab}'])
             || keyword("is", r).is_some()
             || keyword("does", r).is_some()
         {
@@ -424,12 +426,37 @@ pub(in crate::parser::stmt) fn parse_enum_decl_body(input: &str, is_my: bool) ->
     parse_enum_decl_body_with_type(input, None, is_my)
 }
 
+/// Refuses `enum $foo <a b>`, given the declaration from its name on.
+// Cost: O(n), n = length of the name and the list.
+pub(super) fn refuse_variable_name(input: &str) -> Result<(), PError> {
+    let Some(name) = input.strip_prefix(['$', '@', '%', '&']) else {
+        return Ok(());
+    };
+    let Ok((rest, _)) = crate::parser::stmt::ident_pub(name) else {
+        return Ok(());
+    };
+    let after_list = |rest: &'_ str, close: char| rest.find(close).map(|end| end + 1);
+    let (body, _) = ws(rest)?;
+    let end = match body.chars().next() {
+        Some('<') => after_list(body, '>'),
+        Some('(') => after_list(body, ')'),
+        _ => None,
+    };
+    Err(super::refused_variable::refusal(
+        "X::Comp::NYI",
+        "Variable case of enums not yet implemented. Sorry.",
+        &[("feature", "Variable case of enums")],
+        end.map_or(rest, |end| &body[end..]),
+    ))
+}
+
 pub(super) fn parse_enum_decl_body_with_type(
     input: &str,
     base_type: Option<String>,
     is_my: bool,
 ) -> PResult<'_, Stmt> {
-    let (rest, name_str) = qualified_ident(input)?;
+    refuse_variable_name(input)?;
+    let (rest, name_str) = crate::parser::stmt::sub::declared_or_known_name(input)?;
     crate::parser::stmt::class::refuse_pseudo_package(&name_str, "enum name")?;
     let name = Symbol::intern(&name_str);
     let mut spans = Box::new(crate::ast::parsed::TypeDeclSpans {

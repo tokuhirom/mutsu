@@ -202,6 +202,7 @@ impl Compiler {
             name,
             is_our,
             constant: Some(sigil),
+            marks,
             ..
         } = decl
         else {
@@ -242,6 +243,9 @@ impl Compiler {
             let name_idx = self.code.add_constant(Value::str(qualified));
             self.code
                 .emit(OpCode::BindPackageConstant { name_idx, slot });
+        }
+        if marks.in_package_too {
+            self.publish_repeated_constant(name, Some(*sigil));
         }
     }
 

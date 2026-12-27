@@ -693,9 +693,11 @@ pub(crate) fn module_scope_name_candidates(stmts: &[crate::ast::Stmt]) -> Vec<Sc
                 name,
                 custom_traits,
                 constant,
-                is_our: true,
+                is_our,
+                marks,
                 ..
             } if constant.is_some()
+                && (*is_our || marks.in_package_too)
                 && name.starts_with(|c: char| c.is_alphabetic() || c == '_') =>
             {
                 Symbol::intern(name)

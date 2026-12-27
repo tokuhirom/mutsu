@@ -332,6 +332,20 @@ fn elements_nothing_shares_leave_their_containers() {
     assert_eq!(count(kernel, "bails"), 0, "{kernel}");
 }
 
+/// An omitted named parameter whose default is arithmetic on a variable of the
+/// file is computed ahead of the compiled body, which then runs.
+#[test]
+#[cfg(feature = "jit")]
+fn an_arithmetic_default_does_not_keep_a_sub_out_of_the_tier() {
+    let (entries, unhandled) = tier_outcomes(
+        "my $eps = 0.25e0; my $hits = 0; \
+         sub near($x, :tol(:$tolerance) = 2 * $eps) { $x.abs <= $tolerance } \
+         for ^2000 { $hits++ if near(0.5e0) }; say $hits",
+    );
+    assert!(entries > 1500, "{entries} compiled runs");
+    assert_eq!(unhandled, 0);
+}
+
 /// `.values` and its like hand out element containers on an array, which kept
 /// a `Match` off the lane as well.
 #[test]

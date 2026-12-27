@@ -41,6 +41,7 @@ impl Interpreter {
         index: Value,
     ) -> Result<Value, RuntimeError> {
         let index = self.hash_key_through_user_str(target, index)?;
+        let index = self.coerced_hash_index(target, index)?;
         self.validate_object_hash_index(target, &index)?;
         Ok(index)
     }

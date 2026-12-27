@@ -79,7 +79,7 @@ impl Interpreter {
                     kind: stmt_kind,
                     body,
                     ..
-                } if *stmt_kind == kind => Some(phaser_block(data, body.clone())),
+                } if *stmt_kind == kind => Some(phaser_block(data, answered_body(&kind, body.clone()))),
                 _ => None,
             })
             .collect();
@@ -139,7 +139,7 @@ impl Interpreter {
                     kind: stmt_kind,
                     body,
                     ..
-                } if *stmt_kind == kind => Some(body.clone()),
+                } if *stmt_kind == kind => Some(answered_body(&kind, body.clone())),
                 _ => None,
             })
             .collect();
@@ -153,6 +153,23 @@ impl Interpreter {
             _ => phaser_block(data, bodies.into_iter().map(Stmt::Block).collect()),
         }
     }
+}
+
+/// The body of a phaser as code that is called. A `QUIT` answers `Nil` for an
+/// exception a `when` or a `default` of its own took, and the exception for
+/// any other; the rest answer as they are written.
+// Cost: O(s), s = statements of `body`.
+fn answered_body(kind: &PhaserKind, mut body: Vec<Stmt>) -> Vec<Stmt> {
+    if *kind == PhaserKind::Quit {
+        let nil = || Stmt::Expr(crate::ast::Expr::Literal(crate::ast::Literal::NIL));
+        for stmt in &mut body {
+            if let Stmt::When { body, .. } | Stmt::Default(body) = stmt {
+                body.push(nil());
+            }
+        }
+        body.push(Stmt::Expr(crate::ast::Expr::Var("_".to_string())));
+    }
+    body
 }
 
 /// A `Block` that runs `body` in `data`'s captured scope, with no

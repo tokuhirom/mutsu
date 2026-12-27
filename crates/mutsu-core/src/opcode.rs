@@ -6256,6 +6256,12 @@ pub enum OpCode {
     /// declared (unqualified) name. A no-op unless the runtime package is an
     /// export stash.
     PublishExportStashVar { name_idx: u32 },
+    /// Store a constant of the package that hides an outer constant of the
+    /// same name (`constant c = 1; { constant c = 2 }`) in the package alone:
+    /// `OUR::c` is the last one that ran, `c` stays the one of its scope.
+    /// Stack: `[value] → []`. `name_idx` is the constant-pool index of the
+    /// package's store key.
+    PublishHidingConstant { name_idx: u32 },
     /// Make the package symbol `name_idx` of a constant that aliases a
     /// variable (`constant C = my $x = 5`) the container the constant's `slot`
     /// was just bound to. Stack: `[] → []`.
@@ -18583,6 +18589,17 @@ impl FastParamType {
     #[inline]
     pub fn interp_assisted(self) -> bool {
         matches!(self, Self::UInt | Self::Numeric | Self::Real)
+    }
+
+    /// Whether this is a native type (`int`, `uint8`, `str`, `num`), whose
+    /// values are unboxed.
+    // Cost: O(1).
+    #[inline]
+    pub fn is_native(self) -> bool {
+        matches!(
+            self,
+            Self::NativeInt | Self::NativeIntSized | Self::NativeStr | Self::NativeNum
+        )
     }
 }
 

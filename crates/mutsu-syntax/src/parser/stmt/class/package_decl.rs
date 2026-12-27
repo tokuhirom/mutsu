@@ -95,7 +95,7 @@ fn unit_package<'a>(input: &str, rest: &'a str) -> PResult<'a, Stmt> {
     if let Some((r, declare_how)) = class_kw.or_else(declare_kw) {
         let (r, _) = ws1(r)?;
         let name_start = r;
-        let (r, name) = qualified_ident(r)?;
+        let (r, name) = crate::parser::stmt::sub::declared_or_known_name(r)?;
         let name_spans = name_only_spans(name_start, r);
         check_pseudo_package_in_decl(&name)?;
         // Optional type adverbs (:ver<...>, :auth<...>, :api<...>)
@@ -250,7 +250,7 @@ fn unit_package<'a>(input: &str, rest: &'a str) -> PResult<'a, Stmt> {
     if let Some((r, role_kw)) = role_kw {
         let (r, _) = ws1(r)?;
         let name_start = r;
-        let (r, name) = qualified_ident(r)?;
+        let (r, name) = crate::parser::stmt::sub::declared_or_known_name(r)?;
         let name_spans = name_only_spans(name_start, r);
         check_pseudo_package_in_decl(&name)?;
         let (mut r, (mut type_params, mut type_param_defs)) =
@@ -427,7 +427,7 @@ fn unit_package<'a>(input: &str, rest: &'a str) -> PResult<'a, Stmt> {
     if let Some(r) = keyword("grammar", rest) {
         let (r, _) = ws1(r)?;
         let name_start = r;
-        let (r, name) = qualified_ident(r)?;
+        let (r, name) = crate::parser::stmt::sub::declared_or_known_name(r)?;
         let name_spans = name_only_spans(name_start, r);
         check_pseudo_package_in_decl(&name)?;
         // Consume optional type adverbs (`:ver<...>`, `:auth<...>`, `:api<...>`)
@@ -552,7 +552,7 @@ fn unit_package<'a>(input: &str, rest: &'a str) -> PResult<'a, Stmt> {
     };
     let (rest, _) = ws1(rest)?;
     let name_start = rest;
-    let (rest, name) = qualified_ident(rest)?;
+    let (rest, name) = crate::parser::stmt::sub::declared_or_known_name(rest)?;
     let name_end = rest;
     check_pseudo_package_in_decl(&name)?;
     // Consume optional type adverbs (:ver<...>, :auth<...>, :api<...>) on the
