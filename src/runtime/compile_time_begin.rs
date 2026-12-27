@@ -564,7 +564,7 @@ impl Interpreter {
         // The parser's tree is lowered for the compiler as the whole unit's
         // is (`parse_compilation_unit_of`); the phaser alone needs nothing of
         // the rest of the unit to lower, since a closed body names none of it.
-        let lowered = crate::rakuast::frontend::finish_unit(vec![token_begin.as_ref().unwrap_or(begin).clone()])
+        let lowered = crate::rakuast::frontend::finish_parse_time_statements(vec![token_begin.as_ref().unwrap_or(begin).clone()])
             .map(|lowered| crate::runtime::compile_time_begin_pad::begin_declaration_as_assignment(lowered, &declares));
         let closed = match lowered.as_deref() {
             Ok([Stmt::Phaser { body, bare, .. }]) => {

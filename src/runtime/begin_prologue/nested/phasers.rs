@@ -341,7 +341,8 @@ impl Walker<'_> {
 /// The variables a package or role body declares at its top level. The
 /// package's static store holds the ones in `shared`; any other (`our`,
 /// `state`, dynamic, a constant, and every one of a role) it does not, so a
-/// phaser reading one is not lifted.
+/// phaser reading one is not lifted, but for a constant that can be declared
+/// again.
 fn declared_bindings(body: &[Stmt], shared: &[String]) -> Vec<Binding> {
     let mut bindings = Vec::new();
     let mut pending: Vec<&Stmt> = body.iter().collect();
@@ -352,7 +353,8 @@ fn declared_bindings(body: &[Stmt], shared: &[String]) -> Vec<Binding> {
                 kind: if shared.binary_search(name).is_ok() {
                     BindingKind::PackageLexical
                 } else {
-                    BindingKind::Opaque
+                    super::constant_copy(stmt)
+                        .map_or(BindingKind::Opaque, |copy| BindingKind::Constant(Box::new(copy)))
                 },
             }),
             crate::ast::sequence!(inner) => pending.extend(inner),
