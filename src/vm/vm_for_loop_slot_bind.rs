@@ -319,7 +319,7 @@ impl Interpreter {
         }
         // A chunk too short fails the call before any parameter binds.
         if let ValueView::Array(chunk, ..) = item.view()
-            && chunk.items().len() >= spec.multi_param_names.len()
+            && chunk.items().len() >= spec.arity as usize
         {
             for ((name, rw), slot) in spec
                 .multi_param_names
