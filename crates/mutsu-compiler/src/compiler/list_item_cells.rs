@@ -39,6 +39,9 @@ const COPIES: &str = "__mutsu_item_copies";
 /// `(by, list)`: the items of `list`, or copies of them ([`COPIES`]) when the
 /// routine `by` maps an item to its key instead of comparing two.
 const SORTED_ITEMS: &str = "__mutsu_sorted_items";
+/// The start of the name of the variable a call's result is held in while an
+/// element of it is read and written.
+const CALL_RESULT: &str = "__mutsu_call_result_";
 /// The calls standing for an [`OpCode::HeldCells`](crate::opcode::OpCode) of
 /// their argument.
 const HELD_BUF: &str = "__mutsu_held_buf_cells";
@@ -321,6 +324,13 @@ fn link_source(iterable: &Expr, link: Link) -> Option<Expr> {
             let args = match (name.as_str(), args.as_slice()) {
                 ("reverse" | "sort" | "unique" | "squish" | "repeated", [list]) => {
                     vec![containers_arg(list)?]
+                }
+                ("unique" | "squish" | "repeated", [list, named @ ..])
+                    if named.iter().all(super::Compiler::is_named_arg_expr) =>
+                {
+                    let mut args = vec![containers_arg(list)?];
+                    args.extend_from_slice(named);
+                    args
                 }
                 ("sort", [by, list]) if sorts_items(std::slice::from_ref(by)) => {
                     vec![by.clone(), containers_arg(list)?]
@@ -1023,6 +1033,13 @@ pub(super) fn stored_containers(name: &str, bind: bool, value: &Expr) -> Option<
                 reordered: false,
             },
         )
+        .or_else(|| {
+            // `@a.sort(-*)[0] += 5` holds the list in a temporary: the write
+            // goes to a copy there, too.
+            name.starts_with(CALL_RESULT)
+                .then(|| sorted_copies(value))
+                .flatten()
+        })
     } else {
         kept_source(value)
     }
@@ -1296,6 +1313,7 @@ fn keeps_containers(method: &str) -> bool {
             | "cache"
             | "pairs"
             | "kv"
+            | "nodemap"
     )
 }
 

@@ -935,7 +935,7 @@ impl Interpreter {
             ValueView::Seq(items) => {
                 let mut result = Vec::new();
                 for item in items.iter() {
-                    match self.call_sub_value(block.clone(), vec![item.clone()]) {
+                    match self.call_on_element(block, item, ElementSlot::Value) {
                         Ok(v) => result.push(v),
                         Err(e) if e.is_own_next() => continue,
                         // `last` ends this level's iteration (a nested list ends only
