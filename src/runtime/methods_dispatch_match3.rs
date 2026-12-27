@@ -365,12 +365,18 @@ impl Interpreter {
         }
         let sep = match self.join_separator_text(
             args.first(),
-            target.is_seq_value() || crate::vm::vm_shaped_bounds::is_native_array(&target),
+            target.is_seq_value()
+                || crate::vm::vm_shaped_bounds::is_native_array(&target)
+                || Self::is_buf_value(&target),
         ) {
             Ok(sep) => sep,
             Err(error) => return Some(Err(error)),
         };
-        let items = if one_element {
+        let items = if Self::is_buf_value(&target)
+            && let Some(elements) = crate::builtins::buf_get_int_items(&target)
+        {
+            elements
+        } else if one_element {
             vec![target.clone()]
         } else if crate::runtime::utils::is_shaped_array(&target) {
             crate::runtime::utils::shaped_array_leaves(&target)
