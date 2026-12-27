@@ -16,9 +16,9 @@
 use super::primary::sunk_spans;
 use super::sink_describe::{
     describe_literal, describe_literal_with_src, distributes_sink, is_callsite_line_marker,
-    is_list_infix_expr, is_operator_expr, is_pure_operator_expr, is_term_named_by_text,
-    is_type_name, is_unreported_var, is_word_quote, loose_xor_operands, pure_op_symbol,
-    pure_prefix_symbol, short_circuit_value,
+    is_curried_assign, is_list_infix_expr, is_operator_expr, is_pure_operator_expr,
+    is_term_named_by_text, is_type_name, is_unreported_var, is_word_quote, loose_xor_operands,
+    pure_op_symbol, pure_prefix_symbol, short_circuit_value,
 };
 use crate::ast::parsed::ParsedStmt;
 use crate::ast::{DoBlockOrigin, Expr, SrcSpan, Stmt};
@@ -392,7 +392,9 @@ fn warn_statement_expr(expr: &Expr, nil_hint: bool, line: i64, span: SrcSpan) {
         dereferenced.or_else(|| describe_useless(expr)).or_else(|| {
             text().filter(|t| {
                 // `$x += *` makes a routine nobody calls.
-                matches!(expr, Expr::WhateverCurry(..)) || is_term_named_by_text(expr, t)
+                matches!(expr, Expr::WhateverCurry(..))
+                    || is_curried_assign(expr)
+                    || is_term_named_by_text(expr, t)
             })
         })
     };

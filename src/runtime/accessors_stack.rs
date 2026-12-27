@@ -863,7 +863,8 @@ impl Interpreter {
 
     /// Before the parameters of such a call are bound: make its invocant the
     /// `self` that a parameter's default or `where` clause names
-    /// (`method ($x = self) { }`, #25027).
+    /// (`method ($x = self) { }`, #25027), and whose attribute a parameter
+    /// like `$!x` writes.
     // Cost: O(p), p = parameters; O(1) amortized more when one has such code.
     pub(crate) fn preset_function_invocant(
         &mut self,
@@ -872,7 +873,10 @@ impl Interpreter {
         args: &[Value],
     ) {
         let names_code = |pd: &crate::ast::ParamDef| {
-            pd.default.is_some() || pd.where_constraint.is_some() || pd.sub_signature.is_some()
+            pd.default.is_some()
+                || pd.where_constraint.is_some()
+                || pd.sub_signature.is_some()
+                || crate::value::attr_twigil_base(&pd.name).is_some()
         };
         if param_defs.iter().any(names_code)
             && let Some(invocant) = function_invocant_arg(param_defs, params, args)
@@ -1039,14 +1043,27 @@ impl Interpreter {
     }
 
     /// The package of the frame `depth` callers up (`CALLER::` is 1,
-    /// `CALLER::CALLER::` is 2); GLOBAL once the walk passes the mainline.
-    // Cost: O(1).
+    /// `CALLER::CALLER::` is 2); GLOBAL once the walk passes the mainline. The
+    /// caller of a `BEGIN` block is the package it stands in.
+    // Cost: O(1); O(d) when that frame is outside every routine, d = call depth.
     pub(crate) fn caller_frame_package_at(&self, depth: usize) -> String {
         let len = self.routine_stack.len();
         if len > depth {
             return self.routine_stack[len - 1 - depth].package.resolve();
         }
-        "GLOBAL".to_string()
+        if len == 0 && crate::runtime::begin_fragment_imports::in_begin_fragment_run() {
+            return self.current_package();
+        }
+        if len < depth {
+            return "GLOBAL".to_string();
+        }
+        // The caller runs outside every routine: in the body of a package, or
+        // in the mainline. The entry of the call it made knows.
+        self.callframe_stack
+            .iter()
+            .rev()
+            .find(|entry| entry.routine_depth == 0 && !entry.synthetic && !entry.eval_frame)
+            .map_or_else(|| "GLOBAL".to_string(), |entry| entry.package.resolve())
     }
 
     /// How many `CALLER::` steps reach the nearest caller frame whose package
@@ -1398,13 +1415,17 @@ impl Interpreter {
     /// loop used as an expression.
     // Cost: O(1) amortized, plus the loop sequences passed by.
     pub(crate) fn take_value(&mut self, val: Value) -> Result<(), RuntimeError> {
-        let val = if val.holds_proxy()
-            && let Some(gather) = self.async_state.gathers.iter().rfind(|g| !g.loop_values)
-            && gather.reads_values
-        {
+        let reads_values = (val.is_container_ref() || val.holds_proxy())
+            && self
+                .async_state
+                .taking_gather()
+                .is_some_and(|gather| gather.reads_values);
+        let val = if !reads_values {
+            val
+        } else if val.holds_proxy() {
             self.fetch_proxy_for_store(val.deref_container())?
         } else {
-            val
+            val.deref_container()
         };
         let gathers = &mut self.async_state.gathers;
         match gathers.iter().rposition(|gather| !gather.loop_values) {

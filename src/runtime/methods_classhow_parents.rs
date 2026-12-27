@@ -205,7 +205,9 @@ impl Interpreter {
         let non_transitive = args[1..]
             .iter()
             .any(|a| matches!(a.view(), ValueView::Pair(k, v) if k == "transitive" && !v.truthy()));
-        let mut roles = match typed_container_roles(&class_name, local, non_transitive, is_instance) {
+        let typed = super::methods_introspect::embedded_container_type_name(&args[0]);
+        let typed = typed.as_deref().unwrap_or(&class_name);
+        let mut roles = match typed_container_roles(typed, local, non_transitive, is_instance) {
             Some(roles) => roles,
             None => {
                 // An object reblessed into a mixin type (`$o does A`: `C+{A}`)
@@ -615,27 +617,34 @@ fn typed_container_roles(
     let (typed, parameterized, bare) = match (base, args.as_slice()) {
         ("Array", [t]) => (
             format!("Array::Typed[{t}]"),
-            format!("Positional[{t}]"),
+            vec![format!("Positional[{t}]")],
             "Positional",
         ),
         ("Hash", [v]) => (
             format!("Hash::Typed[{v},Str(Any),{v}]"),
-            format!("Associative[{v}]"),
+            vec![format!("Associative[{v}]")],
             "Associative",
         ),
-        ("Hash", [v, k]) => (
-            format!("Hash::Object[{v},{k},{v}]"),
-            format!("Associative[{v}]"),
+        ("Hash", [v, "Str(Any)", d]) => (
+            format!("Hash::Typed[{v},Str(Any),{d}]"),
+            vec![format!("Associative[{v}]")],
+            "Associative",
+        ),
+        ("Hash", [v, k, rest @ ..]) if rest.len() < 2 => (
+            format!("Hash::Object[{v},{k},{}]", rest.first().unwrap_or(v)),
+            vec![format!("Associative[{v}]"), format!("Associative[{v},{k}]")],
             "Associative",
         ),
         _ => return None,
     };
     let mut roles = vec![typed];
     if local || !non_transitive {
-        roles.push(parameterized);
+        roles.extend(parameterized);
     }
-    roles.push(bare.to_string());
-    roles.push("Iterable".to_string());
+    // The parent `Array` or `Hash` does these.
+    if !local {
+        roles.extend([bare.to_string(), "Iterable".to_string()]);
+    }
     Some(roles)
 }
 

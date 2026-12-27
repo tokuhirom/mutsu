@@ -1018,6 +1018,8 @@ impl Interpreter {
         {
             return match self.try_compiled_method_or_interpret(left.clone(), "Numeric", vec![]) {
                 Ok(number) => {
+                    // A Failure it answers is handled by the match.
+                    number.mark_failure_handled();
                     crate::runtime::types::value_is_defined(&number)
                         && self.vm_smart_match_into(&number, right, err)
                 }

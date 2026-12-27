@@ -1,5 +1,6 @@
 //! Variable trait application (`my $x is Foo` / container parameterization).
 use super::*;
+use crate::ast::hash_type_arguments::HashTypeArguments;
 
 impl Interpreter {
     /// The declared value an `is <Type>` trait is about to coerce, read
@@ -161,7 +162,9 @@ impl Interpreter {
             && name.starts_with('%')
             && let Some(of_trait) = crate::ast::keyed_hash::from_is_trait(&trait_name)
         {
-            self.name_retyped_container(code, (name, slot), &trait_name, &of_trait);
+            if !self.name_retyped_container(code, (name, slot), &trait_name, &of_trait) {
+                self.give_hash_type_default(code, (name, slot), &trait_name);
+            }
             return Ok(());
         }
         // `is TraitName` names its target class/role as WRITTEN in the source
@@ -1358,6 +1361,36 @@ impl Interpreter {
             self.set_env_with_main_alias(name, tagged);
         }
         true
+    }
+
+    /// `my %h is Hash[Int,Str,Any]`: a missing key answers the third argument,
+    /// which is part of the container's type.
+    // Cost: O(n), n = length of the type name, plus the lookup of the variable.
+    fn give_hash_type_default(
+        &mut self,
+        code: &CompiledCode,
+        (name, slot): (&str, Option<u32>),
+        trait_name: &str,
+    ) {
+        let type_name = crate::ast::keyed_hash::canonical_name(trait_name);
+        let Some(default) = HashTypeArguments::of_type(&type_name).and_then(|args| args.default)
+        else {
+            return;
+        };
+        let default = self.type_arg_value_from_name(default);
+        let slot = slot.filter(|_| crate::compiler::shadow_slots_active());
+        let Some(container) = self.read_var_trait_target(code, slot, name) else {
+            return;
+        };
+        let Some(mut info) = self.types.container_type_metadata(&container) else {
+            return;
+        };
+        info.declared_type = Some(type_name.into_owned());
+        let tagged = self.tag_container_metadata(container, info);
+        let tagged = self.tag_container_default(tagged, default);
+        if !self.write_var_trait_target(code, slot, name, tagged.clone()) {
+            self.set_env_with_main_alias(name, tagged);
+        }
     }
 
     /// The type of an `@` or `%` variable as type arguments: `Any{Int}` of
