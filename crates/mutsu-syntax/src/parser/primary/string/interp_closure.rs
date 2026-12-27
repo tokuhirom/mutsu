@@ -141,6 +141,7 @@ pub(super) fn closure(rest: &str) -> Result<Option<(&str, Expr)>, PError> {
         }
     };
     let after = &rest[end + 1..];
+    crate::parser::decl_doc::attach_block(rest, after);
     // Where the block is written: the statement its terms belong to in the
     // RakuAST view.
     crate::parser::term_origins::note(&block, crate::parser::primary::source_span(rest, after));

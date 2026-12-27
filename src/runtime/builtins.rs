@@ -1136,8 +1136,8 @@ impl Interpreter {
             "postcircumfix:<{ }>" => self.builtin_postcircumfix_subscript(&args, false),
             "postcircumfix:<[; ]>" => self.builtin_postcircumfix_multidim(&args),
             // Boolean coercion functions
-            "not" => Ok(Value::truth(!args.first().unwrap_or(&Value::NIL).truthy())),
-            "so" => Ok(Value::truth(args.first().unwrap_or(&Value::NIL).truthy())),
+            "not" => self.truth_of_only_argument(&args).map(|t| Value::truth(!t)),
+            "so" => self.truth_of_only_argument(&args).map(Value::truth),
             // Fallback
             // CREATE: allocate bare instance (used as a method found via find_method)
             "CREATE" => {

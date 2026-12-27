@@ -1,6 +1,22 @@
 use super::*;
 
 impl Interpreter {
+    /// The truth of the one argument of `so(...)` and `not(...)`, whose
+    /// signature is `(Mu $, *%)`. A lone named argument is read as a pair.
+    // Cost: O(a) to count the arguments, plus the argument's `Bool`.
+    pub(crate) fn truth_of_only_argument(&mut self, args: &[Value]) -> Result<bool, RuntimeError> {
+        use super::types::arity_message::{too_few_positionals, too_many_positionals};
+        if let [only] = args {
+            return Ok(self.eval_truthy(only.unwrap_varref()));
+        }
+        let mut positional = args.iter().filter(|arg| !arg.is_string_pair_value());
+        match (positional.next(), positional.count()) {
+            (Some(only), 0) => Ok(self.eval_truthy(only.unwrap_varref())),
+            (Some(_), more) => Err(RuntimeError::new(too_many_positionals(1, 1, more + 1))),
+            (None, _) => Err(RuntimeError::new(too_few_positionals(1, Some(1), 0))),
+        }
+    }
+
     /// The core (non-mutating) implementation of a single-argument prefix
     /// operator, bypassing user `multi prefix:<op>` candidates.
     ///
