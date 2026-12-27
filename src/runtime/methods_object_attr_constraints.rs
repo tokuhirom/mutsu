@@ -624,9 +624,7 @@ impl Interpreter {
         // falls back to the immutable default.
         if let Some(base) = self.quanthash_base_kind(class_name) {
             let storage = self.quanthash_base_storage(base, args.to_vec())?;
-            let mut attrs = HashMap::new();
-            attrs.insert("__baggy_data__".to_string(), storage);
-            return Ok(Value::make_instance(Symbol::intern(class_name), attrs));
+            return Ok(self.box_payload(Symbol::intern(class_name), "__baggy_data__", storage));
         }
         let is_setty = self.types.class_is_setty(class_name);
 

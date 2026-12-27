@@ -811,14 +811,14 @@ impl Interpreter {
                     };
                     let produced: Vec<Value> = match applied {
                         Ok(p) => p,
-                        Err(e) if e.is_last() => {
+                        Err(e) if e.is_own_last() => {
                             // `last`: terminate the sequence, current element excluded.
                             let mut spec = list.lazy_pipe.as_ref().unwrap().lock().unwrap();
                             spec.done = true;
                             return Ok(());
                         }
                         // `next`: skip the current element and continue.
-                        Err(e) if e.is_next() => Vec::new(),
+                        Err(e) if e.is_own_next() => Vec::new(),
                         Err(e) => return Err(e),
                     };
                     {

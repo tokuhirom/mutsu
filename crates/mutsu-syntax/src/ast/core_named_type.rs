@@ -40,7 +40,10 @@ pub fn takes_core_name(stmt: &Stmt) -> bool {
 }
 
 /// The core type's name that `stmt`, a `my` type declaration, takes over in its
-/// scope. An exported one is a type of other scopes too, so it is left out.
+/// scope. An exported one is a type of other scopes too, so it is left out. So is
+/// a native type's name: what makes a native variable or parameter of it knows
+/// the type by its plain spelling, which must stay as it is outside that scope
+/// (#24875).
 // Cost: O(n), n = length of the name.
 pub fn lexical_core_name(stmt: &Stmt) -> Option<&str> {
     let name = match stmt {
@@ -70,7 +73,8 @@ pub fn lexical_core_name(stmt: &Stmt) -> Option<&str> {
         } => name.as_str(),
         _ => return None,
     };
-    is_core_type_name(name).then_some(name)
+    (is_core_type_name(name) && !crate::native_types::is_core_native_type_name(name))
+        .then_some(name)
 }
 
 /// Make a declaration of [`takes_core_name`] a lexical one. Returns whether
