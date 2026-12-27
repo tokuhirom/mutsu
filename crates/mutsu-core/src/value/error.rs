@@ -490,6 +490,14 @@ impl RuntimeError {
     pub fn set_from_downstream_tap(&mut self) {
         self.cold_mut().from_downstream_tap = true;
     }
+    /// Whether the error was raised by a consumer of the supply, forgetting it:
+    /// from here on it is an error of the code that consumer is written in.
+    // Cost: O(1).
+    pub fn take_from_downstream_tap(&mut self) -> bool {
+        self.cold
+            .as_mut()
+            .is_some_and(|c| std::mem::take(&mut c.from_downstream_tap))
+    }
     // Cost: O(1).
     pub fn set_return_origin(&mut self, origin: ReturnOrigin) {
         self.return_origin = origin;

@@ -353,6 +353,14 @@ pub(super) fn syntax_message(class_name: &str, attrs: &AttrMap) -> Option<String
                 ),
             }
         }
+        "Regex::SolitaryModifier" => {
+            let modifiers = super::exception_message_core::attr_strings(attrs, "modifiers");
+            crate::ast::compile_error_typed::solitary_modifier_message(
+                &modifiers.join(" "),
+                modifiers.len() > 1,
+                attrs.get("branch").is_some_and(|branch| branch.truthy()),
+            )
+        }
         "Regex::Unspace" => {
             let text = attr_str(attrs, "char");
             let code = u32::from(text.chars().next()?);

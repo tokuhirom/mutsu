@@ -309,7 +309,9 @@ fn parse_double_angle_enum_variants(input: &str) -> PResult<'_, Vec<(String, Opt
 /// than an extra element, and computed bodies (`1..5 Z=> 'a'..'e'`, `%hash`)
 /// come back as a single expression.
 fn parse_paren_enum_body(input: &str) -> PResult<'_, Expr> {
-    crate::parser::primary::container::paren_expr(input)
+    let (rest, body) = crate::parser::primary::container::paren_expr(input)?;
+    crate::parser::heredoc_timing::check_declared(input, rest, &body)?;
+    Ok((rest, body))
 }
 
 /// Turn one element of an already-parsed enum body into a static variant.

@@ -4,6 +4,7 @@ use crate::parser::parse_result::{PError, PResult};
 use crate::symbol::Symbol;
 
 use super::helpers::literal_str;
+use crate::parser::primary::source_regions::note_heredoc_body;
 /// Find the newline that ends the *logical* source line starting at `r`.
 ///
 /// A heredoc body begins after the line on which the heredoc was introduced, but a
@@ -188,7 +189,12 @@ pub fn parse_to_heredoc_with_flags<'a>(
                 )
                 .map_err(|error| error.within(input, &content))?;
             }
-            Expr::HeredocInterpolation(content, closes_blocks)
+            // A body that does not parse is reported where it compiles.
+            let body = crate::parser::interpolate_heredoc_content(&content)
+                .ok()
+                .map(Box::new);
+            note_heredoc_body(&content);
+            Expr::HeredocInterpolation(content, closes_blocks, body)
         } else if flags.has_interpolation() || flags.words || flags.backslash {
             // Use flags-based processing for heredoc with adverbs
             process_content_with_flags(&content, flags)
@@ -205,6 +211,12 @@ pub fn parse_to_heredoc_with_flags<'a>(
             // `Q:to/.../` is verbatim: no interpolation, no escape processing.
             Expr::Literal(literal_str(content))
         };
+
+        if let Expr::Literal(lit) = &expr
+            && let crate::ast::LitView::Str(text) = lit.view()
+        {
+            note_heredoc_body(text);
+        }
 
         // Apply word splitting if :w
         let expr = if flags.words {

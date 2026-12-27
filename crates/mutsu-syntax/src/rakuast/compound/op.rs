@@ -380,6 +380,18 @@ pub fn short_circuit_test(keep: ShortCircuitKeep, lhs: Expr) -> (Expr, bool) {
     }
 }
 
+/// The name `target` is stored under when it is a plain `$`, `@` or `%`
+/// variable, as `Expr::AssignExpr` takes it.
+// Cost: O(n), n = length of the name.
+pub fn plain_variable_name(target: &Expr) -> Option<String> {
+    match target {
+        Expr::Var(name) => Some(name.clone()),
+        Expr::ArrayVar(name) => Some(format!("@{name}")),
+        Expr::HashVar(name) => Some(format!("%{name}")),
+        _ => None,
+    }
+}
+
 /// Build `$x //= v` / `$x ||= v` / `$x &&= v` as a real short circuit that does
 /// NOT store when the current value is kept.
 ///
@@ -393,8 +405,11 @@ pub fn short_circuit_test(keep: ShortCircuitKeep, lhs: Expr) -> (Expr, bool) {
 /// error instead of letting the outer metaop fail on the returned value
 /// (roast S03-metaops/misc.t "failure modes").
 ///
-/// Only plain named scalar targets take this shape; subscript/attribute targets
-/// keep the flat desugar (they have their own lvalue machinery).
+/// Only plain named variables take this shape; subscript/attribute targets
+/// keep the flat desugar (they have their own lvalue machinery). An `@` or `%`
+/// variable is its own container, so it is the answer that keeps it: `//=` of
+/// an `is Map` variable stores nothing and so refuses nothing.
+// Cost: O(n), n = size of `lhs` and `rhs`.
 pub fn short_circuit_compound_assign_expr(
     name: &str,
     lhs: Expr,
@@ -407,6 +422,7 @@ pub fn short_circuit_compound_assign_expr(
         TMP_INDEX_COUNTER.fetch_add(1, Ordering::Relaxed)
     );
     let tmp_var = Expr::Var(tmp_name.clone());
+    let aggregate = name.starts_with(['@', '%']).then(|| lhs.clone());
     // Evaluate the LHS exactly once into a temp, then test the temp.
     let (test, true_means_keep) = short_circuit_test(keep, tmp_var.clone());
     let cond = Expr::desugar_block(vec![
@@ -447,14 +463,17 @@ pub fn short_circuit_compound_assign_expr(
     // into the RO error. Both roast S03-metaops/misc.t subtests
     // ("cover metaop call simplification optimization" and "failure modes")
     // pin exactly this split.
-    let keep_value = Expr::Ternary {
-        cond: Box::new(Expr::Call {
-            name: Symbol::intern("__mutsu_var_has_container"),
-            args: vec![Expr::Literal(crate::ast::Literal::str(name.to_string()))],
-            listop: false,
-        }),
-        then_expr: Box::new(Expr::Var(name.to_string())),
-        else_expr: Box::new(Expr::desugar_block(vec![Stmt::Expr(tmp_var)])),
+    let keep_value = match &aggregate {
+        Some(variable) => variable.clone(),
+        None => Expr::Ternary {
+            cond: Box::new(Expr::Call {
+                name: Symbol::intern("__mutsu_var_has_container"),
+                args: vec![Expr::Literal(crate::ast::Literal::str(name.to_string()))],
+                listop: false,
+            }),
+            then_expr: Box::new(Expr::Var(name.to_string())),
+            else_expr: Box::new(Expr::desugar_block(vec![Stmt::Expr(tmp_var)])),
+        },
     };
     let kept = keep.answer(keep_value);
     let (then_expr, else_expr) = if true_means_keep {

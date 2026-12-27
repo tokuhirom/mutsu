@@ -189,6 +189,17 @@ pub fn word_logical_after_pair(input: &str, seed: Expr) -> PResult<'_, Expr> {
     chain.climb(input, input, seed, i32::MIN)
 }
 
+/// Comma lists joined by the word logicals that are tighter than `level`.
+// Cost: O(n), n = length of the expression.
+pub(super) fn word_logicals_tighter_than(input: &str, level: i32) -> PResult<'_, Expr> {
+    let chain = WordChain {
+        mode: None,
+        operand: &wl_operand,
+    };
+    let (rest, first) = wl_operand(input)?;
+    chain.climb(input, rest, first, level + 1)
+}
+
 /// One operand of [`word_logical_after_pair`]: a conditional, or a pair of them.
 // Cost: O(n), n = length of the operand.
 fn pair_operand(input: &str) -> PResult<'_, Expr> {

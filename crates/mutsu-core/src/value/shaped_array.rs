@@ -9,7 +9,7 @@ use super::{ArrayKind, Value, ValueView};
 /// A shaped array is one explicitly created as multidimensional via `:shape`.
 pub fn is_shaped_array(value: &Value) -> bool {
     if let ValueView::Array(_, kind) = value.view()
-        && kind == ArrayKind::Shaped
+        && kind.is_shaped()
     {
         return true;
     }
@@ -31,7 +31,7 @@ pub fn shaped_array_shape(value: &Value) -> Option<Vec<usize>> {
         return None;
     };
     // Only arrays explicitly created as shaped can be shaped
-    if kind != ArrayKind::Shaped {
+    if !kind.is_shaped() {
         return None;
     }
 
@@ -178,7 +178,10 @@ pub fn copy_shaped_rows(value: &Value, top_is_view: bool) -> Value {
     };
     let mut data = (**items).clone();
     for item in data.live_mut().iter_mut() {
-        if matches!(item.view(), ValueView::Array(_, ArrayKind::Shaped)) {
+        if matches!(
+            item.view(),
+            ValueView::Array(_, ArrayKind::Shaped | ArrayKind::ItemShaped)
+        ) {
             *item = copy_shaped_rows(item, true);
         } else if matches!(item.view(), ValueView::ContainerRef(_)) {
             // A bound element is a cell shared with the source; the copy

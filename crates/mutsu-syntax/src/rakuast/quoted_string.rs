@@ -165,7 +165,7 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Expr, Parse
             return Err(unsupported(node));
         };
         // The count is not kept; one closed block is what the field records.
-        return Ok(Expr::HeredocInterpolation(content.to_string(), 1));
+        return Ok(Expr::HeredocInterpolation(content.to_string(), 1, None));
     }
     if let Some(literal) = crate::rakuast::nf_quote::lower(node) {
         return literal;
@@ -176,6 +176,18 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Expr, Parse
         .any(|field| field.name == Some("processors"))
     {
         let processors = list_field(node, "processors")?;
+        // `heredoc` removes the margin, which the node's text no longer has.
+        if processors.iter().any(|p| p.as_str() == Some("heredoc")) {
+            let mut plain = node.clone();
+            for field in &mut plain.fields {
+                if let RakuAstFieldValue::List(processors) = &mut field.value
+                    && field.name == Some("processors")
+                {
+                    processors.retain(|p| p.as_str() != Some("heredoc"));
+                }
+            }
+            return lower(names, &plain);
+        }
         let first = processors.first().and_then(Item::as_str);
         if matches!(first, Some("format" | "exec")) {
             let wrap = if first == Some("exec") {

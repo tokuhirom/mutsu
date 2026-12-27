@@ -9,6 +9,7 @@
 
 pub mod arg_purity;
 pub mod assertion_scan;
+pub mod branch_modes;
 pub mod build;
 pub mod case_runs;
 pub mod code_interp;

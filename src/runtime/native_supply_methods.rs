@@ -4,10 +4,10 @@ use crate::value::AttrMap;
 use crate::value::ValueView;
 
 /// How a `whenever` QUIT phaser handled (or did not handle) an exception.
-#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum QuitOutcome {
-    /// Nothing matched / it rethrew — the quit propagates downstream.
-    Unhandled,
+    /// Nothing matched, or it threw: the quit propagates downstream with this
+    /// exception.
+    Unhandled(Value),
     /// Matched, but did not call `done`; the caller completes the supply.
     Handled,
     /// Called `done`, which already completed the supply via the emitter.
@@ -331,7 +331,8 @@ impl Interpreter {
 
     /// Run a single `whenever` QUIT phaser body with `reason` bound as `$_`,
     /// reporting how it handled the exception:
-    /// - `Unhandled`: nothing matched / it rethrew — the quit propagates.
+    /// - `Unhandled`: nothing matched, or the phaser threw: the quit goes on
+    ///   with the exception it carries.
     /// - `Handled`: a `when`/`default` matched (or `succeed`) but it did not
     ///   call `done`, so the caller still completes the supply with done.
     /// - `HandledViaDone`: it called `done`, which rewrites to
@@ -347,7 +348,7 @@ impl Interpreter {
         // Per-thread, not per-process: the phaser body runs synchronously here,
         // so only a `done` raised on this thread can be its doing.
         let done_before = thread_supplier_done_count();
-        let result = self.call_sub_value(quit_cb, vec![reason]);
+        let result = self.call_sub_value(quit_cb, vec![reason.clone()]);
         let matched = self.topic_state.when_matched();
         self.topic_state.set_when_matched(saved_when);
         // If the phaser called `done` (it ran `$emitter.done()`), the supply
@@ -359,9 +360,14 @@ impl Interpreter {
         }
         match result {
             Ok(_) if matched => QuitOutcome::Handled,
-            Ok(_) => QuitOutcome::Unhandled,
+            Ok(_) => QuitOutcome::Unhandled(reason),
             Err(err) if err.is_react_done() || err.is_succeed() => QuitOutcome::Handled,
-            Err(_) => QuitOutcome::Unhandled,
+            Err(err) => QuitOutcome::Unhandled(
+                err.exception
+                    .as_deref()
+                    .cloned()
+                    .unwrap_or_else(|| Value::str(err.message.to_string())),
+            ),
         }
     }
 }

@@ -25,7 +25,7 @@ impl Interpreter {
         // .raku/.perl on native typed shaped array (e.g. array[int])
         if matches!(
                 target.view(),
-                ValueView::Array(_, crate::value::ArrayKind::Shaped)
+                ValueView::Array(_, crate::value::ArrayKind::Shaped | crate::value::ArrayKind::ItemShaped)
             )
             && let Some(info) = self.types.container_type_metadata(target)
             && info.value_type != "Any"
@@ -76,12 +76,12 @@ impl Interpreter {
                 items.iter().map(render_data).collect::<Vec<_>>().join(", ")
             };
             return Some(Ok(Value::str(format!(
-                "{}.new(:shape({}), {})",
-                type_prefix, shape_str, data
+                "{type_prefix}.new(:shape({shape_str}), {data}){}",
+                crate::builtins::methods_0arg::raku_repr::shaped_item_suffix(target)
             ))));
         }
         // .raku/.perl on constrained regular Array (e.g. Array[Int])
-        if matches!(target.view(), ValueView::Array(_, kind) if kind != crate::value::ArrayKind::Shaped)
+        if matches!(target.view(), ValueView::Array(_, kind) if !kind.is_shaped())
             && let Some(info) = self.types.container_type_metadata(target)
             && info.value_type != "Any"
             && info.value_type != "Mu"

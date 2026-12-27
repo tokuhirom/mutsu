@@ -220,6 +220,7 @@ pub(in crate::parser::stmt) fn constant_decl(input: &str) -> PResult<'_, Stmt> {
         let what = if bound { "binding" } else { "initializer" };
         let (rest, expr) = parse_feed_operand(rest)
             .map_err(|err| super::my_decl_assign::unreadable_value(what, err, expr_input))?;
+        crate::parser::heredoc_timing::check_constant(expr_input, rest, &expr)?;
         // `constant TAGS = |(:a, :b)`: the tags an `is export(TAGS)` names,
         // read from the colon pairs as written, before a parse-time run puts
         // their value in the expression's place.

@@ -678,6 +678,9 @@ fn unmodified_phaser(input: &str, as_term: bool) -> PResult<'_, (bool, Stmt)> {
     {
         return Ok((rest, (bare, Stmt::Expr(Expr::Literal(v)))));
     }
+    if kind == PhaserKind::Begin {
+        crate::parser::heredoc_timing::check_begin(input, rest, &body)?;
+    }
     // A unit-level `BEGIN` may run now, as on rakudo (ADR-17558 slice 5).
     let mut ran_left = None;
     if kind == PhaserKind::Begin {

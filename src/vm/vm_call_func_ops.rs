@@ -2326,7 +2326,7 @@ impl Interpreter {
         // `arg_sources` -- re-check length here (mirrors the pre-ADR-0054
         // guard) rather than in `spread_call_args_by_syntax`, which aligns
         // against the pre-sanitize argument list.
-        let arg_sources = if arg_sources.as_ref().is_some_and(|s| s.len() != args.len()) {
+        let mut arg_sources = if arg_sources.as_ref().is_some_and(|s| s.len() != args.len()) {
             None
         } else {
             arg_sources
@@ -2450,6 +2450,7 @@ impl Interpreter {
             } else {
                 false
             };
+            self.pass_containers_to_method_object(code, &target, &mut args, &mut arg_sources);
             let site = super::vm_closure_dispatch::TopicArgSite {
                 bare: call.bare_args,
                 bare_slurpy,

@@ -132,6 +132,7 @@ fn anon_regex_value(
         let name = declaration_region[word.len()..].trim_start();
         declaration_error(error, body_region, after, word, name)
     })?;
+    crate::parser::primary::regex::solitary_modifier::refuse_in_declaration(body_region, after)?;
     let raw_body = folded_body.as_str();
     let unit_base =
         crate::parser::primary::fragment_attempts::unit_offset_of_copy(body_source, &source);

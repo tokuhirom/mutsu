@@ -229,6 +229,40 @@ fn push_or_append(
     Ok(result)
 }
 
+/// The Array that a new key of a hash of `array_type` elements gets for the
+/// pushed `value`: `.append` takes the elements of an Array value.
+// Cost: O(n) element type checks, n = elements of the result.
+fn pushed_array(
+    interp: &mut Interpreter,
+    array_type: &str,
+    value: &Value,
+    is_push: bool,
+) -> Result<Value, RuntimeError> {
+    let items = match value.view() {
+        ValueView::Array(items, ..) if !is_push => items.to_vec(),
+        _ => vec![value.clone()],
+    };
+    let element_type = array_type
+        .strip_prefix("Array[")
+        .and_then(|rest| rest.strip_suffix(']'));
+    let Some(element_type) = element_type else {
+        return Ok(Value::real_array(items));
+    };
+    for item in &items {
+        if !interp.declared_type_accepts(element_type, item)? {
+            return Err(interp.type_check_element_failure("", element_type, item));
+        }
+    }
+    Ok(interp.tag_container_metadata(
+        Value::real_array(items),
+        crate::runtime::ContainerTypeInfo {
+            value_type: element_type.to_string(),
+            key_type: None,
+            declared_type: None,
+        },
+    ))
+}
+
 /// The typed / object-hash arm: type-check each pushed key against the key
 /// constraint and each value against the element type, and reject a push that
 /// would turn a scalar-typed value into an array (a repeated key).
@@ -291,6 +325,23 @@ fn typed_push(
             })
             .collect()
     };
+    // A new key of a hash of Arrays takes an Array of the pushed value
+    // (`my Array %h; %h.push("a" => 5)`).
+    if let Some(vc) = &value_constraint
+        && (vc == "Array" || vc.starts_with("Array["))
+    {
+        let mut named: std::collections::HashSet<String> = std::collections::HashSet::new();
+        for (i, (k, v)) in kv_pairs.iter_mut().enumerate() {
+            let stored_key = if is_object_hash {
+                crate::runtime::utils::value_which_key(k)
+            } else {
+                k.to_string_value()
+            };
+            if existing[i].is_none() && named.insert(stored_key) {
+                *v = pushed_array(interp, vc, v, is_push)?;
+            }
+        }
+    }
     // What a key that an earlier pair named will hold by then.
     let mut pushed: ValueMap = ValueMap::default();
     for (i, (k, v)) in kv_pairs.iter().enumerate() {

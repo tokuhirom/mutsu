@@ -278,7 +278,8 @@ impl Interpreter {
                 }
                 if crate::builtins::fmt_joinable_target(target) {
                     let items: Vec<Value> = match target.as_list_items() {
-                        Some(inner) => inner.to_vec(),
+                        // An element is formatted by its value, whatever cell holds it.
+                        Some(inner) => inner.iter().map(Value::deref_container).collect(),
                         None => crate::runtime::utils::value_to_list_for_receiver(target),
                     };
                     let mut parts = Vec::with_capacity(items.len());

@@ -130,6 +130,7 @@ pub fn register_rakuast_user_sub_binding(stmt: &crate::ast::Stmt) {
 }
 pub mod forward_code_vars;
 pub mod helpers;
+mod heredoc_timing;
 pub use helpers::split_angle_words;
 pub mod infix_stopper;
 pub mod later_vars;
@@ -658,7 +659,8 @@ pub use stmt::sub::is_builtin_param_trait;
 /// Descend a feed chain to its textually-leftmost operand slot — for splitting a
 /// declaration/assignment that binds tighter than the feed.
 pub use expr::precedence::{
-    feed_leftmost_operand_mut, lift_feed_in_list, lift_loose_infixes, list_or_feed,
+    feed_leftmost_operand_mut, lift_declared_infixes, lift_feed_in_list, lift_loose_infixes,
+    list_or_feed,
 };
 
 pub use stmt::decl::{
