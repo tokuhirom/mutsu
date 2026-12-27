@@ -4358,15 +4358,8 @@ impl Compiler {
                     // A `my package` is stored under its declaration's own name
                     // (`Name\0<decl_id>`), as a `my class` is: two declarations of
                     // one name keep separate stashes (#17477).
-                    // `EXPORT` / `EXPORTHOW` (and their tags) are found by name
-                    // by the export machinery, so they keep it.
-                    // A qualified name (`my package My::Package`) is looked up
-                    // segment by segment, which a storage name would break.
-                    let export_stash = matches!(
-                        name.resolve().split("::").next(),
-                        Some("EXPORT" | "EXPORTHOW")
-                    ) || crate::qualified::is_qualified_str(name.as_str());
-                    let qualified_name = if *is_my && *decl_id != 0 && !export_stash {
+                    let own_name = Self::keeps_package_name(name.as_str());
+                    let qualified_name = if *is_my && *decl_id != 0 && !own_name {
                         format!("{qualified_name}\u{0}{decl_id}")
                     } else {
                         qualified_name
@@ -5523,6 +5516,7 @@ impl Compiler {
                     self.code.my_declared_sym.insert(sym);
                     self.code.my_declared_enum_sym.insert(sym);
                     self.hide_term(variant);
+                    self.record_block_enum_key_decl(variant);
                 }
                 let idx = self.code.add_stmt(self.with_known_enum_values(stmt));
                 self.code.emit(OpCode::RegisterEnum(idx));

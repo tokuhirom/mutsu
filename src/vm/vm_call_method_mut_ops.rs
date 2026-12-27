@@ -1505,7 +1505,16 @@ impl Interpreter {
                 // array reified, an undefined one vivified, a user method of the
                 // same name on an instance already answered.
                 if modifier.is_none() {
-                    let holder = self.receiver_to_vivify(code, target_slot, target_name, method);
+                    // A container that is there already has nothing to vivify: the
+                    // element is bound to the caller's variable, which only a
+                    // place made of the binding knows.
+                    let holder = if crate::builtins::method_table::binds_argument_source(method)
+                        && matches!(target.view(), ValueView::Hash(..) | ValueView::Array(..))
+                    {
+                        None
+                    } else {
+                        self.receiver_to_vivify(code, target_slot, target_name, method)
+                    };
                     let mut place = match &holder {
                         Some(cell) => {
                             crate::builtins::method_table::ReceiverPlace::cell(cell, &target)

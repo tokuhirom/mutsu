@@ -58,10 +58,14 @@ impl Compiler {
     /// constant is set when the program is compiled, whether or not its body
     /// ever runs. Only an initializer the compiler or the prologue evaluated is handled
     /// here; any other one still runs where it is written.
-    // Cost: O(n), n = size of `stmts`.
+    // Cost: O(n + c²), n = size of `stmts`, c = names of such constants.
     pub(super) fn publish_nested_constants(&mut self, stmts: &[Stmt]) {
         // A type of the unit's own by that name is what the unit reads.
         let types = super::body_scans::declared_type_names(stmts);
+        // Two bodies may each declare a constant of the same name: the package
+        // keeps the later one, as if set once.
+        let mut published: Vec<(String, Value)> = Vec::new();
+        let own = super::body_scans::own_constant_names(stmts);
         for decl in super::body_scans::nested_constants(stmts) {
             let Stmt::VarDecl {
                 name,
@@ -76,6 +80,7 @@ impl Compiler {
             // A name the setting has too is the setting's outside the body.
             if name.starts_with(['@', '%', '&'])
                 || types.contains(name.as_str())
+                || own.contains(name.as_str())
                 || crate::ast::core_named_type::is_core_type_name(name)
                 || mutsu_syntax::rakuast::frontend::is_setting_term(name)
                 || matches!(name.as_str(), "X" | "CX" | "Metamodel" | "Rakudo")
@@ -104,6 +109,12 @@ impl Compiler {
                 },
             };
             self.note_published_constant(name);
+            match published.iter_mut().find(|(name, _)| *name == qualified) {
+                Some((_, earlier)) => *earlier = value,
+                None => published.push((qualified, value)),
+            }
+        }
+        for (qualified, value) in published {
             let value_idx = self.code.add_constant(value);
             self.code.emit(OpCode::LoadConst(value_idx));
             self.publish_constant(qualified);

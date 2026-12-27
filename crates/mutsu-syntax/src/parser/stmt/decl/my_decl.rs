@@ -63,6 +63,11 @@ pub(in crate::parser::stmt) fn my_decl(input: &str) -> PResult<'_, Stmt> {
             "statement (postfix operator on declarator requires expression context)",
         ));
     }
+    // `my method m() { ... }(5)` calls the method on the spot: the declaration
+    // is a term too, and the brackets are its postfix.
+    if rest.starts_with('(') && matches!(&stmt, Stmt::MethodDecl { .. }) {
+        return Err(PError::expected("statement end after a method declaration"));
+    }
     // A declaration with no initializer is a term, so an infix after it
     // applies to the declared variable: `my $*dyn //* 42` (Operator::DynvarOr),
     // `my $x // 5`, `my $s ?? 1 !! 2`. Leave the statement to the expression
