@@ -1241,7 +1241,7 @@ fn scan_module_source(source: &str, path: &str) -> ModuleScanResult {
     // scope, which is what the dominant `UNIT::`-grep idiom exports verbatim
     // (ADR-0087).
     let mut hook_type_keys = Vec::new();
-    let mut hook_native_named_types = Vec::new();
+    let mut hook_native_named_types = decls.native_named_types;
     let mut hook_reexport_type_keys = Vec::new();
     let hook_value_keys = if declares_export_hook {
         collect_export_hook_value_keys(&stmts)

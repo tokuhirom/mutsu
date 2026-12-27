@@ -722,7 +722,9 @@ impl Interpreter {
             return true;
         }
         let root = base.split(['[', ' ']).next().unwrap_or(base);
-        if self.types.registry().subsets.contains_key(root) {
+        if self.types.registry().subsets.contains_key(root)
+            || self.types.core_type_name_is_imported(root)
+        {
             return true;
         }
         // A `constant` bound to a value and written where a type goes
@@ -871,7 +873,7 @@ impl Interpreter {
             for def in &overloads {
                 if def.is_multi {
                     any_multi = true;
-                    multi_native |= crate::runtime::has_native_positional_param(def);
+                    multi_native |= crate::runtime::has_native_positional_param(&self.types, def);
                 }
                 for pd in def.param_defs.iter() {
                     if pd.where_constraint.is_some() || pd.literal_value.is_some() {

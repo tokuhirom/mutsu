@@ -3198,8 +3198,13 @@ pub enum Stmt {
     /// a `next` that targets this loop, per `label`) and then `exit_ph`, and
     /// re-raises the signal. Both lists are copies of phaser bodies that also
     /// stay in the tree on the loop's normal-completion path.
+    ///
+    /// `body_handles`: the loop body has a `CATCH` or a `CONTROL` of its own.
+    /// An iteration it ends is over like any other, so `next_ph` runs, after
+    /// `exit_ph`.
     LoopExitGuard {
         label: Option<String>,
+        body_handles: bool,
         next_ph: Vec<Stmt>,
         exit_ph: Vec<Stmt>,
     },

@@ -7998,11 +7998,12 @@ impl Interpreter {
                 exit_start,
                 end,
                 label,
+                body_handles,
             } => {
                 self.exec_loop_exit_guard_op(
                     code,
                     (*body_end, *exit_start, *end),
-                    label,
+                    (label, *body_handles),
                     ip,
                     compiled_fns,
                 )?;

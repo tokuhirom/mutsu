@@ -67,11 +67,11 @@ impl Interpreter {
                 super::resolution_map_grep::push_map_value(result, val);
                 Ok(MapItemFlow::Continue)
             }
-            Err(e) if e.is_next() => {
+            Err(e) if e.is_own_next() => {
                 writeback(self);
                 Ok(MapItemFlow::Continue)
             }
-            Err(e) if e.is_last() => {
+            Err(e) if e.is_own_last() => {
                 writeback(self);
                 self.async_state.map_grep_last_depth =
                     Some(crate::runtime::loop_handler_depth::loop_handler_depth());

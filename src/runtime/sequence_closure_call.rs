@@ -162,7 +162,7 @@ fn sequence_step_result(
     match result {
         Ok(v) => Ok(Some(v.into_deref())),
         Err(e) if e.is_value_exit() => Ok(e.return_value.map(Value::into_deref)),
-        Err(e) if e.is_last() => Ok(None),
+        Err(e) if e.is_own_last() => Ok(None),
         Err(_e) if suppress_generator_error => Ok(None),
         Err(e) => Err(e),
     }

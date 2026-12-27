@@ -58,6 +58,7 @@ pub fn walk_stmt<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, s: &'ast Stmt) {
         Stmt::NestedTypeShells(_) | Stmt::UndeclaredRoutine(_) => {}
         Stmt::LoopExitGuard {
             label: _,
+            body_handles: _,
             next_ph,
             exit_ph,
         } => {

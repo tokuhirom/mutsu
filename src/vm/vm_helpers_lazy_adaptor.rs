@@ -323,7 +323,7 @@ impl Interpreter {
             Ok(step) => step,
             Err(e) => {
                 // A callback may end the sequence (`last`) like it does a map.
-                if e.is_last() {
+                if e.is_own_last() {
                     spec.done = true;
                     return Ok(());
                 }
@@ -476,7 +476,7 @@ impl Interpreter {
                     return match verdict {
                         Ok(true) => Ok(one(vec![Value::array(args)], next)),
                         Ok(false) => Ok(one(Vec::new(), next)),
-                        Err(e) if e.is_next() => Ok(one(Vec::new(), next)),
+                        Err(e) if e.is_own_next() => Ok(one(Vec::new(), next)),
                         Err(e) => Err(e),
                     };
                 }
@@ -495,7 +495,7 @@ impl Interpreter {
                         },
                         next,
                     )),
-                    Err(e) if e.is_next() => Ok(one(Vec::new(), next)),
+                    Err(e) if e.is_own_next() => Ok(one(Vec::new(), next)),
                     Err(e) => Err(e),
                 }
             }
@@ -586,8 +586,8 @@ impl Interpreter {
                         *acc = Some(new_acc);
                         Ok(one(vec![prev], idx + 1))
                     }
-                    Err(e) if e.is_last() => Ok(AdaptorStep::finished(idx + 1)),
-                    Err(e) if e.is_next() => {
+                    Err(e) if e.is_own_last() => Ok(AdaptorStep::finished(idx + 1)),
+                    Err(e) if e.is_own_next() => {
                         *acc = Some(prev);
                         Ok(one(Vec::new(), idx + 1))
                     }
