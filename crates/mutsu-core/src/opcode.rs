@@ -7070,6 +7070,11 @@ pub struct EvalScope {
     /// The terms among [`Self::names`] that name a type there, sorted: an
     /// imported role, a `constant` of a type (`Compiler::bareword_names_type`).
     pub type_terms: Vec<String>,
+    /// The words that name a type there which hides a sigilless term of an
+    /// outer scope, sorted (`Compiler::types_over_terms`).
+    pub types_over_terms: Vec<String>,
+    /// As `CompiledCode::constants_over_terms`, there.
+    pub constants_over_terms: Vec<(String, String)>,
     /// The native types' names (`int8`) that mean a type of the program's own
     /// there, sorted (`Compiler::own_native_named_types`).
     pub own_native_names: Vec<String>,
@@ -9930,6 +9935,10 @@ pub struct CompiledCode {
     /// not as terms holding a value: `Pointer[$_]` parameterizes the type
     /// (#23159).
     pub type_term_names: std::collections::HashSet<String>,
+    /// `(word, qualified name)` of each `our` constant of a package or type
+    /// body around this closure that hides a sigilless term of an outer scope,
+    /// sorted. A recompile of the body finds the outer term by the word.
+    pub constants_over_terms: Vec<(String, String)>,
     /// For each scope this chunk calls `EVAL` in, the sorted names of the
     /// lexicals the static scopes around the call declare, including those
     /// declared later in the source (#10511):
@@ -11531,6 +11540,7 @@ impl CompiledCode {
             captures_own_declaration: Vec::new(),
             outer_code_var_names: std::collections::HashSet::new(),
             type_term_names: std::collections::HashSet::new(),
+            constants_over_terms: Vec::new(),
             eval_scopes: Vec::new(),
             eval_routine_scoped_names: Vec::new(),
             unscoped_amp_reads: Vec::new(),

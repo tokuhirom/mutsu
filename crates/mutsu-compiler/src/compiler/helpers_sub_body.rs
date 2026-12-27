@@ -2253,6 +2253,7 @@ impl Compiler {
         // module's same-named file-scope ones, as a nested `sub` does (#17466).
         sub_compiler.record_routine_scoped_free();
         sub_compiler.record_type_term_reads();
+        sub_compiler.code.constants_over_terms = sub_compiler.constants_over_terms();
         // Promote read-only plain-lexical free variables to index-based upvalues.
         // Closure-only (this path compiles anonymous closures/blocks); named subs
         // and the top-level program never get an upvalue array at runtime.

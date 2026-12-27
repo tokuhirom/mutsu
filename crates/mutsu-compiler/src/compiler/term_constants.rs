@@ -198,6 +198,34 @@ impl Compiler {
         }
     }
 
+    /// The words read as [`Self::types_over_terms`] here, sorted.
+    // Cost: O(n log n), n = such words.
+    pub(super) fn words_of_types_over_terms(&self) -> Vec<String> {
+        let shadows = &self.lexical_type_shadows;
+        let words = self.types_over_terms.intersection(shadows);
+        let nearer_term = |word: &String| {
+            self.sigilless_locals.contains(word)
+                || self.enclosing_sigilless.contains(word)
+                || self.constant_vars_in_scope.contains(word)
+        };
+        let mut words: Vec<String> = words.filter(|word| !nearer_term(word)).cloned().collect();
+        words.sort_unstable();
+        words
+    }
+
+    /// Compile the unit of an `EVAL` where `words` name types that hide the
+    /// terms of the same spelling ([`Self::words_of_types_over_terms`]). Called
+    /// behind the seeding of those terms.
+    // Cost: O(n), n = `words`.
+    pub fn seed_types_over_terms(&mut self, words: &[String]) {
+        for word in words {
+            self.eval_outer_term_names.remove(word);
+            self.enclosing_sigilless.remove(word);
+            self.types_over_terms.insert(word.clone());
+            self.lexical_type_shadows.insert(word.clone());
+        }
+    }
+
     /// Whether the innermost scope declares the sigilless variable `name`
     /// itself, by no import. Only an `our \x` can stand beside a type `x` of its
     /// scope, and is what the word `x` means there.
@@ -226,10 +254,10 @@ impl Compiler {
 
     /// [`Self::shadow_constant_with_lexical_type`] for a type declared with
     /// `my` (`lexical`) or for its package. The latter leaves an imported name
-    /// alone: the signatures of the block name the imported type by it.
+    /// alone in `GLOBAL`, where the run time finds the import by it.
     // Cost: O(|name|).
     pub(super) fn shadow_term_with_type(&mut self, name: &str, lexical: bool) {
-        if lexical || !self.names_imported_term(name) {
+        if lexical || self.current_package != "GLOBAL" || !self.names_imported_term(name) {
             self.shadow_constant_with_lexical_type(name);
         }
     }

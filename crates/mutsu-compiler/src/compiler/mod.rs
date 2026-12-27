@@ -4325,7 +4325,7 @@ impl Compiler {
         sub.topic_is_outer |= self.topic_is_outer;
         sub.in_eval_lineage |= self.in_eval_lineage;
         sub.outside_eval_names.clone_from(&self.outside_eval_names);
-        sub.type_body_constants = self.visible_type_body_constants();
+        sub.type_body_constants = self.type_body_constants_of_chunk();
         self.inherit_imported_terms(sub);
         sub.outer_write_names = std::sync::Arc::clone(&self.outer_write_names);
         sub.caller_scope_names = std::sync::Arc::clone(&self.caller_scope_names);

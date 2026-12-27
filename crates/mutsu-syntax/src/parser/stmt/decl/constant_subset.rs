@@ -427,6 +427,7 @@ pub(super) fn subset_decl_scoped(input: &str, is_my: bool) -> PResult<'_, Stmt> 
     let name_start = rest;
     let (rest, name) = crate::parser::stmt::sub::declared_or_known_name(rest)?;
     crate::parser::stmt::class::refuse_pseudo_package(&name, "subset name")?;
+    let is_my = is_my || super::super::simple::hides_used_type(&name);
     let mut spans = crate::ast::parsed::TypeDeclSpans {
         name: crate::parser::primary::source_span(name_start, rest),
         ..Default::default()

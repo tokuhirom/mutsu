@@ -36,6 +36,12 @@ impl Interpreter {
             [OpCode::GetBareWord(name_idx, _)] => {
                 self.smartmatch_rhs_word_type(code, *name_idx, None)
             }
+            // The word of a type that hides a term of the name.
+            [op @ OpCode::GetGlobal(..)] if let Some(name_idx) = op.type_name_const() => {
+                let sym = code.const_sym(name_idx);
+                let bound = self.env().get_sym(sym)?.deref_container();
+                matches!(bound.view(), ValueView::Package(_)).then_some(bound)
+            }
             // A type name the compiler resolved to a lexical term (an
             // imported `CArray`): reading it runs no code.
             [OpCode::GetGlobal(name_idx, _)]
