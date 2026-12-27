@@ -289,7 +289,9 @@ pub(crate) fn begin_body_core_names(
             return refused(format!("a regex calls {name}, a token of a scope around it"));
         }
         // One of the unit's own is declared in the prologue.
-        if matches!(kind, NameKind::Regex) && crate::parser::unit_declares_name(name) {
+        if matches!(kind, NameKind::Regex)
+            && (reach.unit_names.token(name) || crate::parser::unit_declares_name(name))
+        {
             return refused(format!("a regex calls {name}, which the unit declares"));
         }
         if own_subs.contains(name)
