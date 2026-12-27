@@ -704,7 +704,8 @@ fn extrema_by_args(args: Vec<Value>) -> Vec<Value> {
     let first = if matches!(
         first.view(),
         ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. }
-    ) {
+    ) || Interpreter::is_regex_like_value(&first)
+    {
         Value::pair("by".to_string(), first)
     } else {
         first
