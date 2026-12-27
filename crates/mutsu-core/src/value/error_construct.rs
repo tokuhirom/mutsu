@@ -75,6 +75,14 @@ impl RuntimeError {
         )
     }
 
+    /// What a Rational with a zero denominator dies with when `method` (`Int`,
+    /// `floor`) needs its whole part.
+    // Cost: O(1).
+    pub fn rational_method_divide_by_zero(method: &str) -> Self {
+        let details = format!("when calling .{method} on Rational");
+        Self::numeric_divide_by_zero_build(None, None, Some(&details))
+    }
+
     /// What `$real.round(0)` dies with. Rakudo rounds `$real / $scale`: a zero
     /// scale makes a zero-denominator Rational whose `.floor` fails, or, as
     /// soon as a `Num` or a `Complex` takes part (`numerator`), a division that
@@ -118,8 +126,12 @@ impl RuntimeError {
             attrs.insert("details".to_string(), Value::str_from(d));
         }
         attrs.insert("message".to_string(), Value::str_from(&msg));
-        if let Some(n) = numerator {
-            attrs.insert("numerator".to_string(), n);
+        attrs.extend(numerator.map(|n| ("numerator".to_string(), n)));
+        // The attributes nothing was given for hold their default.
+        for name in ["using", "details", "numerator"] {
+            attrs
+                .entry(name.to_string())
+                .or_insert_with(|| Value::package(crate::sym!("Any")));
         }
         let ex = Value::make_instance(crate::sym!("X::Numeric::DivideByZero"), attrs);
         // Use the descriptive message (not the bare type name) so an uncaught
@@ -169,17 +181,9 @@ impl RuntimeError {
 
     /// Create a Failure value wrapping an X::Numeric::DivideByZero exception
     /// for a method call on a zero-denominator Rational (e.g. `.floor`, `.Int`).
-    pub fn divide_by_zero_failure_for_method(method: &str, type_name: &str) -> Value {
-        let mut attrs = HashMap::new();
-        let msg = format!(
-            "Attempt to divide by zero when calling .{} on {}",
-            method, type_name
-        );
-        attrs.insert("message".to_string(), Value::str_from(&msg));
-        let ex = Value::make_instance(crate::sym!("X::Numeric::DivideByZero"), attrs);
-        let mut failure_attrs = HashMap::new();
-        failure_attrs.insert("exception".to_string(), ex);
-        crate::value::failure_class::new_failure(failure_attrs)
+    // Cost: O(1).
+    pub fn divide_by_zero_failure_for_method(method: &str) -> Value {
+        Self::rational_method_divide_by_zero(method).into_new_failure()
     }
 
     /// Create a Failure value wrapping an X::Numeric::DivideByZero exception.
@@ -187,9 +191,14 @@ impl RuntimeError {
     /// instead of throwing immediately.
     // Cost: O(n), n = chars of the numerator.
     pub fn divide_by_zero_failure(numerator: Option<Value>, using: Option<&str>) -> Value {
-        let error = Self::numeric_divide_by_zero_build(numerator, using, None);
+        Self::numeric_divide_by_zero_build(numerator, using, None).into_new_failure()
+    }
+
+    /// The Failure that holds this error's typed exception.
+    // Cost: O(1).
+    fn into_new_failure(self) -> Value {
         let mut attrs = HashMap::new();
-        if let Some(exception) = error.exception {
+        if let Some(exception) = self.exception {
             attrs.insert("exception".to_string(), *exception);
         }
         crate::value::failure_class::new_failure(attrs)

@@ -208,7 +208,9 @@ fn strip_prose(source: &str) -> String {
     let mut in_delimited_pod: Option<String> = None;
     // Inside an abbreviated/`=for` Pod block, which runs to the next blank line.
     let mut in_pod_paragraph = false;
-    for line in source.lines() {
+    // Everything after `=finish` is the `$=finish` data section, not code at all.
+    let (code, _) = crate::parser::unit_layout::split(source);
+    for line in code.lines() {
         let trimmed = line.trim_start();
         if let Some(name) = &in_delimited_pod {
             if let Some(rest) = trimmed.strip_prefix("=end")
@@ -232,10 +234,6 @@ fn strip_prose(source: &str) -> String {
                 // not part of what `=end` repeats.
                 let name = rest.split_whitespace().next().unwrap_or_default();
                 in_delimited_pod = Some(name.to_string());
-            } else if trimmed == "=finish" || trimmed.starts_with("=finish ") {
-                // Everything after `=finish` is the `$=finish` data section,
-                // not code at all.
-                break;
             } else if !trimmed.starts_with("=end ") {
                 in_pod_paragraph = true;
             }

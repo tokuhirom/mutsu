@@ -74,13 +74,18 @@ pub(crate) fn pod_ranges_of(input: &str) -> Option<PodRanges> {
 /// The Pod blocks of a whole source, and the source they were read from: its
 /// heredoc bodies are blanked out.
 // Cost: O(n), n = size of the source.
-fn read_blocks(input: &str) -> (Vec<UnitBlock>, Cow<'_, str>) {
+pub(super) fn read_blocks(input: &str) -> (Vec<UnitBlock>, Cow<'_, str>) {
     // Every Pod directive starts with `=`: a source without one has no
     // blocks, which spares each string `EVAL` the line scan (#22586).
     if !input.contains('=') {
         return (Vec::new(), Cow::Borrowed(input));
     }
-    let masked = without_heredoc_bodies(input);
+    let (code, _) = crate::parser::unit_layout::split(input);
+    if let Some(layout) = crate::parser::unit_layout::known(input) {
+        let blocks = crate::rakuast::pod_unit::read_laid_out(code, &layout);
+        return (blocks, Cow::Borrowed(input));
+    }
+    let masked = without_heredoc_bodies(code);
     (crate::rakuast::pod_unit::read(&masked), masked)
 }
 

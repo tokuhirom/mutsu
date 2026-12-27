@@ -36,34 +36,11 @@ fn unicode_nfkd_quick_check(ch: char) -> String {
     quick_check_name(unicode_normalization::is_nfkd_quick(std::iter::once(ch)))
 }
 
-/// Canonical_Combining_Class property.
+/// Canonical_Combining_Class property: the class's number, as Rakudo answers
+/// it (its long name is only an alias a `unimatch` accepts).
+// Cost: O(1).
 fn unicode_canonical_combining_class(ch: char) -> String {
-    use unicode_normalization::char::canonical_combining_class;
-    let ccc = canonical_combining_class(ch);
-    match ccc {
-        0 => "Not_Reordered",
-        1 => "Overlay",
-        7 => "Nukta",
-        8 => "Kana_Voicing",
-        9 => "Virama",
-        200 => "Attached_Below_Left",
-        202 => "Attached_Below",
-        214 => "Attached_Above",
-        216 => "Attached_Above_Right",
-        218 => "Below_Left",
-        220 => "Below",
-        222 => "Below_Right",
-        224 => "Left",
-        226 => "Right",
-        228 => "Above_Left",
-        230 => "Above",
-        232 => "Above_Right",
-        233 => "Double_Below",
-        234 => "Double_Above",
-        240 => "Iota_Subscript",
-        _ => return ccc.to_string(),
-    }
-    .to_string()
+    unicode_normalization::char::canonical_combining_class(ch).to_string()
 }
 
 /// Bidi_Mirroring_Glyph property.

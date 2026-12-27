@@ -127,6 +127,9 @@ pub(crate) struct ParseEffects {
     /// module's `$=pod` and `.WHY` are built from.
     #[serde(default)]
     pub(crate) decl_docs: Vec<crate::decl_doc::DocComment>,
+    /// Where the Pod blocks and the `=finish` line of the module are.
+    #[serde(default)]
+    pub(crate) layout: Option<crate::parser::unit_layout::Layout>,
     /// The content-addressed parse session the AST was minted under
     /// (`ModuleUnit::parse_session`), or `None` for a parse under the process
     /// counters. Its declaration ids and anonymous names are then the ones a
@@ -545,6 +548,7 @@ mod tests {
             type_names: vec!["time".to_string()],
             enum_type_names: vec!["RuleType".to_string()],
             enum_value_names: vec!["julian-day".to_string()],
+            layout: Some(crate::parser::unit_layout::Layout::default()),
             decl_docs: vec![crate::decl_doc::DocComment {
                 doc: crate::decl_doc::DeclDoc {
                     leading: Some("documented".to_string()),
