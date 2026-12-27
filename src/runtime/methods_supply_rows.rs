@@ -337,9 +337,19 @@ impl Interpreter {
         // per tap of its own; nothing has been emitted yet to fold over.
         if matches!(
             op,
-            SupplyOp::Skip | SupplyOp::Min | SupplyOp::Max | SupplyOp::Comb | SupplyOp::Split
-        )
-            && Self::source_is_tapped_per_tap(&attributes.as_map())
+            SupplyOp::Skip
+                | SupplyOp::Min
+                | SupplyOp::Max
+                | SupplyOp::Rotor
+                | SupplyOp::Comb
+                | SupplyOp::Split
+        ) && Self::source_is_tapped_per_tap(&attributes.as_map())
+            && let Some(stage) = self.per_value_recipe(target, op.name(), &args)
+        {
+            return Some(stage.map(Self::unmark_live_recipe));
+        }
+        // `encode` and `decode` run their method on a value when it is emitted.
+        if matches!(op, SupplyOp::Encode | SupplyOp::Decode)
             && let Some(stage) = self.per_value_recipe(target, op.name(), &args)
         {
             return Some(stage.map(Self::unmark_live_recipe));
