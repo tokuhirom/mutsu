@@ -14728,7 +14728,7 @@ impl CompiledCode {
     /// create closure values (and so snapshot the creating frame's env at that
     /// point). Every op creates at most one, except `WheneverScope`, which
     /// creates its body and each `LAST`/`QUIT` phaser.
-    fn op_closure_code_idxs(op: &OpCode) -> impl Iterator<Item = u32> + '_ {
+    pub fn op_closure_code_idxs(op: &OpCode) -> impl Iterator<Item = u32> + '_ {
         let (first, phasers): (Option<u32>, &[WheneverPhaser]) = match op {
             OpCode::MakeAnonSub(_, cc, _)
             | OpCode::MakeAnonSubParams(_, cc, _, _, _)

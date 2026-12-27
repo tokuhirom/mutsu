@@ -7570,6 +7570,9 @@ impl Interpreter {
                     return Ok(());
                 }
                 self.sync_source_line(code, *ip);
+                if *is_begin && let Some(error) = self.early_value_error(code, *ip) {
+                    return Err(error);
+                }
                 let saved_error = self.env_mut().begin_phaser_error_var();
                 self.control.check_phaser_error_values.push(saved_error);
                 let saved_program = self.enter_compile_time_program();
