@@ -12,6 +12,7 @@
 //! (which orders without a call).
 
 use super::*;
+use crate::value::DistinctMode;
 
 impl Interpreter {
     /// The lane for a `CallMethod` at `code.ops[ip]`.
@@ -111,7 +112,7 @@ impl Interpreter {
 
     /// `unique`, `squish` or `repeated` over the element containers of `array`,
     /// whose elements are plain values.
-    // Cost: O(n) average, n = elements.
+    // Cost: O(n) average, n = elements; `squish` compares when it is read.
     fn distinct_cells(
         &mut self,
         array: &Value,
@@ -126,7 +127,9 @@ impl Interpreter {
         let cells = Value::array(cells);
         Some(match name.as_str() {
             "unique" => self.dispatch_unique(cells, &[]),
-            "squish" => self.dispatch_squish(cells, &[]),
+            // Compared as they are read: a loop writes one before it asks for
+            // the next (`.++ for @a.squish`).
+            "squish" => Ok(Self::distinct_seq(&cells, DistinctMode::Squish, &[])),
             _ => self.dispatch_repeated(cells, &[]),
         })
     }
