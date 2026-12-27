@@ -18717,6 +18717,12 @@ impl FastParamCheck {
         Self::plain_sigil(pd).filter(|_| pd.named && !pd.named_alias && pd.no_traits())
     }
 
+    /// Is `pd` a required positional `&x`, plain in every other respect?
+    // Cost: O(1).
+    pub fn is_plain_code(pd: &ParamDef) -> bool {
+        !pd.named && pd.default.is_none() && pd.no_traits() && Self::plain_sigil(pd) == Some('&')
+    }
+
     /// The sigil of an `@x`/`%x`/`&x` parameter that is plain but for its
     /// traits, its default and whether it is named.
     // Cost: O(1).
