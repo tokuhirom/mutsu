@@ -1122,41 +1122,46 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             let (r, expr) = expression(r)?;
             return Ok((r, expr));
         }
-        "if" => {
+        "if" if !super::lone_keyword::names_declared_routine(&name, input) => {
             // One-pass parsing rule: `if` is a control keyword only when followed by whitespace.
             // This allows user-defined `sub if` to be called as `if()` / `if;`.
             if ws1(rest).is_ok() && !rest.trim_start().is_empty() {
                 let (r, stmt) = crate::parser::stmt::if_stmt_pub(input)?;
+                super::lone_keyword::refuse_statement_as_term(&name, input)?;
                 return Ok((r, Expr::DoStmt(Box::new(stmt))));
             }
         }
-        "unless" => {
+        "unless" if !super::lone_keyword::names_declared_routine(&name, input) => {
             if ws1(rest).is_ok() && !rest.trim_start().is_empty() {
                 let (r, stmt) = crate::parser::stmt::unless_stmt_pub(input)?;
+                super::lone_keyword::refuse_statement_as_term(&name, input)?;
                 return Ok((r, Expr::DoStmt(Box::new(stmt))));
             }
         }
-        "for" => {
+        "for" if !super::lone_keyword::names_declared_routine(&name, input) => {
             if let Ok((r, stmt)) = crate::parser::stmt::for_stmt_pub(input) {
+                super::lone_keyword::refuse_statement_as_term(&name, input)?;
                 return Ok((r, Expr::DoStmt(Box::new(stmt))));
             }
         }
         // `(with $x { ... })` / `(given $x { ... })` are statements used as expressions,
         // exactly like `(for ...)` above. The `ws1` guard keeps a user-defined `sub with`
         // callable as `with()`.
-        "with" | "without" => {
+        "with" | "without" if !super::lone_keyword::names_declared_routine(&name, input) => {
             if ws1(rest).is_ok()
                 && let Some((r, stmt)) =
                     control_statement_term(crate::parser::stmt::with_stmt_pub(input))?
             {
+                super::lone_keyword::refuse_statement_as_term(&name, input)?;
                 return Ok((r, Expr::DoStmt(Box::new(stmt))));
             }
         }
-        "given" => {
+        "given" if !super::lone_keyword::names_declared_routine(&name, input) => {
             if ws1(rest).is_ok()
                 && let Some((r, stmt)) =
                     control_statement_term(crate::parser::stmt::given_stmt_pub(input))?
             {
+                super::lone_keyword::refuse_statement_as_term(&name, input)?;
                 return Ok((r, Expr::DoStmt(Box::new(stmt))));
             }
         }
@@ -1167,11 +1172,12 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         // exactly like the statement form. The `ws1` guard keeps a user-defined
         // `sub when` callable as `when()`; `default` additionally requires its
         // block, since a bare `default` is a common routine/named-argument name.
-        "when" => {
+        "when" if !super::lone_keyword::names_declared_routine(&name, input) => {
             if ws1(rest).is_ok()
                 && let Some((r, stmt)) =
                     control_statement_term(crate::parser::stmt::when_stmt_pub(input))?
             {
+                super::lone_keyword::refuse_statement_as_term(&name, input)?;
                 return Ok((r, Expr::DoStmt(Box::new(stmt))));
             }
         }
@@ -1181,10 +1187,11 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             if ws1(rest).is_ok()
                 && let Ok((r, stmt)) = crate::parser::stmt::control::whenever_stmt(input)
             {
+                super::lone_keyword::refuse_statement_as_term(&name, input)?;
                 return Ok((r, Expr::DoStmt(Box::new(stmt))));
             }
         }
-        "default" => {
+        "default" if super::lone_keyword::statement_may_start(input) => {
             let after = rest.trim_start();
             if after.starts_with('{')
                 && let Ok((r, stmt)) = crate::parser::stmt::default_stmt_pub(input)
@@ -1194,23 +1201,26 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         }
         "while" if !rest.starts_with('(') => {
             if let Ok((r, mut stmt)) = crate::parser::stmt::while_stmt_pub(input) {
+                super::lone_keyword::refuse_statement_as_term(&name, input)?;
                 mark_bare_term(&mut stmt);
                 return Ok((r, Expr::DoStmt(Box::new(stmt))));
             }
         }
         "until" if !rest.starts_with('(') => {
             if let Ok((r, mut stmt)) = crate::parser::stmt::until_stmt_pub(input) {
+                super::lone_keyword::refuse_statement_as_term(&name, input)?;
                 mark_bare_term(&mut stmt);
                 return Ok((r, Expr::DoStmt(Box::new(stmt))));
             }
         }
         "loop" if !rest.starts_with('(') => {
             if let Ok((r, mut stmt)) = crate::parser::stmt::loop_stmt_pub(input) {
+                super::lone_keyword::refuse_statement_as_term(&name, input)?;
                 mark_bare_term(&mut stmt);
                 return Ok((r, Expr::DoStmt(Box::new(stmt))));
             }
         }
-        "repeat" => {
+        "repeat" if super::lone_keyword::statement_may_start(input) => {
             if let Ok((r, mut stmt)) = crate::parser::stmt::repeat_stmt_pub(input) {
                 mark_bare_term(&mut stmt);
                 return Ok((r, Expr::DoStmt(Box::new(stmt))));
@@ -2760,7 +2770,10 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
     if call_names_a_type(&name, input) {
         return Ok((rest, type_term(name)));
     }
-    if !is_unshadowed_keyword(&name)
+    if (!is_unshadowed_keyword(&name)
+        // `my $x = repeat { ... } while $y`: no statement starts there.
+        || name == "repeat"
+        || super::lone_keyword::names_declared_routine(&name, input))
         && !is_declarator_head
         && !is_nullary_term_keyword
         // A declared type is a complete term. It can be called with adjacent
@@ -2891,10 +2904,11 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             return Ok((r2, expr));
         }
         if !(is_type_like_name || is_user_sub || is_imported_sub || hyphen_forward_call)
-            && super::listop_head::is_undeclared_listop(&name)
+            && (super::listop_head::is_undeclared_listop(&name)
+                || super::listop_head::is_unknown_name_with_block(&name, r))
             // `if foo { ... }`: the block is the statement's.
             && !((r.starts_with('{') || r.starts_with("->") || r.starts_with("<->"))
-                && crate::parser::expr::precedence::brace_goal::ends_at_brace())
+                && crate::parser::expr::precedence::brace_goal::block_is_the_statements())
             && let Ok((r2, expr)) = make_call_expr_from_listop_args(r, input, name.clone())
         {
             return Ok((r2, expr));

@@ -102,7 +102,32 @@ pub(in crate::parser) fn sigilless_item_assign_arg(input: &str) -> Option<(&str,
 /// parse cannot read at all is read as a full expression, as before.
 // Cost: O(n), n = length of the argument.
 pub(in crate::parser) fn paren_arg_expr(input: &str) -> PResult<'_, Expr> {
+    reject_statement_as_argument(input)?;
     crate::parser::expr::arglist_item_expr(input).or_else(|_| expression(input))
+}
+
+/// A word that leads a statement modifier (`f(if $x { 1 })`) starts no
+/// argument: it ends the list, whose `)` is missing there.
+// Cost: O(s), s = enclosing scopes.
+fn reject_statement_as_argument(input: &str) -> Result<(), PError> {
+    let leads =
+        crate::parser::stmt::modifier::leading_modifier_keyword(input).is_some_and(|word| {
+            // A localized keyword has a length of its own and is left alone.
+            input
+                .get(word.len()..)
+                .filter(|_| input.starts_with(word))
+                .is_some_and(|rest| {
+                    rest.starts_with(char::is_whitespace) && !rest.trim_start().starts_with("=>")
+                })
+        });
+    if leads {
+        return Err(crate::parser::primary::container::fail_goal_error_at(
+            "argument list",
+            "')'",
+            Some(input),
+        ));
+    }
+    Ok(())
 }
 
 /// A loose word-logical or a feed right after an argument of a parenthesized
@@ -163,7 +188,7 @@ pub(in crate::parser) fn parse_capture_arg_list(input: &str) -> PResult<'_, Vec<
 /// Run `parse` over a call's arguments, which end at a `{` (#22962).
 // Cost: O(1) besides `parse`.
 fn call_goal<T>(parse: impl FnOnce() -> T) -> T {
-    crate::parser::expr::precedence::brace_goal::ending_at_brace(parse)
+    crate::parser::expr::precedence::brace_goal::in_parens(parse)
 }
 
 /// [`parse_call_arg_list`]; `call` says whether the items end before a loose
