@@ -303,18 +303,17 @@ for ^400 { die unless $m.m('xab') eq 'AB' }
 #[cfg(feature = "jit")]
 fn a_reduce_step_over_a_list_stays_in_its_compiled_body() {
     let code = r#"
-my sub inc($n) { $n + 1 }
-my $l = (1, 2, 3);
-for ^3 {
-    $l = reduce -> $A, $j {
+sub steps($n) {
+    sub inc($n) { $n + 1 }
+    reduce -> $A, $j {
         $A[1], inc($A[0]), $A[0] + (BEGIN [* + *, { $^a - $^b }])[$j mod 2](|$A[1..2]) mod 7
-    }, $l, |^100;
+    }, (1, 2, 3), |^$n
 }
-die unless $l.elems == 3;
+die unless steps(500) eqv (251, 252, 255);
 "#;
     for code in [code.to_string(), format!("use Test;{code}")] {
         let (entries, stops) = tier_outcomes(&code);
-        assert!(entries >= 180, "only {entries} of 300 steps ran compiled");
+        assert!(entries >= 180, "only {entries} of 500 steps ran compiled");
         assert!(stops <= 5, "{stops} steps left it early");
     }
 }
