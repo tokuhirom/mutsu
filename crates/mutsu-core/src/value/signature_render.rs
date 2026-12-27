@@ -201,24 +201,16 @@ fn render_param(p: &SigParam, home: SigHome, interp: Option<&dyn SubsetBases>) -
     } else if p.named_alias
         && let Some(alias) = &p.sub_signature
     {
-        // `:key($var)`, then the sub-signature of the variable.
+        // `:key($var)`; the sub-signature of the variable follows the traits.
         out.push(':');
         out.push_str(name);
         out.push_str(&sub_signature(alias, home, interp));
-        if let Some(outer) = &p.outer_sub_signature {
-            out.push(' ');
-            out.push_str(&sub_signature(outer, SigHome::Block, interp));
-        }
     } else {
         if p.named {
             out.push(':');
         }
         out.push(p.sigil);
         out.push_str(name);
-        if let Some(sub) = &p.sub_signature {
-            out.push(' ');
-            out.push_str(&sub_signature(sub, SigHome::Block, interp));
-        }
     }
     if let Some(code) = &p.code_signature {
         out.push_str(&signature_raku(code, interp));
@@ -244,6 +236,15 @@ fn render_param(p: &SigParam, home: SigHome, interp: Option<&dyn SubsetBases>) -
         }
         out.push_str(" is ");
         out.push_str(t);
+    }
+    let parts = if p.named_alias {
+        &p.outer_sub_signature
+    } else {
+        &p.sub_signature
+    };
+    if let Some(parts) = parts {
+        out.push(' ');
+        out.push_str(&sub_signature(parts, SigHome::Block, interp));
     }
     // rakudo never writes the constraint's source, and one `where` stands for
     // all of them.

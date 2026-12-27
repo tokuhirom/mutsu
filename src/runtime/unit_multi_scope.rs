@@ -333,7 +333,7 @@ impl Interpreter {
                 && !self.module.world.prelude_sub_names.read().contains(name)
                 && !self
                     .types
-                    .our_scoped_package_items
+                    .our_scoped_routines
                     .contains(crate::qualified::qualified(crate::sym!("GLOBAL"), *name).as_str())
         });
         // A family in a package of the module's is out of the script's reach as

@@ -74,7 +74,7 @@ mod function_table_family;
 pub(crate) mod function_table_pending;
 pub(crate) mod function_table_aliases;
 mod gc_roots;
-mod gen_cache;
+pub(crate) mod gen_cache;
 mod handle;
 mod handle_io;
 mod handle_open;

@@ -70,6 +70,7 @@ pub use errors::{
 };
 pub(in crate::parser) use redeclared::RedeclarationWorry;
 
+use crate::ast::var_marks::Redeclares;
 use crate::ast::{ParamDef, SrcSpan, Stmt};
 use crate::ast_visit::VisitMut;
 use std::collections::HashSet;
@@ -277,6 +278,28 @@ impl Ctx {
         }
     }
 
+    /// Register a reference to the routine `name`, by `&name` or a call: from
+    /// a nested code object in the initializer of `my &name` it reads the new
+    /// binding. `variable`: written `&name`, which the initializer itself may
+    /// not read.
+    // Cost: O(i), i = declarations being initialized.
+    fn reference_routine(&mut self, name: &str, variable: bool) {
+        let line = self.line;
+        let depth = self.scopes.len();
+        if let Some(init) = self
+            .initializing
+            .iter_mut()
+            .rev()
+            .find(|i| i.key.strip_prefix('&') == Some(name))
+        {
+            if init.depth < depth {
+                init.sees_self = true;
+            } else if variable && self.found.is_none() {
+                self.found = Some(ScopeDiagnostic::SelfInitializer(init.key.clone(), line));
+            }
+        }
+    }
+
     /// Register a reference to the dynamic variable `key` (`$*X`): any read
     /// of it in its own declaration's initializer sees the new binding.
     fn reference_dynamic(&mut self, key: &str) {
@@ -322,6 +345,12 @@ fn decl_key(name: &str) -> Option<String> {
         _ => ('$', name),
     };
     normalized(sigil, base)
+}
+
+/// The key of a `&name` declaration whose initializer is walked. A routine's
+/// name is not subject to the redeclaration rule, so nothing else has it.
+fn code_key(name: &str) -> Option<String> {
+    normalized('&', name.strip_prefix('&')?)
 }
 
 /// Build the tracked key for a reference of the given sigil and base name.
@@ -476,7 +505,7 @@ fn split_sigil(name: &str) -> (char, &str) {
 /// Walk a declaration; `check_self` arms the self-initializer check.
 fn walk_var_decl(stmt: &mut Stmt, check_self: bool, ctx: &mut Ctx) {
     ctx.note_var_decl(stmt);
-    ctx.check_redeclared_variable(stmt);
+    let redeclares = ctx.check_redeclared_variable(stmt);
     ctx.check_declared_literal(stmt);
     ctx.check_native_variable_default(stmt);
     ctx.note_multi_type_constant(stmt);
@@ -500,6 +529,9 @@ fn walk_var_decl(stmt: &mut Stmt, check_self: bool, ctx: &mut Ctx) {
     else {
         return;
     };
+    if redeclares != Redeclares::No {
+        marks.redeclares = redeclares;
+    }
     let key = decl_key(name);
     // A `where` clause is parsed before the variable is introduced (rakudo
     // reports `my $x where $x` as an undeclared `$x`), so it reads the
@@ -528,6 +560,7 @@ fn walk_var_decl(stmt: &mut Stmt, check_self: bool, ctx: &mut Ctx) {
     let check_self = check_self && !marks.method_assign_decl;
     let armed_key = if check_self {
         key.or_else(|| dynamic_key(sigil, bare))
+            .or_else(|| code_key(name))
     } else {
         None
     };

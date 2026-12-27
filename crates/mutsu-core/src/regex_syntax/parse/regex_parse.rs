@@ -1042,31 +1042,17 @@ pub fn skip_char_class_content(
                 None => break 'char_class,
             }
         }
-        // After ']', check for compound class or closing '>'
-        match chars.peek() {
-            Some(&'>') => {
-                current.push(chars.next().unwrap());
-                break;
+        // What follows the `]` runs to the closing '>', or to the '[' of the
+        // next part (`<[a] - [b]>`, `<[a]+digit-[5]>`).
+        for c in chars.by_ref() {
+            current.push(c);
+            match c {
+                '>' => break 'char_class,
+                '[' => continue 'char_class,
+                _ => {}
             }
-            Some(&('+' | '-')) => {
-                let op = chars.next().unwrap();
-                current.push(op);
-                if chars.peek() == Some(&'[') {
-                    current.push(chars.next().unwrap());
-                    continue 'char_class;
-                }
-                // Not a compound group
-                if chars.peek() == Some(&'>') {
-                    current.push(chars.next().unwrap());
-                }
-                break;
-            }
-            Some(&'[') => {
-                current.push(chars.next().unwrap());
-                continue 'char_class;
-            }
-            _ => break,
         }
+        break;
     }
     true
 }

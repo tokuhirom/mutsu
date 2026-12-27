@@ -126,6 +126,19 @@ impl Interpreter {
         }
         if vivify && !is_positional {
             self.hash_key_on_top_through_str()?;
+            if let [.., target, index] = self.stack.as_slice()
+                && target.with_deref(|held| {
+                    matches!(held.descalarize().view(), ValueView::Hash(map) if map.key_type.is_some())
+                })
+            {
+                let (target, index) = (target.clone(), index.clone());
+                if target
+                    .with_deref(crate::value::shaped_hash::shaped_hash_dims)
+                    .is_none()
+                {
+                    self.validate_object_hash_index(&target, &index)?;
+                }
+            }
         }
         // A vivifying method name takes the element's location even when it is
         // missing (the deferred token), so `CallMethod` can store a fresh
@@ -539,6 +552,30 @@ impl Interpreter {
         Some(cell)
     }
 
+    /// The container of the element a `handles <AT-POS AT-KEY>` forwarder asks
+    /// `delegate` for (#24877), or `None` where the delegate's own method
+    /// answers: any other method, and a delegate whose elements are values.
+    // Cost: O(1) amortized: one slot promotion, or one hash probe.
+    pub(crate) fn delegated_element_container(
+        &mut self,
+        delegate: &Value,
+        target_method: &str,
+        args: &[Value],
+    ) -> Option<Value> {
+        let is_positional = match target_method {
+            "AT-POS" => true,
+            "AT-KEY" => false,
+            _ => return None,
+        };
+        let [index] = args else {
+            return None;
+        };
+        let delegate = delegate.descalarize();
+        let index = index.deref_container();
+        self.subscript_element_cell(delegate, &index, is_positional, true)
+            .or_else(|| self.element_reference(delegate, &index, is_positional))
+    }
+
     /// The location `target[index]` (`target{index}` unless `is_positional`)
     /// names, for [`Self::take_subscript_element_cell`]; `None` for every
     /// shape it does not hand out (see there). Leaves the stack alone.
@@ -613,6 +650,12 @@ impl Interpreter {
                 // an `is rw` parameter must refuse it (#17954), and promoting
                 // its leaf would rewrite the published, shared node (#17149).
                 ValueView::Hash(_) if target.is_immutable_map() => return None,
+                // One key of a hash with several dimensions names no element.
+                ValueView::Hash(_)
+                    if crate::value::shaped_hash::shaped_hash_dims(target).is_some() =>
+                {
+                    return None;
+                }
                 ValueView::Hash(map) => map.key_type.is_some(),
                 _ => return None,
             };

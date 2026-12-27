@@ -280,6 +280,34 @@ pub(in crate::parser) fn reject_undeclared_postfix(rest: &str) -> Result<(), PEr
     ))
 }
 
+/// Reject a `»` / `>>` that touches its operand when no postfix follows it:
+/// an infix hyper operator needs whitespace before it (`@a »+» 1`), and a
+/// method call needs its dot (`@a».abs`). `after` is the text behind the `»`,
+/// where no operator and no subscript was found.
+// Cost: O(1).
+pub(super) fn reject_hyper_without_postfix(after: &str) -> Result<(), PError> {
+    let error = |message: &str| Err(PError::fatal_at(message.to_string(), after));
+    if after.starts_with("->") {
+        return Err(arrow_postfix_error(after));
+    }
+    let mut chars = after.chars();
+    let first = chars.next();
+    let second = chars.next();
+    match first {
+        // A dot, a `!` or a bracket opens a postfix form of its own.
+        Some('.') if !matches!(second, None | Some(';' | ')' | '\u{BB}')) => Ok(()),
+        Some('!') if second.is_none_or(|c| c != '=') => Ok(()),
+        Some('(' | '<' | '\u{AB}') => Ok(()),
+        Some(c) if c.is_whitespace() => error("X::Syntax::Missing: Missing postfix"),
+        // `i` is the one wordy postfix operator of the core.
+        Some('i') if !second.is_some_and(|c| c.is_alphanumeric() || c == '_') => Ok(()),
+        Some(c) if c.is_alphabetic() || c == '_' => {
+            error("X::Syntax::Missing: Missing dot on method call")
+        }
+        _ => error("X::Syntax::Malformed: Malformed postfix"),
+    }
+}
+
 /// Reject what follows a method-call modifier (`.+`, `.*`, `.?`, `.^`) when it
 /// cannot start a method name, the way rakudo does: whitespace, a digit or the
 /// end of input is `Malformed postfix call`, any other non-name character (a

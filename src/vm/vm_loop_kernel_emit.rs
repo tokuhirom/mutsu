@@ -105,6 +105,9 @@ pub(super) struct Em<'f, 'c> {
     /// Each loop-invariant `getattr` value store's "computed this run"
     /// flag, by producer ip (`val_memo_ok`).
     pub(super) val_memo: BTreeMap<usize, Variable>,
+    /// The attribute reads of carried objects kept between polls
+    /// (`vm_loop_kernel_obj_memo`).
+    pub(super) read_memos: super::vm_loop_kernel_obj_memo::ReadMemos,
     /// The region's constant-key hash ops as typed (ADR-9291 K4).
     pub(super) t_hash: super::vm_loop_kernel_nqp_hash_emit::HashTyped,
     /// Each hash `bindkey`'s buffered key id, value word and flag.
@@ -194,6 +197,7 @@ impl Em<'_, '_> {
             super::vm_loop_kernel_compile::CTX_POLL,
         );
         self.b.def_var(self.poll_left, every);
+        self.forget_reads();
         // Zero: the program is exiting, which the general path unwinds.
         self.b.ins().brif(every, go, &[], self.bail, &[]);
         self.b.switch_to_block(go);

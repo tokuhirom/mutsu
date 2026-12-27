@@ -52,7 +52,7 @@ pub fn split_top_level_commas(content: &str) -> Vec<&str> {
 /// Without this, `"@!pre.join(".")"` failed to interpolate the private-attribute
 /// array (and, with a nested `"..."` method argument, the un-recognized
 /// interpolation let the inner quote close the outer string, crashing the parse).
-fn split_interp_var_name(var_rest: &str) -> Option<(&str, &str)> {
+pub(super) fn split_interp_var_name(var_rest: &str) -> Option<(&str, &str)> {
     let twigil_len = if matches!(
         var_rest.as_bytes().first(),
         Some(b'!' | b'.' | b'*' | b'^' | b':' | b'?')

@@ -11,6 +11,10 @@ thread_local! {
     /// Whether the expression being parsed ends at a `{`.
     static ENDS_AT_BRACE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 
+    /// Whether a control statement's header is being parsed, a call in it
+    /// included: the `{` there opens the statement's block.
+    static IN_HEADER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+
     /// Whether a declared `{` infix was ever looked at on this thread. Only
     /// then can the goal change what a text parses to.
     static CONSULTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -56,23 +60,30 @@ pub fn stops_expression(op: &str) -> bool {
     ENDS_AT_BRACE.with(std::cell::Cell::get)
 }
 
-/// Whether the expression being parsed ends at a `{`, so that a name before it
-/// cannot take the block. Read only for a name directly followed by a block.
+/// Whether a `{` opens the block of the control statement whose header is being
+/// parsed, so that a name before it cannot take the block. The arguments of a
+/// call do not claim it (`say foo { 2 }`). Read only for a name directly
+/// followed by a block.
 // Cost: O(1).
-pub fn ends_at_brace() -> bool {
+pub fn block_is_the_statements() -> bool {
     CONSULTED.with(|c| c.set(true));
-    ENDS_AT_BRACE.with(std::cell::Cell::get)
+    IN_HEADER.with(std::cell::Cell::get)
 }
 
-/// The goals a memoized parse must be kept apart for from one of the same text
-/// without them (`parser::memo`): the `{` and the comma. An entry made before a
-/// goal was consulted holds with and without it.
+/// What keeps a memoized parse apart from one of the same text under another
+/// goal (`parser::memo`): the `{` and the comma. An entry made before a goal
+/// was consulted holds with and without it.
 // Cost: O(1).
-pub fn splits_memo() -> (bool, bool) {
-    (
-        CONSULTED.with(std::cell::Cell::get) && ENDS_AT_BRACE.with(std::cell::Cell::get),
-        COMMA_CONSULTED.with(std::cell::Cell::get) && ENDS_AT_COMMA.with(std::cell::Cell::get),
-    )
+pub fn splits_memo() -> u8 {
+    let mut goals = 0;
+    if CONSULTED.with(std::cell::Cell::get) {
+        goals |= u8::from(ENDS_AT_BRACE.with(std::cell::Cell::get))
+            | u8::from(IN_HEADER.with(std::cell::Cell::get)) << 1;
+    }
+    if COMMA_CONSULTED.with(std::cell::Cell::get) {
+        goals |= u8::from(ENDS_AT_COMMA.with(std::cell::Cell::get)) << 2;
+    }
+    goals
 }
 
 /// Whether `rest`, what follows a call's arguments, begins with a declared
@@ -86,28 +97,45 @@ pub fn infix_follows(rest: &str) -> bool {
         })
 }
 
-/// Run `parse` with the goal set to `ends`, and restore the enclosing goal.
+/// Run `parse` with the goals set to `ends` and `header`, and restore the
+/// enclosing ones.
 // Cost: O(1) besides `parse`.
-fn with_goal<T>(ends: bool, parse: impl FnOnce() -> T) -> T {
-    struct Restore(bool);
+fn with_goal<T>(ends: bool, header: bool, parse: impl FnOnce() -> T) -> T {
+    struct Restore(bool, bool);
     impl Drop for Restore {
         fn drop(&mut self) {
             ENDS_AT_BRACE.with(|g| g.set(self.0));
+            IN_HEADER.with(|g| g.set(self.1));
         }
     }
-    let _restore = Restore(ENDS_AT_BRACE.with(|g| g.replace(ends)));
+    let _restore = Restore(
+        ENDS_AT_BRACE.with(|g| g.replace(ends)),
+        IN_HEADER.with(|g| g.replace(header)),
+    );
     with_comma_goal(false, parse)
 }
 
-/// Run `parse` as a control statement's header or a call's arguments, which
-/// end at a `{`.
+/// Run `parse` as a call's arguments, which end at a `{`.
 // Cost: O(1) besides `parse`.
 pub fn ending_at_brace<T>(parse: impl FnOnce() -> T) -> T {
-    with_goal(true, parse)
+    with_goal(true, IN_HEADER.with(std::cell::Cell::get), parse)
+}
+
+/// Run `parse` as a call's arguments in parentheses, where no `{` belongs to a
+/// statement around the call.
+// Cost: O(1) besides `parse`.
+pub fn in_parens<T>(parse: impl FnOnce() -> T) -> T {
+    with_goal(true, false, parse)
+}
+
+/// Run `parse` as a control statement's header, whose block follows it.
+// Cost: O(1) besides `parse`.
+pub fn as_header<T>(parse: impl FnOnce() -> T) -> T {
+    with_goal(true, true, parse)
 }
 
 /// Run `parse` as a statement, which has no goal of its own.
 // Cost: O(1) besides `parse`.
 pub fn as_statement<T>(parse: impl FnOnce() -> T) -> T {
-    with_goal(false, parse)
+    with_goal(false, false, parse)
 }

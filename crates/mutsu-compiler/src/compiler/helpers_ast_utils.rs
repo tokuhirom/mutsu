@@ -761,6 +761,7 @@ impl Compiler {
         // `require_stubs`): both are compile-time declarations of the scope.
         self.hoist_require_stubs(stmts);
         self.note_predeclared_vars(stmts);
+        self.note_terms_beside_our_scalars(stmts);
         self.share_later_decls(stmts);
         // A `proto` first: registering it clears its family (#20907).
         self.hoist_protos(stmts);
@@ -855,11 +856,14 @@ impl Compiler {
                     frame.note_enum_key(key, format!("{name}::{key}"));
                 }
             }
-            if let Stmt::VarDecl { name, is_our, .. } = stmt {
+            // A term `\v` under its own key: it declares no `$v`.
+            if let Stmt::VarDecl { is_our, .. } = stmt
+                && let Some(name) = crate::term_names::stmt_decl_storage_name(stmt)
+            {
                 match self.pending_scope_frame.as_mut() {
-                    Some(frame) => frame.note_predeclared(name, *is_our),
+                    Some(frame) => frame.note_predeclared(&name, *is_our),
                     None => std::rc::Rc::make_mut(&mut self.local_scopes[scope])
-                        .note_predeclared(name, *is_our),
+                        .note_predeclared(&name, *is_our),
                 }
             }
         }
@@ -1081,6 +1085,7 @@ impl Compiler {
     /// still performs the actual (re-)initialization.
     pub(super) fn hoist_typed_var_decls(&mut self, stmts: &[Stmt]) {
         self.note_predeclared_vars(stmts);
+        self.note_terms_beside_our_scalars(stmts);
         self.share_later_decls(stmts);
         self.hoist_pending_dynamic_decls(stmts);
         // Pre-register each declaration with the constraint its own compile
@@ -1139,6 +1144,8 @@ impl Compiler {
                 ..
             } = stmt
                 && !marks.begin_static_definite
+                // Its type says nothing about the variable it names again.
+                && marks.redeclares == crate::ast::var_marks::Redeclares::No
                 && !custom_traits.iter().any(|(n, _)| n == "default")
             {
                 let pragma_tc = self.variables_pragma_constraint(

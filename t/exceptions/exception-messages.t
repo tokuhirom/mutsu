@@ -98,7 +98,7 @@ plan 15;
 # X::Multi::NoMatch
 {
     try { die X::Multi::NoMatch.new(name => "foo") };
-    is $!.message, "Cannot resolve caller foo; none of these signatures match",
+    is $!.message, "Cannot resolve caller foo; none of these signatures matches",
         "X::Multi::NoMatch .message";
 }
 

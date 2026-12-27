@@ -266,7 +266,12 @@ impl Interpreter {
         // The values are the elements of an array (`+@values`), emitted from it.
         let values: Vec<Value> = values
             .into_iter()
-            .map(Value::itemize_for_element_store)
+            .map(|value| {
+                if value.is_nil() {
+                    return Value::package(crate::sym!("Any"));
+                }
+                value.itemize_for_element_store()
+            })
             .collect();
         let mut attrs = HashMap::new();
         attrs.insert("values".to_string(), Value::array(values));

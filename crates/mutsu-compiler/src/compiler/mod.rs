@@ -1178,6 +1178,7 @@ mod method_body_captures;
 mod my_over_our;
 mod pending_dynamics;
 pub mod readonly_return_params;
+mod redeclared_variable;
 mod routine_block_return;
 mod scalar_source_callback;
 mod scope_phasers;
@@ -1186,6 +1187,7 @@ mod short_circuit;
 mod stash_entry_var;
 mod store_order;
 mod str_eq_local_const;
+mod thunk_variables;
 mod type_beside_scalar;
 mod with_defined;
 mod with_topic_alias;
@@ -1351,6 +1353,9 @@ pub struct Compiler {
     /// mutsu lets the local sub win), so a call of the name carries no
     /// `LexImportCall` for the set.
     lexical_set_decl_mark: HashMap<Symbol, usize>,
+    /// How many scope frames were open, those of the enclosing compilations
+    /// included, when a block opened an import set (`import_hides_amp`).
+    lexical_set_scope: HashMap<Symbol, usize>,
     /// The main unit's top-level import sets whose `use` the compile has not
     /// reached yet (`defer_unit_lexical_use_sets`).
     deferred_unit_sets: Vec<Symbol>,
@@ -2365,6 +2370,12 @@ pub struct Compiler {
     /// Names the current scope's own `my` declares by binding (`my $x := …`,
     /// `my \x = …`), which are not in `my_vars_current_scope`.
     bound_vars_current_scope: std::collections::HashSet<String>,
+    /// Parameters a `my` of their own scope names again: a further `my` names
+    /// them too, and none is in the two sets above.
+    redeclared_params: std::collections::HashSet<String>,
+    /// The qualified names (`P::x`) that both an `our constant x` and an
+    /// `our $x` of one package have ([`Self::qualify_our_storage_name`]).
+    terms_beside_our_scalars: std::collections::HashSet<String>,
     /// The part of `my_vars_current_scope` whose own declaration, written with
     /// no `:=`, has been compiled: a second `my` of the name in this scope is
     /// an assignment to that same variable.
@@ -2797,6 +2808,7 @@ impl Compiler {
             lexical_import_chain: Vec::new(),
             import_region_chain: Vec::new(),
             lexical_set_decl_mark: HashMap::new(),
+            lexical_set_scope: HashMap::new(),
             deferred_unit_sets: Vec::new(),
             module_unit_own_names: None,
             unit_set_line: HashMap::new(),
@@ -3007,6 +3019,8 @@ impl Compiler {
             constant_vars_current_scope: std::collections::HashSet::new(),
             my_vars_current_scope: std::collections::HashSet::new(),
             bound_vars_current_scope: std::collections::HashSet::new(),
+            redeclared_params: std::collections::HashSet::new(),
+            terms_beside_our_scalars: std::collections::HashSet::new(),
             assigned_my_vars: std::collections::HashSet::new(),
             class_names_current_scope: std::collections::HashSet::new(),
             type_names_current_scope: std::collections::HashMap::new(),
@@ -3832,7 +3846,10 @@ impl Compiler {
                 .iter()
                 .any(|frame| frame.contains_key(key));
         if !bound {
-            if self.param_chunk_visible_amps.contains(key) {
+            // A routine the chunk's own code declares is nearer.
+            if self.param_chunk_visible_amps.contains(key)
+                && !self.scope_routine_decls.iter().any(|&(_, d)| d == sym)
+            {
                 return AmpBinding::Visible;
             }
             if let Some(state) = self.eval_caller_binding(sym) {
@@ -3860,6 +3877,8 @@ impl Compiler {
         });
         if shadowed {
             AmpBinding::ShadowedByRoutine
+        } else if self.import_hides_amp(name) {
+            AmpBinding::None
         } else {
             AmpBinding::Visible
         }
@@ -4294,6 +4313,7 @@ impl Compiler {
         sub.lexical_import_chain = self.lexical_import_chain.clone();
         sub.import_region_chain = self.import_region_chain.clone();
         sub.lexical_set_decl_mark = self.lexical_set_decl_mark.clone();
+        sub.lexical_set_scope = self.lexical_set_scope.clone();
         sub.unit_set_line = self.unit_set_line.clone();
         sub.unit_active_sets = self.unit_active_sets.clone();
         // The routines declared in the scopes around this body shadow as
@@ -4305,6 +4325,8 @@ impl Compiler {
             .copied()
             .collect();
         sub.outer_routine_names = self.outer_routine_names.clone();
+        sub.param_chunk_visible_amps
+            .clone_from(&self.param_chunk_visible_amps);
         sub.types_over_terms
             .extend(self.types_over_terms.iter().cloned());
         sub.lexical_type_shadows

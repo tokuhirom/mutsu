@@ -519,19 +519,20 @@ fn alias_target_name(v: &Value) -> Option<String> {
 }
 
 /// Slice 2a: clear the aggregate held inside a shared `ContainerRef` cell
-/// (`undefine @ary` where `my $r = @ary` promoted `@ary` to a cell). Uses
-/// `Arc::make_mut` so a copy taken out of the cell (`my @copy = @ary`) is
-/// detached rather than emptied; every alias of the cell observes the clear.
+/// (`undefine @ary` where `my $r = @ary` promoted `@ary` to a cell). The
+/// aggregate itself is emptied, so every holder of it observes the clear; a
+/// copy (`my @copy = @ary`) has a node of its own.
+// Cost: O(e), e = elements dropped.
 pub(super) fn clear_aggregate_cell(cell: &crate::gc::Gc<crate::value::ContainerCell>) {
     let mut guard = cell.lock().unwrap();
     if (*guard)
         .with_array_mut(|arc, _| {
             super::vm_for_source_detach::hand_over_before_clear(arc);
-            crate::gc::Gc::make_mut(arc).clear_items()
+            crate::value::gc_data_mut(arc).clear_items()
         })
         .is_none()
         && (*guard)
-            .with_hash_mut(|arc| crate::gc::Gc::make_mut(arc).map.clear())
+            .with_hash_mut(|arc| crate::value::gc_data_mut(arc).map.clear())
             .is_none()
     {
         *guard = Value::NIL;

@@ -214,6 +214,7 @@ impl Interpreter {
             match existing.view() {
                 ValueView::ContainerRef(_)
                 | ValueView::Scalar(_)
+                | ValueView::HashEntryRef { .. }
                 | ValueView::Proxy { .. }
                 | ValueView::VarRef { .. } => return None,
                 ValueView::Pair(name, _) if name.as_str().starts_with("__mutsu_bound") => {

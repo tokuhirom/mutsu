@@ -467,3 +467,29 @@ pub fn scan_source_names(src: &str, code: bool) -> (Vec<String>, bool) {
     }
     (names, indirect)
 }
+
+/// Stands between the adverbs [`behind_adverbs`] writes in front of a regex and
+/// a body that opens with an operator. An adverb written in the body makes a
+/// first branch of its own (`/:i || b/` matches the empty string), one from
+/// outside does not (`m:i/|| b/` matches `b`).
+pub const OPERATOR_BODY_MARK: char = '\u{E001}';
+
+/// The regex `body` behind the `adverbs` in force around it, each spelled
+/// `:name ` with its blank.
+// Cost: O(n), n = length of the body and the adverbs.
+pub fn behind_adverbs(adverbs: &str, body: &str) -> String {
+    let mut source = String::with_capacity(adverbs.len() + body.len() + 4);
+    source.push_str(adverbs);
+    let start = body.trim_start();
+    if !adverbs.is_empty()
+        && (start.starts_with(['|', '&'])
+            || start.starts_with('#')
+                && crate::regex_comments::blank_comments(start)
+                    .trim_start()
+                    .starts_with(['|', '&']))
+    {
+        source.push(OPERATOR_BODY_MARK);
+    }
+    source.push_str(body);
+    source
+}

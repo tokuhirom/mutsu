@@ -3,9 +3,18 @@ use super::*;
 impl Value {
     /// Write a value through a `HashEntryRef`, walk-creating the intermediate
     /// containers and inserting at the terminal slot (interior mutation).
+    ///
+    /// A token a bind left for an element that did not exist gets a container
+    /// there: its holders read through a container only (`hash_entry_read`).
+    // Cost: O(k), k = path length.
     pub fn hash_entry_write(&self, val: Value) {
-        if let Some(terminal) = self.hash_entry_terminal() {
-            terminal.insert(val);
+        let Some(terminal) = self.hash_entry_terminal() else {
+            return;
+        };
+        let deferred = matches!(self.view(), ValueView::HashEntryRef { eager: false, .. });
+        terminal.insert(val);
+        if deferred {
+            terminal.promote();
         }
     }
 
@@ -711,6 +720,7 @@ impl Value {
             assumed_named: ValueMap::default(),
             id: next_instance_id(),
             is_direct_code: false,
+            is_rebuilt: true,
             empty_sig: false,
             is_bare_block: false,
             compiled_code: None,
@@ -922,6 +932,7 @@ impl Value {
     ) -> Self {
         let mut data = Self::new_code_object(package, name, params, param_defs, body, is_rw, env);
         data.id = id;
+        data.is_rebuilt = false;
         Value::Sub(crate::gc::Gc::new(data))
     }
 

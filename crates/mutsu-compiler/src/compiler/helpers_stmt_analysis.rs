@@ -158,6 +158,8 @@ impl Compiler {
                     let mark =
                         self.inherited_scope_routine_decls.len() + self.scope_routine_decls.len();
                     self.lexical_set_decl_mark.insert(id, mark);
+                    let scope = self.enclosing_scopes.len() + self.local_scopes.len();
+                    self.lexical_set_scope.insert(id, scope);
                 }
             }
         }
@@ -228,6 +230,40 @@ impl Compiler {
             Some(Some(names)) => names.contains(&name) || Self::set_extends_family(id, name),
             _ => true,
         }
+    }
+
+    /// Whether a `use` in a block around the code compiled here binds the
+    /// routine `name` nearer than the innermost `my &name`
+    /// (`my &f; { use M; f() }` calls M's `f`).
+    // Cost: O(c), c = open import sets; else also O(s), s = scope frames.
+    pub(super) fn import_hides_amp(&self, name: &str) -> bool {
+        if self.lexical_set_scope.is_empty() {
+            return false;
+        }
+        let sym = Symbol::intern(name);
+        let table = use_set_exports().read().unwrap_or_else(|e| e.into_inner());
+        let import = self
+            .lexical_import_chain
+            .iter()
+            .filter(|id| matches!(table.get(id), Some(Some(names)) if names.contains(&sym)))
+            .filter_map(|id| self.lexical_set_scope.get(id))
+            .max();
+        let Some(&import) = import else {
+            return false;
+        };
+        let key = crate::symbol::amp_sym(sym).as_str();
+        let outer = self.enclosing_scopes.len();
+        let binding = self
+            .local_scopes
+            .iter()
+            .rposition(|frame| frame.contains_key(key))
+            .map(|i| outer + i)
+            .or_else(|| {
+                self.enclosing_scopes
+                    .iter()
+                    .rposition(|frame| frame.contains_key(key))
+            });
+        binding.is_some_and(|binding| binding < import)
     }
 
     /// The `multi`/`proto` routine names `stmts` (a block body) declares

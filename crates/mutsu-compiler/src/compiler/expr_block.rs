@@ -116,6 +116,14 @@ impl Compiler {
     // once the block's own `@_` is set up.
     // Cost: O(n), n = size of `stmt`.
     pub(super) fn compile_expr_do_stmt(&mut self, stmt: &Stmt) {
+        if let Some(again) = self.redeclared_variable(stmt) {
+            self.compile_redeclaration_term(again);
+            return;
+        }
+        if let Some(own) = self.native_redeclaration(stmt) {
+            self.compile_expr_do_stmt(&own);
+            return;
+        }
         if let Some((bare, block)) = crate::ast::will_complain::split(stmt) {
             self.compile_complaining_decl_value(&bare, &block);
             return;
@@ -516,6 +524,26 @@ impl Compiler {
             {
                 self.compile_stmt(stmt);
                 self.emit_get_named_var(name);
+            }
+            // `if (my &f = …)`: the statement form declares it where a call
+            // of `f` finds it.
+            Stmt::VarDecl {
+                name,
+                is_our: false,
+                is_dynamic: false,
+                type_constraint: None,
+                custom_traits,
+                has_initializer: true,
+                constant: None,
+                bind: None,
+                anonymous: false,
+                ..
+            } if custom_traits.is_empty()
+                && name.starts_with('&')
+                && !self.promoted_expr_decl_names.contains(name) =>
+            {
+                self.compile_stmt(stmt);
+                self.compile_expr(&Expr::CodeVar(name[1..].to_string()));
             }
             Stmt::VarDecl {
                 name,

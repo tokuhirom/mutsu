@@ -9,6 +9,7 @@ use crate::symbol::Symbol;
 use crate::value::Value;
 
 pub mod forward;
+pub mod loop_heat;
 mod op;
 pub use forward::TrForward;
 pub use op::{TrCmp, TrOp};
@@ -334,6 +335,9 @@ pub struct TrChunk {
     /// [`TrReturnCheck::cached_package`] is set (ADR-21102 §2.5). Not
     /// serialized: a decoded chunk starts cold.
     pub return_cache: crate::opcode::ReturnSpecCache,
+    /// How much this routine's integer loops have run, and whether it now
+    /// runs as bytecode for a loop kernel. Not serialized.
+    pub loop_heat: loop_heat::LoopHeat,
 }
 
 /// A capture-free closure literal of a TRIR body (ADR-20992 B.6).

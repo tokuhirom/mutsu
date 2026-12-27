@@ -21,7 +21,7 @@ sub message-of($code) {
 sub is-refused($code, $role, $call, @signatures, $what) {
     is message-of($code),
         "No appropriate parametric role variant available for '$role':\n"
-        ~ "    Cannot resolve caller ($call); none of these signatures match:"
+        ~ "    Cannot resolve caller ($call); none of these signatures matches:"
         ~ @signatures.map({ "\n        (::\$?CLASS ::::?CLASS Mu$_)" }).join,
         $what;
 }

@@ -1005,6 +1005,9 @@ pub(crate) struct ResolutionCaches {
     /// The capture-free WhateverCode each reusing `.map` site built
     /// (ADR-22833 Amendment 2 B2, `vm_map_whatever_reuse.rs`).
     pub(crate) site_whatever_closures: crate::vm::SiteWhateverClosures,
+    /// The code objects of routines that close over nothing, kept for later
+    /// `&name` reads (`vm_routine_reference.rs`).
+    pub(crate) routine_references: crate::vm::RoutineReferences,
 }
 
 impl ResolutionCaches {

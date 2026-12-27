@@ -150,10 +150,10 @@ pub use module_exports::exported_vars::{
 pub use module_exports::module_declared_types;
 pub use module_exports::{CanonicalScans, TEST_EXPORTS, canonical_export_scans};
 pub(in crate::parser) use module_exports::{
-    import_inline_module_exports, module_activates_slang, note_type_index_incomplete,
-    register_import_tags, register_inline_module_exports, register_module_exports,
-    register_module_type_names, scanned_module_value_terms, source_declares_export_hook,
-    type_index_is_complete,
+    import_inline_module_exports, import_inline_module_terms, module_activates_slang,
+    note_type_index_incomplete, register_import_tags, register_inline_module_exports,
+    register_inline_module_terms, register_module_exports, register_module_type_names,
+    scanned_module_value_terms, source_declares_export_hook, type_index_is_complete,
 };
 pub use module_exports::{register_loaded_unit_facts, register_module_exports_with_tags};
 pub use pragma_preseed::CallerOperators;

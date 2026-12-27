@@ -329,6 +329,28 @@ impl Interpreter {
         self.rw_accessor_container(&object, &class_name, method)
     }
 
+    /// Put the elements of the hyper operand `below` places under the top of
+    /// the stack in its place, when it is an object of a class derived from a
+    /// container, and answer that object (`vm_hyper_own_class`).
+    // Cost: O(1) for any other operand; else O(m), m = classes in the MRO.
+    fn take_hyper_object(&mut self, below: usize) -> Option<Value> {
+        let at = self.stack.len().checked_sub(below + 1)?;
+        let object = Self::hyper_container_object(&self.stack[at])?;
+        self.stack[at] = self.hyper_container_elements(&object)?;
+        Some(object)
+    }
+
+    /// Make the hyper's answer on the stack top one of the class of `object`.
+    // Cost: O(m), m = classes in the MRO.
+    fn answer_hyper_object(&mut self, object: Option<Value>, nodal: bool) {
+        if let Some(object) = object
+            && let Some(answer) = self.stack.pop()
+        {
+            let answer = self.hyper_answer_of_class(&object, answer, nodal);
+            self.stack.push(answer);
+        }
+    }
+
     /// [`Self::hyper_method_call_on_items`], which answers a List for a Slip:
     /// the results are the Slip that rakudo makes of them.
     // Cost: as the call, plus O(e) for a Slip, e = elements.
@@ -341,18 +363,67 @@ impl Interpreter {
         target_name_idx: Option<u32>,
         arg_sources_idx: Option<u32>,
     ) -> Result<(), RuntimeError> {
+        if let Some(at) = self.stack.len().checked_sub(arity as usize + 1)
+            && self.stack[at].is_junction_value()
+        {
+            return self.hyper_method_call_on_eigenstates(
+                code,
+                name,
+                arity,
+                modifier_idx,
+                arg_sources_idx,
+            );
+        }
         let of_slip = self.stack_operand_is_slip(arity as usize);
+        let object = self.take_hyper_object(arity as usize);
+        let nodal = object.is_some() && hyper_name_is_nodal(name);
         self.hyper_method_call_on_items(
             code,
             name,
             arity,
             modifier_idx,
-            target_name_idx,
+            // The object keeps its elements where the step wrote them.
+            target_name_idx.filter(|_| object.is_none()),
             arg_sources_idx,
         )?;
+        self.answer_hyper_object(object, nodal);
         if of_slip {
             self.result_as_slip();
         }
+        Ok(())
+    }
+
+    /// `$junction».method`: the hyper call on each eigenstate, and a junction
+    /// of the Lists they answer. Stack as [`Self::hyper_method_call_on_items`].
+    // Cost: O(e) hyper calls, e = eigenstates.
+    fn hyper_method_call_on_eigenstates(
+        &mut self,
+        code: &CompiledCode,
+        name: MethodName<'_>,
+        arity: u32,
+        modifier_idx: Option<u32>,
+        arg_sources_idx: Option<u32>,
+    ) -> Result<(), RuntimeError> {
+        let args = self.stack.split_off(self.stack.len() - arity as usize);
+        let target = self.stack.pop().unwrap_or(Value::NIL);
+        let ValueView::Junction { kind, values } = target.view() else {
+            return Err(RuntimeError::new("hyper call on no junction"));
+        };
+        let mut results = Vec::with_capacity(values.len());
+        for eigenstate in values.iter() {
+            self.stack.push(eigenstate.clone());
+            self.stack.extend(args.iter().cloned());
+            self.exec_hyper_method_call_named_op(
+                code,
+                name,
+                arity,
+                modifier_idx,
+                None,
+                arg_sources_idx,
+            )?;
+            results.extend(self.stack.pop());
+        }
+        self.stack.push(Value::junction(kind, results));
         Ok(())
     }
 
@@ -542,7 +613,8 @@ impl Interpreter {
             // `iterator` (rakudo's `deepmap` reads `self.iterator`):
             // `$seqy>>.id` calls `.id` on each element, not on the object.
             // Cost: O(n) iterator pulls, n = elements.
-            self.try_iterable_instance_items(&target)?
+            self.hyper_unary_object_list(&target)?
+                .map(|list| hyper_source_items(&list))
         } else {
             None
         } {
@@ -603,7 +675,11 @@ impl Interpreter {
         };
         // `>>++` / `>>--` steps each element's container (#23155).
         let steps_container = matches!(method.as_str(), "postfix:<++>" | "postfix:<-->");
-        let bare_elements = steps_container && hash_keys.is_none() && holds_bare_elements(&target);
+        let bare_elements = steps_container
+            && hash_keys.is_none()
+            && (holds_bare_elements(&target)
+                || matches!(target.view(), ValueView::Instance { .. })
+                    && crate::value::value_buf::buf_target(&target).is_none());
         // An Array of the results has containers of its own.
         let wants_accessors = wants_cells
             && args.is_empty()
@@ -973,7 +1049,21 @@ impl Interpreter {
                     } else {
                         None
                     };
-                    if let Some(elems) = iterable_instance {
+                    if !is_list_native_method
+                        && !item.is_lazy_match_value()
+                        && let Some(object) = Self::hyper_container_object(item)
+                        && let Some(elements) = self.hyper_container_elements(&object)
+                    {
+                        let result = if steps_container {
+                            self.hyper_step_nested(&elements, &method, method_sym, false)?
+                        } else {
+                            self.hyper_method_apply_recursive(
+                                &elements, &method, method_sym, &item_args, false,
+                            )?
+                            .0
+                        };
+                        results.push(self.hyper_answer_of_class(&object, result, false));
+                    } else if let Some(elems) = iterable_instance {
                         let list = iterable_instance_list(elems);
                         let (sub_result, _) = self.hyper_method_apply_recursive(
                             &list,
@@ -1032,10 +1122,20 @@ impl Interpreter {
                         );
                         results.push(answer?);
                     } else {
+                        // The method of an object derived from a container that
+                        // its class does not declare is that of its elements.
+                        let elements = if is_list_native_method && !skip_native {
+                            Self::hyper_container_object(item)
+                                .and_then(|object| self.hyper_container_elements(&object))
+                        } else {
+                            None
+                        };
                         let val = if !skip_native {
-                            if let Some(native_result) =
-                                self.try_wrapped_or_native_method(item, method_sym, &item_args)
-                            {
+                            if let Some(native_result) = self.try_wrapped_or_native_method(
+                                elements.as_ref().unwrap_or(item),
+                                method_sym,
+                                &item_args,
+                            ) {
                                 crate::vm::vm_stats::record_dispatch_entry_outcome(
                                     "hypermethodcall",
                                     "native",
@@ -1426,6 +1526,18 @@ impl Interpreter {
                 };
                 Ok((result_hash, mutated_hash))
             }
+            ValueView::Instance { .. }
+                if !is_nodal_list_method(crate::qualified::last_segment(method_sym).as_str())
+                    && let Some(elements) = Self::hyper_container_object(item)
+                        .and_then(|object| self.hyper_container_elements(&object)) =>
+            {
+                let (result, _) =
+                    self.hyper_method_apply_recursive(&elements, method, method_sym, args, false)?;
+                Ok((
+                    self.hyper_answer_of_class(item, result, false),
+                    item.clone(),
+                ))
+            }
             ValueView::Instance { .. } | ValueView::Mixin(..)
                 if !is_nodal_list_method(crate::qualified::last_segment(method_sym).as_str())
                     && let Some(elems) = self.try_iterable_instance_items(item)? =>
@@ -1489,6 +1601,12 @@ impl Interpreter {
             return Err(RuntimeError::new(
                 crate::native_stack::DEEP_RECURSION_MESSAGE,
             ));
+        }
+        if let Some(object) = Self::hyper_container_object(item)
+            && let Some(elements) = self.hyper_container_elements(&object)
+        {
+            let old = self.hyper_step_nested(&elements, method, method_sym, skip_native)?;
+            return Ok(self.hyper_answer_of_class(&object, old, false));
         }
         if item.is_container_ref()
             && let ValueView::ContainerRef(cell) = item.view()
@@ -1599,6 +1717,12 @@ impl Interpreter {
                 crate::native_stack::DEEP_RECURSION_MESSAGE,
             ));
         }
+        if let Some(object) = Self::hyper_container_object(item)
+            && let Some(elements) = self.hyper_container_elements(&object)
+        {
+            let answer = self.hyper_apply_leaves(&elements, leaf)?;
+            return Ok(self.hyper_answer_of_class(&object, answer, false));
+        }
         // An element a reference was taken of is a container around its value.
         let held = item.deref_container();
         let (elems, kind): (Vec<Value>, ArrayKind) = match held.view() {
@@ -1670,13 +1794,17 @@ impl Interpreter {
         };
         let name_val = self.stack[name_pos].clone();
         if let Some(callable_name) = self.types.hyper_dynamic_callable_name(&name_val) {
-            return self.exec_hyper_callable_call(
+            let object = self.take_hyper_object(arity as usize + 1);
+            let nodal = object.is_some() && self.callable_is_nodal(&name_val, &callable_name);
+            self.exec_hyper_callable_call(
                 code,
                 callable_name,
                 arity,
                 modifier_idx,
                 arg_sources_idx,
-            );
+            )?;
+            self.answer_hyper_object(object, nodal);
+            return Ok(());
         }
         self.stack.remove(name_pos);
         let method = name_val.to_string_value();
@@ -1733,6 +1861,26 @@ impl Interpreter {
             ));
         }
         let start = self.stack.len() - arity;
+        // A junction threads the call, as `».method` on one does.
+        if let ValueView::Junction { kind, values } = self.stack[start - 2].clone().view() {
+            let operands = self.stack.split_off(start - 1);
+            self.stack.pop();
+            let mut results = Vec::with_capacity(values.len());
+            for eigenstate in values.iter() {
+                self.stack.push(eigenstate.clone());
+                self.stack.extend(operands.iter().cloned());
+                self.exec_hyper_callable_call(
+                    code,
+                    callable_name.clone(),
+                    arity as u32,
+                    modifier_idx,
+                    arg_sources_idx,
+                )?;
+                results.extend(self.stack.pop());
+            }
+            self.stack.push(Value::junction(kind, results));
+            return Ok(());
+        }
         let raw_args: Vec<Value> = self.stack.drain(start..).collect();
         // ADR-0054 S3: spread only the `|EXPR` positions (see the matching
         // comment in `exec_hyper_method_call_op`). Previously this opcode
@@ -1780,9 +1928,9 @@ impl Interpreter {
                 .map(|k| map.get(k).cloned().unwrap_or(Value::NIL))
                 .collect()
         } else if matches!(target.view(), ValueView::Instance { .. })
-            && let Some(elems) = self.try_iterable_instance_items(&target)?
+            && let Some(list) = self.hyper_unary_object_list(&target)?
         {
-            elems
+            hyper_source_items(&list)
         } else {
             hyper_source_items(&target)
         };
@@ -2029,7 +2177,19 @@ fn steps_in_place(item: &Value) -> bool {
         | ValueView::Seq(_)
         | ValueView::Slip(_)
         | ValueView::Hash(_) => true,
+        ValueView::Instance { .. } => Interpreter::hyper_container_object(item).is_some(),
         ValueView::Array(..) => Interpreter::promotable_array_len(item).is_some(),
         _ => false,
     }
+}
+
+/// Whether the hyper method call `name` hands each element over whole, so that
+/// its answer is a List whatever the operand is.
+// Cost: O(1) amortized.
+fn hyper_name_is_nodal(name: MethodName<'_>) -> bool {
+    let raw = name.raw.strip_prefix("__mutsu_cells:").unwrap_or(name.raw);
+    matches!(
+        raw,
+        "AT-POS" | "AT-KEY" | "postcircumfix:<[ ]>" | "postcircumfix:<{ }>" | "__mutsu_hyper_zen"
+    ) || is_nodal_list_method(crate::qualified::last_segment(Symbol::intern(raw)).as_str())
 }
