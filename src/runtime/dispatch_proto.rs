@@ -57,6 +57,9 @@ impl Interpreter {
         if self.types.qualified_name_hidden_here(name) {
             return false;
         }
+        if let Some(own) = self.lexical_key_over_global(name) {
+            return self.has_proto(own.as_str());
+        }
         let packages = self.bare_name_packages_syms();
         packages
             .iter()
@@ -188,6 +191,9 @@ impl Interpreter {
             if self.types.qualified_name_hidden_here(name) {
                 return None;
             }
+            if let Some(own) = self.lexical_key_over_global(name) {
+                return self.resolve_proto_function_shared(own.as_str());
+            }
             return self
                 .types.routines()
                 .proto_functions
@@ -215,6 +221,9 @@ impl Interpreter {
         if def.empty_sig && !args.is_empty() {
             return Err(Self::reject_args_for_empty_sig(args));
         }
+        // The proto of a lexical `P` has its candidates under the same key.
+        let own = self.lexical_key_over_global(proto_name);
+        let proto_name = own.map_or(proto_name, |own| own.as_str());
         // A `{*}`-only proto never binds its own signature: Rakudo hands the
         // arguments straight to the candidates (#13250).
         // Rakudo still rejects a call whose arguments are ALL literals at

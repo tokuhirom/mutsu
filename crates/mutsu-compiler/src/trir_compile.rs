@@ -521,7 +521,11 @@ impl<'a> TrirCompiler<'a> {
                 // routine whose hot loop is typed keep its cold error path
                 // instead of declining for it.
                 Stmt::Die(e) => {
-                    self.compile_routine_call("die", std::slice::from_ref(e))?;
+                    let args = match e {
+                        crate::ast::Expr::ArrayLiteral(args) => args.as_slice(),
+                        one => std::slice::from_ref(one),
+                    };
+                    self.compile_routine_call("die", args)?;
                     self.ops.push(TrOp::PopObj);
                 }
                 // A call-only inner `my sub` (ADR-0113): inlined at its call

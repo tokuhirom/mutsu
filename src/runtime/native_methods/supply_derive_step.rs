@@ -1,5 +1,5 @@
 //! The per-value Supply combinators `skip`, `min`, `max`, `minmax`, `rotor`,
-//! `encode` and `decode`: one state machine per tap (ADR-18443, #18579).
+//! `encode`, `decode`, `comb` and `split`: one state machine per tap (ADR-18443, #18579).
 //!
 //! Rakudo defines each as `supply { whenever self -> \val { ... } }` with its
 //! state (the count still to skip, the running extreme, the pending batch, the
@@ -17,7 +17,7 @@ use crate::value::ValueView;
 pub(in crate::runtime) fn is_step_mode(mode: &str) -> bool {
     matches!(
         mode,
-        "skip" | "min" | "max" | "minmax" | "rotor" | "encode" | "decode"
+        "skip" | "min" | "max" | "minmax" | "rotor" | "encode" | "decode" | "comb" | "split"
     )
 }
 
@@ -78,6 +78,54 @@ pub(super) enum StepState {
     /// `decode($encoding)`: the trailing grapheme, held back until the next
     /// chunk shows it is complete.
     Decode { encoding: String, carry: String },
+    /// `comb(...)`: the text after the last piece.
+    Comb { by: CombBy, held: String },
+    /// `split($needle, *%named)`: the arguments of each `.split`, and the last
+    /// piece, which the next string may continue.
+    Split { args: Vec<Value>, held: String },
+}
+
+/// What a `comb` stage takes out of the text.
+pub(super) enum CombBy {
+    /// Every character.
+    Chars,
+    /// Pieces of this many characters; what is left at the end is one too.
+    Count(usize),
+    /// Every occurrence of a string.
+    Text(String),
+    /// Every match of a regex.
+    Regex(Value),
+}
+
+impl CombBy {
+    /// The way to comb the positional argument `matcher` asks for.
+    // Cost: O(1), plus a copy of a string.
+    fn new(matcher: Option<&Value>) -> CombBy {
+        let Some(matcher) = matcher else {
+            return CombBy::Chars;
+        };
+        if crate::runtime::Interpreter::is_regex_like_value(matcher) {
+            return CombBy::Regex(matcher.clone());
+        }
+        match matcher.view() {
+            ValueView::Str(text) if text.is_empty() => CombBy::Chars,
+            ValueView::Str(text) => CombBy::Text(text.to_string()),
+            _ => match spec_number(matcher) {
+                Some(count) if count > 1 => CombBy::Count(count as usize),
+                _ => CombBy::Chars,
+            },
+        }
+    }
+}
+
+/// `text` without its first `count` characters.
+// Cost: O(t), t = bytes of `text`.
+fn drop_chars(text: &str, count: usize) -> String {
+    use crate::grapheme_break::UnicodeSegmentation;
+    match text.grapheme_indices(true).nth(count) {
+        Some((at, _)) => text[at..].to_string(),
+        None => String::new(),
+    }
 }
 
 /// The arguments `params` (as [`Interpreter::make_on_demand_buffer_supply`]
@@ -218,6 +266,14 @@ pub(super) fn step_state(mode: &str, params: &Value) -> Option<StepState> {
                 .unwrap_or_else(|| "utf-8".to_string()),
             carry: String::new(),
         },
+        "comb" => StepState::Comb {
+            by: CombBy::new(args.iter().find(|a| !matches!(a.view(), ValueView::Pair(..)))),
+            held: String::new(),
+        },
+        "split" => StepState::Split {
+            args,
+            held: String::new(),
+        },
         _ => return None,
     })
 }
@@ -239,7 +295,7 @@ fn rotor_spec(spec: &Value) -> (i64, i64) {
 }
 
 /// The source is done: what the state still holds back (a `rotor(:partial)`
-/// batch, the trailing grapheme of a `decode`).
+/// batch, the trailing grapheme of a `decode`, the last piece of a `split`).
 // Cost: O(b), b = values held back.
 pub(super) fn step_finish(state: StepState) -> Vec<Value> {
     match state {
@@ -247,6 +303,8 @@ pub(super) fn step_finish(state: StepState) -> Vec<Value> {
             batched, partial, ..
         } if partial && !batched.is_empty() => vec![Value::real_array(batched)],
         StepState::Decode { carry, .. } if !carry.is_empty() => vec![Value::str(carry)],
+        StepState::Comb { by: CombBy::Count(_), held } if !held.is_empty() => vec![Value::str(held)],
+        StepState::Split { held, .. } => vec![Value::str(held)],
         _ => Vec::new(),
     }
 }
@@ -264,8 +322,9 @@ pub(super) fn visit_step_roots(state: &StepState, visitor: &mut dyn crate::gc::R
             min.iter().chain(max.iter()).for_each(|v| visitor.visit_value(v));
         }
         StepState::Rotor { batched, .. } => batched.iter().for_each(|v| visitor.visit_value(v)),
-        StepState::Encode { args } => args.iter().for_each(|v| visitor.visit_value(v)),
-        StepState::Skip { .. } | StepState::Decode { .. } => {}
+        StepState::Encode { args } | StepState::Split { args, .. } => args.iter().for_each(|v| visitor.visit_value(v)),
+        StepState::Comb { by: CombBy::Regex(regex), .. } => visitor.visit_value(regex),
+        StepState::Skip { .. } | StepState::Decode { .. } | StepState::Comb { .. } => {}
     }
 }
 
@@ -463,7 +522,62 @@ impl Interpreter {
                     vec![Value::str(merged)]
                 })
             }
+            StepState::Comb { by, held } => {
+                held.push_str(&value.to_string_value());
+                self.comb_held(by, held)
+            }
+            StepState::Split { args, held } => {
+                held.push_str(&value.to_string_value());
+                let text = Value::str(std::mem::take(held));
+                let pieces = self.call_method_with_values(text, "split", args.clone())?;
+                let mut pieces: Vec<Value> = Self::value_to_list(&pieces)
+                    .iter()
+                    .map(|piece| Value::str(piece.to_string_value()))
+                    .collect();
+                *held = pieces.pop().map(|last| last.to_string_value()).unwrap_or_default();
+                Ok(pieces)
+            }
         }
+    }
+
+    /// The pieces a `comb` stage takes out of the text `held`, which keeps
+    /// what comes after the last one.
+    // Cost: O(t), t = chars of the text held.
+    fn comb_held(&mut self, by: &CombBy, held: &mut String) -> Result<Vec<Value>, RuntimeError> {
+        use crate::grapheme_break::UnicodeSegmentation;
+        Ok(match by {
+            CombBy::Chars => std::mem::take(held)
+                .graphemes(true)
+                .map(|c| Value::str(c.to_string()))
+                .collect(),
+            CombBy::Count(count) => {
+                let chars: Vec<&str> = held.graphemes(true).collect();
+                let whole = chars.len() / count * count;
+                let pieces = chars[..whole]
+                    .chunks(*count)
+                    .map(|piece| Value::str(piece.concat()))
+                    .collect();
+                *held = chars[whole..].concat();
+                pieces
+            }
+            CombBy::Text(text) => {
+                let found = held.matches(text.as_str()).count();
+                if let Some(last) = held.rfind(text.as_str()).filter(|_| found > 0) {
+                    *held = held[last + text.len()..].to_string();
+                }
+                vec![Value::str(text.clone()); found]
+            }
+            CombBy::Regex(regex) => {
+                let args = vec![regex.clone(), Value::pair("match".to_string(), Value::TRUE)];
+                let matches = self.call_method_with_values(Value::str(held.clone()), "comb", args)?;
+                let matches = Self::value_to_list(&matches);
+                if let Some(last) = matches.last() {
+                    let end = self.call_method_with_values(last.clone(), "to", Vec::new())?;
+                    *held = drop_chars(held, end.as_int().unwrap_or(0).max(0) as usize);
+                }
+                matches.iter().map(|m| Value::str(m.to_string_value())).collect()
+            }
+        })
     }
 
     /// The `mode` combinator over a materialized supply's `values`: the

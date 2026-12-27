@@ -76,7 +76,7 @@ impl Compiler {
                 } else {
                     self.qualify_variable_name(name)
                 };
-                let name_idx = self.code.add_constant(Value::str(resolved_name));
+                let name_idx = self.variable_name_constant(&resolved_name);
                 self.code.emit(OpCode::GetScalarContainer {
                     name_idx,
                     local_idx,
@@ -106,7 +106,7 @@ impl Compiler {
                 } else {
                     self.qualify_variable_name(name)
                 };
-                let name_idx = self.code.add_constant(Value::str(resolved_name));
+                let name_idx = self.variable_name_constant(&resolved_name);
                 self.code.emit(OpCode::GetScalarContainer {
                     name_idx,
                     local_idx,

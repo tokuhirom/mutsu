@@ -73,6 +73,18 @@ impl Interpreter {
         self.stack.push(val);
     }
 
+    /// `OpCode::KeepLocalCell`: the cell slot `idx` holds, if it holds one, in
+    /// place of its value on the stack top.
+    // Cost: O(1).
+    pub(super) fn exec_keep_local_cell_op(&mut self, idx: u32) {
+        let held = &self.locals[idx as usize];
+        if held.is_container_ref()
+            && let Some(top) = self.stack.last_mut()
+        {
+            *top = held.clone();
+        }
+    }
+
     /// Read a read-only scalar upvalue (see `OpCode::GetUpvalue`). The fast path
     /// reads this frame's installed upvalue array by index, dereferencing a
     /// shared `ContainerRef` cell so the value tracks the creator's container.

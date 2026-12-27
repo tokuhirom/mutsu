@@ -230,27 +230,43 @@ pub(crate) fn computes_with_elements(method: &str) -> bool {
 }
 
 /// Whether a row with the name facts `facts` must leave the call on `target`
-/// to the full path, which runs the FETCH of the `Proxy`s among the elements
-/// before the row renders them or computes with them.
+/// to the full path, which runs the FETCH of the `Proxy`s among the elements,
+/// and reads the Seqs among them nothing has read yet, before the row renders
+/// them or computes with them.
 // Cost: O(1) unless the name is one of these; else O(e), e = elements (nested
 // ones too for a renderer).
 #[inline]
 pub(crate) fn row_owes_element_fetch(facts: u8, target: &Value) -> bool {
     use crate::builtins::method_table::name_fact::{COMPUTES_ELEMENTS, RENDERS_ELEMENTS};
     (facts & RENDERS_ELEMENTS != 0 && Interpreter::holds_nested_proxy(target))
-        || (facts & COMPUTES_ELEMENTS != 0 && holds_proxy_element(target))
+        || (facts & COMPUTES_ELEMENTS != 0
+            && holds_element(target, |item| {
+                is_proxy_element(item) || item.with_deref(is_untouched_seq)
+            }))
+}
+
+/// Whether `item` is a Seq whose elements are still to be pulled.
+// Cost: O(1).
+fn is_untouched_seq(item: &Value) -> bool {
+    item.seq_body_of().is_some_and(|body| !body.holds_eager_elements())
 }
 
 /// Whether the list `target` has a `Proxy` among its elements.
 // Cost: O(e), e = elements.
 pub(crate) fn holds_proxy_element(target: &Value) -> bool {
+    holds_element(target, is_proxy_element)
+}
+
+/// Whether `wanted` is true of an element of the list `target`.
+// Cost: O(e), e = elements.
+fn holds_element(target: &Value, wanted: impl Fn(&Value) -> bool) -> bool {
     if !target.is_array_view_value() {
         return false;
     }
     // Another thread may be changing the list.
     let _read_exclusion = crate::value::container_lock::multi_mutator_threads_live()
         .then(|| crate::value::container_lock::ContainerStructGuard::acquire_for(None, target));
-    matches!(target.view(), ValueView::Array(items, ..) if items.iter().any(is_proxy_element))
+    matches!(target.view(), ValueView::Array(items, ..) if items.iter().any(wanted))
 }
 
 /// Whether the element `item` is a `Proxy`, or the cell of one
