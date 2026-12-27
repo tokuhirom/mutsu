@@ -55,6 +55,10 @@ impl Interpreter {
         if !link.current_in(compiled_fns) {
             return Ok(None);
         }
+        // Its loops have moved to a kernel: call it by name, as bytecode.
+        if !link.chunk.loop_heat.admits() {
+            return self.exec_trir_generic_call(chunk, site, frame, compiled_fns);
+        }
         let callee = link.chunk.clone();
         let callee_pkg = link.pkg;
         if callee.params.len() != call.args.len() {

@@ -1,9 +1,10 @@
 //! The codec of `TrChunk`: every field, in declaration order. Its `id` keys a
 //! per-process cache, so decoding mints a fresh one, as compiling does; the
-//! run-time `def_file` stamp starts empty.
+//! run-time `def_file` stamp and `loop_heat` budget start afresh.
 
 use crate::precomp_codec::DecodeCtx;
-use crate::trir_ir::TrChunk;
+use crate::trir_ir::loop_heat::LoopHeat;
+use crate::trir_ir::{TrChunk, TrOp};
 use bincode::de::Decoder;
 use bincode::enc::Encoder;
 use bincode::error::{DecodeError, EncodeError};
@@ -33,6 +34,7 @@ impl Encode for TrChunk {
             closures,
             method_sites: _,
             return_cache: _,
+            loop_heat: _,
         } = self;
         ops.encode(encoder)?;
         constants.encode(encoder)?;
@@ -60,10 +62,13 @@ impl Encode for TrChunk {
 impl Decode<DecodeCtx> for TrChunk {
     // Cost: O(n), n = size of the chunk.
     fn decode<D: Decoder<Context = DecodeCtx>>(decoder: &mut D) -> Result<Self, DecodeError> {
+        let ops: Vec<TrOp> = Decode::decode(decoder)?;
+        let counted = ops.iter().any(|op| matches!(op, TrOp::JumpBackCounted(_)));
         Ok(TrChunk {
+            loop_heat: LoopHeat::new(counted),
             // A fresh identity: the per-chunk free-variable cache keys on it.
             id: crate::trir_ir::next_chunk_id(),
-            ops: Decode::decode(decoder)?,
+            ops,
             constants: Decode::decode(decoder)?,
             n_native: Decode::decode(decoder)?,
             n_obj: Decode::decode(decoder)?,
