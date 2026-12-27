@@ -845,6 +845,20 @@ impl ParamDef {
             || self.is_plain_capture()
     }
 
+    /// The signature that takes the value of this named parameter apart, which
+    /// an omitted argument takes as an empty one: that of `:%o (:$x = 5)`, or
+    /// the trailing one of `:o(%p) (:$x = 5)`. The parts of an alias
+    /// (`:o($p)`) name its variable.
+    // Cost: O(1).
+    pub fn omitted_parts(&self) -> Option<&[ParamDef]> {
+        let parts = if self.named_alias {
+            &self.outer_sub_signature
+        } else {
+            &self.sub_signature
+        };
+        parts.as_ref().map(|parts| &parts[..])
+    }
+
     /// Whether the body writes elements of this plain positional parameter,
     /// so that a slice passed to it (`f(@a[1..*])`) must hold the containers
     /// of the caller's elements.
