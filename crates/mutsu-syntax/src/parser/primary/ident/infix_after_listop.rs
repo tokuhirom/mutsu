@@ -6,6 +6,7 @@
 
 use super::listop::parse_listop_arg;
 use crate::ast::parse_failure::ParseFailure;
+use crate::parser::fat_arrow::FatArrow;
 use crate::parser::parse_result::PError;
 
 /// The operators no term starts with, a longer one before its own beginning.
@@ -46,7 +47,7 @@ pub(in crate::parser) fn assigns_to_result(text: &str) -> bool {
 /// pair and the `...` of a stub are none.
 // Cost: O(1).
 pub(in crate::parser) fn infix_only(text: &str) -> Option<&'static str> {
-    if text.starts_with("=>") || text.starts_with("...") {
+    if text.starts_with_fat_arrow() || text.starts_with("...") {
         return None;
     }
     INFIX_ONLY.iter().copied().find(|op| text.starts_with(op))
@@ -157,8 +158,8 @@ pub fn unknown_infix_word(text: &str) -> Option<&str> {
         .find(|c: char| !c.is_alphanumeric() && c != '-' && c != '_')
         .unwrap_or(text.len());
     let (word, after) = text.split_at(end);
-    let taken = after.starts_with(['(', ':', '<', '>', '.']) || after.starts_with("=>");
-    let paired = after.trim_start().starts_with("=>");
+    let taken = after.starts_with(['(', ':', '<', '>', '.']) || after.starts_with_fat_arrow();
+    let paired = after.trim_start().starts_with_fat_arrow();
     (!taken
         && !paired
         && super::predicates::is_infix_word_op(word)

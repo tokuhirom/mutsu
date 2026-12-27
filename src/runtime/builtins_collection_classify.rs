@@ -361,7 +361,7 @@ impl Interpreter {
                     .cloned()
                     .unwrap_or_else(mapper_miss),
                 ValueView::Array(values, kind) => {
-                    let idx = crate::runtime::to_int(item);
+                    let idx = self.mapper_position(item)?;
                     let found = usize::try_from(idx).ok().and_then(|i| values.get(i));
                     match found {
                         Some(value) => value.clone(),
@@ -378,7 +378,7 @@ impl Interpreter {
                         ValueView::Seq(_) | ValueView::Slip(_) | ValueView::LazyList(_)
                     ) =>
                 {
-                    let idx = Value::int(crate::runtime::to_int(item));
+                    let idx = Value::int(self.mapper_position(item)?);
                     self.call_method_with_values(mapper.clone(), "AT-POS", vec![idx])?
                 }
                 _ => Value::NIL,
@@ -567,6 +567,19 @@ impl Interpreter {
             None => "$".to_string(),
         };
         Err(self.type_check_element_failure(&element, &of, &made))
+    }
+
+    /// The index `item` is in a positional mapper: a string is read as a
+    /// number, and one that is none throws.
+    // Cost: O(l), l = the length of a string; else O(1).
+    fn mapper_position(&mut self, item: &Value) -> Result<i64, RuntimeError> {
+        let item = item.descalarize();
+        if !matches!(item.view(), ValueView::Str(_)) {
+            return Ok(crate::runtime::to_int(item));
+        }
+        let number = self.call_method_with_values(item.clone(), "Int", Vec::new())?;
+        Self::unhandled_failure_error(&number)?;
+        Ok(crate::runtime::to_int(&number))
     }
 
     /// Call a classify/categorize mapper (the classifier or the `:as` mapper)

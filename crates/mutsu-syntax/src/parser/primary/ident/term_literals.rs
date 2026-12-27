@@ -1,6 +1,7 @@
 use crate::ast::Literal;
 use crate::ast::{Expr, Stmt, spelled::Spelling};
 use crate::parser::expr::expression;
+use crate::parser::fat_arrow::FatArrow;
 use crate::parser::helpers::ws;
 use crate::parser::parse_result::{PError, PResult, parse_char, parse_tag};
 use crate::parser::primary::container::refuse_adverb_of_term;
@@ -15,7 +16,7 @@ use crate::symbol::Symbol;
 /// (`sub term:<data-home>` / `my \x` / `pi`). Horizontal whitespace only: a
 /// newline before the `=>` leaves the term a term.
 pub(super) fn is_fat_arrow_key(rest: &str) -> bool {
-    rest.trim_start_matches([' ', '\t']).starts_with("=>")
+    rest.trim_start_matches([' ', '\t']).starts_with_fat_arrow()
 }
 
 /// Whether `name` is an ordinary identifier (the fat-arrow autoquote only
@@ -471,7 +472,7 @@ pub fn keyword_literal(input: &str) -> PResult<'_, Expr> {
         }
         // Reject if followed by `=>` (pair key context)
         let trimmed = rest.trim_start();
-        if trimmed.starts_with("=>") && !trimmed.starts_with("==>") {
+        if trimmed.starts_with_fat_arrow() && !trimmed.starts_with("==>") {
             return Err(PError::expected("not a pair key"));
         }
         Ok((rest, Expr::Literal(val)))
@@ -557,7 +558,7 @@ pub fn keyword_literal(input: &str) -> PResult<'_, Expr> {
     {
         let after = input[4..].trim_start();
         // Don't treat as a call if followed by => (fat arrow creates a Pair)
-        if after.starts_with("=>") && !after.starts_with("==>") {
+        if after.starts_with_fat_arrow() && !after.starts_with("==>") {
             // Fall through to identifier_or_call which handles pair creation
         } else {
             if let Some(error) = rand_with_argument(&input[4..], after) {
@@ -601,7 +602,7 @@ pub fn keyword_literal(input: &str) -> PResult<'_, Expr> {
         if after.starts_with('(') {
             return term_call_form("now", input);
         }
-        if !after.starts_with("=>") || after.starts_with("==>") {
+        if !after.starts_with_fat_arrow() || after.starts_with("==>") {
             return Ok((
                 rest,
                 Expr::Call {
@@ -626,7 +627,7 @@ pub fn keyword_literal(input: &str) -> PResult<'_, Expr> {
             return term_call_form("now", input);
         }
         // Don't treat as a call if followed by => (fat arrow creates a Pair)
-        if !after.starts_with("=>") || after.starts_with("==>") {
+        if !after.starts_with_fat_arrow() || after.starts_with("==>") {
             return Ok((
                 &input[3..],
                 Expr::Call {
@@ -643,7 +644,7 @@ pub fn keyword_literal(input: &str) -> PResult<'_, Expr> {
         if after.starts_with('(') {
             return term_call_form("time", input);
         }
-        if !after.starts_with("=>") || after.starts_with("==>") {
+        if !after.starts_with_fat_arrow() || after.starts_with("==>") {
             return Ok((
                 rest,
                 Expr::Call {
@@ -667,7 +668,7 @@ pub fn keyword_literal(input: &str) -> PResult<'_, Expr> {
             return term_call_form("time", input);
         }
         // Don't treat as a call if followed by => (fat arrow creates a Pair)
-        if !after.starts_with("=>") || after.starts_with("==>") {
+        if !after.starts_with_fat_arrow() || after.starts_with("==>") {
             return Ok((
                 &input[4..],
                 Expr::Call {
@@ -682,7 +683,7 @@ pub fn keyword_literal(input: &str) -> PResult<'_, Expr> {
     if input.starts_with("nano")
         && !input[4..].starts_with(|c: char| c.is_alphanumeric() || c == '_' || c == '-')
         && !input[4..].starts_with('(')
-        && !input[4..].trim_start().starts_with("=>")
+        && !input[4..].trim_start().starts_with_fat_arrow()
         && crate::parser::current_language_version().starts_with("6.e")
     {
         return Ok((
@@ -758,7 +759,7 @@ pub fn keyword_literal(input: &str) -> PResult<'_, Expr> {
     ] {
         if let Some(after) = input.strip_prefix(kw)
             && !after.starts_with(|c: char| c.is_alphanumeric() || c == '_' || c == '-' || c == '(')
-            && !after.trim_start().starts_with("=>")
+            && !after.trim_start().starts_with_fat_arrow()
         {
             let (r, stmt) = crate::parser::stmt::simple::phaser_term(input)?;
             let r = super::statement_terminator::restore_statement_terminator(input, r);

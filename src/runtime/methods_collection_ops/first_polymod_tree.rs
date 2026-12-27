@@ -426,7 +426,9 @@ impl Interpreter {
                 let closures: Vec<Value> = closures.iter().map(Value::deref_container).collect();
                 self.tree_with_closures(target, &closures)
             }
-            ValueView::Sub(_) => self.tree_with_closures(target, args),
+            ValueView::Sub(_) | ValueView::Routine { .. } => {
+                self.tree_with_closures(target, args)
+            }
             // .tree(n) — tree to n levels, a list being the number of its
             // elements; .tree(0) is the receiver
             _ => {

@@ -52,6 +52,9 @@ where
         Err(error) => {
             if error.is_fatal() {
                 super::interp_error::refuse(error);
+            } else {
+                // Rakudo reads the brackets before it asks for the postfix.
+                super::interp_error::refuse_brackets(&rest[1..]);
             }
             return None;
         }

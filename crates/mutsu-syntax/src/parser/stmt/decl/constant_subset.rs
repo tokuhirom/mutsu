@@ -7,6 +7,7 @@ use super::helpers::{
 };
 use super::parse_statement_modifier;
 use crate::ast::{Expr, Stmt};
+use crate::parser::fat_arrow::FatArrow;
 use crate::parser::stmt::assign::parse_feed_operand;
 use crate::symbol::Symbol;
 
@@ -18,7 +19,7 @@ pub(in crate::parser::stmt) fn constant_decl(input: &str) -> PResult<'_, Stmt> {
         keyword("constant", input).ok_or_else(|| PError::expected("constant declaration"))?;
     let (rest, _) = ws1(rest)?;
     // `constant => 3` is a pair.
-    if rest.starts_with("=>") {
+    if rest.starts_with_fat_arrow() {
         return Err(PError::expected("a constant's name"));
     }
     // `constant ($a, $b) = ...` is a syntax error (X::Syntax::Missing)

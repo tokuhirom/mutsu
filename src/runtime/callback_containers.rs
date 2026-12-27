@@ -18,11 +18,17 @@ use crate::value::{SubData, Value, ValueView};
 pub(crate) fn callback_needs_element_cells(data: &SubData) -> bool {
     // Only a lone parameter has its value read back after the call.
     let lone = data.param_defs.len() == 1;
+    // An `is copy` parameter is bound by a real call, which refuses a value
+    // for an `is rw` one.
+    let real_call = data
+        .param_defs
+        .iter()
+        .any(|pd| pd.traits.iter().any(|t| t == "copy"));
     data.param_defs.iter().any(|pd| {
         let writable = pd.traits.iter().any(|t| t == "rw" || t == "raw");
         !pd.named
             && (pd.sigilless || writable && !pd.name.starts_with(['@', '%', '&']))
-            && uses_container(&data.body, &pd.name, pd.sigilless, lone)
+            && (real_call || uses_container(&data.body, &pd.name, pd.sigilless, lone))
     })
 }
 

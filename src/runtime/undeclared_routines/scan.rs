@@ -775,7 +775,7 @@ impl<'ast> Visit<'ast> for Scan<'_> {
                 }
                 walk_stmt(self, stmt);
                 self.enum_keys.clear();
-                if !self.eval && !crate::parser::enum_value_names_are_complete(variants) {
+                if !crate::parser::enum_value_names_are_complete(variants) {
                     self.bail = true;
                 }
             }

@@ -1,8 +1,10 @@
+mod broken_list;
 pub mod comment_log;
 pub mod core_type_fold;
 mod dangling_prefix;
 pub mod decl_doc;
 mod expr;
+mod fat_arrow;
 mod fatal_worries;
 pub mod static_outer_latch;
 mod type_qualify;
@@ -1430,8 +1432,8 @@ fn dangling_assignment(text: &str) -> Option<usize> {
 // the current statement.
 fn source_ends_with_infix(before: &str) -> bool {
     const SYMBOLS: &[&str] = &[
-        "&&", "||", "^^", "//", ":=", "=>", "!!", ".=", "..", "...^", "^...", "...", "R-", "R+",
-        "R*", "=", "==", "!=", "<=", ">=", "<", ">", "~~", "!~~", "===", "!==", "=:=", "<=>",
+        "&&", "||", "^^", "//", ":=", "=>", "⇒", "!!", ".=", "..", "...^", "^...", "...", "R-",
+        "R+", "R*", "=", "==", "!=", "<=", ">=", "<", ">", "~~", "!~~", "===", "!==", "=:=", "<=>",
     ];
     const COMPARISONS: &[&str] = &[
         "==", "!=", "<=", ">=", "<", ">", "~~", "!~~", "===", "!==", "=:=", "<=>",
@@ -1582,7 +1584,12 @@ fn place_of_missing_block(error: &PError, source: &str, at: usize) -> Option<(us
     }
     let header = source[..at].trim_end().len();
     let next = helpers::ws(&source[header..]).map_or(at, |(rest, _)| source.len() - rest.len());
-    let ends = source[next..].is_empty() || source[next..].starts_with('}');
+    // `sub f($x { }`: the block is there, inside the open signature.
+    let head = &source[..header];
+    let in_signature = head.rfind('(') > head.rfind(')');
+    let ends = source[next..].is_empty()
+        || source[next..].starts_with('}')
+        || in_signature && source[next..].starts_with('{');
     Some((if ends { next } else { header }, next))
 }
 

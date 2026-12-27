@@ -351,6 +351,7 @@ impl Registry {
             subsets,
             classes,
             cunion_classes,
+            augmented_with_roles,
             cstruct_classes,
             cppstruct_classes,
             cpointer_classes,
@@ -529,6 +530,7 @@ impl Registry {
         copy(subsets, &mut dst.subsets, names);
         copy(classes, &mut dst.classes, names);
         copy(cunion_classes, &mut dst.cunion_classes, names);
+        copy(augmented_with_roles, &mut dst.augmented_with_roles, names);
         copy(cstruct_classes, &mut dst.cstruct_classes, names);
         copy(cppstruct_classes, &mut dst.cppstruct_classes, names);
         copy(cpointer_classes, &mut dst.cpointer_classes, names);

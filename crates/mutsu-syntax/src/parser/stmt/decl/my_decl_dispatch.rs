@@ -161,14 +161,12 @@ pub(super) fn try_keyword_dispatch(
         }
         // Check for multiple prefix constraints on routine
         if let Some((after_second_type, _second_tc)) = parse_type_constraint_expr(after_type) {
-            let (after_second_type, _) = ws(after_second_type)?;
-            if keyword("sub", after_second_type).is_some()
-                || keyword("multi", after_second_type).is_some()
-            {
+            let (declarator, _) = ws(after_second_type)?;
+            if keyword("sub", declarator).is_some() || keyword("multi", declarator).is_some() {
                 return Err(PError::raw(
                     "FATAL:X::Comp::NYI: Multiple prefix constraints not yet implemented. Sorry."
                         .to_string(),
-                    Some(after_type.len()),
+                    Some(after_second_type.len()),
                 ));
             }
         }

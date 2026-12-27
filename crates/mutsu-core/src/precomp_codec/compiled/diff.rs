@@ -227,6 +227,7 @@ pub fn first_code_difference(a: &CompiledCode, b: &CompiledCode) -> Option<Strin
         rebound_free_names,
         outer_captures,
         numeric_operand_names,
+        native_divisions,
         interp_part_names,
         free_var_rebinds,
     );

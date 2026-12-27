@@ -2,6 +2,7 @@ use super::declaration_scan::body_declares;
 use super::topic_scan::{body_has_placeholder_vars, body_references_topic};
 use super::*;
 use crate::ast::{Expr, make_anon_sub};
+use crate::parser::fat_arrow::FatArrow;
 use crate::parser::helpers::ws;
 use crate::parser::parse_result::{PError, PResult, parse_char};
 use crate::parser::primary::string::{double_quoted_string, single_quoted_string};
@@ -259,6 +260,9 @@ fn arrow_lambda_written(input: &str) -> PResult<'_, Expr> {
         let (r, _) = parse_char(r, '(')?;
         let (r, _) = ws(r)?;
         let (r, mut sub_params) = crate::parser::stmt::parse_param_list_pub(r)?;
+        sub_params
+            .iter()
+            .try_for_each(crate::parser::stmt::sub::param_validate::refuse_optional_rw)?;
         let (r, _) = ws(r)?;
         let (r, _) = parse_char(r, ')')?;
         let (r, return_type) = skip_pointy_return_type(r)?;
@@ -861,10 +865,11 @@ fn is_hash_literal_start(input: &str) -> bool {
             }
         }
     }
-    // ident => or "str" => or 'str' =>
+    // ident =>. rakudo asks for the operator `=>` behind any other key, so
+    // `{'a' ⇒ 1}` is a block.
     if let Ok((r, _)) = crate::parser::stmt::ident_pub(input) {
         let (r, _) = ws_inner(r);
-        if r.starts_with("=>") {
+        if r.starts_with_fat_arrow() {
             return true;
         }
     }

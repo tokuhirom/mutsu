@@ -2,6 +2,7 @@ use super::super::super::expr::expression;
 use super::super::super::parse_result::{PError, PResult, parse_char};
 use super::ws;
 use crate::ast::Expr;
+use crate::parser::fat_arrow::FatArrow;
 
 pub fn is_supported_variable_trait(trait_name: &str) -> bool {
     if matches!(trait_name, "default" | "export" | "dynamic") {
@@ -131,7 +132,7 @@ pub(super) fn has_export_tag_argument(input: &str) -> bool {
         return false;
     }
     let after_name = after_colon[name_len..].trim_start();
-    !after_name.starts_with('(') && !after_name.starts_with("=>")
+    !after_name.starts_with('(') && !after_name.starts_with_fat_arrow()
 }
 
 pub(super) fn parse_sigilless_decl_name(input: &str) -> PResult<'_, String> {
