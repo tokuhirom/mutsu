@@ -400,7 +400,7 @@ impl Compiler {
         let (pre_stmts, loop_body, post_stmts) =
             self.expand_loop_phasers(body, label.as_deref(), collect, last_params, owns_topic);
         for s in &pre_stmts {
-            self.compile_stmt_sunk(s);
+            self.compile_stmt_of_sunk_block(s);
         }
 
         // A sigilless loop parameter is a term, stored under its term key
@@ -557,6 +557,22 @@ impl Compiler {
             Expr::Grouped(inner)
                 if matches!(inner.as_ref(), Expr::Var(name) if self.scalar_var_is_item_container(name))
         );
+        // `for $.w { $_ = 5 }`: `$.w` is `$(self.w)`, whose container is not a
+        // variable of this frame.
+        let written_accessor = match iterable.peel_parens() {
+            Expr::Var(name)
+                if synthetic_scalar_wrap
+                    && Self::is_dot_twigil_scalar(name)
+                    && (has_raw
+                        || has_rw && !has_copy
+                        || param.is_none()
+                            && params.is_empty()
+                            && !super::for_topic_alias::topic_alias_unobservable(body)) =>
+            {
+                name.strip_prefix('.')
+            }
+            _ => None,
+        };
         let saved_suppress = self.suppress_list_var_alias;
         self.suppress_list_var_alias = saved_suppress || synthetic_scalar_wrap;
         // An associative multidimensional slice used as a loop source must
@@ -644,6 +660,10 @@ impl Compiler {
         {
             // `for @a[0] { $_++ }` binds the element's own container.
             self.compile_element_loop_source(&normalized_iterable);
+        } else if let Some(attr) = written_accessor {
+            self.compile_expr(iterable.peel_parens());
+            let idx = self.code.add_constant(Value::str(attr.to_string()));
+            self.code.emit(OpCode::ForAccessorItem(idx));
         } else if (has_raw
             || has_rw && !has_copy
             || param.is_none()
@@ -778,9 +798,10 @@ impl Compiler {
         // The topic of `for @a.kv { }`, or the one parameter of
         // `for @a.kv -> \v { }`, is an index or an element, by turns: the items
         // are not the source's, one for one, and an element is its container.
-        let source_name = (!params.is_empty() || !Self::for_iterable_is_kv(iterable))
-            .then(|| Self::for_iterable_source_name(iterable))
-            .flatten();
+        let source_name = (written_accessor.is_none()
+            && (!params.is_empty() || !Self::for_iterable_is_kv(iterable)))
+        .then(|| Self::for_iterable_source_name(iterable))
+        .flatten();
         if let Some(source_name) = source_name {
             // `for $b` in a block that declares `$^b` iterates the placeholder,
             // which lives under `^b`: tag that name and its slot, as the read
@@ -1506,7 +1527,7 @@ impl Compiler {
             self.pop_local_scope();
         }
         for s in &post_stmts {
-            self.compile_stmt_sunk(s);
+            self.compile_stmt_of_sunk_block(s);
         }
         for name in &fresh_param_names {
             if let Some(slot) = self.local_map.remove(name) {

@@ -18,7 +18,7 @@ impl Compiler {
             self.compile_stmt(init_stmt);
         }
         for s in &pre_stmts {
-            self.compile_stmt_sunk(s);
+            self.compile_stmt_of_sunk_block(s);
         }
         // ADR-0048 D4: a `repeat {} while/until` body is invoked with
         // `Mu` on the first pass — the condition has not run yet — and
@@ -144,7 +144,7 @@ impl Compiler {
             self.end_own_args(outer);
         }
         for s in &post_stmts {
-            self.compile_stmt_sunk(s);
+            self.compile_stmt_of_sunk_block(s);
         }
     }
 }

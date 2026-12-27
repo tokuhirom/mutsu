@@ -185,12 +185,14 @@ pub fn parse_to_heredoc_with_flags<'a>(
                 crate::parser::primary::quote_adverbs::process_content_with_flags(
                     &content,
                     &crate::parser::primary::quote_adverbs::QuoteFlags::qq_double(),
-                )?;
+                )
+                .map_err(|error| error.within(input, &content))?;
             }
             Expr::HeredocInterpolation(content, closes_blocks)
         } else if flags.has_interpolation() || flags.words || flags.backslash {
             // Use flags-based processing for heredoc with adverbs
-            process_content_with_flags(&content, flags)?
+            process_content_with_flags(&content, flags)
+                .map_err(|error| error.within(input, &content))?
         } else if flags.q_mode && content.contains("\\qq") {
             // `\qq[...]` re-enables interpolation inside a `q` heredoc. `Q` has
             // no escapes at all, so there the sequence is literal text.

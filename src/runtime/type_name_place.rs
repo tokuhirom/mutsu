@@ -6,9 +6,6 @@
 
 use crate::value::{RuntimeError, RuntimeErrorCode, Value, ValueView};
 
-/// The sorrow of a regex that runs to the end of the source.
-const UNTERMINATED: &str = "Regex not terminated.";
-
 /// What stands ahead of the name an error is about.
 enum Ahead<'a> {
     /// One of these words; the error points behind the name.
@@ -37,8 +34,11 @@ pub(crate) fn place_type_name(mut err: RuntimeError, source: Option<&str>) -> Ru
     let routine = err
         .parse_pos()
         .filter(|_| class_of(&exception).as_deref() == Some("X::Signature::Placeholder"));
-    if class_of(&exception).as_deref() == Some("X::Comp::Group") && err.message.ends_with(UNTERMINATED) {
-        return place_unterminated_regex(err, &exception, source);
+    if class_of(&exception).as_deref() == Some("X::Comp::Group") {
+        let parts = placed_parts(&exception);
+        if !parts.is_empty() {
+            return place_parts(err, parts, source);
+        }
     }
     if err.column().is_some() && routine.is_none() {
         return err;
@@ -189,20 +189,49 @@ fn place_declaration_type(
     err
 }
 
-/// `err`, the group of an unterminated regex, as two errors at the end of
-/// `source`: that it is not terminated, and the delimiter that is missing.
-// Cost: O(s), s = length of `source`.
-fn place_unterminated_regex(mut err: RuntimeError, group: &Value, source: &str) -> RuntimeError {
-    let Some(panic) = attribute(group, "panic") else {
+/// The sorrows and the panic of `group` when each says how far from the end of
+/// the source it points; else none.
+// Cost: O(p), p = number of parts.
+fn placed_parts(group: &Value) -> Vec<(Value, usize)> {
+    let sorrows = attribute(group, "sorrows").and_then(|sorrows| match sorrows.view() {
+        ValueView::Array(items, ..) => Some(items.to_vec()),
+        _ => None,
+    });
+    sorrows
+        .unwrap_or_default()
+        .into_iter()
+        .chain(attribute(group, "panic"))
+        .map(|part| match attribute(&part, crate::ast::compile_error::BYTES_TO_END)?.view() {
+            ValueView::Int(left) => Some((part, usize::try_from(left).ok()?)),
+            _ => None,
+        })
+        .collect::<Option<Vec<_>>>()
+        .unwrap_or_default()
+}
+
+/// `err`, a group, as its `parts`, each at its own place in `source`.
+// Cost: O(p * s), p = number of parts, s = length of `source`.
+fn place_parts(mut err: RuntimeError, parts: Vec<(Value, usize)>, source: &str) -> RuntimeError {
+    let mut placed = parts.into_iter().map(|(part, left)| {
+        let message = attribute(&part, "message").map(|message| message.to_string_value());
+        let mut one = RuntimeError::new(message.unwrap_or_default());
+        one.exception = Some(Box::new(part.clone()));
+        let at = source.len().saturating_sub(left);
+        place(&mut one, &part, source, source.floor_char_boundary(at));
+        one
+    });
+    let Some(first) = placed.next() else {
         return err;
     };
-    let message = attribute(&panic, "message").map(|message| message.to_string_value());
-    let mut missing = RuntimeError::new(message.unwrap_or_default());
-    missing.exception = Some(Box::new(panic.clone()));
-    place(&mut missing, &panic, source, source.len());
-    err.message = UNTERMINATED.into();
-    place(&mut err, group, source, source.len());
-    err.set_grouped(vec![missing]);
+    let grouped = placed.collect();
+    err.message = first.message.clone();
+    err.set_code(Some(RuntimeErrorCode::ParseGeneric));
+    err.set_line(first.line());
+    err.set_column(first.column());
+    if let Some(pos) = first.parse_pos() {
+        err.set_parse_pos(pos);
+    }
+    err.set_grouped(grouped);
     err
 }
 

@@ -16,6 +16,15 @@ impl Interpreter {
             .find(|arg| !matches!(arg.view(), ValueView::Pair(..)))?;
         let test = test.deref_container().descalarize().clone();
         let undefined = matches!(test.view(), ValueView::Package(_) | ValueView::Nil);
+        // A regex is code, called with the first value.
+        if Self::is_regex_like_value(&test) {
+            let values = args.iter().filter(|arg| !matches!(arg.view(), ValueView::Pair(..)));
+            return values
+                .skip(1)
+                .flat_map(crate::runtime::utils::value_to_list)
+                .next()
+                .map(|first| super::refused_argument::regex_called_directly(&[first]));
+        }
         if matches!(test.view(), ValueView::Junction { .. })
             || !undefined
                 && ["Callable", "Associative", "Iterable"]

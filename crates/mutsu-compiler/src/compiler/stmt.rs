@@ -413,8 +413,15 @@ impl Compiler {
             // sink, copy on assignment" idiom (`($b + 1) does role { method
             // sink { $b++ } }` as the body of a routine) runs through the
             // routine's result, which `SinkPopCall` sinks.
-            Expr::Binary { op, .. } => {
-                matches!(op, crate::token_kind::TokenKind::Ident(name) if name == "but")
+            Expr::Binary {
+                left, op, right, ..
+            } => super::sunk_tail::binary_value_may_user_sink(left, op, right),
+            // `try EXPR`, `try { ... }` and `do { ... }` carry the value of
+            // their last statement.
+            Expr::Try { body, .. } | Expr::DoBlock { body, .. } => {
+                crate::ast::last_value_stmt(body, crate::ast::TailSkip::Markers).is_some_and(
+                    |stmt| matches!(stmt, Stmt::Expr(e) if Self::stmt_value_may_user_sink(e)),
+                )
             }
             Expr::Grouped(inner) => Self::stmt_value_may_user_sink(inner),
             Expr::DoStmt(inner) => match inner.as_ref() {
@@ -430,6 +437,10 @@ impl Compiler {
     /// `sink` runs when the callee hands back a decontainerized value
     /// (`OpCode::SinkPopCall`, #11537).
     pub(super) fn emit_sink_pop_call(&mut self, name: Symbol) {
+        if self.stmt_unsunk {
+            self.code.emit(OpCode::Pop);
+            return;
+        }
         let name_idx = self.code.add_constant(Value::str(name.resolve()));
         self.code.emit(OpCode::SinkPopCall(name_idx));
     }
@@ -517,7 +528,7 @@ impl Compiler {
     /// (`%h{$k} = .UInt with "-1";` explodes in rakudo; the `if` form and the
     /// bare form do not — verified against raku 2026-08-09).
     // ast-walkers: allow -- a spine: follows the statement that makes the value
-    fn stmt_value_is_assignment(expr: &Expr) -> bool {
+    pub(super) fn stmt_value_is_assignment(expr: &Expr) -> bool {
         // ast-walkers: allow -- a spine: follows the statement that makes the value
         fn tail_is_assignment(stmts: &[Stmt]) -> bool {
             crate::ast::last_value_stmt(stmts, crate::ast::TailSkip::Markers).is_some_and(|s| {
@@ -584,7 +595,7 @@ impl Compiler {
         )
     }
 
-    fn is_start_call(expr: &Expr) -> bool {
+    pub(super) fn is_start_call(expr: &Expr) -> bool {
         matches!(expr, Expr::Call { name, .. } if name.as_str() == "start")
     }
 
@@ -600,7 +611,10 @@ impl Compiler {
         let top = self.enter_inner_block_if(Self::opens_inner_block(stmt));
         let shadowed = self.publish_slots_stmt_shadows(stmt);
         let value_only = self.note_value_only(Self::value_only_operand(stmt));
+        let unsunk = std::mem::take(&mut self.unsunk_tail);
+        let outer_unsunk = std::mem::replace(&mut self.stmt_unsunk, unsunk);
         self.compile_stmt_body(stmt);
+        self.stmt_unsunk = outer_unsunk;
         self.value_only_expr = value_only;
         if let Some(slots_idx) = shadowed {
             self.code.emit(OpCode::ShadowedBodySlots {
@@ -623,14 +637,17 @@ impl Compiler {
         if Self::is_feed_modifier(stmt)
             && let Some(rewritten) = self.hoist_feed_sinks(stmt)
         {
+            self.unsunk_tail = self.stmt_unsunk;
             self.compile_stmt(&rewritten);
             return;
         }
         if let Some(rewritten) = self.hoist_elsif_condition_decls(stmt) {
+            self.unsunk_tail = self.stmt_unsunk;
             self.compile_stmt(&rewritten);
             return;
         }
         if let Some(rewritten) = self.hoist_loop_condition_decls(stmt) {
+            self.unsunk_tail = self.stmt_unsunk;
             self.compile_stmt(&rewritten);
             return;
         }
@@ -770,6 +787,10 @@ impl Compiler {
                 self.compile_block_require(expr, &symbols);
             }
             Stmt::Expr(expr) => {
+                let sunk_term = (!self.stmt_unsunk)
+                    .then(|| super::sunk_tail::sunk_block_term(expr))
+                    .flatten();
+                let expr = sunk_term.as_ref().unwrap_or(expr);
                 // See `Compiler::sunk_list_assign_result` — the statement's
                 // value is about to be unconditionally discarded below, so a
                 // top-level list assignment doesn't need to build its own
@@ -810,6 +831,7 @@ impl Compiler {
                 // looked at; the fatal "Unhandled exception in code scheduled"
                 // report is a 6.d feature.
                 if Self::is_start_call(expr)
+                    && !self.stmt_unsunk
                     && !super::compile_inputs::current_language_version_starts_with("6.c")
                 {
                     self.code.emit(OpCode::MarkPromiseSink);
@@ -823,12 +845,15 @@ impl Compiler {
                 // An element bind (`%h<k> := $seq;`) is never sunk either: its
                 // value is the bound value itself (#18260), and rakudo leaves
                 // a bound Seq unconsumed.
-                if Self::stmt_is_pointy_bind_call(expr) {
+                if Self::stmt_is_pointy_bind_call(expr) || super::sunk_tail::is_unsunk_choice(expr)
+                {
                     self.code.emit(OpCode::Pop);
                 } else if Self::stmt_value_is_index_bind(expr)
                     || Self::stmt_value_is_assignment(expr)
                 {
                     self.code.emit(OpCode::SinkPopAssign);
+                } else if self.stmt_unsunk {
+                    self.code.emit(OpCode::Pop);
                 } else if let Expr::Call { name, .. } = expr {
                     // A routine call's value: whether its `sink` runs depends on
                     // whether the callee hands back a container (#11537).
@@ -932,12 +957,12 @@ impl Compiler {
                 self.code
                     .patch_loop_exit_guard(idx, LoopExitGuardField::BodyEnd);
                 for s in &next_ph {
-                    self.compile_stmt_sunk(s);
+                    self.compile_stmt_of_sunk_block(s);
                 }
                 self.code
                     .patch_loop_exit_guard(idx, LoopExitGuardField::ExitStart);
                 for s in &exit_ph {
-                    self.compile_stmt_sunk(s);
+                    self.compile_stmt_of_sunk_block(s);
                 }
                 self.code
                     .patch_loop_exit_guard(idx, LoopExitGuardField::End);
@@ -2891,7 +2916,7 @@ impl Compiler {
                 let (pre_stmts, loop_body, post_stmts) =
                     self.expand_loop_phasers(body, label.as_deref(), false, &[], false);
                 for s in &pre_stmts {
-                    self.compile_stmt_sunk(s);
+                    self.compile_stmt_of_sunk_block(s);
                 }
                 // When the loop body contains `$_ := expr` (topic rebind via `:=`), wrap
                 // the body in a BlockScope so the rebind is lexically scoped per iteration.
@@ -2990,7 +3015,7 @@ impl Compiler {
                     self.end_own_args(outer);
                 }
                 for s in &post_stmts {
-                    self.compile_stmt_sunk(s);
+                    self.compile_stmt_of_sunk_block(s);
                 }
             }
             Stmt::For {
@@ -3028,12 +3053,14 @@ impl Compiler {
                             sugar: false,
                         };
                     }
+                    self.unsunk_tail = self.stmt_unsunk;
                     self.compile_stmt(&rewritten);
                     return;
                 }
                 // `-> |c` / `-> $a, |c`: the capture is declared in the body
                 // (#22777), the loop binds the positionals.
                 if let Some(desugared) = crate::rakuast::for_capture::desugar(stmt) {
+                    self.unsunk_tail = self.stmt_unsunk;
                     self.compile_stmt(&desugared);
                     return;
                 }
@@ -3088,7 +3115,7 @@ impl Compiler {
                     self.compile_stmt(init_stmt);
                 }
                 for s in &pre_stmts {
-                    self.compile_stmt_sunk(s);
+                    self.compile_stmt_of_sunk_block(s);
                 }
                 // Layout: [CStyleLoop] [cond..] [body..] [step..]
                 let routine_scope = self.open_routine_scope(&loop_body);
@@ -3132,7 +3159,7 @@ impl Compiler {
                 self.code.patch_loop_end(loop_idx);
                 self.close_routine_scope(routine_scope);
                 for s in &post_stmts {
-                    self.compile_stmt_sunk(s);
+                    self.compile_stmt_of_sunk_block(s);
                 }
             }
             Stmt::Call { name, args, .. } => {
@@ -3143,7 +3170,11 @@ impl Compiler {
                     // i.e. `$obj.foo();`) sinks its value, and sinking an
                     // unhandled Failure throws. `true` = the value is a fresh
                     // rvalue that may run a user-defined `sink` method.
-                    self.code.emit(OpCode::SinkPop(true, true));
+                    if self.stmt_unsunk {
+                        self.code.emit(OpCode::Pop);
+                    } else {
+                        self.code.emit(OpCode::SinkPop(true, true));
+                    }
                     return;
                 }
 
@@ -3175,7 +3206,11 @@ impl Compiler {
                     // Sink context: a bare call statement sinks its value (see
                     // the identical `SinkPop(false, true)` below for the
                     // normalized mutating-call path).
-                    self.code.emit(OpCode::SinkPop(false, true));
+                    if self.stmt_unsunk {
+                        self.code.emit(OpCode::Pop);
+                    } else {
+                        self.code.emit(OpCode::SinkPop(false, true));
+                    }
                     return;
                 }
 
@@ -3839,7 +3874,7 @@ impl Compiler {
                                 self.compile_stmt(s);
                             }
                         } else {
-                            self.compile_stmt_sunk(s);
+                            self.compile_stmt_before_value(s);
                         }
                         self.rw_tail_branch = false;
                     }
@@ -3889,7 +3924,8 @@ impl Compiler {
                 // execution, so its own `state` restarts each time -- see
                 // `OpCode::ResetStateLocals`. A statement-modifier `when` has no
                 // block of its own.
-                if !*is_statement_modifier {
+                let has_handler = Self::has_catch_or_control(body);
+                if !*is_statement_modifier && !has_handler {
                     self.hoist_sub_decls(body, true);
                 }
                 let state_reset = self.emit_branch_state_reset(body, *is_statement_modifier);
@@ -3900,11 +3936,17 @@ impl Compiler {
                 // must not raise (`given 5 { when 6 { $^c }; say "no match" }`
                 // prints "no match" in raku).
                 self.emit_inlined_body_placeholder_binds(body, ArgSupply::None);
+                if has_handler {
+                    // The region leaves the value the clause succeeds with.
+                    self.next_try_is_block = true;
+                    self.rw_tail_branch = rw_branch;
+                    self.compile_implicit_try(body);
+                }
                 // A body with ENTER/LEAVE/KEEP/UNDO phasers is a real block
                 // scope: its LEAVE fires however the clause exits (a matched
                 // body succeeds, or dies), with the body's value still left
                 // for the `When` op to succeed with -- as an `if` branch does.
-                if Self::has_inline_scope_phasers(body) {
+                else if Self::has_inline_scope_phasers(body) {
                     self.compile_phaser_block_scope(body, PhaserBlockResult::Push);
                 } else {
                     for (i, s) in body.iter().enumerate() {
@@ -3916,7 +3958,7 @@ impl Compiler {
                             }
                             self.rw_tail_branch = false;
                         } else {
-                            self.compile_stmt_sunk(s);
+                            self.compile_stmt_discarding_value(s);
                         }
                     }
                 }
@@ -3949,9 +3991,10 @@ impl Compiler {
                 // Like a `when` body: a re-cloned block, so its `state` restarts.
                 let state_reset = self.emit_nested_block_state_reset(body);
                 if Self::has_catch_or_control(body) {
+                    // The region leaves the value the clause succeeds with.
                     self.next_try_is_block = true;
+                    self.rw_tail_branch = rw_branch;
                     self.compile_implicit_try(body);
-                    self.code.emit(OpCode::Pop);
                 } else if Self::has_inline_scope_phasers(body) {
                     // As for a `when` body: a phaser block scope.
                     self.compile_phaser_block_scope(body, PhaserBlockResult::Push);
@@ -3965,7 +4008,7 @@ impl Compiler {
                             }
                             self.rw_tail_branch = false;
                         } else {
-                            self.compile_stmt_sunk(s);
+                            self.compile_stmt_discarding_value(s);
                         }
                     }
                 }
@@ -4108,7 +4151,7 @@ impl Compiler {
                 } else {
                     let saved_scope = self.push_dynamic_scope_lexical();
                     for s in body {
-                        self.compile_stmt_sunk(s);
+                        self.compile_stmt_of_sunk_block(s);
                     }
                     self.pop_dynamic_scope_lexical(saved_scope);
                 }
@@ -4344,7 +4387,7 @@ impl Compiler {
                     );
                 }
                 for s in replay.as_ref().unwrap_or(body) {
-                    self.compile_stmt_sunk(s);
+                    self.compile_stmt_of_sunk_block(s);
                 }
             }
             Stmt::Phaser {
@@ -5802,6 +5845,7 @@ impl Compiler {
             _ => {
                 // For genuinely valueless statements (loops, say, etc.),
                 // compile normally. Any completed statement counts as success.
+                self.unsunk_tail = true;
                 self.compile_stmt(stmt);
                 self.compile_expr(&Expr::Literal(crate::ast::Literal::TRUE));
             }

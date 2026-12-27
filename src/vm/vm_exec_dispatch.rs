@@ -3368,7 +3368,15 @@ impl Interpreter {
                 // a reference in place of a cell.
                 let val = val.into_deref();
                 let held = crate::runtime::native_pos_ref::fetch_native_pos_ref(&val);
-                self.stack.push(held.unwrap_or(val));
+                let val = held.unwrap_or(val);
+                // The location of an absent element (`method AT-KEY($k)
+                // { callsame }` of a missing key) reads as its default.
+                self.stack
+                    .push(if matches!(val.view(), ValueView::HashEntryRef { .. }) {
+                        val.hash_entry_read()
+                    } else {
+                        val
+                    });
                 *ip += 1;
             }
             // Cost: O(1).
@@ -3741,6 +3749,11 @@ impl Interpreter {
             // Cost: O(a + m), a = the class's attributes, m = its MRO length.
             OpCode::PublicRwAttrContainerRef(name_idx) => {
                 self.exec_public_rw_attr_container_ref_op(code, *name_idx)?;
+                *ip += 1;
+            }
+            // Cost: O(a + m), a = the class's attributes, m = its MRO length.
+            OpCode::ForAccessorItem(name_idx) => {
+                self.exec_for_accessor_item_op(code, *name_idx)?;
                 *ip += 1;
             }
             // Cost: O(a + m), a = the class's attributes, m = its MRO length.

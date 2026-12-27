@@ -14,7 +14,15 @@ impl Compiler {
             Expr::ArrayLiteral(items) => items
                 .iter()
                 .map(|item| match item {
-                    Expr::Literal(value) => Some(value.to_value().clone()),
+                    Expr::Literal(value) => {
+                        let value = value.to_value().clone();
+                        Some(match value.as_str() {
+                            Some(name) if name.contains("OUR::") => {
+                                Value::str(self.slot_spelling(name).into_owned())
+                            }
+                            _ => value,
+                        })
+                    }
                     _ => None,
                 })
                 .collect::<Option<Vec<_>>>(),
