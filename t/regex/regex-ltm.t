@@ -7,5 +7,5 @@ grammar G {
     multi token word:sym<long> { ab }
 }
 
-is "ab" ~~ /<G::word>/, 'ab', 'LTM picks longest match';
-is "a" ~~ /<G::word>/, 'a', 'LTM picks shorter match';
+is G.subparse("ab", :rule<word>), 'ab', 'LTM picks longest match';
+is G.subparse("a", :rule<word>), 'a', 'LTM picks shorter match';
