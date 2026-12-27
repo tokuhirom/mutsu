@@ -6,9 +6,10 @@
 //!
 //! - **`Symbol`** is an index into a per-entry string table. Encoding collects
 //!   the table in a thread-local scoped to one [`encode`] call (bincode's
-//!   `Encode` has no context argument). Decoding interns every table entry once
-//!   and hands the resulting symbols to the decoder as its context
-//!   ([`DecodeCtx`]), so a name used a thousand times is interned once per load.
+//!   `Encode` has no context argument). Decoding hands the table to the decoder
+//!   as its context ([`DecodeCtx`]); an entry is interned the first time it is
+//!   read, so a name used a thousand times is interned once per load, and a
+//!   name only an unread routine body uses is not interned at all.
 //! - **`Value`** is encoded through [`PortableValue`], which refuses a value that
 //!   carries an object identity (ADR-11756 §2.3). A refusal makes the whole
 //!   entry uncacheable, and the module keeps today's compile-on-load path.
