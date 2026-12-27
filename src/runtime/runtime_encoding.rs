@@ -839,46 +839,61 @@ impl crate::runtime::type_state::TypeState {
         crate::runtime::cow_table_mut(&mut self.my_scoped_package_items).insert(fq_name);
     }
 
-    /// Mark a fully-qualified name as explicitly `our`-scoped, overriding any
+    /// Mark the routine `fq_name` as lexical to its package.
+    // Cost: O(1) expected, plus the table's copy-on-write for a new name.
+    pub(crate) fn mark_my_scoped_routine(&mut self, fq_name: String) {
+        if self.my_scoped_routines.contains(&fq_name) {
+            return;
+        }
+        crate::runtime::cow_table_mut(&mut self.my_scoped_routines).insert(fq_name);
+    }
+
+    /// Mark the routine `fq_name` as explicitly `our`-scoped, overriding any
     /// `my`-scoped marking of the same name. Needed where one Raku routine is
     /// registered from several declarations of differing scope: an
     /// `our proto sub` publishes the name while each bare `multi` candidate
     /// would otherwise mark it lexical.
-    pub(crate) fn mark_our_scoped_package_item(&mut self, fq_name: String) {
-        crate::runtime::cow_table_mut(&mut self.my_scoped_package_items).remove(&fq_name);
-        crate::runtime::cow_table_mut(&mut self.our_scoped_package_items).insert(fq_name);
+    pub(crate) fn mark_our_scoped_routine(&mut self, fq_name: String) {
+        crate::runtime::cow_table_mut(&mut self.my_scoped_routines).remove(&fq_name);
+        crate::runtime::cow_table_mut(&mut self.our_scoped_routines).insert(fq_name);
     }
 
-    /// Take the scope marks of `fq_name` off, for a declaration of the same
-    /// name that is another unit's; [`Self::set_package_item_scope`] puts them
+    /// Take the scope marks of the routine `fq_name` off, for a declaration of the same
+    /// name that is another unit's; [`Self::set_routine_scope`] puts them
     /// back.
     // Cost: O(1) expected, plus the tables' copy-on-write.
-    pub(crate) fn take_package_item_scope(&mut self, fq_name: &str) -> super::type_state::PackageItemScope {
-        super::type_state::PackageItemScope {
-            is_my: crate::runtime::cow_table_mut(&mut self.my_scoped_package_items).remove(fq_name),
-            is_our: crate::runtime::cow_table_mut(&mut self.our_scoped_package_items)
+    pub(crate) fn take_routine_scope(&mut self, fq_name: &str) -> super::type_state::RoutineScope {
+        super::type_state::RoutineScope {
+            is_my: crate::runtime::cow_table_mut(&mut self.my_scoped_routines).remove(fq_name),
+            is_our: crate::runtime::cow_table_mut(&mut self.our_scoped_routines)
                 .remove(fq_name),
         }
     }
 
-    /// Give `fq_name` exactly the marks `scope`.
+    /// Give the routine `fq_name` exactly the marks `scope`.
     // Cost: O(1) expected, plus the tables' copy-on-write.
-    pub(crate) fn set_package_item_scope(&mut self, fq_name: &str, scope: super::type_state::PackageItemScope) {
-        self.take_package_item_scope(fq_name);
+    pub(crate) fn set_routine_scope(&mut self, fq_name: &str, scope: super::type_state::RoutineScope) {
+        self.take_routine_scope(fq_name);
         if scope.is_my {
-            crate::runtime::cow_table_mut(&mut self.my_scoped_package_items)
+            crate::runtime::cow_table_mut(&mut self.my_scoped_routines)
                 .insert(fq_name.to_string());
         }
         if scope.is_our {
-            crate::runtime::cow_table_mut(&mut self.our_scoped_package_items)
+            crate::runtime::cow_table_mut(&mut self.our_scoped_routines)
                 .insert(fq_name.to_string());
         }
     }
 
-    /// Check if a fully-qualified name is `my`-scoped within its parent package.
+    /// Whether the type `fq_name` is `my`-scoped within its parent package.
+    // Cost: O(1) expected.
     pub(crate) fn is_my_scoped_package_item(&self, fq_name: &str) -> bool {
         self.my_scoped_package_items.contains(fq_name)
-            && !self.our_scoped_package_items.contains(fq_name)
+    }
+
+    /// Whether the routine `fq_name` is lexical to its package.
+    // Cost: O(1) expected.
+    pub(crate) fn is_my_scoped_routine(&self, fq_name: &str) -> bool {
+        self.my_scoped_routines.contains(fq_name) && !self.our_scoped_routines.contains(fq_name)
     }
 
     pub(crate) fn is_name_suppressed(&self, name: &str) -> bool {
@@ -1100,6 +1115,6 @@ impl crate::runtime::type_state::TypeState {
     /// in 'M'" for `M::f()` — from *inside* the declaring package as well as
     /// from outside. Only `our sub f` is a package symbol.
     pub(crate) fn qualified_name_hidden_here(&self, fq_name: &str) -> bool {
-        crate::qualified::is_qualified_str(fq_name) && self.is_my_scoped_package_item(fq_name)
+        crate::qualified::is_qualified_str(fq_name) && self.is_my_scoped_routine(fq_name)
     }
 }

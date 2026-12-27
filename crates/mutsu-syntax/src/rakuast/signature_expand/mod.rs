@@ -365,7 +365,9 @@ fn expand_assigned(decl: &SignatureDecl, init: &SignatureInit) -> (Vec<Stmt>, Ex
             // Untyped vars keep the raw `Any`. A type object is a value like any
             // other (`my Cool ($c) = Int` leaves `Int`), so an undefined read
             // asks whether the element is there before it takes the default.
-            let read = if effective_tc.is_some() && !has_default {
+            // A `&` element is a `Callable` one.
+            let typed = effective_tc.is_some() || dvar.name.starts_with('&');
+            let read = if typed && !has_default {
                 let present = staged_exists(staged_container(array_bare, parent), position);
                 Expr::Binary {
                     left: Box::new(read.clone()),

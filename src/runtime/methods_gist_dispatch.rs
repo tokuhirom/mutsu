@@ -196,6 +196,9 @@ impl Interpreter {
                         let inner = cell.load();
                         gist_item(interp, &inner, died)
                     }
+                    ValueView::HashEntryRef { .. } => {
+                        gist_item(interp, &value.hash_entry_read(), died)
+                    }
                     ValueView::Array(items, kind) => {
                         // Shaped arrays join their rows with a newline, like
                         // the pure fast path (`say my @a[2,2]` is one row per

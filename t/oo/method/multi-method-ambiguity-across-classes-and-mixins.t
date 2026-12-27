@@ -64,7 +64,7 @@ answers 'role E6 { multi method m(3) { "A" } }; role F6 { multi method m(Int) { 
 answers 'role E7 { method m(Int) { "A" } }; role F7 { multi method m(Any) { "B" } }; ((5 but E7) but F7).m(3)',
     'B', 'a newer multi hides an older only method';
 refuses 'role E8 { method m(Int) { "A" } }; role F8 { multi method m(Str) { "B" } }; ((5 but E8) but F8).m(3)',
-    'Cannot resolve caller m(Int+{E8}+{F8}:D: Int:D); none of these signatures match: | (Int+{E8}+{F8} $:: Str, *%_)',
+    'Cannot resolve caller m(Int+{E8}+{F8}:D: Int:D); none of these signatures matches: | (Int+{E8}+{F8} $:: Str, *%_)',
     'also where the multi does not take the arguments';
 
 done-testing;

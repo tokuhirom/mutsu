@@ -351,6 +351,8 @@ fn gist_into(value: &Value, out: &mut String) {
         }
         ValueView::Array(items, kind) => gist_array_into(value, &items, kind, out),
         ValueView::ContainerRef(cell) => gist_into(&cell.load(), out),
+        // An element bound to one that did not exist.
+        ValueView::HashEntryRef { .. } => gist_into(&value.hash_entry_read(), out),
         _ => out.push_str(&gist_value_node(value)),
     }
 }

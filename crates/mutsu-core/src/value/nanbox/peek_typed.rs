@@ -89,6 +89,7 @@ impl NanBox {
             || word_is_kind(bits, Kind::Scalar)
             || word_is_kind(bits, Kind::Proxy)
             || word_is_kind(bits, Kind::VarRef)
+            || word_is_kind(bits, Kind::HashEntryRef)
         {
             ElementStoreShape::Container
         } else if word_is_kind(bits, Kind::Pair) || word_is_kind(bits, Kind::ValuePair) {

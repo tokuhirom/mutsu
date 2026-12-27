@@ -153,6 +153,9 @@ pub(crate) enum ProcAsyncOp {
     Put,
     Say,
     Command,
+    Args,
+    Enc,
+    TranslateNl,
     /// `.path`: the program, the command's first element.
     Path,
     Started,
@@ -182,6 +185,9 @@ impl ProcAsyncOp {
             ProcAsyncOp::Put => "put",
             ProcAsyncOp::Say => "say",
             ProcAsyncOp::Command => "command",
+            ProcAsyncOp::Args => "args",
+            ProcAsyncOp::Enc => "enc",
+            ProcAsyncOp::TranslateNl => "translate-nl",
             ProcAsyncOp::Path => "path",
             ProcAsyncOp::Started => "started",
             ProcAsyncOp::W => "w",
@@ -267,6 +273,9 @@ impl Interpreter {
                 Ok((value, attrs))
             }
             ProcAsyncOp::Command
+            | ProcAsyncOp::Args
+            | ProcAsyncOp::Enc
+            | ProcAsyncOp::TranslateNl
             | ProcAsyncOp::Path
             | ProcAsyncOp::Started
             | ProcAsyncOp::W

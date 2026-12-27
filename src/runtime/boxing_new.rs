@@ -46,7 +46,7 @@ impl Interpreter {
     }
 
     /// `class.new(|args)` for a class whose inherited `new` is that of `base`
-    /// ([`TypeState::boxing_base`]). `declared` is the registered class, which
+    /// ([`boxing_base`](crate::runtime::type_state::TypeState::boxing_base)). `declared` is the registered class, which
     /// differs from `class` for a parameterized type.
     // Cost: O(k) for k arguments plus the constructor of `base`.
     pub(super) fn box_builtin_value(

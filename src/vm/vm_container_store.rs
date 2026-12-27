@@ -105,7 +105,7 @@ impl Interpreter {
             "X::Multi::NoMatch",
             format!(
                 "Cannot resolve caller BIND-POS({array}:D: Int:D, {got}:{smiley}); none of \
-                 these signatures match:"
+                 these signatures matches:"
             ),
         )
     }

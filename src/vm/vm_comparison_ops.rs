@@ -4,60 +4,71 @@ use super::vm_small_real_order::small_real_order;
 use super::vm_undefined_operands::{refuse_mu_operand, version_operands};
 use super::*;
 
-/// Refuse the operands that the numeric infixes have no candidate for.
-/// `coercion` is what the operator asks of an operand: `.Numeric` (`+`, `==`)
-/// or `.Real` (`<`, `<=>`, `%`).
-///
-/// A type object of a `Real` type (`Int`) beside another `Real` has no number:
-/// `X::Numeric::Uninitialized`, which `quietly` does not hide. Beside any other
-/// operand (`"12" + Int`, `Int == Any`) the generic candidate runs, which warns
-/// and counts it as 0, as it does with every other type object.
-// Cost: O(1).
-pub(crate) fn check_numeric_operand_pair(
-    left: &Value,
-    right: &Value,
-    coercion: &str,
-) -> Result<(), RuntimeError> {
-    let is_version = |v: &Value| matches!(v.view(), ValueView::Version { .. });
-    if is_version(left) && is_version(right) {
-        return Ok(());
-    }
-    check_numberless_in_numeric_comparison(left, coercion)?;
-    // The left operand fails first: `"abc" < v1.2` is about the string.
-    if coercion == "Numeric" && crate::runtime::utils::str_numeric_operand_failure(left).is_none()
-        || !super::vm_undefined_operands::fails_as_number(left)
-    {
-        check_numberless_in_numeric_comparison(right, coercion)?;
-    }
-    if !left.is_package_value() && !right.is_package_value() {
-        return Ok(());
-    }
-    for operand in [left, right] {
-        // `IO::Path` declares its `Numeric` for a path only (#9629).
-        if let ValueView::Package(name) = operand.view()
-            && let Some(err) =
-                crate::vm::vm_type_object_concreteness::io_path_numeric_concreteness_error(
-                    name.as_str(),
-                )
-        {
-            return Err(err);
+impl Interpreter {
+    /// Refuse the operands that the numeric infixes have no candidate for.
+    /// `coercion` is what the operator asks of an operand: `.Numeric` (`+`, `==`)
+    /// or `.Real` (`<`, `<=>`, `%`).
+    ///
+    /// A type object of a `Real` type (`Int`) beside another `Real` has no number:
+    /// `X::Numeric::Uninitialized`, which `quietly` does not hide. Beside any other
+    /// operand (`"12" + Int`, `Int == Any`) the generic candidate runs, which warns
+    /// and counts it as 0, as it does with every other type object.
+    // Cost: O(1); O(m) for the type object of a user class, m = its MRO.
+    pub(crate) fn check_numeric_operand_pair(
+        &self,
+        left: &Value,
+        right: &Value,
+        coercion: &str,
+    ) -> Result<(), RuntimeError> {
+        let is_version = |v: &Value| matches!(v.view(), ValueView::Version { .. });
+        if is_version(left) && is_version(right) {
+            return Ok(());
         }
-    }
-    let undefined = |v: &Value| match v.view() {
-        ValueView::Package(name)
-            if crate::runtime::undefined_numeric::is_real_type_name(name.as_str()) =>
+        check_numberless_in_numeric_comparison(left, coercion)?;
+        // The left operand fails first: `"abc" < v1.2` is about the string.
+        if coercion == "Numeric"
+            && crate::runtime::utils::str_numeric_operand_failure(left).is_none()
+            || !super::vm_undefined_operands::fails_as_number(left)
         {
-            Some(name)
+            check_numberless_in_numeric_comparison(right, coercion)?;
         }
-        _ => None,
-    };
-    let (of_left, of_right) = (undefined(left), undefined(right));
-    let refused = match (of_left, of_right) {
-        (Some(name), other) if other.is_some() || is_number(right) => name,
-        (None, Some(name)) if is_number(left) => name,
-        _ => return Ok(()),
-    };
-    Err(RuntimeError::numeric_uninitialized(refused.as_str()))
+        if !left.is_package_value() && !right.is_package_value() {
+            return Ok(());
+        }
+        for operand in [left, right] {
+            // `IO::Path` declares its `Numeric` for a path only (#9629).
+            if let ValueView::Package(name) = operand.view()
+                && let Some(err) =
+                    crate::vm::vm_type_object_concreteness::io_path_numeric_concreteness_error(
+                        name.as_str(),
+                    )
+            {
+                return Err(err);
+            }
+        }
+        let undefined = |v: &Value| match v.view() {
+            ValueView::Package(name) if self.names_a_real_type(name) => Some(name),
+            _ => None,
+        };
+        let (of_left, of_right) = (undefined(left), undefined(right));
+        let refused = match (of_left, of_right) {
+            (Some(name), other) if other.is_some() || is_number(right) => name,
+            (None, Some(name)) if is_number(left) => name,
+            _ => return Ok(()),
+        };
+        Err(RuntimeError::numeric_uninitialized(refused.as_str()))
+    }
+
+    /// Whether `name` is a built-in `Real` type or a class that inherits from one.
+    // Cost: O(1) for a built-in type, else O(m), m = the MRO of the class.
+    fn names_a_real_type(&self, name: Symbol) -> bool {
+        use crate::runtime::undefined_numeric::is_real_type_name;
+        is_real_type_name(name.as_str())
+            || self.types.user_declared_classes.contains(name.as_str())
+                && self.types.class_mro(name.as_str()).iter().any(|class| {
+                    !crate::sym_in!(*class, "Real" | "Numeric") && is_real_type_name(class.as_str())
+                })
+    }
 }
 
 /// Whether `value` is a defined number: one of the built-in types, a moment, an
@@ -460,7 +471,7 @@ impl Interpreter {
             vm.read_hyper_seq(&r, crate::value::HyperRead::Cache)?;
             let (l, r) = version_operands(l, r);
             refuse_mu_operand("==", &l, &r)?;
-            check_numeric_operand_pair(&l, &r, "Numeric")?;
+            vm.check_numeric_operand_pair(&l, &r, "Numeric")?;
             if let Some(failure) = str_numeric_pair_failure(&l, &r) {
                 return Ok(failure);
             }
@@ -677,7 +688,7 @@ impl Interpreter {
             }
             let (l, r) = version_operands(l, r);
             refuse_mu_operand("<", &l, &r)?;
-            check_numeric_operand_pair(&l, &r, "Real")?;
+            vm.check_numeric_operand_pair(&l, &r, "Real")?;
             if let Some(failure) = str_numeric_pair_failure(&l, &r) {
                 return Ok(failure);
             }
@@ -735,7 +746,7 @@ impl Interpreter {
     fn num_le_leaf(&mut self, l: Value, r: Value) -> Result<Value, RuntimeError> {
         let (l, r) = version_operands(l, r);
         refuse_mu_operand("<=", &l, &r)?;
-        check_numeric_operand_pair(&l, &r, "Real")?;
+        self.check_numeric_operand_pair(&l, &r, "Real")?;
         if let Some(failure) = str_numeric_pair_failure(&l, &r) {
             return Ok(failure);
         }
@@ -795,7 +806,7 @@ impl Interpreter {
             }
             let (l, r) = version_operands(l, r);
             refuse_mu_operand(">", &l, &r)?;
-            check_numeric_operand_pair(&l, &r, "Real")?;
+            vm.check_numeric_operand_pair(&l, &r, "Real")?;
             if let Some(failure) = str_numeric_pair_failure(&l, &r) {
                 return Ok(failure);
             }
@@ -853,7 +864,7 @@ impl Interpreter {
     fn num_ge_leaf(&mut self, l: Value, r: Value) -> Result<Value, RuntimeError> {
         let (l, r) = version_operands(l, r);
         refuse_mu_operand(">=", &l, &r)?;
-        check_numeric_operand_pair(&l, &r, "Real")?;
+        self.check_numeric_operand_pair(&l, &r, "Real")?;
         if let Some(failure) = str_numeric_pair_failure(&l, &r) {
             return Ok(failure);
         }

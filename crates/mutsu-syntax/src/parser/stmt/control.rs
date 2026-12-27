@@ -88,7 +88,7 @@ fn header_expr<'a>(
     input: &'a str,
     parse: impl FnOnce(&'a str) -> PResult<'a, Expr>,
 ) -> PResult<'a, Expr> {
-    crate::parser::expr::precedence::brace_goal::ending_at_brace(|| parse(input))
+    crate::parser::expr::precedence::brace_goal::as_header(|| parse(input))
 }
 
 /// Parse the header of a control statement whose block follows it.

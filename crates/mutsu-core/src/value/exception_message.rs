@@ -170,7 +170,7 @@ pub fn format_exception_message(class_name: &str, attrs: &AttrMap) -> Option<Str
         "X::Multi::NoMatch" => {
             let name = attr_str(attrs, "name");
             Some(format!(
-                "Cannot resolve caller {}; none of these signatures match",
+                "Cannot resolve caller {}; none of these signatures matches",
                 name
             ))
         }
