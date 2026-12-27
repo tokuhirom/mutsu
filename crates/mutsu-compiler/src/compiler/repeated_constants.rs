@@ -56,6 +56,19 @@ impl<'ast> Visit<'ast> for Scan {
             walk_stmt(self, stmt);
             self.in_scope.truncate(mark);
         }
+        // A nested `my` one takes the name from the package's as well.
+        if let Stmt::VarDecl {
+            name,
+            is_our: false,
+            constant: Some(sigil),
+            ..
+        } = stmt
+        {
+            let name = spelled(name, *sigil);
+            if self.in_scope.contains(&name) {
+                self.out.insert(name);
+            }
+        }
         // An exported one is imported from the package's store.
         if let Stmt::VarDecl {
             name,

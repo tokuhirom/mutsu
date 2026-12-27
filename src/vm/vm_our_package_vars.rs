@@ -175,6 +175,10 @@ impl Interpreter {
             // and write paths; no caller-frame names enter this lookup.
             if let Some(key) = crate::vm::vm_env_helpers::package_qualified_candidate(name, package)
             {
+                // Its scope answers for it (#25029).
+                if self.lexicals.our_table().is_repeated_term(key) {
+                    continue;
+                }
                 // The package's code keeps a variable that was deleted from
                 // its stash, whatever the stash holds since.
                 let kept = self.lexicals.our_table().deleted_variable_key(key);

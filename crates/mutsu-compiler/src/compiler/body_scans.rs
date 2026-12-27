@@ -872,11 +872,34 @@ pub(super) fn loop_param_slot_hazard(stmts: &[Stmt]) -> bool {
     scan.found
 }
 
+/// The name that `stmt` stores a constant or a sigilless variable of its scope
+/// under; `None` for another statement, and for a constant that only the package
+/// holds.
+// Cost: O(|name|).
+pub(super) fn lexical_term_storage_name(stmt: &Stmt) -> Option<String> {
+    let Stmt::VarDecl {
+        is_our,
+        constant,
+        marks,
+        ..
+    } = stmt
+    else {
+        return None;
+    };
+    if *is_our && !marks.in_package_too {
+        return None;
+    }
+    let storage = crate::term_names::stmt_decl_storage_name(stmt)?;
+    (constant.is_some() || storage.starts_with(crate::term_names::TERM_PREFIX)).then_some(storage)
+}
+
 /// Collects the variables declared in the nested scopes of a statement that run
 /// in the statement's own chunk: blocks, branches and loop bodies.
 #[derive(Default)]
 struct NestedDeclNames<'ast> {
     names: std::collections::BTreeSet<&'ast str>,
+    /// The constants and sigilless variables among them, as they are stored.
+    terms: std::collections::BTreeSet<String>,
 }
 
 impl<'ast> Visit<'ast> for NestedDeclNames<'ast> {
@@ -886,6 +909,7 @@ impl<'ast> Visit<'ast> for NestedDeclNames<'ast> {
         }
         if let Stmt::VarDecl { name, .. } = stmt {
             self.names.insert(name);
+            self.terms.extend(lexical_term_storage_name(stmt));
         }
         walk_stmt(self, stmt);
     }
@@ -1106,8 +1130,20 @@ impl super::Compiler {
                     || self.enclosing_package_ours.contains(*name)
             })
             .collect();
+        let mut nested = NestedDeclNames::default();
+        if !self.package_body_terms.is_empty() {
+            walk_stmts(&mut nested, stmts);
+            // The statement's own declaration is the body's.
+            for own in crate::ast::scope_members(stmts).filter_map(lexical_term_storage_name) {
+                nested.terms.remove(&own);
+            }
+            nested
+                .terms
+                .retain(|name| self.package_body_terms.contains(name));
+        }
         names
             .into_iter()
+            .chain(nested.terms.iter().map(String::as_str))
             .map(|name| self.declare_local(name))
             .collect()
     }

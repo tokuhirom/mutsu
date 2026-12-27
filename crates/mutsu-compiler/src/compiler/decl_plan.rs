@@ -208,6 +208,9 @@ impl Compiler {
         chunk_compiler.enclosing_package_ours = package_body_lexicals.ours.clone();
         chunk_compiler.seed_enclosing_sigilless(&package_body_lexicals.sigilless);
         chunk_compiler
+            .package_body_terms
+            .clone_from(&package_body_lexicals.terms);
+        chunk_compiler
             .type_aliases
             .extend(class_body_type_aliases.clone());
         if self.type_body_scope.is_some() {
@@ -1556,10 +1559,25 @@ impl Compiler {
         );
         let mut ours = self.enclosing_package_ours.clone();
         ours.extend(body_our_names);
+        let sigilless = Self::sigilless_predecls(body);
         PackageChunkLexicals {
             names: body_lexicals,
             ours,
-            sigilless: Self::sigilless_predecls(body),
+            terms: self
+                .package_body_terms
+                .iter()
+                .cloned()
+                .chain(
+                    crate::ast::scope_members(body)
+                        .filter_map(super::body_scans::lexical_term_storage_name),
+                )
+                .chain(
+                    sigilless
+                        .iter()
+                        .map(|name| crate::term_names::term_key(name)),
+                )
+                .collect(),
+            sigilless,
         }
     }
 
@@ -1878,4 +1896,7 @@ pub(super) struct PackageChunkLexicals {
     /// entry: the package store holds them under a term key (`P::\x`), beside
     /// an `our $x`.
     pub(super) sigilless: Vec<String>,
+    /// The constants and sigilless variables of the body and the bodies around
+    /// it, as they are stored ([`Compiler::package_body_terms`]).
+    pub(super) terms: std::collections::HashSet<String>,
 }
