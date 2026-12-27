@@ -662,7 +662,7 @@ fn inline_subset_term_scoped(input: &str, anon: bool) -> PResult<'_, Expr> {
     Ok((rest, crate::ast::inline_subset_term::expand(decl)))
 }
 
-/// The initializer `expr` of the constant `name`, computed now when the
+/// The initializer `expr` of the term constant `name`, computed now when the
 /// loader takes it, as rakudo computes a constant when its parser reaches the
 /// declaration (ADR-20414): the value it gave, or the replay of the unit
 /// variables it reached followed by that value. A literal, a type alias (a
@@ -681,7 +681,7 @@ fn constant_value_at_parse(
 ) -> Result<Expr, PError> {
     if anonymous
         || name.is_empty()
-        || constant == crate::ast::ConstantSigil::Code
+        || constant != crate::ast::ConstantSigil::Term
         || matches!(
             expr,
             Expr::Literal(_)

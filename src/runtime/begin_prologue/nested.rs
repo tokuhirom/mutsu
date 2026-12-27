@@ -402,21 +402,35 @@ impl Walker<'_> {
     /// A `constant` initializer is a BEGIN-time effect. One the parse did not
     /// compute is lifted, so that it runs once, ahead of the program, and its
     /// value is there for every later one. One that cannot be lifted stays as
-    /// it is and holds back no other effect; so does one that reads a sigilless
-    /// variable of an inner scope, a name the lifted body would not have.
-    // Cost: O(n), n = size of `expr`.
+    /// it is and holds back no other effect.
+    ///
+    /// Three kinds stay in place unless they read a variable that a lifted
+    /// BEGIN gave a static cell, which alone holds the value they must see: a
+    /// name, which may be an alias of a type or of a container; a code object,
+    /// which may call itself by the constant's name; and one that reads a
+    /// sigilless variable of an inner scope, a name the lifted body lacks.
+    // Cost: O(n * b), n = size of `expr`, b = bindings in scope.
     fn lift_constant_initializer(&mut self, expr: &mut Expr) {
-        // A literal needs no run, and a name may be an alias of a type or of a
-        // variable's container.
+        if self.frames.is_empty() || expr.constant_literal().is_some() {
+            return;
+        }
         let body = [Stmt::Expr(expr.clone())];
-        if self.frames.is_empty()
-            || expr.constant_literal().is_some()
-            || matches!(
-                expr,
-                Expr::BareWord(_) | Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_)
-            )
-            || self.reads_inner_term(&body)
-        {
+        let stays = matches!(
+            expr,
+            Expr::BareWord(_) | Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_)
+        ) || crate::ast::scope_scan::is_code_object(expr)
+            || self.reads_inner_term(&body);
+        let reads_cell = || {
+            Scan::of(&body).free().iter().any(|sym| {
+                self.find_binding(sym.as_str(), None).is_some_and(|(f, b)| {
+                    matches!(
+                        self.frames[f].bindings[b].kind,
+                        BindingKind::Local { cell: Some(_), .. }
+                    )
+                })
+            })
+        };
+        if stays && !reads_cell() {
             return;
         }
         let halted = self.lifted.halted;
@@ -431,13 +445,18 @@ impl Walker<'_> {
         }
     }
 
-    /// Whether `body` has a bare term or a call spelled like a variable or
-    /// constant of a scope around it. A binding is recorded without its `$`, so
+    /// Whether `body` has a bare term or a call spelled like a variable of a
+    /// scope around it, or a constant that a lifted body cannot declare again. A binding is recorded without its `$`, so
     /// a term spelled like a `$` variable answers yes too.
     // Cost: O(m * b), m = names `body` mentions, b = bindings in scope.
     fn reads_inner_term(&self, body: &[Stmt]) -> bool {
         mentions::Mentions::of(body).names.iter().any(|(name, kind)| {
-            matches!(kind, NameKind::Term | NameKind::Call | NameKind::UserRoutineCall) && self.find_binding(name, None).is_some()
+            matches!(
+                kind,
+                NameKind::Term | NameKind::Call | NameKind::UserRoutineCall
+            ) && self.find_binding(name, None).is_some_and(|(f, b)| {
+                !matches!(self.frames[f].bindings[b].kind, BindingKind::Constant(_))
+            })
         })
     }
 
