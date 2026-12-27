@@ -529,6 +529,19 @@ pub(in crate::parser) fn is_source_end(input: &str) -> bool {
     source_offset(input).is_none_or(|offset| offset >= len)
 }
 
+/// Whether nothing but blanks stands before `input` on its line of the
+/// original source; `None` where that is unknown.
+// Cost: O(h + b), h = leaked heredoc regions, b = the blanks.
+pub(in crate::parser) fn opens_line(input: &str) -> Option<bool> {
+    let at = source_offset(input)?;
+    ORIGINAL_SOURCE.with(|s| {
+        let origin = s.borrow();
+        let line = origin.text.as_deref()?.get(..at)?;
+        let line = line.trim_end_matches([' ', '\t']);
+        Some(line.is_empty() || line.ends_with(['\n', '\u{feff}']))
+    })
+}
+
 /// The byte offset in the original source that the parser position `input`
 /// was copied from, following heredoc leaked buffers back to the text they
 /// copy; `None` for a buffer the source never contained. Positions compare in

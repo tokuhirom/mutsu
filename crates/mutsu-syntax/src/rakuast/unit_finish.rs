@@ -20,10 +20,10 @@ pub(super) fn is_hidden(_node: &RakuAstNode, field: &RakuAstField) -> bool {
 /// Record the `=finish` text of `source`, if it has any.
 // Cost: O(n), n = length of the source.
 pub(super) fn record(fields: &mut Vec<RakuAstField>, source: &str) {
-    if let (_, Some(content)) = crate::parser::split_finish_section(source) {
+    if let (_, Some(content)) = crate::parser::unit_layout::split(source) {
         fields.push(RakuAstField {
             name: Some(FIELD),
-            value: RakuAstFieldValue::Node(Item::str(content)),
+            value: RakuAstFieldValue::Node(Item::str(content.to_string())),
         });
     }
 }
