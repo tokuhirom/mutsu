@@ -325,11 +325,6 @@ impl Interpreter {
         results
     }
 
-    /// Find all non-overlapping regex matches, returning (start, end) char-index pairs.
-    pub(crate) fn regex_find_all(&mut self, pattern: &str, text: &str) -> Vec<(usize, usize)> {
-        self.regex_find_all_limited(pattern, text, usize::MAX)
-    }
-
     /// [`Interpreter::regex_find_all`] stopping after `limit` matches.
     pub(crate) fn regex_find_all_limited(
         &mut self,

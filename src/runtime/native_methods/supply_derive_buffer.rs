@@ -397,6 +397,7 @@ impl Interpreter {
             SupplyOp::Produce | SupplyOp::Classify | SupplyOp::Categorize => {
                 args.first().filter(|arg| is_code(arg))?.clone()
             }
+            SupplyOp::Comb | SupplyOp::Split => Value::array(args.to_vec()),
             SupplyOp::Tail => match args {
                 [] => Value::int(1),
                 [count] => Value::int(count.as_int()?),
