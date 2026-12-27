@@ -125,6 +125,24 @@ pub struct VarMarks {
     /// for the worry about declaring it again. Not part of
     /// [`VarMarks::is_plain`]: it changes no execution path.
     pub declared_at: DeclSite,
+    /// What the scope already had under the name, found by the scope pass: the
+    /// declaration then names that variable (#24918). Not part of
+    /// [`VarMarks::is_plain`].
+    pub redeclares: Redeclares,
+}
+
+/// What a `my` declares again in its own scope.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
+pub enum Redeclares {
+    /// Nothing: the declaration makes a variable.
+    #[default]
+    No,
+    /// A parameter, or a variable the scope has without a declaration.
+    Parameter,
+    /// A variable that another declaration made.
+    Variable,
 }
 
 /// The place in the source a declared name ends at. It takes no part in a

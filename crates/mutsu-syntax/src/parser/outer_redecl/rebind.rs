@@ -49,6 +49,17 @@ pub(super) fn bind_key(name: &str, sigilless: bool) -> Option<String> {
     Some(format!("{sigil}{base}"))
 }
 
+/// The key of the dynamic variable `name` (`*x`, `@*x`), `None` for any other
+/// name.
+// Cost: O(|name|).
+fn dynamic_key(name: &str) -> Option<String> {
+    let (sigil, base) = match name.chars().next()? {
+        c @ ('@' | '%' | '&') => (c, &name[1..]),
+        _ => ('$', name),
+    };
+    base.starts_with('*').then(|| format!("{sigil}{base}"))
+}
+
 /// Whether a sigiled name (`x`, `@x`) can never be the target of `:=`: one
 /// with a twigil that names no container of its own (`$.x`, `$^x`, `$:x`,
 /// `$?X`), a match variable (`$0`), and a variable of a package. The
@@ -122,7 +133,8 @@ pub(super) fn param_rebinds<'a>(defs: impl IntoIterator<Item = &'a ParamDef>) ->
         }));
         // The `self` of `method m(A:D: $x)` is no variable.
         let alias = def.named_alias && def.sub_signature.is_some();
-        declared.extend(bind_key(&def.name, def.sigilless).map(|key| Param {
+        let key = bind_key(&def.name, def.sigilless).or_else(|| dynamic_key(&def.name));
+        declared.extend(key.map(|key| Param {
             key,
             rebind: param_rebind(def),
             symbol: !alias && !def.implicit_invocant,
