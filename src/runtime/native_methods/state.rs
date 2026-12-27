@@ -1068,7 +1068,7 @@ pub(in crate::runtime) fn supplier_mark_closes_first(supplier_id: u64) {
 /// Record how the latest `whenever` of the block of `supplier_id` ended: by
 /// `last` in its body, or otherwise.
 // Cost: O(1).
-pub(in crate::runtime) fn supplier_note_whenever_end(supplier_id: u64, by_last: bool) {
+pub(crate) fn supplier_note_whenever_end(supplier_id: u64, by_last: bool) {
     if let Ok(mut map) = supplier_state_map().lock() {
         map.entry(supplier_id).or_default().ended_by_last = by_last;
     }
@@ -1086,7 +1086,7 @@ pub(in crate::runtime) fn supplier_has_one_whenever(supplier_id: u64) -> bool {
 /// Does the supply block whose emitter is `supplier_id` run its CLOSE phasers
 /// before it reports the `done` its `whenever`s bring about?
 // Cost: O(1).
-pub(in crate::runtime) fn supplier_closes_first(supplier_id: u64) -> bool {
+pub(crate) fn supplier_closes_first(supplier_id: u64) -> bool {
     supplier_state_map().lock().is_ok_and(|map| {
         map.get(&supplier_id)
             .is_some_and(|s| s.closes_first || s.ended_by_last)
