@@ -248,6 +248,43 @@ pub(super) fn arity_refusal(signature: &str, args: &[Value]) -> Option<RuntimeEr
         .map(|most| RuntimeError::new(too_many_positionals(required + 1, most, given + 1)))
 }
 
+/// The error of a method that `Any` declares only to refuse it (`BIND-POS`,
+/// `BIND-KEY`) or to ask the value's list (`combinations`, `permutations`),
+/// for a call on the defined value `target` that no row of its type answered.
+// Cost: O(a), a = arguments, plus the message's length.
+pub(super) fn any_method_refusal(
+    target: &Value,
+    method: &str,
+    args: &[Value],
+) -> Option<RuntimeError> {
+    if target.is_nil() || target.is_package_value() {
+        return None;
+    }
+    let given = args.iter().filter(|arg| !arg.is_string_pair_value()).count();
+    let bind_error = |message: String| {
+        let mut attrs = crate::value::ValueMap::default();
+        attrs.insert("message".to_string(), Value::str(message));
+        RuntimeError::typed("X::Bind", attrs)
+    };
+    match method {
+        "BIND-POS" => Some(bind_error(
+            "Cannot use bind operator with this left-hand side".to_string(),
+        )),
+        "BIND-KEY" if given == 2 => Some(bind_error(format!(
+            "Cannot bind to {}",
+            match target.view() {
+                ValueView::Array(..) => crate::runtime::utils::value_type_name(target).to_string(),
+                _ => crate::value::what_type_name(target),
+            }
+        ))),
+        "combinations" | "permutations" if given > usize::from(method == "combinations") => {
+            let list = Value::array(Vec::new());
+            Some(methods_signature_errors::builtin_method_no_match(&list, method, args))
+        }
+        _ => None,
+    }
+}
+
 /// Whether `method` is the accessor of a public attribute of `package`: it has
 /// no line of its own in the setting's sources.
 // Cost: O(1).

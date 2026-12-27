@@ -1129,6 +1129,13 @@ impl Interpreter {
         } else {
             target
         };
+        if target.is_package_value()
+            && modifier_idx.is_none()
+            && let Some(answer) = self.hash_type_object_append(&target, method, &args)
+        {
+            self.stack.push(answer?);
+            return Ok(());
+        }
         // HyperSeq/RaceSeq: the methods they declare are their rows
         // (ADR-11276 §9.137); every other method reads the sequence as its
         // `List`, below.
