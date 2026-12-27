@@ -30,6 +30,7 @@ mod begin_order;
 mod conditional;
 
 mod names;
+pub(crate) mod operators;
 mod package_scope;
 mod resolve;
 pub(crate) use begin_order::EarlyUse;
@@ -117,6 +118,7 @@ fn known_from_the_unit_alone(name: &str, declared: &HashSet<String>, mode: ScanM
         || NATIVE_TYPE_NAMES.contains(&name)
         || COMPILER_SPECIAL_CALL_NAMES.contains(&name)
         || is_revision_routine(name)
+        || operators::is_core_operator(name)
 }
 
 /// A statement prefix the compiler gets as a call of its name (`quietly EXPR`).
@@ -595,6 +597,7 @@ pub(crate) fn early_begin_time_use(
 /// Rakudo's error for `&name` evaluated before the routine exists.
 // Cost: O(n), n = length of the name.
 pub(crate) fn no_compile_time_value_error(name: &str, line: i64) -> RuntimeError {
+    let name = operators::written(name);
     let message = format!("Could not find a compile-time-value for lexical &{name}");
     let mut attrs = ValueMap::default();
     attrs.insert("message".to_string(), Value::str(message.clone()));
@@ -602,6 +605,19 @@ pub(crate) fn no_compile_time_value_error(name: &str, line: i64) -> RuntimeError
     attrs.insert("line".to_string(), Value::int(line));
     attrs.insert("is-compile-time".to_string(), Value::TRUE);
     let mut error = RuntimeError::typed("X::Comp::AdHoc", attrs);
+    error.set_code(Some(RuntimeErrorCode::ParseGeneric));
+    error.set_line(usize::try_from(line).ok());
+    error
+}
+
+/// Rakudo's error for a precedence trait whose symbol no operator has.
+// Cost: O(n), n = length of the name.
+fn no_such_operator(name: &str, line: i64) -> RuntimeError {
+    let symbol = format!("&{}", operators::written(name));
+    let mut attrs = ValueMap::default();
+    attrs.insert("message".to_string(), Value::str(format!("No such symbol '{symbol}'")));
+    attrs.insert("symbol".to_string(), Value::str(symbol));
+    let mut error = RuntimeError::typed("X::NoSuchSymbol", attrs);
     error.set_code(Some(RuntimeErrorCode::ParseGeneric));
     error.set_line(usize::try_from(line).ok());
     error
@@ -999,8 +1015,9 @@ pub(crate) fn undeclared_routines_report(entries: Vec<(String, i64, Vec<String>)
     let lines: Vec<String> = undeclared
         .iter()
         .map(|(name, line, suggestions)| {
-            let mut entry = format!("    {name} used at line {line}");
+            let mut entry = format!("    {} used at line {line}", operators::written(name));
             if routine_like(name) && !suggestions.is_empty() {
+                let suggestions: Vec<_> = suggestions.iter().map(|s| operators::written(s)).collect();
                 entry.push_str(&format!(". Did you mean '{}'?", suggestions.join("', '")));
             }
             entry

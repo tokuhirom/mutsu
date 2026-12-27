@@ -129,8 +129,8 @@ impl Interpreter {
     fn check_eval_calls(&self, stmts: &[Stmt], imports_unseen: bool) -> Result<(), RuntimeError> {
         if !imports_unseen {
             self.check_eval_undeclared_names(stmts)?;
-            self.check_eval_undeclared_routines(stmts)?;
             self.check_eval_terms_in_source_order(stmts)?;
+            self.check_eval_undeclared_routines(stmts)?;
         }
         self.check_eval_param_type_constraints(stmts)
     }
@@ -161,8 +161,8 @@ impl Interpreter {
         crate::rakuast::post_declared::check(stmts, &crate::scope::NameScope::default())?;
         if !imports_unseen {
             self.check_eval_undeclared_names(stmts)?;
-            self.check_eval_undeclared_routines(stmts)?;
             self.check_eval_terms_in_source_order(stmts)?;
+            self.check_eval_undeclared_routines(stmts)?;
         }
         crate::runtime::eval_routine_magicals::check_eval_routine_magicals(stmts)?;
         self.check_eval_param_type_constraints(stmts)
