@@ -11,7 +11,7 @@
 use super::*;
 use crate::ast::{ParamDef, Stmt};
 use crate::value::HostValueExt;
-use crate::ast_visit::{Visit, walk_expr, walk_param, walk_stmt, walk_stmts};
+use crate::ast_visit::{Visit, walk_expr, walk_param, walk_signature_decl, walk_stmt, walk_stmts};
 
 /// The signatures a statement introduces for its own body.
 fn stmt_signatures(stmt: &Stmt) -> Vec<&[ParamDef]> {
@@ -145,6 +145,12 @@ impl<'ast> Visit<'ast> for TypeDecls<'_> {
         self.collect_declared(stmt);
         walk_stmt(self, stmt);
     }
+
+    fn visit_signature_decl(&mut self, declaration: &'ast crate::ast::SignatureDecl) {
+        let captured = crate::rakuast::signature_expand::captured_names(declaration);
+        self.out.types.extend(captured);
+        walk_signature_decl(self, declaration);
+    }
 }
 
 impl TypeDecls<'_> {
@@ -253,6 +259,13 @@ impl TypeDecls<'_> {
             } if name.starts_with(|c: char| c.is_ascii_uppercase() || c.is_ascii_lowercase()) =>
             {
                 insert_declared_name(&mut out.types, name);
+            }
+            // `my ::T $x` declares the captured type `T`.
+            Stmt::VarDecl {
+                type_constraint: Some(tc),
+                ..
+            } if let Some(captured) = crate::qualified::type_capture_name(tc) => {
+                out.types.insert(captured.to_string());
             }
             // `require M <T>` declares each sigil-less name it lists when the
             // unit is compiled; the import binds it when the statement runs.
@@ -1296,6 +1309,17 @@ impl<'ast> Visit<'ast> for TypeArgs<'_> {
             self.package_depth -= 1;
             self.end_scope(|v| &mut v.packaged, mark);
         }
+    }
+
+    /// The types a declaration captures (`my (::T $x, T $y)`) are declared in
+    /// the scope around it, from its own later elements on.
+    fn visit_signature_decl(&mut self, declaration: &'ast crate::ast::SignatureDecl) {
+        for name in crate::rakuast::signature_expand::captured_names(declaration) {
+            if self.visible.insert(name.clone()) {
+                self.lexical.push(name);
+            }
+        }
+        walk_signature_decl(self, declaration);
     }
 
     fn visit_expr(&mut self, expr: &'ast Expr) {
