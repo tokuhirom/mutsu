@@ -815,9 +815,12 @@ impl Compiler {
                 is_unit: false,
                 is_my,
                 decl_id,
+                body,
                 ..
             }) = crate::ast::package_header::declaration(stmt)
                 && !crate::qualified::is_qualified(*name)
+                // A stub names what its definition does.
+                && !Self::is_stub_class_body(body)
             {
                 // The export machinery finds `EXPORT` by its plain name.
                 let plain = name.with_str(|name| matches!(name, "EXPORT" | "EXPORTHOW"));
