@@ -219,7 +219,7 @@ pub fn unicode_property_value(ch: char, prop: &str) -> Value {
         | "Simple_Titlecase_Mapping"
         | "stc" => Value::str(super::char_props::case_mapping(ch, prop)),
         // Bidi properties
-        "Bidi_Class" | "bc" => Value::str(super::char_props::unicode_bidi_class(ch)),
+        "Bidi_Class" | "bc" => Value::str_from(super::text_seg::unicode_bidi_class(ch)),
         "Bidi_Mirroring_Glyph" | "bmg" => Value::str(unicode_bidi_mirroring_glyph(ch)),
         "Bidi_Paired_Bracket" | "bpb" => {
             // Same as mirroring glyph for paired brackets
@@ -241,7 +241,7 @@ pub fn unicode_property_value(ch: char, prop: &str) -> Value {
         }
         // Decomposition
         "Decomposition_Type" | "dt" => {
-            Value::str(super::char_props::unicode_decomposition_type(ch))
+            Value::str_from(super::text_seg::unicode_decomposition_type(ch))
         }
         // East Asian Width
         "East_Asian_Width" | "ea" => Value::str_from(east_asian_width_abbrev(ch)),
@@ -255,6 +255,9 @@ pub fn unicode_property_value(ch: char, prop: &str) -> Value {
         }
         "Indic_Conjunct_Break" | "InCB" => {
             Value::str_from(crate::grapheme_break::indic_conjunct_break(ch))
+        }
+        "Vertical_Orientation" | "vo" => {
+            Value::str_from(super::text_seg::unicode_vertical_orientation(ch))
         }
         // Joining
         "Joining_Group" | "jg" => Value::str_from(super::text_seg::unicode_joining_group(ch)),

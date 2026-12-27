@@ -132,6 +132,115 @@ impl Interpreter {
             .map(Some)
     }
 
+    /// Whether the term of a sequence of Junctions matches `endpoint`: the
+    /// match threads over its eigenstates.
+    // Cost: one smartmatch per eigenstate.
+    fn junction_term_ends(&mut self, term: &Value, endpoint: &Value) -> bool {
+        let ValueView::Junction { kind, values } = term.view() else {
+            return self.smart_match(term, endpoint);
+        };
+        let answers = values
+            .iter()
+            .map(|value| Value::truth(self.junction_term_ends(value, endpoint)))
+            .collect();
+        Value::junction(kind, answers).truthy()
+    }
+
+    /// The sequence from a lone Junction: each term is the `.succ` of the one
+    /// before. `end` is the endpoint and whether it is a value, which then
+    /// takes the place of the term that matches it (`any(1, 2) ... 5` ends in
+    /// `any(3, 4), 5`); a code object or a regex keeps the term.
+    // Cost: O(n) steps, each a `.succ` and a smartmatch, n = terms up to the
+    // end, at most `OBJECT_PREFIX`; the terms after those are computed on
+    // demand.
+    pub(super) fn eval_junction_sequence(
+        &mut self,
+        seed: &Value,
+        end: Option<(&Value, bool)>,
+        exclusive: bool,
+        after_end: Vec<Value>,
+    ) -> Result<Value, RuntimeError> {
+        if let Some((endpoint, true)) = end {
+            if self.junction_term_ends(seed, endpoint) {
+                let mut terms = if exclusive { vec![] } else { vec![endpoint.clone()] };
+                terms.extend(after_end);
+                return Ok(Value::seq(terms));
+            }
+            let generator_shape = SeqGeneratorShape::Closure(SeqClosureCount::Fixed(1));
+            let seq_gen = SeqGen {
+                mode: SeqMode::Junction,
+                endpoint_kind: Some(EndpointKind::Value(endpoint.clone())),
+                exclusive,
+                first_seed: Some(seed.clone()),
+                is_string_seq: false,
+                use_codepoint: false,
+                string_steps: false,
+                digit_string_radix: None,
+                string_product: false,
+                rat_step: None,
+                generator: None,
+                generator_shape,
+                endpoint_count: SeqClosureCount::Fixed(1),
+            };
+            let mut terms = vec![seed.clone()];
+            if self.run_seq_gen(&seq_gen, &mut terms, OBJECT_PREFIX)?.ended {
+                terms.extend(after_end);
+                return Ok(Value::seq(terms));
+            }
+            let state = ClosureSeqState {
+                generator: Value::NIL,
+                generator_shape,
+                endpoint: Some(endpoint.clone()),
+                exclude_endpoint: exclusive,
+                post_endpoint: after_end,
+                finished: false,
+                native: Some(Box::new(seq_gen)),
+            };
+            return Ok(super::sequence::ending_sequence_seq(terms, state));
+        }
+        // The generator code tests a code object or a regex itself.
+        let step = crate::runtime::prelude_source::parse_prelude_source("*.succ")?.0;
+        let step = self.eval_block_value(&step)?;
+        let mut to = vec![end.map_or(Value::WHATEVER, |(endpoint, _)| endpoint.clone())];
+        to.extend(after_end);
+        self.eval_sequence(
+            Value::array(vec![seed.clone(), step]),
+            Value::array(to),
+            exclusive,
+        )
+    }
+
+    /// Append up to `max_gen` terms of a [`SeqMode::Junction`] sequence; the
+    /// endpoint stands for the term that matches it.
+    // Cost: O(max_gen) steps, each a `.succ` and a smartmatch per eigenstate.
+    pub(super) fn run_junction_steps(
+        &mut self,
+        g: &SeqGen,
+        result: &mut Vec<Value>,
+        max_gen: usize,
+    ) -> Result<SeqGenOutcome, RuntimeError> {
+        let mut outcome = SeqGenOutcome::default();
+        let Some(EndpointKind::Value(endpoint)) = &g.endpoint_kind else {
+            return Ok(outcome);
+        };
+        for _ in 0..max_gen {
+            let Some(last) = result.last().cloned() else {
+                break;
+            };
+            let next = self.call_method_with_values(last, "succ", Vec::new())?;
+            if self.junction_term_ends(&next, endpoint) {
+                outcome.endpoint_reached = true;
+                outcome.ended = true;
+                if !g.exclusive {
+                    result.push(endpoint.clone());
+                }
+                break;
+            }
+            result.push(next);
+        }
+        Ok(outcome)
+    }
+
     /// The sequence from `seeds` to `endpoint`, or `None` when they are not
     /// objects of one class. A Pair (or the last entry of a Hash or a Set) is
     /// an object whatever the endpoint is: it has no `.succ`, so a reader that

@@ -1,4 +1,5 @@
 use super::*;
+use crate::core_ext::RegexCapturesRegexSpanFinishExt;
 
 impl Interpreter {
     // Cost: O(n * (k + t + g*m)), n = chars of the text, k = from-chars of the
@@ -34,6 +35,9 @@ impl Interpreter {
             let mut best_closure: Option<(Value, String)> = None;
             let mut best_captures: Option<Vec<String>> = None;
             let mut found = false;
+            // The first regex key that matches here without covering exactly
+            // the text from here to its end: an empty match, or `<(` / `)>`.
+            let mut narrowed: Option<(RegexCaptures, TokenReplacement)> = None;
 
             for (rule, rule_tokens) in rules.iter().zip(&token_chars) {
                 match rule {
@@ -96,12 +100,15 @@ impl Interpreter {
                         pattern,
                         replacement,
                     } => {
-                        if let Some(target) = &target
-                            && let Some(caps) =
-                                self.regex_match_with_captures_at_target(pattern, target, i)
-                            && caps.from == i
-                            && caps.to > i
-                            && let Some(end_byte) =
+                        let caps = target.as_ref().and_then(|target| {
+                            self.regex_match_with_captures_at_target(pattern, target, i)
+                        });
+                        let Some(caps) = caps else { continue };
+                        if caps.from != i || caps.to == i || caps.narrowed_pos().is_some() {
+                            narrowed.get_or_insert_with(|| (caps, TokenReplacement::Static(replacement.clone())));
+                            continue;
+                        }
+                        if let Some(end_byte) =
                                 grapheme_end_after_chars(text, byte_pos, caps.to - i)
                             && (caps.to - i) > best_len
                         {
@@ -128,12 +135,15 @@ impl Interpreter {
                         }
                     }
                     TransRule::RegexClosure { pattern, closure } => {
-                        if let Some(target) = &target
-                            && let Some(caps) =
-                                self.regex_match_with_captures_at_target(pattern, target, i)
-                            && caps.from == i
-                            && caps.to > i
-                            && let Some(end_byte) =
+                        let caps = target.as_ref().and_then(|target| {
+                            self.regex_match_with_captures_at_target(pattern, target, i)
+                        });
+                        let Some(caps) = caps else { continue };
+                        if caps.from != i || caps.to == i || caps.narrowed_pos().is_some() {
+                            narrowed.get_or_insert_with(|| (caps, TokenReplacement::Closure(closure.clone())));
+                            continue;
+                        }
+                        if let Some(end_byte) =
                                 grapheme_end_after_chars(text, byte_pos, caps.to - i)
                             && (caps.to - i) > best_len
                         {
@@ -200,6 +210,20 @@ impl Interpreter {
                 }
                 i += best_len;
                 byte_pos = best_end_byte;
+            } else if let Some((caps, pin)) = narrowed {
+                let end = if caps.cursor_pos() > i { caps.cursor_pos() } else { i + grapheme_len };
+                let replacement = self.narrowed_trans_text(&caps, &pin, &chars)?;
+                result.extend(&chars[i..caps.from]);
+                if caps.from > i {
+                    last_replacement = None;
+                }
+                if !squash || last_replacement.as_deref() != Some(&replacement) {
+                    result.push_str(&replacement);
+                }
+                result.extend(&chars[caps.to..end]);
+                last_replacement = (end == caps.to).then_some(replacement);
+                byte_pos += chars[i..end].iter().map(|c| c.len_utf8()).sum::<usize>();
+                i = end;
             } else {
                 result.push_str(&text[byte_pos..grapheme_end_byte]);
                 last_replacement = None;
@@ -208,7 +232,56 @@ impl Interpreter {
             }
         }
 
+        // A key that matches the empty text (`/x?/`, `/$/`) does so at the end too.
+        if let Some(target) = &target
+            && !chars.is_empty()
+        {
+            for rule in rules {
+                let (pattern, pin) = match rule {
+                    TransRule::Regex {
+                        pattern,
+                        replacement,
+                    } => (pattern, TokenReplacement::Static(replacement.clone())),
+                    TransRule::RegexClosure { pattern, closure } => {
+                        (pattern, TokenReplacement::Closure(closure.clone()))
+                    }
+                    _ => continue,
+                };
+                if let Some(caps) =
+                    self.regex_match_with_captures_at_target(pattern, target, chars.len())
+                {
+                    let replacement = self.narrowed_trans_text(&caps, &pin, &chars)?;
+                    if !squash || last_replacement.as_deref() != Some(&replacement) {
+                        result.push_str(&replacement);
+                    }
+                    break;
+                }
+            }
+        }
+
         Ok(result)
+    }
+
+    /// What replaces a regex key's match `caps`.
+    // Cost: O(m) for a text, m = its length; a closure's call otherwise.
+    fn narrowed_trans_text(
+        &mut self,
+        caps: &RegexCaptures,
+        pin: &TokenReplacement,
+        chars: &[char],
+    ) -> Result<String, RuntimeError> {
+        match pin {
+            TokenReplacement::Static(text) => Ok(text.clone()),
+            TokenReplacement::Closure(closure) => {
+                let matched: String = chars[caps.from..caps.to].iter().collect();
+                let captures: Vec<String> = caps
+                    .positional
+                    .iter()
+                    .map(|slot| caps.slot_text(slot))
+                    .collect();
+                self.call_closure_for_trans(closure, &matched, Some(&captures))
+            }
+        }
     }
 
     /// Call a closure for trans replacement, setting up $_ and $0, $1, etc.
