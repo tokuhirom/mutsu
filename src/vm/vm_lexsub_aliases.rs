@@ -667,9 +667,7 @@ impl crate::runtime::topic_state::TopicState {
     /// routine-nested sub that declared one for it.
     #[inline]
     fn active_loop_param_shadows(&self, name: &str) -> bool {
-        self.active_loop_param_names
-            .iter()
-            .any(|params| params.contains(name))
+        self.name_bound_by_loop_param(name)
     }
 }
 

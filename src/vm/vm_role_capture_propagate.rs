@@ -28,33 +28,36 @@ impl crate::runtime::type_state::TypeState {
     // Cost: O(c * r + p), c = classes with composed roles, r = roles of one,
     // p = the parents reached from each distinct role.
     fn classes_composing_role(&self, role: &str) -> Vec<String> {
-        let composed: Vec<(String, Vec<String>)> = self
-            .registry()
+        fn base_of(role: &str) -> &str {
+            role.split_once('[').map_or(role, |(base, _)| base)
+        }
+        // `role_is_subtype` borrows the registry itself, so the distinct roles
+        // are copied out first, and only them (#24445).
+        let bases: Vec<String> = {
+            let registry = self.registry();
+            let mut seen: rustc_hash::FxHashSet<&str> = Default::default();
+            registry
+                .class_composed_roles
+                .iter()
+                .flat_map(|(_, roles)| roles)
+                .map(|r| base_of(r))
+                .filter(|base| seen.insert(base))
+                .map(str::to_string)
+                .collect()
+        };
+        let does: rustc_hash::FxHashSet<&str> = bases
+            .iter()
+            .map(String::as_str)
+            .filter(|base| self.role_is_subtype(base, role))
+            .collect();
+        if does.is_empty() {
+            return Vec::new();
+        }
+        self.registry()
             .class_composed_roles
             .iter()
-            .map(|(class, roles)| {
-                let bases = roles.iter().map(|r| {
-                    r.split_once('[')
-                        .map_or(r.as_str(), |(base, _)| base)
-                        .to_string()
-                });
-                (class.clone(), bases.collect())
-            })
-            .collect();
-        let mut does: rustc_hash::FxHashMap<String, bool> = Default::default();
-        composed
-            .into_iter()
-            .filter(|(_, bases)| {
-                bases.iter().any(|base| match does.get(base) {
-                    Some(known) => *known,
-                    None => {
-                        let answer = self.role_is_subtype(base, role);
-                        does.insert(base.clone(), answer);
-                        answer
-                    }
-                })
-            })
-            .map(|(class, _)| class)
+            .filter(|(_, roles)| roles.iter().any(|r| does.contains(base_of(r))))
+            .map(|(class, _)| class.clone())
             .collect()
     }
 

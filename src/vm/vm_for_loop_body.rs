@@ -774,7 +774,7 @@ impl Interpreter {
         // Reuses the exact name set just pushed for `active_loop_param_names`
         // (ADR-0023), so this is additive bookkeeping, not a new computation.
         if let Some(set) = self.topic_state.loop_local_vars.last_mut() {
-            set.extend(loop_param_names.iter().map(|n| Symbol::intern(n)));
+            set.extend(loop_param_names.iter().copied());
         }
         // Determine if the implicit topic ($_) should be read-only.
         // Only mark $_ readonly when iterating over an *immutable* collection
@@ -1607,7 +1607,7 @@ impl Interpreter {
                     && (source_immutable_quant || buffer_chunk_bare)
                     && !multi_slots
                     && let Some(err) = self.immutable_quant_param_mutation(
-                        &param_name,
+                        param_name.as_deref(),
                         &spec.multi_param_names,
                         &item,
                         quant_chunk_before.as_deref(),
@@ -1627,7 +1627,7 @@ impl Interpreter {
                     && let Some(ref source) = container_binding
                     && let Err(err) = self.write_back_quanthash_value_item(
                         source,
-                        &param_name,
+                        param_name.as_deref(),
                         idx,
                         &hash_keys_for_writeback,
                     )
@@ -1647,7 +1647,7 @@ impl Interpreter {
                     && let Err(err) = self.write_back_quanthash_rw(
                         source,
                         &spec.rw_param_names,
-                        &param_name,
+                        param_name.as_deref(),
                         idx,
                         spec.kv_mode.then_some(&item),
                         &hash_keys_for_writeback,
@@ -1670,7 +1670,7 @@ impl Interpreter {
                                     code,
                                     &container_binding,
                                     container_source_slot,
-                                    &param_name,
+                                    param_name.as_deref(),
                                     idx,
                                     container_reversed,
                                     total_items,
@@ -1682,7 +1682,7 @@ impl Interpreter {
                                 self.write_back_for_rw_param(
                                     code,
                                     &container_binding,
-                                    &param_name,
+                                    param_name.as_deref(),
                                     &spec.rw_param_names,
                                     idx,
                                     arity,
@@ -1693,7 +1693,7 @@ impl Interpreter {
                             self.write_back_to_source_vars(
                                 code,
                                 spec,
-                                &param_name,
+                                param_name.as_deref(),
                                 idx,
                                 arity,
                                 source_item.as_ref(),
@@ -1743,7 +1743,7 @@ impl Interpreter {
                                     code,
                                     &container_binding,
                                     container_source_slot,
-                                    &param_name,
+                                    param_name.as_deref(),
                                     idx,
                                     container_reversed,
                                     total_items,
@@ -1755,7 +1755,7 @@ impl Interpreter {
                                 self.write_back_for_rw_param(
                                     code,
                                     &container_binding,
-                                    &param_name,
+                                    param_name.as_deref(),
                                     &spec.rw_param_names,
                                     idx,
                                     arity,
@@ -1766,7 +1766,7 @@ impl Interpreter {
                             self.write_back_to_source_vars(
                                 code,
                                 spec,
-                                &param_name,
+                                param_name.as_deref(),
                                 idx,
                                 arity,
                                 source_item.as_ref(),
@@ -1824,7 +1824,7 @@ impl Interpreter {
                                     code,
                                     &container_binding,
                                     container_source_slot,
-                                    &param_name,
+                                    param_name.as_deref(),
                                     idx,
                                     container_reversed,
                                     total_items,
@@ -1836,7 +1836,7 @@ impl Interpreter {
                                 self.write_back_for_rw_param(
                                     code,
                                     &container_binding,
-                                    &param_name,
+                                    param_name.as_deref(),
                                     &spec.rw_param_names,
                                     idx,
                                     arity,
@@ -1847,7 +1847,7 @@ impl Interpreter {
                             self.write_back_to_source_vars(
                                 code,
                                 spec,
-                                &param_name,
+                                param_name.as_deref(),
                                 idx,
                                 arity,
                                 source_item.as_ref(),
@@ -1882,7 +1882,7 @@ impl Interpreter {
                                     code,
                                     &container_binding,
                                     container_source_slot,
-                                    &param_name,
+                                    param_name.as_deref(),
                                     idx,
                                     container_reversed,
                                     total_items,
@@ -1894,7 +1894,7 @@ impl Interpreter {
                                 self.write_back_for_rw_param(
                                     code,
                                     &container_binding,
-                                    &param_name,
+                                    param_name.as_deref(),
                                     &spec.rw_param_names,
                                     idx,
                                     arity,
@@ -1905,7 +1905,7 @@ impl Interpreter {
                             self.write_back_to_source_vars(
                                 code,
                                 spec,
-                                &param_name,
+                                param_name.as_deref(),
                                 idx,
                                 arity,
                                 source_item.as_ref(),
@@ -1930,7 +1930,7 @@ impl Interpreter {
                                     code,
                                     &container_binding,
                                     container_source_slot,
-                                    &param_name,
+                                    param_name.as_deref(),
                                     idx,
                                     container_reversed,
                                     total_items,
@@ -1942,7 +1942,7 @@ impl Interpreter {
                                 self.write_back_for_rw_param(
                                     code,
                                     &container_binding,
-                                    &param_name,
+                                    param_name.as_deref(),
                                     &spec.rw_param_names,
                                     idx,
                                     arity,
@@ -1953,7 +1953,7 @@ impl Interpreter {
                             self.write_back_to_source_vars(
                                 code,
                                 spec,
-                                &param_name,
+                                param_name.as_deref(),
                                 idx,
                                 arity,
                                 source_item.as_ref(),

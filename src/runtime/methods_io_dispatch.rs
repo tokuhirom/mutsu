@@ -344,7 +344,7 @@ impl Interpreter {
             });
             let normalized_encoding = self
                 .io.find_encoding(&encoding)
-                .map(|e| e.name.as_str().to_lowercase())
+                .map(|e| e.name.to_lowercase())
                 .unwrap_or_else(|| encoding.to_lowercase());
             if self.io.find_encoding(&encoding).is_none()
                 && crate::builtins::normalize_builtin_encoding_label(&encoding).is_none()

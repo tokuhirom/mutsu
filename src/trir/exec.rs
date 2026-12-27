@@ -61,7 +61,52 @@ impl Interpreter {
         self.run_trir_chunk_with_regions(chunk, frame, compiled_fns)
     }
 
+    /// The empty array of a `my T @a` declaration.
+    // Cost: O(1).
+    #[inline(never)]
+    fn trir_new_typed_array(&mut self, elem_type: &str) -> Value {
+        let array = Value::real_array(Vec::new());
+        let declared_type = crate::runtime::native_types::is_native_array_element_type(elem_type)
+            .then(|| format!("array[{elem_type}]"));
+        self.tag_container_metadata(
+            array,
+            crate::runtime::ContainerTypeInfo {
+                value_type: elem_type.to_string(),
+                key_type: None,
+                declared_type,
+            },
+        )
+    }
+
+    /// The value of the dynamic variable `name`.
+    // Cost: O(d), d = dynamic scopes searched.
+    #[inline(never)]
+    fn trir_load_dynamic(&mut self, name: &Value) -> Value {
+        let name = name.to_string_value();
+        let found = self
+            .env()
+            .get(&name)
+            .cloned()
+            .or_else(|| self.lexicals.get_process_dynamic(&name));
+        // Declared nowhere in the dynamic scope: the same lazy
+        // X::Dynamic::NotFound Failure the VM's `GetGlobal` read
+        // yields, not Nil.
+        match found {
+            Some(v) => v,
+            None if !crate::runtime::utils::is_builtin_dynamic_var(&name) => self
+                .fail_error_to_failure_value(&crate::runtime::utils::dynamic_not_found_error(
+                    &format!("${name}"),
+                )),
+            None => Value::NIL,
+        }
+    }
+
     /// The op loop of [`Self::run_trir_chunk`], from `start`.
+    ///
+    /// Only short arms belong here. An arm that calls into the interpreter
+    /// goes behind an `#[inline(never)]` function: the profile-guided build
+    /// otherwise inlines whatever its thresholds allow that day, and every op
+    /// then pays for the registers it takes (#24457).
     // Cost: O(1) dispatch per op executed.
     pub(super) fn run_trir_ops(
         &mut self,
@@ -545,18 +590,7 @@ impl Interpreter {
                     .push(Value::hash(crate::value::ValueMap::default())),
                 TrOp::NewArray => self.trir.os.push(Value::real_array(Vec::new())),
                 TrOp::NewTypedArray(elem_type) => {
-                    let array = Value::real_array(Vec::new());
-                    let declared_type =
-                        crate::runtime::native_types::is_native_array_element_type(elem_type)
-                            .then(|| format!("array[{elem_type}]"));
-                    let array = self.tag_container_metadata(
-                        array,
-                        crate::runtime::ContainerTypeInfo {
-                            value_type: elem_type.clone(),
-                            key_type: None,
-                            declared_type,
-                        },
-                    );
+                    let array = self.trir_new_typed_array(elem_type);
                     self.trir.os.push(array);
                 }
                 TrOp::MakeListN(n) => {
@@ -600,25 +634,7 @@ impl Interpreter {
                 }
 
                 TrOp::LoadDynamic(i) => {
-                    let name = chunk.constants[*i as usize].to_string_value();
-                    let found = self
-                        .env()
-                        .get(&name)
-                        .cloned()
-                        .or_else(|| self.lexicals.get_process_dynamic(&name));
-                    // Declared nowhere in the dynamic scope: the same lazy
-                    // X::Dynamic::NotFound Failure the VM's `GetGlobal` read
-                    // yields, not Nil.
-                    let v = match found {
-                        Some(v) => v,
-                        None if !crate::runtime::utils::is_builtin_dynamic_var(&name) => self
-                            .fail_error_to_failure_value(
-                                &crate::runtime::utils::dynamic_not_found_error(&format!(
-                                    "${name}"
-                                )),
-                            ),
-                        None => Value::NIL,
-                    };
+                    let v = self.trir_load_dynamic(&chunk.constants[*i as usize]);
                     self.trir.os.push(v);
                 }
                 TrOp::ElemsO

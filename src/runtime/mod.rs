@@ -2475,9 +2475,9 @@ pub(crate) fn container_type_metadata_with(
 #[derive(Debug, Clone)]
 pub(crate) struct EncodingEntry {
     /// Canonical encoding name.
-    pub name: String,
+    pub name: std::borrow::Cow<'static, str>,
     /// Alternative names for this encoding.
-    pub alternative_names: Vec<String>,
+    pub alternative_names: Vec<std::borrow::Cow<'static, str>>,
     /// If Some, this is a user-registered encoding (the Value is the type object).
     pub user_type: Option<Value>,
     /// The one object `Encoding::Registry.find` answers for a built-in

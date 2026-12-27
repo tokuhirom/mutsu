@@ -775,7 +775,7 @@ impl crate::runtime::io_state::IoState {
     pub(crate) fn supply_chunk_to_bytes(&self, chunk: &Value, encoding_name: &str) -> Vec<u8> {
         let normalized = self
             .find_encoding(encoding_name)
-            .map(|e| e.name.as_str())
+            .map(|e| &*e.name)
             .unwrap_or(encoding_name)
             .to_lowercase();
         match chunk.view() {

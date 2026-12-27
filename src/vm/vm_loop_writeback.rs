@@ -192,7 +192,7 @@ impl Interpreter {
     /// `topic_readonly`, so this only needs the named/multi-param forms.
     pub(super) fn immutable_quant_param_mutation(
         &self,
-        param_name: &Option<String>,
+        param_name: Option<&str>,
         multi_param_names: &[String],
         item: &Value,
         chunk_before: Option<&[Value]>,
@@ -270,7 +270,7 @@ impl Interpreter {
         code: &CompiledCode,
         source_var: &Option<String>,
         source_slot: Option<u32>,
-        param_name: &Option<String>,
+        param_name: Option<&str>,
         idx: usize,
         reversed: bool,
         total_items: usize,

@@ -23,12 +23,7 @@ impl Interpreter {
         // would convert the signal into a thrown `X::ControlFlow` and silently
         // break this loop.
         let _loop_handler = crate::runtime::loop_handler_depth::LoopHandlerGuard::new();
-        let param_name = spec
-            .param_idx
-            .map(|idx| match code.constants[idx as usize].view() {
-                ValueView::Str(s) => s.to_string(),
-                _ => unreachable!("ForLoop param must be a string constant"),
-            });
+        let param_name = spec.param_idx.map(|idx| code.const_sym(idx).as_str());
         let saved_topic = self.env().get("_").cloned();
         // The topic's local slot, when this frame has one (see
         // `save_loop_topic_local`): the loop must mirror each item into it.
@@ -65,14 +60,14 @@ impl Interpreter {
         // invariant should hold by construction, not by type coincidence).
         // Gate on `is_rw`: an `<->` rw param writes back to the source, so
         // keep it on its pre-ADR path.
-        let loop_param_names: rustc_hash::FxHashSet<String> = if spec.is_rw {
+        let loop_param_names: rustc_hash::FxHashSet<Symbol> = if spec.is_rw {
             Default::default()
         } else {
             param_name
-                .as_ref()
-                .filter(|n| !n.starts_with('@') && !n.starts_with('%') && !n.starts_with('&'))
-                .map(|n| std::iter::once(n.clone()).collect())
-                .unwrap_or_default()
+                .filter(|n| !n.starts_with(['@', '%', '&']))
+                .map(Symbol::intern)
+                .into_iter()
+                .collect()
         };
         self.topic_state
             .push_loop_local_scope(loop_param_names, Default::default());
@@ -351,7 +346,7 @@ impl Interpreter {
                                     code,
                                     &spec.source_var_names,
                                     &spec.source_var_locals,
-                                    &param_name,
+                                    param_name,
                                     (i - start) as usize,
                                 );
                             }
@@ -381,10 +376,10 @@ impl Interpreter {
                             if param_name.is_none() {
                                 self.set_loop_topic(topic_local, chunk_mode, item.clone());
                             }
-                            if let Some(ref name) = param_name
+                            if let Some(name) = param_sym
                                 && !spec.param_slot_only
                             {
-                                self.env_mut().insert(name.clone(), item.clone());
+                                self.env_mut().insert_sym(name, item.clone());
                             }
                             if let Some(slot) = spec.param_local {
                                 self.locals[slot as usize] = item.clone();

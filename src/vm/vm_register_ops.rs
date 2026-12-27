@@ -1367,9 +1367,7 @@ impl Interpreter {
                         && !code.for_loop_param_syms.contains(&owner)
                         && !owner.with_str(|name| {
                             self.topic_state
-                                .active_loop_param_names
-                                .iter()
-                                .any(|set| set.contains(name.trim_start_matches('$')))
+                                .name_bound_by_loop_param(name.trim_start_matches('$'))
                         })
                 })
         })
