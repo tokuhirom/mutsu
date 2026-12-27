@@ -214,7 +214,10 @@ pub(crate) fn subclass_pair(v: &Value) -> Option<Value> {
 /// as it is when nothing contains it.
 // Cost: O(1).
 pub(crate) fn into_contained_pair(v: Value) -> Value {
-    if matches!(v.view(), ValueView::Scalar(_) | ValueView::ContainerRef(_)) {
+    if matches!(
+        v.view(),
+        ValueView::Scalar(_) | ValueView::ContainerRef(_) | ValueView::Instance { .. }
+    ) {
         unwrap_contained_pair(&v)
     } else {
         subclass_pair(&v).unwrap_or(v)

@@ -903,34 +903,6 @@ impl Compiler {
             });
             return;
         }
-        if let Expr::BareWord(name) = target
-            && name == "s"
-            && let Some(pattern) = Self::topic_subst_pattern_from_index(index)
-        {
-            let rewritten = Expr::AssignExpr {
-                name: "_".to_string(),
-                expr: Box::new(Expr::MethodCall {
-                    target: Box::new(Expr::Var("_".to_string())),
-                    name: Symbol::intern("subst"),
-                    args: vec![
-                        Expr::Literal(crate::ast::Literal::regex(pattern)),
-                        Expr::AnonSub {
-                            body: vec![Stmt::Expr(value.clone())],
-                            is_rw: false,
-                            is_raw: false,
-                            is_block: true,
-                            doc: Default::default(),
-                        },
-                    ],
-                    modifier: None,
-                    quoted: false,
-                    sugar: false,
-                }),
-                is_bind: false,
-            };
-            self.compile_expr(&rewritten);
-            return;
-        }
         if let Expr::PseudoStash(stash_name) = target
             && (self.compile_own_pad_index_store(stash_name, index, value)
                 || self.compile_caller_stash_store(stash_name, index, value)

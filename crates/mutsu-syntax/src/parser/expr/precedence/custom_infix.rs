@@ -303,21 +303,16 @@ const CORE_PARSED_INFIX_WORDS: &[&str] = &[
 /// (`2 + 1 eq 4 - 1` is `(2 + 1) eq (4 - 1)` with an `eq` candidate declared).
 // Cost: O(1) over a fixed word list.
 fn core_infix_word_level(name: &str) -> Option<i32> {
-    use crate::parser::stmt::simple::{
-        PREC_CONCAT, PREC_MULTIPLICATIVE, PREC_REPLICATION, PREC_SEQUENCE, PREC_STRUCTURAL,
-        PREC_WORD_AND, PREC_WORD_OR,
-    };
     match name {
+        "div" | "mod" | "gcd" | "lcm" | "\u{d7}" | "\u{f7}" => {
+            Some(crate::parser::stmt::simple::PREC_MULTIPLICATIVE)
+        }
         "eq" | "ne" | "lt" | "gt" | "le" | "ge" | "eqv" | "after" | "before" | "unicmp"
-        | "coll" => Some(PREC_STRUCTURAL),
-        "(elem)" | "(cont)" | "(<)" | "(<=)" | "(>)" | "(>=)" | ".." | "..^" | "^.." | "^..^"
-        | "but" | "does" | "(|)" | "(&)" | "(-)" | "(^)" | "(+)" | "(.)" => Some(PREC_STRUCTURAL),
-        "div" | "mod" | "gcd" | "lcm" | "\u{d7}" | "\u{f7}" => Some(PREC_MULTIPLICATIVE),
-        "o" | "∘" => Some(PREC_CONCAT),
-        "xx" => Some(PREC_REPLICATION),
-        "X" | "Z" | "minmax" => Some(PREC_SEQUENCE),
-        "andthen" | "notandthen" => Some(PREC_WORD_AND),
-        "orelse" => Some(PREC_WORD_OR),
+        | "coll" | "(elem)" | "(cont)" | "(<)" | "(<=)" | "(>)" | "(>=)" | ".." | "..^" | "^.."
+        | "^..^" | "but" | "does" | "(|)" | "(&)" | "(-)" | "(^)" | "(+)" | "(.)" | "o" | "∘"
+        | "xx" | "X" | "Z" | "minmax" | "andthen" | "notandthen" | "orelse" => {
+            crate::parser::stmt::simple::builtin_infix_level(name)
+        }
         _ => None,
     }
 }
@@ -549,19 +544,8 @@ fn try_custom_infix_word_plain<'a>(
             rest = r_after_arg;
         }
     }
-    // Collect trailing colonpair adverbs (e.g., `3 zin 4 :x(5)`)
-    loop {
-        let (r_ws, _) = ws(rest)?;
-        if r_ws.starts_with(':')
-            && !r_ws.starts_with("::")
-            && let Ok((r3, adverb)) = crate::parser::primary::colonpair_expr(r_ws)
-        {
-            args.push(adverb);
-            rest = r3;
-        } else {
-            break;
-        }
-    }
+    let (rest, adverbs) = infix_adverbs(rest)?;
+    args.extend(adverbs);
     *left = match assoc.as_str() {
         "right" => {
             let mut iter = args.into_iter().rev();
@@ -578,7 +562,7 @@ fn try_custom_infix_word_plain<'a>(
             }
             acc
         }
-        "non" if args.len() > 2 => return Err(non_associative_error(&name)),
+        "non" if args.len() > 2 => return Err(non_associative_pair_error(&name, &name)),
         _ => Expr::InfixFunc {
             name,
             left: Box::new(args[0].clone()),
@@ -587,6 +571,75 @@ fn try_custom_infix_word_plain<'a>(
         },
     };
     Ok(Some(rest))
+}
+
+/// The colonpair adverbs at `rest`, behind the application of a declared infix
+/// (`3 zin 4 :x(5)`).
+// Cost: O(n), n = length of the adverbs.
+pub fn infix_adverbs(mut rest: &str) -> PResult<'_, Vec<Expr>> {
+    let mut adverbs = Vec::new();
+    loop {
+        let (r, _) = ws(rest)?;
+        if !r.starts_with(':') || r.starts_with("::") {
+            break;
+        }
+        let Ok((after, adverb)) = crate::parser::primary::colonpair_expr(r) else {
+            break;
+        };
+        adverbs.push(adverb);
+        rest = after;
+    }
+    Ok((rest, adverbs))
+}
+
+/// `operand`, with the declared infixes between the levels `looser` and
+/// `tighter` (neither included) that follow it: no built-in operator is there,
+/// so that no other layer reads them. `1 xy 2 && 3` is `1 xy (2 && 3)` when
+/// `xy` is `is looser(&infix:<&&>)`.
+// Cost: O(n), n = length of the expression.
+pub fn with_declared_between<'a>(
+    input: &'a str,
+    looser: i32,
+    tighter: i32,
+    operand: &dyn for<'b> Fn(&'b str) -> PResult<'b, Expr>,
+) -> PResult<'a, Expr> {
+    let (mut rest, mut left) = operand(input)?;
+    if !crate::parser::expr::any_user_infix() {
+        return Ok((rest, left));
+    }
+    loop {
+        let (r, _) = ws(rest)?;
+        if crate::parser::expr::no_tight_infix_at(r)
+            || crate::parser::expr::precedence_meta_ops::block_newline_terminates(
+                input, rest, r, &left,
+            )
+        {
+            break;
+        }
+        // The operand of an infix has the tighter ones of its own space in it.
+        let Some(level) = declared_level_at(r).filter(|level| looser < *level && *level < tighter)
+        else {
+            break;
+        };
+        match try_custom_infix_word(r, &mut left, looser, level, &|s| {
+            with_declared_between(s, level, tighter, operand)
+        })? {
+            Some(after) => rest = after,
+            None => break,
+        }
+    }
+    Ok((rest, left))
+}
+
+/// The level of the declared infix at the start of `r`, also behind the `!` or
+/// the `S` that [`try_custom_infix_word`] takes.
+// Cost: O(s), s = enclosing parser scopes.
+fn declared_level_at(r: &str) -> Option<i32> {
+    let level = |r: &str| {
+        let (name, _) = parse_custom_infix_word(r)?;
+        crate::parser::stmt::simple::lookup_custom_infix_precedence(&name)
+    };
+    level(r).or_else(|| level(r.strip_prefix(['!', 'S'])?))
 }
 
 /// Parse a comma-separated list of structural_expr, returning (rest, items).

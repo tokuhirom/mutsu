@@ -134,7 +134,10 @@ pub(super) fn held_pair(item: &Value) -> std::borrow::Cow<'_, Value> {
             return std::borrow::Cow::Owned(held.descalarize().clone());
         }
     }
-    std::borrow::Cow::Borrowed(item)
+    match crate::builtins::map_hash_coerce::subclass_pair(item) {
+        Some(pair) => std::borrow::Cow::Owned(pair),
+        None => std::borrow::Cow::Borrowed(item),
+    }
 }
 
 pub(crate) fn coerce_to_set(val: &Value, originals: &mut ValueMap) -> HashSet<String> {

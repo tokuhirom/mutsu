@@ -175,6 +175,12 @@ impl Interpreter {
             _ => method_table::invoke_on_inert_scalar(row, target, args),
         };
         match answer? {
+            // A Failure records the frames it was made in, which the tiers
+            // that ask this row may not have pushed: the general path makes it.
+            Ok(_) if crate::value::failure_class::any_new_failure() => {
+                crate::value::failure_class::take_new_failures();
+                None
+            }
             Ok(value) => {
                 crate::vm::vm_stats::record_method_dispatch();
                 self.dispatch.method_dispatch_pure = true;

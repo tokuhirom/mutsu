@@ -329,7 +329,8 @@ fn pairup(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>
         if matches!(
             items[i].view(),
             ValueView::Pair(..) | ValueView::ValuePair(..)
-        ) {
+        ) || crate::builtins::map_hash_coerce::subclass_pair(&items[i]).is_some()
+        {
             pairs.push(items[i].clone());
             i += 1;
         } else if i + 1 < items.len() {
@@ -374,6 +375,17 @@ pub(crate) fn invert(target: &Value, args: &[Value]) -> Option<Result<Value, Run
     // A `Capture` is `self.list`: its positionals.
     if let ValueView::Capture { positional, .. } = target.view() {
         return invert(&Value::array(positional.to_vec()), args);
+    }
+    // An object that `is Pair` inverts as the pair it is.
+    if let ValueView::Array(items, _) = target.view()
+        && items
+            .iter()
+            .any(|item| crate::builtins::map_hash_coerce::subclass_pair(item).is_some())
+    {
+        let pairs = items.iter().map(|item| {
+            crate::builtins::map_hash_coerce::subclass_pair(item).unwrap_or_else(|| item.clone())
+        });
+        return invert(&Value::array(pairs.collect()), args);
     }
     if let Some(result) = super::list::invert(target, args) {
         return Some(result);
