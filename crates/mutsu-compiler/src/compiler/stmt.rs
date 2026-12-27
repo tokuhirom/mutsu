@@ -3395,6 +3395,9 @@ impl Compiler {
                     ));
                 }
             }
+            Stmt::Die(expr) if let Some(call) = fatalize::call_of_several_args("die", expr) => {
+                self.compile_stmt(&Stmt::Expr(call));
+            }
             Stmt::Die(expr) => {
                 self.compile_expr(expr);
                 // A bare comma list is several arguments; anything else is one.
@@ -3418,6 +3421,9 @@ impl Compiler {
                     Some(call) => self.compile_stmt(&Stmt::Expr(call)),
                     None => self.compile_stmt(&Stmt::Die(expr.clone())),
                 }
+            }
+            Stmt::Fail(expr) if let Some(call) = fatalize::call_of_several_args("fail", expr) => {
+                self.compile_stmt(&Stmt::Expr(call));
             }
             Stmt::Fail(expr) => {
                 // A failed value is stored/propagated -> closure escapes.

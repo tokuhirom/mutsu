@@ -402,7 +402,10 @@ pub fn scalar_var(input: &str) -> PResult<'_, Expr> {
         && let Ok((rest, name)) = parse_qualified_ident_with_hyphens(after_colons)
         && !rest.starts_with("::")
     {
-        return Ok((rest, Expr::Var(name)));
+        return Ok((
+            rest,
+            super::ident::leading_colon_variable("$", name, Expr::Var),
+        ));
     }
     // Named parameter variable inside blocks: $:name
     if let Some(after_colon) = input.strip_prefix(':') {

@@ -1150,6 +1150,10 @@ impl Interpreter {
             }
             index = inner;
         }
+        // An object's own `AT-POS` is handed an `Int` as it was written.
+        let as_written = (is_positional
+            && crate::vm::vm_positional_index_key::is_int_as_written(&index))
+        .then(|| index.clone());
         // A positional subscript numifies an allomorph (`@a[<1>]`, an `IntStr`
         // from `:top<1>` or a `<...>` word list): its numeric part addresses
         // the slot, as it does for a hash key's Str part below.
@@ -2792,7 +2796,7 @@ impl Interpreter {
                     self.try_compiled_method_or_interpret(
                         target.clone(),
                         "AT-POS",
-                        vec![Value::int(i)],
+                        vec![as_written.unwrap_or(Value::int(i))],
                     )?
                 } else if is_positional && has_typed_positional_default {
                     // A parameterized Array subclass stores its element type
@@ -2997,6 +3001,8 @@ impl Interpreter {
                 },
                 ValueView::Whatever,
             ) if is_positional
+                // An object with its own `AT-POS` answers its `.list`, below.
+                && !self.has_user_method_including_role(class_name.as_str(), "AT-POS")
                 && (attributes.contains_key(crate::symbol::wk::array_storage())
                     || (self.type_matches_value("Positional", &target)
                         && self.has_user_method_including_role(class_name.as_str(), "keys"))) =>
@@ -3075,12 +3081,37 @@ impl Interpreter {
             {
                 Value::array(buf_elems(&attributes).unwrap_or_default())
             }
-            (ValueView::Instance { class_name, .. }, ValueView::Whatever)
+            (
+                ValueView::Instance {
+                    class_name,
+                    attributes,
+                    ..
+                },
+                ValueView::Whatever,
+            ) if is_positional
+                && class_name.as_str() != "IO::Path::Parts"
+                && self.has_user_method_including_role(class_name.as_str(), "AT-POS") =>
+            {
+                // The `.list` of an `is Array` instance is its storage.
+                if let Some(elements) = attributes.as_map().get(crate::symbol::wk::array_storage())
+                    && !self.has_user_method_including_role(class_name.as_str(), "list")
+                {
+                    self.stack.push(elements.deref_container());
+                    self.stack.push(index);
+                    return self.exec_index_op_with_positional(is_positional);
+                }
+                self.try_compiled_method_or_interpret(target.clone(), "list", vec![])?
+            }
+            // `$obj[**]`: the object is one leaf.
+            // Cost: O(1).
+            (ValueView::Instance { class_name, .. }, ValueView::HyperWhatever)
                 if is_positional
-                    && class_name.as_str() != "IO::Path::Parts"
                     && self.has_user_method_including_role(class_name.as_str(), "AT-POS") =>
             {
-                self.try_compiled_method_or_interpret(target.clone(), "list", vec![])?
+                Value::array_with_kind(
+                    crate::gc::Gc::new(crate::value::ArrayData::new(vec![target.clone()])),
+                    crate::value::ArrayKind::List,
+                )
             }
             (ValueView::Instance { class_name, .. }, ValueView::Whatever)
                 if self.has_user_method(class_name.as_str(), "keys") =>
@@ -3441,7 +3472,7 @@ impl Interpreter {
             {
                 let default = self.typed_container_default(&target);
                 let result = self
-                    .read_role_at_pos(target.clone(), index.clone())?
+                    .read_role_at_pos(target.clone(), as_written.unwrap_or_else(|| index.clone()))?
                     .deref_container();
                 if result.is_nil() { default } else { result }
             }
@@ -3565,6 +3596,14 @@ impl Interpreter {
                             self.stack.pop().unwrap_or(Value::NIL)
                         }
                         _ => match k.view() {
+                            _ if is_positional
+                                && crate::vm::vm_positional_index_key::is_int_as_written(&k) =>
+                            {
+                                self.stack.push(target.clone());
+                                self.stack.push(k);
+                                self.exec_index_op_with_positional(true)?;
+                                self.stack.pop().unwrap_or(Value::NIL)
+                            }
                             ValueView::Int(_)
                             | ValueView::Num(_)
                             | ValueView::Range(_, _)

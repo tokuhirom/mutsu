@@ -41,13 +41,15 @@ impl Interpreter {
 
     /// The plain-Hash view of `inst` that a slice adverb with `index` reads.
     /// Also returns the instance's own key order when `index` is a zen or
-    /// Whatever slice, which expands to those keys.
+    /// Whatever slice, which expands to those keys. `with_missing`: a key that
+    /// `EXISTS-KEY` denies is read too (`:!p`).
     // Cost: O(k), k = keys requested (or all keys, for a zen/Whatever slice);
     // one EXISTS-KEY and one AT-KEY call per key.
     pub(super) fn assoc_instance_adverb_view(
         &mut self,
         inst: &Value,
         index: &Value,
+        with_missing: bool,
     ) -> Result<(Value, Option<Vec<Value>>), RuntimeError> {
         let whole = matches!(index.view(), ValueView::Whatever)
             || matches!(index.view(), ValueView::Num(f) if f.is_infinite() && f > 0.0);
@@ -85,7 +87,7 @@ impl Interpreter {
             ValueView::Mixin(..) => (self.types.mixin_composes_method(inst, "EXISTS-KEY"), false),
             _ => (false, false),
         };
-        let (keys, ordered) = if never_exists {
+        let (keys, ordered) = if never_exists && !with_missing {
             (Vec::new(), whole.then(Vec::new))
         } else {
             (keys, ordered)
@@ -94,7 +96,7 @@ impl Interpreter {
         for key in keys {
             // Keys `keys` itself listed exist by definition; a requested key
             // is asked of `EXISTS-KEY` when the class has one.
-            if !whole && asks_exists {
+            if !whole && asks_exists && !with_missing {
                 let exists = self.try_compiled_method_or_interpret(
                     inst.clone(),
                     "EXISTS-KEY",

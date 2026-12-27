@@ -62,7 +62,11 @@ impl Interpreter {
                     .iter()
                     .any(|p| *p == crate::sym!("Exception")) =>
             {
-                Value::str(format!("Died with undefined {}", class.as_str()))
+                Value::str(format!(
+                    "{} with undefined {}",
+                    if is_fail { "Failed" } else { "Died" },
+                    class.as_str()
+                ))
             }
             _ => value,
         };
@@ -8851,7 +8855,7 @@ impl Interpreter {
                 // `Nil` and the Failure of a variable that is not dynamic are
                 // no variable's value.
                 let read = self.stack.last().is_some_and(|value| {
-                    !value.is_nil() && crate::vm::vm_var_ops::throw_if_failure(value).is_ok()
+                    !value.is_nil() && !crate::builtins::method_table::failure::is_failure(value)
                 });
                 if read && let Some(cell) = loan_env!(self, caller_var_cell(name, depth, *outward))
                 {

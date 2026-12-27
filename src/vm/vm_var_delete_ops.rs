@@ -598,7 +598,9 @@ impl Interpreter {
                         results.push(self.try_compiled_method_or_interpret(
                             target.clone(),
                             m,
-                            vec![k],
+                            vec![crate::vm::vm_positional_index_key::protocol_method_key(
+                                m, k,
+                            )],
                         )?);
                     }
                     self.stack.push(Value::array_with_kind(
@@ -613,7 +615,8 @@ impl Interpreter {
                     ValueView::Slip(items) if items.len() == 1 => items[0].clone(),
                     _ => idx.clone(),
                 };
-                let out = self.try_compiled_method_or_interpret(target, m, vec![idx_arg])?;
+                let key = crate::vm::vm_positional_index_key::protocol_method_key(m, idx_arg);
+                let out = self.try_compiled_method_or_interpret(target, m, vec![key])?;
                 self.stack.push(out);
                 return Ok(());
             }
