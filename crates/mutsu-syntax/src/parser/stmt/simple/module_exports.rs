@@ -9,6 +9,7 @@ mod export_hook;
 pub mod exported_types;
 pub mod exported_vars;
 mod import_tags;
+mod inline_terms;
 mod installed_repo;
 mod loaded_facts;
 mod nested_imports;
@@ -26,6 +27,7 @@ use export_hook::{
     declares_export_sub,
 };
 pub use import_tags::register_import_tags;
+pub use inline_terms::{import_inline_module_terms, register_inline_module_terms};
 pub(super) use loaded_facts::parser_precedence;
 pub use loaded_facts::{apply_loaded_exports, register_loaded_unit_facts};
 use scanned_exports::record_scanned_exports;
@@ -699,12 +701,6 @@ pub fn register_inline_module_exports(module: &str, exports: Vec<InlineModuleExp
 pub fn import_inline_module_exports(module: &str) {
     let exports = INLINE_MODULE_EXPORTS.with(|m| m.borrow().get(module).cloned());
     if let Some(exports) = exports {
-        let (terms, exports): (Vec<_>, Vec<_>) = exports
-            .into_iter()
-            .partition(|export| export.name.starts_with(crate::term_names::TERM_PREFIX));
-        for term in &terms {
-            register_imported_value_term(&term.name[1..]);
-        }
         for export in &exports {
             register_user_sub(&export.name);
             register_user_callable_term_symbol(&export.name);
