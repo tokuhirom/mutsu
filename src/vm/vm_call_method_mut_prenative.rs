@@ -520,7 +520,8 @@ pub(crate) fn is_pure_scalar_receiver(target: &Value) -> bool {
 /// can apply to a plain scalar receiver: the undeclared-type `.new` check on
 /// a `Str`, `subst-mutate`, the `hyper`/`race` configuration form, the
 /// xxx-KEY / BIND-POS / `add`/`remove` mutators (their `Nil`/type-object
-/// arms), the `push`-family autovivification, `VAR` (which
+/// arms), the `push`-family autovivification, `tree` (which first reads an
+/// element that is a Seq nothing has read yet), `VAR` (which
 /// `exec_call_method_op_impl` hard-codes into its `skip_native` seed), and
 /// the Lock/Match/WHO arms (receiver-typed, listed for completeness). A call
 /// to any of them keeps the full dispatch path so that branch still sees it.
@@ -552,6 +553,7 @@ pub(crate) fn dispatch_branches_before_native_probe(method: &str) -> bool {
             | "unshift"
             | "append"
             | "prepend"
+            | "tree"
     )
 }
 

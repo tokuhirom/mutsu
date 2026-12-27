@@ -58,40 +58,12 @@ impl Interpreter {
             SOp::Defined => {
                 // (An `is rw` attribute reads as its Scalar.)
                 let v = stack.peek(0)?.deref_container();
-                let answer = self.spec_is_defined(&v)?;
+                let answer = self.plain_defined(&v)?;
                 stack.set_top(Value::truth(answer))?;
             }
             _ => return None,
         }
         Some(())
-    }
-
-    /// Whether `v` is defined; `None` when user code answers it.
-    // Cost: O(1) expected.
-    pub(super) fn spec_is_defined(&mut self, v: &Value) -> Option<bool> {
-        match spec_defined(v) {
-            Some(answer) => Some(answer),
-            None => self.spec_object_defined(v),
-        }
-    }
-
-    /// `.defined` of a plain object, or of a user class's type object, whose
-    /// class has no `defined` of its own.
-    // Cost: O(1) expected (memoized probes).
-    fn spec_object_defined(&mut self, v: &Value) -> Option<bool> {
-        let (class, answer) = match v.plain_instance_class() {
-            Some(class) => (class, true),
-            None => match v.view() {
-                ValueView::Package(class) if self.types.is_lean_nominal_class(class.as_str()) => {
-                    (class, false)
-                }
-                _ => return None,
-            },
-        };
-        (class.as_str() != "Failure"
-            && !self.types.find_method_on(class)
-            && !self.has_user_method_memo(class, crate::sym!("defined")))
-        .then_some(answer)
     }
 
     /// `target`'s generated accessor through the accessor-lane entry the
@@ -331,41 +303,5 @@ impl Interpreter {
         let invocant = stack.peek(under)?.clone();
         let positional = usize::try_from(positional).ok()?;
         Some(self.method_binds_container_at(&invocant, name, positional))
-    }
-}
-
-/// `.defined` of `v` when its kind alone answers it: a code object, a plain
-/// value or `Nil`, and a core type object (no user class can add a
-/// `defined` to one). `None` for anything else.
-// Cost: O(1).
-fn spec_defined(v: &Value) -> Option<bool> {
-    match v.view() {
-        ValueView::Sub(_)
-        | ValueView::Int(_)
-        | ValueView::Num(_)
-        | ValueView::Str(_)
-        | ValueView::Bool(_)
-        | ValueView::Hash(_)
-        | ValueView::Array(..) => Some(true),
-        ValueView::Nil => Some(false),
-        ValueView::Package(name)
-            if crate::sym_in!(
-                name,
-                "Any"
-                    | "Mu"
-                    | "Callable"
-                    | "Code"
-                    | "Block"
-                    | "Sub"
-                    | "Int"
-                    | "Str"
-                    | "Num"
-                    | "WhateverCode"
-                    | "Whatever"
-            ) =>
-        {
-            Some(false)
-        }
-        _ => None,
     }
 }

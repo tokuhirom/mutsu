@@ -12,15 +12,20 @@ pub(super) const BIND_INDEX_MARKER: &str = "__mutsu_bind_index_value";
 /// (`my $l = (1, 2); my @a[2]; @a = $l`), where a plain array takes it as one
 /// element.
 // Cost: O(1).
-pub(crate) fn shaped_store_source(value: Value) -> Value {
+pub(crate) fn shaped_store_source(value: Value) -> Result<Value, RuntimeError> {
     let value = value.deitemize_for_sigil_bind();
+    if matches!(value.view(), ValueView::Slip(items) if items.is_empty()) {
+        return Err(RuntimeError::new(
+            "Cannot Empty a shaped array as its size is fixed",
+        ));
+    }
     let bare = match value.view() {
         ValueView::Seq(body) if body.view() == crate::value::SeqView::ItemSeq => {
             Some(body.as_bare_seq_view())
         }
         _ => None,
     };
-    bare.map_or(value, Value::seq_body)
+    Ok(bare.map_or(value, Value::seq_body))
 }
 
 impl Interpreter {
@@ -132,7 +137,7 @@ impl Interpreter {
         let Some(shape) = current.with_deref(crate::runtime::utils::shaped_array_shape) else {
             return Ok(None);
         };
-        let assigned = &shaped_store_source(assigned.clone());
+        let assigned = &shaped_store_source(assigned.clone())?;
         let has_own_shape = crate::runtime::utils::shaped_array_shape(assigned).is_some()
             || matches!(
                 assigned.view(),
@@ -165,10 +170,20 @@ impl Interpreter {
         if let Some(info) = self.types.container_type_metadata(&current) {
             for item in &items {
                 if !item.is_nil() && !self.declared_type_accepts(&info.value_type, item)? {
+                    if let Some(refusal) = self.native_element_refusal(&info.value_type, item, None)
+                    {
+                        return Err(refusal);
+                    }
                     return Err(self.typecheck_assignment_failure(&info.value_type, item, None));
                 }
             }
             items = self.coerced_elements(&info.value_type, items)?;
+            if crate::runtime::native_types::is_native_array_element_type(&info.value_type) {
+                items = items
+                    .into_iter()
+                    .map(|item| Self::wrap_native_int_by_constraint(&info.value_type, item))
+                    .collect::<Result<_, _>>()?;
+            }
         }
         let item_count = items.len();
         let mut shaped_items = shaped_assign_items(items, shape[0])?;
@@ -945,12 +960,12 @@ fn autoviv_alloc_error(new_len: usize) -> RuntimeError {
 /// takes a list out of a `$` variable apart ([`shaped_store_source`]), and a
 /// quant hash as one element (see [`shaped_source_items`]).
 // Cost: O(n), n = elements of `raw`.
-pub(crate) fn array_for_target(target: &Value, raw: Value) -> Value {
+pub(crate) fn array_for_target(target: &Value, raw: Value) -> Result<Value, RuntimeError> {
     let shaped = target
         .with_deref(crate::runtime::utils::shaped_array_shape)
         .is_some();
     let raw = if shaped {
-        shaped_store_source(raw)
+        shaped_store_source(raw)?
     } else {
         raw
     };
@@ -960,9 +975,9 @@ pub(crate) fn array_for_target(target: &Value, raw: Value) -> Value {
             ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
         )
     {
-        return Value::real_array(vec![raw]);
+        return Ok(Value::real_array(vec![raw]));
     }
-    crate::runtime::coerce_to_array(raw)
+    Ok(crate::runtime::coerce_to_array(raw))
 }
 
 /// The items a one-dimensional shaped array takes from the assigned value: a

@@ -157,6 +157,7 @@ pub(super) fn consuming_call(body: &CompiledCode, at: usize) -> Option<usize> {
             | OpCode::DerefResult
             | OpCode::WrapVarRef { .. }
             | OpCode::MarkRwArgRefContext { .. }
+            | OpCode::ResolveAttrRwCandidate(_)
             | OpCode::LexImportBuiltinOp { .. } => {}
             // The receiver's place takes the result.
             OpCode::CallMethod { arity, .. } | OpCode::CallMethodMut { arity, .. } => {
@@ -227,7 +228,9 @@ impl Interpreter {
             if let Some(r) = run.body.lexical_routine_at(*name_idx) {
                 return self.spec_lexical_binds_values(r);
             }
-            if self.spec_name_is_builtin(run.body, *name_idx) {
+            if self.spec_name_is_builtin(run.body, *name_idx)
+                || self.site_is_plain_builtin(run.body, *name_idx)
+            {
                 return Some(());
             }
         }
@@ -342,6 +345,9 @@ impl Interpreter {
             return self.spec_call_lexical(run, (at, r), fns, (stack, n), (stores, effected));
         }
         let Some((cf, name, package)) = self.spec_sub_callee(run, at, fns) else {
+            if self.site_is_plain_builtin(run.body, *name_idx) {
+                return self.spec_call_builtin(run, (at, *name_idx), (stack, n), stores, effected);
+            }
             if marked {
                 return None;
             }

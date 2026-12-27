@@ -717,6 +717,11 @@ impl Interpreter {
         crate::vm::vm_stats::record_function_dispatch();
         self.sync_world_wraps();
         self.sync_world_tokens();
+        // A built-in routine on plain values (`vm_plain_builtin_call.rs`).
+        if let Some(answer) = self.try_plain_builtin_call(code, name_idx, arity, site) {
+            self.stack.push(answer?);
+            return Ok(());
+        }
         // `$obj.attr<k> = v`'s write-through builtin, whose common shape
         // stores in place without the general dispatch (the name is
         // internal, so nothing can shadow it).

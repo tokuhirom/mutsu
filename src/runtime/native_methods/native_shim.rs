@@ -13,7 +13,7 @@ use crate::symbol::Symbol;
 /// The captured-env name the shim's body reads its instance from.
 const SHIM_INSTANCE: &str = "native_shim_instance";
 
-/// Build the shim: `-> $v { instance.method_name($v<>) }` when `has_param`,
+/// Build the shim: `-> |v { instance.method_name(|v) }` when `has_param`,
 /// otherwise `{ instance.method_name() }`.
 pub(in crate::runtime) fn native_method_shim(
     instance: Value,
@@ -37,10 +37,10 @@ pub(in crate::runtime) fn native_method_shim(
                 required: false,
                 named: false,
                 named_alias: false,
-                slurpy: false,
+                slurpy: true,
                 double_slurpy: false,
                 onearg: false,
-                sigilless: false,
+                sigilless: true,
                 type_constraint: None,
                 literal_value: None,
                 sub_signature: None,
@@ -55,13 +55,16 @@ pub(in crate::runtime) fn native_method_shim(
                 code: Default::default(),
                 trait_args: Vec::new(),
             }],
-            // `$v<>`: what arrived goes on decontainerized, as rakudo's
-            // `-> \value` forwarders pass it -- through `$v` alone a List
-            // would come out itemized (`$(1, 2)`), and a `flat` further down
-            // would not flatten it.
-            vec![crate::ast::Expr::ZenSlice(Box::new(crate::ast::Expr::Var(
-                "v".to_string(),
-            )))],
+            // What arrived goes on as it is, as rakudo's `-> \value`
+            // forwarders pass it: a List stays a list, which a `flat` further
+            // down flattens, and an item (`$(1, 2)`) stays an item. A capture
+            // holds the value only; a `\v` would take the name of the variable
+            // that a call further out was given.
+            vec![crate::ast::Expr::Unary {
+                op: crate::token_kind::TokenKind::Pipe,
+                word: false,
+                expr: Box::new(crate::ast::Expr::BareWord("v".to_string())),
+            }],
         )
     } else {
         (Vec::new(), Vec::new(), Vec::new())

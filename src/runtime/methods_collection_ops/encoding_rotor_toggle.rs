@@ -15,14 +15,14 @@ impl Interpreter {
         let alt_names_val = self
             .call_method_with_values(encoding_val.clone(), "alternative-names", vec![])
             .unwrap_or(Value::array(Vec::new()));
-        let alt_names: Vec<String> = match alt_names_val.view() {
-            ValueView::Array(items, ..) => items.iter().map(|v| v.to_string_value()).collect(),
-            ValueView::Slip(items) => items.iter().map(|v| v.to_string_value()).collect(),
+        let alt_names: Vec<std::borrow::Cow<'static, str>> = match alt_names_val.view() {
+            ValueView::Array(items, ..) => items.iter().map(|v| v.to_string_value().into()).collect(),
+            ValueView::Slip(items) => items.iter().map(|v| v.to_string_value().into()).collect(),
             _ => Vec::new(),
         };
 
         let entry = super::super::EncodingEntry {
-            name: enc_name_str,
+            name: enc_name_str.into(),
             alternative_names: alt_names,
             user_type: Some(encoding_val),
             object: Default::default(),
@@ -110,11 +110,11 @@ impl crate::runtime::io_state::IoState {
             }
             let object = entry.object.get_or_init(|| {
                 let mut attrs = HashMap::new();
-                attrs.insert("name".to_string(), Value::str(entry.name.clone()));
+                attrs.insert("name".to_string(), Value::str(entry.name.to_string()));
                 let alt_names: Vec<Value> = entry
                     .alternative_names
                     .iter()
-                    .map(|s| Value::str(s.clone()))
+                    .map(|s| Value::str(s.to_string()))
                     .collect();
                 attrs.insert("alternative-names".to_string(), Value::array(alt_names));
                 Value::make_instance(crate::sym!("Encoding::Builtin"), attrs)

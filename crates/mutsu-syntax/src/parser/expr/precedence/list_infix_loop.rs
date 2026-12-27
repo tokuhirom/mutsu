@@ -14,16 +14,14 @@ use super::*;
 /// is: the caller may still back out of this hypothesis and let another
 /// production parse the text. The `"X::Type: text"` convention is what
 /// promotes the diagnosis over "Confused." once every alternative has failed.
-fn missing_infix_inside_brackets(name: &str, input: &str) -> Option<PError> {
-    if crate::parser::stmt::simple::is_user_defined_infix(name) {
-        return None;
-    }
-    Some(PError::raw_with_what(
+// Cost: O(1).
+fn missing_infix_inside_brackets(input: &str) -> PError {
+    PError::raw_with_what(
         "X::Syntax::Missing: Missing infix inside []".to_string(),
         Some(input.len()),
         "X::Syntax::Missing",
         "infix inside []",
-    ))
+    )
 }
 
 /// Shared loop for Z/X meta operators and infix function calls.
@@ -407,11 +405,18 @@ fn parse_list_infix_loop_impl<'a>(
                     continue;
                 }
                 BracketInfix::UserInfix(name, len) => {
+                    // `5 [[]] 3`
+                    if name.is_empty() {
+                        let nested = bracket.trim_start_matches('[');
+                        let opened = bracket.len() - nested.len();
+                        let at = opened - usize::from(nested.starts_with(']'));
+                        return Err(missing_infix_inside_brackets(&bracket[at..]));
+                    }
                     let r = &r[len..];
                     let (r, _) = ws(r)?;
                     let (r, right) = structural_expr(r).map_err(|err| {
-                        if let Some(diag) = missing_infix_inside_brackets(&name, bracket) {
-                            return diag;
+                        if !crate::parser::stmt::simple::is_user_defined_infix(&name) {
+                            return missing_infix_inside_brackets(bracket);
                         }
                         enrich_expected_error(
                             err,

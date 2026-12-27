@@ -125,6 +125,10 @@ impl Interpreter {
         left: Value,
         right: Value,
     ) -> Result<(Value, Value), RuntimeError> {
+        // Nothing below concerns two plain `Int`s (#24883).
+        if left.as_int().is_some() && right.as_int().is_some() {
+            return Ok((left, right));
+        }
         let right = self.fetch_proxy_operand(right)?;
         let left = self.fetch_proxy_operand(left)?;
         self.require_infix_operands(op, &left, &right)?;

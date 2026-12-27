@@ -1906,6 +1906,9 @@ pub struct Compiler {
     pub block_ends_in_loop: bool,
     /// [`Self::unsunk_tail`] of the statement being compiled.
     pub(super) stmt_unsunk: bool,
+    /// The statement being compiled is `$c()` of `$c() for LIST`: the value of
+    /// a variable that the call hands back is not sunk.
+    pub(super) for_modifier_call: bool,
     /// Whether the unit is one statement of a class or role body. The body goes
     /// on after it, so a tail block or branch keeps a scope of its own: inlined
     /// as a unit's tail is, its `my $q` would write the body's `$q` (#23622).
@@ -2917,6 +2920,7 @@ impl Compiler {
             unsunk_tail: false,
             block_ends_in_loop: false,
             stmt_unsunk: false,
+            for_modifier_call: false,
             body_statement_unit: false,
             in_closure_body: false,
             topic_is_outer: false,
@@ -5307,6 +5311,7 @@ impl Compiler {
     /// Slip-flatten pass; `|EXPR` args (already a `MakeSlip`) are left to flatten.
     fn compile_slurpy_out_args(&mut self, exprs: &[Expr]) {
         self.expect_late_writes_in(exprs);
+        let mut rendering_runs_code = false;
         for expr in exprs {
             // These statement-form listops have the same `**@` / `**%`
             // split as their routine forms.  Preserve the in-band named
@@ -5319,6 +5324,10 @@ impl Compiler {
             }
             self.note_slip_argument(expr);
             self.compile_expr(expr);
+            if rendering_runs_code {
+                self.keep_printed_cell(expr);
+            }
+            rendering_runs_code |= Self::rendering_can_run_code(expr);
             if !Self::is_slip_interpolation_arg(expr) {
                 self.code.emit(OpCode::DeSlip);
             }

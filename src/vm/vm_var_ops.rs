@@ -701,6 +701,7 @@ pub(super) fn throw_if_failure(value: &Value) -> Result<(), RuntimeError> {
             ..
         } if crate::value::failure_class::is_failure_class(class_name) => {
             if let Some(ex) = attributes.as_map().get(crate::sym!("exception")) {
+                value.mark_failure_handled();
                 return Err(failure_to_error(ex));
             }
         }

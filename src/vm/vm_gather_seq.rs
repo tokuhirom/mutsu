@@ -110,6 +110,13 @@ impl Interpreter {
             self.pull_seq_body(&body)?;
             return Ok(value);
         }
+        if scan
+            && let Some(body) = plain_seq_body(&value, true)
+            && !body.is_gather_source()
+            && let Some(stream) = self.unread_stream(&value, &body)
+        {
+            return Ok(stream);
+        }
         self.iterated_operand(value, scan, true)
     }
 
@@ -641,6 +648,8 @@ fn builtin_gather_read(name: &str) -> GatherRead {
     match name {
         // `cache` returns a List that pulls the gather as it is read.
         // `slip` slips a gather as a lazy tail (`Interpreter::gather_slip`).
+        // Each target of a list assignment pulls what it takes.
+        "__mutsu_list_assign_rhs" => GatherRead::Pass,
         "list" | "item" | "defined" | "push" | "unshift" | "cache" | "slip" => GatherRead::Pass,
         "first" | "zip" | "cross" | "roundrobin" | "flat" | "map" | "grep"
         // `map`, `grep` or `first` over one scalar.

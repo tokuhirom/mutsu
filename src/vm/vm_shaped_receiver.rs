@@ -46,6 +46,14 @@ const ITERATING_METHODS: &[&str] = &[
     "roll",
     "combinations",
     "permutations",
+    "hash",
+    "Hash",
+    "Map",
+    "Supply",
+    "collate",
+    "nodemap",
+    "deepmap",
+    "tree",
 ];
 
 impl Interpreter {

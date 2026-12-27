@@ -433,6 +433,10 @@ pub(crate) fn seed_native_subclass_payloads(
 pub(crate) fn flatten_append_args(args: Vec<Value>) -> Vec<Value> {
     let flattened = if args.len() == 1 {
         match args[0].view() {
+            // A shaped array gives its leaves.
+            ValueView::Array(_, crate::value::ArrayKind::Shaped) => {
+                crate::runtime::utils::value_to_list(&args[0])
+            }
             ValueView::Array(vals, kind) if !kind.is_itemized() => vals.to_vec(),
             // A `$`-held Seq (`ItemSeq`/`ItemList` view) is one element, as
             // an itemized Array is (#18193).
@@ -2473,9 +2477,9 @@ pub(crate) fn container_type_metadata_with(
 #[derive(Debug, Clone)]
 pub(crate) struct EncodingEntry {
     /// Canonical encoding name.
-    pub name: String,
+    pub name: std::borrow::Cow<'static, str>,
     /// Alternative names for this encoding.
-    pub alternative_names: Vec<String>,
+    pub alternative_names: Vec<std::borrow::Cow<'static, str>>,
     /// If Some, this is a user-registered encoding (the Value is the type object).
     pub user_type: Option<Value>,
     /// The one object `Encoding::Registry.find` answers for a built-in

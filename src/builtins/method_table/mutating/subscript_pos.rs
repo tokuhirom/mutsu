@@ -180,6 +180,16 @@ pub(super) fn assign_pos(
     // SAFETY: audited aliased in-place container write (see value::aliased_mut);
     // no borrow into the node is live.
     let data = unsafe { crate::value::gc_contents_mut(&items) };
+    // A native array has no holes: the gap reads as zeros or empty strings.
+    if index > data.len()
+        && let Some(ty) = data.value_type.as_deref()
+        && crate::runtime::native_types::is_native_array_element_type(ty)
+    {
+        let fill = Interpreter::native_fill_for_constraint(Some(ty));
+        if let Err(error) = Interpreter::autoviv_grow(data, index, fill) {
+            return Some(Err(error));
+        }
+    }
     // A `Nil` decays to the array's default (ADR-0049, ADR-19506); a native
     // element refuses it (#21189).
     if let Err(native) = data.store_elem(
@@ -211,9 +221,9 @@ fn delete_pos(
     _named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
     let target = place.value().deref_container().descalarize().clone();
-    let ValueView::Array(items, _) = target.view() else {
+    if !matches!(target.view(), ValueView::Array(..)) {
         return None;
-    };
+    }
     // `Any.DELETE-POS`: only an `Array` lets an element go.
     if crate::value::type_name::value_type_name(&target) == "List" {
         return Some(Ok(
@@ -222,23 +232,8 @@ fn delete_pos(
             ),
         ));
     }
-    if let Some(shape) = crate::runtime::utils::shaped_array_shape(&target)
-        && shape.len() > 1
-    {
-        return Some(Err(make_not_enough_dimensions_error(
-            "delete from",
-            1,
-            shape.len(),
-        )));
-    }
-    if items
-        .value_type
-        .as_deref()
-        .is_some_and(crate::runtime::native_types::is_native_array_element_type)
-    {
-        return Some(Err(RuntimeError::new(
-            "Cannot delete from a natively typed array",
-        )));
+    if let Some(refusal) = crate::vm::vm_shaped_bounds::slot_refusal(&target, false, 1) {
+        return Some(Err(refusal));
     }
     // Rakudo's candidate takes an `Int:D`; every other index reaches `Any`'s.
     let index = match args[0].view() {
