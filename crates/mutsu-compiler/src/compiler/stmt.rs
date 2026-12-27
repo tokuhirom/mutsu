@@ -3635,7 +3635,9 @@ impl Compiler {
                         // aliases it rw, as in rakudo (#20067). Any other method,
                         // and a read-only accessor, ignores the marker and answers
                         // the value.
-                        Expr::MethodCall { args, .. } if args.is_empty() => {
+                        Expr::MethodCall { args, .. }
+                            if args.is_empty() || Self::is_accessor_shaped_arg(topic) =>
+                        {
                             self.compile_expr(topic);
                             self.mark_trailing_method_call_as_accessor_ref();
                         }

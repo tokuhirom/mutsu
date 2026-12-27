@@ -488,7 +488,9 @@ impl Compiler {
                 // A method call condition (`with $obj.attr`) asks an `is rw`
                 // accessor for the attribute's container, which the raw store
                 // keeps for the topic to alias (#20067), as `given` does.
-                if matches!(expr, Expr::MethodCall { args, .. } if args.is_empty()) {
+                if matches!(expr, Expr::MethodCall { args, .. }
+                    if args.is_empty() || Self::is_accessor_shaped_arg(expr))
+                {
                     self.mark_trailing_method_call_as_accessor_ref();
                 }
                 self.code.emit(OpCode::SetLocalRaw(slot));
