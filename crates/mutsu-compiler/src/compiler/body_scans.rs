@@ -910,6 +910,14 @@ pub(super) fn lexical_term_storage_name(stmt: &Stmt) -> Option<String> {
     (constant.is_some() || storage.starts_with(crate::term_names::TERM_PREFIX)).then_some(storage)
 }
 
+/// The names `stmts` declares at its own level, inside expressions too.
+// Cost: O(n), n = size of `stmts`.
+pub(super) fn own_level_names(stmts: &[Stmt]) -> std::collections::HashSet<String> {
+    let mut own = OwnDeclNames::default();
+    walk_stmts(&mut own, stmts);
+    own.0.into_iter().map(str::to_string).collect()
+}
+
 /// Collects the variables declared in the nested scopes of a statement that run
 /// in the statement's own chunk: blocks, branches and loop bodies.
 #[derive(Default)]

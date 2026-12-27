@@ -566,8 +566,9 @@ impl Compiler {
             )
         });
         let attr_decls = self.within_type_body_scope(body, stored_as.as_deref(), |compiler| {
-            compiler
-                .compile_attributes_in(body, stored_as.as_deref(), |c| c.compile_class_attr_decls(body))
+            compiler.compile_attributes_in(body, stored_as.as_deref(), |c| {
+                c.compile_class_attr_decls(body)
+            })
         });
         self.bubble_attr_decl_captures(&attr_decls);
         let method_name_chunks = self.compile_method_name_chunks(body);

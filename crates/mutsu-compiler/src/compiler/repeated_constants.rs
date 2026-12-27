@@ -41,10 +41,9 @@ fn scan_package(stmt: &Stmt) -> Scan {
 
 impl<'ast> Visit<'ast> for Scan {
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
-        if let crate::ast::sequence!(body) = stmt {
-            for stmt in body {
-                self.visit_stmt(stmt);
-            }
+        if matches!(stmt, crate::ast::sequence!(_)) {
+            // Its declarations are those of the list it stands in.
+            walk_stmt(self, stmt);
             return;
         }
         if opens_package(stmt) {

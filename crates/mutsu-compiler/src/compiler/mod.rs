@@ -2471,6 +2471,10 @@ pub struct Compiler {
     /// declared in, so `enclosing_local_names` does not tell which names they
     /// declare. See [`Self::set_detached_from_scopes`].
     detached_from_scopes: bool,
+    /// What the statement of the `STATEMENT for LIST` being compiled declares.
+    /// The loop body has a scope of its own here, but the names are those of
+    /// the scope around the statement, and stay visible after it.
+    pub(super) modified_statement_names: HashSet<String>,
     /// This code's `@_` is the implicit slurpy the parser synthesized for a
     /// block that reads it, not a declared one, and no read of it has been
     /// compiled yet. rakudo declares the implicit `@_` where it first reads
@@ -3070,6 +3074,7 @@ impl Compiler {
             enclosing_type_captures: std::collections::HashSet::new(),
             enclosing_local_names: enclosing_names::EnclosingNames::default(),
             detached_from_scopes: false,
+            modified_statement_names: HashSet::new(),
             implicit_underscore: false,
             given_binds_args: false,
             implicit_named_underscore: false,
@@ -5106,6 +5111,9 @@ impl Compiler {
     /// declare it for all this compile can tell.
     // Cost: as `EnclosingNames::contains`.
     fn enclosing_scope_may_declare(&self, name: &str) -> bool {
+        if self.modified_statement_names.contains(name) {
+            return false;
+        }
         // A statement of a class body and the code of an `EVAL` are compiled
         // apart from the scopes around them.
         self.detached_from_scopes

@@ -4,7 +4,7 @@ use Test;
 # outer variable again, also where the code around the block is compiled apart
 # from the scope that declares it.
 
-plan 12;
+plan 15;
 
 my $v = 1;
 my \t = 'outer';
@@ -39,3 +39,10 @@ class D {
     method k { K }
 }
 is D.k, 'body', 'a my constant';
+
+# The statement of `STATEMENT for LIST` is no block: what it declares stays.
+my $w = 9;
+sub g { my $w = $_ for 1; $w }
+is g(), 1, 'the statement of a for modifier declares in the scope around it';
+is EVAL('my $w = $_ for 1; $w'), 1, 'and so it does in an EVAL';
+is $w, 9, 'the outer variable is untouched';
