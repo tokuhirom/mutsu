@@ -214,6 +214,12 @@ impl Interpreter {
             ValueView::Pair(_, inner) => {
                 self.reify_nested_map_grep_for_read_inner(inner, true, seen)?;
             }
+            // `slip(@a.map(...), 9)`.
+            ValueView::Slip(items) => {
+                for item in items.iter().filter(|item| reify_walk_may_descend(item)) {
+                    self.reify_nested_map_grep_for_read_inner(item, true, seen)?;
+                }
+            }
             ValueView::Capture { positional, named } => {
                 for item in positional.iter().chain(named.values()) {
                     self.reify_nested_map_grep_for_read_inner(item, true, seen)?;

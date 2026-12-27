@@ -3808,9 +3808,12 @@ impl Compiler {
                     })
                 };
                 let pointy_param_name = match body.first() {
+                    // `my $x := $_ given 5` declares a variable of the scope
+                    // around it; a modifier has no parameter.
                     Some(group @ crate::ast::sequence!(inner))
-                        if matches!(group, Stmt::BindGroup(_))
-                            || inner.iter().any(is_pointy_native_decl) =>
+                        if !*is_statement_modifier
+                            && (matches!(group, Stmt::BindGroup(_))
+                                || inner.iter().any(is_pointy_native_decl)) =>
                     {
                         param_name_of(inner)
                     }

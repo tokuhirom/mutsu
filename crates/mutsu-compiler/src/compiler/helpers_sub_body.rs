@@ -1806,6 +1806,9 @@ impl Compiler {
         let own_match_var = is_block
             .then(|| sub_compiler.emit_own_match_var(body))
             .flatten();
+        if !is_routine {
+            sub_compiler.box_copied_params(param_defs.iter(), body);
+        }
         // A `sub` declared in a *block* is lexical to it. A statement-level block
         // gets that from `BlockScope`; a block compiled as a callable has no such
         // boundary, so bracket the body with a routine-registry save/restore.
