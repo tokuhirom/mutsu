@@ -121,7 +121,7 @@ fn shared_prefix(
         ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..) => quant(target, &[]),
         // A type object and an enum value are the interpreter's: an enum lists
         // its enumeration (`Any(Enumeration)`, ADR-11276 §9.145).
-        ValueView::Package(_) | ValueView::Enum { .. } => None,
+        ValueView::Package(_) | ValueView::ParametricRole { .. } | ValueView::Enum { .. } => None,
         _ => return None,
     })
 }
@@ -373,7 +373,7 @@ pub(crate) fn invert(target: &Value, args: &[Value]) -> Option<Result<Value, Run
     // its enumeration (ADR-11276 §9.145).
     if matches!(
         target.view(),
-        ValueView::Package(_) | ValueView::Enum { .. }
+        ValueView::Package(_) | ValueView::ParametricRole { .. } | ValueView::Enum { .. }
     ) {
         return None;
     }

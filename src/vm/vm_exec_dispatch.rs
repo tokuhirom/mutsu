@@ -1728,7 +1728,6 @@ impl Interpreter {
                 // slot (`(my $p := (1,2))` in the mainline) lands here, and
                 // without it `@a = $p` itemized it (#9262). The rebind arms
                 // below ask what was bound, not the holder seated for it.
-                let bound_a_container = val.is_container_ref();
                 if !is_internal_temp {
                     let binds = was_scalar_bind || is_bind_ctx;
                     if binds && name.starts_with('!') {
@@ -2408,7 +2407,7 @@ impl Interpreter {
                 // the same resolver `unit_scope_lexical_write` calls again,
                 // unconditionally, further down for the general `unit`
                 // compunit case.
-                if is_rebind && !bound_a_container && {
+                if is_rebind && {
                     // A value rebound from a readonly binding (`$m := $p`,
                     // `$p` a parameter) keeps that binding's kind.
                     let source_kind = bind_source
@@ -2422,7 +2421,7 @@ impl Interpreter {
                 // A `:=` of a package-block / class-body `my` lexical reached
                 // by bare name from a routine replaces the store's container
                 // rather than writing through it (#12129).
-                if is_rebind && !bound_a_container && {
+                if is_rebind && {
                     let source_kind = bind_source
                         .as_deref()
                         .and_then(|source| self.source_readonly_kind(source));
@@ -2450,7 +2449,6 @@ impl Interpreter {
                 // see; replacing the env entry would change only this code's
                 // copy of the binding.
                 if is_rebind
-                    && !bound_a_container
                     && !code.locals.iter().any(|l| l.as_str() == name)
                     && let Some(cell) = self.env().get(&name).and_then(|v| match v.view() {
                         // A binding cell, or the cell a `:=` of an immutable
@@ -2483,7 +2481,6 @@ impl Interpreter {
                 // `our` sub: reads resolve through the persisted binding cell
                 // (`escaping_our_read`), so seat the new binding in it (#12130).
                 if is_rebind
-                    && !bound_a_container
                     && let Some(cell_val) = self.escaping_our_write_cell(code, &name)
                     && let Some(cell) = Self::binding_cell_of(&cell_val)
                 {
