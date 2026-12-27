@@ -465,6 +465,7 @@ impl Interpreter {
                     self.types.registry_mut().bump_method_generation();
                 }
                 self.capture_declared_token_envs(code, &qualified_name, &around);
+                self.capture_declared_class_subs(code, &qualified_name, body_names, &around);
                 self.types.last_registered_class_key = Some(qualified_name);
                 return Ok(());
             }
@@ -1179,6 +1180,12 @@ impl Interpreter {
                 );
                 // A grammar's rules close over this frame too (#17872).
                 self.capture_declared_token_envs(code, &storage_name, method_outer_lexical_slots);
+                self.capture_declared_class_subs(
+                    code,
+                    &storage_name,
+                    body_names,
+                    method_outer_lexical_slots,
+                );
                 if reuse_site {
                     // A kept class's methods now close over this entry's frame;
                     // a cached resolution still holds the previous entry's
@@ -2070,6 +2077,12 @@ impl Interpreter {
                     type_param_defs,
                     Some(role_id),
                 );
+                self.capture_declared_role_subs(
+                    code,
+                    &qualified_name,
+                    type_param_defs,
+                    method_outer_lexical_slots,
+                );
                 if adopted {
                     self.types.registry_mut().bump_method_generation();
                 }
@@ -2443,6 +2456,12 @@ impl Interpreter {
                 None,
             );
             self.record_role_body_bind_cells(code, &qualified_name, body_bind_source_slots);
+            self.capture_declared_role_subs(
+                code,
+                &qualified_name,
+                type_param_defs,
+                method_outer_lexical_slots,
+            );
             // A class composed before this registration ran (a hoisted shell)
             // copied the role's methods and attributes without these captures.
             self.types

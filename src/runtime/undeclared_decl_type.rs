@@ -183,6 +183,10 @@ pub(crate) fn comp_group_of(sorrow: RuntimeError, panic: RuntimeError) -> Runtim
     let mut group = comp_group(held(&sorrow), held(&panic), message);
     group.set_code(sorrow.code());
     group.set_line(sorrow.line());
+    group.set_column(sorrow.column());
+    if let Some(pos) = sorrow.parse_pos() {
+        group.set_parse_pos(pos);
+    }
     // The report shows each with its own place; that of an undeclared routine
     // is in its message.
     group.message = sorrow.message;

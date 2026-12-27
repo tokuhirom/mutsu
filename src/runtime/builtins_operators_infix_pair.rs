@@ -402,6 +402,20 @@ impl Interpreter {
                     acc = self.eval_call_on_value(callable, expr_args)?;
                     break 'pair;
                 }
+                // A metaoperator of a metaoperator (`&infix:<RZxy>`), or the
+                // `S` and the brackets of one: the shorter operator, called
+                // the same way.
+                let inner = if expr_op != op {
+                    Some(expr_op)
+                } else {
+                    op.strip_prefix('S')
+                        .or_else(|| op.strip_prefix('[').and_then(|op| op.strip_suffix(']')))
+                        .filter(|inner| !inner.is_empty())
+                };
+                if let Some(inner) = inner {
+                    acc = self.call_infix_routine(inner, &expr_args)?;
+                    break 'pair;
+                }
                 acc = self.eval_block_value(&[Stmt::Expr(crate::runtime::builtins_operators_coerce::build_infix_expr(
                     expr_op, expr_left, expr_right,
                 ))])?;

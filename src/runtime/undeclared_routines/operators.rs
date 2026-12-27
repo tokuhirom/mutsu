@@ -98,6 +98,64 @@ fn made_of(name: &str, known: &dyn Fn(&str) -> bool, layers: u8) -> bool {
     }
 }
 
+/// Whether the routine of the metaoperator `name` takes a capture: rakudo
+/// makes one of `|args` for `&infix:<R+>`, `&infix:<!eq>`, `&infix:<»+«>` and
+/// `&prefix:<[+]>`, not for `&infix:<+=>` or `&prefix:<-«>`. A declared
+/// operator whose name only starts that way is the caller's to rule out.
+// Cost: as `bases`.
+pub(crate) fn takes_any_arguments(name: &str) -> bool {
+    match split(name) {
+        Some(("infix", symbol)) => {
+            !in_setting(name)
+                && (symbol.starts_with(['R', 'Z', 'X', 'S', '!', '»', '«'])
+                    || symbol.starts_with(">>")
+                    || symbol.starts_with("<<"))
+                && !bases(name).is_empty()
+        }
+        Some(("prefix", symbol)) => bracketed(symbol).is_some(),
+        _ => false,
+    }
+}
+
+/// The operators `name` can be made of, itself not included: `infix:<xy>` of
+/// `infix:<RZxy>`, `prefix:<[xy]>` and `infix:<»xy»>`, `prefix:<neg>` of
+/// `prefix:<neg«>`. Which of them exist is not looked at, so a name that only
+/// starts like a metaoperator has some too.
+// Cost: O(n * l), n = length of the name, l = its layers of metaoperators.
+pub(crate) fn bases(name: &str) -> Vec<String> {
+    const HYPER: [&str; 4] = ["»", "«", ">>", "<<"];
+    let mut found = Vec::new();
+    let Some((mut category, mut symbol)) = split(name) else {
+        return found;
+    };
+    loop {
+        let inner = match category {
+            "infix" => symbol
+                .strip_prefix(['R', 'Z', 'X', 'S', '!'])
+                .or_else(|| bracketed(symbol))
+                .or_else(|| {
+                    let inner = HYPER.iter().find_map(|mark| symbol.strip_prefix(mark))?;
+                    HYPER.iter().find_map(|mark| inner.strip_suffix(mark))
+                })
+                .or_else(|| symbol.strip_suffix('=')),
+            "prefix" => match bracketed(symbol) {
+                Some(base) => {
+                    category = "infix";
+                    Some(base.strip_prefix('\\').unwrap_or(base))
+                }
+                None => HYPER.iter().find_map(|mark| symbol.strip_suffix(mark)),
+            },
+            "postfix" => HYPER.iter().find_map(|mark| symbol.strip_prefix(mark)),
+            _ => None,
+        };
+        match inner {
+            Some(inner) if !inner.is_empty() => symbol = inner,
+            _ => return found,
+        }
+        found.push([category, ":<", symbol, ">"].concat());
+    }
+}
+
 /// What is in the brackets of `[+]`.
 // Cost: O(1).
 fn bracketed(symbol: &str) -> Option<&str> {

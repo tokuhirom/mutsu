@@ -351,6 +351,8 @@ impl Interpreter {
         for arg in args {
             match arg.view() {
                 ValueView::Pair(key, value) if key == "off" => on = !value.truthy(),
+                // Any other named argument is ignored (`*%_`).
+                ValueView::Pair(..) => {}
                 ValueView::Array(items, _) => run.extend(items.iter().cloned()),
                 ValueView::Seq(_) | ValueView::LazyList(_) => {
                     if !run.is_empty() {

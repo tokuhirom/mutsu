@@ -163,6 +163,29 @@ impl Interpreter {
         })
     }
 
+    /// Store the elements of a slice before the one its container refuses: a
+    /// slice assignment assigns them one by one, so they stay. Stack:
+    /// `[values, keys]` → `[]`.
+    // Cost: O(k), k = keys.
+    fn store_slice_prefix(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        is_positional: bool,
+        target_slot: Option<u32>,
+        element_share: bool,
+    ) -> Result<(), RuntimeError> {
+        self.exec_index_assign_expr_named_op(
+            code,
+            name_idx,
+            is_positional,
+            target_slot,
+            element_share,
+        )?;
+        self.stack.pop();
+        Ok(())
+    }
+
     pub(crate) fn exec_index_assign_expr_named_op_inner(
         &mut self,
         code: &CompiledCode,
@@ -2206,17 +2229,52 @@ impl Interpreter {
                 };
                 // Per-element type check for slice assignment to a typed array,
                 // e.g. `my Array @x; @x[0,2] = 2, 3` must reject each Int element.
-                let vals = if var_name.starts_with('@')
-                    && let Some(constraint) = self.element_store_constraint(decl, &var_name)
-                {
+                let slice_element_type = match (is_positional, var_name.starts_with('@')) {
+                    (_, true) => self.element_store_constraint(decl, &var_name),
+                    // The array a `$` variable holds carries its own.
+                    (true, false) if !bind_mode => {
+                        let held = self
+                            .place_get_sym(place, &var_name, var_sym)
+                            .map(Value::into_deref);
+                        self.bound_container_element_constraint(
+                            held.as_ref().map(Value::descalarize),
+                        )
+                    }
+                    _ => None,
+                };
+                let vals = if let Some(constraint) = slice_element_type {
                     let vals = if bind_mode {
                         vals
                     } else {
                         self.slice_values_as_native(&constraint, vals)?
                     };
-                    for v in &vals {
+                    for (i, v) in vals.iter().enumerate().take(needed) {
                         if !v.is_nil() && !self.declared_type_accepts(&constraint, v)? {
-                            return Err(self.type_check_element_failure(&var_name, &constraint, v));
+                            let refusal = if var_name.starts_with('@') {
+                                self.type_check_element_failure(&var_name, &constraint, v)
+                            } else {
+                                let held = self.place_get_sym(place, &var_name, var_sym);
+                                self.element_refusal(
+                                    held.as_ref(),
+                                    None,
+                                    &constraint,
+                                    v,
+                                    false,
+                                    None,
+                                )
+                            };
+                            if !bind_mode && !has_nested_key && i > 0 {
+                                self.stack.push(Value::array(vals[..i].to_vec()));
+                                self.stack.push(Value::array(keys[..i].to_vec()));
+                                self.store_slice_prefix(
+                                    code,
+                                    name_idx,
+                                    is_positional,
+                                    target_slot,
+                                    element_share,
+                                )?;
+                            }
+                            return Err(refusal);
                         }
                     }
                     if bind_mode {
@@ -2594,14 +2652,26 @@ impl Interpreter {
                         && !value.is_nil()
                         && !self.declared_type_accepts(constraint, value)?
                     {
-                        return Err(self.element_refusal(
+                        let refusal = self.element_refusal(
                             index_target_deref.as_ref(),
                             Some(&var_name),
                             constraint,
                             value,
                             bind_mode,
                             None,
-                        ));
+                        );
+                        if !bind_mode && i > 0 {
+                            self.stack.push(Value::array(vals[..i].to_vec()));
+                            self.stack.push(Value::array(keys[..i].to_vec()));
+                            self.store_slice_prefix(
+                                code,
+                                name_idx,
+                                is_positional,
+                                target_slot,
+                                element_share,
+                            )?;
+                        }
+                        return Err(refusal);
                     }
                 }
                 let vals = match &slice_constraint {

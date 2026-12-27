@@ -2340,7 +2340,11 @@ fn lower_signature_value(
         crate::whatever_curry::mark::mark_param_defs(&mut defs)
     });
     let returns = match sig.fields.iter().find(|f| f.name == Some("returns")) {
-        Some(f) => Some(simple_type_name(names, node, child_node(&f.value)?)?),
+        Some(f) => Some(super::type_lower::return_constraint(
+            names,
+            node,
+            child_node(&f.value)?,
+        )?),
         None => None,
     };
     Ok(crate::parser::signature_literal_expr(defs, returns))

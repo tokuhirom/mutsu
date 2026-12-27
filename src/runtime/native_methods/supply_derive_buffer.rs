@@ -359,6 +359,23 @@ impl Interpreter {
         Self::mark_live_recipe(crate::runtime::native_methods::supply_derive::make_on_demand_derived_supply_named(source, mode, params))
     }
 
+    /// The per-tap stage `mode` over a live source or an on-demand one, which
+    /// a tap of the stage taps in turn (an error of the source quits that tap);
+    /// `None` over a supply of stored values.
+    // Cost: O(a), a = the Supply's attributes.
+    pub(in crate::runtime) fn stage_per_tap(
+        attributes: &AttrMap,
+        mode: &str,
+        params: Value,
+    ) -> Option<Value> {
+        let live = Self::stage_is_live_recipe(attributes);
+        if !live && !attributes.contains_key("on_demand_callback") {
+            return None;
+        }
+        let stage = Self::make_on_demand_buffer_supply(Self::supply_from_attrs(attributes), mode, params);
+        Some(if live { stage } else { Self::unmark_live_recipe(stage) })
+    }
+
     /// The per-tap stage of a combinator over a source that ends on its own: a
     /// `supply { }` block or producer, whose code runs once per tap, or a list
     /// of values (`Supply.from-list`) when `args` hold a callback, which then

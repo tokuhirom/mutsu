@@ -488,9 +488,33 @@ impl Interpreter {
                 .iter()
                 .nth_back(1)
                 .is_some_and(Self::is_bind_index_value);
-        if !binds_position {
-            self.vivify_typed_scalar_at_top(code, name_idx, target_slot, is_positional)?;
-        }
+        let vivified = if binds_position {
+            None
+        } else {
+            self.vivify_typed_scalar_at_top(code, name_idx, target_slot, is_positional)?
+        };
+        let stored = self.exec_index_assign_into_container(
+            code,
+            ip,
+            (name_idx, target_slot),
+            is_positional,
+            element_share,
+            binds_position,
+        );
+        self.settle_vivified(code, name_idx, target_slot, vivified, stored)
+    }
+
+    /// [`Self::exec_index_assign_store`] once the variable holds a container.
+    // Cost: as `exec_index_assign_store`.
+    fn exec_index_assign_into_container(
+        &mut self,
+        code: &CompiledCode,
+        ip: usize,
+        (name_idx, target_slot): (u32, Option<u32>),
+        is_positional: bool,
+        element_share: bool,
+        binds_position: bool,
+    ) -> Result<(), crate::value::RuntimeError> {
         // The value of an element bind is what was bound (#18260).
         let bound = self.nested_bind_expression_value(1);
         // A private aggregate attribute's slot is refreshed from the cell and

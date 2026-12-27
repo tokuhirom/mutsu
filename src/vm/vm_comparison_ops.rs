@@ -1035,10 +1035,13 @@ fn unordered_elems_len(value: &Value) -> Option<usize> {
 }
 
 /// `Range.Numeric` is `.elems`: a Range meeting a number in a numeric
-/// comparison (`5 == 3..7`, `5 <=> 3..7`) compares by its element count.
-/// `None` for any other value.
+/// comparison (`5 == 3..7`, `5 <=> 3..7`) compares by its element count, and
+/// so does a `Capture` by its positional one. `None` for any other value.
 // Cost: O(1) for numeric endpoints, O(e) for a string range, e = elements.
 fn range_numeric_len(v: &Value) -> Option<Value> {
+    if let ValueView::Capture { positional, .. } = v.view() {
+        return Some(Value::int(positional.len() as i64));
+    }
     matches!(
         v.view(),
         ValueView::Range(..)

@@ -7,98 +7,8 @@
 
 use super::*;
 
-/// Marks the routine declaration that stands for a `my`/`our` method: its
-/// plan registers a `Method`, not a `Sub`.
-const METHOD_SUB_FORM: &str = "__method_sub_form";
-
-/// Whether the trait `name` of a routine declaration is that mark, and no
-/// trait of the program's.
-// Cost: O(1).
-pub fn is_method_sub_form_mark(name: &str) -> bool {
-    name == METHOD_SUB_FORM
-}
-
-/// The routine declaration of a type body's `my`/`our` method. `None` for
-/// every other statement, and for a declaration Raku installs no short name
-/// for: a multi candidate, a computed name, a private method. The implicit
-/// invocant takes an object of `class`.
-// Cost: O(n), n = size of the declaration.
-fn sub_form(stmt: &Stmt, class: Option<Symbol>) -> Option<Stmt> {
-    let Stmt::MethodDecl {
-        name,
-        name_expr: None,
-        param_defs,
-        body,
-        multi: false,
-        is_rw,
-        is_raw,
-        is_private: false,
-        is_our,
-        is_my,
-        is_submethod: false,
-        return_type,
-        custom_traits,
-        is_hidden_from_backtrace,
-        is_export,
-        export_tags,
-        handles,
-        ..
-    } = stmt
-    else {
-        return None;
-    };
-    if !(*is_our || *is_my && handles.is_empty()) {
-        return None;
-    }
-    // A method takes any other named argument (`*%_`).
-    let effective = crate::method_signature_shared::effective_method_param_defs(param_defs, false);
-    let mut defs = crate::parser::method_literal_params(effective);
-    let declared_receiver = param_defs.first().is_some_and(|p| p.is_invocant);
-    if let Some(receiver) = defs.first_mut() {
-        receiver.is_invocant = true;
-        if !declared_receiver && receiver.type_constraint.is_none() {
-            receiver.type_constraint = class.map(|class| class.as_str().to_string());
-        }
-    }
-    // An `our method` stays a method declaration as well, which applies its
-    // traits and exports it.
-    let mut traits = if *is_my {
-        custom_traits.clone()
-    } else {
-        Vec::new()
-    };
-    traits.push((METHOD_SUB_FORM.to_string(), None));
-    Some(Stmt::SubDecl {
-        is_hidden_from_backtrace: *is_hidden_from_backtrace,
-        spans: Default::default(),
-        name: *name,
-        name_expr: None,
-        params: defs.iter().map(|p| p.name.clone()).collect(),
-        param_defs: defs,
-        return_type: return_type.clone(),
-        associativity: None,
-        precedence_trait: None,
-        signature_alternates: Vec::new(),
-        body: body.clone(),
-        multi: false,
-        is_rw: *is_rw,
-        is_raw: *is_raw,
-        is_export: *is_my && *is_export,
-        export_tags: if *is_my {
-            export_tags.clone()
-        } else {
-            Vec::new()
-        },
-        is_test_assertion: false,
-        supersede: false,
-        scope: if *is_our {
-            crate::ast::SubScope::Our
-        } else {
-            crate::ast::SubScope::My
-        },
-        custom_traits: traits,
-    })
-}
+pub use crate::ast::method_sub_form::is_method_sub_form_mark;
+use crate::ast::method_sub_form::{declarator_of_mark, sub_form};
 
 /// Declare the `my`/`our` methods of a class or role body as routines. A `my
 /// method` is no method of the type, so its routine takes its place; an `our
@@ -115,7 +25,16 @@ pub(super) fn add_method_sub_forms(
     let mut at = 0;
     while at < body.len() {
         let refused = in_role && matches!(&body[at], Stmt::MethodDecl { is_our: true, .. });
-        if !refused && let Some(routine) = sub_form(&body[at], class) {
+        if !refused
+            && !matches!(
+                &body[at],
+                Stmt::MethodDecl {
+                    is_submethod: true,
+                    ..
+                }
+            )
+            && let Some(routine) = sub_form(&body[at], class)
+        {
             added = true;
             if matches!(&body[at], Stmt::MethodDecl { is_my: true, .. }) {
                 body[at] = routine;
@@ -129,18 +48,19 @@ pub(super) fn add_method_sub_forms(
     added
 }
 
-/// `stmt` without the mark of [`add_method_sub_forms`], when it carries it.
+/// `stmt` without the mark of a method's sub form, when it carries it, and the
+/// declarator the method was written with.
 // Cost: O(t), t = traits of the declaration; the copy is O(its size).
-pub(super) fn unmarked_sub_form(stmt: &Stmt) -> Option<Stmt> {
+pub(super) fn unmarked_sub_form(stmt: &Stmt) -> Option<(Stmt, crate::ast::RoutineDeclarator)> {
     let Stmt::SubDecl { custom_traits, .. } = stmt else {
         return None;
     };
-    if !custom_traits.iter().any(|(t, _)| t == METHOD_SUB_FORM) {
-        return None;
-    }
+    let declarator = custom_traits
+        .iter()
+        .find_map(|(name, _)| declarator_of_mark(name))?;
     let mut plain = stmt.clone();
     if let Stmt::SubDecl { custom_traits, .. } = &mut plain {
-        custom_traits.retain(|(t, _)| t != METHOD_SUB_FORM);
+        custom_traits.retain(|(name, _)| !is_method_sub_form_mark(name));
     }
-    Some(plain)
+    Some((plain, declarator))
 }

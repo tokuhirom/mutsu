@@ -844,6 +844,43 @@ red
 - Refs: [#24238](https://github.com/tokuhirom/mutsu/issues/24238) (maintainer decision,
   2026-12-26).
 
+### C27. 6.e assigns through `*` in the first dimension of a hash
+
+```raku
+use v6.e.PREVIEW;
+my %h;
+%h{"a"; "b"; "c"} = 1;
+%h{*; "b"; "c"} = 999;
+say %h;
+```
+
+- raku: `Cannot modify an immutable Int (1)`.
+- mutsu: `{a => {b => {c => 999}}}`.
+- Reason: rakudo artefact. The same statement works in 6.d, and for an array in
+  6.e; only the 6.e candidate for hashes hands out values without their
+  containers.
+- Decision: keep mutsu's behaviour, per the maintainer decision of 2026-12-27.
+- Refs: [#23597](https://github.com/tokuhirom/mutsu/issues/23597),
+  `t/vm/scope/scope-stash-of-an-int-variable.t`.
+
+### C28. `MY::<$d>` and `OUTER::<$d>` reach a native variable
+
+```raku
+my int $d = 3;
+say MY::<$d>;
+{ OUTER::<$d> = 5 }
+say $d;
+```
+
+- raku: `Lexical with name '$d' has a different type in this frame`.
+- mutsu: `3`, then `5`.
+- Reason: rakudo artefact. The pseudo-package looks for an object register
+  and finds a native one; no rule in roast or raku-doc says a native variable has
+  no entry.
+- Decision: keep mutsu's behaviour, per the maintainer decision of 2026-12-27.
+- Refs: [#23597](https://github.com/tokuhirom/mutsu/issues/23597),
+  `t/vm/scope/scope-stash-of-an-int-variable.t`.
+
 ## D. Implementation identity
 
 ### D1. mutsu identifies as itself

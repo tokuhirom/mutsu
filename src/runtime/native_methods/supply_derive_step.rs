@@ -483,12 +483,7 @@ impl Interpreter {
                 }
                 let shown = |held: &Option<Keyed>| held.as_ref().map_or(Value::NIL, |(value, _)| value.clone());
                 let (lo, hi) = (shown(min), shown(max));
-                Ok(vec![match (lo.view(), hi.view()) {
-                    (ValueView::Int(a), ValueView::Int(b)) => {
-                        crate::builtins::arith::range::int_range(a, b, false, false)
-                    }
-                    _ => Value::generic_range(lo, hi, false, false),
-                }])
+                Ok(vec![self.range_between(lo, hi, false, false)?])
             }
             StepState::Rotor {
                 cycle,
@@ -530,6 +525,14 @@ impl Interpreter {
                 Ok(vec![self.call_method_with_values(value, "encode", args)?])
             }
             StepState::Decode { encoding, carry } => {
+                if !Self::is_buf_value(&value) {
+                    return Err(crate::runtime::methods_signature_errors::make_method_not_found_error_for(
+                        "decode",
+                        crate::value::type_name::value_type_name(&value),
+                        false,
+                        value.as_str(),
+                    ));
+                }
                 let bytes = self.io.supply_chunk_to_bytes(&value, encoding);
                 let decoded = self.decode_bytes_for_supply(&bytes, encoding)?;
                 let normalized = self.io.translate_newlines_for_decode_native(&decoded);
@@ -549,11 +552,11 @@ impl Interpreter {
                 })
             }
             StepState::Comb { by, held } => {
-                held.push_str(&value.to_string_value());
+                held.push_str(&value.to_str_context());
                 self.comb_held(by, held)
             }
             StepState::Split { args, held } => {
-                held.push_str(&value.to_string_value());
+                held.push_str(&value.to_str_context());
                 let text = Value::str(std::mem::take(held));
                 let pieces = self.call_method_with_values(text, "split", args.clone())?;
                 let mut pieces: Vec<Value> = Self::value_to_list(&pieces)
