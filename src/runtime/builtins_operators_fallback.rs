@@ -379,6 +379,8 @@ impl Interpreter {
             if let Some(result) = self.try_call_listop_function(name, args) {
                 return result;
             }
+            let plain = Self::args_of_core_routine(name, args);
+            let args = plain.as_deref().unwrap_or(args);
             let name_sym = crate::symbol::Symbol::intern(name);
             let read = self.function_counts(name_sym, args)?;
             let args = read.as_deref().unwrap_or(args);

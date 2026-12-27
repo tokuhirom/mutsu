@@ -236,6 +236,7 @@ pub fn or_or_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
             or_or_operand(r, mode)?
         };
         crate::parser::primary::sunk_spans::note_operand(start, r);
+        super::operator_adverb::reject_adverb_of_logical(written, op, r)?;
         if matches!(op, LogicalOp::Min | LogicalOp::Max) {
             crate::parser::primary::sunk_spans::note_infix(written, r);
         }
@@ -347,6 +348,7 @@ pub fn and_and_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         };
         super::logic_worry::warn_uncurried_whatever(&left, &r[..len], input);
         let form = crate::parser::expr::operators::sequential_form(r);
+        let written = r;
         let r = &r[len..];
         let (r, _) = ws(r)?;
         // `A && not B` / `A && so B`: loose unary `not`/`so` on the RHS of a
@@ -363,6 +365,7 @@ pub fn and_and_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
             and_and_operand(r, mode)?
         };
         crate::parser::primary::sunk_spans::note_operand(start, r);
+        super::operator_adverb::reject_adverb_of_logical(written, op, r)?;
         let binary = Expr::Binary {
             left: Box::new(left),
             op: op.token_kind(),
