@@ -214,7 +214,13 @@ impl Interpreter {
         // variable, so it overrides any same-named GLOBAL `our` the
         // generic chain above may have leaked (`our_pseudo_var_read`
         // returns None for non-`OUR::` names, leaving `val` untouched).
-        let val = self.our_pseudo_var_read(name).unwrap_or(val);
+        let val = match self.our_pseudo_var_read(name) {
+            Some(found) if found.is_nil() && !name.starts_with(['@', '%']) => {
+                Value::package(crate::sym!("Any"))
+            }
+            Some(found) => found,
+            None => val,
+        };
         // When the value is Nil and the variable has a type constraint,
         // return the type object (consistent with GetLocal behavior).
         // No constraint probe here (ADR-0042 slice 3): a typed scalar's

@@ -895,10 +895,21 @@ pub(super) fn capture_group_list_flags(token: &RegexToken, ambient_list: bool) -
         RegexAtom::Alternation(alts) | RegexAtom::SequentialAlternation(alts) => alts
             .iter()
             .map(|p| pattern_capture_group_list_flags(p, ambient_list))
-            .max_by_key(|flags| flags.len())
-            .unwrap_or_default(),
+            .fold(Vec::new(), merge_list_flags),
         _ => Vec::new(),
     }
+}
+
+/// The list flags of an alternation from those of two of its branches: a slot
+/// is a list in all of them when it is one in any (`(n) | (\d)+` gives `$0` as
+/// `[｢n｣]`), and the widest branch decides how many there are.
+// Cost: O(s), s = the slots of the wider branch.
+fn merge_list_flags(a: Vec<bool>, b: Vec<bool>) -> Vec<bool> {
+    let (mut wide, narrow) = if a.len() >= b.len() { (a, b) } else { (b, a) };
+    for (flag, other) in wide.iter_mut().zip(narrow) {
+        *flag |= other;
+    }
+    wide
 }
 
 fn pattern_capture_group_list_flags(pat: &RegexPattern, ambient_list: bool) -> Vec<bool> {
@@ -930,10 +941,8 @@ fn pattern_capture_group_list_flags(pat: &RegexPattern, ambient_list: bool) -> V
 ///
 /// Positional capture GROUPS don't need the name side's "bound more than
 /// once in a sequence" rule — each `(...)` occurrence is its own slot index,
-/// so "list within the branch that has it" ([`capture_group_list_flags`])
-/// combined with the max over branches (the same rule that decides the
-/// reserved slot count: the widest branch's [`pattern_capture_group_list_flags`])
-/// is enough.
+/// so "list within a branch that has it" ([`capture_group_list_flags`]),
+/// merged over the branches ([`merge_list_flags`]), is enough.
 pub(super) struct AlternationListFlags {
     /// Per positional slot; the vector's length is the width reserved for
     /// this alternation (capture numbers after it follow its widest branch,
@@ -947,8 +956,7 @@ pub(super) fn alternation_list_flags(alts: &[RegexPattern]) -> AlternationListFl
     let positional = alts
         .iter()
         .map(|p| pattern_capture_group_list_flags(p, false))
-        .max_by_key(|flags| flags.len())
-        .unwrap_or_default();
+        .fold(Vec::new(), merge_list_flags);
     let mut mults: HashMap<crate::symbol::Symbol, NameMult> = HashMap::default();
     for alt in alts {
         for (&name, &m) in pattern_name_mult(alt, false).iter() {
@@ -1145,11 +1153,11 @@ fn pattern_name_mult_uncached(pat: &RegexPattern) -> HashMap<crate::symbol::Symb
                 | RegexQuant::OneOrMore
                 | RegexQuant::Repeat(..)
                 | RegexQuant::RepeatCode(_)
-        ) || token.separator.is_some();
+        ) || token.separator.is_some()
+            || token.force_list_capture;
         let mut token_map: HashMap<crate::symbol::Symbol, NameMult> = HashMap::default();
         // `<alpha>+` and `$<n>=(c)+` file one Match per iteration.
         let per_iteration = token.subrule_call_capture
-            || token.force_list_capture
             || matches!(
                 token.atom,
                 RegexAtom::CaptureGroup(_) | RegexAtom::Named(_)

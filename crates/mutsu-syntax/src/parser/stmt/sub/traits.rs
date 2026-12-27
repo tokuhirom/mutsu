@@ -347,8 +347,21 @@ pub fn parse_sub_traits_upto(mut input: &str, limit: Option<usize>) -> PResult<'
                     // the value it computes at parse time (#21262).
                     let ref_op = super::trait_target_value::evaluated_precedence_target(&ref_op)
                         .unwrap_or(ref_op);
-                    source_argument = Some(TraitArgument::Operator(ref_op.clone()));
-                    precedence_trait = Some((trait_name.to_string(), ref_op));
+                    // `is equiv('+')` names the operator by its symbol, as
+                    // `is equiv<+>` does.
+                    let quoted = ['\'', '"'].iter().find_map(|&quote| {
+                        ref_op
+                            .strip_prefix(quote)?
+                            .strip_suffix(quote)
+                            .filter(|symbol| !symbol.contains([quote, '\\', '$', '{']))
+                    });
+                    if let Some(symbol) = quoted {
+                        source_argument = Some(TraitArgument::Words(symbol.to_string()));
+                        precedence_trait = Some((trait_name.to_string(), symbol.to_string()));
+                    } else {
+                        source_argument = Some(TraitArgument::Operator(ref_op.clone()));
+                        precedence_trait = Some((trait_name.to_string(), ref_op));
+                    }
                 } else if trait_name == "assoc" {
                     // `is assoc('non')` / `is assoc("left")` — parenthesized string form
                     let value = paren_content.trim();

@@ -88,6 +88,7 @@ impl RegexParser<'_> {
         // (DOM::Tiny's CSS `join-op`) otherwise closed the assertion at the
         // quoted `>` and opened a quote at its `'` that hid the next `|`.
         let mut angle_lookaround: Vec<bool> = Vec::new();
+        let mut lookaround_parens = 0usize;
         let mut chars = pattern.chars().peekable();
 
         while let Some(ch) = chars.next() {
@@ -127,6 +128,18 @@ impl RegexParser<'_> {
             {
                 quote = Some(closer);
                 current.push(ch);
+                continue;
+            }
+            if angle_lookaround.last() == Some(&true)
+                && let Some(len) = crate::regex_code_nested::angle_metachar_len(
+                    ch,
+                    chars.clone(),
+                    angle_lookaround.len(),
+                    &mut lookaround_parens,
+                )
+            {
+                current.push(ch);
+                current.extend(chars.by_ref().take(len - 1));
                 continue;
             }
             if (ch == '<' && chars.peek() == Some(&'('))
@@ -293,7 +306,7 @@ impl RegexParser<'_> {
                 current.push(ch);
                 continue;
             }
-            if (ch == '<' && chars.peek() == Some(&'('))
+            if (ch == '<' && matches!(chars.peek(), Some('(' | '<')))
                 || (ch == ')' && chars.peek() == Some(&'>') && depth_angle == 0)
             {
                 current.push(ch);

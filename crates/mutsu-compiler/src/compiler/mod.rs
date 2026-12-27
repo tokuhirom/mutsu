@@ -1178,6 +1178,7 @@ mod method_body_captures;
 mod my_over_our;
 mod pending_dynamics;
 pub mod readonly_return_params;
+mod redeclared_variable;
 mod routine_block_return;
 mod scalar_source_callback;
 mod scope_phasers;
@@ -2365,6 +2366,9 @@ pub struct Compiler {
     /// Names the current scope's own `my` declares by binding (`my $x := …`,
     /// `my \x = …`), which are not in `my_vars_current_scope`.
     bound_vars_current_scope: std::collections::HashSet<String>,
+    /// Parameters a `my` of their own scope names again: a further `my` names
+    /// them too, and none is in the two sets above.
+    redeclared_params: std::collections::HashSet<String>,
     /// The part of `my_vars_current_scope` whose own declaration, written with
     /// no `:=`, has been compiled: a second `my` of the name in this scope is
     /// an assignment to that same variable.
@@ -3007,6 +3011,7 @@ impl Compiler {
             constant_vars_current_scope: std::collections::HashSet::new(),
             my_vars_current_scope: std::collections::HashSet::new(),
             bound_vars_current_scope: std::collections::HashSet::new(),
+            redeclared_params: std::collections::HashSet::new(),
             assigned_my_vars: std::collections::HashSet::new(),
             class_names_current_scope: std::collections::HashSet::new(),
             type_names_current_scope: std::collections::HashMap::new(),
@@ -3239,6 +3244,9 @@ impl Compiler {
     }
 
     pub fn qualify_variable_name(&self, name: &str) -> String {
+        if let Some(lexical) = self.written_lexical_var(name) {
+            return lexical;
+        }
         if self.current_package.contains("::&") {
             // Sub/method state scopes use package-like names (e.g. GLOBAL::&foo/1)
             // that should not be used to qualify runtime variable access.
@@ -7752,7 +7760,7 @@ impl Compiler {
                         {
                             // The slot is promoted to a shared cell, so a
                             // phaser's write lands in the container pushed here.
-                            let name_idx = self.code.add_constant(Value::str(name));
+                            let name_idx = self.variable_name_constant(&name);
                             self.code.emit(OpCode::GetScalarContainer {
                                 name_idx,
                                 local_idx: Some(slot),
