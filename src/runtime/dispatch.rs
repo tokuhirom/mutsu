@@ -83,7 +83,7 @@ impl Interpreter {
             // `multi f()` tie for `f()` and are reported ambiguous.
             .filter(|(p, _)| !(p.slurpy && p.name.starts_with('%')))
             .filter(|(p, _)| {
-                if p.named || p.slurpy || p.double_slurpy {
+                if p.named || p.is_variadic() {
                     return true;
                 }
                 positional += 1;
@@ -124,13 +124,13 @@ impl Interpreter {
                         None => shape,
                     };
                     Some(shape)
-                } else if !p.slurpy && p.name.starts_with('@') {
+                } else if !p.is_variadic() && p.name.starts_with('@') {
                     Some("__sigil_@__".to_string())
-                } else if !p.slurpy && p.name.starts_with('%') {
+                } else if !p.is_variadic() && p.name.starts_with('%') {
                     Some("__sigil_%__".to_string())
                 } else if p.name.starts_with('&') {
                     Some("__sigil_&__".to_string())
-                } else if !p.slurpy {
+                } else if !p.is_variadic() {
                     // An unconstrained `$`-param IS an `Any` param in raku, so
                     // `multi f(Any $x)` and `multi f($y)` are the same shape
                     // (and hence an ambiguous pair, not a silent win for
