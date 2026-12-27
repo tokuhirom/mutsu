@@ -694,6 +694,20 @@ pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
         crate::parser::primary::ident::lone_keyword::refuse("eager", input, r)?;
         let (r, _) = ws(r)?;
         let operand_start = r;
+        // `eager { 1 } = 3` assigns to what the block answers.
+        if r.starts_with('{')
+            && let Ok((after, body)) = crate::parser::primary::misc::parse_prefix_block(r)
+            && ws(after).is_ok_and(|(next, _)| {
+                next.starts_with('=') && !next.starts_with("==") && !next.starts_with("=>")
+            })
+        {
+            let block = Expr::DoBlock {
+                body,
+                label: None,
+                origin: crate::ast::DoBlockOrigin::SourceBlock,
+            };
+            return Ok((after, Expr::Eager(Box::new(block))));
+        }
         let (r, expr) = parse_prefix_listop_operand(r)?;
         let (r, expr) = crate::parser::stmt::modifier::prefix_operand_expr(operand_start, r, expr)?;
         // `eager { 1 }`: the block is the prefix's blorst, which runs (#22962).
