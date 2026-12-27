@@ -25,6 +25,8 @@ impl Interpreter {
         let mut i = 0;
         let mut byte_pos = 0;
         let mut last_replacement: Option<String> = None;
+        // Per rule, the match whose `<(` lies after the place it was tried at.
+        let mut ahead: Vec<Option<RegexCaptures>> = rules.iter().map(|_| None).collect();
 
         while i < chars.len() {
             let (grapheme_end_byte, grapheme_len) = grapheme_at(text, byte_pos);
@@ -35,7 +37,7 @@ impl Interpreter {
             let mut best_captures: Option<Vec<String>> = None;
             let mut found = false;
 
-            for (rule, rule_tokens) in rules.iter().zip(&token_chars) {
+            for ((rule, rule_tokens), ahead) in rules.iter().zip(&token_chars).zip(&mut ahead) {
                 match rule {
                     TransRule::CharMap {
                         from_chars,
@@ -97,9 +99,7 @@ impl Interpreter {
                         replacement,
                     } => {
                         if let Some(target) = &target
-                            && let Some(caps) =
-                                self.regex_match_with_captures_at_target(pattern, target, i)
-                            && caps.from == i
+                            && let Some(caps) = self.trans_match_at(pattern, target, i, ahead)
                             && caps.to > i
                             && let Some(end_byte) =
                                 grapheme_end_after_chars(text, byte_pos, caps.to - i)
@@ -129,9 +129,7 @@ impl Interpreter {
                     }
                     TransRule::RegexClosure { pattern, closure } => {
                         if let Some(target) = &target
-                            && let Some(caps) =
-                                self.regex_match_with_captures_at_target(pattern, target, i)
-                            && caps.from == i
+                            && let Some(caps) = self.trans_match_at(pattern, target, i, ahead)
                             && caps.to > i
                             && let Some(end_byte) =
                                 grapheme_end_after_chars(text, byte_pos, caps.to - i)
@@ -209,6 +207,31 @@ impl Interpreter {
         }
 
         Ok(result)
+    }
+
+    /// The match of a regex rule whose text starts at `at`: the one tried
+    /// there, or an earlier one that `<(` starts there, kept in `ahead`.
+    // Cost: one anchored regex attempt.
+    fn trans_match_at(
+        &mut self,
+        pattern: &str,
+        target: &crate::runtime::MatchTarget,
+        at: usize,
+        ahead: &mut Option<RegexCaptures>,
+    ) -> Option<RegexCaptures> {
+        if let Some(kept) = ahead.take_if(|kept| kept.from <= at)
+            && kept.from == at
+        {
+            return Some(kept);
+        }
+        let tried = self.regex_match_with_captures_at_target(pattern, target, at)?;
+        if tried.from == at {
+            return Some(tried);
+        }
+        if ahead.is_none() {
+            *ahead = Some(tried);
+        }
+        None
     }
 
     /// Call a closure for trans replacement, setting up $_ and $0, $1, etc.

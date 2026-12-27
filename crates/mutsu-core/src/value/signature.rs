@@ -1345,8 +1345,15 @@ fn build_parameter_attrs(p: &SigParam, interp: Option<&dyn SubsetBases>) -> Valu
         }
         // `Int @x` / `Int %h` constrain the *element* type; the parameter's
         // own type is the parameterized container role.
-        Some(t) if sigil == '@' => Value::Package(Symbol::intern(&format!("Positional[{t}]"))),
-        Some(t) if sigil == '%' => Value::Package(Symbol::intern(&format!("Associative[{t}]"))),
+        // It does not tell a `:D` of the elements.
+        Some(t) if sigil == '@' => {
+            let element = super::missing_param::strip_type_smiley(t).0;
+            Value::Package(Symbol::intern(&format!("Positional[{element}]")))
+        }
+        Some(t) if sigil == '%' => {
+            let element = super::missing_param::strip_type_smiley(t).0;
+            Value::Package(Symbol::intern(&format!("Associative[{element}]")))
+        }
         // A subset type is nominalized: `.type` reports the base nominal type
         // and the subset itself becomes a `.constraints` entry (rakudo:
         // `sub f(UInt :$p) {}` has `.type` Int and `.constraints` all(UInt)).

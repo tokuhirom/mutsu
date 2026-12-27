@@ -31,7 +31,8 @@ impl Interpreter {
                         "a parameter",
                     )
                 };
-                if !self.has_trait_mod_handler("trait_mod:<is>") {
+                let does = crate::ast::routine_trait::does_type(trait_name).is_some();
+                if !does && !self.has_trait_mod_handler("trait_mod:<is>") {
                     return Err(unknown());
                 }
                 // Hand the candidate a real Parameter, the way raku does. A
@@ -60,6 +61,11 @@ impl Interpreter {
                     }
                     None => Value::TRUE,
                 };
+                if does {
+                    self.apply_routine_does_trait(param_val.clone(), arg_value, &[])?;
+                    p.trait_meta().set(param_val);
+                    continue;
+                }
                 let named_arg = Value::pair(trait_name.clone(), arg_value);
                 let call_result = loan_env!(
                     self,

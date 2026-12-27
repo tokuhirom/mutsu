@@ -59,9 +59,9 @@ pub(in crate::parser) fn note(start: &str, written: &str) {
         return;
     }
     let place = match super::stmt::simple::innermost_package_body() {
-        Some(PackageBody::Type) => return,
         Some(PackageBody::Module) => "a module",
         Some(PackageBody::Package) => "a package",
+        Some(_) => return,
         None => "the mainline",
     };
     let at = super::primary::source_span(start, start).from;

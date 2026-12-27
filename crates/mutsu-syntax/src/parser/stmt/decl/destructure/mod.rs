@@ -163,8 +163,9 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
     }
 
     // `my ($v, $w) of Int`: the group's type, as `my Int ($v, $w)`.
-    // `does ROLE` and `will PHASE { }` are read and dropped (#22962).
-    // TODO: apply `does`/`will` to each declared variable as rakudo does.
+    // `will PHASE { }` is read and dropped (#22962), and so is a `does ROLE`
+    // no handler of the program's own takes.
+    // TODO: apply both to each declared variable as rakudo does.
     let mut type_constraint = type_constraint;
     loop {
         if let Some(r) = keyword("of", rest)
@@ -175,9 +176,16 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
             rest = ws(r)?.0;
         } else if let Some(r) = keyword("does", rest)
             && let Ok((r, _)) = ws1(r)
-            && let Some((r, _)) = parse_decl_type_constraint(r)
+            && let Some((after, _)) = parse_decl_type_constraint(r)
         {
-            rest = ws(r)?.0;
+            if crate::parser::stmt::simple::has_trait_handler(crate::ast::var_does::HANDLER) {
+                let written = &r[..r.len() - after.len()];
+                let (_, role) = crate::parser::expr::structural_operand(written)?;
+                group_traits
+                    .custom
+                    .push(crate::ast::routine_trait::does_entry(written, role));
+            }
+            rest = ws(after)?.0;
         } else if let Some((r, block)) =
             crate::parser::stmt::will_complain::clause(rest, "a variable")?
         {
@@ -244,7 +252,8 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
         return Err(PError::fatal_with_exception(
             "Term definition requires an initializer".to_string(),
             Box::new(ex),
-        ));
+        )
+        .or_at(input));
     }
     // No assignment. A loose word-logical (`my ($a, $b) andthen ...`) binds
     // looser than the declaration, with the declared variables, as a list, as

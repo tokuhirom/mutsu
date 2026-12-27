@@ -48,7 +48,7 @@ pub(super) static STR_ROWS: &[MethodRow] = &[
     row!("Str", "univals", 0, univals, TOK),
     row!("Str", "unimatch", 1, unimatch, ARG_TOK),
     row!("Str", "unimatch", 2, unimatch_in, ARG_TOK),
-    row!("Str", "uniparse", 0, uniparse, TOK),
+    row!("Str", "uniparse", 0, uniparse, RowFlags::DEFINITE_MULTI),
     row!("Str", "NFC", 0, nfc, NONE),
     row!("Str", "NFD", 0, nfd, NONE),
     row!("Str", "NFKC", 0, nfkc, NONE),
@@ -67,7 +67,7 @@ pub(super) static COOL_ROWS: &[MethodRow] = &[
     row!("Cool", "unimatch", 1, unimatch, ARG),
     row!("Cool", "unimatch", 2, unimatch_in, ARG),
     row!("Cool", "uniparse", 0, uniparse, NONE),
-    row!("Cool", "parse-names", 0, uniparse, TOK),
+    row!("Cool", "parse-names", 0, uniparse, RowFlags::DEFINITE),
     row!("Cool", "NFC", 0, nfc, NONE),
     row!("Cool", "NFD", 0, nfd, NONE),
     row!("Cool", "NFKC", 0, nfkc, NONE),
@@ -123,6 +123,15 @@ pub(crate) fn uniname(target: &Value, _args: &[Value]) -> Option<Result<Value, R
     }
     Some(match codepoint(target) {
         Some(cp) => crate::builtins::unicode::uniname_from_int(cp).map(Value::str),
+        // Past the last codepoint, whatever its size.
+        None if let ValueView::BigInt(n) = target.view() => {
+            let cp = if n.sign() == num_bigint::Sign::Minus {
+                -1
+            } else {
+                i64::MAX
+            };
+            crate::builtins::unicode::uniname_from_int(cp).map(Value::str)
+        }
         None => Ok(first_char(target).map_or(Value::NIL, |ch| {
             Value::str(crate::builtins::unicode::unicode_char_name(ch))
         })),

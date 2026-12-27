@@ -38,7 +38,9 @@ const DYNAMIC: &str = "dynamic";
 
 /// Whether the view renders `custom_traits` entry `(name, arg)`.
 pub(super) fn is_rendered(names: &NameScope, name: &str, arg: &Option<Expr>) -> bool {
-    if crate::ast::routine_trait::will_phase(name).is_some() {
+    if crate::ast::routine_trait::will_phase(name).is_some()
+        || crate::ast::routine_trait::does_type(name).is_some()
+    {
         return arg.is_some();
     }
     match arg {
@@ -153,6 +155,11 @@ pub(super) fn view_node(
         }
         if let Some(phase) = crate::ast::routine_trait::will_phase(name) {
             let node = super::will_trait::will_node(names, phase, arg.as_ref())?;
+            items.push(Item::rakuast(Box::new(node)));
+            continue;
+        }
+        if let Some(role) = crate::ast::routine_trait::does_type(name) {
+            let node = super::routine_traits::does_node(names, role)?;
             items.push(Item::rakuast(Box::new(node)));
             continue;
         }

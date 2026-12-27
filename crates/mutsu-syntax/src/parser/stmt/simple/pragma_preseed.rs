@@ -197,6 +197,13 @@ pub fn is_user_declared_sub(name: &str) -> bool {
     })
 }
 
+/// Whether the program has a trait handler `name` (`trait_mod:<does>`) of its
+/// own in scope here, declared or imported.
+// Cost: O(s), s = open scopes.
+pub fn has_trait_handler(name: &str) -> bool {
+    is_user_declared_sub(name) || super::is_imported_function(name)
+}
+
 /// Whether an enclosing scope declares a user sub with an extended name on
 /// `base` (`a:x<3>` on `a`).
 // Cost: O(u), u = user subs in scope.
@@ -399,7 +406,7 @@ pub(in crate::parser) fn note_unit_declared() {
 /// Note that the rest of the unit is the body of its `unit role`.
 // Cost: O(1).
 pub(in crate::parser) fn note_unit_role() {
-    UNIT_PACKAGE_BODY.with(|current| *current.borrow_mut() = Some(PackageBody::Type));
+    UNIT_PACKAGE_BODY.with(|current| *current.borrow_mut() = Some(PackageBody::Role));
     note_unit_declared();
 }
 
@@ -410,7 +417,7 @@ pub(in crate::parser) fn note_unit_role() {
 pub(in crate::parser) fn in_unit_module_body() -> bool {
     !in_package_body()
         && UNIT_PACKAGE.with(|p| p.borrow().is_some())
-        && UNIT_PACKAGE_BODY.with(|body| !matches!(*body.borrow(), None | Some(PackageBody::Type)))
+        && UNIT_PACKAGE_BODY.with(|body| body.borrow().is_some_and(|body| !body.is_type()))
 }
 
 /// The package a statement at the parse position stands in: the enclosing

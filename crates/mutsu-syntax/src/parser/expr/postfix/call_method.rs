@@ -49,7 +49,12 @@ pub fn append_call_arg(expr: &mut Expr, arg: Expr) -> bool {
     }
     match expr {
         Expr::Call { args, .. } | Expr::UserRoutineCall { args, .. } => {
-            args.push(arg);
+            // The call-site marker of `f()` stays last, where the light call
+            // paths look for it.
+            let marked = args
+                .last()
+                .is_some_and(crate::parser::sink_describe::is_callsite_line_marker);
+            args.insert(args.len() - usize::from(marked), arg);
             true
         }
         Expr::MethodCall { args, .. } => {

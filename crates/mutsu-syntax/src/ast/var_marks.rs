@@ -149,6 +149,9 @@ pub struct StateSite {
     /// Whether a statement modifier guards the declaration, whose variable the
     /// statements after it name too.
     pub guarded: bool,
+    /// Where the phaser's block starts in its source, which tells the variable
+    /// from those of another routine of the same name.
+    pub at: u32,
 }
 
 /// What a `my` declares again in its own scope.

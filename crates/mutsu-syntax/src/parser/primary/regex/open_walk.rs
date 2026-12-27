@@ -27,6 +27,8 @@ pub(super) enum Missing {
     Quote(char, usize),
     /// The `}` of a block of code.
     Block,
+    /// What a quantifier repeats.
+    Quantified,
     /// The term after an infix, which the closing `/` is within code.
     Term,
 }
@@ -62,16 +64,17 @@ struct Walk<'a> {
     sorrows: Vec<(Sorrow, usize)>,
 }
 
-/// The report for the regex `text`, which goes up to the end of the source.
+/// The report for the regex at `start` of `text`, which goes up to the end of
+/// the source.
 /// `None` for a regex the walk does not know, or finds nothing wrong with.
 // Cost: O(n), n = length of `text`.
-pub(super) fn report(text: &str, delimiter: char) -> Option<Report> {
+pub(super) fn report(text: &str, start: usize, delimiter: char) -> Option<Report> {
     let mut walk = Walk {
         text,
         delimiter,
         sorrows: Vec::new(),
     };
-    let panic = match walk.level(0, Level::Regex, 0) {
+    let panic = match walk.level(start, Level::Regex, 0) {
         Ok(_) if walk.sorrows.is_empty() => return None,
         Ok(_) => None,
         Err(Stop::Missing(missing, at)) => Some((missing, at)),
@@ -186,7 +189,11 @@ impl Walk<'_> {
                 atoms = 0;
                 continue;
             }
-            match self.atom(at, c, depth)? {
+            let atom = match c {
+                '~' if atoms > 0 => self.goal(at + 1, depth)?,
+                _ => self.atom(at, c, depth)?,
+            };
+            match atom {
                 Some(end) => {
                     at = self.quantifier(end)?;
                     atoms += 1;
@@ -300,12 +307,38 @@ impl Walk<'_> {
             },
             '^' if self.looking_at(at, "^^") => next + 1,
             '^' | '.' | '\u{ab}' | '\u{bb}' => next,
-            '~' | '%' | '*' | '+' | '?' => return Err(Stop::Unknown),
+            '*' if self.looking_at(at, "**") => return Err(Stop::Unknown),
+            '*' | '+' | '?' => {
+                let mode = matches!(self.at(next), Some('?' | '!' | ':'));
+                let end = next + usize::from(mode);
+                return Err(Stop::Missing(Missing::Quantified, end));
+            }
+            '~' | '%' => return Err(Stop::Unknown),
             _ if is_word(c) => next,
             _ if c.is_ascii() => return Ok(None),
             _ => return Err(Stop::Unknown),
         };
         Ok(Some(end))
+    }
+
+    /// The end of the goal and the atom that a `~` ahead of `at` joins; `None`
+    /// when one of them is missing.
+    // Cost: O(n), n = length of both.
+    fn goal(&mut self, at: usize, depth: usize) -> Result<Option<usize>, Stop> {
+        let mut at = at;
+        for _ in 0..2 {
+            at = self.blank(at);
+            let first = match self.at(at) {
+                Some('|' | '&' | ')' | ']' | '}' | '~') | None => return Ok(None),
+                Some(c) if c == self.delimiter => return Ok(None),
+                Some(c) => c,
+            };
+            match self.atom(at, first, depth)? {
+                Some(end) => at = self.quantifier(end)?,
+                None => return Ok(None),
+            }
+        }
+        Ok(Some(at))
     }
 
     /// What follows a `:` that starts an atom: a declaration or an adverb.
@@ -415,7 +448,7 @@ impl Walk<'_> {
                     _ => close(self, end),
                 }
             }
-            Some('~') => Err(Stop::Unknown),
+            Some('~') if self.looking_at(at, "~~") => Err(Stop::Unknown),
             // `<|w>`, the boundary of a word.
             Some('|') if self.word(at + 1) > at + 1 => close(self, self.word(at + 1)),
             _ => Ok(None),
