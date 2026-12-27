@@ -788,7 +788,7 @@ impl Interpreter {
                             Some(tc)
                                 if seeded.is_none() && sigil == '$' =>
                             {
-                                self.attr_converted_value(tc, coerced)?
+                                self.attr_converted_value(key, tc, coerced)?
                             }
                             _ => coerced,
                         };

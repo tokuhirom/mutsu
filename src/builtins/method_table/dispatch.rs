@@ -25,7 +25,7 @@ type Answer = (Result<Value, RuntimeError>, bool);
 #[inline]
 fn call(
     row: &PackedRow,
-    interp: Option<&mut Interpreter>,
+    mut interp: Option<&mut Interpreter>,
     target: &Value,
     positional: &[Value],
     named: Named<'_>,
@@ -78,6 +78,23 @@ fn call(
     if let Some(error) = text_refusal(facts, target) {
         return Some((Err(error), false));
     }
+    // `[$object, Any].uc` reads what each element answers for `Str`.
+    let element_texts = if facts & name_fact::READS_TEXT != 0
+        && (target.may_hide_a_stringifiable_list() || target.is_pair_or_hash_value())
+        && Interpreter::list_str_needs_interpreter(target)
+    {
+        match interp
+            .as_deref_mut()?
+            .resolve_list_element_stringifiers(target)
+        {
+            Ok(texts) => Some(texts),
+            Err(error) => return Some((Err(error), false)),
+        }
+    } else {
+        None
+    };
+    let rerunnable = rerunnable && element_texts.is_none();
+    let target = element_texts.as_ref().unwrap_or(target);
     let answer = match row.handler {
         Handler::Pure(f) => Some((f(target, positional), rerunnable)),
         Handler::Narrow(f) => f(target, positional).map(|r| (r, rerunnable)),
@@ -1205,6 +1222,9 @@ pub(crate) fn answer_shapeless(
             // An interpreter row has no answer without one (a count-taking
             // `pick`/`roll`, §9.165).
             || row(id).handler.needs_interp()
+            // `slip(C.new, 1).uc` asks the elements for their `Str`.
+            || (row(id).name_facts() & super::packed_row::name_fact::READS_TEXT != 0
+                && Interpreter::list_str_needs_interpreter(target))
     });
     call(row(id), interp, target, args, Named::NONE).map(|(result, _)| result)
 }
@@ -1223,7 +1243,7 @@ pub(crate) fn cool_text_for_shapeless(method: &str) -> bool {
 /// `fmt` is not: a directive may read the number.
 // Cost: O(m), m = audited names.
 pub(crate) fn reads_receiver_text(method: &str) -> bool {
-    method != "fmt" && (cool_text_for_shapeless(method) || matches!(method, "IO" | "Version"))
+    method != "fmt" && (cool_text_for_shapeless(method) || matches!(method, "IO" | "Version" | "substr-eq"))
 }
 
 /// The argument-taking `Cool` search methods, read through a `Cool` instance's
@@ -1564,6 +1584,12 @@ pub(crate) fn shapeless_row(
             owner
         }
         _ if mu => mu_owner,
+        // A shaped array is a `Cool` as any list is; what else it answers
+        // reads its leaves (`vm_shaped_receiver`).
+        ValueView::Array(
+            _,
+            crate::value::ArrayKind::Shaped | crate::value::ArrayKind::ItemShaped,
+        ) if name & name_bits::TEXT != 0 => cool,
         ValueView::Enum { .. }
         | ValueView::LazyList(_)
         | ValueView::Seq(_)

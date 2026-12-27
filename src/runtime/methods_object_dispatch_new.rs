@@ -2069,7 +2069,7 @@ impl Interpreter {
                         && !seeds
                         && let Some(tc) = attr_type_constraint.as_ref()
                     {
-                        self.attr_converted_value(tc, val)?
+                        self.attr_converted_value(&attr_name, tc, val)?
                     } else {
                         val
                     };

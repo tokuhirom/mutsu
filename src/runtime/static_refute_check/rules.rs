@@ -80,7 +80,10 @@ fn stops_the_judgement(param: &ParamDef, captures: &[&str]) -> bool {
         || param.name.starts_with('&')
         || param.traits.iter().any(|t| t == "rw")
         || param.type_constraint.as_deref().is_some_and(|ty| {
-            without_smiley(ty).is_some() || coercion(ty).is_some() || captures.contains(&ty)
+            without_smiley(ty).is_some()
+                // The type of an `Int() @a` is its elements'.
+                || coercion(ty).is_some() && !param.name.starts_with(['@', '%'])
+                || captures.contains(&ty)
         })
 }
 

@@ -9,11 +9,12 @@ use crate::value::Value;
 use super::Survey;
 
 /// The static value of a call argument, when it is one a refutation can be
-/// judged on: a literal (`Int`, `Num`, `Rat`, `Str`, `Bool`, `Nil`), a core
+/// judged on: a literal (`Int`, `Num`, `Rat`, `Str`, `Nil`), a core
 /// type object, a plain class of the unit, or a variable `typed_vars` gives one
 /// of these types, which stands for its type object (every value it can hold is
 /// of that type).
-/// `None` for anything else.
+/// `None` for anything else: `True` is a name, which rakudo leaves to the run
+/// time.
 // Cost: O(1).
 pub(super) fn static_arg(
     arg: &Expr,
@@ -36,7 +37,6 @@ pub(super) fn static_arg(
                     | crate::ast::LitView::Num(_)
                     | crate::ast::LitView::Rat(..)
                     | crate::ast::LitView::Str(_)
-                    | crate::ast::LitView::Bool(_)
                     | crate::ast::LitView::Nil
             ) =>
         {

@@ -48,7 +48,8 @@ const FAILURE_THROWING_ROUTINES: &[&str] = &[
 /// as text or as a number that only the method can judge: a `Whatever`, a
 /// code object, a pair or a set is no `Cool`, and a list has a number of its
 /// own.
-// Cost: O(a), a = arguments.
+// Cost: O(a), a = arguments, plus O(n), n = the elements of a list, up to the
+// first object.
 fn method_judges(name: &str, args: &[Value]) -> bool {
     let bare = |arg: &Value| arg.deref_container().descalarize().clone();
     let no_cool = |value: &Value| {
@@ -69,6 +70,12 @@ fn method_judges(name: &str, args: &[Value]) -> bool {
     let Some(first) = args.first().map(bare) else {
         return false;
     };
+    // `uc(@a)` asks the elements of `@a` for their `Str`.
+    if (METHOD_FORWARDING_ROUTINES.contains(&name) || matches!(name, "chars" | "index" | "rindex" | "indices" | "uniname"))
+        && Interpreter::list_str_needs_interpreter(&first)
+    {
+        return true;
+    }
     match name {
         "lc" | "uc" | "fc" | "tc" | "tclc" | "wordcase" | "flip" | "chars" | "chomp" | "chop"
         | "ord" | "ords" | "chr" | "uniname" | "uninames" | "unival" | "univals" | "uniprop"
@@ -102,6 +109,7 @@ fn method_judges(name: &str, args: &[Value]) -> bool {
         "split" => {
             args.len() > 1
                 && (undefined(&first)
+                    || Interpreter::list_str_needs_interpreter(&args[1])
                     || matches!(first.view(), ValueView::Whatever | ValueView::Sub(_) | ValueView::Routine { .. }))
         }
         // The method lists a value that is no list first.

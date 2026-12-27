@@ -1255,7 +1255,12 @@ impl Interpreter {
             && args.is_empty()
             && crate::value::types::allomorph_type_name(inner, mixins).is_none()
             && crate::builtins::method_table::gist_str::raku_of_str(inner.as_ref(), "").is_some()
-            && let Some(str_result) = self.dispatch_mixin_method_call(target, "Str", vec![])
+            && let Some(str_result) = self
+                .dispatch_mixin_method_call(target, "Str", vec![])
+                .or_else(|| {
+                    matches!(inner.view(), ValueView::Rat(..))
+                        .then(|| Ok(Value::str(inner.to_string_value())))
+                })
         {
             return Some(str_result.map(|text| {
                 let text = text.to_string_value();

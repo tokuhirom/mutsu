@@ -337,6 +337,9 @@ impl Interpreter {
                 target.view(),
                 ValueView::Array(..)
                     | ValueView::Hash(..)
+                    | ValueView::Set(..)
+                    | ValueView::Bag(..)
+                    | ValueView::Mix(..)
                     | ValueView::Seq(..)
                     | ValueView::Slip(..)
                     | ValueView::Range(..)
