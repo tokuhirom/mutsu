@@ -33,10 +33,9 @@ use bincode::{BorrowDecode, Decode, Encode};
 pub use compiled::diff::first_difference;
 pub use compiled::{decode_compiled, encode_compiled};
 
-/// What the decoder carries: the entry's symbol table, already interned, and
-/// shared with every nested decode of the same entry.
+/// What the decoder carries: the entry's symbol table, shared with every nested decode of the same entry.
 pub struct DecodeCtx {
-    symbols: std::sync::Arc<[Symbol]>,
+    symbols: std::sync::Arc<SymbolTable>,
 }
 
 /// Whether an [`encode`] call is running on this thread.
@@ -83,7 +82,7 @@ pub fn encode_nested<T: Encode>(value: &T) -> Result<Vec<u8>, EncodeError> {
 /// value that keeps [`encode_nested`] bytes to decode later with
 /// [`decode_body`]. `None` outside one.
 // Cost: O(1).
-pub fn current_decode_symbols() -> Option<std::sync::Arc<[Symbol]>> {
+pub fn current_decode_symbols() -> Option<std::sync::Arc<SymbolTable>> {
     DECODE_SYMBOLS.with(|s| s.borrow().clone())
 }
 
@@ -119,20 +118,27 @@ pub fn encode<T: Encode>(value: &T) -> Result<Vec<u8>, EncodeError> {
     let payload = bincode::encode_to_vec(value, config())?;
     let strings =
         ENCODE_TABLE.with(|t| t.borrow_mut().take().map(|t| t.strings).unwrap_or_default());
-    let mut out = bincode::encode_to_vec(&strings, config())?;
+    let mut text = String::new();
+    let mut ends = Vec::with_capacity(strings.len());
+    for name in &strings {
+        text.push_str(name);
+        ends.push(u32::try_from(text.len()).map_err(|_| EncodeError::Other("too many names"))?);
+    }
+    let mut out = bincode::encode_to_vec((&text, &ends), config())?;
     out.extend_from_slice(&payload);
     Ok(out)
 }
 
 /// Decode a value written by [`encode`].
-// Cost: O(n + s), n = size of the payload, s = symbols in the table (each
-// interned once).
+// Cost: O(n + s), n = size of the payload, s = symbols in the table; those the
+// payload names are interned.
 pub fn decode<T: Decode<DecodeCtx>>(bytes: &[u8]) -> Result<T, DecodeError> {
     crate::param_code::install_codec();
     crate::value::install_host_value_codec();
-    let (strings, used): (Vec<&str>, usize) = bincode::borrow_decode_from_slice(bytes, config())?;
-    let symbols: std::sync::Arc<[Symbol]> = strings.iter().map(|s| Symbol::intern(s)).collect();
-    struct Restore(Option<std::sync::Arc<[Symbol]>>);
+    let ((text, ends), used): ((String, Vec<u32>), usize) =
+        bincode::decode_from_slice(bytes, config())?;
+    let symbols = std::sync::Arc::new(SymbolTable::new(text, ends));
+    struct Restore(Option<std::sync::Arc<SymbolTable>>);
     impl Drop for Restore {
         fn drop(&mut self) {
             let outer = self.0.take();
@@ -152,11 +158,11 @@ pub fn decode<T: Decode<DecodeCtx>>(bytes: &[u8]) -> Result<T, DecodeError> {
 // Cost: O(n), n = size of the body.
 pub fn decode_body<T: Decode<DecodeCtx>>(
     bytes: &[u8],
-    symbols: &std::sync::Arc<[Symbol]>,
+    symbols: &std::sync::Arc<SymbolTable>,
 ) -> Result<T, DecodeError> {
     crate::param_code::install_codec();
     crate::value::install_host_value_codec();
-    struct Restore(Option<std::sync::Arc<[Symbol]>>);
+    struct Restore(Option<std::sync::Arc<SymbolTable>>);
     impl Drop for Restore {
         fn drop(&mut self) {
             let outer = self.0.take();
@@ -172,17 +178,16 @@ pub fn decode_body<T: Decode<DecodeCtx>>(
     Ok(value)
 }
 
-use crate::symbol_serde::{DECODE_SYMBOLS, ENCODE_TABLE, EncodeTable};
+use crate::symbol_serde::{DECODE_SYMBOLS, ENCODE_TABLE, EncodeTable, SymbolTable};
 
 impl Decode<DecodeCtx> for Symbol {
-    // Cost: O(1).
+    // Cost: O(1), plus one intern per name of the entry.
     fn decode<D: Decoder<Context = DecodeCtx>>(decoder: &mut D) -> Result<Self, DecodeError> {
         let idx = u32::decode(decoder)? as usize;
         decoder
             .context()
             .symbols
             .get(idx)
-            .copied()
             .ok_or(DecodeError::Other("symbol index out of range"))
     }
 }
