@@ -4,6 +4,7 @@
 //! each caller does with a chunk (decode it into a Supply, or push a `Buf`
 //! onto a scheduler queue) stays with the caller.
 
+use std::fs::File;
 use std::io::Read;
 use std::process::{Child, Command, Stdio};
 
@@ -11,18 +12,18 @@ use std::process::{Child, Command, Stdio};
 pub(crate) struct ProcSpawn {
     pub(crate) program: String,
     pub(crate) args: Vec<String>,
+    /// What the child sees as its own name (`argv[0]`); `None` is `program`.
+    pub(crate) arg0: Option<String>,
     /// The child's working directory; `None` (or empty) keeps the parent's.
     pub(crate) cwd: Option<String>,
     /// The child's whole environment; `None` inherits the OS environment.
     pub(crate) env: Option<Vec<(String, String)>>,
     pub(crate) stdin: ProcStdin,
-    /// Whether stdout / stderr are piped to the parent (else inherited).
-    pub(crate) pipe_stdout: bool,
-    pub(crate) pipe_stderr: bool,
+    pub(crate) stdout: ProcOutput,
+    pub(crate) stderr: ProcOutput,
 }
 
 /// What the child's stdin is.
-#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ProcStdin {
     /// The parent's stdin.
     Inherit,
@@ -30,6 +31,39 @@ pub(crate) enum ProcStdin {
     Piped,
     /// Closed: the child reads end of file at once.
     Null,
+    /// An open file, or the read end of a pipe.
+    File(File),
+}
+
+/// What one of the child's output streams is.
+pub(crate) enum ProcOutput {
+    /// The parent's own stream.
+    Inherit,
+    /// A pipe the parent reads.
+    Piped,
+    /// An open file, which the child writes itself.
+    File(File),
+}
+
+impl ProcOutput {
+    /// A pipe if the parent reads the stream, else the parent's own.
+    // Cost: O(1).
+    pub(crate) fn piped_if(piped: bool) -> Self {
+        if piped {
+            ProcOutput::Piped
+        } else {
+            ProcOutput::Inherit
+        }
+    }
+
+    // Cost: O(1) (a dup(2) for a file).
+    fn stdio(&self) -> std::io::Result<Stdio> {
+        Ok(match self {
+            ProcOutput::Inherit => Stdio::inherit(),
+            ProcOutput::Piped => Stdio::piped(),
+            ProcOutput::File(file) => Stdio::from(file.try_clone()?),
+        })
+    }
 }
 
 impl ProcSpawn {
@@ -37,7 +71,7 @@ impl ProcSpawn {
     // Cost: O(a + e), a = arguments, e = environment entries (plus the
     // fork/exec).
     pub(crate) fn spawn(&self) -> std::io::Result<Child> {
-        self.command().spawn()
+        self.command()?.spawn()
     }
 
     /// Spawn the child behind a new pseudo-terminal of `size` (its stdio is
@@ -48,30 +82,31 @@ impl ProcSpawn {
         &self,
         size: crate::runtime::proc_pty::PtySize,
     ) -> std::io::Result<(Child, std::fs::File)> {
-        crate::runtime::proc_pty::spawn_with_pty(self.command(), size)
+        crate::runtime::proc_pty::spawn_with_pty(self.command()?, size)
     }
 
     /// The command for the child, before it is spawned.
     // Cost: O(a + e), as `spawn`.
-    fn command(&self) -> Command {
-        let pipe = |piped: bool| {
-            if piped {
-                Stdio::piped()
-            } else {
-                Stdio::inherit()
-            }
-        };
+    fn command(&self) -> std::io::Result<Command> {
         let mut cmd = Command::new(&self.program);
         cmd.args(&self.args)
-            .stdout(pipe(self.pipe_stdout))
-            .stderr(pipe(self.pipe_stderr));
-        match self.stdin {
+            .stdout(self.stdout.stdio()?)
+            .stderr(self.stderr.stdio()?);
+        #[cfg(unix)]
+        if let Some(arg0) = &self.arg0 {
+            use std::os::unix::process::CommandExt;
+            cmd.arg0(arg0);
+        }
+        match &self.stdin {
             ProcStdin::Inherit => {}
             ProcStdin::Piped => {
                 cmd.stdin(Stdio::piped());
             }
             ProcStdin::Null => {
                 cmd.stdin(Stdio::null());
+            }
+            ProcStdin::File(file) => {
+                cmd.stdin(Stdio::from(file.try_clone()?));
             }
         }
         if let Some(dir) = self.cwd.as_deref().filter(|dir| !dir.is_empty()) {
@@ -81,7 +116,7 @@ impl ProcSpawn {
             cmd.env_clear();
             cmd.envs(env.iter().map(|(k, v)| (k, v)));
         }
-        cmd
+        Ok(cmd)
     }
 }
 

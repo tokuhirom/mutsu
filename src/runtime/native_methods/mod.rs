@@ -63,7 +63,9 @@ pub(crate) use proc::{ProcStream, finalize_live_proc, proc_unsuccessful_sink_err
 
 mod descriptor_forward;
 pub(in crate::runtime) use act_loop::ActLoop;
-pub(in crate::runtime) use descriptor_forward::{forward_stream_bytes, request_native_descriptor};
+pub(in crate::runtime) use descriptor_forward::{
+    forward_stream_bytes, is_stream_forwarded, request_native_descriptor,
+};
 pub(in crate::runtime) use attr_publish::AttrPublisher;
 pub(in crate::runtime) use native_shim::{is_native_method_shim, native_method_shim};
 pub(in crate::runtime) use supply_derive_buffer::batch_stage_params;
@@ -77,7 +79,7 @@ pub(in crate::runtime) use state::{
     discard_supply_channel, get_supply_collected_output, get_supply_enc,
     get_tcp_stream, register_tcp_stream, remove_tcp_stream,
     get_supply_done_taps, get_supply_quit_taps, get_supply_taps, is_supply_live_tapped,
-    mark_proc_async_merged_supply_started, mark_supply_live_tapped, mark_supply_replayed,
+    mark_proc_async_merged_supply_started, mark_supply_replayed,
     next_async_socket_id, next_supply_id, proc_async_merged_supply_started, proc_stdin_map,
     ProcStdinSink,
     register_promise_combinator_sources, register_supply_done_tap, register_supply_quit_tap, register_supply_tap, note_whenever_source_registered, register_supply_tap_with_lines, get_supply_tap_line_modes,

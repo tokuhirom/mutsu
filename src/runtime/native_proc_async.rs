@@ -1,127 +1,10 @@
 use super::native_methods::*;
 use super::*;
 use crate::symbol::Symbol;
-use crate::builtins::stream_decoder::{ChunkDecoder, Codec};
+use super::native_proc_async_stream::{ChunkSinks, StreamOptions, read_output_stream};
+use crate::runtime::proc_spawn::{ProcOutput, ProcStdin};
 use crate::value::AttrMap;
-use std::io::{Read, Write};
-
-/// Create a `Buf[uint8]` Value from raw bytes, the type rakudo delivers for a
-/// process stream's `:bin` chunks (#16150).
-fn make_buf_value(bytes: &[u8]) -> Value {
-    crate::value::value_buf::make_buf_from_bytes(crate::sym!("Buf[uint8]"), bytes)
-}
-
-/// The Supply channels one Proc::Async reader thread emits its decoded chunks to.
-///
-/// `stream` is the reader's own per-stream Supply (`.stdout` / `.stderr`).
-/// `merged` is the process-wide `.Supply`, which **both** reader threads feed —
-/// that is what makes `whenever $proc { ... }` a genuine live merge of the two
-/// streams rather than something only reconstructible after the child exits.
-///
-/// The merged stream's `Done` is deliberately NOT sent from a reader: the merge
-/// ends only once *both* readers have finished, so the `proc-wait` thread sends
-/// it after joining them (see [`Interpreter::native_proc_async_mut`]).
-struct ChunkSinks {
-    stream: Option<super::native_methods::supply_channel::SupplySender>,
-    merged: Option<super::native_methods::supply_channel::SupplySender>,
-}
-
-impl ChunkSinks {
-    fn is_empty(&self) -> bool {
-        self.stream.is_none() && self.merged.is_none()
-    }
-
-    fn emit(&self, value: Value) {
-        if let Some(tx) = &self.merged {
-            let _ = tx.send(SupplyEvent::Emit(value.clone()));
-        }
-        if let Some(tx) = &self.stream {
-            let _ = tx.send(SupplyEvent::Emit(value));
-        }
-    }
-
-    /// An encoding error ends both the per-stream and the merged view of this
-    /// reader. The merged `quit` is recorded in `merged_quit` so `proc-wait`
-    /// knows not to follow it with a `Done`.
-    fn quit(&self, reason: Value, merged_quit: &std::sync::atomic::AtomicBool) {
-        if let Some(tx) = &self.merged {
-            merged_quit.store(true, std::sync::atomic::Ordering::Release);
-            let _ = tx.send(SupplyEvent::Quit(reason.clone()));
-        }
-        if let Some(tx) = &self.stream {
-            let _ = tx.send(SupplyEvent::Quit(reason));
-        }
-    }
-
-    /// End this reader's own per-stream Supply. The merged Supply outlives it.
-    fn stream_done(&self) {
-        if let Some(tx) = &self.stream {
-            let _ = tx.send(SupplyEvent::Done);
-        }
-    }
-}
-
-/// The text side of one Proc::Async output stream: the shared chunk decoder
-/// (`crate::builtins::stream_decoder::ChunkDecoder`, #11783) over the bytes
-/// the reader thread has read so far. A final grapheme is held back and
-/// flushed alone once the stream ends -- `printf "abc"; sleep 1; printf
-/// "def"` yields `"ab"`, `"cde"`, `"f"`; a chunk ending in a newline is
-/// delivered whole, which keeps line-oriented output streaming
-/// (`roast/S17-procasync/kill.t`). Only stdout translates `\r\n`. A
-/// malformed byte, or an incomplete sequence at the end of the stream, quits
-/// the supply and drops whatever is held (roast S17-procasync/encoding.t).
-struct ProcTextStream {
-    decoder: ChunkDecoder,
-}
-
-impl ProcTextStream {
-    fn new(translate_crlf: bool) -> Self {
-        ProcTextStream {
-            decoder: ChunkDecoder::new(Codec::Utf8, translate_crlf),
-        }
-    }
-
-    /// Decode a read and deliver the text that is final. `true` when the
-    /// stream is malformed -- the caller quits the supply.
-    fn feed(&mut self, new: &[u8], sinks: &ChunkSinks, collected: &mut String) -> bool {
-        match self.decoder.feed(new) {
-            Ok(text) => {
-                send_chunk(text, sinks, collected);
-                false
-            }
-            Err(_) => true,
-        }
-    }
-
-    /// The stream has ended: deliver the held-back text. `true` when bytes
-    /// that do not form a whole character are left over.
-    fn finish(&mut self, sinks: &ChunkSinks, collected: &mut String) -> bool {
-        match self.decoder.finish() {
-            Ok(text) => {
-                send_chunk(text, sinks, collected);
-                false
-            }
-            Err(_) => true,
-        }
-    }
-}
-
-/// Deliver one decoded chunk to the supplies and to the whole-run `collected`
-/// string the post-exit replay reads back.
-///
-/// NFC-normalized, for the reason `news/2026-08/decoded-strings-are-nfc.md`
-/// gives: a Raku `Str` is NFG, so text decoded from bytes must compare equal to
-/// the same text written as a literal. Chunk-at-a-time normalization is only
-/// sound *because* of the final-grapheme holdback — no grapheme spans two
-/// chunks, so normalizing each one gives the same answer as normalizing the
-/// whole stream. (`is_nfc_quick` inside makes this free for ASCII output.)
-fn send_chunk(text: String, sinks: &ChunkSinks, collected: &mut String) {
-    if text.is_empty() {
-        return;
-    }
-    sinks.emit(Value::str(text.clone()));
-    collected.push_str(&text);
-}
+use std::io::Write;
 
 /// Build a thrown `X::Proc::Async::*` error.
 ///
@@ -158,6 +41,9 @@ pub(crate) enum ProcAsyncOp {
     TranslateNl,
     /// `.path`: the program, the command's first element.
     Path,
+    /// `.arg0`: the name the child sees itself called by.
+    Arg0,
+    WinVerbatimArgs,
     Started,
     W,
     Pid,
@@ -189,6 +75,8 @@ impl ProcAsyncOp {
             ProcAsyncOp::Enc => "enc",
             ProcAsyncOp::TranslateNl => "translate-nl",
             ProcAsyncOp::Path => "path",
+            ProcAsyncOp::Arg0 => "arg0",
+            ProcAsyncOp::WinVerbatimArgs => "win-verbatim-args",
             ProcAsyncOp::Started => "started",
             ProcAsyncOp::W => "w",
             ProcAsyncOp::Pid => "pid",
@@ -210,17 +98,6 @@ pub(in crate::runtime) fn proc_async_error(
         exception: Some(Box::new(ex)),
         ..RuntimeError::new(message)
     }
-}
-
-/// The exception value sent on a `SupplyEvent::Quit` when a Proc::Async output
-/// stream contains malformed UTF-8.
-pub(in crate::runtime) fn malformed_utf8_quit_value() -> Value {
-    let mut attrs = HashMap::new();
-    attrs.insert(
-        "message".to_string(),
-        Value::str("Malformed UTF-8 in process output".to_string()),
-    );
-    Value::make_instance(crate::sym!("X::Str::Decode::Malformed"), attrs)
 }
 
 impl Interpreter {
@@ -279,6 +156,8 @@ impl Interpreter {
             | ProcAsyncOp::Path
             | ProcAsyncOp::Started
             | ProcAsyncOp::W
+            | ProcAsyncOp::Arg0
+            | ProcAsyncOp::WinVerbatimArgs
             | ProcAsyncOp::Pid => {
                 let value = self.native_proc_async_read(&attrs, op)?;
                 Ok((value, attrs))
@@ -366,12 +245,9 @@ impl Interpreter {
                 });
 
                 // Check if stdout/stderr should deliver binary (Buf) data
-                let stdout_bin = attrs
-                    .get("stdout_mode")
-                    .is_some_and(|v| matches!(v.view(), ValueView::Str(s) if s.as_str() == "bin"));
-                let stderr_bin = attrs
-                    .get("stderr_mode")
-                    .is_some_and(|v| matches!(v.view(), ValueView::Str(s) if s.as_str() == "bin"));
+                // and how to read it as text otherwise.
+                let stdout_options = StreamOptions::of(&attrs, "stdout");
+                let stderr_options = StreamOptions::of(&attrs, "stderr");
 
                 // Check if :w flag is set (stdin should be piped)
                 let w_flag = attrs.get("w").map(|v| v.truthy()).unwrap_or(false);
@@ -385,10 +261,15 @@ impl Interpreter {
                 let stdin_supply_id = bound_stdin
                     .as_ref()
                     .and_then(proc_async_supply_id_from_value);
-                let mut bound_stdout_file =
+                // A bound file is the child's own descriptor, so what it writes
+                // arrives as it is, in the order it was written.
+                let bound_stdout_file =
                     self.proc_async_bound_output_file(bound_stdout.as_ref())?;
-                let mut bound_stderr_file =
+                let bound_stderr_file =
                     self.proc_async_bound_output_file(bound_stderr.as_ref())?;
+                let bound_stdin_file =
+                    self.proc_async_bound_input_file(bound_stdin.as_ref(), stdin_supply_id);
+                let stdin_supply_id = stdin_supply_id.filter(|_| bound_stdin_file.is_none());
 
                 // A stream is captured only when the program actually claimed
                 // it: `.stdout`/`.stderr` (which sets `<h>_selected`), the
@@ -473,13 +354,20 @@ impl Interpreter {
                     args: cmd_args.clone(),
                     cwd,
                     env,
-                    stdin: if w_flag || bound_stdin.is_some() {
-                        crate::runtime::proc_spawn::ProcStdin::Piped
-                    } else {
-                        crate::runtime::proc_spawn::ProcStdin::Inherit
+                    arg0: attrs.get("arg0").map(Value::to_string_value),
+                    stdin: match bound_stdin_file {
+                        Some(file) => ProcStdin::File(file),
+                        None if w_flag || bound_stdin.is_some() => ProcStdin::Piped,
+                        None => ProcStdin::Inherit,
                     },
-                    pipe_stdout: capture_stdout,
-                    pipe_stderr: capture_stderr,
+                    stdout: match bound_stdout_file {
+                        Some(file) => ProcOutput::File(file),
+                        None => ProcOutput::piped_if(capture_stdout),
+                    },
+                    stderr: match bound_stderr_file {
+                        Some(file) => ProcOutput::File(file),
+                        None => ProcOutput::piped_if(capture_stderr),
+                    },
                 };
                 // `:pty(:rows, :cols)`: the child runs behind a pseudo-terminal
                 // whose master the parent reads and writes (`proc_pty`).
@@ -747,21 +635,16 @@ impl Interpreter {
                 // shape that ticket reports — is unaffected and still
                 // streams live.
                 //
-                // Also skipped for a non-UTF-8 `:enc` (`get_supply_enc`, set
-                // by the "tap" handler from the tap's own effective
-                // encoding): the reader thread's live decode
-                // (`feed_utf8_incremental`) only understands UTF-8. The
+                // Also skipped for an `:enc` the reader thread's streaming
+                // decoder has no codec for (`get_supply_enc`, set by the "tap"
+                // handler from the tap's own effective encoding), a registered
+                // `Encoding` of the program's own. The
                 // await/result-time replay already decodes the raw bytes
                 // with the stream's real encoding (`decode_proc_stream`), so
                 // falling back to it here is correct, just not incremental
                 // for that (uncommon) case.
                 let mut live_tap_handles = Vec::new();
-                // The merged `.Supply` is served live too when it was requested
-                // with `:bin`: its replay off the collected text could only
-                // deliver `Str`, while the reader threads emit `Buf` chunks
-                // into its channel (#15647).
-                let merged_live = (stdout_bin && stderr_bin).then_some(merged_supply_id).flatten();
-                for sid in [stdout_supply_id, stderr_supply_id, merged_live]
+                for sid in [stdout_supply_id, stderr_supply_id, merged_supply_id]
                     .into_iter()
                     .flatten()
                 {
@@ -771,7 +654,7 @@ impl Interpreter {
                         continue;
                     }
                     if let Some(enc) = get_supply_enc(sid)
-                        && !matches!(enc.to_ascii_lowercase().as_str(), "utf-8" | "utf8" | "")
+                        && crate::builtins::stream_decoder::Codec::from_label(&enc).is_none()
                     {
                         continue;
                     }
@@ -790,7 +673,6 @@ impl Interpreter {
                         let Some(rx) = take_supply_channel(sid) else {
                             continue;
                         };
-                        mark_supply_live_tapped(sid);
                         let quit_cb = quit_cbs.next();
                         let done_cb = done_cbs.next().filter(|d| !d.is_nil());
                         let thread_interp = self.fork_for_callback();
@@ -845,6 +727,8 @@ impl Interpreter {
                 // Runs no user VM code (`keep` dispatches waiters to a fresh
                 // user thread), so the default stack suffices.
                 let promise_on_refusal = promise.clone();
+                let replay_bin = (stdout_options.bin, stderr_options.bin);
+                let replay_nl = (stdout_options.translate_nl, stderr_options.translate_nl);
                 let spawned = crate::runtime::builtins_system::try_spawn_gc_helper_thread(
                     "proc-wait",
                     move || {
@@ -852,123 +736,42 @@ impl Interpreter {
                         // unread; the child is killed below and the promise
                         // broken instead of kept.
                         let mut refused: Option<std::io::Error> = None;
-                        // Spawn stdout reader thread — streams raw chunks through channel
+                        // One reader thread for each captured stream. They emit
+                        // Buf `Value`s (Gc nodes): registered mutators, pipe
+                        // reads quiescent. No user VM code: default stack.
+                        let mut spawn_reader =
+                            |name: &str,
+                             reader: Box<dyn std::io::Read + Send>,
+                             sinks: ChunkSinks,
+                             options: StreamOptions,
+                             sid: Option<u64>| {
+                                let merged_quit = merged_quit.clone();
+                                crate::runtime::builtins_system::try_spawn_gc_helper_thread(
+                                    name,
+                                    move || {
+                                        read_output_stream(reader, &sinks, &options, sid, &merged_quit)
+                                    },
+                                )
+                                .map_err(|e| refused.get_or_insert(e))
+                                .ok()
+                            };
                         let stdout_handle = child_stdout.and_then(|stdout| {
-                            let sinks = stdout_sinks;
-                            let merged_quit = merged_quit.clone();
-                            let bin_mode = stdout_bin;
-                            let sid = stdout_supply_id;
-                            // Emits Buf `Value`s (Gc nodes): registered mutator,
-                            // pipe reads quiescent. No user VM code — default
-                            // stack.
-                            match crate::runtime::builtins_system::try_spawn_gc_helper_thread(
+                            spawn_reader(
                                 "proc-out",
-                                move || {
-                                    let mut collected = String::new();
-                                    let mut raw: Vec<u8> = Vec::new();
-                                    let mut text = ProcTextStream::new(true);
-                                    let mut quit = false;
-                                    crate::runtime::proc_spawn::pump_pipe(stdout, || false, |chunk| {
-                                        raw.extend_from_slice(chunk);
-                                        if let Some(sid) = sid {
-                                            crate::runtime::native_methods::forward_stream_bytes(
-                                                sid, &raw, false,
-                                            );
-                                        }
-                                        if bin_mode {
-                                            if !sinks.is_empty() {
-                                                sinks.emit(make_buf_value(chunk));
-                                            }
-                                        } else if text.feed(chunk, &sinks, &mut collected) {
-                                            sinks.quit(malformed_utf8_quit_value(), &merged_quit);
-                                            quit = true;
-                                            return false;
-                                        }
-                                        true
-                                    });
-                                    if !quit {
-                                        if text.finish(&sinks, &mut collected) {
-                                            sinks.quit(malformed_utf8_quit_value(), &merged_quit);
-                                        } else {
-                                            sinks.stream_done();
-                                        }
-                                    }
-                                    // Retain the raw bytes so the await-time replay can
-                                    // decode them with the stream's effective encoding
-                                    // (the channel/`collected` path above only handles the
-                                    // default UTF-8 case).
-                                    if let Some(sid) = sid {
-                                        crate::runtime::native_methods::forward_stream_bytes(
-                                            sid, &raw, true,
-                                        );
-                                        set_supply_collected_bytes(sid, raw);
-                                    }
-                                    collected
-                                },
-                            ) {
-                                Ok(handle) => Some(handle),
-                                Err(e) => {
-                                    refused.get_or_insert(e);
-                                    None
-                                }
-                            }
+                                stdout,
+                                stdout_sinks,
+                                stdout_options,
+                                stdout_supply_id,
+                            )
                         });
-
-                        // Spawn stderr reader thread — streams raw chunks through channel
                         let stderr_handle = child_stderr.and_then(|stderr| {
-                            let sinks = stderr_sinks;
-                            let merged_quit = merged_quit.clone();
-                            let bin_mode = stderr_bin;
-                            let sid = stderr_supply_id;
-                            // Same as the stdout reader: registered + quiescent
-                            // reads, no user VM code — default stack.
-                            match crate::runtime::builtins_system::try_spawn_gc_helper_thread(
+                            spawn_reader(
                                 "proc-err",
-                                move || {
-                                    let mut collected = String::new();
-                                    let mut raw: Vec<u8> = Vec::new();
-                                    let mut text = ProcTextStream::new(false);
-                                    let mut quit = false;
-                                    crate::runtime::proc_spawn::pump_pipe(stderr, || false, |chunk| {
-                                        raw.extend_from_slice(chunk);
-                                        if let Some(sid) = sid {
-                                            crate::runtime::native_methods::forward_stream_bytes(
-                                                sid, &raw, false,
-                                            );
-                                        }
-                                        if bin_mode {
-                                            if !sinks.is_empty() {
-                                                sinks.emit(make_buf_value(chunk));
-                                            }
-                                        } else if text.feed(chunk, &sinks, &mut collected) {
-                                            sinks.quit(malformed_utf8_quit_value(), &merged_quit);
-                                            quit = true;
-                                            return false;
-                                        }
-                                        true
-                                    });
-                                    if !quit {
-                                        if text.finish(&sinks, &mut collected) {
-                                            sinks.quit(malformed_utf8_quit_value(), &merged_quit);
-                                        } else {
-                                            sinks.stream_done();
-                                        }
-                                    }
-                                    if let Some(sid) = sid {
-                                        crate::runtime::native_methods::forward_stream_bytes(
-                                            sid, &raw, true,
-                                        );
-                                        set_supply_collected_bytes(sid, raw);
-                                    }
-                                    collected
-                                },
-                            ) {
-                                Ok(handle) => Some(handle),
-                                Err(e) => {
-                                    refused.get_or_insert(e);
-                                    None
-                                }
-                            }
+                                Box::new(stderr),
+                                stderr_sinks,
+                                stderr_options,
+                                stderr_supply_id,
+                            )
                         });
 
                         if refused.is_some() {
@@ -988,7 +791,6 @@ impl Interpreter {
                         let collected_stderr = stderr_handle
                             .and_then(|h| crate::gc::block_quiescent(|| h.join()).ok())
                             .unwrap_or_default();
-                        let collected_stdout = collected_stdout.replace("\r\n", "\n");
 
                         // The merge ends only once BOTH readers have finished, so
                         // its `Done` belongs here, after the joins above — never in
@@ -1012,14 +814,6 @@ impl Interpreter {
                         // Clean up stdin registry
                         if let Ok(mut map) = proc_stdin_map().lock() {
                             map.remove(&pid);
-                        }
-                        if let Some(file) = bound_stdout_file.as_mut() {
-                            let _ = file.write_all(collected_stdout.as_bytes());
-                            let _ = file.flush();
-                        }
-                        if let Some(file) = bound_stderr_file.as_mut() {
-                            let _ = file.write_all(collected_stderr.as_bytes());
-                            let _ = file.flush();
                         }
                         if let Some(sid) = stdout_supply_id {
                             set_supply_collected_output(sid, collected_stdout.clone());
@@ -1046,6 +840,12 @@ impl Interpreter {
                             ),
                         );
                         proc_attrs.insert("pid".to_string(), Value::int(pid as i64));
+                        proc_attrs
+                            .insert("stdout_bin".to_string(), Value::truth(replay_bin.0));
+                        proc_attrs
+                            .insert("stderr_bin".to_string(), Value::truth(replay_bin.1));
+                        proc_attrs.insert("stdout_nl".to_string(), Value::truth(replay_nl.0));
+                        proc_attrs.insert("stderr_nl".to_string(), Value::truth(replay_nl.1));
                         if let Some(sid) = stdout_supply_id {
                             proc_attrs
                                 .insert("stdout_supply_id".to_string(), Value::int(sid as i64));
@@ -1124,33 +924,18 @@ impl Interpreter {
                         &[("method", Value::str_from("kill"))],
                     ));
                 }
+                let sig = self.proc_async_signal(args.first())?;
                 if pid.is_none() {
                     return Ok((Value::NIL, attrs));
                 }
                 #[cfg(feature = "native")]
-                if let Some(pid) = pid {
-                    let sig = args
-                        .first()
-                        .and_then(|v| match v.view() {
-                            ValueView::Int(s) => Some(s as i32),
-                            ValueView::Enum { value, .. } => Some(value.as_i64() as i32),
-                            ValueView::Str(s) => match s.as_str() {
-                                "HUP" | "SIGHUP" => Some(libc::SIGHUP),
-                                "INT" | "SIGINT" => Some(libc::SIGINT),
-                                "QUIT" | "SIGQUIT" => Some(libc::SIGQUIT),
-                                "KILL" | "SIGKILL" => Some(libc::SIGKILL),
-                                "TERM" | "SIGTERM" => Some(libc::SIGTERM),
-                                "PIPE" | "SIGPIPE" => Some(libc::SIGPIPE),
-                                _ => s.parse::<i32>().ok(),
-                            },
-                            _ => None,
-                        })
-                        .unwrap_or(libc::SIGHUP);
+                if let (Some(pid), Ok(sig)) = (pid, i32::try_from(sig)) {
+                    // SAFETY: plain syscall on the pid of a child of ours.
                     unsafe {
                         libc::kill(pid as i32, sig);
                     }
                 }
-                Ok((Value::NIL, attrs))
+                Ok((Value::int(sig), attrs))
             }
             ProcAsyncOp::Write => {
                 if !attrs.get("w").is_some_and(|v| v.truthy())
@@ -1196,14 +981,6 @@ impl Interpreter {
                         }
                         crate::value::value_buf::buf_bytes_or_empty(&attributes)
                     }
-                    ValueView::Str(s) => {
-                        let enc = attrs
-                            .get("enc")
-                            .map(Value::to_string_value)
-                            .unwrap_or_else(|| "utf-8".to_string());
-                        self.encode_with_encoding(s.as_str(), &enc)
-                            .unwrap_or_else(|_| s.as_bytes().to_vec())
-                    }
                     _ => Vec::new(),
                 };
 
@@ -1219,6 +996,14 @@ impl Interpreter {
                 Ok((Value::promise(p), attrs))
             }
             ProcAsyncOp::CloseStdin => {
+                if !attrs.get("w").is_some_and(|v| v.truthy())
+                    && crate::runtime::proc_pty::pty_size_of(&attrs).is_none()
+                {
+                    return Err(proc_async_error(
+                        "X::Proc::Async::OpenForWriting",
+                        &[("method", Value::str_from("close-stdin"))],
+                    ));
+                }
                 let started = attrs.get("started").is_some_and(|v| v.truthy());
                 let has_pid = attrs.contains_key("pid");
                 if !started {
@@ -1366,15 +1151,7 @@ impl Interpreter {
                         &[("handle", Value::str_from(method))],
                     ));
                 }
-                if args
-                    .iter()
-                    .any(|arg| !matches!(arg.view(), ValueView::Pair(key, _) if key == "bin" || key == "enc"))
-                {
-                    return Err(proc_async_error(
-                        "X::Proc::Async::CharsOrBytes",
-                        &[("handle", Value::str_from(method))],
-                    ));
-                }
+                StreamOptions::record(&mut attrs, method, &args);
                 // A per-tap `:enc` (e.g. `$proc.stdout(:enc('latin-1'))`) overrides
                 // the constructor `:enc` for this stream's decode. Return a Supply
                 // whose `enc` attribute carries the override so the tap records it.
@@ -1434,6 +1211,8 @@ impl Interpreter {
                     attrs.insert("stdout_mode".to_string(), Value::str_from("bin"));
                     attrs.insert("stderr_mode".to_string(), Value::str_from("bin"));
                 }
+                StreamOptions::record(&mut attrs, "stdout", &args);
+                StreamOptions::record(&mut attrs, "stderr", &args);
                 Ok((attrs.get("supply").cloned().unwrap_or(Value::NIL), attrs))
             }
             ProcAsyncOp::Print | ProcAsyncOp::Put | ProcAsyncOp::Say => {
@@ -1461,11 +1240,7 @@ impl Interpreter {
                 }
                 // Write string to stdin of process, encoded with the constructor
                 // `:enc` (`say`/`put` add a trailing newline).
-                let data = args.first().cloned().unwrap_or(Value::NIL);
-                let mut s = data.to_string_value();
-                if matches!(op, ProcAsyncOp::Say | ProcAsyncOp::Put) {
-                    s.push('\n');
-                }
+                let s = self.proc_async_stdin_text(op, &args)?;
                 let enc = attrs
                     .get("enc")
                     .map(Value::to_string_value)
@@ -1484,51 +1259,6 @@ impl Interpreter {
             }
         }
     }
-}
-
-impl Interpreter {
-    fn proc_async_bound_handle_bytes(
-        &mut self,
-        value: &Value,
-    ) -> Result<Option<Vec<u8>>, RuntimeError> {
-        let Some(handle_id) = crate::runtime::handle_io::handle_id_from_value(value) else {
-            return Ok(None);
-        };
-        let Some(handle) = self.io.io_handles().get(handle_id) else {
-            return Err(RuntimeError::new("Invalid IO::Handle"));
-        };
-        let mut state = io_handles::write(&handle);
-        let Some(file) = state.file.as_mut() else {
-            return Ok(None);
-        };
-        let mut bytes = Vec::new();
-        file.read_to_end(&mut bytes)
-            .map_err(|err| RuntimeError::new(format!("Failed to read bound handle: {}", err)))?;
-        Ok(Some(bytes))
-    }
-
-    fn proc_async_bound_output_file(
-        &mut self,
-        value: Option<&Value>,
-    ) -> Result<Option<std::fs::File>, RuntimeError> {
-        let Some(value) = value else {
-            return Ok(None);
-        };
-        let Some(handle_id) = crate::runtime::handle_io::handle_id_from_value(value) else {
-            return Ok(None);
-        };
-        let Some(handle) = self.io.io_handles().get(handle_id) else {
-            return Err(RuntimeError::new("Invalid IO::Handle"));
-        };
-        let mut state = io_handles::write(&handle);
-        let Some(file) = state.file.as_mut() else {
-            return Ok(None);
-        };
-        file.try_clone()
-            .map(Some)
-            .map_err(|err| RuntimeError::new(format!("Failed to clone bound handle: {}", err)))
-    }
-
 }
 
 fn proc_async_supply_id_from_value(value: &Value) -> Option<u64> {

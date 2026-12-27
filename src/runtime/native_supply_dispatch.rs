@@ -361,7 +361,9 @@ impl Interpreter {
                     supplier_register_promise(supplier_id, promise.clone());
                 } else if let Some(reason) = attributes.get("quit_reason").cloned() {
                     promise.break_with(reason, String::new(), String::new());
-                } else if attributes.contains_key("derived_on_demand") {
+                } else if attributes.contains_key("derived_on_demand")
+                    || attributes.contains_key("proc_output")
+                {
                     self.derived_supply_promise(attributes, &promise)?;
                 } else if attributes.contains_key("on_demand_callback") {
                     // For on-demand supplies (created by `supply { ... }` blocks),
@@ -1437,7 +1439,6 @@ impl Interpreter {
                 // too: `start` serves a tap registered by then live, chunk by
                 // chunk (Rakuish's `$proc.stdout.Channel` drained in a `start`).
                 if attributes.contains_key("on_demand_callback")
-                    || attributes.contains_key("proc_output")
                     || (!supplier_backed && crate::runtime::methods_supply_rows::supply_lists_lazily(attributes))
                 {
                     let supply_val =

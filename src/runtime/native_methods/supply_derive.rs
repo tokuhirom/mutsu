@@ -238,7 +238,7 @@ impl Interpreter {
         })
     }
 
-    /// `.Promise` of a derived on-demand supply: tap it and keep the promise
+    /// `.Promise` of a derived on-demand supply, or of a `Proc::Async` stream: tap it and keep the promise
     /// with the last emitted value when it is done (break it on quit). The
     /// promise stays planned until then, like rakudo's.
     // Cost: O(1) plus the tap.
@@ -254,21 +254,12 @@ impl Interpreter {
             Value::int(next_collect_id() as i64),
         );
         let fwd = Value::make_instance(Symbol::intern(CLASS), fwd_attrs);
-        let tap_args = vec![
-            native_method_shim(fwd.clone(), "__mutsu_promise_emit", true),
-            Value::pair(
-                "done".to_string(),
-                native_method_shim(fwd.clone(), "__mutsu_promise_done", false),
-            ),
-            Value::pair(
-                "quit".to_string(),
-                native_method_shim(fwd, "__mutsu_promise_quit", true),
-            ),
-        ];
+        let emit = native_method_shim(fwd.clone(), "__mutsu_promise_emit", true);
+        let done = native_method_shim(fwd.clone(), "__mutsu_promise_done", false);
+        let quit = native_method_shim(fwd, "__mutsu_promise_quit", true);
         let attrs_map: ValueMap = attributes.into();
         let supply = Value::make_instance(crate::sym!("Supply"), attrs_map);
-        self.call_method_with_values(supply, "tap", tap_args)?;
-        Ok(())
+        self.tap_to_the_end(&supply, emit, done, quit)
     }
 
     /// The callable of a stage died with `err`: quit the stage's supply and

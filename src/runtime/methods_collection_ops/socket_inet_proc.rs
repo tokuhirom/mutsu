@@ -389,8 +389,11 @@ impl Interpreter {
             _ => None,
         };
 
-        self.replay_proc_output(stdout_sid, &stdout_taps, collected_stdout);
-        self.replay_proc_output(stderr_sid, &stderr_taps, collected_stderr);
+        let flag = |key: &str, unset: bool| attributes.as_map().get(key).map_or(unset, Value::truthy);
+        let stdout_mode = (flag("stdout_bin", false), flag("stdout_nl", true));
+        let stderr_mode = (flag("stderr_bin", false), flag("stderr_nl", true));
+        self.replay_proc_output(stdout_sid, &stdout_taps, collected_stdout, stdout_mode);
+        self.replay_proc_output(stderr_sid, &stderr_taps, collected_stderr, stderr_mode);
 
         let merged_sid = match attributes.as_map().get(crate::sym!("supply_id")).map(Value::view) {
             Some(ValueView::Int(sid)) => Some(sid as u64),
@@ -432,7 +435,14 @@ impl Interpreter {
     /// the stream's effective encoding (`get_supply_enc`); on a decode error the
     /// registered `quit =>` handlers fire, matching Rakudo's "Supply quit on
     /// encoding error" behaviour (roast S17-procasync/encoding.t).
-    fn replay_proc_output(&mut self, sid: Option<u64>, value_taps: &[Value], fallback: String) {
+    /// `(bin, translate_nl)` is how the stream was asked for.
+    fn replay_proc_output(
+        &mut self,
+        sid: Option<u64>,
+        value_taps: &[Value],
+        fallback: String,
+        (bin, translate_nl): (bool, bool),
+    ) {
         use super::super::native_methods::{
             get_supply_done_taps, get_supply_enc, get_supply_quit_taps, is_supply_live_tapped, mark_supply_replayed,
             take_supply_collected_bytes,
@@ -459,7 +469,16 @@ impl Interpreter {
             Some(sid) => {
                 let enc = get_supply_enc(sid).unwrap_or_else(|| "utf-8".to_string());
                 match take_supply_collected_bytes(sid) {
-                    Some(raw) => self.decode_proc_stream(&raw, &enc),
+                    Some(raw) if bin => {
+                        if !raw.is_empty() {
+                            let chunk = super::super::native_proc_async_stream::make_buf_value(&raw);
+                            for tap in value_taps {
+                                let _ = self.call_sub_value(tap.clone(), vec![chunk.clone()]);
+                            }
+                        }
+                        (String::new(), None)
+                    }
+                    Some(raw) => self.decode_proc_stream(&raw, &enc, translate_nl),
                     // No raw bytes captured (e.g. binary mode): use the string the
                     // reader thread already collected.
                     None => (fallback, None),
@@ -506,32 +525,18 @@ impl Interpreter {
     }
 
     /// Decode a Proc::Async output stream's raw bytes. Returns the decoded text
-    /// (the valid prefix, if a decode error interrupts it) and an optional quit
-    /// reason when the stream contains bytes that are invalid for its encoding.
-    fn decode_proc_stream(&self, raw: &[u8], enc: &str) -> (String, Option<Value>) {
-        let normalized = enc.to_ascii_lowercase();
-        let is_utf8 = matches!(normalized.as_str(), "utf-8" | "utf8" | "");
-        if is_utf8 {
-            match std::str::from_utf8(raw) {
-                Ok(s) => (s.replace("\r\n", "\n"), None),
-                Err(e) => {
-                    let valid = std::str::from_utf8(&raw[..e.valid_up_to()])
-                        .unwrap_or("")
-                        .replace("\r\n", "\n");
-                    (
-                        valid,
-                        Some(super::super::native_proc_async::malformed_utf8_quit_value()),
-                    )
-                }
-            }
-        } else {
-            match self.decode_with_encoding(raw, enc) {
-                Ok(s) => (s.replace("\r\n", "\n"), None),
-                Err(_) => (
-                    String::new(),
-                    Some(super::super::native_proc_async::malformed_utf8_quit_value()),
-                ),
-            }
+    /// (up to a decode error) and an optional quit reason when the stream
+    /// contains bytes that are invalid for its encoding.
+    // Cost: O(n), n = raw.len().
+    fn decode_proc_stream(&self, raw: &[u8], enc: &str, translate_nl: bool) -> (String, Option<Value>) {
+        use super::super::native_proc_async_stream::{decode_quit_reason, decode_whole};
+        if let Some(codec) = crate::builtins::stream_decoder::Codec::from_label(enc) {
+            return decode_whole(raw, codec, translate_nl);
+        }
+        match self.decode_with_encoding(raw, enc) {
+            Ok(s) if translate_nl => (s.replace("\r\n", "\n"), None),
+            Ok(s) => (s, None),
+            Err(e) => (String::new(), Some(decode_quit_reason(e))),
         }
     }
 
