@@ -175,8 +175,9 @@ impl Interpreter {
 
         // ADR-19288 D5: a body of closed Int/Num arithmetic runs the rest of
         // the range as one native loop, tried at the first iteration and,
-        // once declined, again after 256 (by then a sub the body calls has
-        // been called, so the call cache can name its kernel). A bail hands
+        // once declined, again after 16 (by then a sub the body calls has
+        // been called, so the call cache can name its kernel) and after 256.
+        // A kernel found at 16 saves compiling the body on its own. A bail hands
         // back the iteration to rerun generically; a decline changes nothing.
         // A DESTROY exists: the body's scalars die at each iteration end
         // (`vm_loop_body_release`), which a native kernel would skip.
@@ -228,7 +229,6 @@ impl Interpreter {
                     end_val.saturating_sub(i)
                 };
                 let first = i == start;
-                kernel_try_at = None;
                 match self.try_loop_kernel(
                     code,
                     body_start - 1,
@@ -244,9 +244,11 @@ impl Interpreter {
                     compiled_fns,
                 ) {
                     Ok(super::vm_loop_kernel::LoopOutcome::Declined) => {
-                        if first {
-                            kernel_try_at = i.checked_add(256);
-                        }
+                        kernel_try_at = match i.wrapping_sub(start) {
+                            0 => i.checked_add(16),
+                            16 => i.checked_add(240),
+                            _ => None,
+                        };
                     }
                     Ok(super::vm_loop_kernel::LoopOutcome::Done(_)) => break 'for_loop,
                     Ok(super::vm_loop_kernel::LoopOutcome::Bailed(at, wait)) => {
@@ -319,15 +321,20 @@ impl Interpreter {
                 let run_start = nested_entry.take().unwrap_or(body_start);
                 crate::alloc_scope_named!(_sc_for_body, "op:ForLoop:iter-body");
                 #[cfg(feature = "jit")]
-                let mut body_res = match driver.entry(self, code, run_start, body_start, loop_end) {
-                    Some(drv) => {
-                        let last = if inclusive { end_val } else { end_val - 1 };
-                        let span = (body_start, loop_end);
-                        let range = (&mut i, last, kernel_try_at);
-                        self.run_driver_body(code, drv, range, stack_base, span, compiled_fns)
-                    }
-                    None => self.run_for_body(code, &mut body_entry, run_start, compiled_fns),
-                };
+                #[cfg(feature = "jit")]
+                let last = if inclusive { end_val } else { end_val - 1 };
+                #[cfg(feature = "jit")]
+                let ahead = last.abs_diff(i);
+                #[cfg(feature = "jit")]
+                let mut body_res =
+                    match driver.entry(self, code, run_start, (body_start, loop_end), ahead) {
+                        Some(drv) => {
+                            let span = (body_start, loop_end);
+                            let range = (&mut i, last, kernel_try_at);
+                            self.run_driver_body(code, drv, range, stack_base, span, compiled_fns)
+                        }
+                        None => self.run_for_body(code, &mut body_entry, run_start, compiled_fns),
+                    };
                 #[cfg(not(feature = "jit"))]
                 let mut body_res =
                     self.run_for_body(code, &mut body_entry, run_start, compiled_fns);

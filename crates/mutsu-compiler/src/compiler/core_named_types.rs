@@ -20,7 +20,7 @@ use crate::ast_visit::{Visit, VisitMut, walk_stmt, walk_stmt_mut, walk_stmts_mut
 /// Whether `stmt` opens a package, so that a name declared inside is not one
 /// of `GLOBAL`.
 // Cost: O(1).
-fn opens_package(stmt: &Stmt) -> bool {
+pub(super) fn opens_package(stmt: &Stmt) -> bool {
     matches!(
         stmt,
         Stmt::ClassDecl { .. } | Stmt::RoleDecl { .. } | Stmt::Package { .. }

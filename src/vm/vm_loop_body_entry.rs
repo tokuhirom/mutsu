@@ -27,8 +27,9 @@ enum EntryState {
     Unknown(u32),
     Native(crate::vm::vm_jit::JitEntryFn),
     /// Interpreted for good: a bailout, the JIT is off, or the body stayed
-    /// unsettled past its compile threshold (its cache entry was never
-    /// published, the cache being full).
+    /// unsettled past its last compile threshold (its cache entry was never
+    /// published, the cache being full). `run_range` looks its entry up each
+    /// time then.
     Interpreted,
 }
 
@@ -46,7 +47,9 @@ impl LoopBodyEntry {
             state: if interpreted {
                 EntryState::Interpreted
             } else {
-                EntryState::Unknown(crate::vm::vm_jit_heat::statement_threshold().saturating_add(8))
+                let settles = crate::vm::vm_jit_heat::statement_threshold()
+                    .max(crate::vm::vm_jit_range_tier::loop_upgrade_threshold());
+                EntryState::Unknown(settles.saturating_add(8))
             },
         }
     }

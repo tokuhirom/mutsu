@@ -85,7 +85,8 @@ pub(super) fn positional_twin_def(
 }
 
 /// The arguments `args` (the named ones by position in `spec`, or Pairs) in
-/// the order of `plan`'s parameters, an omitted optional one filled in.
+/// the order of `plan`'s parameters, an omitted optional one filled in; one
+/// whose default `arithmetic` says is computed first is entered in `computed`.
 /// `None` when they do not match the parameters one to one.
 // Cost: O(a * p), a = arguments, p = parameters, both a handful.
 fn in_param_order(
@@ -93,6 +94,7 @@ fn in_param_order(
     plan: &NamedCallPlan,
     args: &[Value],
     spec: Option<&NamedArgsSpec>,
+    (arithmetic, computed): (&[bool], &mut Vec<usize>),
 ) -> Option<Vec<Value>> {
     let mut out: Vec<Option<Value>> = vec![None; plan.params.len()];
     let mut positionals = plan
@@ -139,7 +141,12 @@ fn in_param_order(
         let LightParamBind::Named(npb) = pb else {
             return None;
         };
-        // A default that runs code is the light bind's.
+        if npb.deferred && arithmetic.get(i) == Some(&true) {
+            computed.push(i);
+            out[i] = Some(Value::NIL);
+            continue;
+        }
+        // Any other default that runs code is the light bind's.
         if npb.required || npb.deferred {
             return None;
         }
@@ -187,7 +194,18 @@ impl Interpreter {
         if entry.given_up() {
             return None;
         }
-        let args = in_param_order(cf, plan, args, spec)?;
+        let mut computed = Vec::new();
+        let mut args = in_param_order(
+            cf,
+            plan,
+            args,
+            spec,
+            (&entry.arithmetic_defaults, &mut computed),
+        )?;
+        if !computed.is_empty() && !self.spec_sub_defaults(cf, func_name_sym, &computed, &mut args)
+        {
+            return None;
+        }
         self.run_sub_spec(
             cf,
             entry,

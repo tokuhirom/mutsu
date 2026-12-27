@@ -801,6 +801,17 @@ impl Interpreter {
         {
             return Ok(false);
         }
+        // A candidate for a `Junction` takes it whole.
+        let whole = self.resolve_method_with_owner(&class_name, "ACCEPTS", args)?;
+        if whole.is_some_and(|(_, def)| {
+            def.param_defs.iter().any(|pd| {
+                pd.type_constraint
+                    .as_deref()
+                    .is_some_and(|tc| self.type_is_over_junction(tc))
+            })
+        }) {
+            return Ok(false);
+        }
         let resolved_args: Vec<Value> = args.iter().map(unwrap_junction_deep).collect();
         Ok(self
             .resolve_method_with_owner(&class_name, "ACCEPTS", &resolved_args)?

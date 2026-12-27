@@ -10,11 +10,23 @@ use super::Survey;
 
 /// The static value of a call argument, when it is one a refutation can be
 /// judged on: a literal (`Int`, `Num`, `Rat`, `Str`, `Bool`, `Nil`), a core
-/// type object, or a variable `typed_vars` gives a declared core type, which
-/// stands for its type object (every value it can hold is of that type).
+/// type object, a plain class of the unit, or a variable `typed_vars` gives one
+/// of these types, which stands for its type object (every value it can hold is
+/// of that type).
 /// `None` for anything else.
 // Cost: O(1).
-pub(super) fn static_arg(arg: &Expr, typed_vars: &HashMap<&str, &str>) -> Option<Value> {
+pub(super) fn static_arg(
+    arg: &Expr,
+    typed_vars: &HashMap<&str, &str>,
+    survey: &Survey<'_>,
+) -> Option<Value> {
+    let type_object = |name: &str| {
+        core_type_object(name).or_else(|| {
+            survey
+                .is_plain_class(name)
+                .then(|| Value::package(crate::symbol::Symbol::intern(name)))
+        })
+    };
     match arg {
         Expr::Literal(value)
             if matches!(
@@ -33,11 +45,43 @@ pub(super) fn static_arg(arg: &Expr, typed_vars: &HashMap<&str, &str>) -> Option
         // What it interpolates is not known, but it makes a `Str`.
         Expr::StringInterpolation(_) => core_type_object("Str"),
         // A core type object (`f(Str)`); a smiley (`Int:D`) is a run-time check.
-        Expr::BareWord(name) => core_type_object(name),
-        Expr::Var(name) => typed_vars
-            .get(name.as_str())
-            .and_then(|ty| core_type_object(ty)),
+        Expr::BareWord(name) => type_object(name),
+        Expr::Var(name) => typed_vars.get(name.as_str()).and_then(|ty| type_object(ty)),
         _ => None,
+    }
+}
+
+/// Whether `decl` declares a class that is a kind of `Any` and nothing else.
+// Cost: O(1).
+pub(super) fn is_plain_class(decl: &Stmt) -> bool {
+    matches!(
+        decl,
+        Stmt::ClassDecl {
+            name,
+            name_expr: None,
+            parents,
+            hidden_parents,
+            does_parents,
+            body_parents,
+            repr: None,
+            custom_traits,
+            is_native: false,
+            is_grammar: false,
+            ..
+        } if parents.is_empty()
+            && hidden_parents.is_empty()
+            && does_parents.is_empty()
+            && body_parents.is_empty()
+            && custom_traits.is_empty()
+            && !crate::known_types::is_known_type_constraint(name.as_str())
+    )
+}
+
+impl Survey<'_> {
+    /// Whether `name` is a class [`is_plain_class`] holds for, declared once.
+    // Cost: O(1).
+    pub(super) fn is_plain_class(&self, name: &str) -> bool {
+        self.plain_classes.get(name) == Some(&true) && self.decls.get(name) == Some(&1)
     }
 }
 
@@ -132,13 +176,18 @@ fn typed_scalar<'a>(name: &'a str, ty: &'a str) -> Option<(&'a str, &'a str)> {
 
 /// The typed scalars the survey found ([`typed_var_decl`], [`typed_param`]),
 /// by name, when the name is declared nowhere else in the unit: every use of
-/// it then reads that variable, whose values are all of its type.
-// Cost: O(v), v = typed declarations.
+/// it then reads that variable, whose values are all of its type. A parameter
+/// typed by a `subset` of the unit is of the type the subset is made of; a
+/// variable typed by one is left to the run-time check, as in rakudo.
+// Cost: O(v * d), v = typed declarations, d = subsets under one type.
 pub(super) fn typed_vars<'ast>(survey: &Survey<'ast>) -> HashMap<&'ast str, &'ast str> {
     survey
         .typed
         .iter()
         .filter(|(name, _)| survey.var_decls.get(*name) == Some(&1))
-        .copied()
+        .map(|&(name, ty)| match survey.typed_params.contains(name) {
+            true => (name, survey.nominal_type(ty)),
+            false => (name, ty),
+        })
         .collect()
 }
