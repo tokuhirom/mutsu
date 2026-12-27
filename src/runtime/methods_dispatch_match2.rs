@@ -356,7 +356,9 @@ impl Interpreter {
         target: Value,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
-        let args = self.loop_callback(args);
+        let args = crate::runtime::loop_handler_depth::label_of_method_loop(
+            self.loop_callback(args),
+        );
         let target = mixin_iteration_target(target);
         let target = self.settle_regex_comb_seq(target)?;
         self.validate_map_callable(&args, &target)?;

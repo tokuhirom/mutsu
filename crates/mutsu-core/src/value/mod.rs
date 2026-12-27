@@ -2022,6 +2022,9 @@ pub struct SubData {
     /// of the registration it stands for: its [`Self::id`] says nothing, and
     /// `===` goes by the declaration's name.
     pub is_rebuilt: bool,
+    /// The label of the loop that calls this block: `.map(&block, :label(L))`
+    /// takes the `next`, `last` and `redo` of `L` its block raises.
+    pub loop_label: Option<Symbol>,
     /// When true, this sub has an explicit empty signature `()` and should reject any arguments.
     pub empty_sig: bool,
     /// When true, this sub is a bare block `{ ... }` (not a pointy block or named sub).
