@@ -147,6 +147,8 @@ pub mod symbol;
 #[doc(hidden)]
 pub mod symbol_serde;
 #[doc(hidden)]
+pub mod symbol_set;
+#[doc(hidden)]
 pub mod term_names;
 #[doc(hidden)]
 pub mod text_indent;

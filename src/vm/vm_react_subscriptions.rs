@@ -46,7 +46,8 @@ impl Interpreter {
             let chunk = value.to_string_value();
             sub.line_buffer.push_str(&chunk);
             while let Some(pos) = sub.line_buffer.find('\n') {
-                let line = sub.line_buffer[..pos].to_string();
+                let end = if sub.line_chomp { pos } else { pos + 1 };
+                let line = sub.line_buffer[..end].to_string();
                 sub.line_buffer = sub.line_buffer[pos + 1..].to_string();
                 if self.run_react_consumer(sub, Value::str(line))? {
                     return Ok(true);

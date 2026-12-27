@@ -122,8 +122,34 @@ impl Interpreter {
         Some(result)
     }
 
+    /// `lines($fh)`, `get($fh)` and so on are `$fh.lines`, `$fh.get`: a pipe
+    /// and an `IO::CatHandle` read through methods of their own.
+    // Cost: O(a) to decline, a = arguments; the method call otherwise.
+    fn own_reader_method(
+        &mut self,
+        name: &str,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        let at = args
+            .iter()
+            .position(|arg| !matches!(arg.view(), ValueView::Pair(..)))?;
+        let handle = args[at].deref_container();
+        let ValueView::Instance { class_name, .. } = handle.view() else {
+            return None;
+        };
+        if class_name != crate::sym!("IO::Pipe") && class_name != crate::sym!("IO::CatHandle") {
+            return None;
+        }
+        let mut rest = args.to_vec();
+        rest.remove(at);
+        Some(self.call_method_with_values(handle, name, rest))
+    }
+
     pub(super) fn builtin_get(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         if let Some(result) = self.argfiles_mixin_method("get", args) {
+            return result;
+        }
+        if let Some(result) = self.own_reader_method("get", args) {
             return result;
         }
         let handle = args
@@ -142,6 +168,9 @@ impl Interpreter {
 
     pub(super) fn builtin_getc(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         if let Some(result) = self.argfiles_mixin_method("getc", args) {
+            return result;
+        }
+        if let Some(result) = self.own_reader_method("getc", args) {
             return result;
         }
         let handle = args
@@ -171,6 +200,9 @@ impl Interpreter {
 
     pub(super) fn builtin_lines(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         if let Some(result) = self.argfiles_mixin_method("lines", args) {
+            return result;
+        }
+        if let Some(result) = self.own_reader_method("lines", args) {
             return result;
         }
         if let Some(result) = self.try_io_path_content_sub(args, false) {
@@ -291,6 +323,9 @@ impl Interpreter {
             return result;
         }
         if let Some(result) = self.argfiles_mixin_method("words", args) {
+            return result;
+        }
+        if let Some(result) = self.own_reader_method("words", args) {
             return result;
         }
         let handle = if args.is_empty() {

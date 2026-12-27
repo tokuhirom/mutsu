@@ -178,19 +178,21 @@ pub fn builtin_type_has_role(type_name: &str, role: &str) -> bool {
 /// Whether `name` is a role some catalog type composes (`Numeric`,
 /// `Callable`, `Stringy`, ...): a builtin role, which has no catalog row of
 /// its own. A role parameter (`Positional[T]`) is ignored.
-// Cost: O(1) after the first call; that call is O(r), r = role entries of the
-// catalog (the set is built once).
+// Cost: O(1) after the first few calls; those are O(r), r = role entries of the
+// catalog (then the set is built once).
 pub fn is_catalog_role(name: &str) -> bool {
+    static ASKS: crate::symbol_set::FewAsks = crate::symbol_set::FewAsks::new();
+    let roles = || {
+        (0..CATALOG_A.len() + CATALOG_B.len())
+            .flat_map(|i| catalog_row_at(i).roles.iter())
+            .map(|role| role.split_once('[').map_or(*role, |(base, _)| base))
+    };
+    if ASKS.still_few() {
+        return roles().any(|role| role == name);
+    }
     static ROLES: std::sync::OnceLock<rustc_hash::FxHashSet<&'static str>> =
         std::sync::OnceLock::new();
-    ROLES
-        .get_or_init(|| {
-            (0..CATALOG_A.len() + CATALOG_B.len())
-                .flat_map(|i| catalog_row_at(i).roles.iter())
-                .map(|role| role.split_once('[').map_or(*role, |(base, _)| base))
-                .collect()
-        })
-        .contains(name)
+    ROLES.get_or_init(|| roles().collect()).contains(name)
 }
 
 /// `builtin_type_info(name).mro`, interned to `Symbol`s once per process.

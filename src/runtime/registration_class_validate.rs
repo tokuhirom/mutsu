@@ -101,24 +101,6 @@ impl ClassRegSnapshot {
 }
 
 impl crate::runtime::type_state::TypeState {
-    /// Detect X::Redeclaration when a class redefines a role in the same scope.
-    /// Only check user-declared roles (not pre-registered builtins like Iterator).
-    /// Lexical classes (`my class`) are allowed to shadow outer role names.
-    /// `is_stub` is precomputed by the compiler at plan lowering (ADR-0019 D1,
-    /// `crate::opcode::is_stub_routine_body`) — a non-stub class body redefining
-    /// a role name is always a genuine redeclaration.
-    pub(super) fn check_class_role_redeclaration(
-        &self,
-        name: &str,
-        is_lexical: bool,
-        is_stub: bool,
-    ) -> Result<(), RuntimeError> {
-        if !is_lexical && !is_stub && self.registry().user_declared_roles.contains(name) {
-            return Err(RuntimeError::redeclaration("symbol", name));
-        }
-        Ok(())
-    }
-
     /// Build the initial `ClassDef` for the declaration and record the
     /// `is hidden` / `hides` bookkeeping.
     pub(super) fn begin_class_def(

@@ -1808,6 +1808,24 @@ pub fn is_container_frozen(cell: &crate::gc::Gc<crate::value::ContainerCell>) ->
     cell.meta.bits() & cell_meta::FROZEN != 0
 }
 
+/// What a copy of the owner of `held` holds in its place: for a container, a
+/// new one of the same type with the same value. A frozen container and the
+/// weight of a quant hash are no `Scalar` of the owner's and stay shared.
+// Cost: O(1).
+pub fn container_for_copy(held: &Value) -> Value {
+    let ValueView::ContainerRef(cell) = held.view() else {
+        return held.clone();
+    };
+    if is_container_frozen(&cell) || quanthash_weight_ref(&cell).is_some() {
+        return held.clone();
+    }
+    let copy = crate::gc::Gc::new(ContainerCell::new(held.deref_container()));
+    if let Some(constraint) = cell.constraint_arc() {
+        copy.set_constraint((*constraint).clone());
+    }
+    Value::ContainerRef(copy)
+}
+
 /// Build a fresh read-only (frozen) `ContainerRef` holding `value`, optionally
 /// carrying an `of`-type constraint. Backs `Pair.freeze`.
 pub fn make_frozen_container(value: Value, constraint: Option<&str>) -> Value {
