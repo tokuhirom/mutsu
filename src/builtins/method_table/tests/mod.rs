@@ -513,6 +513,12 @@ fn rows_are_declared_by_rakudo() {
         // (over its own `list`); the shape is closed to `Any`'s rows
         // (ADR-11276 §9.15), so `Uni` carries them itself (#17371).
         .filter(|row| !(row.owner == "Uni" && matches!(row.name, "List" | "values" | "Array")))
+        // Rakudo's `Supply` inherits these from `Any`, whose bodies call the
+        // supply's own `map`, `flat` and `list`; its shape is closed to `Any`'s
+        // rows, so `Supply` carries them itself.
+        .filter(|row| {
+            !(row.owner == "Supply" && matches!(row.name, "flatmap" | "values" | "slice"))
+        })
         // Roast calls `&f.callwith(...)` and `&f.nextwith(...)`
         // (`S06-advanced/wrap.t`, `S04-statements/goto.t`), which Rakudo does
         // not declare as methods (ADR-11276 §9.234).
