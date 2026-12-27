@@ -478,7 +478,6 @@ impl crate::runtime::dispatch_state::DispatchState {
                 dispatch_token,
                 arg_sources,
                 in_wrapper: true,
-                lazy_tail: None,
                 exhausted_falls_through: false,
             });
         self.capture_handoff = Some(dispatch_token);

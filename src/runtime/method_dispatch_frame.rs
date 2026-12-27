@@ -321,7 +321,6 @@ impl Interpreter {
                 dispatch_token,
                 arg_sources: None,
                 in_wrapper: false,
-                lazy_tail: None,
                 exhausted_falls_through: false,
             })
         }
@@ -345,7 +344,6 @@ pub(super) fn empty_method_dispatch_frame(
         dispatch_token,
         arg_sources: None,
         in_wrapper: false,
-        lazy_tail: None,
         exhausted_falls_through: false,
     }
 }
