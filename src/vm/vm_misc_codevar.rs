@@ -839,6 +839,12 @@ impl Interpreter {
         // `$::('OUR')::A::x = v` is `$OUR::A::x = v`: keyed in the current
         // package, as the literal spelling stores it.
         let store_name = self.our_pseudo_var_key(&store_name).unwrap_or(store_name);
+        // `@::('A::x') = v` of a lexical `A` is stored as `@A::x = v` is: under
+        // the name `A` is registered with.
+        let store_name = match self.lexical_package_key(&store_name) {
+            Some(own) => own.as_str().to_string(),
+            None => store_name,
+        };
         if by_symbol {
             self.refuse_symbolic_store_miss(code, &sigil, &name, &store_name)?;
         }
