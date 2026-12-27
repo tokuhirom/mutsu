@@ -2876,6 +2876,13 @@ impl Interpreter {
                     // bind (`Foo::<Bar> := 42`) installs a term instead.
                     if !is_bind_ctx && !is_rebind {
                         self.lexicals.note_qualified_scalar_store(&name);
+                        // So does an unqualified one: `$c` is no term `c`
+                        // (#24732).
+                        if !name.starts_with(['@', '%', '&', '*', '\\', '$'])
+                            && !crate::qualified::is_qualified(name_sym)
+                        {
+                            self.lexicals.our_table_mark_term(name_sym, false);
+                        }
                     }
                 }
                 // Eager `our`-alias sync: a package-qualified store (`$Foo::b = v`)
@@ -3425,6 +3432,29 @@ impl Interpreter {
                 let val = self.stack.pop().unwrap_or(Value::NIL);
                 let deitemized = self.deitemize_for_bind(val)?;
                 self.stack.push(deitemized);
+                *ip += 1;
+            }
+            // Cost: O(1) (one slot read or one env probe).
+            OpCode::ForReboundSource {
+                name_idx,
+                tag_idx,
+                slot,
+            } => {
+                if self.variable_has_no_container(code, *name_idx, *slot)
+                    && let Some(ValueView::Array(items, _)) = self.stack.last().map(Value::view)
+                    && let [item] = items.items()
+                {
+                    let held = item.deref_container().deitemize_element();
+                    self.stack.pop();
+                    if held.is_array_view_value() {
+                        self.topic_state.container_ref_var = Some((
+                            code.const_sym(*tag_idx),
+                            *slot,
+                            crate::vm::vm_run_loop::resume_code_fp(code),
+                        ));
+                    }
+                    self.stack.push(held);
+                }
                 *ip += 1;
             }
             // Cost: O(1) (one slot read or one env probe).
@@ -6205,6 +6235,17 @@ impl Interpreter {
                     *ip += 1;
                     return Ok(());
                 }
+                if let Some(stored) = self.compound_store_through_accessor(
+                    code,
+                    *ip,
+                    (*name_idx, None),
+                    *is_positional,
+                    *index_first,
+                ) {
+                    self.worded_store_result(code, *ip, stored)?;
+                    *ip += 1;
+                    return Ok(());
+                }
                 if self.write_back_is_settled(code, *ip, *name_idx, None, *is_positional) {
                     // `[value, index]` → `[value]`.
                     self.stack.pop();
@@ -6248,6 +6289,17 @@ impl Interpreter {
                         *index_first,
                     )
                 {
+                    *ip += 1;
+                    return Ok(());
+                }
+                if let Some(stored) = self.compound_store_through_accessor(
+                    code,
+                    *ip,
+                    (*name_idx, Some(*slot)),
+                    *is_positional,
+                    *index_first,
+                ) {
+                    self.worded_store_result(code, *ip, stored)?;
                     *ip += 1;
                     return Ok(());
                 }
@@ -6323,6 +6375,17 @@ impl Interpreter {
                 if let Some(done) = self.exec_on_promise_dynamic(code, ip, compiled_fns, *name_idx)
                 {
                     return done;
+                }
+                if let Some(stored) = self.nested_store_through_accessor(
+                    code,
+                    *ip,
+                    (*name_idx, *target_slot),
+                    *outer_positional,
+                    *inner_positional,
+                ) {
+                    self.worded_store_result(code, *ip, stored)?;
+                    *ip += 1;
+                    return Ok(());
                 }
                 self.vivify_typed_scalar_at_top(code, *name_idx, *target_slot, *inner_positional)?;
                 self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
@@ -8178,7 +8241,9 @@ impl Interpreter {
                     *ip += 1;
                     return Ok(());
                 }
-                let stored = self.exec_index_assign_generic_op(code, *is_positional);
+                let stored = self
+                    .computed_store_through_accessor(code, *ip, *is_positional)
+                    .unwrap_or_else(|| self.exec_index_assign_generic_op(code, *is_positional));
                 self.worded_store_result(code, *ip, stored)?;
                 *ip += 1;
             }

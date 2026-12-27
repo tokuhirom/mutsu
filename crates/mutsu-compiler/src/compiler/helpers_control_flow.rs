@@ -1558,7 +1558,7 @@ impl Compiler {
             .count();
         if catch_count > 1 || control_count > 1 {
             let kind = if catch_count > 1 { "CATCH" } else { "CONTROL" };
-            let msg = format!("Only one {} block is allowed per block", kind);
+            let msg = format!("Only one {} block is allowed", kind);
             let mut attrs = std::collections::HashMap::new();
             attrs.insert("message".to_string(), Value::str(msg));
             attrs.insert("block".to_string(), Value::str(kind.to_string()));

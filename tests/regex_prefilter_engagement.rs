@@ -642,3 +642,29 @@ fn a_single_step_pattern_never_engages_the_chain() {
         stats.line
     );
 }
+
+/// A proto of whole-`:m` candidates runs as frames of the calling match, over
+/// a subject with marks and over one without.
+#[test]
+fn ignoremark_proto_candidates_run_as_frames() {
+    let code = r#"
+grammar G {
+    token TOP { <n>+ % ' ' }
+    proto token n {*}
+    token n:sym<two> {:m 'doi' | 'două' }
+    token n:sym<ten> {:m 'zece' }
+}
+print G.parse('doi zece')<n>.elems, G.parse('două zéce')<n>.elems;
+"#;
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_mutsu"))
+        .args(["-e", code])
+        .env("MUTSU_VM_STATS", "1")
+        .output()
+        .expect("failed to spawn mutsu");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "22");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("regex-eager: calls=0"),
+        "a call was evaluated eagerly: {stderr}"
+    );
+}

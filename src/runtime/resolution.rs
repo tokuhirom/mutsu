@@ -85,7 +85,10 @@ impl Interpreter {
                     }
                 }
             }
-            return None;
+            // `A::create` in `module CP` is `CP::A::create`, and a lexical
+            // class keeps its routines under its storage name (#24794).
+            let full = self.lexical_routine_key(name)?;
+            return self.types.routines().functions.get(&full).cloned();
         }
         // A compunit-private top-level routine of the unit currently executing
         // wins over any package entry: it is a lexical of that compunit, and

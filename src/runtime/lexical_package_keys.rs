@@ -55,6 +55,26 @@ impl Interpreter {
         Some(crate::qualified::qualified_var(package, member))
     }
 
+    /// The name that the routine `name` (`X::f`) is registered under when `X`
+    /// is a lexical class or package in the running scope, or in the module the
+    /// running code was loaded with; `None` when that is `name` itself.
+    // Cost: as `lexical_package_key`; when it finds none, plus one type lookup and one probe for
+    // each package around the running one.
+    pub(crate) fn lexical_routine_key(&self, name: &str) -> Option<Symbol> {
+        self.lexical_package_key(name)
+            .or_else(|| {
+                let (pkg, short) =
+                    crate::qualified::split_qualified(crate::qualified::known_symbol(name))?;
+                // A class of a `unit module M` is stored under `M::X`.
+                let storage = self
+                    .resolve_lexical_type_key(pkg.as_str())
+                    .or_else(|| self.resolve_type_in_current_package(pkg.as_str()))
+                    .filter(|storage| storage != pkg.as_str())?;
+                Some(crate::qualified::qualified_text(&storage, short.as_str()))
+            })
+            .filter(|key| key.as_str() != name)
+    }
+
     /// The full name of the variable a store to `name` means, when `name`
     /// starts with a package nested in the running one and the store holds the
     /// variable: `Foo::In::v` for `In::v` in `module Foo` (#24694). Stored as

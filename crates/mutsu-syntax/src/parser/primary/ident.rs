@@ -6,6 +6,7 @@ pub mod circumfix;
 mod identifier_call;
 mod listop;
 pub(super) mod listop_head;
+pub(in crate::parser) mod lone_keyword;
 mod loop_control;
 pub mod predicates;
 mod supply;

@@ -625,7 +625,9 @@ pub fn validate_signature_params(params: &[ParamDef], signature: &str) -> Result
                     let param = if anonymous {
                         String::new()
                     } else {
-                        param_display_name(&pd.name)
+                        // rakudo names a slurpy without its sigil.
+                        let name = param_display_name(&pd.name);
+                        name.trim_start_matches(['$', '@', '%', '&']).to_string()
                     };
                     let message = if anonymous {
                         "Cannot put default on anonymous slurpy parameter".to_string()
@@ -655,7 +657,13 @@ pub fn validate_signature_params(params: &[ParamDef], signature: &str) -> Result
                     crate::symbol::Symbol::intern("X::Parameter::Default"),
                     attrs,
                 );
-                return Err(PError::fatal_with_exception(message, Box::new(ex)));
+                let error = PError::fatal_with_exception(message, Box::new(ex));
+                return Err(
+                    match super::signature_place::parameter_at(signature, index) {
+                        Some(at) => error.or_at(at),
+                        None => at_start(error),
+                    },
+                );
             }
         }
         // The type of an `@`, `%` or `&` parameter speaks of what it holds or

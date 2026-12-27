@@ -126,7 +126,7 @@ from `require` would not be a fix (user decision 2026-11-03, #15525)."""
 [[divergence]]
 dist = "Documentable"
 file = "t/200-documentable.t"
-shape = { verdict = "die", ok = 0, nok = 0, first_failure = "No such method 'new' for invocant of type 'Documentable'" }
+shape = { verdict = "die", ok = 0, nok = 0, first_failure = "You cannot create an instance of this type (Documentable)" }
 issue = 21935
 reason = """lib/Documentable.pm6 is `unit module Documentable` holding a `class Documentable` and a \
 `role Documentable::DocPage`, and the test calls `Documentable.new`. Under rakudo the role \

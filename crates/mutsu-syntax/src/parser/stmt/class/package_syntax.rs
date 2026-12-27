@@ -30,26 +30,6 @@ pub fn check_pseudo_package_in_decl(name: &str) -> Result<(), PError> {
     Ok(())
 }
 
-/// `X::UnitScope::TooLate`: a semicolon-form (`unit`) package declarator
-/// where a block form is required -- inside a package, or after the unit
-/// has already declared one. `at` is where the error is reported.
-// Cost: O(1).
-pub(in crate::parser::stmt) fn unit_scope_too_late(what: &str, at: &str) -> PError {
-    let message =
-        format!("Too late for unit-scoped {what} definition;\nPlease use the block form.");
-    let mut error = PError::raw_with_what(
-        message.clone(),
-        Some(at.len()),
-        "X::UnitScope::TooLate",
-        what,
-    );
-    let exception = error
-        .exception
-        .take()
-        .expect("raw_with_what carries its exception");
-    PError::fatal_with_exception_at(message, exception, at)
-}
-
 /// Refuses a `kind` declaration of `C::<a>`: that looks a symbol up, so it
 /// names nothing. `header` starts at the name.
 // Cost: O(n), n = length of the name.
@@ -119,13 +99,7 @@ pub(in crate::parser::stmt) fn require_block(rest: &str, what: &str) -> Result<(
     };
     // Reported after the `;`, and at the end of a block or of the unit after
     // the white space too.
-    let after = &rest[1..];
-    let next = after.trim_start();
-    let rest = if next.is_empty() || next.starts_with('}') {
-        next
-    } else {
-        after
-    };
+    let rest = super::unit_scope::place_after_header(&rest[1..]);
     let mut error = PError::raw_with_what(message.clone(), Some(rest.len()), class, what);
     let exception = error
         .exception

@@ -2155,7 +2155,7 @@ impl Interpreter {
         }
         // An object that serves the subscript with its own `AT-POS`/`AT-KEY`:
         // the step goes through it, into the container it answers.
-        if let Some(read) = self.step_accessor(target, is_positional) {
+        if let Some(read) = self.sole_store_accessor(target, is_positional) {
             if dims.len() == 1 {
                 if let Some(stored) =
                     self.assign_through_object_location(target, &dims[0], &value, is_positional)
