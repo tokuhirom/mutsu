@@ -154,5 +154,5 @@ pub(crate) fn cannot_convert_to_int_failure(source: &Value, f: f64) -> Value {
     let ex = Value::make_instance(crate::sym!("X::Numeric::CannotConvert"), attrs);
     let mut failure_attrs = std::collections::HashMap::new();
     failure_attrs.insert("exception".to_string(), ex);
-    Value::make_instance(crate::sym!("Failure"), failure_attrs)
+    crate::value::failure_class::new_failure(failure_attrs)
 }

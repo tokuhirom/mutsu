@@ -512,14 +512,7 @@ impl Interpreter {
         // our sub f }`) names the sub registered under the class's mangled storage name
         // (#16653).
         if name.as_bytes().contains(&b':')
-            && let Some((pkg, short)) =
-                crate::qualified::split_qualified(crate::qualified::known_symbol(name))
-            && let Some(mangled) = self.lexical_package_key(name).or_else(|| {
-                self.resolve_lexical_type_key(pkg.as_str())
-                    .filter(|storage| storage != pkg.as_str())
-                    .map(|storage| crate::qualified::qualified_text(&storage, short.as_str()))
-            })
-            && mangled.as_str() != name
+            && let Some(mangled) = self.lexical_routine_key(name)
         {
             let found =
                 self.resolve_function_with_types_keyed(mangled.as_str(), arg_values, arg_keys, site);

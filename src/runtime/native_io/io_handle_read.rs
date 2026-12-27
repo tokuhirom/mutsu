@@ -42,36 +42,22 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         self.require_text_handle(target_val, "getc")?;
         self.with_handle_mut(target_val, |state| state.skip_leading_bom())?;
-        let encoding =
-            self.with_handle_mut(target_val, |state| Ok(state.encoding.clone()))?;
-        let needs_decode = !encoding.is_empty()
-            && encoding != "utf-8"
-            && encoding != "utf8"
-            && encoding != "bin";
-        if needs_decode {
-            // For single-byte encodings, read 1 byte and decode
-            let bytes = self.read_bytes_from_handle_value(target_val, 1)?;
-            if bytes.is_empty() {
-                Ok(Value::NIL)
-            } else {
-                let decoded = self.decode_with_encoding(&bytes, &encoding)?;
-                Ok(Value::str(decoded))
-            }
-        } else {
-            // UTF-8: read one grapheme cluster (base + extending
-            // codepoints), matching `.chars`/`.comb`. Seekable files use
-            // the grapheme path; other targets fall back to a single
-            // codepoint.
-            match self.read_grapheme_from_handle_value(target_val, 1)? {
-                Some(s) if s.is_empty() => Ok(Value::NIL), // EOF
-                Some(s) => Ok(Value::str(s)),
-                None => {
-                    let s = self.read_chars_from_handle_value(target_val, Some(1))?;
-                    if s.is_empty() {
-                        Ok(Value::NIL)
-                    } else {
-                        Ok(Value::str(s))
-                    }
+        if let Some(s) = self.read_encoded_chars(target_val, Some(1))? {
+            return Ok(if s.is_empty() { Value::NIL } else { Value::str(s) });
+        }
+        // UTF-8: read one grapheme cluster (base + extending
+        // codepoints), matching `.chars`/`.comb`. Seekable files use
+        // the grapheme path; other targets fall back to a single
+        // codepoint.
+        match self.read_grapheme_from_handle_value(target_val, 1)? {
+            Some(s) if s.is_empty() => Ok(Value::NIL), // EOF
+            Some(s) => Ok(Value::str(s)),
+            None => {
+                let s = self.read_chars_from_handle_value(target_val, Some(1))?;
+                if s.is_empty() {
+                    Ok(Value::NIL)
+                } else {
+                    Ok(Value::str(s))
                 }
             }
         }
@@ -105,7 +91,10 @@ impl Interpreter {
         {
             return Ok(chars_read(s, after_bom && n > 0));
         }
-        let chars = self.read_chars_from_handle_value(target_val, count)?;
+        let chars = match self.read_encoded_chars(target_val, count)? {
+            Some(chars) => chars,
+            None => self.read_chars_from_handle_value(target_val, count)?,
+        };
         Ok(chars_read(chars, after_bom))
     }
 

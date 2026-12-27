@@ -101,7 +101,7 @@ impl Interpreter {
                 )));
             }
             let bytes = fs::read(path_buf).map_err(fail)?;
-            let decoded = self.decode_with_encoding(&bytes, enc)?;
+            let decoded = self.decode_whole_with_encoding(&bytes, enc)?;
             Ok(Value::str(super::utils::translate_nl_in(decoded)))
         } else {
             let content = fs::read_to_string(path_buf).map_err(fail)?;

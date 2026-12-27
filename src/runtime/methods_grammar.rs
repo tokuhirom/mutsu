@@ -366,7 +366,7 @@ impl Interpreter {
         let mut failure_attrs = HashMap::new();
         failure_attrs.insert("exception".to_string(), exception);
         failure_attrs.insert("handled".to_string(), Value::TRUE);
-        Value::make_instance(crate::sym!("Failure"), failure_attrs)
+        crate::value::failure_class::new_failure(failure_attrs)
     }
 
     pub(crate) fn dispatch_package_parse(
@@ -1347,7 +1347,7 @@ impl Interpreter {
         // TODO: Grammar.parse/subparse should return a failed Match, not a Failure.
         // Mark as handled so that stringifying doesn't throw prematurely.
         failure_attrs.insert("handled".to_string(), Value::TRUE);
-        Value::make_instance(crate::sym!("Failure"), failure_attrs)
+        crate::value::failure_class::new_failure(failure_attrs)
     }
 }
 
