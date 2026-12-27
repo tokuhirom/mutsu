@@ -5,7 +5,6 @@ use crate::ast::closure_literals::creates_closure;
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::{Expr, ParamDef, Stmt};
 use crate::symbol::Symbol;
-use crate::token_kind::TokenKind;
 
 use super::pointy_bind::{is_fixed_param, simple_pointy_bind};
 
@@ -283,11 +282,7 @@ fn expand_loop(
     };
     let stmt = Stmt::While {
         cond: if is_until {
-            Expr::Unary {
-                op: TokenKind::Bang,
-                expr: Box::new(cond),
-                word: false,
-            }
+            cond.negated_condition()
         } else {
             cond
         },

@@ -1118,6 +1118,10 @@ impl Compiler {
             // `TopicDotAssign` (assigns `$_` bypassing the whole-container
             // read-only mark and writes through to a container topic source).
             Expr::TopicDotAssign(call) => {
+                if matches!(call.as_ref(), Expr::HyperMethodCall { .. }) {
+                    self.compile_hyper_method_assign(&Expr::Var("_".to_string()), call);
+                    return;
+                }
                 self.compile_expr(call);
                 let name_idx = self.code.add_constant(Value::str("_".to_string()));
                 self.code.emit(OpCode::TopicDotAssign(name_idx));
@@ -2111,6 +2115,17 @@ impl Compiler {
                 {
                     return;
                 }
+                if op == ".="
+                    && matches!(
+                        target.as_ref(),
+                        Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_)
+                    )
+                    && let Expr::AssignExpr { expr: call, .. } = expanded.as_ref()
+                    && matches!(call.as_ref(), Expr::HyperMethodCall { .. })
+                {
+                    self.compile_hyper_method_assign(target, call);
+                    return;
+                }
                 // `$.attr OP= v` is a read-modify-write through the public
                 // accessor, which raku itemizes -- a non-`rw` scalar accessor
                 // makes the write land in a throwaway. Mark it for the
@@ -2231,6 +2246,11 @@ impl Compiler {
                 });
             }
             Expr::Reduction { op, expr } if self.reduction_without_nameds(op, expr) => {}
+            Expr::Reduction { op, expr }
+                if let Some(chain) = Self::andthen_reduction_chain(op, expr) =>
+            {
+                self.compile_expr(&chain);
+            }
             Expr::Reduction { op, expr } => {
                 // For short-circuit operators with a literal argument list, compile
                 // inline with short-circuit bytecode to preserve lazy evaluation semantics.

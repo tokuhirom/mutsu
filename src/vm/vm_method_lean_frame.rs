@@ -186,6 +186,11 @@ pub(crate) fn lean_frame_eligible_with(
                         interp.resolved_param_constraint_cow(pd, tc),
                         std::borrow::Cow::Borrowed(_)
                     ) && (lean_type_ok(tc)
+                        // A coercion an argument of the target type passes
+                        // unchanged, asked per call (`lean_args_ok`).
+                        || (matches!(shapes, LeanShapes::Method | LeanShapes::SlurpyMethod)
+                            && pd.default.is_none()
+                            && super::vm_method_identity_coercion::is_identity_coercion_param(pd))
                         || interp.types.is_lean_nominal_class(class)
                         || (shapes != LeanShapes::PhaseStep
                             && interp.int_compare_subset(class).is_some()))
@@ -305,6 +310,9 @@ impl Interpreter {
                 None => self.light_arg_is_any(a),
                 Some("Mu") => true,
                 Some(tc) if lean_type_ok(tc) => self.type_matches_value(tc, a),
+                Some(_) if super::vm_method_identity_coercion::is_identity_coercion_param(pd) => {
+                    self.identity_coercion_admits(pd, a)
+                }
                 Some(tc)
                     if super::vm_method_lean_shapes::container_type(tc).is_some()
                         && let Some(container) = self.inline_param_admission(tc) =>

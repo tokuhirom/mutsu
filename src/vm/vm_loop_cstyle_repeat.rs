@@ -42,7 +42,8 @@ impl Interpreter {
         // (`runtime/loop_handler_depth.rs`). Without the guard the raise site
         // would convert the signal into a thrown `X::ControlFlow` and silently
         // break this loop.
-        let _loop_handler = crate::runtime::loop_handler_depth::LoopHandlerGuard::new();
+        let _loop_handler =
+            crate::runtime::loop_handler_depth::LoopHandlerGuard::labeled(&spec.label);
         let cond_start = *ip + 1;
         let body_start = spec.cond_end as usize;
         let step_begin = spec.step_start as usize;
@@ -455,7 +456,7 @@ impl Interpreter {
         // (`runtime/loop_handler_depth.rs`). Without the guard the raise site
         // would convert the signal into a thrown `X::ControlFlow` and silently
         // break this loop.
-        let _loop_handler = crate::runtime::loop_handler_depth::LoopHandlerGuard::new();
+        let _loop_handler = crate::runtime::loop_handler_depth::LoopHandlerGuard::labeled(label);
         let body_start = *ip + 1;
         let cond_start = cond_end as usize;
         let loop_end = body_end as usize;

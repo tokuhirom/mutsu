@@ -227,7 +227,7 @@ While iterating, run only the tests your change touches.
   only the focused tests (`--focus`) when resolving a conflict meant composing two sides' logic.
   `--fresh` forces a run.
 - **`gate` defaults to the quick profile in every environment** (ADR-0126, amendment 2026-10-19):
-  `checks`, default clippy and the debug `cargo test`, then `prove` on the *debug* binary
+  `checks`, default clippy, rustdoc (doc links) and the debug `cargo test`, then `prove` on the *debug* binary
   over the `t/`/`roast/` files your branch touches plus any `--focus PATH...` you name. Name the
   tests that exercise what you changed (`--focus t/regex roast/S05-match`) — a change to shared
   machinery without a focus has not been run. CI runs the rest; `--full` runs the whole gate when

@@ -75,6 +75,7 @@ impl Interpreter {
             self.emit_parse_warnings(warnings);
             self.run_str_ast_check_phase(tree)
         });
+        let caller_terms = std::cell::OnceCell::new();
         let result = result.map(|tree| {
             let tree = crate::rakuast::Item::from(tree);
             let tree = if compunit {
@@ -87,6 +88,14 @@ impl Interpreter {
             crate::rakuast::annotate_str_ast(
                 tree,
                 &|routine| self.unit_routine_imported(routine),
+                &|name| {
+                    self.scope_declares(name)
+                        || (!name.starts_with(['$', '@', '%', '&'])
+                            && caller_terms
+                                .get_or_init(|| self.eval_caller_enum_value_names())
+                                .iter()
+                                .any(|term| term == name))
+                },
             )
             .to_value()
         });

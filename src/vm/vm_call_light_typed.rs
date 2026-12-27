@@ -619,6 +619,15 @@ impl Interpreter {
                     deferred_defaults.push(i);
                 }
                 let seed = crate::runtime::types::missing_optional_param_value(&cf.param_defs[i]);
+                let pn = &cf.param_defs[i].name;
+                if pn.starts_with(['@', '%']) {
+                    // No type of an outer variable of the name holds for it.
+                    let sym = match cf.param_name_syms.get(i) {
+                        Some(&sym) => sym,
+                        None => Symbol::intern(pn),
+                    };
+                    self.bind_light_aggregate_constraint(pn, sym, &seed);
+                }
                 // A `:color(:$colour)` alias chain also declares its inner
                 // variable(s); when the param is unsupplied they must still be
                 // in scope (undefined), else the body's `$colour` read throws.
@@ -729,7 +738,9 @@ impl Interpreter {
             } else {
                 v
             };
-            bind_value!(npb.slot, npb.needs_env || is_container_param, v);
+            // So does a supplied `:&x`, which the body calls by name.
+            let refresh_env = is_container_param || pn.starts_with('&');
+            bind_value!(npb.slot, npb.needs_env || refresh_env, v);
         }
         // Surplus positional args are an arity error, all-named signatures
         // included: `sub d(:$x) {}; d(1, 2)` dies in Rakudo ("Too many

@@ -403,65 +403,63 @@ fn named_aggregate_args_walk(
     true
 }
 
-/// A required plain `:@x!` / `:%x!` parameter: untyped, no trait, default,
-/// `where`, shape or sub-signature, and a bare identifier after the sigil. The
-/// named light bind gives it the caller's container, as
+/// A plain `:@x` / `:%x` / `:&x` parameter
+/// ([`crate::opcode::FastParamCheck::plain_named_sigil`]). The
+/// named light bind gives it the caller's container or code object, as
 /// [`crate::opcode::FastParamCheck::light_aggregate_sigil`] parameters get
-/// theirs. An omitted optional one seeds a fresh container, which stays with
-/// the general binder.
+/// theirs, and an omitted one a container of the call's own (or `Callable`),
+/// or its default, run by the prologue.
 // Cost: O(1).
 pub(super) fn is_light_named_aggregate(pd: &crate::ast::ParamDef) -> bool {
-    let mut chars = pd.name.chars();
-    matches!(chars.next(), Some('@' | '%'))
-        && chars.next().is_some_and(char::is_alphabetic)
-        && pd.named
-        && pd.required
-        && !pd.slurpy
-        && !pd.double_slurpy
-        && pd.default.is_none()
-        && pd.type_constraint.is_none()
-        && pd.type_capture.is_none()
-        && pd.where_constraint.is_none()
-        && pd.no_traits()
-        && pd.literal_value.is_none()
-        && pd.sub_signature.is_none()
-        && pd.outer_sub_signature.is_none()
-        && pd.code_signature.is_none()
-        && pd.shape_constraints.is_none()
+    crate::opcode::FastParamCheck::plain_named_sigil(pd).is_some()
 }
 
-/// Whether every `:@x!` / `:%x!` parameter of a routine the named light path
-/// serves is given, at THIS call, a container that path may share as it is
-/// ([`light_aggregate_arg_admitted`]). An omitted one is admitted: the light
-/// bind raises the missing-argument error itself. Only in-band `Pair`s are
-/// read, so a call with out-of-band named values asks
-/// [`has_light_named_aggregate`] first.
+/// Whether every `:@x` / `:%x` / `:&x` parameter of a routine the named light
+/// path serves is given, at THIS call, a container that path may share as it
+/// is ([`light_aggregate_arg_admitted`]) or a code object, or is omitted (the
+/// light bind raises the missing-argument error of a required one itself).
+/// Only in-band `Pair`s are read: a call with out-of-band named values asks
+/// [`spec_names_light_aggregate`] too.
 // Cost: O(p), p = parameters, plus O(a) for each such parameter, a = arguments.
 pub(super) fn light_named_aggregates_admitted(cf: &CompiledFunction, args: &[Value]) -> bool {
     cf.param_defs.iter().all(|pd| {
-        if !pd.named || !pd.name.starts_with(['@', '%']) {
+        if !pd.named {
             return true;
         }
-        let (sigil, key) = pd.name.split_at(1);
-        let sigil = if sigil == "@" { '@' } else { '%' };
+        let Some(sigil) = pd
+            .name
+            .chars()
+            .next()
+            .filter(|c| matches!(c, '@' | '%' | '&'))
+        else {
+            return true;
+        };
+        let key = &pd.name[1..];
         args.iter()
             .rev()
             .find_map(|arg| match arg.unwrap_varref().view() {
-                ValueView::Pair(k, v) if k.as_str() == key => {
-                    Some(light_aggregate_arg_admitted(sigil, v))
-                }
+                ValueView::Pair(k, v) if k.as_str() == key => Some(match sigil {
+                    '&' => v.is_sub_value(),
+                    _ => light_aggregate_arg_admitted(sigil, v),
+                }),
                 _ => None,
             })
             .unwrap_or(true)
     })
 }
 
-/// Whether `cf` has a named `@`/`%` parameter.
-// Cost: O(p), p = parameters.
-pub(super) fn has_light_named_aggregate(cf: &CompiledFunction) -> bool {
-    cf.param_defs
-        .iter()
-        .any(|pd| pd.named && pd.name.starts_with(['@', '%']))
+/// Whether the out-of-band named values `spec` give one to a named
+/// `@`/`%`/`&` parameter of `cf`.
+// Cost: O(p * s), p = parameters, s = the spec's entries.
+pub(super) fn spec_names_light_aggregate(
+    cf: &CompiledFunction,
+    spec: &crate::opcode::NamedArgsSpec,
+) -> bool {
+    cf.param_defs.iter().any(|pd| {
+        pd.named
+            && pd.name.starts_with(['@', '%', '&'])
+            && spec.entries.iter().any(|e| e.key == pd.name[1..])
+    })
 }
 
 /// One argument of [`positional_light_aggregate_args_admitted`].
@@ -549,7 +547,8 @@ pub(super) fn named_container_arg_shared_as_is(val: &Value) -> bool {
 /// receiving an argument the fast binder may share as it is. A method's
 /// `param_defs` include the invocant and its named parameters while `args`
 /// hold neither, so positionals are aligned to the arguments by a counter
-/// that skips named (string-keyed `Pair`) arguments, as the binder does.
+/// that skips named (string-keyed `Pair`) arguments, as the binder does. An
+/// omitted one whose default the prologue evaluates has no argument to vet.
 /// True for a method with no such parameter at all.
 // Cost: O(p + a), p = parameters, a = arguments.
 pub(super) fn method_aggregate_args_light(
@@ -557,7 +556,7 @@ pub(super) fn method_aggregate_args_light(
     args: &[Value],
 ) -> bool {
     let mut arg_idx = 0usize;
-    for pd in method_def.param_defs.iter() {
+    for (param_idx, pd) in method_def.param_defs.iter().enumerate() {
         if pd.is_invocant || pd.named || pd.slurpy || pd.double_slurpy {
             continue;
         }
@@ -572,7 +571,7 @@ pub(super) fn method_aggregate_args_light(
         if !pd.name.starts_with(['@', '%']) {
             continue;
         }
-        let Some(sigil) = crate::opcode::FastParamCheck::light_aggregate_sigil(pd) else {
+        let Some(sigil) = crate::opcode::FastParamCheck::shared_aggregate_sigil(pd) else {
             // A twigilled (`@!x`) or `is copy` parameter never forced the
             // full binder; every other shape still does.
             if pd.name[1..].starts_with(['!', '.']) || pd.traits.iter().any(|t| t == "copy") {
@@ -582,6 +581,7 @@ pub(super) fn method_aggregate_args_light(
         };
         match args.get(this_idx) {
             Some(arg) if light_aggregate_arg_admitted(sigil, arg) => {}
+            None if pd.default.is_some() && method_def.default_prologue(param_idx) => {}
             _ => return false,
         }
     }
