@@ -8,7 +8,7 @@ use super::{AssignOp, Expr, HashSpelling, Literal, PhaserKind, Stmt};
 
 /// `stmt`, a `my` declaration, without its initializer.
 // Cost: O(n), n = size of the declaration.
-fn uninitialized_decl(stmt: &Stmt) -> Option<Stmt> {
+pub(super) fn uninitialized_decl(stmt: &Stmt) -> Option<Stmt> {
     let mut decl = stmt.clone();
     let Stmt::VarDecl {
         name,

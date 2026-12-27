@@ -287,7 +287,7 @@ impl Interpreter {
         let empty_fns = CompiledFns::default();
         let fns = run.fns.unwrap_or(&empty_fns);
         let r = self.exec_call_on_value_op(
-            run.body,
+            (run.body, usize::from(at)),
             u32::from(arity),
             *arg_sources_idx,
             *bare_args,

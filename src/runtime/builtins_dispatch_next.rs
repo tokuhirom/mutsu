@@ -127,7 +127,11 @@ impl Interpreter {
                 Ok(Value::TRUE)
             }
             // A method that overrides nothing has no candidate to drop.
-            None if !self.types.method_class_stack.is_empty() => Ok(Value::TRUE),
+            None if !self.types.method_class_stack.is_empty()
+                || self.in_empty_dispatcher() =>
+            {
+                Ok(Value::TRUE)
+            }
             None => Err(no_dispatcher_error("lastcall")),
         }
     }
@@ -2033,7 +2037,7 @@ impl Interpreter {
         }
         // A named method called as a function (`$m($obj)`) that no class declares
         // under its name has nothing to defer to.
-        if self.running_routine_is_method_value() {
+        if self.in_empty_dispatcher() {
             if tail_call {
                 return Err(RuntimeError::return_signal(Value::NIL));
             }
@@ -2230,7 +2234,7 @@ impl Interpreter {
         }
         if innermost != Some(DispatchFrameKind::Multi) {
             // A method that overrides nothing, as in `dispatch_next_candidate`.
-            if !self.types.method_class_stack.is_empty() {
+            if !self.types.method_class_stack.is_empty() || self.in_empty_dispatcher() {
                 return Ok(Value::NIL);
             }
             return Err(no_dispatcher_error("nextcallee"));

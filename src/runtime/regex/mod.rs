@@ -5,6 +5,7 @@ mod regex_rule_def_file;
 pub(crate) use crate::regex_syntax::arg_purity as regex_arg_purity;
 mod regex_atom_leaf;
 mod regex_ltm_param_body;
+mod interpolated_source;
 mod regex_var_assertion;
 mod regex_backref_scope;
 pub(crate) use regex_backref_scope::RegexCapturesRegexBackrefScopeExt;

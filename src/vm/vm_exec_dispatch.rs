@@ -5471,7 +5471,7 @@ impl Interpreter {
                 // join the chain of frames a park saves.
                 self.arm_task_root_call(code);
                 let r = self.exec_call_on_value_op(
-                    code,
+                    (code, *ip),
                     *arity,
                     *arg_sources_idx,
                     *bare_args,

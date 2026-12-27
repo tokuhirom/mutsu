@@ -57,7 +57,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::ast::{Expr, ParamDef, SrcSpan, Stmt};
 use crate::ast_visit::{NameKind, Visit, walk_expr, walk_param, walk_stmt, walk_stmts};
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{RuntimeError, Value};
 
 use super::Interpreter;
 
@@ -125,10 +125,10 @@ struct Survey<'ast> {
     imports: bool,
     /// Names declared as a type anywhere in the unit.
     type_decls: HashSet<String>,
-    /// The classes of the unit without a written parent, role or trait: such a
-    /// class is a kind of `Any` and nothing else. `false` for one that is
-    /// augmented.
-    plain_classes: HashMap<&'ast str, bool>,
+    /// The types of the unit, by name, with what each is written to be a kind
+    /// of ([`args::written_kinds`]); `None` for one that is augmented or not
+    /// judged.
+    unit_types: HashMap<&'ast str, Option<Vec<&'ast str>>>,
     /// The base type of every `subset` of the unit.
     subsets: HashMap<&'ast str, &'ast str>,
     /// How often each variable name (without its sigil) is declared, at any
@@ -216,11 +216,16 @@ impl<'ast> Visit<'ast> for Survey<'ast> {
             Stmt::SubsetDecl { name, base, .. } => {
                 self.subsets.insert(name.as_str(), base);
             }
-            Stmt::ClassDecl { name, .. } if args::is_plain_class(stmt) => {
-                self.plain_classes.entry(name.as_str()).or_insert(true);
+            Stmt::ClassDecl { name, .. }
+            | Stmt::RoleDecl { name, .. }
+            | Stmt::EnumDecl { name, .. }
+            | Stmt::Package { name, .. } => {
+                self.unit_types
+                    .entry(name.as_str())
+                    .or_insert_with(|| args::written_kinds(stmt));
             }
             Stmt::AugmentClass { name, .. } => {
-                self.plain_classes.insert(name.as_str(), false);
+                self.unit_types.insert(name.as_str(), None);
             }
             Stmt::MethodDecl { name, .. } => {
                 *self.methods.entry(name.to_string()).or_insert(0) += 1;
@@ -397,14 +402,9 @@ impl Interpreter {
             };
             // A type object the unit redeclares (a class, a sub of the name)
             // is not the core one.
-            let redeclared = args.iter().any(|arg| {
-                matches!(arg.view(), ValueView::Package(name)
-                    if survey.decls.contains_key(name.as_str())
-                        && !survey.is_plain_class(name.as_str()))
-            });
-            if redeclared {
+            let Some(lists) = survey.argument_lists(&args) else {
                 continue;
-            }
+            };
             let unit_proto = survey.unit_proto(site);
             let outer = if nested
                 && unit_proto.is_none()
@@ -425,7 +425,9 @@ impl Interpreter {
             let core: callees::Callee<'_>;
             let (rules, candidates, traited) = match survey.inner_callee(site) {
                 _ if let Some(proto) = &unit_proto
-                    && self.proto_refutes(&proto.declared.params, &args, &survey.type_decls) =>
+                    && lists.iter().all(|args| {
+                        self.proto_refutes(&proto.declared.params, args, &survey.type_decls)
+                    }) =>
                 {
                     by_proto = if proto.only_star {
                         (Rules::Proto, vec![proto.declared.clone()], vec![false])
@@ -479,15 +481,27 @@ impl Interpreter {
                 Rules::Core => true,
                 Rules::Proto => candidates
                     .iter()
-                    .all(|declared| self.proto_refutes(&declared.params, &args, &survey.type_decls)),
+                    .all(|declared| {
+                        lists
+                            .iter()
+                            .all(|args| self.proto_refutes(&declared.params, args, &survey.type_decls))
+                    }),
                 Rules::Multi if unit_proto.as_ref().is_some_and(|proto| !proto.only_star) => true,
-                Rules::CoreArray => args.first().is_some_and(never_binds_array),
+                Rules::CoreArray => lists
+                    .iter()
+                    .all(|args| args.first().is_some_and(never_binds_array)),
                 Rules::Only => spelled
                     .iter()
-                    .all(|declared| self.only_refutes(&declared.params, &args, &survey.type_decls)),
+                    .all(|declared| {
+                        lists
+                            .iter()
+                            .all(|args| self.only_refutes(&declared.params, args, &survey.type_decls))
+                    }),
                 Rules::Multi => {
                     let params: Vec<_> = spelled.iter().map(|declared| &*declared.params).collect();
-                    self.multi_refutes(&params, &args, &survey.type_decls)
+                    lists
+                        .iter()
+                        .all(|args| self.multi_refutes(&params, args, &survey.type_decls))
                 }
             };
             if !refuted {

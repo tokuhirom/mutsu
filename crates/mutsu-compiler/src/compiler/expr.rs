@@ -1991,6 +1991,7 @@ impl Compiler {
                     target: Box::new(Self::called_code(name_expr).clone()),
                     args: args.collect(),
                 });
+                self.code.mark_last_op_receiver_call();
             }
             // Dynamic method call: target."$name"(args)
             Expr::DynamicMethodCall {

@@ -196,6 +196,9 @@ pub(crate) struct DispatchState {
     /// redispatch keyword inside does not reach (#23054). `None` outside any
     /// `EVAL`.
     pub(crate) eval_dispatch_floor: Option<u64>,
+    /// How many `$x.$code` calls are running: rakudo sets up a dispatcher for
+    /// such a call, with nothing to defer to, and all it calls finds it.
+    pub(crate) called_on_receiver: usize,
     /// One-shot chain-skip for callsame/callwith invoking the *original* sub
     /// (or an inner wrapper) of an active wrap dispatch: the very next
     /// `call_sub_value` on this sub id must run the sub directly instead of
