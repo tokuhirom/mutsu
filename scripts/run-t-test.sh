@@ -22,7 +22,10 @@ MUTSU_T_TIMEOUT="${MUTSU_T_TIMEOUT:-30}"
 # of them. Only for a file whose cost is measured and understood; a slow file
 # whose cost is a defect gets fixed, not a bigger budget
 # (docs/flaky-test-policy.md 3).
-per_file_timeout_scale() {
+# Sets `timeout_scale` instead of printing it: `$(...)` forks, once for each of
+# more than 15,000 files.
+timeout_scale=1
+set_timeout_scale() {
   case "$1" in
     t/collections/lazy-seq/lazy-generator-scan-strict-force.t)
       # Its first assertion strict-forces an endpoint-less closure sequence,
@@ -33,7 +36,7 @@ per_file_timeout_scale() {
       # 20.5s of it); every other X::Cannot::Lazy test in t/ runs under 1s.
       # Under `prove -j4` on a 4-core runner the stress jobs' 90s debug budget
       # timed it out with 0 tests reported (#11090).
-      echo 3
+      timeout_scale=3
       ;;
     t/concurrency/concurrent-attr-hash-writes-do-not-corrupt.t|\
     t/concurrency/concurrent-param-hash-reader-families.t)
@@ -48,7 +51,7 @@ per_file_timeout_scale() {
       # a debug binary with the JIT forced hot and hit the same wall in the
       # nightly (exit 124, "planned 32 ran 29", no crash report; #13515).
       # The work is the point of the test, so the budget scales (x3).
-      echo 3
+      timeout_scale=3
       ;;
     t/concurrency/cro-client-repeated-await-response-lexical.t)
       # Pins a real Cro::HTTP client/server round trip, so the file first has
@@ -61,16 +64,15 @@ per_file_timeout_scale() {
       # The file passes 3/3 runs with the JIT forced hot, so this is budget,
       # not a JIT defect. The scale is a stopgap for debug-build module load
       # cost.
-      echo 3
-      ;;
-    *)
-      echo 1
+      timeout_scale=3
       ;;
   esac
 }
 
 test_file="$1"
-file_timeout=$((MUTSU_T_TIMEOUT * $(per_file_timeout_scale "$test_file")))
+set_timeout_scale "$test_file"
+file_timeout=$((MUTSU_T_TIMEOUT * timeout_scale))
 
-exec scripts/flaky-retry.sh "$test_file" \
+source scripts/exec-with-flaky-retry.sh
+exec_with_flaky_retry "$test_file" \
   timeout "$file_timeout" "$MUTSU_BIN" "$test_file"
