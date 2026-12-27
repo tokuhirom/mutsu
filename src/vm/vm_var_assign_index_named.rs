@@ -1478,10 +1478,8 @@ impl Interpreter {
             if key >= 0 {
                 let (bound, promoted) = match bind_sources.first() {
                     Some(Some(source_name)) if !source_name.contains('\0') => {
-                        match self.env().get(source_name).map(Value::view) {
-                            Some(ValueView::ContainerRef(cell)) => {
-                                (Value::container_ref(cell.clone()), None)
-                            }
+                        match self.bind_source_container(source_name) {
+                            Some(cell) => (Value::container_ref(cell), None),
                             _ => {
                                 let cell = self.promote_bind_source_cell(source_name, val.clone());
                                 (Value::container_ref(cell), Some(source_name.clone()))
@@ -1611,10 +1609,8 @@ impl Interpreter {
             // later write to either side reaches the other.
             let (bound, promoted) = match bind_sources.first() {
                 Some(Some(source_name)) if bind_mode && !source_name.contains('\0') => {
-                    match self.env().get(source_name).map(Value::view) {
-                        Some(ValueView::ContainerRef(cell)) => {
-                            (Value::container_ref(cell.clone()), None)
-                        }
+                    match self.bind_source_container(source_name) {
+                        Some(cell) => (Value::container_ref(cell), None),
                         _ => {
                             let cell = self.promote_bind_source_cell(source_name, val.clone());
                             (Value::container_ref(cell), Some(source_name.clone()))
@@ -2727,8 +2723,8 @@ impl Interpreter {
                         } else if let Some(Some(source_name)) = bind_sources.get(i)
                             && !source_name.contains('\0')
                         {
-                            match self.env().get(source_name).map(Value::view) {
-                                Some(ValueView::ContainerRef(cell)) => Some((None, cell.clone())),
+                            match self.bind_source_container(source_name) {
+                                Some(cell) => Some((None, cell)),
                                 _ => Some((
                                     Some(source_name.clone()),
                                     self.promote_bind_source_cell(source_name, v),
@@ -3099,8 +3095,8 @@ impl Interpreter {
                     } else if let Some(Some(source_name)) = bind_sources.first()
                         && !source_name.contains('\0')
                     {
-                        match self.env().get(source_name).map(Value::view) {
-                            Some(ValueView::ContainerRef(cell)) => Some((None, cell.clone())),
+                        match self.bind_source_container(source_name) {
+                            Some(cell) => Some((None, cell)),
                             _ => Some((
                                 Some(source_name.clone()),
                                 self.promote_bind_source_cell(source_name, val.clone()),
@@ -3827,10 +3823,8 @@ impl Interpreter {
         {
             return None;
         }
-        if let Some(existing) = self.env().get(name)
-            && matches!(existing.view(), ValueView::ContainerRef(_))
-        {
-            return Some(existing.clone());
+        if let Some(existing) = self.bind_source_container(name) {
+            return Some(Value::container_ref(existing));
         }
         let bound = Value::container_ref(self.promote_bind_source_cell(name, val.clone()));
         self.set_env_with_main_alias(name, bound.clone());
@@ -6486,10 +6480,8 @@ impl Interpreter {
             bind_source.filter(|s| !s.contains("\x00idx\x00") && !s.starts_with(['@', '%']));
         let mut bind_cell: Option<crate::gc::Gc<crate::value::ContainerCell>> =
             bind_source.as_ref().map(|name| {
-                if let Some(source) = self.env().get(name)
-                    && let ValueView::ContainerRef(cell) = source.view()
-                {
-                    return cell.clone();
+                if let Some(cell) = self.bind_source_container(name) {
+                    return cell;
                 }
                 self.promote_bind_source_cell(name, val.clone())
             });
@@ -7596,8 +7588,8 @@ hash.insert(
         } else if let Some(source_name) = &bind_source
             && !source_name.contains('\0')
         {
-            match self.env().get(source_name).map(Value::view) {
-                Some(ValueView::ContainerRef(cell)) => Some((None, cell.clone())),
+            match self.bind_source_container(source_name) {
+                Some(cell) => Some((None, cell)),
                 _ => Some((
                     Some(source_name.clone()),
                     self.promote_bind_source_cell(source_name, val.clone()),
