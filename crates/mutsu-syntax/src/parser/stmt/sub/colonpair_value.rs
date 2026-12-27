@@ -48,6 +48,24 @@ pub fn parse_colonpair_paren_value(input: &str) -> Option<(&str, String)> {
     }
 }
 
+/// The refusal of the value at `input` (which starts at its `(`) that is a
+/// heredoc whose line goes on (`method m:sym(q:to/END/) { }`): the name needs
+/// the text before it is read.
+// Cost: O(1) when no heredoc starts the value, else as its parse.
+pub(in crate::parser) fn awaited_value_error(input: &str) -> Option<PError> {
+    let inner = input.strip_prefix(['(', '['])?;
+    if !crate::parser::heredoc_timing::starts_heredoc(inner) {
+        return None;
+    }
+    let (rest, _) = expression(inner).ok()?;
+    crate::parser::primary::source_regions::marker_line_left(inner, rest)
+        .filter(|left| !left.trim().is_empty())?;
+    let written = inner
+        .split_once([')', ']'])
+        .map_or(inner, |(value, _)| value);
+    Some(super::op_name::too_complex_value(written, input))
+}
+
 /// The declared sub that `base` with a parenthesized colon pair at `rest`
 /// names (`a:x()` is `a:x<>`, `a:x(3)` is `a:x<3>`), and what follows the
 /// name. `input` starts at `base`. `None` when no such sub is declared, so a

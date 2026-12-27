@@ -385,6 +385,9 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
     if module == "lib" && arg.is_none() && use_tags.is_empty() {
         return Err(super::pragma_args::lib_none_error());
     }
+    if let Some(value) = &arg {
+        crate::parser::heredoc_timing::check_use_argument(input, rest, value)?;
+    }
     let (rest, _) = ws(rest)?;
     let (rest, _) = opt_char(rest, ';');
     // `use experimental :macros` (removed in Rakudo 2026.09) or any other

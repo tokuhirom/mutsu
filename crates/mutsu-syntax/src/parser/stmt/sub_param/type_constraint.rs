@@ -89,6 +89,10 @@ fn smiley_word_end(s: &str) -> usize {
 /// types in its brackets (`Array[Int:foo]`) are checked too.
 // Cost: O(|tc|), plus the scan of `source` for the smiley when it is refused.
 pub fn check_invalid_type_smiley(tc: &str, source: &str) -> Result<(), PError> {
+    // `--> q:c/b/`: a string, no type.
+    if crate::parser::heredoc_timing::starts_adverbed_quote(tc) {
+        return Ok(());
+    }
     if let Some((_, arguments)) = tc.split_once('[')
         && let Some((arguments, _)) = arguments.rsplit_once(']')
     {
@@ -163,6 +167,12 @@ pub fn parse_generic_suffix(input: &str) -> PResult<'_, String> {
     }
     if end == 0 {
         return Err(PError::expected("matching ']'"));
+    }
+    use crate::parser::heredoc_timing::{literal_heredocs, pull_type_arguments};
+    if let Some((written, rest)) = pull_type_arguments(input, end)?
+        && let Some(written) = literal_heredocs(written)
+    {
+        return Ok((rest, written));
     }
     Ok((&input[end..], input[..end].to_string()))
 }
@@ -323,7 +333,8 @@ pub fn strip_type_capture_with_smiley(input: &str) -> Option<(&str, String, Opti
 }
 
 pub fn parse_implicit_invocant_marker(input: &str) -> Option<(&str, String)> {
-    if input.starts_with('$')
+    if crate::parser::heredoc_timing::starts_adverbed_quote(input)
+        || input.starts_with('$')
         || input.starts_with('@')
         || input.starts_with('%')
         || input.starts_with('&')
