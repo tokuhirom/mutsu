@@ -13,6 +13,28 @@
 
 use super::*;
 
+/// The container of the element that `held`, what a variable's slot holds (a
+/// deferred token, or a captured variable's cell of one), was bound to before
+/// the element existed. `None` for any other value and while there is none.
+// Cost: O(1) for any other value; else O(k), k = length of the token's path.
+fn made_element_container(held: &Value) -> Option<Value> {
+    let inner;
+    let token = match held.view() {
+        ValueView::ContainerRef(cell) => {
+            inner = cell.load();
+            &inner
+        }
+        _ => held,
+    };
+    if !matches!(token.view(), ValueView::HashEntryRef { eager: false, .. }) {
+        return None;
+    }
+    token
+        .hash_entry_locate()?
+        .peek()
+        .filter(Value::is_container_ref)
+}
+
 impl Interpreter {
     /// Element assignment through a variable that still holds a DEFERRED
     /// vivification token: `my %h; my $x := %h<g>; $x[0] = 'x'`.
@@ -51,6 +73,12 @@ impl Interpreter {
         // owned copy it once made; the by-text slot probe re-hashed the name).
         let slot = *code.local_slots_of(code.const_sym(name_idx)).first()? as usize;
         let token = self.locals.get(slot)?.clone();
+        // The element was made since, through another reference to it: the
+        // variable takes the element's container, which the store then finds.
+        if let Some(made) = made_element_container(&token) {
+            self.rebind_slot_to_cell(code, slot, made);
+            return None;
+        }
         let ValueView::HashEntryRef { eager, .. } = token.view() else {
             return None;
         };

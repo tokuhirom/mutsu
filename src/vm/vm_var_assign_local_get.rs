@@ -288,6 +288,12 @@ impl Interpreter {
         let Some(held) = self.stack.last().cloned() else {
             return;
         };
+        // A variable bound to an element that does not exist yet.
+        if held.is_missing_element() {
+            let at = self.stack.len() - 1;
+            self.stack[at] = held.into_container_ref();
+            return;
+        }
         let undefined = self.roots_deferred_element(&held);
         if !undefined && !self.variable_is_its_element(code, ip, &held.deref_container()) {
             return;
@@ -386,7 +392,14 @@ impl Interpreter {
         let bound_to_value = self.locals.get(slot).is_some_and(|held| {
             matches!(held.view(), ValueView::ContainerRef(cell) if cell.readonly_kind().is_some())
         });
-        self.exec_get_local_op_inner(code, idx, !bound_to_value)
+        self.exec_get_local_op_inner(code, idx, !bound_to_value)?;
+        // The variable is bound to an element that does not exist yet: what the
+        // subscript creates below it belongs to the variable's container.
+        if self.stack.last().is_some_and(Value::is_missing_element) {
+            let token = self.stack.pop().unwrap_or(Value::NIL);
+            self.stack.push(token.into_container_ref());
+        }
+        Ok(())
     }
 
     /// The contract of `GetLocal`'s scalar fast path, restated as debug-build

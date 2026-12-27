@@ -718,6 +718,16 @@ impl Interpreter {
                 self,
                 try_coerce_value_for_constraint(constraint, value.clone())
             )?;
+            // A coercion built another container: the variable holds that one,
+            // not the one its initializer names (`my Array[Int]() $x = @o`).
+            if self.array_share_source_pending()
+                && !crate::value::identity::same_aggregate_node(
+                    value.deref_container().descalarize(),
+                    coerced.deref_container().descalarize(),
+                )
+            {
+                self.array_share_source().set(None);
+            }
             *self.stack.last_mut().unwrap() = coerced;
         }
         Ok(())

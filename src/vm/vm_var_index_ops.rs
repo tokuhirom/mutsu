@@ -648,11 +648,7 @@ impl Interpreter {
             // rakudo raises "Cannot assign to an immutable value" on the write,
             // so falling through to the plain read below (a silent no-op) is
             // right, and replacing the `1` with a fresh Hash would not be.
-            ValueView::ContainerRef(cell)
-                if crate::value::is_container_hole(
-                    &cell.lock().unwrap_or_else(|e| e.into_inner()),
-                ) =>
-            {
+            ValueView::ContainerRef(cell) if cell.load().is_yet_to_fill() => {
                 // A position no array has (`$x["a"]`, `$x[-1]`) names no element
                 // to create later: the read answers with its Failure.
                 if is_positional
