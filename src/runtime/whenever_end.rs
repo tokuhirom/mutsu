@@ -132,9 +132,7 @@ impl WheneverEnd {
     // Cost: O(1).
     fn is_over(&self) -> bool {
         is_whenever_closed(self.id)
-            || self.emitter_id.is_some_and(|id| {
-                supplier_done_call_count(id) > 0 || supplier_block_is_closed(id)
-            })
+            || self.emitter_id.is_some_and(block_is_over)
     }
 
     /// The `.on-close` callbacks of the source, taken.
@@ -161,6 +159,20 @@ impl WheneverEnd {
 pub(crate) fn is_whenever_end(done_cb: &Value) -> bool {
     matches!(done_cb.view(), ValueView::Instance { class_name, .. }
         if class_name == crate::sym!("__WheneverEnd"))
+}
+
+/// Has the supply block with this emitter run `done`, quit or been closed?
+// Cost: O(1).
+pub(crate) fn block_is_over(emitter_id: u64) -> bool {
+    supplier_done_call_count(emitter_id) > 0 || supplier_block_is_closed(emitter_id)
+}
+
+/// Has the `whenever` that `marker` ends closed its source with `last`?
+// Cost: O(1).
+pub(crate) fn ended_by_last(marker: &Value) -> bool {
+    instance_attr(marker, "whenever_id")
+        .and_then(|id| id.as_int())
+        .is_some_and(|id| is_whenever_closed(id as u64))
 }
 
 /// Is `done_cb` the completion marker of a supply block?
@@ -202,11 +214,11 @@ impl Interpreter {
         })
     }
 
-    /// The body ran `last`: stop delivering to it, close the source, run its
+    /// The body ran `last` for `topic`: stop delivering to it, close the source, run its
     /// LAST phasers and give up its place in the enclosing block. A block
     /// this ends runs its CLOSE phasers before its `done`, as rakudo's does.
     // Cost: O(c) plus the callbacks, c = callbacks.
-    pub(crate) fn end_whenever_by_last(&mut self, marker: &Value) -> Result<(), RuntimeError> {
+    pub(crate) fn end_whenever_by_last(&mut self, marker: &Value, topic: &Value) -> Result<(), RuntimeError> {
         let Some(end) = WheneverEnd::of(marker).filter(|end| !end.is_over()) else {
             return Ok(());
         };
@@ -221,7 +233,7 @@ impl Interpreter {
             self.close_whenever_source(&end)?;
         }
         for cb in &end.last_cbs {
-            if self.invoke_done_callback(cb.clone())? {
+            if self.call_end_phaser(cb.clone(), vec![topic.clone()])? {
                 return Ok(());
             }
         }
@@ -284,6 +296,10 @@ impl Interpreter {
         let Some(block) = end.emitter_id else {
             return Ok(false);
         };
+        // It ended with `last` before: the block goes on.
+        if is_whenever_closed(end.id) {
+            return Ok(true);
+        }
         if supplier_has_one_whenever(block) {
             self.close_whenever_source(&end)?;
         } else {
@@ -307,6 +323,18 @@ impl Interpreter {
             self.close_block_upstream(&marker)?;
         }
         self.run_supply_close_callbacks(emitter_supplier_id)
+    }
+
+    /// A supply block dies while it opens its sources: close `upstream_taps`,
+    /// the ones open so far, and run its CLOSE phasers.
+    // Cost: as `tear_down_quit_block`.
+    pub(crate) fn close_opening_block(
+        &mut self,
+        emitter_supplier_id: u64,
+        upstream_taps: &[Value],
+    ) -> Result<(), RuntimeError> {
+        self.close_upstream_taps(&Value::array(upstream_taps.to_vec()))?;
+        self.tear_down_quit_block(emitter_supplier_id)
     }
 
     /// Close the upstream taps a block's completion marker lists.

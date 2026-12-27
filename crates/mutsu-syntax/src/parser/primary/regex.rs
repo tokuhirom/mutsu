@@ -47,3 +47,4 @@ pub use subst_source::{
 // Items used by primary/mod.rs (sibling module).
 pub(super) use lit::{topic_method_call, version_lit};
 pub(in crate::parser) use unit_tree::regex_tree_in_unit;
+pub(in crate::parser) use unterminated::unclosed_declaration;

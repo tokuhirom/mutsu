@@ -898,7 +898,10 @@ impl Interpreter {
         let (static_refuted, deferred_refutation) =
             super::static_refute_check::defer_past_check_phase(static_refuted, prologue_len, &body_main);
         let checked = undeclared_types
-            .and_then(|()| match self.check_undeclared_symbols_with_guards(&body_main) {
+            .and_then(|()| match self
+                .check_undeclared_symbols_with_guards(&body_main)
+                .map_err(|err| super::type_name_place::infix_behind_undeclared(err, &preprocessed))
+            {
                 // rakudo stops at an undeclared variable while it parses, and
                 // lists the undeclared routines after that.
                 // A value the compile needs at once is missed before them.

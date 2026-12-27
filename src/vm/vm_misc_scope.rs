@@ -463,7 +463,7 @@ impl Interpreter {
         base_key: crate::symbol::Symbol,
     ) -> Result<(), RuntimeError> {
         let init_val = self.stack.pop().unwrap_or(Value::NIL);
-        let scoped_key = self.lexicals.scoped_state_key(base_key);
+        let scoped_key = self.state_store_key(code, base_key);
         let slot_idx = slot as usize;
         let has_own_shape = self.shaped_decl_context().take();
         let name = &code.locals[slot_idx];

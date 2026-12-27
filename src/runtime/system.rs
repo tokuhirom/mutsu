@@ -599,6 +599,12 @@ impl Interpreter {
             self.module.eval_prerun_sets.clear();
             // An undeclared routine or name is a CHECK-time report.
             validated.map_err(|err| {
+                let err = match source {
+                    Some(source) => {
+                        crate::runtime::type_name_place::infix_behind_undeclared(err, source)
+                    }
+                    None => err,
+                };
                 let undeclared = err.exception.as_deref().is_some_and(|exception| {
                     matches!(exception.view(), ValueView::Instance { class_name, .. }
                         if class_name.as_str() == "X::Undeclared::Symbols")

@@ -30,6 +30,7 @@ pub use env_free_decl_slots::{
     ENV_FREE_DECL_STAGING,
 };
 mod fixed_container_locals;
+pub mod int_leaf;
 #[cfg(feature = "jit")]
 pub mod kernel_slot;
 pub mod leaf_closure;
@@ -18767,6 +18768,12 @@ impl FastParamCheck {
     // Cost: O(1).
     pub fn plain_named_sigil(pd: &ParamDef) -> Option<char> {
         Self::plain_sigil(pd).filter(|_| pd.named && !pd.named_alias && pd.no_traits())
+    }
+
+    /// Is `pd` a required positional `&x`, plain in every other respect?
+    // Cost: O(1).
+    pub fn is_plain_code(pd: &ParamDef) -> bool {
+        !pd.named && pd.default.is_none() && pd.no_traits() && Self::plain_sigil(pd) == Some('&')
     }
 
     /// The sigil of an `@x`/`%x`/`&x` parameter that is plain but for its

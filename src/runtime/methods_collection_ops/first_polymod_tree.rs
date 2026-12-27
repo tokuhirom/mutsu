@@ -36,7 +36,7 @@ impl Interpreter {
         // where `grep` throws.
         let read = crate::runtime::element_adverbs::read_element_args(
             "first",
-            crate::runtime::utils::value_type_name(&target),
+            &crate::runtime::methods_signature_errors::invocant_type_name(&target),
             args,
         );
         let form = match read.form {

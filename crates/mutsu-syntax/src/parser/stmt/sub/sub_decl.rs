@@ -361,6 +361,8 @@ pub fn sub_decl_body(
     if let Ok((
         rest,
         Stmt::SubDecl {
+            name,
+            body,
             return_type,
             custom_traits,
             ..
@@ -373,6 +375,10 @@ pub fn sub_decl_body(
             return_type.as_deref(),
             custom_traits,
         )?;
+        // Which candidate a call takes is not known here.
+        if !multi {
+            crate::parser::heredoc_timing::note_routine(input, rest, name.as_str(), body);
+        }
     }
     if multi {
         super::install_order::note_multi_installed(parsed)

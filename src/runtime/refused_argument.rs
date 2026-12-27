@@ -586,7 +586,12 @@ impl Interpreter {
         if takes == Takes::Closures {
             return self.tree_refusal(target, args);
         }
-        if let ValueView::Package(name) = target.view() {
+        if let ValueView::Package(name) = target.view()
+            && !crate::sym_in!(
+                method,
+                "reduce" | "produce" | "deepmap" | "duckmap" | "nodemap" | "flatmap" | "classify" | "categorize"
+            )
+        {
             return self.sampling_type_refusal(name, method, &first);
         }
         // `Set` is no `Cool`, and a class of the program answers for itself.
@@ -769,10 +774,16 @@ impl Interpreter {
                     })
                 };
                 let smiley = if undefined { 'U' } else { 'D' };
+                // `categorize` adds the list of its invocant.
+                let added = if crate::sym_in!(method, "categorize") {
+                    "List:D".to_string()
+                } else {
+                    let undefined = matches!(target.view(), ValueView::Package(_));
+                    format!("{}:{}", type_of(target), if undefined { 'U' } else { 'D' })
+                };
                 let profile = format!(
-                    "{}:{smiley}, {}:D, :as({})",
+                    "{}:{smiley}, {added}, :as({})",
                     type_of(&first),
-                    type_of(target),
                     named("as").as_deref().unwrap_or("Callable"),
                 );
                 let into = named("into");

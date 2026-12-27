@@ -52,4 +52,7 @@ pub struct LeafSlot {
     /// [`LeafOp::Call1`] name was last found to reach its built-in (both 0
     /// until the first check).
     pub gate: [AtomicU64; 2],
+    /// The chunk's integer leaf form ([`super::int_leaf`]), which light calls
+    /// of subs and closures try first; `Some(None)`: it has none.
+    pub int: OnceLock<Option<Box<super::int_leaf::IntLeaf>>>,
 }
