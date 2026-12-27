@@ -683,8 +683,9 @@ pub(crate) fn undeclared_callee(error: &RuntimeError) -> Option<String> {
 
 impl Interpreter {
 
-    /// [`check_terms_in_source_order`] for an `EVAL`'d unit: a routine the
-    /// caller (or the registry) has under that name explains the bareword.
+    /// [`check_terms_in_source_order`] for an `EVAL`'d unit: a routine or a
+    /// term the caller (or the registry) has under that name explains the
+    /// bareword.
     // Cost: O(n + r), n = size of the unit's AST, r = cost of one registry lookup.
     pub(crate) fn check_eval_terms_in_source_order(
         &self,
@@ -696,7 +697,12 @@ impl Interpreter {
                 || self.has_proto(name)
                 || self.env().contains_key(&format!("&{name}"))
         };
-        let term_known = |name: &str| self.enum_bare_value(name).is_some() || caller_has(name);
+        // A term around the `EVAL` is meant outside the scope of the unit's own.
+        let term_known = |name: &str| {
+            self.enum_bare_value(name).is_some()
+                || caller_has(name)
+                || self.term_binding(name).is_some()
+        };
         if let Some(found) = premature_term_use(stmts, |name, _| term_known(name)) {
             return Err(found.into_error());
         }

@@ -1746,6 +1746,9 @@ pub struct Compiler {
     /// it bare, so it resolves through the package's static store
     /// (`package_lexicals`) as it does from the body's methods.
     pub package_body_lexicals: HashSet<String>,
+    /// The constants and sigilless variables of those bodies that are lexicals,
+    /// under the names they are stored by.
+    package_body_terms: HashSet<String>,
     /// The `our` names the package bodies around a class or role body's
     /// chunk declare, in `VarDecl` naming. Each is also a lexical alias of
     /// its package's variable, which a nested body's statement chunk reaches
@@ -2903,6 +2906,7 @@ impl Compiler {
             type_body_method_writes: None,
             type_body_constants: Default::default(),
             package_body_lexicals: HashSet::new(),
+            package_body_terms: HashSet::new(),
             enclosing_package_ours: HashSet::new(),
             package_runtime_our_names: None,
             eval_unit_lax: false,
@@ -5084,7 +5088,12 @@ impl Compiler {
     /// declare it for all this compile can tell.
     // Cost: as `EnclosingNames::contains`.
     fn enclosing_scope_may_declare(&self, name: &str) -> bool {
-        self.detached_from_scopes || self.enclosing_local_names.contains(name)
+        // A statement of a class body and the code of an `EVAL` are compiled
+        // apart from the scopes around them.
+        self.detached_from_scopes
+            || self.body_statement_unit
+            || self.in_eval_lineage
+            || self.enclosing_local_names.contains(name)
     }
 
     /// A block scope closes: record where each name it declared was visible,

@@ -2467,6 +2467,14 @@ impl Interpreter {
             if code.dup_named_locals.get(i).copied().unwrap_or(false) {
                 continue;
             }
+            // The slot is a nested block's own variable. The enclosing one of
+            // that name is the env entry, written by name.
+            if code
+                .local_sym(i)
+                .is_some_and(|sym| code.forced_free_var_syms.contains(&sym))
+            {
+                continue;
+            }
             // Do not CREATE an env entry from a Nil slot: a package block's own
             // lexical (`module M { our $plugin = ... }`) is deliberately dropped
             // from env at scope exit (`exec_package_scope_op`) and its local slot
