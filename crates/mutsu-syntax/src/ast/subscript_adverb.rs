@@ -15,7 +15,8 @@
 //! `False` for `:!key` and the argument expression for `:key(…)`.
 
 use super::{
-    DeleteAdverb, ExistsAdverb, Expr, SUBSCRIPT_ASSOCIATIVE_MARKER, SUBSCRIPT_POSITIONAL_MARKER,
+    DeleteAdverb, ExistsAdverb, Expr, IndexSpelling, SUBSCRIPT_ASSOCIATIVE_MARKER,
+    SUBSCRIPT_POSITIONAL_MARKER, SUBSCRIPT_WORDS_MARKER,
 };
 use crate::symbol::Symbol;
 
@@ -423,11 +424,13 @@ pub fn subscript_adverb_expr_with_cond(
         target,
         index,
         is_positional,
-        ..
+        spelling,
     } = expr
     else {
         return expr;
     };
+    let reads_words = matches!(spelling, IndexSpelling::Angle | IndexSpelling::TopicAngle)
+        && words_may_be_numbers(&index);
     let var_name = match target.as_ref() {
         Expr::ArrayVar(name) => Expr::Literal(crate::ast::Literal::str(format!("@{}", name))),
         Expr::HashVar(name) => Expr::Literal(crate::ast::Literal::str(format!("%{}", name))),
@@ -456,6 +459,11 @@ pub fn subscript_adverb_expr_with_cond(
         }
         .to_string(),
     )));
+    if reads_words {
+        args.push(Expr::Literal(crate::ast::Literal::str(
+            SUBSCRIPT_WORDS_MARKER.to_string(),
+        )));
+    }
     // When a dynamic condition is provided (e.g., `:k($ok)`), pass it as
     // a named Pair so the runtime can decide keep_missing at evaluation time.
     if let Some(cond_expr) = cond {
@@ -468,6 +476,25 @@ pub fn subscript_adverb_expr_with_cond(
         name: Symbol::intern(SUBSCRIPT_ADVERB_FN),
         args,
         listop: false,
+    }
+}
+
+/// Whether a word of the `<...>` key `index` may read as a number. Only a
+/// lone word of letters that spells none is known not to.
+// Cost: O(k), k = length of the word.
+fn words_may_be_numbers(index: &Expr) -> bool {
+    let Expr::Literal(word) = index else {
+        return true;
+    };
+    match word.view() {
+        crate::ast::LitView::Str(s) => {
+            s.contains("Inf")
+                || s.contains("NaN")
+                || !s
+                    .chars()
+                    .all(|c| c.is_ascii_alphabetic() || matches!(c, '_' | '-'))
+        }
+        _ => true,
     }
 }
 
