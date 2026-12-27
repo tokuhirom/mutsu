@@ -13,6 +13,8 @@ pub(crate) struct ProcSpawn {
     pub(crate) program: String,
     pub(crate) args: Vec<String>,
     /// What the child sees as its own name (`argv[0]`); `None` is `program`.
+    /// Only Unix can give another one.
+    #[cfg_attr(not(unix), allow(dead_code))]
     pub(crate) arg0: Option<String>,
     /// The child's working directory; `None` (or empty) keeps the parent's.
     pub(crate) cwd: Option<String>,
