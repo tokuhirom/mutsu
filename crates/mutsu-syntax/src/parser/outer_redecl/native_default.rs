@@ -6,7 +6,7 @@
 use super::attribute_default::{Given, MistypedDefault, raku, shown};
 use super::{Ctx, ScopeDiagnostic};
 use crate::ast::lit_view::LitView;
-use crate::ast::{Expr, Literal, Stmt};
+use crate::ast::{Expr, Stmt};
 use crate::native_types::{is_core_native_type_name, native_array_declared_type};
 
 /// `is default` on a native variable, ready to be reported.
@@ -79,10 +79,6 @@ impl Ctx {
     // Cost: as `check_native_variable_default`.
     pub(super) fn check_native_attribute_default(&mut self, stmt: &Stmt) -> bool {
         let Stmt::HasDecl {
-            name,
-            is_public,
-            is_alias,
-            sigil,
             type_constraint: Some(expected),
             is_default,
             is_our: false,
@@ -103,13 +99,55 @@ impl Ctx {
             Some(other) => Some(Given::type_object(&other)),
             None => self.trait_given(arg),
         };
-        let shown_value = given.and_then(|given| {
-            let value: Literal = given.value?;
-            let text = raku(&value)?;
-            Some((given.name, value, text))
-        });
-        let Some((got, value, text)) = shown_value else {
-            return true;
+        if let Some(given) = given {
+            self.refuse_attribute_default(stmt, given, expected);
+        }
+        true
+    }
+
+    /// Judges the `is default` of the untyped `&` attribute `stmt` declares: a
+    /// literal is no Callable. Anything else is left to the running
+    /// declaration.
+    // Cost: O(s), s = length of the statement when it is refused.
+    pub(super) fn check_code_attribute_default(&mut self, stmt: &Stmt) {
+        let Stmt::HasDecl {
+            sigil: '&',
+            type_constraint: None,
+            is_default: Some(arg),
+            is_our: false,
+            is_my: false,
+            ..
+        } = stmt
+        else {
+            return;
+        };
+        if self.found.is_none()
+            && let Some(given) = self.trait_given(arg).filter(Given::is_defined)
+        {
+            self.refuse_attribute_default(stmt, given, "Callable");
+        }
+    }
+
+    /// Reports that the attribute `stmt` declares, which expects `expected`,
+    /// takes no `given` as its default, when the text shows the value.
+    // Cost: O(s), s = length of the statement.
+    fn refuse_attribute_default(&mut self, stmt: &Stmt, given: Given, expected: &str) {
+        let Stmt::HasDecl {
+            name,
+            is_public,
+            is_alias,
+            sigil,
+            ..
+        } = stmt
+        else {
+            return;
+        };
+        let got = given.name;
+        let Some(value) = given.value else {
+            return;
+        };
+        let Some(text) = raku(&value) else {
+            return;
         };
         let twigil = match (is_alias, is_public) {
             (true, _) => "",
@@ -125,13 +163,12 @@ impl Ctx {
             MistypedDefault {
                 name: format!("{sigil}!{name}"),
                 got,
-                expected: expected.clone(),
+                expected: expected.to_string(),
                 trait_value: Some(value),
                 message,
                 line: self.line_of(at),
                 at,
             },
         )));
-        true
     }
 }

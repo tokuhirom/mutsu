@@ -11,6 +11,21 @@ impl Interpreter {
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
             let arg = args.first().cloned().unwrap_or(Value::NIL);
+            // `Version.new(Str() $s)`: an undefined one warns and names no part.
+            let held = arg.deref_container();
+            let held = held.descalarize();
+            if held.is_nil() && !args.is_empty() || held.is_package_value() {
+                if !held.is_nil() && !self.type_matches_value("Any", held) {
+                    return Err(methods_signature_errors::builtin_type_no_match(
+                        "Version", false, "new", &args,
+                    ));
+                }
+                if !held.is_nil() && self.type_matches_value("Str", held) {
+                    return Err(RuntimeError::new("Cannot unbox a type object (Str) to a str."));
+                }
+                self.type_object_reads_as(held, "Str")?;
+                return Ok(Value::version(Vec::new(), false, false));
+            }
             Ok(Self::version_from_value(arg))
     }
 

@@ -1744,6 +1744,13 @@ pub fn is_callable_lvalue_assign_target(target: &crate::ast::Expr) -> bool {
     assign_lower::is_callable_lvalue_target(target)
 }
 
+/// Whether `target` is written as a value that nothing can be assigned to
+/// (`sub { } = 3`, `start { } = 3`).
+// Cost: O(1).
+pub fn is_written_value(target: &crate::ast::Expr) -> bool {
+    assign_lower::is_written_value(target)
+}
+
 /// Whether `target` is an item contextualizer the statement parser assigns
 /// through (`$(EXPR) = v`).
 // Cost: O(d), d = levels of parentheses around the target.

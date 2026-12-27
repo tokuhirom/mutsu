@@ -99,28 +99,31 @@ impl Interpreter {
         &mut self,
         target: &Value,
         args: &[Value],
-    ) -> Option<Vec<Value>> {
+    ) -> Result<Option<Vec<Value>>, RuntimeError> {
         if !args.iter().any(|a| matches!(a.view(), ValueView::Sub(_)))
             || !crate::builtins::is_buf_like(target)
         {
-            return None;
+            return Ok(None);
         }
-        let len = crate::builtins::buf_get_int_items(target)?.len();
+        let Some(items) = crate::builtins::buf_get_int_items(target) else {
+            return Ok(None);
+        };
+        let len = items.len();
         let mut resolved = args.to_vec();
         if let Some(first) = resolved.first_mut()
-            && let ValueView::Sub(data) = first.view()
+            && matches!(first.view(), ValueView::Sub(_))
         {
-            let start = self.call_subscript_code(&data, len as i64);
+            let start = self.call_sub_value(first.clone(), vec![Value::int(len as i64)])?;
             *first = Value::int(crate::runtime::utils::to_int(&start));
         }
         if let Some(second) = resolved.get(1)
-            && let ValueView::Sub(data) = second.view()
+            && matches!(second.view(), ValueView::Sub(_))
         {
             let start = crate::builtins::resolve_buf_index(&resolved[0], len);
-            let end_idx = self.call_subscript_code(&data, len as i64);
+            let end_idx = self.call_sub_value(second.clone(), vec![Value::int(len as i64)])?;
             let sub_len = crate::runtime::utils::to_int(&end_idx) - start + 1;
             resolved[1] = Value::int(sub_len.max(0));
         }
-        Some(resolved)
+        Ok(Some(resolved))
     }
 }

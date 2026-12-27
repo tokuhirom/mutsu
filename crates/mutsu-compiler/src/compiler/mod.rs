@@ -1120,6 +1120,7 @@ mod control_for;
 mod control_for_tail;
 mod control_if;
 mod control_repeat;
+mod copied_params;
 mod core_named_types;
 mod dd_call;
 mod decl_plan;
