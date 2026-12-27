@@ -124,7 +124,15 @@ impl Interpreter {
             .is_none_or(|cf| {
                 !cf.code.free_var_writes.is_empty() || !cf.code.free_var_container_writes.is_empty()
             });
-        let stable_id = self.registration_clone_id(def.package.as_str(), def.name.as_str());
+        let id_key =
+            crate::runtime::runtime_var_meta::callable_id_key_for_syms(def.package, def.name);
+        let stable_id = self
+            .env()
+            .get_sym_own_scope_first(id_key)
+            .and_then(Value::as_int)
+            .filter(|id| *id != 0)
+            .map(|id| id as u64)
+            .or_else(|| self.registration_clone_id(def.package.as_str(), def.name.as_str()));
         // The routine's own bytecode rides along, so calling this code object runs
         // compiled code instead of re-compiling the AST body copied below
         // (ADR-0019 C6c).
@@ -176,6 +184,7 @@ impl Interpreter {
         data.empty_sig = empty_sig;
         if let Some(id) = stable_id {
             data.id = id;
+            data.is_rebuilt = false;
         }
         data.captured_readonly = captured_readonly;
         Value::sub_value(crate::gc::Gc::new(data))

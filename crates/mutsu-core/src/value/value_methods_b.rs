@@ -711,6 +711,7 @@ impl Value {
             assumed_named: ValueMap::default(),
             id: next_instance_id(),
             is_direct_code: false,
+            is_rebuilt: true,
             empty_sig: false,
             is_bare_block: false,
             compiled_code: None,
@@ -922,6 +923,7 @@ impl Value {
     ) -> Self {
         let mut data = Self::new_code_object(package, name, params, param_defs, body, is_rw, env);
         data.id = id;
+        data.is_rebuilt = false;
         Value::Sub(crate::gc::Gc::new(data))
     }
 

@@ -29,12 +29,14 @@ struct Built {
 
 /// One chunk's lazily built name index, whether any of its plans has a
 /// static view (`CompiledSubDeclPlan::static_view_slots`), and the bare
-/// routine names its ops call (`CompiledCode::bare_callee_names`).
+/// routine names its ops call (`CompiledCode::bare_callee_names`) and take
+/// as code objects (`CompiledCode::code_object_names`).
 #[derive(Debug, Default)]
 pub struct SubDeclNameIndex {
     by_name: OnceLock<Built>,
     static_view: OnceLock<(usize, bool)>,
     bare_callees: OnceLock<Box<[Symbol]>>,
+    code_objects: OnceLock<Box<[Symbol]>>,
 }
 
 impl Clone for SubDeclNameIndex {
@@ -94,5 +96,12 @@ impl SubDeclNameIndex {
     // Cost: O(1) after the first call.
     pub fn bare_callees(&self, collect: impl FnOnce() -> Box<[Symbol]>) -> &[Symbol] {
         self.bare_callees.get_or_init(collect)
+    }
+
+    /// The routine names the chunk takes as code objects (`&name`), computed
+    /// by `collect` on first use, for the reason [`Self::bare_callees`] gives.
+    // Cost: O(1) after the first call.
+    pub fn code_objects(&self, collect: impl FnOnce() -> Box<[Symbol]>) -> &[Symbol] {
+        self.code_objects.get_or_init(collect)
     }
 }
