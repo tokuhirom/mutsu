@@ -52,7 +52,7 @@ if (my &abs = sub ($n) { $n ?? abs($n - 1) !! 'own' }) {
     sub g { state $g = sub ($n) { $n ?? $g($n - 1) !! 'own' }; $g(3) }
     is (g, g).join(' '), 'own own', 'state $g';
     my $runs = 0;
-    sub h { state $h = do { $runs++; { $h.defined } }; $h() }
+    sub h { state $h = do { $runs++; sub { $h.defined } }; $h() }
     is (h, h, h).join(' '), 'True True True', 'a state variable its closure reads';
     is $runs, 1, '... is initialized once';
 }
