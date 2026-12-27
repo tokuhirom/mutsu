@@ -136,8 +136,6 @@ impl SupplyOp {
                 | SupplyOp::Rotate
                 | SupplyOp::Collate
                 | SupplyOp::Grab
-                | SupplyOp::Comb
-                | SupplyOp::Split
         )
     }
 
@@ -191,6 +189,8 @@ impl SupplyOp {
                 | SupplyOp::Max
                 | SupplyOp::Minmax
                 | SupplyOp::Rotor
+                | SupplyOp::Comb
+                | SupplyOp::Split
                 | SupplyOp::Encode
                 | SupplyOp::Decode
                 | SupplyOp::Repeated
@@ -248,6 +248,20 @@ impl Interpreter {
         if let Some(answer) = self.supply_head_tail_of_whatever(target, op, &args) {
             return Some(answer);
         }
+        // `.comb($matcher, $limit)` and `.split($needle, $limit)` are the first
+        // `$limit` pieces.
+        if matches!(op, SupplyOp::Comb | SupplyOp::Split) {
+            let is_positional = |arg: &Value| !matches!(arg.view(), ValueView::Pair(..));
+            let mut places = (0..args.len()).filter(|&at| is_positional(&args[at]));
+            if let Some(at) = places.nth(1) {
+                let mut args = args;
+                let limit = args.remove(at);
+                return match self.supply_call(target, op, args)? {
+                    Ok(pieces) => self.supply_call(&pieces, SupplyOp::Head, vec![limit]),
+                    err => Some(err),
+                };
+            }
+        }
         // A combinator that needs every value first (`sort`, `reverse`, ...)
         // over a live source is a per-tap recipe that collects (ADR-18443).
         if op.collects_all() && Self::stage_is_live_recipe(&attributes.as_map()) {
@@ -283,7 +297,10 @@ impl Interpreter {
         }
         // Over an on-demand source or an event channel the same stage taps it
         // per tap of its own; nothing has been emitted yet to fold over.
-        if matches!(op, SupplyOp::Skip | SupplyOp::Min | SupplyOp::Max)
+        if matches!(
+            op,
+            SupplyOp::Skip | SupplyOp::Min | SupplyOp::Max | SupplyOp::Comb | SupplyOp::Split
+        )
             && Self::source_is_tapped_per_tap(&attributes.as_map())
             && let Some(stage) = self.per_value_recipe(target, op.name(), &args)
         {

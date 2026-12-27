@@ -61,25 +61,46 @@ pub(super) fn resolution_value(
 }
 
 /// The resolution `target`'s lookup node carries, or the "not resolved" error
-/// rakudo raises for it (`what` names the lookup in the message).
+/// rakudo raises for it, in which a type goes by its name.
 // Cost: O(f), f = fields of the node.
-fn resolution_of(
+fn resolution_of(target: &Value) -> Result<Value, RuntimeError> {
+    let ValueView::RakuAst(node) = target.view() else {
+        return Err(RuntimeError::new("This element has not been resolved."));
+    };
+    let resolution = crate::value::node_accessor_value(node, "resolution").unwrap_or(Value::NIL);
+    if !resolution.is_nil() {
+        return Ok(resolution);
+    }
+    let what = match node.class {
+        RakuAstClass::TypeSimple | RakuAstClass::TypeSetting => {
+            let name = crate::value::node_accessor_value(node, "name")
+                .and_then(|name| match name.view() {
+                    ValueView::RakuAst(name) => {
+                        crate::value::node_accessor_value(name, "canonicalize")
+                    }
+                    _ => None,
+                })
+                .map(|n| n.to_string_value())
+                .unwrap_or_default();
+            format!("'{name}'")
+        }
+        _ => "This element".to_string(),
+    };
+    Err(RuntimeError::new(format!(
+        "{what} has not been resolved. Type: {}",
+        node.class.printed_name()
+    )))
+}
+
+/// `Lookup.resolved-value`: the compile-time value of the resolution `target`
+/// carries, or the "not resolved" error.
+// Cost: as `resolution_value`.
+pub(super) fn value_of_resolution(
+    interp: &mut Interpreter,
     target: &Value,
-    what: impl FnOnce(&Value) -> String,
 ) -> Result<Value, RuntimeError> {
-    let resolution = match target.view() {
-        ValueView::RakuAst(node) => crate::value::node_accessor_value(node, "resolution"),
-        _ => None,
-    }
-    .unwrap_or(Value::NIL);
-    if resolution.is_nil() {
-        let class = match target.view() {
-            ValueView::RakuAst(node) => node.class.printed_name(),
-            _ => "RakuAST::Node",
-        };
-        return Err(RuntimeError::new(format!("{} Type: {class}", what(target))));
-    }
-    Ok(resolution)
+    let resolution = resolution_of(target)?;
+    resolution_value(interp, &resolution).unwrap_or(Ok(Value::NIL))
 }
 
 /// `Type::Simple.compile-time-value` / `Var::Lexical.maybe-compile-time-value`:
@@ -94,24 +115,11 @@ pub(super) fn lookup_value(
         return None;
     };
     let resolution = match node.class {
-        RakuAstClass::TypeSimple | RakuAstClass::TypeSetting => resolution_of(target, |t| {
-            let name = match t.view() {
-                ValueView::RakuAst(node) => crate::value::node_accessor_value(node, "name")
-                    .and_then(|name| match name.view() {
-                        ValueView::RakuAst(name) => {
-                            crate::value::node_accessor_value(name, "canonicalize")
-                        }
-                        _ => None,
-                    })
-                    .map(|n| n.to_string_value())
-                    .unwrap_or_default(),
-                _ => String::new(),
-            };
-            format!("'{name}' has not been resolved.")
-        }),
-        RakuAstClass::VarLexical | RakuAstClass::TermName | RakuAstClass::TermEnum => {
-            resolution_of(target, |_| "This element has not been resolved.".into())
-        }
+        RakuAstClass::TypeSimple
+        | RakuAstClass::TypeSetting
+        | RakuAstClass::VarLexical
+        | RakuAstClass::TermName
+        | RakuAstClass::TermEnum => resolution_of(target),
         RakuAstClass::TypeDefinedness
         | RakuAstClass::TypeParameterized
         | RakuAstClass::TypeCoercion => return derived_type_value(interp, target, node),

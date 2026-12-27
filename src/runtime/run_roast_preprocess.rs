@@ -21,6 +21,12 @@ pub(crate) fn maybe_preprocess_roast_directives(input: &str) -> std::borrow::Cow
 }
 
 pub(super) fn preprocess_roast_directives(input: &str) -> String {
+    // A text without a directive is run as it is written, a missing newline at
+    // its end included: `say $\` there is an error, and an unspace in front of
+    // a newline.
+    if !input.contains("#?") {
+        return input.to_string();
+    }
     // Pre-scan: collect #?DOES N annotations mapping sub names to test counts.
     // Pattern: #?DOES N line followed (possibly after blank/comment lines) by
     // a `sub name(...)` definition.

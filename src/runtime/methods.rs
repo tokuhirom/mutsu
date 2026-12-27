@@ -41,7 +41,11 @@ pub(crate) fn multidim_at_pos(target: &Value, indices: &[Value]) -> Value {
         let is_real_array =
             matches!(cur.view(), crate::value::ValueView::Array(_, kind) if kind.is_real_array());
         let Some(items) = cur.as_list_items() else {
-            return Value::NIL;
+            // Any other value is its own element 0.
+            if i == 0 {
+                continue;
+            }
+            return RuntimeError::out_of_range_failure("Index", idx.clone(), "0..0");
         };
         cur = items.get(i).cloned().unwrap_or_else(|| {
             if is_real_array {
@@ -62,6 +66,10 @@ pub(crate) fn multidim_exists_pos(target: &Value, indices: &[Value]) -> bool {
             return false;
         };
         let Some(items) = cur.as_list_items() else {
+            // Any other value is its own element 0.
+            if i == 0 {
+                continue;
+            }
             return false;
         };
         if i >= items.len() {

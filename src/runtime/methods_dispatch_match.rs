@@ -438,7 +438,7 @@ impl Interpreter {
 
         let matcher = positional.first().copied();
 
-        let make_seq = |items: Vec<Value>| Value::seq(items);
+        let make_seq = Value::seq_bare_values;
 
         match matcher.map(Value::view) {
             // Pure Int-chunk / Str-fixed split: single shared impl in

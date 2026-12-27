@@ -746,6 +746,12 @@ impl Compiler {
                     self.compile_expr(source);
                     self.code.emit(OpCode::ForBufElements);
                 }
+                // `my @b := Buf.new(1, 2); $_++ for @b`
+                if cells.is_none() && matches!(normalized_iterable.peel_parens(), Expr::ArrayVar(_))
+                {
+                    self.code
+                        .emit(OpCode::HeldCells(crate::opcode::HeldCells::Buf));
+                }
             }
             // `for $obj.attr <-> $v { $v = ... }` / `for $obj."$name"() { $_ = ... }`
             // alias the attribute's own container, exactly as `my $c :=
@@ -1490,7 +1496,10 @@ impl Compiler {
                     .emit(OpCode::TagContainerRef(name_idx, source_slot));
             }
         } else {
+            self.for_modifier_call = is_statement_modifier
+                && matches!(&loop_body[..], [Stmt::Expr(Expr::CallOn { .. })]);
             self.compile_scope_restored_loop_body(&loop_body, body, is_statement_modifier);
+            self.for_modifier_call = false;
         }
         match block_magic_shadowed {
             Some(Some(previous)) => {

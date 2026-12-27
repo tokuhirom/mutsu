@@ -61,11 +61,11 @@ impl Interpreter {
     pub(super) fn write_back_quanthash_value_item(
         &mut self,
         source: &str,
-        param_name: &Option<String>,
+        param_name: Option<&str>,
         idx: usize,
         hash_keys: &Option<Vec<String>>,
     ) -> Result<(), RuntimeError> {
-        let loop_var = param_name.as_deref().unwrap_or("_");
+        let loop_var = param_name.unwrap_or("_");
         let Some(current) = self.env().get(loop_var).cloned() else {
             return Ok(());
         };
@@ -88,7 +88,7 @@ impl Interpreter {
         &mut self,
         source: &str,
         rw_param_names: &[String],
-        param_name: &Option<String>,
+        param_name: Option<&str>,
         idx: usize,
         batch: Option<&Value>,
         hash_keys: &Option<Vec<String>>,
@@ -131,7 +131,7 @@ impl Interpreter {
             let var = rw_param_names
                 .first()
                 .map(String::as_str)
-                .or(param_name.as_deref())
+                .or(param_name)
                 .unwrap_or("_");
             let Some(value) = self.env().get(var).cloned() else {
                 return Ok(());
@@ -155,11 +155,11 @@ impl Interpreter {
         &mut self,
         code: &CompiledCode,
         source: &str,
-        param_name: &Option<String>,
+        param_name: Option<&str>,
         idx: usize,
         hash_keys: &Option<Vec<String>>,
     ) {
-        let loop_var = param_name.as_deref().unwrap_or("_");
+        let loop_var = param_name.unwrap_or("_");
         let Some(current) = self.env().get(loop_var).cloned() else {
             return;
         };
@@ -218,7 +218,7 @@ impl Interpreter {
         &mut self,
         code: &CompiledCode,
         spec: &crate::opcode::ForLoopSpec,
-        param_name: &Option<String>,
+        param_name: Option<&str>,
         idx: usize,
         arity: usize,
         item: Option<&Value>,
@@ -292,13 +292,13 @@ impl Interpreter {
         code: &CompiledCode,
         source_var_names: &[String],
         source_var_locals: &[Option<u32>],
-        param_name: &Option<String>,
+        param_name: Option<&str>,
         idx: usize,
     ) {
         if source_var_names.is_empty() || idx >= source_var_names.len() {
             return;
         }
-        let var_name = param_name.as_deref().unwrap_or("_");
+        let var_name = param_name.unwrap_or("_");
         let Some(current_val) = self.env().get(var_name).cloned() else {
             return;
         };
@@ -353,7 +353,7 @@ impl Interpreter {
         &mut self,
         code: &CompiledCode,
         source_var: &Option<String>,
-        param_name: &Option<String>,
+        param_name: Option<&str>,
         rw_param_names: &[String],
         idx: usize,
         arity: usize,
@@ -418,7 +418,7 @@ impl Interpreter {
                     }
                 } else if !kv_mode {
                     // %hash.values -> $val is rw: positional writeback using pre-captured key order
-                    let var_name = param_name.as_deref().unwrap_or("_");
+                    let var_name = param_name.unwrap_or("_");
                     if let Some(keys) = hash_keys
                         && let Some(val) = self.env().get(var_name).cloned()
                         && let Some(hash_items) = source_val.as_ref().and_then(|v| {
@@ -486,7 +486,7 @@ impl Interpreter {
                 self.write_back_container_source(code, source, None, &source_val, updated_value);
             } else {
                 // Single-param rw: read the named param (or $_) and write back
-                let var_name = param_name.as_deref().unwrap_or("_");
+                let var_name = param_name.unwrap_or("_");
                 let Some(current_val) = self.env().get(var_name).cloned() else {
                     return;
                 };
@@ -564,7 +564,7 @@ impl Interpreter {
                 }
                 return;
             }
-            let var_name = param_name.as_deref().unwrap_or("_");
+            let var_name = param_name.unwrap_or("_");
             let Some(current_val) = self.env().get(var_name).cloned() else {
                 return;
             };

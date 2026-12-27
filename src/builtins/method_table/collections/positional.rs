@@ -266,6 +266,14 @@ fn at_pos_interp(
 /// `.AT-POS($pos)` of a list or a Range.
 // Cost: see [`at_pos_of`].
 pub(crate) fn at_pos(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+    // A shaped array has bounds.
+    if let Some(refused) = crate::runtime::methods_array_pos_rows::array_pos_late(
+        target,
+        crate::runtime::methods_array_pos_rows::ArrayPosMethod::At,
+        args,
+    ) {
+        return Some(refused);
+    }
     match at_pos_index(&args[0]) {
         Ok(idx) => at_pos_of(target, idx),
         Err(answer) => answer,

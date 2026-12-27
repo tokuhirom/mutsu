@@ -138,6 +138,8 @@ impl Interpreter {
     /// answering the op to continue at.
     // Cost: O(k * t) for a copy run, k = codepoints copied, t = tests per
     // codepoint; O(k) for a scan, k = codepoints scanned.
+    // Out of line: inlined into the op loop, it costs every op registers (#24457).
+    #[inline(never)]
     pub(super) fn trir_loop_op(
         &mut self,
         ops: &[TrOp],

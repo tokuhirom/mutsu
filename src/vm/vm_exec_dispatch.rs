@@ -62,7 +62,11 @@ impl Interpreter {
                     .iter()
                     .any(|p| *p == crate::sym!("Exception")) =>
             {
-                Value::str(format!("Died with undefined {}", class.as_str()))
+                Value::str(format!(
+                    "{} with undefined {}",
+                    if is_fail { "Failed" } else { "Died" },
+                    class.as_str()
+                ))
             }
             _ => value,
         };
@@ -6119,6 +6123,17 @@ impl Interpreter {
                     *ip += 1;
                     return Ok(());
                 }
+                // Nor does an array with a shape take it.
+                let held = self
+                    .find_local_slot(code, name)
+                    .map(|slot| self.locals[slot].clone())
+                    .or_else(|| self.get_env_with_main_alias(name));
+                if held.is_some_and(|held| {
+                    held.with_deref(crate::runtime::utils::shaped_array_shape)
+                        .is_some()
+                }) {
+                    crate::vm::vm_var_assign_ops::shaped_store_source(Value::slip(Vec::new()))?;
+                }
                 if let Some(val) = self.get_env_with_main_alias(name) {
                     match val.view() {
                         ValueView::Array(arc, _) => {
@@ -8643,6 +8658,11 @@ impl Interpreter {
                 *ip += 1;
             }
             // Cost: O(1).
+            OpCode::KeepLocalCell(idx) => {
+                self.exec_keep_local_cell_op(*idx);
+                *ip += 1;
+            }
+            // Cost: O(1).
             OpCode::GetLocalDeferred(idx) => {
                 self.exec_get_local_deferred_op(code, *idx, *ip)?;
                 *ip += 1;
@@ -8835,7 +8855,7 @@ impl Interpreter {
                 // `Nil` and the Failure of a variable that is not dynamic are
                 // no variable's value.
                 let read = self.stack.last().is_some_and(|value| {
-                    !value.is_nil() && crate::vm::vm_var_ops::throw_if_failure(value).is_ok()
+                    !value.is_nil() && !crate::builtins::method_table::failure::is_failure(value)
                 });
                 if read && let Some(cell) = loan_env!(self, caller_var_cell(name, depth, *outward))
                 {

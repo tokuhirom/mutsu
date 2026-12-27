@@ -262,6 +262,16 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         let right = self.stack.pop().unwrap_or(Value::NIL);
         let left = self.stack.pop().unwrap_or(Value::NIL);
+        // A multi-dimensional array is the list of its leaves.
+        let (left, right) = if assigning {
+            (left, right)
+        } else {
+            let leaves = |side: Value| {
+                side.with_deref(crate::value::shaped_array::shaped_array_leaves_list)
+                    .unwrap_or(side)
+            };
+            (leaves(left), leaves(right))
+        };
         // The inner operator was interned by the compiler, so `as_str` is the
         // interner's own `&'static str` and this allocates nothing. Its shape
         // is decoded ONCE here: `hyper_op_pair` recurses per element (and per

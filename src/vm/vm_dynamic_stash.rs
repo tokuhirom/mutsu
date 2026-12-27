@@ -235,7 +235,7 @@ impl Interpreter {
         let Some(name) = key.strip_prefix('$') else {
             return Some(found);
         };
-        if crate::vm::vm_var_ops::throw_if_failure(&found).is_err() || found.is_container_ref() {
+        if crate::builtins::method_table::failure::is_failure(&found) || found.is_container_ref() {
             return Some(found);
         }
         let Some(slot) = self.find_local_slot(code, name) else {

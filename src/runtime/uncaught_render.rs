@@ -15,7 +15,7 @@
 //! when it declines.
 
 use super::Interpreter;
-use crate::value::RuntimeError;
+use crate::value::{RuntimeError, ValueView};
 
 /// The separator [`crate::Interpreter::attach_backtrace_to_error`] uses to join
 /// a `Failure`'s fail-site backtrace to the site where *using* it finally
@@ -40,6 +40,14 @@ impl Interpreter {
             return None;
         }
         let exception = (**err.exception.as_ref()?).clone();
+        if let ValueView::Mixin(_, mixins) = exception.view()
+            && super::methods_mixin_role_deferral::mixin_composes_role(
+                mixins,
+                super::builtins_control_flow::WITHOUT_BACKTRACE_ROLE,
+            )
+        {
+            return Some(self.exception_message_or_died_with(&exception));
+        }
         let mut text = self.render_gist_value(&exception).ok()?;
         // An error surfaced from an unhandled Failure renders both stacks,
         // unless the gist already ends with the throw site's frames (a

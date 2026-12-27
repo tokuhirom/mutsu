@@ -8,6 +8,14 @@ use crate::ast::Expr;
 use super::helpers::literal_str;
 use super::interp_helpers::{try_parse_interp_call, try_parse_interp_method_call};
 
+/// Whether `rest` starts with the sigil of an `@::name` / `%::Pkg::name`.
+// Cost: O(1).
+pub(super) fn starts_leading_colon_name(rest: &str) -> bool {
+    rest.strip_prefix(['@', '%'])
+        .and_then(|name| name.strip_prefix("::"))
+        .is_some_and(|name| name.starts_with(crate::parser::helpers::is_raku_identifier_start))
+}
+
 /// Interpolate a contextualizer at the head of `rest`, which starts at its
 /// `@`, `%` or `&` sigil followed by `(` or by a sigiled variable. The operand is parsed by the same
 /// term parsers an ordinary expression uses, so `"@(1..2)[]"` builds the
@@ -29,6 +37,8 @@ where
         [b'%', b'(', ..] => container::percent_hash_literal(rest)
             .or_else(|_| container::hash_context_paren_expr(rest)),
         [b'&', b'(', ..] => var::code_var(rest),
+        [b'@', b':', ..] if starts_leading_colon_name(rest) => var::array_var(rest),
+        [b'%', b':', ..] if starts_leading_colon_name(rest) => var::hash_var(rest),
         [sigil, ..] if super::interp_item_context::starts_item_context(rest) => match sigil {
             b'@' => var::array_var(rest),
             b'%' => var::hash_var(rest),

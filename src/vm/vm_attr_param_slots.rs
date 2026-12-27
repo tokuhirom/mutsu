@@ -387,15 +387,19 @@ fn store_into_attr_hash(
     }
     // A slurpy hash's bare values, and an element some variable is bound to:
     // the attribute stores the values, in containers of its own.
-    let owned = match bound.view() {
-        ValueView::Hash(data)
-            if data.bare_values || data.map.values().any(Value::is_container_ref) =>
-        {
-            bound.detached_container_copy()
-        }
-        _ => None,
-    };
-    let bound = owned.as_ref().unwrap_or(bound);
+    if let ValueView::Hash(data) = bound.view()
+        && (data.bare_values || data.map.values().any(Value::is_container_ref))
+        && let Some(copy) = bound.detached_container_copy()
+    {
+        return if data.declared_type.as_deref() == Some("Map") {
+            store_into_attr_hash(old_gc, Some(&copy))
+        } else {
+            // Nobody else holds the copy: its entries move (#23466).
+            Some(crate::vm::vm_var_assign_ops::hash_inplace_refill(
+                old_gc, copy,
+            ))
+        };
+    }
     let ValueView::Hash(new_gc) = bound.view() else {
         return None;
     };
