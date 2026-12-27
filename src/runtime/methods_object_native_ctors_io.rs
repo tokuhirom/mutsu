@@ -252,7 +252,27 @@ impl Interpreter {
     ) -> Option<Result<Value, RuntimeError>> {
         let cn = class_name.resolve();
         if cn == "Instant" && method.replace('-', "_") == "from_posix" {
-            let posix = args.first().cloned().unwrap_or_else(|| Value::int(0));
+            let given: Vec<&Value> = args
+                .iter()
+                .filter(|arg| !arg.is_string_pair_value())
+                .collect();
+            let (posix, prefer_leap_second) = match given.as_slice() {
+                [posix] => ((*posix).clone(), false),
+                [posix, prefer]
+                    if matches!(prefer.deref_container().view(), ValueView::Bool(_)) =>
+                {
+                    ((*posix).clone(), prefer.truthy())
+                }
+                _ => {
+                    return Some(Err(
+                        super::methods_signature_errors::builtin_method_no_match(
+                            &Value::package(class_name),
+                            "from-posix",
+                            args,
+                        ),
+                    ));
+                }
+            };
             // `Instant.from-posix("abc")` numifies its argument, so a string
             // that is no number dies with X::Str::Numeric (App::RaCoCo's
             // index reader relies on that to skip a bad timestamp).
@@ -274,10 +294,7 @@ impl Interpreter {
             let mut attrs = HashMap::new();
             attrs.insert(
                 "value".to_string(),
-                crate::builtins::arith::posix_to_tai(
-                    &posix,
-                    args.get(1).is_some_and(Value::truthy),
-                ),
+                crate::builtins::arith::posix_to_tai(&posix, prefer_leap_second),
             );
             return Some(Ok(Value::make_instance(crate::sym!("Instant"), attrs)));
         }

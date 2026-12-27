@@ -96,6 +96,20 @@ pub fn deitemize_flat_operand(v: &Value) -> Value {
     }
 }
 
+/// Whether [`flat_val`] keeps the list `value` as one element because it is
+/// itemized.
+// Cost: O(1).
+fn stays_one_element(value: &Value) -> bool {
+    match value.view() {
+        ValueView::Array(_, kind) => kind.is_itemized() && kind != ArrayKind::ItemShaped,
+        ValueView::Seq(body) => matches!(
+            body.view(),
+            crate::value::SeqView::ItemSeq | crate::value::SeqView::ItemList
+        ),
+        _ => false,
+    }
+}
+
 pub fn flat_val(v: &Value, out: &mut Vec<Value>, flatten_arrays: bool) {
     match v.view() {
         // A list consumer observes the cell's value, but its result still
@@ -103,7 +117,10 @@ pub fn flat_val(v: &Value, out: &mut Vec<Value>, flatten_arrays: bool) {
         // Descend only when the value itself is a flattenable child.
         ValueView::ContainerRef(_) => {
             let inner = v.deref_container();
+            // An itemized list is one element, so its container is handed on
+            // too: `$_ = 5 for flat @a[0], @a[1]` with an Array in `@a[0]`.
             if flatten_arrays
+                && !stays_one_element(&inner)
                 && matches!(
                     inner.view(),
                     ValueView::Slip(_)
