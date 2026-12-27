@@ -406,6 +406,11 @@ pub fn refuse_negated_declared(input: &str) -> Result<(), PError> {
     if super::parse_custom_infix_word(input).is_some_and(|(name, _)| is_user_defined_infix(&name)) {
         return Ok(());
     }
+    if let Some(declared) = input.strip_prefix('!')
+        && let Some((name, len)) = super::parse_custom_infix_word(declared)
+    {
+        super::custom_infix::refuse_missing_level(&name, &declared[len..])?;
+    }
     match input.strip_prefix('!').and_then(not_iffy_declared) {
         Some((op, dba)) => Err(cannot_meta_because(
             "negate",

@@ -145,6 +145,23 @@ pub(crate) fn capture_element(item: &Value) -> Value {
     item.deref_container().descalarize().clone()
 }
 
+/// The containers of `target`'s elements, which its Capture shares
+/// (`@a.Capture[0] = 5` writes `@a`). `None` for a List, whose elements are
+/// what they are, and for an array of native elements, which are in none.
+// Cost: O(e), e = elements.
+pub(crate) fn captured_cells(target: &Value) -> Option<Vec<Value>> {
+    let ValueView::Array(data, _) = target.view() else {
+        return None;
+    };
+    let native = data
+        .value_type
+        .as_deref()
+        .is_some_and(crate::native_types::is_native_type_name);
+    (!native)
+        .then(|| crate::Interpreter::array_element_cells(target))
+        .flatten()
+}
+
 /// Convert a value to a Capture.
 /// Whether `.Capture` on this List/Array/Seq/Slip must name a `Pair` whose key
 /// is not a `Str` through that key's own `.Str` (a custom class's `method
@@ -263,15 +280,25 @@ pub(crate) fn value_to_capture(target: &Value) -> Result<Value, RuntimeError> {
         // stringification (raku: `("42" => 70, :42a).Capture` on an object
         // hash is `\(:42(70), :a(42))`).
         ValueView::Hash(map) => {
+            // The named arguments are the entries' containers; the values of a
+            // `Map` are in none.
+            let cells = (!map.bare_values && !target.is_immutable_map())
+                .then(|| target.hash_element_cells(|key, cell| (key.to_string(), cell)))
+                .flatten()
+                .unwrap_or_else(|| {
+                    map.iter()
+                        .map(|(key, value)| (key.clone(), value.clone()))
+                        .collect()
+                });
             let typed = map.has_typed_keys();
             let mut named = ValueMap::default();
-            for (k, v) in map.iter() {
+            for (key, value) in cells {
                 let name = if typed {
-                    map.typed_key(k).to_string_value()
+                    map.typed_key(&key).to_string_value()
                 } else {
-                    k.clone()
+                    key
                 };
-                named.insert(name, v.clone());
+                named.insert(name, value);
             }
             Ok(Value::capture(vec![], named))
         }
@@ -281,7 +308,10 @@ pub(crate) fn value_to_capture(target: &Value) -> Result<Value, RuntimeError> {
             "List",
         )),
         // Array/List.Capture → positional args, with Pair values becoming named
-        ValueView::Array(items, ..) => Ok(items_to_capture_value(&items)),
+        ValueView::Array(items, ..) => Ok(match captured_cells(target) {
+            Some(cells) => items_to_capture_value(&cells),
+            None => items_to_capture_value(&items),
+        }),
         ValueView::Seq(items) => Ok(items_to_capture_value(&items)),
         ValueView::Slip(items) => Ok(items_to_capture_value(&items)),
         ValueView::LazyList(ll) => {

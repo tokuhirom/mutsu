@@ -30,6 +30,7 @@ pub use env_free_decl_slots::{
     ENV_FREE_DECL_STAGING,
 };
 mod fixed_container_locals;
+pub mod int_leaf;
 #[cfg(feature = "jit")]
 pub mod kernel_slot;
 pub mod leaf_closure;
@@ -3867,6 +3868,12 @@ pub enum OpCode {
         end: u32,
         keep_receiver: bool,
     },
+    /// Run `ip+1 .. body_end`, the body of a block of 6.e that uses the match
+    /// state, with a `$/` of its own (#24984). With `topic`, the value of `$_`
+    /// is on the stack, and the new `$/` starts as that when it is a `Match`;
+    /// otherwise it starts as the `$/` around the block.
+    // Cost: O(c) plus the body, c = capture-shaped symbols interned so far.
+    OwnMatchVar { body_end: u32, topic: bool },
     /// Drop the `state` variables initialized in `ip+1 .. body_end` from the
     /// state store, so their declarations re-run their initializers.
     ///
@@ -8950,6 +8957,9 @@ pub struct CompiledCode {
     /// from 6.d on such an access is `X::Caller::NotDynamic` (#18988).
     /// Stamped by the compiler; false for a chunk built outside a compile.
     pub caller_topic_dynamic: bool,
+    /// Whether every block of the chunk has a `$/` of its own and the methods
+    /// that match leave the caller's alone (6.e, `OpCode::OwnMatchVar`).
+    pub blocks_own_match_var: bool,
     /// Whether a `CX::Succeed` raised inside this code (an explicit `succeed`,
     /// directly or from a routine it calls) unwinds PAST its call boundary.
     ///
@@ -11251,6 +11261,7 @@ impl CompiledCode {
             param_type_cache: Default::default(),
             fatalize_calls: false,
             caller_topic_dynamic: false,
+            blocks_own_match_var: false,
             succeed_passes_through: false,
             reads_topic: false,
             uses_routine_state: false,
@@ -16500,6 +16511,14 @@ impl CompiledCode {
     }
 
     pub fn emit(&mut self, op: OpCode) -> usize {
+        if self.sets_foreign_match_var(&op) {
+            // The op's region is that one call.
+            let body_end = self.ops.len() as u32 + 2;
+            self.emit(OpCode::OwnMatchVar {
+                body_end,
+                topic: false,
+            });
+        }
         if matches!(op, OpCode::OnceExpr { .. } | OpCode::FirstPhaser { .. }) {
             self.has_once = true;
         }
@@ -16960,6 +16979,15 @@ impl CompiledCode {
         match &mut self.ops[idx] {
             OpCode::BlockLocalScope { body_end, .. } => *body_end = target,
             _ => panic!("patch_block_local_body_end on non-BlockLocalScope opcode"),
+        }
+    }
+
+    /// Set where the body of the `OwnMatchVar` at `idx` ends.
+    // Cost: O(1).
+    pub fn patch_own_match_var_body_end(&mut self, idx: usize) {
+        let target = self.ops.len() as u32;
+        if let Some(OpCode::OwnMatchVar { body_end, .. }) = self.ops.get_mut(idx) {
+            *body_end = target;
         }
     }
 
@@ -18736,6 +18764,12 @@ impl FastParamCheck {
     // Cost: O(1).
     pub fn plain_named_sigil(pd: &ParamDef) -> Option<char> {
         Self::plain_sigil(pd).filter(|_| pd.named && !pd.named_alias && pd.no_traits())
+    }
+
+    /// Is `pd` a required positional `&x`, plain in every other respect?
+    // Cost: O(1).
+    pub fn is_plain_code(pd: &ParamDef) -> bool {
+        !pd.named && pd.default.is_none() && pd.no_traits() && Self::plain_sigil(pd) == Some('&')
     }
 
     /// The sigil of an `@x`/`%x`/`&x` parameter that is plain but for its

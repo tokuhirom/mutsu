@@ -188,6 +188,8 @@ pub fn lower_expression(node: Assign) -> Expr {
                 ),
             }
         }
+        // `sub { } = 3`: a code object, which is not called.
+        code @ Expr::AnonSub { .. } => super::literal_assign_ro_expr(code, source),
         // `-$x = 5`, `c ?? $a !! $b = 1`, `$<c> = $0`, `($a || $b) = 1`,
         // `(my $v) = 1, 2`: write through the expression's result. But
         // `(my $c := @b) = 1, 2`: a binding answers the container it bound,
