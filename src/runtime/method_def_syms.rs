@@ -30,6 +30,8 @@ pub(crate) struct MethodDefSyms {
     param_nominals: OnceLock<Box<[Option<Symbol>]>>,
     source_file: OnceLock<Option<Symbol>>,
     named_fast: OnceLock<Box<[Option<NamedFast>]>>,
+    /// Memo of [`super::MethodDef::plain_named_fast`].
+    plain_named: OnceLock<Box<[bool]>>,
     /// Memo of [`super::MethodDef::attributive_fill`].
     attributive_fills: OnceLock<Box<[Option<AttributiveFill>]>>,
     /// Each parameter's attribute base name, interned, for an attributive
@@ -262,6 +264,25 @@ impl super::MethodDef {
             })
             .get(i)
             .and_then(Option::as_ref)
+    }
+
+    /// [`named_fast`](Self::named_fast) for a parameter one argument key
+    /// alone binds, its own name: a plain `:$x`, not a named alias. The plan
+    /// then decides an argument by comparing that name.
+    // Cost: O(1) after the first call; O(p) once, p = number of parameters.
+    #[inline]
+    pub(crate) fn plain_named_fast(&self, i: usize) -> Option<&NamedFast> {
+        let plan = self.named_fast(i)?;
+        let plain = self.syms.plain_named.get_or_init(|| {
+            self.param_defs
+                .iter()
+                .map(|pd| {
+                    pd.sub_signature.is_none()
+                        && crate::vm::vm_named_param_keys::named_param_key(pd) == Some(&*pd.name)
+                })
+                .collect()
+        });
+        plain.get(i).copied().unwrap_or(false).then_some(plan)
     }
 
     /// What the attributive `param_defs[i]` stores when omitted, when its
