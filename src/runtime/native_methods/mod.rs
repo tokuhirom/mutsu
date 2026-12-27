@@ -92,7 +92,7 @@ pub(in crate::runtime) use state::{
 // Supplier registry accessors driven by the VM-side react/supply loop.
 pub(crate) use state::{
     PromiseCombinator, TapSetupHold, collect_supplier_values, next_supplier_id,
-    supplier_add_setup_hold, supplier_awaits_delivery,
+    supplier_add_setup_hold, supplier_awaits_delivery, supplier_keep_until_subscribed,
     unless_supplier_done,
     supplier_done, supplier_quit, supplier_register_promise, supplier_remove_setup_hold,
     supplier_sink_register, supplier_sink_unregister, supplier_sinks_register_batch,

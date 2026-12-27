@@ -57,6 +57,13 @@ impl Interpreter {
             .map(|(k, v)| (k.to_string(), v.clone()))
             .collect();
         handle.insert("close_supplier_id".to_string(), Value::int(out_sid as i64));
+        // The recipe's own `.on-close` callbacks run after those below it.
+        if let Some(callbacks) = attributes.get("on_close_callbacks") {
+            handle.insert(
+                crate::runtime::native_ctor::TAP_ON_CLOSE.to_string(),
+                callbacks.clone(),
+            );
+        }
         Ok(Value::make_instance(class_name, handle))
     }
 
@@ -75,25 +82,34 @@ impl Interpreter {
         recipe: &Value,
         for_react: bool,
     ) -> Result<Value, RuntimeError> {
-        use crate::runtime::native_methods::{native_method_shim, next_supplier_id};
+        use crate::runtime::native_methods::{
+            native_method_shim, next_supplier_id, supplier_keep_until_subscribed,
+        };
         let out_sid = next_supplier_id();
+        if for_react {
+            supplier_keep_until_subscribed(out_sid);
+        }
         let tap = self.tap_supply_into(recipe, out_sid)?;
         let mut attrs = HashMap::new();
         attrs.insert("values".to_string(), Value::array(Vec::new()));
         attrs.insert("taps".to_string(), Value::array(Vec::new()));
         attrs.insert("supplier_id".to_string(), Value::int(out_sid as i64));
-        attrs.insert("live".to_string(), Value::truth(live_recipe_is_live(recipe)));
+        // A react subscribes to the instance as to any live supplier.
+        attrs.insert("live".to_string(), Value::truth(for_react || live_recipe_is_live(recipe)));
         // What a preserving root replays to the recipe's tap is the backlog
-        // of this instance too, until the react subscribes.
+        // of this instance too, until the react subscribes; so is what an
+        // event channel had ready.
         if for_react
-            && live_recipe_root(recipe).is_some_and(|root| root.contains_key("preserving"))
+            && (recipe_reads_channel(recipe)
+                || live_recipe_root(recipe).is_some_and(|root| root.contains_key("preserving")))
         {
             attrs.insert("preserving".to_string(), Value::TRUE);
         }
-        attrs.insert(
-            "on_close_callbacks".to_string(),
-            Value::array(vec![native_method_shim(tap, "close", false)]),
-        );
+        let mut closers = vec![native_method_shim(tap, "close", false)];
+        if let ValueView::Instance { attributes, .. } = recipe.view() {
+            closers.extend(Self::extract_supply_on_close_callbacks(&attributes.as_map()));
+        }
+        attrs.insert("on_close_callbacks".to_string(), Value::array(closers));
         Ok(Value::make_instance(crate::sym!("Supply"), attrs))
     }
 
@@ -126,12 +142,13 @@ impl Interpreter {
 
 }
 
-/// Whether the live per-tap recipe `supply` ultimately taps the output of a
-/// `Proc::Async`, which it must do before the process starts.
+/// Whether the live per-tap recipe `supply` ultimately reads an event channel:
+/// the output of a `Proc::Async`, which it must tap before the process starts,
+/// a socket's or a timer's.
 // Cost: O(d), d = stages in the recipe.
-pub(crate) fn recipe_reads_proc(supply: &Value) -> bool {
+pub(crate) fn recipe_reads_channel(supply: &Value) -> bool {
     live_recipe_root(supply)
-        .is_some_and(|root| crate::runtime::Interpreter::is_proc_stream(&root))
+        .is_some_and(|root| crate::runtime::Interpreter::reads_event_channel(&root))
 }
 
 /// The attributes of the source a live per-tap recipe ultimately taps.
@@ -196,9 +213,9 @@ pub(crate) fn sole_supply(args: &[Value]) -> Option<Value> {
 
 /// `merge` / `zip` / `zip-latest` (`kind`) over `sources` plus the
 /// named `:with` / `:initial` in `args`, as a per-tap recipe
-/// (ADR-18443), when a source is live, a recipe or, for `merge`, on demand, and none is backed by a
-/// native event channel (those keep their pump), but for the output of a
-/// `Proc::Async`. `None` otherwise, and for anything but Supply instances, which the eager paths report.
+/// (ADR-18443), when a source is live, a recipe, backed by a native event
+/// channel or, for `merge`, on demand. `None` otherwise, and for anything but
+/// Supply instances, which the eager paths report.
 // Cost: O(n), n = the arguments.
 pub(crate) fn multi_source_recipe(kind: &str, args: &[Value]) -> Option<Value> {
     let mut flat = Vec::with_capacity(args.len());
@@ -229,9 +246,8 @@ pub(crate) fn multi_source_recipe(kind: &str, args: &[Value]) -> Option<Value> {
             return None;
         };
         let attrs = attributes.as_map();
-        if !crate::runtime::Interpreter::is_proc_stream(&attrs)
-            && (crate::runtime::Interpreter::is_channel_backed_source(&attrs)
-                || attrs.contains_key("supply_id"))
+        if !crate::runtime::Interpreter::reads_event_channel(&attrs)
+            && attrs.contains_key("supply_id")
         {
             return None;
         }

@@ -553,7 +553,7 @@ impl Interpreter {
                             .last()
                             .is_some_and(|f| {
                                 f.is_react
-                                    || crate::runtime::supply_live_recipe::recipe_reads_proc(&supply_val)
+                                    || crate::runtime::supply_live_recipe::recipe_reads_channel(&supply_val)
                             }) =>
                 {
                     self.instantiate_live_recipe(&supply_val, true)?

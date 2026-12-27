@@ -615,9 +615,9 @@ impl Interpreter {
                 // yet) materialized `values`, which is right for the
                 // materialized-Supply case but wrong here: see
                 // `todo/tickets/head-on-a-channel-backed-supply-drops-every-value.md`.
-                let is_proc_stream = Self::is_proc_stream(attributes);
+                let reads_channel = Self::reads_event_channel(attributes);
                 let has_channel = !has_supplier
-                    && !is_proc_stream
+                    && !reads_channel
                     && (attributes.get("supply_id").is_some()
                         || attributes.get("parent_supply_id").is_some());
                 // An on-demand source (`supply { ... }`) is tapped per tap of
@@ -625,7 +625,7 @@ impl Interpreter {
                 // may never finish.
                 if !has_supplier
                     && !has_channel
-                    && (is_proc_stream || attributes.contains_key("on_demand_callback"))
+                    && (reads_channel || attributes.contains_key("on_demand_callback"))
                     && let Some(count) = match args.first().map(Value::view) {
                         None => Some(1),
                         Some(ValueView::Int(n)) => Some(n.max(0) as usize),
@@ -634,7 +634,7 @@ impl Interpreter {
                         _ => None,
                     }
                 {
-                    let is_recipe = is_proc_stream || attributes.contains_key(Self::LIVE_RECIPE_KEY);
+                    let is_recipe = reads_channel || attributes.contains_key(Self::LIVE_RECIPE_KEY);
                     let attrs_map: ValueMap = attributes.into();
                     let source = Value::make_instance(crate::sym!("Supply"), attrs_map);
                     let head = Self::make_on_demand_head_supply(source, count);

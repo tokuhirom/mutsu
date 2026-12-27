@@ -207,7 +207,11 @@ impl Interpreter {
         if let ValueView::Instance { class_name, .. } = v.view()
             && crate::value::supply_class::is_supply_class(class_name)
         {
-            return self.call_method_with_values(v, "Promise", vec![]);
+            // The arguments of the `await` are not those of the calls that tap
+            // the supply.
+            return self.without_pending_call_arg_sources(|this| {
+                this.call_method_with_values(v, "Promise", vec![])
+            });
         }
         let native_await_target = matches!(v.view(), ValueView::Promise(_) | ValueView::Channel(_))
             || matches!(

@@ -358,7 +358,7 @@ impl Interpreter {
                                 whenever_id,
                                 receiver: Some(rx),
                                 close_callbacks: Self::extract_supply_on_close_callbacks(
-                                    &(attributes).as_map(),
+                                    &supply_attrs,
                                 ),
                                 last_callbacks,
                                 quit_callbacks,

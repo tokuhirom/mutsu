@@ -60,6 +60,20 @@ impl Interpreter {
                 .is_some_and(|id| id > 0 && crate::runtime::native_methods::has_supply_channel(id as u64))
     }
 
+    /// Whether `attributes` is a [`Self::is_channel_backed_source`], or a view
+    /// of one that reads its parent's channel (`.head(N)`, `.lines`).
+    // Cost: O(1).
+    pub(crate) fn reads_event_channel(attributes: &AttrMap) -> bool {
+        Self::is_channel_backed_source(attributes)
+            || !attributes.contains_key("supplier_id")
+                && attributes
+                    .get("parent_supply_id")
+                    .and_then(Value::as_int)
+                    .is_some_and(|id| {
+                        id > 0 && crate::runtime::native_methods::has_supply_channel(id as u64)
+                    })
+    }
+
     /// A `whenever` over `map`/`grep`/`do`/`reduce` stages stacked on a
     /// `Proc::Async` output stream. The react drive loop reads the stream's
     /// channel itself, so the stages are folded into the subscription's
@@ -76,6 +90,9 @@ impl Interpreter {
     ) -> Option<(AttrMap, Value, Vec<Value>)> {
         let mut stages = Vec::new();
         let mut cur = attrs.clone();
+        // The `.on-close` callbacks of every stage: closing the subscription
+        // closes them all, the source first.
+        let mut closers = Self::extract_supply_on_close_callbacks(&cur);
         while let Some(source) = cur.get("derive_source").cloned() {
             let mode = cur.get("derive_mode")?.to_string_value();
             if !matches!(mode.as_str(), "map" | "grep" | "do" | "reduce") {
@@ -86,6 +103,10 @@ impl Interpreter {
                 return None;
             };
             cur = attributes.as_map().clone();
+            closers.splice(0..0, Self::extract_supply_on_close_callbacks(&cur));
+        }
+        if !closers.is_empty() {
+            cur.insert("on_close_callbacks".to_string(), Value::array(closers));
         }
         // The root is a stream the react drive loop reads itself: a
         // `Proc::Async` output, or a Supply owning an event channel
@@ -93,13 +114,7 @@ impl Interpreter {
         // parent's channel, #21808). Run as an on-demand body instead, the
         // stage tapped the stream and returned at once, which the react took
         // for the supply's end.
-        let reads_parent_channel = cur
-            .get("parent_supply_id")
-            .and_then(Value::as_int)
-            .is_some_and(|id| id > 0 && crate::runtime::native_methods::has_supply_channel(id as u64));
-        if stages.is_empty()
-            || !(Self::is_channel_backed_source(&cur) || reads_parent_channel)
-        {
+        if stages.is_empty() || !Self::reads_event_channel(&cur) {
             return None;
         }
         let mut next = callback;
@@ -177,11 +192,12 @@ impl Interpreter {
     /// a plain one, a `Supplier::Preserving` one (each tap of the stage taps
     /// it, so its first one replays the backlog) or a `schedule-on` one --
     /// but not a shared on-demand one or one carrying seeded values, which
-    /// keep their eager stage for now. An output stream of a `Proc::Async` is
-    /// such a source too: it feeds the taps it has while the process runs.
+    /// keep their eager stage for now. A supply that reads an event channel is
+    /// such a source too: an output stream of a `Proc::Async`, what a socket
+    /// receives, `Supply.interval`.
     // Cost: O(1).
     pub(in crate::runtime) fn stage_is_live_recipe(attributes: &AttrMap) -> bool {
-        if attributes.contains_key(Self::LIVE_RECIPE_KEY) || Self::is_proc_stream(attributes) {
+        if attributes.contains_key(Self::LIVE_RECIPE_KEY) || Self::reads_event_channel(attributes) {
             return true;
         }
         let seeded = !attributes.get("live").is_some_and(Value::truthy)
