@@ -170,7 +170,11 @@ impl RotorState {
             return Ok(None);
         }
         // Detect a non-advancing full cycle at each cycle boundary.
-        if self.spec_idx > 0 && self.spec_idx.is_multiple_of(self.specs.len()) {
+        // The counts of a range are a round of their own.
+        if self.spec_idx > 0
+            && self.range_sub_idx == 0
+            && self.spec_idx.is_multiple_of(self.specs.len())
+        {
             let used = self.window.used();
             if used == self.cycle_start_pos {
                 self.done = true;

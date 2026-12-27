@@ -284,6 +284,9 @@ pub(super) fn cmp_values(left: &Value, right: &Value) -> std::cmp::Ordering {
     }
     // So is a Range held in a `$` variable (#23704).
     let (left, right) = (left.descalarize(), right.descalarize());
+    if left.shares_elements_with(right) {
+        return std::cmp::Ordering::Equal;
+    }
     // Handle NaN
     if is_nan_value(left) || is_nan_value(right) {
         return left.string_value_cow().cmp(&right.string_value_cow());

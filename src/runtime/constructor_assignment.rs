@@ -90,7 +90,7 @@ impl Interpreter {
                 Some(tc)
                     if attr.sigil == '$' =>
                 {
-                    match self.attr_converted_value(tc, coerced) {
+                    match self.attr_converted_value(&attr.name, tc, coerced) {
                         Ok(value) => value,
                         // Raised when the argument is stored.
                         Err(_) => continue,
@@ -162,7 +162,7 @@ impl Interpreter {
         if sigil == '$'
             && let Some(tc) = attr_type_constraint.as_ref()
         {
-            value = self.attr_converted_value(tc, value)?;
+            value = self.attr_converted_value(key, tc, value)?;
         }
         // An `is Type` container attribute (`has @.a is
         // Buf`) is owned by its DECLARED container type,

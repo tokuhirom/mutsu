@@ -78,6 +78,12 @@ pub(super) fn assign_pos(
                 "0..^Inf",
             )));
         }
+        // Only a subscript calls `*-1` with the number of elements.
+        if matches!(idx.view(), ValueView::Sub(_)) {
+            return Some(Err(
+                crate::runtime::methods_signature_errors::builtin_method_no_match(idx, "Int", &[]),
+            ));
+        }
         return Some(Err(RuntimeError::new(format!(
             "Index out of range. Is: {}, should be in 0..^Inf",
             idx.to_string_value()

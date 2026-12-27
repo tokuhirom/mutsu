@@ -118,12 +118,12 @@ impl Interpreter {
         // candidate in Rakudo's MRO, so it is the last one here, run on the
         // receiver with the override hidden (ADR-11276 slice 4). Without it a
         // deferral out of the override answered Nil.
-        // The receiver is an instance or a built-in value its class wraps (an
-        // `is List` subclass's list); a type object and a role mixin have
-        // their own bases.
+        // The receiver is an instance, a type object or a built-in value its
+        // class wraps (an `is List` subclass's list); a role mixin has its own
+        // bases.
         let builtin_ancestor_override = !matches!(
             invocant.view(),
-            ValueView::Package(_) | ValueView::Mixin(..)
+            ValueView::Mixin(..)
         ) && !crate::runtime::method_dispatch_lazy::invocant_carries_native_storage(&invocant)
             && self.has_user_method(receiver_class, method_name)
             && self.class_reaches_builtin_method(receiver_class, method_name);
@@ -321,7 +321,6 @@ impl Interpreter {
                 dispatch_token,
                 arg_sources: None,
                 in_wrapper: false,
-                lazy_tail: None,
                 exhausted_falls_through: false,
             })
         }
@@ -345,7 +344,6 @@ pub(super) fn empty_method_dispatch_frame(
         dispatch_token,
         arg_sources: None,
         in_wrapper: false,
-        lazy_tail: None,
         exhausted_falls_through: false,
     }
 }

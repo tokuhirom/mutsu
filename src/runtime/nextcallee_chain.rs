@@ -145,7 +145,6 @@ impl Interpreter {
             dispatch_token: self.dispatch.next_dispatch_token(),
             arg_sources: None,
             in_wrapper: false,
-            lazy_tail: None,
             exhausted_falls_through: false,
         };
         let depth = self.dispatch.method_dispatch_stack.len();

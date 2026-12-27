@@ -262,6 +262,32 @@ impl Interpreter {
         if let Some(inside) = crate::builtins::arith::range::exact_in_range(range, val) {
             return inside;
         }
+        // `cmp` has no number for these: they are ordered by their text.
+        if matches!(val.view(), ValueView::Pair(..) | ValueView::ValuePair(..)) || val.is_quanthash()
+        {
+            let (_, _, after_start, before_end) = Self::range_exclusivity(range);
+            let (start, end) = match range.view() {
+                ValueView::Range(a, b)
+                | ValueView::RangeExcl(a, b)
+                | ValueView::RangeExclStart(a, b)
+                | ValueView::RangeExclBoth(a, b) => (Value::int(a), Value::int(b)),
+                _ => range_raw_endpoints(range),
+            };
+            let open = |bound: &Value| {
+                matches!(bound.view(), ValueView::Whatever | ValueView::HyperWhatever)
+                    || matches!(bound.view(), ValueView::Num(end) if end.is_infinite())
+                    || matches!(bound.view(), ValueView::Int(i64::MAX | i64::MIN))
+            };
+            let order = |bound: &Value| match bound.view() {
+                ValueView::Pair(..) | ValueView::ValuePair(..) => {
+                    crate::value::compare::compare_values(val, bound)
+                }
+                _ => val.to_string_value().cmp(&bound.to_string_value()) as i32,
+            };
+            return (open(&start) || order(&start) >= i32::from(after_start))
+                && (open(&end) || order(&end) <= -i32::from(before_end));
+        }
+
         let (r_min, r_max) = Self::range_raw_bounds_f64(range);
         let (_, _, r_es, r_ee) = Self::range_exclusivity(range);
 

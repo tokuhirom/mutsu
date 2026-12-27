@@ -553,13 +553,13 @@ pub(super) fn with_leading_statements(
 
 /// `also is P;` -> `Statement::Also(traits => (Trait::Is(type => P),))`.
 // Cost: O(k), k = length of the parent's spelling.
-pub(super) fn also_is_statement(trait_node: Item) -> RakuAstNode {
+pub(super) fn also_is_statement(traits: Vec<Item>) -> RakuAstNode {
     RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::StatementAlso,
         fields: vec![RakuAstField {
             name: Some("traits"),
-            value: RakuAstFieldValue::List(vec![trait_node]),
+            value: RakuAstFieldValue::List(traits),
         }],
     }
 }
