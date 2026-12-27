@@ -159,6 +159,7 @@ impl Interpreter {
             _ => val,
         };
         let val = val.without_regex_roles();
+        let val = self.with_object_texts(|_| super::regex_object_text::noted_object(val.clone(), true));
         let val = match val.view() {
             ValueView::Regex(_) | ValueView::RegexWithAdverbs(_) => {
                 self.interpolated_regex_value(val)
@@ -216,7 +217,7 @@ impl Interpreter {
                 Some(format!("<{}>", full_name))
             }
             _ => {
-                let text = self.object_as_regex_text(val.clone())?.to_string_value();
+                let text = val.to_string_value();
                 self.admits_regex_source(&text)
                     .then(|| super::regex_code_interp::under_case(text, case))
             }
