@@ -96,12 +96,11 @@ impl Interpreter {
         let frame = &self.dispatch.method_dispatch_stack[frame_idx];
         let receiver_class = frame.receiver_class.clone();
         let invocant = frame.invocant.clone();
+        let role_bindings = self.types.registry().get_role_param_bindings(&receiver_class);
         let mut takers = RankedCandidates::new();
         for (owner, def) in front {
-            // One whose match runs a predicate is asked when its turn comes.
-            if self.types.deferral_match_runs_predicate(def)
-                || self.deferred_method_candidate_binds(&receiver_class, def, args, &invocant)?
-            {
+            // A predicate is asked when the candidate's turn comes.
+            if self.method_joins_chain(&receiver_class, def, args, role_bindings.as_ref(), &invocant)? {
                 takers.push((*owner, std::sync::Arc::clone(def)));
             }
         }

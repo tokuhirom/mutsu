@@ -381,6 +381,63 @@ pub fn nested_regex_literal_len(rest: &[char]) -> Option<usize> {
     None
 }
 
+/// The length of what starts with `ch` in the body of a `<?before …>` when it
+/// has an angle bracket that neither opens nor closes an assertion: `<<`, `>>`,
+/// `<(`, `)>`, a block of code or a `$(…)`. `rest` is the text after `ch`;
+/// `depth` counts the assertions around it, the lookaround included.
+// Cost: O(b), b = the length of the code; O(1) otherwise.
+pub fn angle_metachar_len(
+    ch: char,
+    rest: impl Iterator<Item = char> + Clone,
+    depth: usize,
+    open_parens: &mut usize,
+) -> Option<usize> {
+    let next = rest.clone().next();
+    match ch {
+        '<' if matches!(next, Some('<' | '(')) => Some(2),
+        // Deeper, the second `>` closes the assertion around the first:
+        // `<?before <!before <a>>>`.
+        '>' if depth == 1 && next == Some('>') => Some(2),
+        '(' => {
+            *open_parens += 1;
+            None
+        }
+        ')' if *open_parens > 0 => {
+            *open_parens -= 1;
+            None
+        }
+        ')' if next == Some('>') => Some(2),
+        '{' => code_len(rest, '{', '}').map(|len| len + 1),
+        '$' | '@' if next == Some('(') => code_len(rest.skip(1), '(', ')').map(|len| len + 2),
+        _ => None,
+    }
+}
+
+/// The length of the code in `text` up to and with the `close` that ends it,
+/// its `open` already read. `None` when it has no end.
+// Cost: O(n), n = the length of the code.
+fn code_len(mut text: impl Iterator<Item = char>, open: char, close: char) -> Option<usize> {
+    let (mut depth, mut len, mut quote) = (1usize, 0, None);
+    while let Some(c) = text.next() {
+        len += 1;
+        match c {
+            '\\' => len += usize::from(text.next().is_some()),
+            _ if quote == Some(c) => quote = None,
+            _ if quote.is_some() => {}
+            '\'' | '"' => quote = Some(c),
+            _ if c == open => depth += 1,
+            _ if c == close => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(len);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

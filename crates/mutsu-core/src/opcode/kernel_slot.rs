@@ -422,3 +422,14 @@ pub struct LoopSite {
 pub struct LoopKernelTable {
     pub sites: std::sync::Mutex<Vec<LoopSite>>,
 }
+
+impl LoopKernelTable {
+    /// Whether a kernel of these loops has run and is not waiting after a
+    /// bail.
+    // Cost: O(s), s = loop sites; one lock.
+    pub fn any_ran(&self) -> bool {
+        self.sites
+            .lock()
+            .is_ok_and(|sites| sites.iter().any(|site| site.good > 0 && site.wait == 0))
+    }
+}

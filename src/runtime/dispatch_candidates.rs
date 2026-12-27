@@ -76,8 +76,7 @@ impl Interpreter {
 
     /// The [`MultiRank`] a multi candidate is ranked by for `args`: the
     /// nominal tier, the type-hierarchy distance, the refinement tier,
-    /// slurpiness, whether it needs a named bind check, optional-positional
-    /// count, declaration order. See [`MultiRank`] for why nominal narrowness
+    /// slurpiness, whether it needs a named bind check, declaration order. See [`MultiRank`] for why nominal narrowness
     /// outranks a refinement rather than the other way round.
     ///
     /// There is deliberately no required-named step: rakudo leaves
@@ -93,7 +92,7 @@ impl Interpreter {
     ) -> MultiRank {
         let (typed, constrained, subsig, writable) =
             self.candidate_specificity_rank_for_args(def, args);
-        let (distance, profile) = self.candidate_type_distance_profile(args, def);
+        let (distance, mut profile) = self.candidate_type_distance_profile(args, def);
         let params = crate::runtime::dispatch::dispatch_visible_params(def);
         // A capture with a sub-signature (`multi f(|c($x))`) ranks by the
         // flattened sub-signature, but to rakudo it is still a slurpy capture
@@ -111,6 +110,11 @@ impl Interpreter {
                 || (given >= required
                     && (given <= count || multi_rank::has_slurpy_positional(&params)))
         };
+        let arity_fits = arity_fits();
+        // It cannot bind the call: only its declared types place it.
+        if !arity_fits {
+            profile.mark_unrelated();
+        }
         MultiRank {
             nominal: typed,
             distance,
@@ -132,7 +136,7 @@ impl Interpreter {
             tier: 0,
             tiered: false,
             tier_bind_check: false,
-            arity_fits: arity_fits(),
+            arity_fits,
             is_default: def.is_default,
         }
     }

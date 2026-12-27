@@ -164,6 +164,13 @@ fn associative_store(
     if let Err(err) = interp.check_array_value_element_types(&target, &values) {
         return Some(Err(err));
     }
+    // Each key of a shaped hash is a list of one key per dimension.
+    if let Some(dims) = crate::value::shaped_hash::shaped_hash_dims(&target) {
+        let refusal = interp.shaped_store_refusal(&dims, &to_store);
+        if let Err(err) = refusal {
+            return Some(Err(err));
+        }
+    }
     if let Err(err) = interp.store_into_hash(&gc, &to_store) {
         return Some(Err(err));
     }

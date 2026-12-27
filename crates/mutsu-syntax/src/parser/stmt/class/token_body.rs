@@ -366,7 +366,7 @@ pub fn finalize_anon_declarator_pattern(
         pattern = inject_separator_ws(&pattern);
     }
     if kind != RegexDeclKind::Regex {
-        pattern = format!(":ratchet {pattern}");
+        pattern = crate::regex_source_scan::behind_adverbs(":ratchet ", &pattern);
     }
     pattern
 }

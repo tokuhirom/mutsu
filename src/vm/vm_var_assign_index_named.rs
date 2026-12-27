@@ -4196,6 +4196,9 @@ impl Interpreter {
         if !is_bind_value && !inner_positional {
             self.refuse_absent_map_step(place, var_sym, &inner_idx)?;
         }
+        if !inner_positional && let Some(root) = self.place_env_get_sym(place, var_sym).cloned() {
+            self.check_chained_hash_step(&root, &inner_idx, &outer_idx, outer_positional)?;
+        }
         if let Some(root) = self.place_get_sym(place, &var_name, var_sym)
             && let Some(result) = self.store_past_slice_steps(
                 code,
@@ -5817,7 +5820,13 @@ impl Interpreter {
             ValueView::Hash(map) => (
                 map.value_type.clone()?,
                 map.get(inner_key).cloned(),
-                format!("{var_name}{{'{inner_key}'}}"),
+                format!(
+                    "{var_name}{{'{}'}}",
+                    inner_key
+                        .strip_prefix("Str|")
+                        .filter(|_| map.key_type.is_some())
+                        .unwrap_or(inner_key)
+                ),
             ),
             _ => return None,
         };
@@ -6019,6 +6028,11 @@ impl Interpreter {
                 .cloned()
                 .unwrap_or(Value::NIL);
             self.chain_as_stored_keys(&root, &mut indices_val, &flags_for_token)?;
+        }
+        if let [false, next_positional, ..] = flags_for_token[..]
+            && let Some(root) = self.place_env_get_sym(place, var_sym).cloned()
+        {
+            self.check_chained_hash_step(&root, &indices_val[0], &indices_val[1], next_positional)?;
         }
         // indices_val[0] = innermost, indices_val[depth-1] = outermost
         // `@a[0][0][1..2] = 8, 9` is the slice `[1, 2]`, as at two levels.

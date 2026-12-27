@@ -427,6 +427,13 @@ impl Interpreter {
                     crate::vm::vm_var_assign_ops::quant_hash_trait_from_constraint(s.as_str())
                 })
                 == Some("Mix");
+            if !self.vardecl_context().get()
+                && let Some(refusal) = current.as_ref().and_then(|current| {
+                    crate::vm::vm_check_read_only::immutable_associative_assignment(&name, current)
+                })
+            {
+                return Err(refusal);
+            }
             if is_mix && current.is_some_and(|current| !current.is_nil()) {
                 return Err(RuntimeError::assignment_ro(None));
             }

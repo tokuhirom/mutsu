@@ -80,6 +80,9 @@ pub(super) fn hash_bind_key(
     if !matches!(hash.view(), ValueView::Hash(..)) {
         return None;
     }
+    if hash.is_immutable_map() {
+        return Some(Err(RuntimeError::bind("Map")));
+    }
     let source_var = place
         .arg_source(1)
         .filter(|_| through_vm)

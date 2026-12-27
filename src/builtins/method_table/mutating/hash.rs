@@ -261,6 +261,16 @@ fn typed_push(
         };
         warn_trailing_item(interp, &type_name, is_push)?;
     }
+    // Each key of a shaped hash is a list of one key per dimension.
+    if let Some(dims) = stored.and_then(crate::value::shaped_hash::shaped_hash_dims) {
+        for (key, _) in &kv_pairs {
+            interp.shaped_hash_key(
+                &dims,
+                &crate::runtime::methods_shaped_hash::shaped_hash_parts(key),
+                "access",
+            )?;
+        }
+    }
     // Snapshot the existing stored value for each pushed key so the
     // duplicate-key array-conflict check can run before the mutable borrow
     // (`type_matches_value` needs `&mut Interpreter`).
@@ -281,6 +291,8 @@ fn typed_push(
             })
             .collect()
     };
+    // What a key that an earlier pair named will hold by then.
+    let mut pushed: ValueMap = ValueMap::default();
     for (i, (k, v)) in kv_pairs.iter().enumerate() {
         if let Some(kc) = &key_constraint
             && !matches!(kc.as_str(), "" | "Any" | "Mu")
@@ -291,31 +303,47 @@ fn typed_push(
         if let Some(vc) = &value_constraint
             && !matches!(vc.as_str(), "" | "Any" | "Mu")
         {
-            if !interp.declared_type_accepts(vc, v)? {
-                return Err(interp.type_check_element_failure(shown, vc, v));
-            }
+            let stored_key = if is_object_hash {
+                crate::runtime::utils::value_which_key(k)
+            } else {
+                k.to_string_value()
+            };
+            let held = pushed.get(&stored_key).or(existing[i].as_ref());
             // A typed Hash-valued append merges two nested hashes, so it does
             // not turn the value into an Array. Other duplicate keys still need
             // the resulting Array checked against the element constraint.
             let merges_hashes = !is_push
                 && matches!(vc.as_str(), "Hash" | "Hash(Any)")
-                && existing[i].as_ref().is_some_and(|ex| {
+                && held.is_some_and(|ex| {
                     matches!(ex.view(), ValueView::Hash(_))
                         && matches!(v.view(), ValueView::Hash(_))
                 });
-            if !merges_hashes && let Some(ex) = &existing[i] {
-                let resulting = match ex.view() {
-                    ValueView::Array(arr, ..) => {
-                        let mut items = arr.to_vec();
-                        items.push(v.clone());
-                        Value::real_array(items)
-                    }
-                    _ => Value::real_array(vec![ex.clone(), v.clone()]),
-                };
-                if !interp.declared_type_accepts(vc, &resulting)? {
-                    return Err(interp.type_check_element_failure(shown, vc, &resulting));
+            let Some(ex) = held.filter(|_| !merges_hashes) else {
+                // A key of its own keeps the value as it is.
+                if !interp.declared_type_accepts(vc, v)? {
+                    let element = if shown.starts_with('%') && !is_object_hash {
+                        &format!("{shown}{{'{}'}}", k.to_string_value())
+                    } else {
+                        shown
+                    };
+                    return Err(interp.type_check_element_failure(element, vc, v));
                 }
+                pushed.insert(stored_key, v.clone());
+                continue;
+            };
+            let mut items = match ex.view() {
+                ValueView::Array(arr, ..) => arr.to_vec(),
+                _ => vec![ex.clone()],
+            };
+            match v.view() {
+                ValueView::Array(more, ..) if !is_push => items.extend(more.iter().cloned()),
+                _ => items.push(v.clone()),
             }
+            let resulting = Value::real_array(items);
+            if !interp.declared_type_accepts(vc, &resulting)? {
+                return Err(interp.type_check_element_failure(shown, vc, &resulting));
+            }
+            pushed.insert(stored_key, resulting);
         }
     }
     if let Some(vc) = &value_constraint

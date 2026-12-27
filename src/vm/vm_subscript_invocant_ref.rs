@@ -126,6 +126,19 @@ impl Interpreter {
         }
         if vivify && !is_positional {
             self.hash_key_on_top_through_str()?;
+            if let [.., target, index] = self.stack.as_slice()
+                && target.with_deref(|held| {
+                    matches!(held.descalarize().view(), ValueView::Hash(map) if map.key_type.is_some())
+                })
+            {
+                let (target, index) = (target.clone(), index.clone());
+                if target
+                    .with_deref(crate::value::shaped_hash::shaped_hash_dims)
+                    .is_none()
+                {
+                    self.validate_object_hash_index(&target, &index)?;
+                }
+            }
         }
         // A vivifying method name takes the element's location even when it is
         // missing (the deferred token), so `CallMethod` can store a fresh
@@ -613,6 +626,12 @@ impl Interpreter {
                 // an `is rw` parameter must refuse it (#17954), and promoting
                 // its leaf would rewrite the published, shared node (#17149).
                 ValueView::Hash(_) if target.is_immutable_map() => return None,
+                // One key of a hash with several dimensions names no element.
+                ValueView::Hash(_)
+                    if crate::value::shaped_hash::shaped_hash_dims(target).is_some() =>
+                {
+                    return None;
+                }
                 ValueView::Hash(map) => map.key_type.is_some(),
                 _ => return None,
             };

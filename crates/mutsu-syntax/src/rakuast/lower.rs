@@ -1911,11 +1911,13 @@ fn lower_regex_declaration(names: &NameScope, node: &RakuAstNode) -> Result<Stmt
     let source = tree.to_source();
     let execution_pattern = match node.class {
         RakuAstClass::RegexDeclaration => source,
-        RakuAstClass::TokenDeclaration => format!(":ratchet {source}"),
+        RakuAstClass::TokenDeclaration => {
+            crate::regex_source_scan::behind_adverbs(":ratchet ", &source)
+        }
         RakuAstClass::RuleDeclaration => {
             let pattern = crate::parser::inject_implicit_rule_ws(&source);
             let pattern = crate::parser::inject_separator_ws(&pattern);
-            format!(":ratchet {pattern}")
+            crate::regex_source_scan::behind_adverbs(":ratchet ", &pattern)
         }
         _ => unreachable!("declaration kind was checked above"),
     };

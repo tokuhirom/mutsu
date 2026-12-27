@@ -555,12 +555,18 @@ pub(super) fn parse_regex_declarative_prefix(pattern: &str) -> (Vec<(String, Str
         decls.push((decl_name.to_string(), stmt_text));
         rest = &rest[consumed_len..];
     }
+    // A declaration in front of an operator is a first branch of its own, which
+    // matches the empty string (`/:my $x; || b/`).
+    let own_branch = !decls.is_empty() && rest.trim_start().starts_with(['|', '&']);
     let mut remaining = String::new();
     if !preserved_adverbs.is_empty() {
         remaining.push_str(&preserved_adverbs.join(" "));
         if !rest.trim_start().is_empty() {
             remaining.push(' ');
         }
+    }
+    if own_branch {
+        remaining.push_str("<?> ");
     }
     remaining.push_str(rest.trim_start());
     (decls, remaining)

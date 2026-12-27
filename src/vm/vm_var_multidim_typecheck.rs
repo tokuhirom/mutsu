@@ -84,6 +84,7 @@ impl Interpreter {
                 };
                 (existing, format!("{var_name}[{i}]"))
             } else {
+                self.validate_object_hash_index(&level, &key)?;
                 let k = Value::hash_key_encode(&key);
                 let existing = match level.view() {
                     ValueView::Hash(map) => map.get(k.as_str()).cloned(),

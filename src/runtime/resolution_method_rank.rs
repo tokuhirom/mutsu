@@ -507,7 +507,7 @@ pub(super) fn method_specificity_positions(def: &MethodDef) -> usize {
 /// no parameterization). An invocant written without a type (`($self: ...)`)
 /// is a `Mu`.
 // Cost: O(p), p = parameters.
-fn explicit_invocant_type(def: &MethodDef) -> Option<Symbol> {
+pub(super) fn explicit_invocant_type(def: &MethodDef) -> Option<Symbol> {
     let invocant = def.param_defs.iter().find(|p| p.is_invocant)?;
     let Some(constraint) = invocant.type_constraint.as_deref() else {
         return (!invocant.is_implicit_invocant() && !invocant.is_bare_type_capture())
@@ -605,7 +605,7 @@ fn names_native_type(types: &TypeState, tc: &str) -> bool {
 /// own class. Candidates flattened from roles follow the owner's own
 /// declarations, regardless of when composition populated the registry.
 // Cost: O(r), r = MRO length.
-fn method_decl_order(mro: &[Symbol], owner: Symbol, def: &MethodDef, index: usize) -> u64 {
+pub(super) fn method_decl_order(mro: &[Symbol], owner: Symbol, def: &MethodDef, index: usize) -> u64 {
     let depth = mro.iter().position(|cn| *cn == owner).unwrap_or(0);
     (((mro.len() - depth) as u64) << 33)
         | (u64::from(def.role_origin.is_some()) << 32)

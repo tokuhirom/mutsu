@@ -245,7 +245,7 @@ impl Interpreter {
             }
         }
         if let Some(target) = into_target.as_ref() {
-            refuse_classify_target(&target.deref_container())?;
+            refuse_classify_target(name, &target.deref_container())?;
         }
         let Some(mapper) = mapper else {
             return Ok(into_target.unwrap_or_else(|| Value::hash(ValueMap::default())));
@@ -378,6 +378,12 @@ impl Interpreter {
         // Track classification level depth across all items for mixed-level detection
         let mut expected_level: Option<usize> = None;
         let mut expected_multi_level: Option<bool> = None;
+
+        // The hash the buckets go into, with its key and value types.
+        let into_hash = into_target
+            .as_ref()
+            .map(|target| target.deref_container().descalarize().clone())
+            .filter(|target| matches!(target.view(), ValueView::Hash(_)));
 
         let mut light_test = self.light_mapper(Some(&mapper));
         let mut light_as = self.light_mapper(as_mapper.as_ref());
@@ -532,6 +538,10 @@ impl Interpreter {
                         .entry(bucket_key(first, true))
                         .or_insert_with(|| first.clone());
                 }
+                if let (Some(target), [first, ..]) = (into_hash.as_ref(), path.as_slice()) {
+                    let bucket = buckets.get(&bucket_key(first, keep_object_keys));
+                    self.check_classify_bucket(target, bucket, path, &mapped_item)?;
+                }
                 insert_nested_bucket(
                     &mut buckets,
                     path,
@@ -610,6 +620,52 @@ impl Interpreter {
             into_key_type.or_else(|| (!object_keys.is_empty()).then(|| "Any".to_string()))
         };
         Ok(classify_finish_hash(buckets, object_keys, key_type))
+    }
+
+    /// Refuse to file `item` under `path` in the hash `target`, whose entry for
+    /// the first key is `bucket`: a new entry whose key or container is not of
+    /// the hash's types, or an entry that holds a value to which nothing can be
+    /// pushed.
+    // Cost: O(1) for an entry that is a bucket; else as the type checks.
+    fn check_classify_bucket(
+        &mut self,
+        target: &Value,
+        bucket: Option<&Value>,
+        path: &[Value],
+        item: &Value,
+    ) -> Result<(), RuntimeError> {
+        let ValueView::Hash(map) = target.view() else {
+            return Ok(());
+        };
+        if let Some(held) = bucket {
+            let is_bucket =
+                held.with_deref(|v| matches!(v.view(), ValueView::Array(..) | ValueView::Hash(_)));
+            if !is_bucket && path.len() == 1 && crate::runtime::types::value_is_defined(held) {
+                self.call_method_with_values(held.deref_container(), "push", vec![item.clone()])?;
+            }
+            return Ok(());
+        }
+        self.validate_object_hash_index(target, &path[0])?;
+        let Some(of) = map.value_type.clone().filter(|of| !matches!(of.as_str(), "" | "Any" | "Mu"))
+        else {
+            return Ok(());
+        };
+        let made = if path.len() == 1 {
+            Value::real_array(Vec::new())
+        } else {
+            Value::hash(ValueMap::default())
+        };
+        if self.declared_type_accepts(&of, &made)? {
+            return Ok(());
+        }
+        let element = match map.descriptor_name.as_deref() {
+            Some(name) if map.key_type.is_none() => {
+                format!("{name}{{'{}'}}", path[0].to_string_value())
+            }
+            Some(name) => name.to_string(),
+            None => "$".to_string(),
+        };
+        Err(self.type_check_element_failure(&element, &of, &made))
     }
 
     /// Call a classify/categorize mapper (the classifier or the `:as` mapper)
@@ -744,15 +800,19 @@ fn classify_finish_hash(
 }
 
 /// Refuse an `:into` target that counts nothing: an immutable Bag or Mix, and
-/// a Set of either kind, which has no `classify-list`.
+/// a Set of either kind or a Map, which have no `classify-list`.
 // Cost: O(1).
-fn refuse_classify_target(target: &Value) -> Result<(), RuntimeError> {
+fn refuse_classify_target(name: &str, target: &Value) -> Result<(), RuntimeError> {
+    let method = format!("{name}-list");
     let name = crate::runtime::value_type_name(target);
     match target.descalarize().view() {
         ValueView::Bag(_, false) | ValueView::Mix(_, false) => Err(RuntimeError::new(format!(
-            "Cannot call 'classify-list' on an immutable '{name}'"
+            "Cannot call '{method}' on an immutable '{name}'"
         ))),
-        ValueView::Set(..) => Err(RuntimeError::meta_method_not_found("classify-list", name)),
+        ValueView::Set(..) => Err(RuntimeError::meta_method_not_found(&method, name)),
+        ValueView::Hash(_) if target.descalarize().is_immutable_map() => {
+            Err(RuntimeError::meta_method_not_found(&method, name))
+        }
         _ => Ok(()),
     }
 }
