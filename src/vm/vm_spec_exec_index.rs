@@ -279,33 +279,8 @@ impl Interpreter {
         }
         *effected = true;
         let args = stack.pop_n(n)?;
-        self.sync_source_line(run.body, usize::from(at));
-        self.set_pending_callsite_line(None);
-        let base = self.stack.len();
-        self.stack.push(callable);
-        self.stack.extend(args);
-        let empty_fns = CompiledFns::default();
-        let fns = run.fns.unwrap_or(&empty_fns);
-        let r = self.exec_call_on_value_op(
-            run.body,
-            u32::from(arity),
-            *arg_sources_idx,
-            *bare_args,
-            fns,
-        );
-        if let Err(e) = r {
-            self.stack.truncate(base);
-            return Some(Step::Err(e));
-        }
-        let v = self.stack.pop().unwrap_or(Value::NIL);
-        self.stack.truncate(base);
-        stack.push(v)?;
-        if !self.coherence.pending_rw_writeback_sources.is_empty()
-            || !self.coherence.pending_local_updates.is_empty()
-        {
-            return Some(Step::Drain);
-        }
-        Some(Step::Next)
+        let site = (at, *arg_sources_idx, *bare_args);
+        self.spec_call_code(run, site, (callable, args), stack)
     }
 
     /// The `&!attr` of `CallAttrCode` site `at` through the body's memo:

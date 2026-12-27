@@ -229,6 +229,15 @@ fn fmt_default_item(item: &Value) -> String {
 // Cost: O(f + n), f = chars of the format, n = chars of the rendering; the
 // coercion probe adds O(e), e = items.
 pub(crate) fn fmt_native(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+    // What a `%s` (the default) reads as text: a Rational with a zero
+    // denominator has none.
+    let reads_text = match args.first() {
+        None => true,
+        Some(format) => format.as_str().is_some_and(|f| f.contains("%s")),
+    };
+    if reads_text && let Some(error) = runtime::utils::zero_denominator_rational_error(target) {
+        return Some(Err(error));
+    }
     let (fmt, sep) = match args {
         [] => return fmt_default(target),
         [fmt] => (fmt, None),

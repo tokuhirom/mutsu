@@ -157,6 +157,7 @@ pub(super) fn ops_have_calls(ops: &[SOp]) -> bool {
             s,
             SOp::Call { .. }
                 | SOp::CallValue { .. }
+                | SOp::CallSpread(_)
                 | SOp::CallSub { .. }
                 | SOp::CallImport { .. }
                 | SOp::CallAttrCode { .. }

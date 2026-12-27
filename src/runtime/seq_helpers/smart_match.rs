@@ -1714,6 +1714,7 @@ impl Interpreter {
             // When RHS is NaN, check if LHS is also NaN
             (_, ValueView::Num(b)) if b.is_nan() => Self::value_is_nan(left),
             (ValueView::Num(a), _) if a.is_nan() => Self::value_is_nan(right),
+            (_, ValueView::Rat(0, 0) | ValueView::FatRat(0, 0)) => Self::value_is_nan(left),
             // Complex comparison (NaN-aware: any NaN component means NaN smartmatch)
             (ValueView::Complex(ar, ai), ValueView::Complex(br, bi)) => {
                 let a_nan = ar.is_nan() || ai.is_nan();
@@ -1755,6 +1756,19 @@ impl Interpreter {
                 } else {
                     false
                 }
+            }
+            // An object of a subclass of a numeric type compares as its number.
+            (
+                ValueView::Instance { .. },
+                ValueView::Int(_)
+                | ValueView::BigInt(_)
+                | ValueView::Num(_)
+                | ValueView::Rat(..)
+                | ValueView::FatRat(..)
+                | ValueView::Complex(..)
+                | ValueView::Str(_),
+            ) if let Some(number) = crate::value::numeric_payload::numeric_subclass_payload(left) => {
+                self.smart_match_inner(&number, right, err)
             }
             // `Numeric.ACCEPTS(Any:D \a)` is `a == self`: an instance of a
             // user class composing `Real` compares through the operator,

@@ -69,7 +69,8 @@ impl Interpreter {
 
     /// What the code object `target` answers for `query`; `None` when its
     /// routine does not have the trait, and so no such method.
-    // Cost: O(log p) for a core routine, p = the pure ones; O(1) otherwise.
+    // Cost: O(log p) for a core routine or a dispatcher called like one, p = the
+    // pure ones, plus a proto lookup for the dispatcher; O(1) otherwise.
     pub(crate) fn declared_trait_answer(&self, target: &Value, query: TraitQuery) -> Option<Value> {
         match target.view() {
             // `.assuming` answers a new routine, without the traits.
@@ -81,7 +82,16 @@ impl Interpreter {
             ValueView::Sub(data) => data
                 .routine_cell
                 .declared_traits()
-                .and_then(|traits| query.read(traits)),
+                .and_then(|traits| query.read(traits))
+                .or_else(|| {
+                    // `multi infix:<+>` in the program: the dispatcher rakudo
+                    // derives from the setting's proto, which is pure.
+                    (query == TraitQuery::Pure
+                        && data.env.contains_key("__mutsu_multi_dispatch_candidates")
+                        && is_core_pure(data.name.as_str())
+                        && self.resolve_proto_function_shared(data.name.as_str()).is_none())
+                    .then_some(Value::TRUE)
+                }),
             ValueView::Routine { name, package, .. } => {
                 let key = crate::qualified::qualified(package, name);
                 match self.types.routines().functions.get(&key) {

@@ -137,10 +137,13 @@ pub(super) fn keep_allomorph<F>(
     match answer {
         Some((Ok(value), flag))
             if !std::ptr::eq(allomorph, part)
-                // `round($scale)` and `Int.abs` build a new number even when equal.
+                // `round($scale)`, `Int.abs` and `Num.abs` build a new number even when equal.
                 && arity == 0
                 && !(method == crate::sym!("abs")
-                    && matches!(part.dispatch_shape(), Some(DispatchShape::Int)))
+                    && matches!(
+                        part.dispatch_shape(),
+                        Some(DispatchShape::Int | DispatchShape::Num)
+                    ))
                 && ALLOMORPH_RETURNS_SELF.contains(&method.as_str())
                 && value.dispatch_shape() == part.dispatch_shape()
                 && value == *part =>

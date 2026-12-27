@@ -86,6 +86,16 @@ pub(super) fn text_after_block(rest: &str) -> PError {
     missing_block_separator(rest)
 }
 
+/// `consumed`, the text of a statement, without the comments and Pod after it.
+// Cost: O(1) amortized.
+pub(super) fn without_trailing_pod(consumed: &str) -> &str {
+    let end = consumed.as_ptr() as usize + consumed.len();
+    crate::parser::primary::trivia_runs::start_of_run_ending_at(end)
+        .and_then(|start| start.checked_sub(consumed.as_ptr() as usize))
+        .and_then(|length| consumed.get(..length))
+        .unwrap_or(consumed)
+}
+
 /// Whether the statement `consumed` lacks the `;` or `}` that ends it while
 /// `next`, the text after the line break behind it, goes on.
 ///
@@ -116,13 +126,10 @@ pub(super) fn runs_into_next_line(consumed: &str, next: &str) -> bool {
     let ended_before_comment = consumed
         .match_indices('#')
         .any(|(at, _)| consumed[..at].trim_end().ends_with([';', '}']));
-    let has_pod = consumed
-        .lines()
-        .any(|line| line.trim_start().starts_with('='));
     let has_heredoc = [":to", ":heredoc", "qto", "Qto"]
         .iter()
         .any(|adverb| consumed.contains(adverb));
-    !ended_before_comment && !has_pod && !has_heredoc
+    !ended_before_comment && !has_heredoc
 }
 
 /// The error for a comma after the statement `consumed`, which `rest` follows,

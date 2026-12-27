@@ -98,6 +98,7 @@ pub(crate) fn conj(target: &Value, _args: &[Value]) -> Result<Value, RuntimeErro
         | ValueView::Num(_)
         | ValueView::Rat(_, _)
         | ValueView::FatRat(_, _)
+        | ValueView::BigRat(_, _)
         | ValueView::Bool(_) => Ok(target.clone()),
         _ => Err(RuntimeError::new("conj: receiver is not numeric")),
     }

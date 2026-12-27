@@ -198,9 +198,13 @@ fn does_composed_role(name: &str) -> bool {
 /// parse composed (see [`does_composed_role`]). A parameterized one's
 /// arguments must reach nothing of the unit, so the parse-time compose
 /// evaluates them as the unit's would; `name` may carry them as written
-/// (`R[1]`).
+/// (`R[1]`). A `trait_mod:<does>` of the program's own may take the role
+/// instead: the unit's registration, where it is in place, decides that.
 // Cost: O(|name| + a) besides [`does_composed_role`], a = size of `args`.
 fn does_composed_role_with(name: &str, args: Option<&[Expr]>) -> bool {
+    if super::has_trait_handler(crate::ast::var_does::HANDLER) {
+        return false;
+    }
     match args {
         None => does_composed_role(name),
         Some(args) => args.iter().all(is_closed) && does_composed_role(role_base_name(name)),

@@ -106,6 +106,7 @@ mod decl_compound_assign;
 mod decl_compound_origins;
 mod decl_modifier_split;
 mod sigilless_lower;
+pub use sigilless_lower::fresh_alias_source_name;
 mod sigilless_origins;
 mod supply_lower;
 mod will_decl;
@@ -2172,7 +2173,7 @@ pub(crate) fn statement_list_of_stmts(
     let mut node = view::statement_list(names, &stmts)?;
     origin::set_span(&mut node, origin::unit_list_span(&stmts, source));
     // The `=finish` text is `$=finish`, not a Pod block of this list.
-    let (code, _) = crate::parser::split_finish_section(source);
+    let (code, _) = crate::parser::unit_layout::split(source);
     pod_blocks::insert(names, &mut node, code, &stmts);
     unit_finish::record(&mut node.fields, source);
     named_docs::attach(&mut node, unit_docs);
@@ -2237,18 +2238,20 @@ pub(crate) fn resolve_unit_tree(tree: Item) -> Item {
 /// out a resolved tree: `resolved-value` answers from it (#24873), and Red's
 /// regex compiler inlines a `my regex` it finds this way (#17501).
 ///
-/// `outer` answers whether the calling scope declares a name (with its sigil).
+/// `outer` answers whether the calling scope declares a name (with its sigil),
+/// `outer_type` whether a qualified name is a type there.
 // Cost: O(n * d), n = nodes of the tree, d = scope depth.
 pub fn annotate_str_ast(
     tree: Item,
     imported: &dyn Fn(&str) -> bool,
+    outer_type: &dyn Fn(&str) -> bool,
     outer: &dyn Fn(&str) -> bool,
 ) -> Item {
     let ItemView::RakuAst(node) = tree.view() else {
         return tree;
     };
     let mut node = RakuAstNode::clone(node);
-    resolve::annotate(&mut node, imported, &|_| false, outer, true);
+    resolve::annotate(&mut node, imported, outer_type, outer, true);
     Item::rakuast(Box::new(node))
 }
 

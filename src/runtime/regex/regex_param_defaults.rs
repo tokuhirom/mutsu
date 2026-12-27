@@ -67,7 +67,13 @@ impl Interpreter {
         args: &[Value],
         at: (&[char], usize),
     ) -> Option<Vec<Value>> {
-        if super::regex_lexical_ref::may_name_lexical_regex(spec)
+        let lexical = super::regex_lexical_ref::may_name_lexical_regex(spec);
+        // Asked before the key below is made: a grammar makes most of its
+        // calls at a character no candidate begins with.
+        if !lexical && !ANY_COMPUTED_DEFAULT.load(Ordering::Relaxed) {
+            return None;
+        }
+        if lexical
             && let Some(value) = self.resolve_lexical_regex(spec, pkg)
         {
             let signature = value.regex_signature()?;

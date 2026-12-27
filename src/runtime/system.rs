@@ -411,7 +411,11 @@ impl Interpreter {
         let (user_sub_names, user_value_term_names) = if nameless {
             (Vec::new(), Vec::new())
         } else {
-            (self.collect_eval_user_sub_names(), self.collect_eval_user_value_term_names())
+            let mut subs = self.collect_eval_user_sub_names();
+            if src.contains("does") && self.reaches_does_handler() {
+                subs.push(crate::ast::var_does::HANDLER.to_string());
+            }
+            (subs, self.collect_eval_user_value_term_names())
         };
         // Parsing and static module probes can reset parser import tables.
         // Capture the calling unit's names before either step. The
@@ -601,7 +605,9 @@ impl Interpreter {
             validated.map_err(|err| {
                 let err = match source {
                     Some(source) => {
-                        crate::runtime::type_name_place::infix_behind_undeclared(err, source)
+                        crate::runtime::type_name_place::infix_behind_undeclared(err, source, &|word| {
+                            self.types.suggest_routine_names_including(word, &Default::default())
+                        })
                     }
                     None => err,
                 };

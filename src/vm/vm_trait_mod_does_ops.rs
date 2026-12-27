@@ -25,6 +25,7 @@
 //! variable-reflection step.
 
 use super::*;
+use crate::runtime::registration_class_parents::not_composable_error;
 
 impl Interpreter {
     /// The native primitives the CORE.setting preludes (`runtime::run`) call by
@@ -61,6 +62,15 @@ impl Interpreter {
     ) -> Option<Result<Value, RuntimeError>> {
         if name != "__mutsu_trait_mod_does_apply" {
             return None;
+        }
+        // CORE's candidates take types, variables and attributes only.
+        if let [doee, _] = args
+            && matches!(doee.view(), ValueView::Sub(_))
+        {
+            return Some(Err(crate::runtime::undefined_numeric::routine_no_match(
+                crate::ast::var_does::HANDLER,
+                args,
+            )));
         }
         if args.len() != 2 {
             return Some(Err(RuntimeError::new(format!(
@@ -99,6 +109,39 @@ impl Interpreter {
         }
         crate::runtime::attribute_core_traits::record_core_default(&args[0], &args[1]);
         Some(Ok(Value::NIL))
+    }
+
+    /// The `does TYPE` traits of the header of the type `target` that name a
+    /// class (`deferred`, as [`crate::ast::routine_trait::does_type`] spells
+    /// them): the program's own `trait_mod:<does>(Mu:U, TYPE)` takes each, or
+    /// the type cannot be composed.
+    // Cost: O(d * c), d = deferred traits, c = the handler's candidates, plus
+    // the handler's runs.
+    pub(super) fn apply_type_does_traits(
+        &mut self,
+        target: &str,
+        deferred: &[String],
+    ) -> Result<(), RuntimeError> {
+        for composer in deferred
+            .iter()
+            .filter_map(|entry| crate::ast::routine_trait::does_type(entry))
+        {
+            let args = vec![
+                Value::package(Symbol::intern(target)),
+                Value::package(Symbol::intern(composer)),
+            ];
+            match self.call_trait_mod(crate::ast::var_does::HANDLER, args) {
+                Ok(_) => {}
+                Err(err) if Self::is_trait_mod_no_candidate(&err) => {
+                    return Err(not_composable_error(
+                        composer,
+                        &crate::value::user_facing_type_name(target),
+                    ));
+                }
+                Err(err) => return Err(err),
+            }
+        }
+        Ok(())
     }
 
     /// Mix `role` into `doee`, the same way the `does` operator does
@@ -145,6 +188,36 @@ impl Interpreter {
             }
             _ => None,
         };
+        let is_variable = Self::var_target_from_meta_value(&doee).is_some();
+        // A class is no role: a type or a variable cannot compose it.
+        if (is_variable || attribute_target.is_some() || doee.is_package_value())
+            && let ValueView::Package(composer) = role.view()
+            && self.types.names_a_class(composer.as_str())
+        {
+            let target = match doee.view() {
+                ValueView::Package(name) if !is_variable => {
+                    crate::value::user_facing_type_name(name.as_str()).into_owned()
+                }
+                _ if is_variable => "a variable".to_string(),
+                _ => "an attribute".to_string(),
+            };
+            return Err(not_composable_error(composer.as_str(), &target));
+        }
+        // An attribute's role is one of its container, which every instance
+        // gets on construction, not of the `Attribute` itself.
+        if let Some(key) = attribute_target {
+            let role = self.types.normalize_role_type_object(&role);
+            let role = match role.view() {
+                ValueView::Package(name) => name.resolve().to_string(),
+                _ => crate::value::types::what_type_name(&role),
+            };
+            let mut registry = self.types.registry_mut();
+            let roles = registry.class_attribute_does_roles.entry(key).or_default();
+            if !roles.contains(&role) {
+                roles.push(role);
+            }
+            return Ok(doee);
+        }
         if let Some(var_name) = Self::var_target_from_meta_value(&doee) {
             let current = match doee.view() {
                 ValueView::Instance { attributes, .. } => attributes
@@ -172,14 +245,6 @@ impl Interpreter {
             return Ok(mixed);
         }
         let mixed = self.vm_does_values(doee, role, false)?;
-        if let Some((owner, attr_name)) = attribute_target
-            && crate::value::attribute_class::is_composed_meta_object(&mixed)
-        {
-            self.types
-                .registry_mut()
-                .class_attribute_trait_objects
-                .insert((owner, attr_name), mixed.clone());
-        }
         if self.types.trait_capture.key.is_some()
             && crate::value::attribute_class::is_composed_meta_object(&mixed)
         {
