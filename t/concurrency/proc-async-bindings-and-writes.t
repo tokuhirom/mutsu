@@ -25,7 +25,8 @@ sub output(Proc::Async $p, |c) {
     await $p.start;
     $fh.say("end");
     $fh.close;
-    is $file.slurp(:enc<latin-1>), "top\na\r\n\xFFend\n",
+    is-deeply $file.slurp(:bin).List,
+        (|"top\na".encode.list, 13, 10, 255, |"end\n".encode.list),
         'bind-stdout writes the bytes as they are, in order';
 }
 {
