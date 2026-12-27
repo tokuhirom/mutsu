@@ -104,9 +104,7 @@ fn value_is_negative(v: &Value) -> bool {
 /// The `Failure` a rational with a zero denominator answers a rounding method
 /// with.
 fn zero_denominator(method: &str) -> Option<Result<Value, RuntimeError>> {
-    Some(Ok(RuntimeError::divide_by_zero_failure_for_method(
-        method, "Rational",
-    )))
+    Some(Ok(RuntimeError::divide_by_zero_failure_for_method(method)))
 }
 
 /// `Real.abs` / `Complex.abs` on a numeric view, `None` for anything else.
@@ -195,6 +193,10 @@ fn complex_not_real(target: &Value, re: f64, im: f64) -> RuntimeError {
         )),
     );
     attrs.insert("target".to_string(), Value::package(crate::sym!("Real")));
+    attrs.insert(
+        "reason".to_string(),
+        Value::str_from("imaginary part not zero"),
+    );
     attrs.insert("source".to_string(), target.clone());
     let ex = Value::make_instance(crate::sym!("X::Numeric::Real"), attrs);
     let mut err = RuntimeError::new("Cannot convert Complex to Real: imaginary part not zero");
@@ -219,6 +221,16 @@ impl Rounding {
             Rounding::Ceiling => "ceiling",
             Rounding::Round => "round",
             Rounding::Truncate => "truncate",
+        }
+    }
+
+    /// The method that rounds a number of this sign, as an error names it.
+    // Cost: O(1).
+    fn name_for_sign(self, negative: bool) -> &'static str {
+        match self {
+            Rounding::Truncate if negative => "ceiling",
+            Rounding::Truncate => "floor",
+            _ => self.name(),
         }
     }
 
@@ -265,13 +277,16 @@ impl Rounding {
             ValueView::Int(_) | ValueView::BigInt(_) | ValueView::Bool(_) => target.clone(),
             ValueView::Num(f) if !f.is_finite() => Value::num(f),
             ValueView::Num(f) => integral_num_to_int(self.apply_f64(f)),
-            ValueView::Rat(_, 0) | ValueView::FatRat(_, 0) => {
-                return zero_denominator(self.name());
+            // `.truncate` is `.floor`, or `.ceiling` below zero.
+            ValueView::Rat(n, 0) | ValueView::FatRat(n, 0) => {
+                return zero_denominator(self.name_for_sign(n < 0));
             }
             ValueView::Rat(n, d) | ValueView::FatRat(n, d) => {
                 return Some(self.apply_rational(Value::int(n), Value::int(d)));
             }
-            ValueView::BigRat(_, d) if d.is_zero() => return zero_denominator(self.name()),
+            ValueView::BigRat(n, d) if d.is_zero() => {
+                return zero_denominator(self.name_for_sign(num_traits::Signed::is_negative(n)));
+            }
             ValueView::BigRat(n, d) => {
                 return Some(
                     self.apply_rational(

@@ -56,7 +56,7 @@ pub fn value_which_key(value: &Value) -> String {
         // The commonest keys, without the formatting machinery.
         ValueView::Int(n) => ["Int|", &n.to_string()].concat(),
         ValueView::BigInt(n) => format!("Int|{}", *n),
-        ValueView::Num(n) => format!("Num|{}", n),
+        ValueView::Num(n) => format!("Num|{}", crate::value::format_num(n)),
         ValueView::Str(s) => ["Str|", s.as_str()].concat(),
         ValueView::Bool(b) => (if b { "Bool|1" } else { "Bool|0" }).to_string(),
         ValueView::Rat(n, d) => format!("Rat|{}/{}", n, d),
@@ -69,7 +69,10 @@ pub fn value_which_key(value: &Value) -> String {
             };
             format!("{}|{}/{}", flavour, n, d)
         }
-        ValueView::Complex(r, i) => format!("Complex|{}|{}", r, i),
+        ValueView::Complex(r, i) => {
+            use crate::value::format_num;
+            format!("Complex|{}|{}", format_num(r), format_num(i))
+        }
         ValueView::Nil => format!(
             "Nil|U{}",
             crate::value::which_id::shown(crate::sym!("Nil").id() as u64)

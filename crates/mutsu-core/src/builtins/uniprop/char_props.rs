@@ -196,6 +196,9 @@ pub fn unicode_bidi_class(ch: char) -> String {
         0x2067 => "RLI",
         0x2068 => "FSI",
         0x2069 => "PDI",
+        // The noncharacters.
+        0xFDD0..=0xFDEF => "BN",
+        0xFFFE | 0xFFFF => "BN",
         // Bidi_Class of a numeric character depends on the specific digit set,
         // not just its General_Category: European-style digits are EN and
         // Arabic-Indic digits are AN (both would be `L` under the plain
