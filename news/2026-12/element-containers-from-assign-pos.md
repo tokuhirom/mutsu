@@ -7,6 +7,8 @@ A `Str` or `Rat` index of `ASSIGN-POS` is read as an `Int`.
 
 `:=` also checks more:
 
+- A parameter declared `Int $x is copy` refuses `$x := "a"` in the body. Release
+  builds used to accept it.
 - An object of a class that does `Associative[Any, Int]` binds to `my %h{Int}`.
 - A bind to a variable of a coercion type (`my Int(Str) $x`) takes a value of the
   target or the source type and refuses any other.

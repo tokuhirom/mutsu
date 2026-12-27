@@ -2,7 +2,7 @@ use Test;
 
 # What a `:=` checks (#25073).
 
-plan 25;
+plan 28;
 
 {
     my constant B = $ = True; B = False;
@@ -43,6 +43,12 @@ plan 25;
     is f((1, 2)), 4.5, 'any value for a coercion from Any';
     sub g(Int(Str) $x is copy) { $x := 4.5; $x }
     dies-ok { g("3") }, 'a parameter';
+    sub h(Int $x is copy) { $x := "a"; $x }
+    throws-like { h(3) }, X::TypeCheck::Binding, 'a parameter of a plain type';
+    sub i(Int $x is copy) { $x := 7; $x }
+    is i(3), 7, '... which takes a value of its type';
+    my &c = -> Int $x is copy { my $y = "a"; $x := $y; $x };
+    throws-like { c(3) }, X::TypeCheck::Binding, 'a parameter of a block, bound to a variable';
 }
 {
     class A {
