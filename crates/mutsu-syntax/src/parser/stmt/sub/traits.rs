@@ -520,7 +520,7 @@ fn routine_will_trait(input: &str) -> Result<Option<(&str, String, crate::ast::E
     };
     let (r, _) = ws(r)?;
     let (r, block) = if r.starts_with('{') {
-        crate::parser::primary::misc::block_or_hash_expr(r)?
+        crate::parser::stmt::will_complain::trait_block(r)?
     } else if r.starts_with("->") {
         crate::parser::primary::arrow_lambda_pub(r)?
     } else {
@@ -621,7 +621,7 @@ fn trait_spans(start: &str, end: &str) -> crate::ast::parsed::TraitSpans {
 /// The fatal `X::Experimental` Rakudo raises at compile time for an
 /// `is cached` trait outside `use experimental :cached` (#16273).
 // Cost: O(1).
-fn experimental_cached_error(input: &str) -> PError {
+pub fn experimental_cached_error(input: &str) -> PError {
     let message =
         "Use of the 'is cached' trait is experimental; please 'use experimental :cached;'";
     let mut attrs = crate::ast::compile_error::ErrAttrs::new();
