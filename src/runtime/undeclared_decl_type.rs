@@ -136,7 +136,7 @@ const RAKUDO_ONLY_PACKAGED_TYPES: &str = "
 /// Whether `name` is a type of the setting that no registry or catalog has: a
 /// role mutsu checks by name, or one mutsu lacks.
 // Cost: O(k), k = the length of the lists; asked only of a name nothing declares.
-pub(super) fn is_setting_only_type(name: &str) -> bool {
+pub(crate) fn is_setting_only_type(name: &str) -> bool {
     crate::compile_shared::is_builtin_role_name(name)
         || RAKUDO_ONLY_TYPES.contains(&name)
         || RAKUDO_ONLY_PACKAGED_TYPES
@@ -264,6 +264,16 @@ impl crate::runtime::type_state::TypeState {
     // Cost: the cost of `suggest_type_names`.
     pub(crate) fn unknown_role_error(&self, name: &str) -> RuntimeError {
         self.invalid_typename("X::InvalidType", name, "", &[])
+    }
+
+    /// The refusal of `does NAME` in the type `target`, `name` being no role: a
+    /// subset cannot be composed, and anything else is unknown.
+    // Cost: the cost of `suggest_type_names`.
+    pub(crate) fn refused_role_error(&self, name: &str, target: &str) -> RuntimeError {
+        if self.registry().subsets.contains_key(name) {
+            return super::registration_class_parents::not_composable_error(name, target);
+        }
+        self.unknown_role_error(name)
     }
 
     /// Whether `name` is a class, which no `does` can name: a registered one,

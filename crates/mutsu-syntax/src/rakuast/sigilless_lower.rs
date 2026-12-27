@@ -41,7 +41,15 @@ const ANON_SIGILLESS_SRC_PREFIX: &str = "anon-sigilless-src-";
 static ANON_SIGILLESS_SRC_COUNTER: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(0);
 
-// Cost: O(1), plus the cost of the container test on the right-hand side.
+/// A name for an anonymous `$` that another name is about to alias.
+// Cost: O(1).
+pub fn fresh_alias_source_name() -> String {
+    format!(
+        "{ANON_SIGILLESS_SRC_PREFIX}{}",
+        ANON_SIGILLESS_SRC_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    )
+}
+
 /// Whether `expr` is a `:=` bind into a package stash spelled `X.WHO<k>`.
 // Cost: O(1).
 fn binds_into_package_stash(expr: &Expr) -> bool {
@@ -96,10 +104,7 @@ pub(super) fn build_sigilless_bind_stmt(
     {
         let mut inner_decl = inner.as_ref().clone();
         let var_name = if *anonymous {
-            let fresh = format!(
-                "{ANON_SIGILLESS_SRC_PREFIX}{}",
-                ANON_SIGILLESS_SRC_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-            );
+            let fresh = fresh_alias_source_name();
             if let Stmt::VarDecl { name, .. } = &mut inner_decl {
                 *name = fresh.clone();
             }
@@ -142,7 +147,12 @@ pub(super) fn build_sigilless_bind_stmt(
         Expr::Var(_)
         | Expr::Index { .. }
         | Expr::MultiDimIndex { .. }
-        | Expr::MethodCall { .. } => true,
+        | Expr::MethodCall { .. }
+        // `$(5)` is a container of its own.
+        | Expr::Contextualizer {
+            kind: crate::ast::ContextKind::Item,
+            ..
+        } => true,
         // A routine call's result is the routine's to decide: an `is raw` or
         // `is rw` routine returning its `is rw` parameter hands back the
         // caller's container (`my \r = g($x); r = 5` writes `$x`), any other

@@ -182,7 +182,7 @@ pub fn parse_subsig_tail(input: &str) -> PResult<'_, SubsigTail> {
 // Cost: O(n), n = length of the white space.
 pub fn refuse_after_sub_signature(rest: &str) -> Result<(), PError> {
     let (after, _) = crate::parser::helpers::ws(rest)?;
-    let trait_follows = ["is", "will"]
+    let trait_follows = ["is", "will", "does"]
         .iter()
         .any(|word| super::super::keyword(word, after).is_some());
     if !trait_follows && !after.starts_with(['!', '?']) {
@@ -218,6 +218,11 @@ pub fn param_traits(input: &str) -> PResult<'_, ParamTraits> {
             traits.push(name.clone());
             args.push((name, block));
             rest = r;
+        } else if let Some((r, name, role)) = super::super::sub::does_clause(rest)? {
+            let (name, role) = crate::ast::routine_trait::does_entry(name, role);
+            traits.push(name.clone());
+            args.extend(role.map(|role| (name, role)));
+            rest = ws(r)?.0;
         } else {
             return Ok((rest, (traits, args)));
         }
@@ -410,10 +415,32 @@ pub fn starts_param_default(rest: &str) -> bool {
     rest.starts_with('=') && !rest.starts_with("==") && !rest.starts_with("=>")
 }
 
+/// What follows a bare `+` at `input`: the anonymous slurpy parameter of the
+/// one-argument rule. `None` when the `+` belongs to a name or a value.
+// Cost: O(w), w = white space behind the `+`.
+pub fn after_bare_plus(input: &str) -> Option<&str> {
+    let after = input.strip_prefix('+')?;
+    let tail = after.trim_start();
+    let ends = tail.is_empty()
+        || tail.starts_with([')', ',', ';', '{', ']'])
+        || tail.starts_with("-->")
+        || starts_param_default(tail)
+        || (tail.len() < after.len()
+            && ["where", "is"]
+                .iter()
+                .any(|word| crate::parser::stmt::keyword(word, tail).is_some()));
+    ends.then_some(after)
+}
+
 pub fn parse_literal_param_value(input: &str) -> Option<(&str, crate::ast::Literal)> {
     fn finish<'a>(lit_rest: &'a str, expr: &Expr) -> Option<(&'a str, crate::ast::Literal)> {
         let v = crate::parser::stmt::sub::literal_value_from_expr(expr)?;
         let (after_lit, _) = crate::parser::helpers::ws(lit_rest).ok()?;
+        // `5 +`: as in Rakudo, the literal alone is the parameter.
+        if let Some(after) = after_bare_plus(after_lit) {
+            let (after, _) = crate::parser::helpers::ws(after).ok()?;
+            return (!starts_param_default(after)).then_some((after, v));
+        }
         let at_param_end = after_lit.starts_with([')', ',', ';', ']', '{'])
             || after_lit.starts_with("-->")
             || after_lit.is_empty()

@@ -30,6 +30,7 @@ use crate::ast_visit::{
     NameKind, Visit, walk_call_arg, walk_expr, walk_param, walk_regex_node, walk_regex_tree,
     walk_stmt, walk_stmts,
 };
+use crate::ast_visit::require_targets::is_prefix_try_body;
 use crate::regex_tree::{RegexExtension, RegexNode};
 use crate::symbol::Symbol;
 use std::collections::{HashMap, HashSet};
@@ -507,6 +508,15 @@ impl<'ast> Visit<'ast> for Scan<'_> {
         {
             self.declare(method);
         }
+        // `my ::T $x` declares the captured type `T`.
+        if let Stmt::VarDecl {
+            type_constraint: Some(tc),
+            ..
+        } = stmt
+            && let Some(captured) = crate::qualified::type_capture_name(tc)
+        {
+            self.declare_term(captured, false);
+        }
         if let Stmt::VarDecl {
             marks,
             constant,
@@ -535,6 +545,11 @@ impl<'ast> Visit<'ast> for Scan<'_> {
         }
         match stmt {
             Stmt::SetLine(n, _) => self.line = *n,
+            // An `EVAL` asks the registry for what a module imports, but the
+            // package `Test` is there only once the `use` has run.
+            Stmt::Use { module, .. } if self.eval && module == "Test" => {
+                self.declare_term(module, false);
+            }
             Stmt::Use {
                 module,
                 tags,
@@ -554,6 +569,7 @@ impl<'ast> Visit<'ast> for Scan<'_> {
                     // mutsu's own: its routines are known without a `use`
                     // (`is_test_function_name`), but for this one.
                     self.declare_routine("exit-ok");
+                    self.declare_term("Test", false);
                 } else if self.current.is_none() && *site != 0 {
                     // The parse loaded it: the interpreter that did knows
                     // what it imports (#21406).
@@ -590,7 +606,7 @@ impl<'ast> Visit<'ast> for Scan<'_> {
             Stmt::No { module, .. }
                 if crate::runtime::begin_prologue::is_known_pragma_name(module)
                     || module.starts_with("MONKEY") => {}
-            Stmt::Need { module, .. } if module == "Test" => {}
+            Stmt::Need { module, .. } if module == "Test" => self.declare_term("Test", false),
             // What `need Foo` merges (its `our` routines) is not known here.
             Stmt::Need { .. } if !self.eval => match self.current {
                 Some(frame) => self.frames[frame].opaque_imports = true,
@@ -659,7 +675,12 @@ impl<'ast> Visit<'ast> for Scan<'_> {
             // Nor is a phaser written without a block (`BEGIN sub foo { 4 }`).
             Stmt::Phaser {
                 body, bare: true, ..
-            } if crate::ast::prefix_phaser_decls::sole_declaration(body).is_some() => {
+            } if crate::ast::prefix_phaser_decls::sole_declaration(body).is_some()
+                || matches!(
+                    body.as_slice(),
+                    [Stmt::TermDeclGroup(_) | Stmt::BindGroup(_)]
+                ) =>
+            {
                 walk_stmts(self, body)
             }
             // A parser desugaring (`sub a {...} given 3`) is no lexical scope.
@@ -816,6 +837,18 @@ impl<'ast> Visit<'ast> for Scan<'_> {
         {
             self.record_call(term);
         }
+        // `say f = 3`, as in `visit_stmt`.
+        if let Expr::AssignExpr {
+            name,
+            is_bind: false,
+            ..
+        } = expr
+            && let Some(term) = name.strip_prefix('\\')
+            && term.starts_with(|c: char| c.is_ascii_lowercase())
+            && term != "self"
+        {
+            self.record_call(term);
+        }
         // `(&f = 3)`, as in `visit_stmt`.
         if let Expr::AssignExpr {
             name,
@@ -856,6 +889,13 @@ impl<'ast> Visit<'ast> for Scan<'_> {
         } = expr
         {
             walk_regex_tree(self, tree);
+        }
+        // Nor does `try STMT`: `try my \x = 5` declares `x` where it stands.
+        if let Expr::Try { body, catch: None } = expr
+            && is_prefix_try_body(body)
+        {
+            walk_stmts(self, body);
+            return;
         }
         // A phaser written without a block opens no scope.
         if let Expr::PhaserExpr { body, .. } = expr
@@ -969,10 +1009,10 @@ impl<'ast> Visit<'ast> for Scan<'_> {
             NameKind::BlockParam => {
                 self.block_params.insert(bare_name(name).to_string());
             }
-            NameKind::Decl
-            // A label (`L: for ...`) is a term in its scope (`last L`,
-            // `:label(L)`).
-            | NameKind::Label => self.declare(name),
+            // A loop's label is a term too, but the parser has made the uses
+            // in its scope the label itself: a word left of that name is
+            // another scope's (`{ L: for 1 { } }; say L`).
+            NameKind::Decl => self.declare(name),
             _ => {}
         }
     }

@@ -731,7 +731,8 @@ impl Interpreter {
             })
             .collect();
         for (name, tc) in &saved_multi_param_types {
-            if tc.is_some() {
+            // An `is copy` parameter has a type of its own by now.
+            if tc.is_some() && !spec.copy_param_types.iter().any(|(copy, _)| copy == name) {
                 self.vm_set_var_type_constraint(name, None);
             }
         }
@@ -1162,6 +1163,13 @@ impl Interpreter {
                         item = self.bind_typed_loop_item(name, tc, item)?;
                     }
                 } else if !spec.multi_param_type_constraints.is_empty()
+                    && let Some(unboxed) =
+                        self.loop_chunk_unboxed(&spec.multi_param_type_constraints, &item)
+                {
+                    item = unboxed;
+                }
+                if param_name.is_none()
+                    && !spec.multi_param_type_constraints.is_empty()
                     && let ValueView::Array(chunk, ..) = item.view()
                 {
                     for (i, tc) in spec.multi_param_type_constraints.iter().enumerate() {

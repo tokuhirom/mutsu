@@ -4,8 +4,8 @@ use super::super::idents::qualified_ident;
 use super::super::{ident, keyword};
 use super::destructure::parse_destructuring_decl;
 use super::helpers::{
-    is_supported_variable_trait, parse_export_trait_tags, register_term_symbol_from_decl_name,
-    strip_variable_trait_smiley,
+    is_supported_variable_trait, parse_export_trait_tags, register_captured_type,
+    register_term_symbol_from_decl_name, strip_variable_trait_smiley,
 };
 use super::my_decl_assign::my_decl_assign_or_default;
 use super::my_decl_dispatch::try_keyword_dispatch;
@@ -32,6 +32,8 @@ pub(super) fn malformed_scope(scope_name: &str, at: &str) -> PError {
 /// State accumulated during `my_decl_inner` that is passed to the
 /// assignment/binding continuation in `my_decl_assign`.
 pub(super) struct MyDeclState {
+    /// What the arguments of an `of TYPE` declare.
+    pub hoisted: Vec<(usize, Stmt)>,
     pub apply_modifier: bool,
     pub is_state: bool,
     pub is_our: bool,
@@ -210,6 +212,8 @@ fn my_decl_hoisting<'a>(
         ws1(rest)?
     };
 
+    super::super::sub_param::refuse_unknown_pseudo_type(rest)?;
+
     // my enum Foo <...>
     // my Array enum Foo <...>  (typed enum — base type is accepted but currently ignored)
     if let Some(r) = keyword("enum", rest) {
@@ -276,7 +280,14 @@ fn my_decl_hoisting<'a>(
 
     // Sigilless variable: my \name = expr / my \name := expr / my \name ::= expr
     if let Some(r) = rest.strip_prefix('\\') {
-        return parse_sigilless_decl(r, is_state, is_our, None, apply_modifier);
+        return parse_sigilless_decl(
+            r,
+            is_state,
+            is_our,
+            None,
+            apply_modifier,
+            site_ahead_of(input, rest),
+        );
     }
 
     // Handle type capture: my ::a $a
@@ -292,6 +303,7 @@ fn my_decl_hoisting<'a>(
             .find(|c: char| !c.is_alphanumeric() && c != '_' && c != '-')
             .unwrap_or(ident_start.len());
         let capture_name = &ident_start[..end];
+        register_captured_type(capture_name);
         let tc = format!("::{}", capture_name);
         let r = &ident_start[end..];
         let (r, _) = ws(r)?;
@@ -355,23 +367,37 @@ fn my_decl_hoisting<'a>(
 
     // Sigilless variable after type: my Int \name = expr / my Int \name := expr / ::=
     if let Some(r) = rest.strip_prefix('\\') {
-        return parse_sigilless_decl(r, is_state, is_our, type_constraint, apply_modifier);
+        return parse_sigilless_decl(
+            r,
+            is_state,
+            is_our,
+            type_constraint,
+            apply_modifier,
+            site_ahead_of(input, rest),
+        );
     }
 
     // A slang's `sigilless-variable` token (Slang::Nogil, Slang::Emoji): `my NAME`
     // declares the variable exactly as `my \NAME` does.
     if crate::parser::stmt::simple::sigilless_variable_len(rest)?.is_some() {
-        return parse_sigilless_decl(rest, is_state, is_our, type_constraint, apply_modifier);
+        return parse_sigilless_decl(
+            rest,
+            is_state,
+            is_our,
+            type_constraint,
+            apply_modifier,
+            site_ahead_of(input, rest),
+        );
     }
 
     // Signature-literal destructuring bind: `my :($a, $b) := expr`. The `:(...)`
     // is a Signature literal; for positional targets it binds exactly like
     // `my ($a, $b) := expr`, so strip the leading `:` and reuse the
-    // destructuring parser. (Raku rejects the `=` assignment form for signature
-    // binding, but every real use is `:=`.)
+    // destructuring parser.
     if let Some(after_colon) = rest.strip_prefix(':')
         && after_colon.starts_with('(')
     {
+        super::signature_literal::require_binding(rest, after_colon)?;
         return parse_destructuring_decl(
             after_colon,
             is_state,
@@ -443,6 +469,7 @@ fn my_decl_hoisting<'a>(
     let (rest, name) = if sigil == b'$' || is_array || is_hash || is_code {
         // Valid to *read* (match captures), but not to declare.
         refuse_match_variable(rest)?;
+        super::refused_variable::refuse_error_variable(rest, scope_name)?;
         if sigil == b'$' {
             let after = &rest[1..];
             // `my $<combining mark>a` — an identifier may not open with a
@@ -526,12 +553,18 @@ fn my_decl_hoisting<'a>(
     };
 
     // Optional shaped-array declaration suffix: my @arr[2;2];
-    let (rest, shape_dims) = if is_array && rest.starts_with('[') {
+    // `my @a [=] 5` assigns.
+    let (rest, shape_dims) = if is_array && rest.starts_with('[') && !rest.starts_with("[=]") {
         let (rest, dims) = super::shape_suffix::array_shape(rest)?;
         (ws(rest)?.0, dims)
     } else {
         (rest, None)
     };
+
+    super::refused_variable::refuse_native_hash(
+        declaration_name_input,
+        type_constraint.as_deref(),
+    )?;
 
     // Parse variable traits and build the state
     let (rest, mut state) = parse_variable_traits(
@@ -547,6 +580,10 @@ fn my_decl_hoisting<'a>(
         shape_dims,
         &mut hash_key_constraint,
     )?;
+    if state.where_constraint.is_some() {
+        crate::parser::decl_doc::note_constrained_variable(input, rest);
+    }
+    hoisted.append(&mut state.hoisted);
     state.anonymous = anonymous;
     state.marks.declared_at = declared_at;
     // Rakudo places a worry about the declaration behind its shape and traits.
@@ -557,6 +594,8 @@ fn my_decl_hoisting<'a>(
     if let Some(written) = written_colonpairs {
         state.marks.name_colonpairs = Some(written.into());
     }
+
+    crate::parser::expr::precedence::term_adverb::refuse_signature(input, rest)?;
 
     // A colonpair adverb directly on a declaration (`my $x :a`) is illegal —
     // you can't adverb a variable. `:=` (bind) and `::` are not adverbs.
@@ -651,6 +690,7 @@ fn parse_variable_traits<'a>(
         || name.starts_with("%*")
         || name.starts_with("&*");
     let mut has_export_trait = false;
+    let mut hoisted: Vec<(usize, Stmt)> = Vec::new();
     let mut export_tags: Vec<String> = Vec::new();
     let mut custom_traits: Vec<(String, Option<Expr>)> = Vec::new();
     let mut marks = crate::ast::var_marks::VarMarks::default();
@@ -679,8 +719,12 @@ fn parse_variable_traits<'a>(
                 super::duplicate_trait::warn("default", declared);
             }
             let is_builtin = is_supported_variable_trait(&trait_name);
-            if is_hash && (trait_name == "Mix" || trait_name == "MixHash") {
-                marks.type_from_trait = type_constraint.is_none();
+            if is_hash
+                && type_constraint.is_none()
+                && hash_key_constraint.is_none()
+                && (trait_name == "Mix" || trait_name == "MixHash")
+            {
+                marks.type_from_trait = true;
                 *type_constraint = Some(trait_name.clone());
             }
             if trait_name == "dynamic" {
@@ -768,6 +812,7 @@ fn parse_variable_traits<'a>(
             // `my @a is array[int]` is `my int @a`, and `my %h is Hash[Int, Str]`
             // is `my Int %h{Str}`; the trait stays for the RakuAST view.
             if type_constraint.is_none()
+                && hash_key_constraint.is_none()
                 && let Some((after, of, key)) =
                     typed_container_trait(&trait_name, r2, is_array, is_hash)
             {
@@ -884,7 +929,12 @@ fn parse_variable_traits<'a>(
     } else {
         '$'
     };
-    marks.imply_element_type(sigil, &custom_traits, type_constraint);
+    marks.imply_element_type(
+        sigil,
+        &custom_traits,
+        type_constraint,
+        hash_key_constraint.is_some(),
+    );
 
     // Parse one or more `will <phaser> { ... }` traits
     let mut will_phasers: Vec<(crate::ast::PhaserKind, Vec<Stmt>)> = Vec::new();
@@ -902,12 +952,13 @@ fn parse_variable_traits<'a>(
         let phaser_kind = match crate::ast::var_will::phase_kind(&phaser_name) {
             Some(kind) => kind,
             None => {
-                // Unknown will trait — emit a fatal compile error.
-                // EVAL catches this as a runtime die, which is the expected behavior.
-                return Err(PError::fatal(format!(
-                    "Unknown will trait '{}'; known traits are: begin check init end enter leave keep undo first next last pre post",
-                    phaser_name
-                )));
+                return Err(PError::from_typed(
+                    crate::ast::compile_error::CompileError::unknown_trait(
+                        "will",
+                        &phaser_name,
+                        " variable",
+                    ),
+                ));
             }
         };
         let (r, _) = ws(r)?;
@@ -933,8 +984,15 @@ fn parse_variable_traits<'a>(
         let mut progressed = false;
         if let Some(after_of) = keyword("of", rest) {
             let (r, _) = ws1(after_of)?;
-            let (r, tc) = parse_type_constraint_expr(r).ok_or_else(|| PError::expected("type"))?;
+            let source = r;
+            let (r, mut tc) =
+                parse_type_constraint_expr(r).ok_or_else(|| PError::expected("type"))?;
+            if let Some((mut decls, spelled)) = super::type_arg_decl::hoist(source, &tc)? {
+                hoisted.append(&mut decls);
+                tc = spelled;
+            }
             let (r, _) = ws(r)?;
+            super::refused_variable::refuse_native_hash(declared, Some(&tc))?;
             if let Some(outer) = type_constraint.as_ref() {
                 let mut attrs = crate::ast::compile_error::ErrAttrs::new();
                 attrs.insert(
@@ -1066,6 +1124,12 @@ fn parse_variable_traits<'a>(
             (value_tc, None) => value_tc,
         };
     }
+    refuse_unparameterized_container(sigil, &custom_traits, type_constraint, &marks)?;
+    if !marks.type_quant_hash(sigil, &mut custom_traits, type_constraint) {
+        return Err(cannot_parameterize(
+            "Too many positionals passed; expected 3 arguments but got 4",
+        ));
+    }
 
     // Optional `where` constraint on variable: my $x where * > 0
     let where_constraint = if let Some(r) = keyword("where", rest) {
@@ -1084,6 +1148,7 @@ fn parse_variable_traits<'a>(
     Ok((
         rest,
         MyDeclState {
+            hoisted,
             apply_modifier,
             is_state,
             is_our,
@@ -1118,6 +1183,17 @@ fn with_same_line_modifier(apply_modifier: bool, (rest, stmt): (&str, Stmt)) -> 
     Ok((rest, stmt))
 }
 
+/// The place behind what `input`, a declaration, writes ahead of `rest`.
+// Cost: O(w), w = the white space ahead of `rest`.
+fn site_ahead_of(input: &str, rest: &str) -> crate::ast::var_marks::DeclSite {
+    let ahead = input
+        .len()
+        .checked_sub(rest.len())
+        .and_then(|len| input.get(..len))
+        .map_or(0, |ahead| ahead.trim_end().len());
+    declared_site(input, &input[ahead..])
+}
+
 /// The place of the declared name written between `name` and `rest`, two
 /// tails of the unit's source.
 // Cost: O(1).
@@ -1129,4 +1205,44 @@ pub(in crate::parser::stmt) fn declared_site(
         at: crate::parser::primary::source_span(name, rest).to,
         worries: !crate::parser::stmt::simple::worries_suppressed(),
     }
+}
+
+/// Refuse `my Int %h is Map` and `my Int @a is List`: `is` gives the type
+/// written before the name to the container's class, and these two take none.
+// Cost: O(t), t = the declaration's traits.
+fn refuse_unparameterized_container(
+    sigil: char,
+    traits: &[(String, Option<Expr>)],
+    type_constraint: &Option<String>,
+    marks: &crate::ast::var_marks::VarMarks,
+) -> Result<(), PError> {
+    let typed = matches!(sigil, '@' | '%') && type_constraint.is_some() && !marks.type_from_trait;
+    if typed
+        && traits
+            .iter()
+            .any(|(name, _)| name == "Map" || name == "List")
+    {
+        return Err(cannot_parameterize(
+            "Cannot find method 'parameterize' on object of type Perl6::Metamodel::ClassHOW",
+        ));
+    }
+    Ok(())
+}
+
+/// The compile-time refusal of a container class that does not take the type
+/// of its declaration, in rakudo's words.
+// Cost: O(n), n = length of the message.
+fn cannot_parameterize(message: &str) -> PError {
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(message.to_string()),
+    );
+    PError::fatal_with_exception(
+        message.to_string(),
+        Box::new(crate::ast::compile_error::CompileError::make_instance(
+            crate::symbol::Symbol::intern("X::AdHoc"),
+            attrs,
+        )),
+    )
 }

@@ -333,6 +333,22 @@ fn calls_sym(content: &str) -> bool {
     target.strip_prefix('.').unwrap_or(target).trim_end() == "sym"
 }
 
+/// Whether `text`, what follows a `%` (or, with `allow_trailing`, a `%%`), is
+/// no separator: nothing, or a character no atom starts with. Rakudo reports
+/// the `%` then, in the words for one without a quantifier.
+// Cost: O(w), w = length of the white space `text` starts with.
+fn misses_separator(text: &str, allow_trailing: bool, mode: RegexParseMode) -> bool {
+    let first = text.trim_start().chars().next();
+    let missing = mode == RegexParseMode::Validate
+        && first.is_none_or(|c| matches!(c, ',' | ';' | '=' | '-' | '!'));
+    if missing {
+        let separator = if allow_trailing { "%%" } else { "%" };
+        PENDING_REGEX_ERROR
+            .with(|e| *e.borrow_mut() = Some(make_missing_quantifier_error(separator)));
+    }
+    missing
+}
+
 /// Whether, past blanks, a `%` / `%%` separator follows. A `%` that begins a
 /// hash-alias capture of the next atom (`%<name>=...`, `%name=...`) does not.
 // Cost: O(n), n = length of the blanks and of the alias name.
@@ -642,15 +658,25 @@ impl RegexParser<'_> {
             let pat_str = match elt.view() {
                 ValueView::Regex(pat) => pat.to_string(),
                 ValueView::RegexWithAdverbs(a) => a.pattern.to_string(),
+                ValueView::Hash(_) => {
+                    let err = self
+                        .rt()
+                        .and_then(|rt| rt.interpolate_assertion_undefined_error(&elt));
+                    PENDING_REGEX_ERROR.with(|e| *e.borrow_mut() = err);
+                    return RegexAtom::Named("!".into());
+                }
                 _ => {
                     let text = elt.to_string_value();
                     // Regex source from data has to be free of code.
-                    if Self::contains_dangerous_regex_code(&text)
-                        && self.rt().is_some_and(|rt| !rt.monkey_see_no_eval())
-                    {
-                        PENDING_REGEX_ERROR.with(|e| {
-                            *e.borrow_mut() = Some(Self::make_security_policy_error());
-                        });
+                    let refusal = self.rt().and_then(|rt| {
+                        if Self::contains_dangerous_regex_code(&text) && !rt.monkey_see_no_eval() {
+                            Some(rt.regex_source_refusal(&text))
+                        } else {
+                            rt.check_undeclared_vars_in_pattern(&text, true)
+                        }
+                    });
+                    if refusal.is_some() {
+                        PENDING_REGEX_ERROR.with(|e| *e.borrow_mut() = refusal);
                         return RegexAtom::Named("!".into());
                     }
                     // A string is source of this pattern: its `:i` holds in it.
@@ -779,9 +805,8 @@ impl RegexParser<'_> {
             chars.next();
         }
         chars.next(); // first '%'
-        if chars.peek() == Some(&'%') {
-            chars.next(); // `%%` allows an optional trailing separator
-        }
+        // `%%` allows an optional trailing separator
+        let allow_trailing = chars.next_if_eq(&'%').is_some();
         while chars.peek().is_some_and(|c| c.is_whitespace()) {
             chars.next();
         }
@@ -790,6 +815,9 @@ impl RegexParser<'_> {
         let sep_atom_str = RegexParser::split_separator_atom(&remaining);
         for _ in 0..sep_atom_str.chars().count() {
             chars.next();
+        }
+        if misses_separator(&sep_atom_str, allow_trailing, mode) {
+            return None;
         }
         self.parse_regex_with_mode(sep_atom_str.trim(), mode)?;
         Some(())
@@ -857,6 +885,9 @@ impl RegexParser<'_> {
         // Advance the main iterator past the separator atom.
         for _ in 0..sep_atom_str.chars().count() {
             chars.next();
+        }
+        if misses_separator(&sep_atom_str, allow_trailing, mode) {
+            return result;
         }
         let sep_source = sep_atom_str.trim();
         let sep_source = with_adverbs(
@@ -2616,7 +2647,7 @@ impl RegexParser<'_> {
                                 negated: true,
                                 items: vec![ClassItem::Char('\t')],
                             }),
-                            'r' => RegexAtom::Literal('\r'),
+                            'r' => super::regex_parse_escape::apart_from_an_escape(&chars),
                             // Every backslash class letter negates by its upper
                             // case: `\R` is "not a carriage return" (not Perl 5's
                             // any-newline), `\E` "not ESC" (#11444).
@@ -2644,7 +2675,9 @@ impl RegexParser<'_> {
                                     ignore_case,
                                     ignore_mark,
                                 ) {
-                                    Ok(atom) => atom,
+                                    Ok(atom) => {
+                                        super::regex_parse_escape::apart_from_the_next(atom, &chars)
+                                    }
                                     Err(error) => {
                                         super::regex_parse_escape::report_escape(
                                             &error,
@@ -2685,6 +2718,16 @@ impl RegexParser<'_> {
                                         "<!|w> for negated word boundary. If you meant a negated \
                                          backspace character, use it in a negated character class \
                                          (<-[\\b]>).",
+                                    ));
+                                });
+                                return None;
+                            }
+                            'K' if mode == RegexParseMode::Validate => {
+                                PENDING_REGEX_ERROR.with(|e| {
+                                    *e.borrow_mut() = Some(RuntimeError::obsolete(
+                                        "\\K",
+                                        "<( for discarding text before the capture marker or )> \
+                                         for discarding text after.",
                                     ));
                                 });
                                 return None;
@@ -4189,10 +4232,9 @@ impl RegexParser<'_> {
                                             && !self.rt()?.monkey_see_no_eval()
                                             && RegexParser::contains_dangerous_regex_code(&pat_str)
                                         {
-                                            PENDING_REGEX_ERROR.with(|e| {
-                                                *e.borrow_mut() =
-                                                    Some(RegexParser::make_security_policy_error());
-                                            });
+                                            let refusal = self.rt()?.regex_source_refusal(&pat_str);
+                                            PENDING_REGEX_ERROR
+                                                .with(|e| *e.borrow_mut() = Some(refusal));
                                             return None;
                                         }
                                         // `$re`'s own defining scope, active for the rest of

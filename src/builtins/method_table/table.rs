@@ -432,7 +432,7 @@ pub(crate) fn owner_declares_late(owner: Symbol, method: Symbol) -> bool {
     name_index(method).is_some_and(|name| {
         owner_rows_named(owner, name).any(|id| {
             let row = ALL[usize::from(id)];
-            row.flags.contains(RowFlags::OWNER_ONLY) && row.handler.needs_interp()
+            row.flags.contains(RowFlags::OWNER_ONLY) && row.needs_interp()
         })
     })
 }
@@ -580,8 +580,22 @@ pub(crate) fn some_row_binds_named(method: Symbol, key: &str) -> bool {
     name_index(method).is_some_and(|name| {
         rows_named(name).iter().any(|&id| {
             let row = ALL[usize::from(id)];
-            row.flags.contains(RowFlags::ANY_NAMED) || row.named.contains(&key)
+            row.flags.contains(RowFlags::ANY_NAMED) || row.named().any(|name| name == key)
         })
+    })
+}
+
+/// Whether a row `owner` declares for `method` binds the named argument `key`;
+/// with no `key`, whether there is such a row.
+// Cost: O(log p + r * n), p = builtin owners, r = this owner's rows, n = names
+// a row declares.
+pub(crate) fn owner_binds_named(owner: &str, method: &str, key: Option<&str>) -> bool {
+    super::table_const::rows_of_owner(owner).iter().any(|&id| {
+        let row = ALL[usize::from(id)];
+        row.name() == method
+            && key.is_none_or(|key| {
+                row.flags.contains(RowFlags::ANY_NAMED) || row.named().any(|name| name == key)
+            })
     })
 }
 

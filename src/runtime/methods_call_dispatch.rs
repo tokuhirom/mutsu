@@ -178,11 +178,25 @@ impl Interpreter {
         if let ValueView::VarRef { name, value, .. } = target.view()
             && method != "VAR"
         {
-            if method == "name" && args.is_empty() {
+            if method == "name"
+                && args.is_empty()
+                && !matches!(value.view(), ValueView::Array(..) | ValueView::Hash(_))
+            {
                 return Ok(Value::str(name.resolve().to_string()));
             }
             let inner = value.clone();
             return self.call_method_with_values_unviewed(inner, method, args);
+        }
+        // `Str.DateTime` is `DateTime.new(self)`, which counts seconds for the
+        // number an allomorph is (`<42>.DateTime`).
+        if method == "DateTime"
+            && args.is_empty()
+            && crate::value::types::is_plain_allomorph(&target)
+            && let ValueView::Mixin(number, _) = target.view()
+        {
+            let class = Value::package(crate::sym!("DateTime"));
+            let number: Value = (**number).clone();
+            return self.call_method_with_values_unviewed(class, "new", vec![number]);
         }
         // A count that is no `Real` (`.head("2")`, `.head(1i)`, `.head($object)`).
         if !args.is_empty()
@@ -193,6 +207,15 @@ impl Interpreter {
                 self.method_counts(&target, method_sym, &args)?
         {
             return self.call_method_with_values(target, method, read);
+        }
+        if target.is_package_value()
+            && let Some(answer) = self.hash_type_object_append(&target, method, &args)
+        {
+            return answer;
+        }
+        // A name the built-in method does not bind goes to its `*%_`.
+        if let Some(bound) = self.without_swallowed_nameds(&target, method, &args) {
+            return self.call_method_with_values(target, method, bound);
         }
         // `Any` is not a `Cool`, so it does not answer `Cool`'s methods. Gated
         // here, ahead of every native/instance handler, because the by-name
@@ -857,8 +880,11 @@ impl Interpreter {
             return Ok(answer);
         }
         // A type object's key/value views are `Any`'s `Any(Enumeration)` and
-        // `Any:U` rows (ADR-11276 §9.145).
-        if matches!(target.view(), ValueView::Package(_))
+        // `Any:U` rows (ADR-11276 §9.145). A method of the type's own comes
+        // first: the pun of `R[5]` arrives here with the role's `keys`.
+        if matches!(target.view(), ValueView::Package(_) | ValueView::ParametricRole { .. })
+            && crate::builtins::method_table::any_enum_views::declares(method)
+            && !self.user_shadows_builtin(&target, method_sym(), &args)?
             && let Some(result) =
                 crate::builtins::method_table::any_enum_views::invoke(self, &target, method, &args)
         {
@@ -1876,6 +1902,17 @@ impl Interpreter {
             if method == "new_type" && matches!(inner.view(), ValueView::Package(_)) {
                 return self.dispatch_instance_and_fallback(target, method, args);
             }
+            // `<42>.Date(2)`: the class of the allomorph counts the arguments.
+            if !args.is_empty()
+                && crate::value::types::is_plain_allomorph(&target)
+                && let Some(err) = super::type_object_refusal::core_arity_refusal(
+                    &crate::value::types::what_type_name(&target),
+                    method,
+                    &args,
+                )
+            {
+                return Err(err);
+            }
             let base = inner.as_ref().clone();
             return self
                 .call_method_with_values_unviewed(base.clone(), method, args)
@@ -1950,7 +1987,8 @@ impl Interpreter {
                 // whose `.Capture` has its own spec — `Match`, `Duration`,
                 // `IO::Path`, `Signature`, `Failure`, …) keeps the pure path.
                 if public.is_empty() {
-                    return None;
+                    let all_own = self.native_ctor_plan(class_name).attrs_fully_known;
+                    return all_own.then(|| Ok(Value::capture(vec![], ValueMap::default())));
                 }
                 // A `Date` or `DateTime` subclass has its parent's too.
                 let mut named = ValueMap::default();

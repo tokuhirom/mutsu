@@ -1,14 +1,19 @@
 mod age_table;
+mod bidi_class_table;
 mod binary_props;
 mod binary_tables;
 mod char_props;
+mod decomposition_type_table;
 mod east_asian_width_table;
 mod insc_table;
+mod joining_group_table;
+mod joining_type_table;
 mod line_break_table;
 mod lookup;
 pub mod prop_names;
 mod text_seg;
 mod value_aliases;
+mod vertical_orientation_table;
 mod word_break_table;
 
 pub use binary_props::{BinaryTest, binary_property, has_binary_property, try_binary_property};

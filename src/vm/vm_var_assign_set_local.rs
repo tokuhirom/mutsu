@@ -343,7 +343,7 @@ impl Interpreter {
 
     /// [`Self::set_local_scalar_fast_metadata_clear_except_type`], with the
     /// terms a `vm_lean_store_slot::LeanStoreSlot` settled at JIT compile time skipped when
-    /// `LEAN` (see [`Self::exec_set_local_scalar_lean`]).
+    /// `LEAN` (see `Self::exec_set_local_scalar_lean`).
     // Cost: O(1).
     #[inline(always)]
     fn metadata_clear_except_type_impl<const LEAN: bool>(
@@ -824,11 +824,20 @@ impl Interpreter {
                 );
             // `f(); my $x; sub f { $x = 4 }`: a declaration without an
             // initializer keeps what the sub stored (#23696).
+            let constant = self.constant_context().get();
             let early = (!is_bind && !self.explicit_initializer_context().get())
                 .then(|| pending.take_early())
                 .flatten();
             self.exec_set_local_op_body(code, idx)?;
             self.adopt_hoist_pending_cell(code, idx as usize, pending, is_bind);
+            let held = &self.locals[idx as usize];
+            if let ValueView::ContainerRef(cell) = held.view() {
+                if constant {
+                    cell.set_binding_decision(Some(crate::ast::ReadonlyKind::Immutable));
+                } else {
+                    self.decide_captured_cell(&code.locals[idx as usize], held);
+                }
+            }
             if let Some(early) = early
                 && let Some(ValueView::ContainerRef(cell)) =
                     self.locals.get(idx as usize).map(Value::view)
@@ -1274,6 +1283,11 @@ impl Interpreter {
             && let Some(cell) = self.capture_topic_element(code, &raw_popped)
         {
             raw_popped = cell;
+        }
+        // An `@`/`%` variable is bound to the object itself, never to the item a
+        // scalar holds it as (`my @z := $x` of an `is Array` object).
+        if marks.bind() && local_name.starts_with(['@', '%']) {
+            raw_popped = raw_popped.into_descalarized();
         }
         let topic_rebind_source_kind =
             if is_rebind && local_name == "_" && self.topic_state.given_topic_depth > 0 {
@@ -2699,39 +2713,49 @@ impl Interpreter {
         let declared_view = declared.as_ref().map(Value::view);
         let attr_constraint = match declared_view {
             Some(_) => None,
-            None => (!is_bind)
-                .then(|| {
-                    let sym = name_sym.unwrap_or_else(|| crate::symbol::Symbol::intern(name));
-                    self.scalar_attr_type_constraint_sym(name, sym).or_else(|| {
-                        // The container a bound attribute holds is the store's
-                        // target; a rebind replaces it and is not checked.
-                        (!is_rebind && !scalar_bind)
-                            .then(|| self.self_attr_bound_cell_constraint(name))
-                            .flatten()
-                    })
+            None => self
+                .scalar_attr_type_constraint_sym(
+                    name,
+                    name_sym.unwrap_or_else(|| crate::symbol::Symbol::intern(name)),
+                )
+                .or_else(|| {
+                    // The container a bound attribute holds is the store's
+                    // target; a rebind replaces it and is not checked.
+                    (!is_bind && !is_rebind && !scalar_bind)
+                        .then(|| self.self_attr_bound_cell_constraint(name))
+                        .flatten()
                 })
-                .flatten()
-                .filter(|tc| !val.is_nil() || self.constraint_refuses_nil(tc)),
+                .filter(|tc| {
+                    is_bind || scalar_bind || !val.is_nil() || self.constraint_refuses_nil(tc)
+                }),
         };
         let constraint: Option<&str> = match &declared_view {
             Some(ValueView::Str(tc)) => Some(tc.as_str()),
             _ => attr_constraint.as_deref(),
         };
         // A `:=` bind — of a container (`is_bind`) or a plain scalar
-        // (`scalar_bind`, e.g. `$x := foo()`) — never coerces. A genuine
-        // DECLARED type still type-checks the bound value below (`my Array $x
-        // := "s"` dies "Type check failed in binding"), but a COERCION type
-        // (`Array()`) is a one-shot conversion applied only where the value
-        // was originally bound/assigned (a parameter, or an earlier `=`); it
-        // is not an ongoing constraint a later `:=` must satisfy or re-apply.
-        // Without this, `sub f(Array() $x is copy) { $x := SomeClass.new }`
-        // silently re-coerced the bound object back through `Array()`,
-        // leaving `$x` an Array and breaking every method call on it
-        // (found via Email::MIME's `Email::Simple.create`, which does
-        // exactly this to swap its `header` field for a real header object).
-        let constraint = constraint.filter(|c| {
-            !((is_bind || scalar_bind) && crate::runtime::types::is_coercion_constraint(c))
-        });
+        // (`scalar_bind`, e.g. `$x := foo()`) — never coerces: a coercion type
+        // (`Array()`) converts what is assigned, and a bind takes a value of
+        // its target or source type as it is (`sub f(Array() $x is copy)
+        // { $x := SomeClass.new }`, Email::MIME's `Email::Simple.create`).
+        let constraint = match constraint {
+            Some(c)
+                if (is_bind || scalar_bind) && crate::runtime::types::is_coercion_constraint(c) =>
+            {
+                if !name.starts_with(['@', '%']) {
+                    let held = if val.is_proxy_value() {
+                        self.auto_fetch_proxy(&val)?
+                    } else {
+                        val.deref_container()
+                    };
+                    if self.coercion_type_binds(c, &held)? == Some(false) {
+                        return Err(self.type_check_binding_failure(c, &held));
+                    }
+                }
+                None
+            }
+            other => other,
+        };
         if let Some(constraint) = constraint
             && !name.starts_with('%')
             && !name.starts_with('@')

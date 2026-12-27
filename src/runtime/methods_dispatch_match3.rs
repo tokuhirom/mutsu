@@ -187,6 +187,11 @@ impl Interpreter {
                 true,
             ));
         }
+        // `$date.skip("l")`: a count that is no number is refused whatever is
+        // skipped.
+        args.iter()
+            .filter(|count| count.is_str_value())
+            .try_for_each(crate::runtime::utils::check_str_numeric)?;
         // The skip/produce specs are resolved against the length alone and
         // turned into index spans; only the produced items are cloned out of
         // the borrowed invocant at the end.
@@ -337,6 +342,9 @@ impl Interpreter {
                 target.view(),
                 ValueView::Array(..)
                     | ValueView::Hash(..)
+                    | ValueView::Set(..)
+                    | ValueView::Bag(..)
+                    | ValueView::Mix(..)
                     | ValueView::Seq(..)
                     | ValueView::Slip(..)
                     | ValueView::Range(..)
@@ -355,11 +363,20 @@ impl Interpreter {
         }) {
             return Some(threaded);
         }
-        let sep = match self.join_separator_text(args.first(), target.is_seq_value()) {
+        let sep = match self.join_separator_text(
+            args.first(),
+            target.is_seq_value()
+                || crate::vm::vm_shaped_bounds::is_native_array(&target)
+                || Self::is_buf_value(&target),
+        ) {
             Ok(sep) => sep,
             Err(error) => return Some(Err(error)),
         };
-        let items = if one_element {
+        let items = if Self::is_buf_value(&target)
+            && let Some(elements) = crate::builtins::buf_get_int_items(&target)
+        {
+            elements
+        } else if one_element {
             vec![target.clone()]
         } else if crate::runtime::utils::is_shaped_array(&target) {
             crate::runtime::utils::shaped_array_leaves(&target)
@@ -430,7 +447,11 @@ impl Interpreter {
                 // runs it, where `to_str_context` would read the empty seed.
                 || v.seq_body_of().is_some_and(|body| body.awaits_vm_reify())
             {
-                let s = match self.call_method_with_values(v.clone(), "Str", vec![]) {
+                let text = match self.joined_object_str(&v) {
+                    Some(text) => text,
+                    None => self.call_method_with_values(v, "Str", vec![]),
+                };
+                let s = match text {
                     Ok(s) => s,
                     Err(e) => return Some(Err(e)),
                 };

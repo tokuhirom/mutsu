@@ -129,6 +129,15 @@ impl<'a> CodeText<'a> {
         CodeText(Cow::Owned(names.0))
     }
 
+    /// Whether `text` occurs as a name of its own, not as the end of a longer
+    /// one (`Scheduler.new`, but not in `ThreadPoolScheduler.new`).
+    // Cost: O(n), n = source bytes.
+    pub(crate) fn names(&self, text: &str) -> bool {
+        self.0.match_indices(text).any(|(at, _)| {
+            !self.0[..at].ends_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '-' | ':'))
+        })
+    }
+
     /// Whether the code -- as opposed to the prose around it -- contains
     /// `needle`.
     // Cost: O(n), n = code bytes.
@@ -208,7 +217,9 @@ fn strip_prose(source: &str) -> String {
     let mut in_delimited_pod: Option<String> = None;
     // Inside an abbreviated/`=for` Pod block, which runs to the next blank line.
     let mut in_pod_paragraph = false;
-    for line in source.lines() {
+    // Everything after `=finish` is the `$=finish` data section, not code at all.
+    let (code, _) = crate::parser::unit_layout::split(source);
+    for line in code.lines() {
         let trimmed = line.trim_start();
         if let Some(name) = &in_delimited_pod {
             if let Some(rest) = trimmed.strip_prefix("=end")
@@ -232,10 +243,6 @@ fn strip_prose(source: &str) -> String {
                 // not part of what `=end` repeats.
                 let name = rest.split_whitespace().next().unwrap_or_default();
                 in_delimited_pod = Some(name.to_string());
-            } else if trimmed == "=finish" || trimmed.starts_with("=finish ") {
-                // Everything after `=finish` is the `$=finish` data section,
-                // not code at all.
-                break;
             } else if !trimmed.starts_with("=end ") {
                 in_pod_paragraph = true;
             }

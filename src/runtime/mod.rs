@@ -8,6 +8,7 @@ mod attr_per_owner;
 pub(crate) mod block_routine_shadow;
 mod boxing_new;
 pub(crate) mod callback_containers;
+mod carrier_package_routines;
 pub(crate) mod char_byte_cursor;
 pub(crate) mod class_body_statics_plan;
 pub(crate) mod cmp_candidate_tie;
@@ -19,6 +20,7 @@ pub(crate) mod element_loans;
 pub(crate) mod eval_caller_world;
 mod eval_expression_lane;
 pub(crate) mod eval_pure_unit;
+pub(crate) mod hash_type_arguments;
 pub(crate) mod minmax_bounds;
 mod module_check_restart;
 mod mop_macro_refute;
@@ -831,6 +833,7 @@ include!("modules_registration.rs");
 include!("modules_state_run.rs");
 include!("modules_supply_system.rs");
 include!("modules_utilities.rs");
+pub(crate) use self::builtins_multidim_subscript::push_slice_key;
 pub(crate) use self::call_site::CallSite;
 pub(crate) use self::callframe_stack::{LightCallerFrame, LightFrameStub};
 pub(crate) use self::locals::Locals;
@@ -979,10 +982,32 @@ pub(crate) fn attribute_accessor_conflicts(
 
 /// Whether an attribute's initializer that is the literal `value` can be
 /// stored as it is. No literal is a Callable, so that of a `&` attribute takes
-/// the path that evaluates and checks it (#23303).
+/// the path that evaluates and checks it (#23303), and so does one for a `$`
+/// attribute declared with a `constraint` that is not the literal's own type. A
+/// native type converts what it is given anyway.
 // Cost: O(1).
-pub(crate) fn literal_needs_no_type_check(sigil: char, value: &Value) -> bool {
-    sigil != '&' || value.is_nil()
+pub(crate) fn literal_needs_no_type_check(
+    sigil: char,
+    value: &Value,
+    constraint: Option<&str>,
+) -> bool {
+    match sigil {
+        _ if value.is_nil() => true,
+        '&' => false,
+        '$' => constraint.is_none_or(|constraint| {
+            let own_type = match value.view() {
+                ValueView::Int(_) => "Int",
+                ValueView::Str(_) => "Str",
+                ValueView::Bool(_) => "Bool",
+                ValueView::Num(_) => "Num",
+                ValueView::Rat(..) => "Rat",
+                _ => return false,
+            };
+            constraint == own_type
+                || crate::runtime::methods_object::native_scalar_default(constraint).is_some()
+        }),
+        _ => true,
+    }
 }
 
 /// Return the type constraint belonging to one declaration. The historical
@@ -1333,13 +1358,9 @@ pub(crate) struct NativeCtorPlan {
     pub(crate) attr_buildable: Arc<[bool]>,
     /// Object attributes whose construction binds the supplied container.
     pub(crate) attr_binds: Arc<[bool]>,
-    /// Which user-defined whole-object build hook this class's MRO declares —
-    /// `Some("BUILDALL")`, `Some("POPULATE")`, or `None` (the overwhelmingly
-    /// common case). `run_user_buildall_hook` probed this per construction with
-    /// an MRO walk x 2 method names of `user_method_overloads` lookups, each
-    /// interning both names; the answer is pure class shape, so it belongs in
-    /// the plan next to `has_build`/`has_tweak`/`has_custom_bless`.
-    pub(crate) user_buildall: Option<&'static str>,
+    /// Whether building an object calls a `POPULATE` the program declared
+    /// (`Registry::builds_through_user_populate`).
+    pub(crate) user_populate: bool,
     /// The attribute map a `CREATE` / `nqp::create` of this class starts
     /// with: every declared attribute under its bare name, holding its
     /// type-default empty value (see `create_default_attr_slots`). It is pure

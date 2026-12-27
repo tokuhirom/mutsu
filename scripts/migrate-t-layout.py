@@ -104,6 +104,31 @@ RULES = [
 # Basename (without `.t`) -> category. Judgment calls and rule mistakes.
 # Keep sorted; every entry should be obvious from the file's subject.
 OVERRIDES: dict[str, str] = {
+    # Worries about a curried operator, and packages and binds a parse refuses.
+    "worries-of-curried-operators": "exceptions",
+    "refused-package-and-bind-forms": "lang/parsing",
+    "rakudo-test-rows-fourth": "lang",
+    "rakudo-test-rows-seventh": "lang",
+    "rakudo-test-rows-eighth": "lang",
+    "rakudo-test-rows-eleventh": "lang",
+    "rakudo-test-rows-fourteenth": "lang",
+    "rakudo-test-rows-fifteenth": "lang",
+    "rakudo-test-rows-ninth": "lang",
+    "rakudo-test-rows-sixth": "lang",
+    "rakudo-test-rows-tenth": "lang",
+    "plain-class-argument-refuted-at-compile-time": "exceptions",
+    "whatever-inside-an-index-list": "collections/subscript",
+    "exit-phaser-in-an-expression": "control",
+    # Regex tests that name an array or a `.trans` marker.
+    "array-tried-in-order": "regex/match",
+    "malformed-interpolated-source": "regex/match",
+    "trans-capture-markers": "types/string",
+    # The slurpy parameters `*&c` and `*@a`, not the `slurp` of a file.
+    "slurpy-code-and-typed-aggregate-parameters": "routines/signature",
+    # A `QUIT` phaser whose `when` does not match.
+    "quit-without-matching-when": "concurrency/supply",
+    # A program's own `trait_mod:<does>`.
+    "user-does-handler": "oo/trait",
     # HyperSeq and RaceSeq, not the hyper operators.
     "hyper-sequence-read-once": "concurrency",
     # The slurpy parameter `*@_` of a block, not the `slurp` of a file.

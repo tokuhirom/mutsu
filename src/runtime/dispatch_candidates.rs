@@ -621,7 +621,7 @@ impl Interpreter {
             .iter()
             .filter(|arg| !matches!(arg.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
             .count();
-        let best_shape = self.candidate_dispatch_shape(&matches[0], positional_args);
+        let best_shape = self.candidate_dispatch_shape(&matches[0], args, positional_args);
         let tied: Vec<Arc<FunctionDef>> = matches.clone();
         // Compare dispatch shapes as sorted multisets so that candidates with
         // the same set of typed parameters in a different order are still
@@ -634,7 +634,7 @@ impl Interpreter {
                 .iter()
                 .all(|def| !self.candidate_uses_order_sensitive_dispatch(def))
             && tied.iter().all(|def| {
-                let mut shape = self.candidate_dispatch_shape(def, positional_args);
+                let mut shape = self.candidate_dispatch_shape(def, args, positional_args);
                 shape.sort();
                 shape == best_shape_sorted
                     || self.shapes_tie_on_incomparable_types(&shape, &best_shape_sorted)
@@ -763,6 +763,10 @@ impl Interpreter {
             return constraint;
         };
         match arg {
+            // `Int:D()` takes a type object only as what it coerces.
+            Some(value) if target.ends_with(":D") && !crate::runtime::types::value_is_defined(value) => {
+                accepted
+            }
             Some(value) if self.type_hierarchy_distance(target, value) < UNRELATED_DISTANCE => {
                 target
             }
@@ -1403,19 +1407,23 @@ impl crate::runtime::type_state::TypeState {
         if base == "UInt" {
             return Cow::Borrowed("Int");
         }
-        let Some(mut current) = self.registry().subsets.get(base).map(|d| d.base.clone()) else {
+        // `subset S of Int:D` refines `Int`: the smiley is part of the check, not
+        // of the type a distance is measured to.
+        let base_of = |name: &str| {
+            let registry = self.registry();
+            registry
+                .subsets
+                .get(name)
+                .map(|d| crate::type_smiley::strip_type_smiley(&d.base).to_string())
+        };
+        let Some(mut current) = base_of(base) else {
             return Cow::Borrowed(base);
         };
         for _ in 0..16 {
             if current == "UInt" {
                 return Cow::Owned("Int".to_string());
             }
-            let Some(next) = self
-                .registry()
-                .subsets
-                .get(&current)
-                .map(|d| d.base.clone())
-            else {
+            let Some(next) = base_of(&current) else {
                 break;
             };
             if next.is_empty() || next == current {

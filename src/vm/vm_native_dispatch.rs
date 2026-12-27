@@ -38,6 +38,11 @@ impl Interpreter {
                 Err(e) => return Some(Err(e)),
             }
         }
+        // A name the built-in method does not bind goes to its `*%_`. Asked
+        // here for the steps below, which count the arguments.
+        if let Some(bound) = self.without_swallowed_nameds(target, method_sym.as_str(), args) {
+            return self.try_native_method(target, method_sym, &bound);
+        }
         // A role mixed into a number may declare the `Str` that its text
         // methods read (#24805).
         if target.is_mixin_value()
@@ -396,6 +401,9 @@ impl Interpreter {
         // a `None` passes on the stolen or pulled argument rather than the
         // consumed Seq.
         if Self::has_builtin_seq_read(args) {
+            if let Some(result) = self.unread_routine_as_method(name_sym.as_str(), args) {
+                return Some(result);
+            }
             match self.builtin_gather_args(name_sym.as_str(), args) {
                 Ok(read) => *args = read.into_owned(),
                 Err(e) => return Some(Err(e)),

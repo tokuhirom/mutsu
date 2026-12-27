@@ -164,7 +164,11 @@ pub(super) fn for_stmt_with_mode(input: &str, mode: crate::ast::ForMode) -> PRes
     }
     // C-style `for (init; test; incr) { }` is obsolete — Raku uses `loop`.
     // Detected by a top-level `;` inside the parenthesized iterable.
-    if rest.starts_with('(') && paren_has_toplevel_semicolon(rest) && is_c_style_for_header(rest) {
+    if rest.starts_with('(')
+        && !crate::parser::stmt::simple::perl5_isms()
+        && paren_has_toplevel_semicolon(rest)
+        && is_c_style_for_header(rest)
+    {
         return Err(PError::obsolete_at(
             "C-style \"for (;;)\" loop",
             "\"loop (;;)\"",
@@ -212,7 +216,7 @@ pub(super) fn for_stmt_with_mode(input: &str, mode: crate::ast::ForMode) -> PRes
             super::super::simple::register_user_sub(name);
         }
         for name in &sigilless_param_names {
-            super::super::simple::register_user_term_symbol(name);
+            super::super::simple::register_sigilless_variable(name);
         }
         let mut result = block_inner(r);
         super::super::simple::finish_block_anon_states(&mut result);
@@ -251,6 +255,7 @@ pub(super) fn for_stmt_with_mode(input: &str, mode: crate::ast::ForMode) -> PRes
     } else {
         (param, params, params_def)
     };
+    crate::parser::decl_doc::attach_pointy_block(block_start, block_input, rest);
     let spans = super::parsed_block::block_spans(block_start, block_input, rest, &body);
     let stmt = Stmt::For {
         iterable,

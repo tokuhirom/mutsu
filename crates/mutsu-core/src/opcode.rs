@@ -30,6 +30,7 @@ pub use env_free_decl_slots::{
     ENV_FREE_DECL_STAGING,
 };
 mod fixed_container_locals;
+pub mod int_leaf;
 #[cfg(feature = "jit")]
 pub mod kernel_slot;
 pub mod leaf_closure;
@@ -589,9 +590,10 @@ pub struct ForLoopSpec {
     /// local slot (`our`/global/undeclared), which keeps the by-name path.
     /// Parallel to `source_var_names`.
     pub source_var_locals: Vec<Option<u32>>,
-    /// When true, Junction items are expanded into their eigenstates
-    /// (parameter type is Any or more specific, not Mu or Junction).
-    pub autothread_junctions: bool,
+    /// The parameters (bit `i` for the parameter `i`) that take no Junction,
+    /// whose type is `Any` or more specific: a turn that hands one a Junction
+    /// runs once for each eigenstate.
+    pub autothread_params: u32,
     /// When true, the loop block's explicit signature declares zero *positional*
     /// parameters -- rakudo's `.count` is 0. Both `-> { ... }` and a signature
     /// whose only parameters are named slurpies (`-> *%h { ... }`) qualify.
@@ -616,6 +618,10 @@ pub struct ForLoopSpec {
     /// `multi_param_names`. This lets the VM reify a copied `@` parameter's
     /// List value into a mutable Array before the bind-prefix assignments run.
     pub multi_param_is_copy: Vec<bool>,
+    /// The `$x is copy` parameters and what their containers take: the
+    /// declared type, if any. The VM registers it under the name while the loop
+    /// runs, which hides a typed variable of that name outside it.
+    pub copy_param_types: Vec<(String, Option<String>)>,
     /// Whether each multi-param binding DECLARES a writable container
     /// (`is rw`, or any non-sigilless parameter of a `<->` block), parallel to
     /// `multi_param_names`. Such a parameter cannot bind an item that has no
@@ -751,6 +757,12 @@ impl ForLoopSpec {
     /// whole `(1,2)`, not to `1`.
     pub fn chunks_items(&self) -> bool {
         self.arity > 1 || self.multi_param_names.len() > 1 || self.lone_slurpy
+    }
+
+    /// Whether the parameter `at` takes no Junction ([`Self::autothread_params`]).
+    // Cost: O(1).
+    pub fn autothreads(&self, at: usize) -> bool {
+        at < u32::BITS as usize && self.autothread_params & (1 << at) != 0
     }
 }
 
@@ -967,6 +979,15 @@ pub const fn marks_unsigned_native(literal_native_args: u32, position: usize) ->
     bits != 0 && literal_native_args & bits == bits
 }
 
+/// Whether the mask `literal_native_args` marks argument `position` as written
+/// as a literal.
+// Cost: O(1).
+pub const fn marks_literal(literal_native_args: u32, position: usize) -> bool {
+    position < LITERAL_MASK_SHIFT as usize
+        && literal_native_args & unsigned_native_bits(position)
+            == 1 << (position as u32 + LITERAL_MASK_SHIFT)
+}
+
 /// The [`OpCode::ExistsIndexAdv`] flag of a subscript that also has `:delete`.
 pub const EXISTS_THEN_DELETE: u32 = 1 << 12;
 /// The [`OpCode::ExistsIndexAdv`] flag of a subscript with a false `:delete`.
@@ -1102,6 +1123,11 @@ pub const NO_LOCAL_SLOT: u32 = u32::MAX;
 /// own `EXPORT` package (rakudo: `MY::<EXPORT>` at a unit's root that exports
 /// anything, #13854).
 pub const LEXICAL_STASH_EXPORT_SLOT: i64 = -3;
+
+/// The slot an [`OpCode::GetLexicalStash`] spec entry carries for a variable
+/// the frame declares after the read: the entry's fifth part is the value its
+/// container starts with (#25198).
+pub const LEXICAL_STASH_LATER_SLOT: i64 = -4;
 
 /// Which jump target of an [`OpCode::LoopExitGuard`] to patch.
 #[derive(Debug, Clone, Copy)]
@@ -2372,6 +2398,15 @@ pub enum OpCode {
     /// constant and the local slot (`u32::MAX` for a free name) of the
     /// payload, or a fresh one for a value.
     ItemArgContainer(Option<(u32, u32)>),
+    /// [`Self::ItemArgContainer`] where nothing has to ask for the container:
+    /// the item is what a sigilless declaration binds (`my \x = $(5)`) or a
+    /// loop goes over (`for $(5) -> \x`).
+    ItemContainer(Option<(u32, u32)>),
+    /// Itemize what an expression that may answer a container left
+    /// (`my \x = $(@a[0])`): the container itself stays, but one that holds
+    /// something iterable answers its itemized value, and a plain value gets a
+    /// container of its own.
+    ItemizeContainer,
     /// De-itemize a `for … -> @a` chunk element while preserving the source
     /// array's element type (see `Expr::DeitemizeForBind`). Falls back to plain
     /// list flattening for non-array values.
@@ -2425,7 +2460,9 @@ pub enum OpCode {
     },
     /// Recursively flatten a list value into a real Array (like *@ slurpy).
     /// Used to populate @_ in bare if blocks.
-    FlattenSlurpy,
+    ///
+    /// `bare`: the operand is one value in no container, and stays without one.
+    FlattenSlurpy { bare: bool },
 
     // -- Logic / coercion --
     /// Prefix `!` / `not`. Stack: `[v] → [Bool]`: the negated truthiness.
@@ -3822,6 +3859,10 @@ pub enum OpCode {
         /// the container the tail left on the stack cannot change what the
         /// caller reads (#15491).
         decont_result: bool,
+        /// True for the body of a routine: a `return` out of it is its
+        /// success, while one that leaves any other block runs that block's
+        /// UNDO.
+        routine_body: bool,
     },
     /// Lightweight block scope for an `if`/`unless`/`else` branch body that
     /// declares a block-local `my`. Unlike `BlockScope` (which does a full
@@ -5415,6 +5456,11 @@ pub enum OpCode {
     /// the package's lexical store for the time being, where the body's
     /// routines find them (#23667). Stack: `[] → []`.
     ShadowedBodySlots { slots_idx: u32, publish: bool },
+    /// At the start of a block's body: give the `is copy` parameter in this
+    /// slot a cell when a named routine in the block writes it
+    /// (`needs_cell_named_sub`), as a `my` declaration's store does (#25131).
+    /// Stack: `[] → []`.
+    BoxCopiedParam(u32),
     /// Register a package name so it's accessible as a Package value.
     RegisterPackage { name_idx: u32 },
     /// Apply an `is` trait to an already registered type object.
@@ -5789,13 +5835,14 @@ pub enum OpCode {
     ///
     /// `body_handles`: the loop body has a `CATCH` or a `CONTROL`. An
     /// iteration that one ended runs the UNDO+LEAVE queue and then the NEXT
-    /// queue.
+    /// queue. `leave_first`: a `next` does so too.
     LoopExitGuard {
         body_end: u32,
         exit_start: u32,
         end: u32,
         label: Option<String>,
         body_handles: bool,
+        leave_first: bool,
     },
 
     /// Bracket a callable body with a lexical import scope. A use inside a
@@ -6164,6 +6211,9 @@ pub enum OpCode {
     /// constant index; optional second u32 is the variable name index.
     TypeCheckBind(u32, Option<u32>),
     /// Check a pointy-block parameter at binding time, reporting its name.
+    /// The type `@` or `%` is the role of the sigil, which the container
+    /// itself has to do (any other type of an `@`/`%` parameter is that of its
+    /// elements).
     TypeCheckParam(u32, Option<u32>),
 
     /// Set a pragma value. Pops the value from the stack.
@@ -6223,7 +6273,8 @@ pub enum OpCode {
         /// must not be replaced with a type-object seed.
         bind_declaration: bool,
         /// The name is bound, in the enclosing scope, only by name in env (an
-        /// enclosing `for`'s single loop parameter has no slot), so the
+        /// enclosing `for`'s single loop parameter has no slot, nor has a
+        /// variable of a frame around this code), so the
         /// shadowed value is recoverable only from env: the loop-exit
         /// restore must record it although no slot is coherent with it.
         shadows_by_name: bool,
@@ -6246,6 +6297,16 @@ pub enum OpCode {
     /// declared (unqualified) name. A no-op unless the runtime package is an
     /// export stash.
     PublishExportStashVar { name_idx: u32 },
+    /// Store a constant of the package that hides an outer constant of the
+    /// same name (`constant c = 1; { constant c = 2 }`) in the package alone:
+    /// `OUR::c` is the last one that ran, `c` stays the one of its scope.
+    /// Stack: `[value] → []`. `name_idx` is the constant-pool index of the
+    /// package's store key.
+    PublishHidingConstant { name_idx: u32 },
+    /// Make the package symbol `name_idx` of a constant that aliases a
+    /// variable (`constant C = my $x = 5`) the container the constant's `slot`
+    /// was just bound to. Stack: `[] → []`.
+    BindPackageConstant { name_idx: u32, slot: u32 },
     /// Before an untyped `our @a = EXPR` or `our %h = EXPR` duplicates its
     /// initializer for the local slot and the package store. A `Seq` is taken
     /// over (consumed) into one that both stores can read. For `@`, a raw lazy
@@ -6623,6 +6684,7 @@ mod const_pool_dedup {
             end: 3,
             is_bare_block: true,
             decont_result: false,
+            routine_body: false,
         });
         code.ops.push(OpCode::LoadNil);
         code.ops.push(OpCode::SetLocalDecl {
@@ -7028,6 +7090,32 @@ pub struct EvalScope {
     /// The import sets around the call, innermost first
     /// (`Interpreter::eval_call_import_chain`).
     pub import_chain: Vec<Symbol>,
+    /// `(set, name)`: the routines of the scopes around the call that hide
+    /// the routine `name` of the import set `set`, sorted
+    /// (`Compiler::hidden_imports_here`).
+    pub hidden_imports: Vec<(Symbol, Symbol)>,
+}
+
+impl EvalScope {
+    /// The imports hidden from a unit compiled in the sets `chain`
+    /// ([`Self::hidden_imports`]). A set of `chain` that the call was not
+    /// compiled in is one the unit's `use` filled as the unit was parsed, so
+    /// what hides the outermost set of the call hides that one too.
+    // Cost: O(c * (s + h)), c = `chain`, s = `import_chain`, h = `hidden_imports`.
+    pub fn imports_hidden_from(&self, chain: &[Symbol]) -> Vec<(Symbol, Symbol)> {
+        let mut hidden = self.hidden_imports.clone();
+        let Some(&outermost) = self.import_chain.last() else {
+            return hidden;
+        };
+        for &set in chain.iter().filter(|set| !self.import_chain.contains(set)) {
+            let names = self
+                .hidden_imports
+                .iter()
+                .filter(|(of, _)| *of == outermost);
+            hidden.extend(names.map(|&(_, name)| (set, name)));
+        }
+        hidden
+    }
 }
 
 /// One scope around code that is compiled apart from it, at run time.
@@ -7046,8 +7134,11 @@ pub struct OutsideScope {
 #[derive(Debug, Clone, bincode::Encode, bincode::Decode)]
 #[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
 pub struct CompiledRoutineMetadata {
+    /// The parameters a routine without a signature takes because its body
+    /// reads `@_` or `%_`. Empty for a declared signature: that one is the
+    /// plan's `param_defs`, which a cache entry then holds once, not twice.
     #[bincode(with_serde)]
-    pub effective_param_defs: Vec<ParamDef>,
+    pub implicit_param_defs: Vec<ParamDef>,
     pub empty_sig: bool,
     pub has_non_nil_return: bool,
     pub is_stub: bool,
@@ -7111,16 +7202,23 @@ pub fn compiled_routine_metadata(
     } else {
         (false, false)
     };
-    let mut effective_param_defs = param_defs.to_vec();
-    if effective_param_defs.is_empty() && params.is_empty() {
+    let mut implicit_param_defs = Vec::new();
+    if param_defs.is_empty() && params.is_empty() {
         if uses_positional {
-            effective_param_defs.push(implicit_legacy_param("@_"));
+            implicit_param_defs.push(implicit_legacy_param("@_"));
         }
         if uses_named {
-            effective_param_defs.push(implicit_legacy_param("%_"));
+            implicit_param_defs.push(implicit_legacy_param("%_"));
         }
-        crate::ast::slurpy_elems::mark_exposed_slurpies(&mut effective_param_defs, body);
+        crate::ast::slurpy_elems::mark_exposed_slurpies(&mut implicit_param_defs, body);
     }
+    // The parameters the installed def carries: the declared ones, or the
+    // implicit ones of a routine that declares none.
+    let effective_param_defs: &[ParamDef] = if param_defs.is_empty() {
+        &implicit_param_defs
+    } else {
+        param_defs
+    };
     CompiledRoutineMetadata {
         empty_sig: params.is_empty() && effective_param_defs.is_empty(),
         has_non_nil_return: body_contains_non_nil_return(body),
@@ -7141,25 +7239,21 @@ pub fn compiled_routine_metadata(
             declares_state: crate::routine_scans::declares_state(body),
             uses_return_rw: body_uses_return_rw(body),
             result_is_decontainerized: crate::ast::result_decont::result_is_decontainerized(
-                &effective_param_defs,
+                effective_param_defs,
                 body,
             ),
             result_is_fresh_call: crate::ast::result_decont::raw_result_is_fresh_call(body),
             registration_identity: crate::ast::registration_identity_fingerprint(
                 params,
-                &effective_param_defs,
+                effective_param_defs,
                 body,
             ),
         },
         // Hash the declaration exactly as the installed def will carry it:
         // plan params + *effective* param defs + body (see the field doc).
-        body_fingerprint: crate::ast::function_body_fingerprint(
-            params,
-            &effective_param_defs,
-            body,
-        ),
+        body_fingerprint: crate::ast::function_body_fingerprint(params, effective_param_defs, body),
         body_is_empty: body.is_empty(),
-        effective_param_defs,
+        implicit_param_defs,
     }
 }
 
@@ -7709,6 +7803,13 @@ pub enum ClassBodyOp {
         name: Symbol,
         args: Option<Vec<DeclTraitArg>>,
     },
+    /// The place of an `also is NAME`, which may be a trait of the user's.
+    AlsoIs {
+        name: Symbol,
+        /// It has an argument, so it is one of the declaration's
+        /// `custom_traits`: the header's come first, then those of the body.
+        has_argument: bool,
+    },
     /// A `sub` declaration. Runs like `Other` (via `chunk`), plus carries
     /// the fact that a successful registration also needs the
     /// `class_subs` tail-probe `run_class_body` performs after executing it.
@@ -7925,6 +8026,22 @@ impl<'a> crate::ast_visit::Visit<'a> for NestedHasDecls<'a, '_> {
 }
 
 fn classify_class_body_stmt(stmt: &Stmt, decl_line: Option<i64>) -> ClassBodyOp {
+    use crate::ast::routine_trait::{RoutineTrait, type_also_at};
+    match type_also_at(stmt) {
+        Some(RoutineTrait::Is { name, .. }) => {
+            return ClassBodyOp::AlsoIs {
+                name: Symbol::intern(name),
+                has_argument: true,
+            };
+        }
+        Some(RoutineTrait::Parent { name, .. }) => {
+            return ClassBodyOp::AlsoIs {
+                name: Symbol::intern(name),
+                has_argument: false,
+            };
+        }
+        _ => {}
+    }
     match stmt {
         Stmt::Phaser {
             kind: crate::ast::PhaserKind::Leave,
@@ -8296,6 +8413,8 @@ pub struct CompiledRoleDeclPlan {
     pub declarator: Option<String>,
     /// `ast::PackageMarks::source_compound_name`.
     pub source_compound_name: Option<String>,
+    /// `ast::PackageMarks::role_repr`.
+    pub repr: Option<String>,
     pub custom_traits: Vec<(String, Option<DeclTraitArg>)>,
     /// Which registration this plan is for (see [`crate::ast::DeclPass`]).
     pub pass: crate::ast::DeclPass,
@@ -8640,9 +8759,9 @@ pub struct CompiledCode {
     /// that can *observe* a line (call/reentry boundaries, error and warning
     /// raise sites) instead of maintaining `cur_source_line` on every statement.
     ///
-    /// The top two bits ([`Self::BARE_ARGS_SITE`]) are a second static fact about a
-    /// method-call instruction, kept here because the call boundary reads this
-    /// entry anyway.
+    /// The top three bits are static facts about a call instruction
+    /// ([`Self::BARE_ARGS_SITE`], [`Self::RECEIVER_CALL_SITE`]), kept here
+    /// because the call boundary reads this entry anyway.
     pub op_lines: Vec<u32>,
     /// The compilation unit `op_lines` belongs to (ADR-0106 Slice 0): the file
     /// whose lines those are. `op_lines` alone answers "instruction 412 is line
@@ -9074,8 +9193,9 @@ pub struct CompiledCode {
     pub visible_natives: Vec<(Symbol, Symbol, bool)>,
     /// The declarator documentation (`#|`/`#=`) of the anonymous sub or
     /// block this chunk is the body of; `.WHY` on the closure reads it
-    /// (ADR-0136).
-    pub declarator_doc: Option<std::sync::Arc<crate::decl_doc::DeclDoc>>,
+    /// (ADR-0136). A `constant` compiles its value during the parse, ahead of
+    /// the end of the unit that fills the slot.
+    pub declarator_doc: crate::decl_doc::DocSlot,
     /// This body writes the implicit topic BY NAME (`$_ = ...`, `$_++`, ...).
     ///
     /// Read by `call_compiled_closure_with_topic`, which only aliases a bare
@@ -9209,6 +9329,10 @@ pub struct CompiledCode {
     /// be the capturing scope's own: the hoisted pass's seed, or a slot that
     /// scope's `my` already filled (`CompiledSubDeclPlan::own_scope_decl_slots`).
     pub multi_scope_slots: std::collections::HashSet<u32>,
+    /// The slots of variables that a nested block declares and that hide one
+    /// of the scopes around this code. The enclosing variable has no slot
+    /// here: it is the env entry of the name, and never this slot's.
+    pub hiding_block_slots: std::collections::HashSet<u32>,
     /// `(slot, shadowed)` for every slot of a declaration that shadows a
     /// variable of an enclosing scope of this chunk: `shadowed` is the slot the
     /// name denotes around that scope. In ascending order of `slot`.
@@ -10455,6 +10579,33 @@ impl ArgSourceNames {
         Self::with_natives(names, natives)
     }
 
+    /// Only which arguments are native values, `shift` positions further on
+    /// (an invocant passed first). `None` when none is.
+    // Cost: O(a), a = arguments.
+    pub fn natives_alone(&self, shift: u32) -> Option<Self> {
+        (!self.natives.is_empty()).then(|| {
+            Self::with_natives(
+                vec![None; self.names.len() + shift as usize],
+                self.natives
+                    .iter()
+                    .map(|&(at, ty)| (at + shift, ty))
+                    .collect(),
+            )
+        })
+    }
+
+    /// The inverse of [`Self::with_invocant`].
+    // Cost: O(a), a = arguments.
+    pub fn without_invocant(&self) -> Self {
+        Self::with_natives(
+            self.names.iter().skip(1).cloned().collect(),
+            self.natives
+                .iter()
+                .filter_map(|&(at, ty)| Some((at.checked_sub(1)?, ty)))
+                .collect(),
+        )
+    }
+
     /// The native type of the argument at `position`, if the call site knows
     /// it to be a native value.
     // Cost: O(n), n = native arguments of the call.
@@ -10463,6 +10614,12 @@ impl ArgSourceNames {
             .iter()
             .find(|(at, _)| *at as usize == position)
             .map(|&(_, native)| native)
+    }
+
+    /// Tell which arguments are native values.
+    // Cost: O(1).
+    pub fn tell_natives(&mut self, natives: NativeArgs) {
+        self.natives = natives;
     }
 
     // Cost: O(1).
@@ -11288,7 +11445,7 @@ impl CompiledCode {
             immutable_topic: false,
             topic_site_decided: false,
             visible_natives: Vec::new(),
-            declarator_doc: None,
+            declarator_doc: Default::default(),
             writes_topic: false,
             declared_in_routine: false,
             declared_in_role: false,
@@ -11310,6 +11467,7 @@ impl CompiledCode {
             dup_named_locals: Vec::new(),
             has_dup_named_locals: false,
             multi_scope_slots: std::collections::HashSet::new(),
+            hiding_block_slots: std::collections::HashSet::new(),
             shadowed_slots: Vec::new(),
             block_scope_protected_slots: rustc_hash::FxHashMap::default(),
             is_supply_block_body: false,
@@ -14723,7 +14881,7 @@ impl CompiledCode {
     /// create closure values (and so snapshot the creating frame's env at that
     /// point). Every op creates at most one, except `WheneverScope`, which
     /// creates its body and each `LAST`/`QUIT` phaser.
-    fn op_closure_code_idxs(op: &OpCode) -> impl Iterator<Item = u32> + '_ {
+    pub fn op_closure_code_idxs(op: &OpCode) -> impl Iterator<Item = u32> + '_ {
         let (first, phasers): (Option<u32>, &[WheneverPhaser]) = match op {
             OpCode::MakeAnonSub(_, cc, _)
             | OpCode::MakeAnonSubParams(_, cc, _, _, _)
@@ -16833,7 +16991,7 @@ impl CompiledCode {
     pub fn set_emit_line(&mut self, line: i64) {
         self.emit_line = u32::try_from(line)
             .ok()
-            .filter(|line| line & Self::BARE_ARGS_SITE == 0)
+            .filter(|line| line & Self::SITE_BITS == 0)
             .unwrap_or(0);
     }
 
@@ -16852,6 +17010,31 @@ impl CompiledCode {
     const BARE_POSITIONALS_SITE: u32 = 1 << 31;
     const BARE_NAMEDS_SITE: u32 = 1 << 30;
     const BARE_ARGS_SITE: u32 = Self::BARE_POSITIONALS_SITE | Self::BARE_NAMEDS_SITE;
+    /// The bit of an [`Self::op_lines`] entry that says that an
+    /// [`OpCode::CallOnValue`] is written `$x.$code`.
+    const RECEIVER_CALL_SITE: u32 = 1 << 29;
+    /// Every bit of an entry that is no part of the line.
+    const SITE_BITS: u32 = Self::BARE_ARGS_SITE | Self::RECEIVER_CALL_SITE;
+
+    /// Record that the instruction just emitted is the call of `$x.$code`, if
+    /// it calls a code value.
+    // Cost: O(1).
+    pub fn mark_last_op_receiver_call(&mut self) {
+        if let (Some(OpCode::CallOnValue { .. }), Some(entry)) =
+            (self.ops.last(), self.op_lines.last_mut())
+        {
+            *entry |= Self::RECEIVER_CALL_SITE;
+        }
+    }
+
+    /// Whether the instruction at `ip` is the call of `$x.$code`.
+    // Cost: O(1).
+    #[inline]
+    pub fn is_receiver_call(&self, ip: usize) -> bool {
+        self.op_lines
+            .get(ip)
+            .is_some_and(|entry| entry & Self::RECEIVER_CALL_SITE != 0)
+    }
 
     /// Record `bare` on the instruction just emitted, a method or code-value
     /// call.
@@ -16872,7 +17055,7 @@ impl CompiledCode {
     #[inline]
     pub fn line_and_bare_args_at(&self, ip: usize) -> (Option<i64>, BareArgs) {
         let entry = self.op_lines.get(ip).copied().unwrap_or(0);
-        let line = entry & !Self::BARE_ARGS_SITE;
+        let line = entry & !Self::SITE_BITS;
         (
             (line != 0).then_some(i64::from(line)),
             BareArgs {
@@ -17447,12 +17630,11 @@ impl CompiledCode {
             // The metadata already hashed this body; its fingerprint is the one
             // wanted here unless implicit `@_`/`%_` params were appended to the
             // copy of `param_defs` it hashed (the only way the two differ).
-            let body_fingerprint =
-                if routine_metadata.effective_param_defs.len() == param_defs.len() {
-                    routine_metadata.body_fingerprint
-                } else {
-                    crate::ast::function_body_fingerprint(params, param_defs, body)
-                };
+            let body_fingerprint = if routine_metadata.implicit_param_defs.is_empty() {
+                routine_metadata.body_fingerprint
+            } else {
+                crate::ast::function_body_fingerprint(params, param_defs, body)
+            };
             crate::ast::sub_registration_fingerprint_from(
                 body_fingerprint,
                 return_type.as_ref(),
@@ -17601,6 +17783,15 @@ impl CompiledCode {
         let pass = &mut self.sub_decl_plans[*plan_idx as usize].pass;
         pass.hoisted_twin = fingerprint;
         pass.hoisted_twin_body = Some(body);
+    }
+
+    /// Say on the source-order plan `decl_idx` whether the scope's entry
+    /// registers the declaration ([`crate::ast::DeclPass::entered`]).
+    // Cost: O(1).
+    pub fn set_sub_decl_entered(&mut self, decl_idx: u32, entered: bool) {
+        if let Some(CompiledDeclPlanRef::Sub(plan)) = self.decl_plans.get(decl_idx as usize) {
+            self.sub_decl_plans[*plan as usize].pass.entered = entered;
+        }
     }
 
     pub fn set_sub_decl_compiled_routine_keys(&mut self, decl_idx: u32, keys: Vec<Symbol>) {
@@ -17861,6 +18052,7 @@ impl CompiledCode {
             language_version: language_version.clone(),
             declarator: marks.declarator.clone(),
             source_compound_name: marks.source_compound_name.clone(),
+            repr: marks.role_repr.clone(),
             custom_traits: zip_decl_trait_args(custom_traits, trait_args),
             pass,
             own_attribute_names,
@@ -18570,6 +18762,17 @@ impl FastParamType {
     pub fn interp_assisted(self) -> bool {
         matches!(self, Self::UInt | Self::Numeric | Self::Real)
     }
+
+    /// Whether this is a native type (`int`, `uint8`, `str`, `num`), whose
+    /// values are unboxed.
+    // Cost: O(1).
+    #[inline]
+    pub fn is_native(self) -> bool {
+        matches!(
+            self,
+            Self::NativeInt | Self::NativeIntSized | Self::NativeStr | Self::NativeNum
+        )
+    }
 }
 
 impl FastParamType {
@@ -18763,6 +18966,12 @@ impl FastParamCheck {
     // Cost: O(1).
     pub fn plain_named_sigil(pd: &ParamDef) -> Option<char> {
         Self::plain_sigil(pd).filter(|_| pd.named && !pd.named_alias && pd.no_traits())
+    }
+
+    /// Is `pd` a required positional `&x`, plain in every other respect?
+    // Cost: O(1).
+    pub fn is_plain_code(pd: &ParamDef) -> bool {
+        !pd.named && pd.default.is_none() && pd.no_traits() && Self::plain_sigil(pd) == Some('&')
     }
 
     /// The sigil of an `@x`/`%x`/`&x` parameter that is plain but for its
@@ -19217,6 +19426,10 @@ pub struct CompiledFunction {
     /// a plain constant (`--> $x`, an enum value, an expression), which keep
     /// the general path.
     pub return_definite_const: Option<Value>,
+    /// The `Stmt::Phaser`s a block keeps in its phaser table, as the body
+    /// wrote them; `None` for a routine without one. `Block.phasers` and its
+    /// kin read them: a compiled routine keeps no body AST.
+    pub block_phasers: Option<Arc<Vec<Stmt>>>,
     /// The package this routine was declared in (e.g. `"P"` for a sub in
     /// `package P { ... }`, `"GLOBAL"` for a top-level sub). The dispatch sets
     /// `current_package` from this on entry so package-scoped variable
@@ -20019,6 +20232,7 @@ mod compiled_fns_identity {
             return_fast_type: None,
             return_smiley: None,
             return_definite_const: None,
+            block_phasers: None,
             package: "GLOBAL".to_string(),
             compiled_fns: None,
             memo_cache: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),

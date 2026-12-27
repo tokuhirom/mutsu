@@ -43,15 +43,40 @@ pub(super) fn stmt_ident(stmt: &Stmt) -> Option<(SiteIdent, bool)> {
         Stmt::RoleDecl { name, .. } => package(name, true, true),
         Stmt::Package { name, is_unit, .. } => return Some((package(name, true, false), *is_unit)),
         Stmt::EnumDecl { name, .. } | Stmt::SubsetDecl { name, .. } => package(name, false, false),
-        Stmt::HasDecl { name, sigil, .. } => SiteIdent::Attr {
+        Stmt::HasDecl {
+            name,
+            sigil,
+            default,
+            ..
+        } => SiteIdent::Attr {
             sigiled: format!("{sigil}!{}", name.resolve()),
+            initialized: default.is_some(),
         },
-        Stmt::VarDecl { .. } => SiteIdent::Variable,
+        Stmt::VarDecl {
+            has_initializer,
+            constant,
+            marks,
+            where_constraint,
+            ..
+        } => {
+            let behind = constant.is_some() || marks.sigilless_decl || where_constraint.is_some();
+            SiteIdent::Variable {
+                initialized: *has_initializer && !behind,
+                behind,
+            }
+        }
         // A declaration a `.AST` parse keeps as written (its header, a binding).
         Stmt::Ast(node) => {
             return match node.inner_stmt().and_then(stmt_ident) {
                 Some(found) => Some(found),
-                None => declares_variable(node).then_some((SiteIdent::Variable, false)),
+                None => declares_variable(node).then(|| {
+                    let behind = matches!(node.as_ref(), ParsedStmt::SigillessDecl(_));
+                    let ident = SiteIdent::Variable {
+                        initialized: !behind,
+                        behind,
+                    };
+                    (ident, false)
+                }),
             };
         }
         _ => return None,
@@ -66,7 +91,7 @@ pub(super) fn stmt_ident(stmt: &Stmt) -> Option<(SiteIdent, bool)> {
 }
 
 /// Whether `node` is a variable declaration kept in its RakuAST shape
-/// (`my \x = 1`, `my ($a, $b) = ...`, `my $x will begin {...}`, ...): a
+/// (`my \x = 1`, `my $x will begin {...}`, ...): a
 /// declarand a trailing `#=` documents, as a `Stmt::VarDecl` is.
 // Cost: O(1).
 fn declares_variable(node: &ParsedStmt) -> bool {
@@ -79,7 +104,6 @@ fn declares_variable(node: &ParsedStmt) -> bool {
             | ParsedStmt::DeclCompound { .. }
             | ParsedStmt::SigillessDecl(_)
             | ParsedStmt::CommaDecls(_)
-            | ParsedStmt::SignatureDecl(_)
             | ParsedStmt::SignatureBind { .. }
             | ParsedStmt::MethodAssignDecl(_)
     )

@@ -8,8 +8,9 @@
 //! `scripts/builtin-method-sigs.raku` reads off rakudo's own multi
 //! dispatchers (the same approach as `rakuast/ctor_names.tsv`).
 
+use crate::symbol::Symbol;
 use rustc_hash::FxHashMap;
-use std::sync::OnceLock;
+use std::sync::{OnceLock, PoisonError, RwLock};
 
 /// What a core type declares under one method name.
 #[derive(Default)]
@@ -36,54 +37,83 @@ pub(crate) struct MethodFacts {
     pub(crate) only: bool,
 }
 
-type Methods = FxHashMap<&'static str, Entry>;
-
-/// The rows of one type: contiguous in the file, and read into entries the
-/// first time the type is asked for. A program asks for a few of the types.
-struct Section {
-    rows: &'static str,
-    methods: OnceLock<Methods>,
-}
-
 static TSV: &str = mutsu_core::rakudo_data::METHOD_SIGS;
 
-/// Where each type's rows are.
-// Cost: O(r), r = rows of the table, once per process.
-fn sections() -> &'static FxHashMap<&'static str, Section> {
-    static SECTIONS: OnceLock<FxHashMap<&'static str, Section>> = OnceLock::new();
-    SECTIONS.get_or_init(|| {
-        let mut sections = FxHashMap::default();
-        let mut rest = TSV;
-        while let Some((ty, _)) = rest.split_once('\t') {
-            let mut end = 0;
-            while rest[end..].strip_prefix(ty).is_some_and(|row| row.starts_with('\t')) {
-                end = rest[end..].find('\n').map_or(rest.len(), |at| end + at + 1);
-            }
-            let (rows, later) = rest.split_at(end);
-            let methods = OnceLock::new();
-            sections.insert(ty, Section { rows, methods });
-            rest = later;
+/// The entries asked for so far: `None` for a pair the table does not list.
+type Memo = FxHashMap<(Symbol, Symbol), Option<&'static Entry>>;
+
+/// How many pairs [`entry_of`] remembers before it stops adding absent ones: a
+/// program can ask about any number of names it makes up.
+const MEMO_LIMIT: usize = 8192;
+
+/// What the type `ty` itself declares under the name `method`; `None` for a
+/// type or a method outside the table.
+// Cost: O(1), plus O(log r + e) once per pair of names, r = rows of the table,
+// e = bytes of the pair's rows; past `MEMO_LIMIT` pairs, O(log r) for each
+// question about an absent one.
+fn entry_of(ty: &str, method: &str) -> Option<&'static Entry> {
+    static MEMO: OnceLock<RwLock<Memo>> = OnceLock::new();
+    let memo = MEMO.get_or_init(Default::default);
+    let known_names = Symbol::lookup(ty).zip(Symbol::lookup(method));
+    if let Some(key) = known_names
+        && let Some(known) = memo.read().unwrap_or_else(PoisonError::into_inner).get(&key)
+    {
+        return *known;
+    }
+    let rows = rows_of(ty, method);
+    let mut memo = memo.write().unwrap_or_else(PoisonError::into_inner);
+    if rows.is_empty() {
+        if let Some(key) = known_names
+            && memo.len() < MEMO_LIMIT
+        {
+            memo.insert(key, None);
         }
-        sections
-    })
+        return None;
+    }
+    // Leaked once per pair the table lists, so at most a few thousand times.
+    *memo
+        .entry((Symbol::intern(ty), Symbol::intern(method)))
+        .or_insert_with(|| Some(Box::leak(Box::new(read_rows(rows)))))
 }
 
-/// What the type `ty` itself declares; `None` for a type outside the table.
-// Cost: O(1), plus O(r) once per type, r = its rows.
-fn methods_of(ty: &str) -> Option<&'static Methods> {
-    let section = sections().get(ty)?;
-    Some(section.methods.get_or_init(|| read_rows(section.rows)))
+/// The rows of `method` on `ty`, found by halving the sorted table: a program
+/// that asks about a few methods reads a few of its lines, not all 445 kB.
+// Cost: O(log r + e), r = rows of the table, e = bytes of the rows found.
+fn rows_of(ty: &str, method: &str) -> &'static str {
+    let key_at = |at: usize| {
+        let mut fields = TSV[at..].splitn(3, '\t');
+        (fields.next().unwrap_or_default(), fields.next().unwrap_or_default())
+    };
+    let next_line = |at: usize| {
+        let rest = &TSV.as_bytes()[at..];
+        rest.iter().position(|&b| b == b'\n').map_or(TSV.len(), |n| at + n + 1)
+    };
+    // Every row before `low` sorts before the pair, none from `high` on does;
+    // both are starts of lines.
+    let (mut low, mut high) = (0, TSV.len());
+    while low < high {
+        let middle = low + (high - low) / 2;
+        let line = TSV.as_bytes()[low..middle]
+            .iter()
+            .rposition(|&b| b == b'\n')
+            .map_or(low, |n| low + n + 1);
+        if key_at(line) < (ty, method) {
+            low = next_line(line);
+        } else {
+            high = line;
+        }
+    }
+    let mut end = low;
+    while end < TSV.len() && key_at(end) == (ty, method) {
+        end = next_line(end);
+    }
+    &TSV[low..end]
 }
 
-// Cost: O(r), r = bytes of `rows`.
-fn read_rows(rows: &'static str) -> Methods {
-    let mut methods = Methods::default();
-    for line in rows.lines() {
-        let mut parts = line.splitn(3, '\t').skip(1);
-        let (Some(method), Some(sig)) = (parts.next(), parts.next()) else {
-            continue;
-        };
-        let entry: &mut Entry = methods.entry(method).or_default();
+// Cost: O(r), r = bytes of `rows`, the rows of one method.
+fn read_rows(rows: &'static str) -> Entry {
+    let mut entry = Entry::default();
+    for sig in rows.lines().filter_map(|line| line.splitn(3, '\t').nth(2)) {
         if let Some(object) = sig.strip_prefix(['=', '~']) {
             entry.object = object.split_once(' ').map(|(package, signature)| MethodFacts {
                 package,
@@ -100,7 +130,7 @@ fn read_rows(rows: &'static str) -> Methods {
             entry.sigs.push(sig);
         }
     }
-    methods
+    entry
 }
 
 /// The entry of the first type in `type_name`'s ancestry (itself, then up to
@@ -123,7 +153,7 @@ fn find(
     chain
         .iter()
         .chain(["Any", "Mu"].iter())
-        .find_map(|ty| methods_of(ty)?.get(method).filter(|entry| holds(entry)))
+        .find_map(|ty| entry_of(ty, method).filter(|entry| holds(entry)))
 }
 
 /// The facts of the method object of `method` that the core type `type_name`
@@ -132,16 +162,21 @@ fn find(
 /// which have no signature.
 // Cost: O(1), two hash probes.
 pub(crate) fn method_facts(type_name: &str, method: &str) -> Option<MethodFacts> {
-    methods_of(type_name)?.get(method)?.object
+    entry_of(type_name, method)?.object
+}
+
+/// [`method_facts`] of the first type in `type_name`'s ancestry that declares
+/// `method`.
+// Cost: O(a) hash probes, a = the ancestry length of `type_name`.
+pub(crate) fn inherited_method_facts(type_name: &str, method: &str) -> Option<MethodFacts> {
+    find(type_name, method, |entry| entry.object.is_some())?.object
 }
 
 /// Whether `type_name` itself (no ancestor) declares `method` as a multi:
 /// `declares_multi_locally("Mu", "print")`.
 // Cost: O(1), two hash probes.
 pub(crate) fn declares_multi_locally(type_name: &str, method: &str) -> bool {
-    methods_of(type_name)
-        .and_then(|methods| methods.get(method))
-        .is_some_and(|entry| !entry.only)
+    entry_of(type_name, method).is_some_and(|entry| !entry.only)
 }
 
 /// Whether rakudo's core type `type_name` (or an ancestor up to `Any`/`Mu`)
@@ -155,9 +190,7 @@ pub(crate) fn declares(type_name: &str, method: &str) -> bool {
 /// method.
 // Cost: O(1), two hash probes.
 pub(crate) fn declares_only_locally(type_name: &str, method: &str) -> bool {
-    methods_of(type_name)
-        .and_then(|methods| methods.get(method))
-        .is_some_and(|entry| entry.only)
+    entry_of(type_name, method).is_some_and(|entry| entry.only)
 }
 
 /// The candidate signatures `method` has on the core type `type_name`: the
@@ -266,21 +299,37 @@ mod tests {
 
     #[test]
     fn every_method_signature_is_read() {
-        let unread: Vec<&str> = super::sections()
-            .keys()
-            .filter_map(|ty| super::methods_of(ty))
-            .flat_map(|methods| methods.values())
-            .filter_map(|entry| entry.object.as_ref())
+        let unread: Vec<&str> = keys()
+            .into_iter()
+            .filter_map(|(ty, method)| super::entry_of(ty, method)?.object.as_ref())
             .map(|MethodFacts { signature, .. }| *signature)
             .filter(|signature| super::signature_params(signature).is_none())
             .collect();
         assert!(unread.is_empty(), "{unread:#?}");
     }
 
+    /// The type and method of each row, in the table's order.
+    fn keys() -> Vec<(&'static str, &'static str)> {
+        super::TSV
+            .lines()
+            .map(|row| {
+                let mut fields = row.split('\t');
+                (fields.next().expect("type"), fields.next().expect("method"))
+            })
+            .collect()
+    }
+
     #[test]
-    fn every_row_is_in_the_section_of_its_type() {
-        let rows: usize = super::sections().values().map(|s| s.rows.lines().count()).sum();
-        assert_eq!(rows, super::TSV.lines().count());
+    fn the_table_is_sorted_and_every_row_is_found() {
+        let mut keys = keys();
+        let rows = keys.len();
+        assert!(keys.is_sorted(), "rows_of halves the table by type and method");
+        keys.dedup();
+        let found = keys.iter().map(|(ty, method)| super::rows_of(ty, method).lines().count());
+        assert_eq!(found.sum::<usize>(), rows);
+        for (ty, method) in [("", ""), ("Any", ""), ("Any", "zzz"), ("Zzz", "new"), ("An", "abs")] {
+            assert_eq!(super::rows_of(ty, method), "", "{ty}.{method}");
+        }
     }
 
     #[test]

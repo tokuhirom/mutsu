@@ -33,24 +33,16 @@ fn block_phaser_kind(name: &str) -> Option<PhaserKind> {
     Some(kind)
 }
 
-/// Whether `kind` is one a block keeps in its phaser table (the compile-time
-/// phasers `BEGIN`, `CHECK`, `INIT`, `END` are not).
+/// The statements that hold the phasers of `data`: its body, or what a
+/// compiled routine, which keeps no body, recorded of it.
 // Cost: O(1).
-fn block_phaser_kind_known(kind: &PhaserKind) -> bool {
-    matches!(
-        kind,
-        PhaserKind::Enter
-            | PhaserKind::Leave
-            | PhaserKind::Keep
-            | PhaserKind::Undo
-            | PhaserKind::First
-            | PhaserKind::Next
-            | PhaserKind::Last
-            | PhaserKind::Pre
-            | PhaserKind::Post
-            | PhaserKind::Quit
-            | PhaserKind::Close
-    )
+fn phaser_statements(data: &crate::value::SubData) -> &[Stmt] {
+    match data.compiled_routine.as_ref() {
+        Some(routine) if data.body.is_empty() => {
+            routine.block_phasers.as_deref().map_or(&[], Vec::as_slice)
+        }
+        _ => &data.body,
+    }
 }
 
 /// Whether rakudo appends a phaser of `kind` to its table entry (`ENTER`,
@@ -71,15 +63,14 @@ impl Interpreter {
         let Some(kind) = block_phaser_kind(name) else {
             return Vec::new();
         };
-        let mut found: Vec<Value> = data
-            .body
+        let mut found: Vec<Value> = phaser_statements(data)
             .iter()
             .filter_map(|stmt| match stmt {
                 Stmt::Phaser {
                     kind: stmt_kind,
                     body,
                     ..
-                } if *stmt_kind == kind => Some(phaser_block(data, body.clone())),
+                } if *stmt_kind == kind => Some(phaser_block(data, answered_body(&kind, body.clone()))),
                 _ => None,
             })
             .collect();
@@ -103,9 +94,9 @@ impl Interpreter {
             },
             None => None,
         };
-        data.body.iter().any(|stmt| match stmt {
+        phaser_statements(data).iter().any(|stmt| match stmt {
             Stmt::Phaser { kind, .. } => {
-                block_phaser_kind_known(kind) && wanted.as_ref().is_none_or(|w| w == kind)
+                kind.is_kept_by_block() && wanted.as_ref().is_none_or(|w| w == kind)
             }
             _ => false,
         })
@@ -131,15 +122,14 @@ impl Interpreter {
         let Some(kind) = block_phaser_kind(name) else {
             return Value::NIL;
         };
-        let mut bodies: Vec<Vec<Stmt>> = data
-            .body
+        let mut bodies: Vec<Vec<Stmt>> = phaser_statements(data)
             .iter()
             .filter_map(|stmt| match stmt {
                 Stmt::Phaser {
                     kind: stmt_kind,
                     body,
                     ..
-                } if *stmt_kind == kind => Some(body.clone()),
+                } if *stmt_kind == kind => Some(answered_body(&kind, body.clone())),
                 _ => None,
             })
             .collect();
@@ -153,6 +143,23 @@ impl Interpreter {
             _ => phaser_block(data, bodies.into_iter().map(Stmt::Block).collect()),
         }
     }
+}
+
+/// The body of a phaser as code that is called. A `QUIT` answers `Nil` for an
+/// exception a `when` or a `default` of its own took, and the exception for
+/// any other; the rest answer as they are written.
+// Cost: O(s), s = statements of `body`.
+fn answered_body(kind: &PhaserKind, mut body: Vec<Stmt>) -> Vec<Stmt> {
+    if *kind == PhaserKind::Quit {
+        let nil = || Stmt::Expr(crate::ast::Expr::Literal(crate::ast::Literal::NIL));
+        for stmt in &mut body {
+            if let Stmt::When { body, .. } | Stmt::Default(body) = stmt {
+                body.push(nil());
+            }
+        }
+        body.push(Stmt::Expr(crate::ast::Expr::Var("_".to_string())));
+    }
+    body
 }
 
 /// A `Block` that runs `body` in `data`'s captured scope, with no

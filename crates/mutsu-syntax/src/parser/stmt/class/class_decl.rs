@@ -358,33 +358,13 @@ pub fn parse_bracket_arg_exprs(bracket_suffix: &str) -> Option<Vec<Expr>> {
     }
 }
 
-/// Extract the tag names from an `is export(...)` argument list, e.g.
-/// `":ALL, :FOO"` -> `["ALL", "FOO"]`. Each colonpair `:NAME` contributes its
-/// name; bare words are also accepted (`export(FOO)`).
-fn extract_export_tag_names(inner: &str) -> Vec<String> {
-    let mut tags = Vec::new();
-    for part in inner.split(',') {
-        let t = part.trim().trim_start_matches(':').trim();
-        // Take the leading identifier (drop any `<...>`/value tail).
-        let name: String = t
-            .chars()
-            .take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '-')
-            .collect();
-        if !name.is_empty() {
-            tags.push(name);
-        }
-    }
-    tags
-}
-
 /// Record the tags of one `is export` trait whose argument list (if any)
 /// starts at `after_export`: each `:TAG` of `is export(:TAG, ...)`, or
 /// `DEFAULT` for a bare `is export`. Shared by class and role declarations.
 pub fn push_export_tags(after_export: &str, export_tags: &mut Vec<String>) -> Result<(), PError> {
-    reject_export_value(after_export)?;
-    if let Some(inner) = after_export.strip_prefix('(') {
-        let end = inner.find(')').unwrap_or(inner.len());
-        for tag in extract_export_tag_names(&inner[..end]) {
+    if after_export.starts_with(['(', '<']) {
+        let (_, tags) = crate::parser::stmt::sub::parse_export_trait_tags(after_export)?;
+        for tag in tags {
             if !export_tags.contains(&tag) {
                 export_tags.push(tag);
             }
@@ -392,34 +372,6 @@ pub fn push_export_tags(after_export: &str, export_tags: &mut Vec<String>) -> Re
     }
     if export_tags.is_empty() {
         export_tags.push("DEFAULT".to_string());
-    }
-    Ok(())
-}
-
-/// Refuse a number or a string as the argument of `is export`, which takes
-/// tags. `input` follows the word `export`.
-// Cost: O(n), n = length of the argument when it opens like a literal.
-pub fn reject_export_value(input: &str) -> Result<(), PError> {
-    let Some(inner) = input.strip_prefix('(') else {
-        return Ok(());
-    };
-    if !inner.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '"' | '\'')) {
-        return Ok(());
-    }
-    if let Ok((rest, Expr::Literal(literal))) = expression(inner)
-        && rest.starts_with(')')
-    {
-        let (text, kind) = match literal.view() {
-            crate::ast::LitView::Str(text) => (text.to_string(), "Str"),
-            crate::ast::LitView::Int(n) => (n.to_string(), "Int"),
-            _ => return Ok(()),
-        };
-        return Err(PError::fatal_at(
-            format!(
-                "Invalid value '{text}' of type '{kind}' in trait 'is export'. Use a Pair or a list of Pairs, with keys as tag names."
-            ),
-            input,
-        ));
     }
     Ok(())
 }
@@ -901,6 +853,9 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
         // Check if this is `::Ident` (forward stub) or `::(expr)` (indirect name)
         if after_colons.starts_with('(') {
             let (rest, (name, expr)) = parse_indirect_decl_name(input)?;
+            if name == crate::parser::INDIRECT_DECL_NAME {
+                crate::parser::stmt::sub::refuse_unknown_name(input, rest)?;
+            }
             (rest, name, Some(expr))
         } else {
             // `class ::F { ... }` — forward declaration stub, name is just the identifier
@@ -1020,9 +975,12 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
     // parsing the body so `when Name { ... }` is recognized as a type matcher
     // instead of a bareword call that gobbles the block.
     super::super::simple::register_user_type(&name);
+    super::super::simple::note_type_traits(&custom_traits, parents.iter());
     let (rest, mut body) = {
-        let _pkg =
-            super::super::simple::push_package_path(&name, super::super::simple::PackageBody::Type);
+        let _pkg = super::super::simple::push_package_path(
+            &name,
+            super::super::simple::PackageBody::Class,
+        );
         package_body_block(r)?
     };
     let spans = crate::parser::stmt::sub::package_spans(name_span, r, rest, &body);
@@ -1168,13 +1126,13 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
 pub fn also_trait_stmt(input: &str) -> PResult<'_, Stmt> {
     let rest = keyword("also", input).ok_or_else(|| PError::expected("also trait statement"))?;
     let (rest, _) = ws1(rest)?;
-    let (mut rest, first) = also_trait(rest)?;
+    let (mut rest, first) = also_trait(input, rest)?;
     let mut traits = vec![first];
     while ["is", "does", "hides"]
         .iter()
         .any(|word| keyword(word, rest).is_some_and(|r| ws1(r).is_ok()))
     {
-        let (r, next) = also_trait(rest)?;
+        let (r, next) = also_trait(input, rest)?;
         rest = r;
         traits.push(next);
     }
@@ -1186,9 +1144,9 @@ pub fn also_trait_stmt(input: &str) -> PResult<'_, Stmt> {
     Ok((rest, stmt))
 }
 
-/// One trait of an `also` statement, and the space after it.
+/// One trait of the `also` statement `statement`, and the space after it.
 // Cost: O(n), n = length of the trait.
-fn also_trait(rest: &str) -> PResult<'_, Stmt> {
+fn also_trait<'a>(statement: &'a str, rest: &'a str) -> PResult<'a, Stmt> {
     // Handle `also does RoleName;`
     if let Some(r) = keyword("does", rest) {
         let (r, _) = ws1(r)?;
@@ -1217,6 +1175,15 @@ fn also_trait(rest: &str) -> PResult<'_, Stmt> {
     // first `::`, taking only the first segment as the parent and leaving the rest
     // as a stray term (Config::TOML / Crane / Node::Ethereum::RLP exception trees).
     let (rest, mut trait_name) = qualified_ident(rest)?;
+    if word == "is"
+        && trait_name == "cached"
+        && crate::parser::stmt::simple::current_scope_is_routine_body()
+        && !crate::parser::stmt::simple::experimental_cached_enabled()
+    {
+        return Err(crate::parser::stmt::sub::experimental_cached_error(
+            statement,
+        ));
+    }
     let (rest, args) = if rest.starts_with('[') {
         let (rest, suffix) = parse_optional_bracket_suffix(rest)?;
         trait_name.push_str(suffix);
@@ -1239,6 +1206,9 @@ fn also_trait(rest: &str) -> PResult<'_, Stmt> {
         (rest, Vec::new())
     };
     let (rest, _) = ws(rest)?;
+    if word == "is" && !matches!(trait_name.as_str(), "rw" | "hidden") {
+        crate::parser::stmt::simple::note_type_traits(&[], std::iter::once(&trait_name));
+    }
     let mut right = vec![Expr::BareWord(trait_name)];
     right.extend(args);
     Ok((

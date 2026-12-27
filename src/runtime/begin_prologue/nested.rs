@@ -65,11 +65,13 @@
 //!   value the parse did not compute.
 
 mod body_imports;
+mod body_values;
 mod cell_ast;
 mod closed;
 mod string_eval;
 mod code_uses;
 pub(super) use cell_ast::slot_read;
+pub(super) use phasers::has_begin_value;
 mod decl_regex;
 mod decls;
 mod default_argument;
@@ -176,6 +178,7 @@ pub(super) fn lift_in_stmt<'a>(
         begin_scope: 0,
         lifting_declaration: false,
         lifting_constant: false,
+        line: None,
     };
     walker.walk_stmt(stmt, None);
 }
@@ -197,6 +200,9 @@ struct Walker<'a> {
     /// The initializer of a `constant` is being lifted: it may read a variable
     /// of the `EVAL`'s caller, by name.
     lifting_constant: bool,
+    /// The line marker ahead of the current statement, which a lifted BEGIN
+    /// keeps: an error it raises names that line.
+    line: Option<Stmt>,
 }
 
 #[derive(Default)]
@@ -234,6 +240,9 @@ struct Frame {
     member_names: Option<HashSet<String>>,
     /// The scope is the body of a role, with the names of its type parameters.
     role: Option<Vec<String>>,
+    /// The scope is the body of a type of the unit's level that may have user
+    /// traits, which run before a `BEGIN` of the body does (#23411).
+    traited: bool,
     /// The type of the code object whose body the scope is (`Sub`, `Method`,
     /// ...), as `Variable.block.^name` reports it; empty for a plain block.
     owner: &'static str,
@@ -410,8 +419,32 @@ impl Walker<'_> {
     /// which may call itself by the constant's name; and one that reads a
     /// sigilless variable of an inner scope, a name the lifted body lacks.
     // Cost: O(n * b), n = size of `expr`, b = bindings in scope.
-    fn lift_constant_initializer(&mut self, expr: &mut Expr) {
+    fn lift_constant_initializer(&mut self, expr: &mut Expr, name: &str) {
         if self.frames.is_empty() || expr.constant_literal().is_some() {
+            return;
+        }
+        // A variable the initializer declares belongs to the scope around it,
+        // and the constant aliases it there. An anonymous one is the
+        // constant's alone: it is made once, and the slot holds its container.
+        let sigil = |name: &str| name.chars().next().filter(|c| matches!(c, '@' | '%'));
+        if let Some(own) = crate::compiler::Compiler::declared_source(expr)
+            && (sigil(name).is_none() || sigil(name) == sigil(&own.name))
+        {
+            if !own.anonymous {
+                return;
+            }
+            let read = crate::ast::temporize::variable_expr(&own.name);
+            let body = vec![own.decl, Stmt::Expr(read)];
+            let halted = self.lifted.halted;
+            let slot = next_slot(crate::anon_names::BEGIN_VALUE_SLOT_PREFIX);
+            self.lifting_constant = true;
+            let lifted = self.lift(&body, Some(&slot), &PhaserKind::Begin);
+            self.lifting_constant = false;
+            if lifted {
+                *expr = crate::compiler::Compiler::slot_of_declared_source(slot);
+            } else {
+                self.lifted.halted = halted;
+            }
             return;
         }
         let body = [Stmt::Expr(expr.clone())];
@@ -498,7 +531,8 @@ impl Walker<'_> {
             // One in the body of a role of the unit's top level runs when the
             // prologue declares the role, ahead of a later lifted one, so it
             // keeps none behind it (#21005).
-            self.lifted.halted |= !self.directly_in_unit_role();
+            // One that only makes a routine does nothing a later one could see.
+            self.lifted.halted |= !self.directly_in_unit_role() && !Self::makes_routine_only(body);
             return false;
         }
         // A blockless `BEGIN my %h = ...` declares into the enclosing scope,
@@ -564,8 +598,14 @@ impl Walker<'_> {
             // A BEGIN written in a routine of a package re-enters the package,
             // so it runs once the package is declared: it follows the
             // declaration in the prologue (#10328).
-            let in_package = self.innermost_package_frame().is_some();
-            let body = self.run_in_packages(inner);
+            // So does one in a routine of a role with user traits.
+            let after_traits = matches!(self.frames.as_slice(), [role, ..] if role.traited);
+            self.lifted.needs_prologue |= after_traits;
+            let in_package = after_traits || self.innermost_package_frame().is_some();
+            let mut body = self.run_in_packages(inner);
+            if !self.lifting_declaration {
+                body.splice(0..0, self.line.clone());
+            }
             let effects = if in_package {
                 &mut self.lifted.package_effects
             } else {
@@ -595,6 +635,22 @@ impl Walker<'_> {
             });
         }
         true
+    }
+
+    /// Whether running `body` only makes the code object of one routine
+    /// literal (`BEGIN method () { ... }`).
+    // Cost: O(n), n = the statements of `body`.
+    fn makes_routine_only(body: &[Stmt]) -> bool {
+        let mut runs = body.iter().filter(|stmt| !matches!(stmt, Stmt::SetLine(..)));
+        matches!(
+            (runs.next(), runs.next()),
+            (
+                Some(Stmt::Expr(
+                    Expr::AnonSub { .. } | Expr::AnonSubParams { .. } | Expr::Lambda { .. }
+                )),
+                None
+            )
+        )
     }
 
     /// Whether `body`, a blockless `BEGIN`'s, is one declaration of a

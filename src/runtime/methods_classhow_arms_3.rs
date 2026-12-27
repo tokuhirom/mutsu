@@ -47,6 +47,12 @@ impl Interpreter {
                         })
                     }));
             if !supported {
+                // One declaration of a role answers too; the group does not.
+                if self.types.is_individual_role_type_object(target) {
+                    let owner = self.mop_receiver_owner(target);
+                    let table = self.role_method_table(target, &owner).unwrap_or_default();
+                    return Ok(Value::int(i64::from(table.contains_key(&method_name))));
+                }
                 return Err(crate::runtime::did_you_mean::method_not_found(
                     "declares_method",
                     &how_name,
@@ -139,6 +145,12 @@ impl Interpreter {
             if method_name.starts_with('^') {
                 return Ok(mop_absent_method());
             }
+            if self.types.is_individual_role_type_object(invocant) {
+                let owner = self.mop_receiver_owner(invocant);
+                if let Some(method) = self.role_method_table(invocant, &owner).and_then(|mut table| table.remove(&method_name)) {
+                    return Ok(method);
+                }
+            }
             Ok(self
                 .classhow_lookup(invocant, &method_name)
                 .unwrap_or_else(mop_absent_method))
@@ -223,9 +235,19 @@ impl Interpreter {
                     Value::parametric_role(Symbol::intern(base), type_args)
                 });
             }
-            let param_args = args[1..]
+            let mut written = args[1..]
                 .iter()
                 .filter(|a| !matches!(a.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
+                .cloned()
+                .collect::<Vec<_>>();
+            if base == "Hash" {
+                written = crate::runtime::hash_type_arguments::canonical_hash_arguments(written)?;
+                if written.is_empty() {
+                    return Ok(Value::package(crate::sym!("Hash")));
+                }
+            }
+            let param_args = written
+                .iter()
                 .map(|v| match v.view() {
                     ValueView::Package(name) => name.resolve(),
                     _ => {

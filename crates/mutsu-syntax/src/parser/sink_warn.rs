@@ -16,9 +16,9 @@
 use super::primary::sunk_spans;
 use super::sink_describe::{
     describe_literal, describe_literal_with_src, distributes_sink, is_callsite_line_marker,
-    is_list_infix_expr, is_operator_expr, is_pure_operator_expr, is_term_named_by_text,
-    is_type_name, is_unreported_var, is_word_quote, loose_xor_operands, pure_op_symbol,
-    pure_prefix_symbol, short_circuit_value,
+    is_curried_assign, is_list_infix_expr, is_operator_expr, is_pure_operator_expr,
+    is_term_named_by_text, is_type_name, is_unreported_var, is_word_quote, loose_xor_operands,
+    pure_op_symbol, pure_prefix_symbol, short_circuit_value,
 };
 use crate::ast::parsed::ParsedStmt;
 use crate::ast::{DoBlockOrigin, Expr, SrcSpan, Stmt};
@@ -389,9 +389,14 @@ fn warn_statement_expr(expr: &Expr, nil_hint: bool, line: i64, span: SrcSpan) {
             .then(text)
             .flatten()
             .filter(|t| t.starts_with("$$"));
-        dereferenced
-            .or_else(|| describe_useless(expr))
-            .or_else(|| text().filter(|t| is_term_named_by_text(expr, t)))
+        dereferenced.or_else(|| describe_useless(expr)).or_else(|| {
+            text().filter(|t| {
+                // `$x += *` makes a routine nobody calls.
+                matches!(expr, Expr::WhateverCurry(..))
+                    || is_curried_assign(expr)
+                    || is_term_named_by_text(expr, t)
+            })
+        })
     };
     let Some(desc) = desc else {
         return;
@@ -405,7 +410,10 @@ fn warn_statement_expr(expr: &Expr, nil_hint: bool, line: i64, span: SrcSpan) {
     let at = if let Expr::WhateverCurry(body, _) = expr
         && span.is_some()
     {
-        span.from + text().map_or(0, |t| outer_postfix_at(body, &t))
+        is_list_infix_expr(body)
+            .then(|| sunk_spans::last_infix_in(span))
+            .flatten()
+            .unwrap_or_else(|| span.from + text().map_or(0, |t| outer_postfix_at(body, &t)))
     } else if span.is_some() {
         // Several operands of a list infix: its last operator is pointed at.
         is_list_infix_expr(expr)

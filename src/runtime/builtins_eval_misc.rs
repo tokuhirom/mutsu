@@ -313,28 +313,10 @@ impl Interpreter {
     /// `code`, its unit's name and text for the report and the exception.
     // Cost: O(n), n = length of `code`, plus one backtrace.
     fn name_compile_failure(&mut self, e: &mut RuntimeError, compile_name: String, code: &str) {
-        if e.source_text().is_none() {
-            e.set_source_file_text(compile_name.clone(), code.to_string());
-        }
+        place_compile_failure(e, compile_name, code);
         if let Some(ValueView::Instance { attributes, .. }) =
             e.exception.as_ref().map(|exc| exc.view())
         {
-            attributes
-                .insert_if_absent("filename".to_string(), Value::str(compile_name.clone()));
-            attributes.insert_if_absent("file".to_string(), Value::str(compile_name));
-            // It is a compile-time error, which `X::Comp.gist` reports as
-            // `===SORRY!===` with its position (#19994).
-            attributes.insert_if_absent("is-compile-time".to_string(), Value::TRUE);
-            if let (Some(line), Some(column)) = (e.line(), e.column())
-                && !attributes.contains_key("pre")
-                && !attributes.contains_key("post")
-            {
-                let start = crate::runtime::type_name_place::line_offset(code, line);
-                let pos = code[..start].chars().count() + column.saturating_sub(1);
-                let (pre, post) = crate::source_excerpt::prepost_of_pos(code, pos);
-                attributes.insert("pre".to_string(), Value::str(pre));
-                attributes.insert("post".to_string(), Value::str(post));
-            }
             // rakudo's compile failure carries the backtrace of the `EVAL`
             // call that compiled it (under the compiler's own frames), so
             // `.backtrace` is defined; it is not a runtime one (#19242).
@@ -975,11 +957,49 @@ impl Interpreter {
     }
 }
 
+/// [`Interpreter::name_compile_failure`] without the backtrace.
+// Cost: O(n), n = length of `code`.
+pub(super) fn place_compile_failure(e: &mut RuntimeError, compile_name: String, code: &str) {
+    // A trait is applied at BEGIN time, whose errors name the unit without its
+    // folder.
+    let compile_name = match (e.exception.as_deref().map(Value::view), compile_name.rsplit_once('/')) {
+        (Some(ValueView::Instance { class_name, .. }), Some((_, unit)))
+            if class_name.as_str() == "X::Comp::Trait::Unknown" && unit.starts_with("EVAL_") =>
+        {
+            unit.to_string()
+        }
+        _ => compile_name,
+    };
+    if e.source_text().is_none() {
+        e.set_source_file_text(compile_name.clone(), code.to_string());
+    }
+    if let Some(ValueView::Instance { attributes, .. }) =
+        e.exception.as_ref().map(|exc| exc.view())
+    {
+        attributes
+            .insert_if_absent("filename".to_string(), Value::str(compile_name.clone()));
+        attributes.insert_if_absent("file".to_string(), Value::str(compile_name));
+        // It is a compile-time error, which `X::Comp.gist` reports as
+        // `===SORRY!===` with its position (#19994).
+        attributes.insert_if_absent("is-compile-time".to_string(), Value::TRUE);
+        if let (Some(line), Some(column)) = (e.line(), e.column())
+            && !attributes.contains_key("pre")
+            && !attributes.contains_key("post")
+        {
+            let start = crate::runtime::type_name_place::line_offset(code, line);
+            let pos = code[..start].chars().count() + column.saturating_sub(1);
+            let (pre, post) = crate::source_excerpt::prepost_of_pos(code, pos);
+            attributes.insert("pre".to_string(), Value::str(pre));
+            attributes.insert("post".to_string(), Value::str(post));
+        }
+    }
+}
+
 /// The synthesized name of the next `EVAL` compilation unit: `EVAL_0`,
 /// `EVAL_1`, ... The counter is per process and is consumed only when a
 /// name is actually synthesized, so an `EVAL ..., :filename` call does not
 /// advance it (rakudo behaves the same way).
-fn next_eval_unit_name() -> String {
+pub(super) fn next_eval_unit_name() -> String {
     crate::unit_source_file::next_eval_unit_name()
 }
 

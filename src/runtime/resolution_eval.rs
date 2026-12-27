@@ -337,6 +337,13 @@ impl Interpreter {
                 compiler.seed_eval_outer_term_names(lexical_env.iter().filter_map(|(key, _)| {
                     crate::term_names::term_spelling(key.as_str()).map(str::to_string)
                 }));
+                // `O::I` of a `my class O` around the unit.
+                compiler.seed_outer_lexical_packages(lexical_env.iter().filter_map(|(key, value)| {
+                    (matches!(value.view(), ValueView::Package(_))
+                        && crate::symbol::may_have_lexical_storage(*key))
+                    .then(|| Some((key.resolve(), self.lexical_package_storage(*key)?.resolve())))
+                    .flatten()
+                }));
             }
             compiler.eval_unit_lax = body
                 .iter()
@@ -344,11 +351,14 @@ impl Interpreter {
             // An `EVAL` inside a block that `use`s a module sees what the
             // block imported (ADR-8751): its bareword calls read the sets of
             // the blocks running around it.
-            compiler.seed_lexical_import_chain(self.eval_call_import_chain());
+            let import_chain = self.eval_call_import_chain();
+            compiler.seed_lexical_import_chain(import_chain.clone());
             // Every scope of the chunk stands for a call that did not say
             // which one it runs in: nothing is known then.
             if let [scope] = self.eval_scope_names() {
                 compiler.seed_eval_nearest_code_vars(&scope.code_vars);
+                compiler.seed_hidden_imports(scope.imports_hidden_from(&import_chain));
+                compiler.seed_outside_eval_names(&scope.names);
                 // A `\x` of the calling code is a variable, which a routine of
                 // the unit closes over.
                 let sigilless: Vec<String> = scope
@@ -394,7 +404,9 @@ impl Interpreter {
             // imported. A built-in operator's fallback evaluation sees no
             // operator candidates (`builtin_op_fallback_depth`).
             compiler.seed_lexical_import_chain(self.eval_lexical_import_chain());
-            compiler.seed_enclosing_lexsubs(self.carrier_regex_routines(is_eval_unit));
+            let around = self.carrier_regex_routines(is_eval_unit);
+            compiler.seed_routines_over_imports(&self.carrier_package_routines(body, &around));
+            compiler.seed_enclosing_lexsubs(around);
             // `my &x; / a {&x = {9}} /` stores in the variable (#24508).
             if let Some(code) = self.running_code() {
                 let slots = code.locals.iter().filter(|name| name.starts_with('&'));
@@ -941,6 +953,16 @@ impl Interpreter {
             Some(self.env.get("_").cloned())
         };
         let mut result = self.run_compiled_block(&code, &compiled_fns);
+        // An assignment statement leaves nothing on the stack; its value is what
+        // it assigned.
+        if let Ok(value) = &mut result
+            && (value.is_nil()
+                || matches!(value.view(), ValueView::Package(name) if name == crate::sym!("Any")))
+            && let Some(Stmt::Assign { name, .. }) = body.last()
+            && let Some(assigned) = self.env.get(name).cloned()
+        {
+            *value = assigned;
+        }
         if is_eval_unit
             && self
                 .types
@@ -1196,8 +1218,9 @@ impl Interpreter {
                 self.sync_state_var(scoped_key, val);
             }
         }
-        let value = self.env().get("_").cloned().unwrap_or(Value::NIL);
-        result.map(|last_value| last_value.unwrap_or(value))
+        // Code that ends in a loop or a `use` has no value; the topic around it
+        // is none of its own.
+        result.map(|last_value| last_value.unwrap_or(Value::NIL))
     }
 
 }

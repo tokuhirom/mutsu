@@ -127,7 +127,8 @@ ordering (`-Z` function-sections ordering or BOLT). [pgo-experiment.md](pgo-expe
 measured PGO on a hot loop, not on startup layout, and does not cover this.
 
 **Update (#19197, first slice): start-up code is now grouped.** `build.rs` passes
-`linker/startup-text.ld`, an lld `INSERT BEFORE .text` script, to the link of the `mutsu` binary.
+an lld `INSERT BEFORE .text` script to the link of the `mutsu` binary (made from
+`linker/startup-text.list` since 2026-12-27; the shipped builds also gather what short scripts run).
 The script lists the ~1,700 functions start-up executes as hash-free section patterns, and
 `scripts/gen-startup-layout.py` regenerates it from callgrind traces. On a CI-style release build
 (non-incremental), `bench-startup` under `MUTSU_JIT=off` went from ~1,396 to ~1,217 minor
@@ -142,8 +143,8 @@ wall time fell 5-7%. The rest of the faults are not code. Here is where they go,
 | `main` to exit | ~555 | the interpreter thread's malloc arena (~1 MB anonymous memory, one fault per page), `.rodata`, `.rela.dyn` and the remaining text |
 
 The two large items left both come from data, not layout. One is the relocations: a non-PIE
-link would remove them, but it lowers ASLR and needs the maintainer's approval (see AGENTS.md
-and #11158). The other is heap pages first touched during start-up.
+link would remove them, but it gives up ASLR, which the maintainer has ruled out for good
+(2026-12-27; see also #11158). The other is heap pages first touched during start-up.
 
 **Update (#19197, second slice): one heap item is gone.** `build_builtin_registry` used to build a
 scratch class table of ~570 KB: 1,024 inline buckets of ~530-byte `ClassDef`s. It now inserts
@@ -161,6 +162,14 @@ median wall time fell 5-8%. At the new heap peak (massif, `bench-startup`), thes
 `.data.rel.ro` is 1.45 MB, and its relocations are why its pages are copied. Named symbols
 cover 724 KB of it, of which 572 KB is anonymous constants. The unnamed rest is mostly vtables.
 No single table dominates.
+
+**Update (#19197, fifth slice, 2026-12-27): the method table and the symbol chunk are gone from
+both lists.** The table's rows had grown to 225 KB of `.data.rel.ro`, 56 bytes each with up to
+three pointers. A row now holds indices only, and the function pointers sit in one array per kind
+of handler (33 KB). `Symbol`'s chunks are 512 ids instead of 4,096. `say "hello"` takes 800 minor
+faults instead of 879, and 6.2 ms instead of 6.3 ms on a machine where the same program as a
+non-PIE takes 5.1 ms with 503. What is left in `.data.rel.ro` (1.3 MB) is 9,700 small constants,
+vtables, and about 360 KB of panic locations.
 
 ## Cross-cutting cause 2: instruction speed
 
@@ -383,7 +392,7 @@ What this says:
 
 - **Startup (#19197)** is still ~1.3-1.4x rakupp, and mutsu still takes twice the faults. The
   breakdown under cause 1 names what is left: ~400 copy-on-write faults from the PIE's
-  relocations, which only a non-PIE link removes (#11158, needs the maintainer), and heap pages
+  relocations, which stay because the binary stays a PIE (#11158), and heap pages
   first touched during start-up (ADR-19206 targets the built-in registry).
 - **How much of startup is the PIE?** The same source (`ef5fd793`, no `src/` change since
   `5f44cb0d`) linked as a non-PIE executable (`cargo rustc --release --bin mutsu -- -C
@@ -401,8 +410,8 @@ What this says:
   On the startup-bound rows the link mode is about three quarters of the gap: non-PIE leaves
   mutsu ~1.1x rakupp. The grammar rows barely move, because their gap is first-parse work
   (#17640), not startup. The dashboard's **ratio vs rakupp** cards for `bench-startup` and
-  `string-concat` now say this. Whether to link non-PIE (giving up ASLR for the binary's own
-  code) is the maintainer's decision, tracked in #11158.
+  `string-concat` now say this. The binary stays a PIE: the maintainer has ruled out giving up
+  ASLR (2026-12-27).
 - **word-count** has drawn level with rakupp. The split and for-loop allocation work removed most
   of its gap.
 - **The jemalloc preload no longer helps across the board (#19198).** It now costs startup-bound

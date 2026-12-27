@@ -87,6 +87,9 @@ pub(crate) struct DeferredAttrDefault {
     /// (`ClassAttributeDef::default_is_seed`), so applying it leaves the slot
     /// seeded.
     pub(crate) default_is_seed: bool,
+    /// `default` is the value of `is default(...)`
+    /// (`ClassAttributeDef::default_is_trait`).
+    pub(crate) default_is_trait: bool,
     /// The attribute's index in the constructing class's `NativeCtorPlan`
     /// (`class_attrs` order), when construction works from that plan: a seed
     /// default is then read from, and memoized into, `seed_defaults` instead
@@ -132,6 +135,7 @@ impl DeferredAttrDefault {
             build_override: None,
             seed,
             default_is_seed: attr.default_is_seed,
+            default_is_trait: attr.default_is_trait,
             plan_index,
         }
     }
@@ -358,7 +362,7 @@ impl Interpreter {
                 // path the pre-BUILD pass takes for parser-generated zeroes.
                 if let Some(lit_val) = arg
                     .literal()
-                    .filter(|value| super::literal_needs_no_type_check(d.sigil, value))
+                    .filter(|value| super::literal_needs_no_type_check(d.sigil, value, None))
                 {
                     self.attr_initial_value(class_key, &d.name, d.sigil, lit_val.into_owned())?
                 } else {
@@ -405,7 +409,7 @@ impl Interpreter {
                 && class_attrs.iter().find(|attr| attr.name == d.name && attr.sigil == d.sigil)
                     .is_some_and(|attr| self.attribute_binds_in_mro(class_key, attr))
             {
-                self.check_attr_store_type(class_key, &d.name, d.sigil, val.deref_container())?;
+                self.check_bound_attr_value(class_key, &d.name, d.sigil, &val)?;
                 cell.with_map_mut(|attrs| crate::runtime::constructor_binding::bind_constructor_attribute(attrs, key, &d.name, val));
                 continue;
             }
@@ -418,14 +422,15 @@ impl Interpreter {
                     .and_then(|attr| {
                         super::attribute_type_constraint(&class_attrs, attr, &attr_type_constraints)
                     });
-                self.checked_attr_initial_value(&d.name, d.sigil, constraint.as_deref(), val)?
+                self.checked_attr_initial_value(class_key, &d.name, d.sigil, constraint.as_deref(), val)?
             };
             // Raku: assigning `Nil` resets a container to its declared type's
             // default — the nominal type object (`Any` when untyped). An
             // attribute initializer is an assignment too, so `has Str $.n = Nil`
             // reads back as `Str`, not `Nil` (and a `:D` violation then reports
-            // `got Str`, the way rakudo does).
-            let val = if val.is_nil() {
+            // `got Str`, the way rakudo does). The `Nil` of `is default(Nil)` is
+            // that default itself.
+            let val = if val.is_nil() && !d.default_is_trait {
                 self.seed_attr_value(class_key, &d.name, d.sigil, &attr_type_constraints)
             } else {
                 val
@@ -802,6 +807,11 @@ impl Interpreter {
         // native default-constructor fast path and `dispatch_bless` at once.
         // A default that built its own fresh container owns its `Gc` already,
         // so this is free on the common path (#8150).
+        // `fail` leaves the initializer with its Failure, as it leaves a routine.
+        let result = match result {
+            Err(err) if err.is_fail() => Ok(self.fail_error_to_failure_value(&err)),
+            other => other,
+        };
         result.map(Value::detach_shared_container)
     }
 

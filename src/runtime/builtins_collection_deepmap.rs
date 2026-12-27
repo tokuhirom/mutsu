@@ -764,7 +764,13 @@ impl Interpreter {
                 let mut type_info = None;
                 if use_real_array && let Some(info) = self.types.container_type_metadata(target) {
                     let vt = &info.value_type;
-                    if !vt.is_empty() && result.iter().any(|v| !v.isa_check(vt)) {
+                    // A native array keeps its type when that holds every result.
+                    if crate::runtime::native_types::is_native_array_element_type(vt) {
+                        let native = super::native_elements::as_native_elements(vt, &result);
+                        use_real_array = native.is_some();
+                        result = native.unwrap_or(result);
+                        type_info = use_real_array.then_some(info);
+                    } else if !vt.is_empty() && result.iter().any(|v| !v.isa_check(vt)) {
                         use_real_array = false;
                     } else {
                         type_info = Some(info);

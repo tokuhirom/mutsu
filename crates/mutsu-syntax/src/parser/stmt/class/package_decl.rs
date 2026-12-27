@@ -95,7 +95,7 @@ fn unit_package<'a>(input: &str, rest: &'a str) -> PResult<'a, Stmt> {
     if let Some((r, declare_how)) = class_kw.or_else(declare_kw) {
         let (r, _) = ws1(r)?;
         let name_start = r;
-        let (r, name) = qualified_ident(r)?;
+        let (r, name) = crate::parser::stmt::sub::declared_or_known_name(r)?;
         let name_spans = name_only_spans(name_start, r);
         check_pseudo_package_in_decl(&name)?;
         // Optional type adverbs (:ver<...>, :auth<...>, :api<...>)
@@ -195,7 +195,8 @@ fn unit_package<'a>(input: &str, rest: &'a str) -> PResult<'a, Stmt> {
         // fully-qualified name in a `when` matcher.
         super::super::simple::register_user_type(&name);
         // The rest of the unit is this class's: its `use`s import into it.
-        super::super::simple::note_unit_package(&name, super::super::simple::PackageBody::Type);
+        super::super::simple::note_unit_package(&name, super::super::simple::PackageBody::Class);
+        super::super::simple::note_type_traits(&custom_traits, parents.iter());
         return Ok((
             r,
             with_header(
@@ -250,7 +251,7 @@ fn unit_package<'a>(input: &str, rest: &'a str) -> PResult<'a, Stmt> {
     if let Some((r, role_kw)) = role_kw {
         let (r, _) = ws1(r)?;
         let name_start = r;
-        let (r, name) = qualified_ident(r)?;
+        let (r, name) = crate::parser::stmt::sub::declared_or_known_name(r)?;
         let name_spans = name_only_spans(name_start, r);
         check_pseudo_package_in_decl(&name)?;
         let (mut r, (mut type_params, mut type_param_defs)) =
@@ -378,6 +379,8 @@ fn unit_package<'a>(input: &str, rest: &'a str) -> PResult<'a, Stmt> {
         // `stmt_list` parses the rest of a `unit role` as this declaration's
         // body, so make the declaration visible before that parsing starts.
         super::super::simple::register_user_type(&name);
+        let is_names = parent_roles.iter().filter(|(_, _, from_is)| *from_is);
+        super::super::simple::note_type_traits(&custom_traits, is_names.map(|(name, ..)| name));
         let mut body: Vec<Stmt> = Vec::new();
         for (role_name, args, from_is) in parent_roles.into_iter().rev() {
             body.insert(
@@ -427,7 +430,7 @@ fn unit_package<'a>(input: &str, rest: &'a str) -> PResult<'a, Stmt> {
     if let Some(r) = keyword("grammar", rest) {
         let (r, _) = ws1(r)?;
         let name_start = r;
-        let (r, name) = qualified_ident(r)?;
+        let (r, name) = crate::parser::stmt::sub::declared_or_known_name(r)?;
         let name_spans = name_only_spans(name_start, r);
         check_pseudo_package_in_decl(&name)?;
         // Consume optional type adverbs (`:ver<...>`, `:auth<...>`, `:api<...>`)
@@ -507,7 +510,8 @@ fn unit_package<'a>(input: &str, rest: &'a str) -> PResult<'a, Stmt> {
         // A `unit grammar` also captures the remainder of the compilation unit
         // as its body; register its name before that body is parsed.
         super::super::simple::register_user_type(&name);
-        super::super::simple::note_unit_package(&name, super::super::simple::PackageBody::Type);
+        super::super::simple::note_unit_package(&name, super::super::simple::PackageBody::Grammar);
+        super::super::simple::note_type_traits(&custom_traits, parents.iter());
         let mut body: Vec<Stmt> = Vec::new();
         crate::ast::routine_trait::attach(&mut body, written);
         return Ok((
@@ -552,7 +556,7 @@ fn unit_package<'a>(input: &str, rest: &'a str) -> PResult<'a, Stmt> {
     };
     let (rest, _) = ws1(rest)?;
     let name_start = rest;
-    let (rest, name) = qualified_ident(rest)?;
+    let (rest, name) = crate::parser::stmt::sub::declared_or_known_name(rest)?;
     let name_end = rest;
     check_pseudo_package_in_decl(&name)?;
     // Consume optional type adverbs (:ver<...>, :auth<...>, :api<...>) on the
@@ -572,6 +576,7 @@ fn unit_package<'a>(input: &str, rest: &'a str) -> PResult<'a, Stmt> {
             _ => super::super::simple::PackageBody::Module,
         },
     );
+    super::super::simple::note_type_traits(&traits.custom, std::iter::empty());
     let mut body = Vec::new();
     crate::ast::routine_trait::attach(&mut body, traits.source);
     let package = Stmt::Package {

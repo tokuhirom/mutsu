@@ -9,6 +9,7 @@
 //! "Potential difficulties".
 
 use super::*;
+use crate::parser::fatal_worries::Kind;
 
 /// Refuse `op`, spelled `op_text`, after a different operator of its level in
 /// one chain: `xor`, `orelse`, `andthen`, `notandthen`, `^^`, `min` and `max`
@@ -66,10 +67,22 @@ pub(super) fn warn_uncurried_whatever(left: &Expr, op_text: &str, at: &str) {
     };
     // Under the `S` metaoperator (`* S&& 2`) the `*` primes the whole
     // expression, as for any metaoperator: rakudo curries it silently.
-    if matches!(spelling, "min" | "max")
-        || spelling.starts_with('S')
-        || crate::parser::stmt::simple::worries_suppressed()
-    {
+    if matches!(spelling, "min" | "max") || spelling.starts_with('S') {
+        return;
+    }
+    let noted = crate::parser::noted_worries::note(
+        at.trim_start(),
+        format!(
+            "{what} tested first by {spelling} does not curry the {spelling} expression,\n\
+             and is always true and defined.\nTry a block using $_ instead if results are \
+             not as expected."
+        ),
+        Kind::ShortCircuit {
+            what,
+            operator: spelling.to_string(),
+        },
+    );
+    if noted || crate::parser::stmt::simple::worries_suppressed() {
         return;
     }
     crate::parser::add_parse_warning(

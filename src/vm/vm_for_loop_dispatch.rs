@@ -33,6 +33,14 @@ impl Interpreter {
             .iter()
             .map(|name| (name, self.lexicals.readonly_kind(name)))
             .collect();
+        let saved_types: Vec<_> = spec
+            .copy_param_types
+            .iter()
+            .filter_map(|(name, of)| {
+                let outer = loan_env!(self, enter_copy_param_type(name, of.as_deref()))?;
+                Some((name, outer))
+            })
+            .collect();
         let result = if !spec.body_declares_routines {
             self.exec_for_loop_op_inner(code, spec, ip, compiled_fns)
         } else {
@@ -50,6 +58,9 @@ impl Interpreter {
         };
         for (name, kind) in saved_readonly {
             self.lexicals.restore_readonly(name, kind);
+        }
+        for (name, outer) in saved_types {
+            loan_env!(self, restore_type_record(name, outer));
         }
         self.async_state.lazy_take_boundary_defer = saved_defer;
         result
@@ -562,23 +573,12 @@ impl Interpreter {
             self.reify_hyper_stage(&iterable)?;
             runtime::value_to_list(&iterable)
         };
-        // When autothread_junctions is set (parameter typed as Any or more
-        // specific), expand Junction items into their eigenstates so each
-        // eigenstate is iterated separately.
-        let items = if spec.autothread_junctions {
-            let mut expanded = Vec::new();
-            for item in raw_items {
-                if let ValueView::Junction { values, .. } = item.view() {
-                    for v in values.iter() {
-                        expanded.push(v.clone());
-                    }
-                } else {
-                    expanded.push(item);
-                }
-            }
-            expanded
+        // A turn that hands a Junction to a parameter that takes none runs once
+        // for each eigenstate.
+        let (items, turns) = if spec.autothread_params != 0 {
+            super::vm_for_loop_autothread::thread_turns(raw_items, spec)
         } else {
-            raw_items
+            (raw_items, None)
         };
         // An Array holds its elements in containers, which a slurpy keeps
         // whole; a List's elements are flattened into it.
@@ -607,7 +607,7 @@ impl Interpreter {
             // preserved so `hyper` stays ordered). A writeback loop stays on
             // the historical one-thread path so concurrent element stores
             // cannot race.
-            let lent = if spec.do_writeback || spec.autothread_junctions || spec.lone_slurpy {
+            let lent = if spec.do_writeback || spec.autothread_params != 0 || spec.lone_slurpy {
                 None
             } else {
                 crate::runtime::element_loans::ElementLoans::lend(&iterable)
@@ -761,6 +761,15 @@ impl Interpreter {
             };
             resume = all_items.len();
             all_items = grown;
+        }
+        // A threaded turn answers one Junction of what its runs answered.
+        if spec.collect
+            && let Some(turns) = turns
+            && let Some(gathered) = self.stack.pop()
+        {
+            let answers = crate::runtime::value_to_list(&gathered);
+            let answers = super::vm_for_loop_autothread::gather_answers(answers, &turns);
+            self.stack.push(Value::array(answers));
         }
         *ip = loop_end;
         Ok(())
@@ -1243,7 +1252,7 @@ fn for_iterates_array_in_place(spec: &ForLoopSpec, iterable: &Value) -> bool {
     !spec.threaded
         && !spec.chunks_items()
         && spec.arity <= 1
-        && !spec.autothread_junctions
+        && spec.autothread_params == 0
         && !spec.zero_positional_params
         && !spec.scalar_list_source
         && spec.multi_param_names.is_empty()

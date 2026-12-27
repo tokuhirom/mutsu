@@ -234,6 +234,14 @@ impl Interpreter {
     pub(super) fn exec_int_div_op(&mut self) -> Result<(), RuntimeError> {
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
+        // Two plain small `Int`s, as `%` has it: nothing to coerce or thread.
+        if !self.plain_infix_override("infix:<div>")
+            && left.as_int().is_some()
+            && right.as_int().is_some_and(|b| b != 0)
+        {
+            self.stack.push(crate::builtins::int_div(&left, &right));
+            return Ok(());
+        }
         let result = self.eval_counting_with_junctions(left, right, |vm, l, r| {
             // ADR-0071: the native implementation is one candidate of
             // `&infix:<div>`, so a user `multi` that out-narrows it takes the
@@ -257,6 +265,16 @@ impl Interpreter {
     pub(super) fn exec_int_mod_op(&mut self) -> Result<(), RuntimeError> {
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
+        // Two plain small `Int`s, as `%` has it: nothing to coerce or thread.
+        if !self.plain_infix_override("infix:<mod>")
+            && let Some(a) = left.as_int()
+            && let Some(b) = right.as_int()
+            && b != 0
+        {
+            self.stack
+                .push(Value::int(crate::builtins::arith::int_mod_i64(a, b)));
+            return Ok(());
+        }
         let result = self.eval_counting_with_junctions(left, right, |vm, l, r| {
             // ADR-0071, as for `div` above.
             if let Some(result) = vm.try_user_infix("infix:<mod>", &l, &r)? {
@@ -348,6 +366,7 @@ impl Interpreter {
         }
         let (left, right) = (left.into_deref(), right.into_deref());
 
+        self.refuse_outside_any("x", &left, &right)?;
         let right = self.undefined_repeat_count("x", &left, right)?;
 
         // Whatever on RHS produces a WhateverCode closure
@@ -357,6 +376,7 @@ impl Interpreter {
         }
 
         let right = self.repeat_count_operand(right)?;
+        crate::runtime::Interpreter::refuse_zero_denominator_count(&right)?;
         let Some(n_raw) = crate::runtime::Interpreter::parse_repeat_count(&right)? else {
             // `'a' x Inf` is a Failure (X::NYI), not an exception.
             self.stack.push(RuntimeError::nyi_failure("Cat object"));
@@ -417,6 +437,7 @@ impl Interpreter {
             ValueView::WeakSub(weak) => weak.upgrade(),
             _ => None,
         };
+        let is_code = code.is_some() || matches!(left.view(), ValueView::Routine { .. });
         let (count, right) = self.repeat_count(&left, &right)?;
         if thunk
             && let Some(data) = &code
@@ -438,11 +459,15 @@ impl Interpreter {
         // A counted repetition holds the value, an endless one the container.
         let result = match count {
             // A code object is a value here: only a thunk is called.
-            Some(n) if code.is_some() && !thunk && n <= Self::REPEAT_EAGER_LIMIT as i64 => {
+            Some(n) if is_code && !thunk && n <= Self::REPEAT_EAGER_LIMIT as i64 => {
                 Value::seq_bare_values(vec![left; usize::try_from(n).unwrap_or(0)])
             }
             Some(_) if !thunk => {
                 self.repeat_counted(&left.into_repetition(), &right, count, fresh)?
+            }
+            // In a Slip the code object is an element, which no pull calls.
+            _ if is_code && !thunk => {
+                self.repeat_counted(&Value::slip(vec![left]), &right, count, fresh)?
             }
             _ => self.repeat_counted(&left, &right, count, fresh)?,
         };

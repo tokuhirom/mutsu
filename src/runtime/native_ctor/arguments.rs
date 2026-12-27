@@ -4,6 +4,7 @@
 
 use crate::runtime::methods_object_dispatch_new::constructor_positional_error;
 use crate::runtime::methods_signature_errors::builtin_method_no_match;
+use crate::runtime::refused_argument::has_no_text;
 use crate::runtime::types::arity_message::{too_few_positionals, too_many_positionals};
 use crate::runtime::*;
 
@@ -35,11 +36,15 @@ impl Interpreter {
         match class {
             // `Mu.new`, or one more candidate that takes a single value.
             "Str" | "Capture" | "Channel" | "Supplier" | "Supplier::Preserving"
-            | "HyperWhatever"
+            | "Whatever" | "HyperWhatever"
                 if got > 0 =>
             {
                 Some(constructor_positional_error(class))
             }
+            "Duration" if got == 1 => positional()
+                .map(|seconds| seconds.deref_container())
+                .find(has_no_text)
+                .map(|seconds| builtin_method_no_match(&seconds, "Numeric", &[])),
             "Num" | "Version" | "Duration" if got > 1 => Some(constructor_positional_error(class)),
             // The invocant counts as a positional.
             "Lock" | "Promise" | "Proxy" if got > 0 => {

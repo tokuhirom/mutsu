@@ -351,12 +351,13 @@ pub fn refuse_meta_of_fixed_infix(r: &str) -> Result<(), PError> {
         Some(b'R') => ("reverse the args of", &r[1..]),
         Some(b'X') => ("cross with", &r[1..]),
         Some(b'Z') => ("zip with", &r[1..]),
+        Some(b'S') => ("sequence the args of", &r[1..]),
         _ => return Ok(()),
     };
     if inner.starts_with(":=") {
         let (dba, reason) = match meta {
             "negate" => ("list assignment", "not iffy enough"),
-            "reverse the args of" => ("list assignment", FIDDLY),
+            "reverse the args of" | "sequence the args of" => ("list assignment", FIDDLY),
             _ => ("list-infix", FIDDLY),
         };
         return Err(cannot_meta_because(meta, ":=", dba, reason, r.len()));
@@ -371,6 +372,10 @@ pub fn refuse_meta_of_fixed_infix(r: &str) -> Result<(), PError> {
                 "X::Obsolete: Perl . is dead. Please use ~ to concatenate strings."
             };
             return Err(PError::expected_at(message, r));
+        }
+        // `1 S. 2`: before a blank it is Perl's `.`, as without the `S`.
+        if r.starts_with('S') && after.starts_with(char::is_whitespace) {
+            return Err(PError::obsolete_at(". to concatenate strings", "~", after));
         }
         let op = if after.starts_with('=') { ".=" } else { "." };
         return Err(cannot_meta_because(
@@ -405,6 +410,11 @@ pub fn refuse_negated_declared(input: &str) -> Result<(), PError> {
     use crate::parser::stmt::simple::is_user_defined_infix;
     if super::parse_custom_infix_word(input).is_some_and(|(name, _)| is_user_defined_infix(&name)) {
         return Ok(());
+    }
+    if let Some(declared) = input.strip_prefix('!')
+        && let Some((name, len)) = super::parse_custom_infix_word(declared)
+    {
+        super::custom_infix::refuse_missing_level(&name, &declared[len..])?;
     }
     match input.strip_prefix('!').and_then(not_iffy_declared) {
         Some((op, dba)) => Err(cannot_meta_because(

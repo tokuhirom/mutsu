@@ -1088,6 +1088,7 @@ mod topic_choice;
 mod topic_container;
 mod topic_writing_matcher;
 mod topicless_with;
+mod type_body_hides_imports;
 mod typed_scalar_container;
 mod undefine_target;
 mod unit_hidden_names;
@@ -1111,6 +1112,7 @@ pub use mutsu_syntax::compile_session;
 mod assign_targets;
 #[doc(hidden)]
 pub mod const_fold;
+pub mod constant_container;
 mod container_identity;
 pub mod control_block;
 mod control_block_placeholder;
@@ -1119,6 +1121,7 @@ mod control_for;
 mod control_for_tail;
 mod control_if;
 mod control_repeat;
+mod copied_params;
 mod core_named_types;
 mod dd_call;
 mod decl_plan;
@@ -1151,6 +1154,7 @@ mod expr_postfix;
 mod expr_routine_literal;
 mod expr_unary;
 mod for_multi_slot;
+mod for_own_map;
 mod for_param_source;
 pub mod for_topic_alias;
 mod for_topic_mirror;
@@ -1263,6 +1267,7 @@ pub use hoist_nested_types::{is_plain_value, nested_type_decls};
 pub use method_sub_forms::is_method_sub_form_mark;
 pub use module_variable::{resolve_module_variable, undeclared_scope_variable};
 pub use package_runtime_body::CLASS_LEXICAL;
+pub use repeated_constants::make_repeated_constants_lexical;
 mod late_hoists;
 pub(crate) mod late_writes;
 mod own_list_routines;
@@ -1270,6 +1275,7 @@ mod param_chunks;
 mod readonly_scalar_binds;
 mod rebound_scalars;
 mod regex_qq_thunks;
+mod repeated_constants;
 mod retry_scan;
 mod static_call_args;
 mod stmt;
@@ -1329,6 +1335,13 @@ pub struct Compiler {
     /// and routines, so each call result passes `OpCode::FatalizeCallResult`
     /// (#18624). `use fatal` (`fatal_pragma_active`) does the same.
     fatalize_calls: bool,
+    /// The names and keys of the `state` variables of the code this one compiles
+    /// again (`phaser_state.rs`), in source order.
+    origin_state_keys: Vec<(String, Symbol)>,
+    /// Set for a callback whose whole body is compiled as one `do` block, until
+    /// that block is reached: it is the callback's own block, not one in it,
+    /// and its runs share its `state`.
+    pub body_is_do_block: bool,
     /// The expressions (by address) whose call result is NOT fatalized: the
     /// direct operand of a truth or definedness test (`r() || 5`,
     /// `if r() {}`, `!r()`, `defined r()`), as in rakudo. Filled only in a
@@ -1458,6 +1471,12 @@ pub struct Compiler {
     /// The routines the type body whose methods are being compiled declares
     /// (`body_routine_names`).
     type_body_routine_names: Vec<Symbol>,
+    /// The routines of the type bodies around the code being compiled that hide
+    /// an import (`type_body_hides_imports.rs`).
+    type_body_import_hiders: Vec<Symbol>,
+    /// `(set, name)`: the imports that a routine around the call of an `EVAL`
+    /// or around a regex literal hides from the code compiled here.
+    hidden_imports: std::sync::Arc<Vec<(Symbol, Symbol)>>,
     /// The routines the scopes around this method body or declaration chunk
     /// declare (`own_list_routines.rs`). They only tell what a name means:
     /// calls reach them by name or through `enclosing_lexsubs`.
@@ -1611,7 +1630,10 @@ pub struct Compiler {
     /// hoisted candidate survives and answers calls. The source-order site
     /// therefore back-fills its keys into the matching hoisted plan (same name
     /// and same `sub_registration_fingerprint`, i.e. the same declaration).
-    hoisted_sub_plans: Vec<(crate::symbol::Symbol, u64, u32)>,
+    ///
+    /// The flag says that the plan runs at the entry of the declaring scope
+    /// ([`crate::ast::DeclPass::entered`]), not ahead of the unit.
+    hoisted_sub_plans: Vec<(crate::symbol::Symbol, u64, u32, bool)>,
     /// The `proto`s a scope's entry registered ahead of its `multi`s
     /// (`hoist_protos`, #20907), by name and name position: their
     /// in-sequence compile registers nothing.
@@ -1641,6 +1663,11 @@ pub struct Compiler {
     type_shells_after: usize,
     /// Track type constraints for local variables (for compile-time literal checks).
     local_types: HashMap<String, String>,
+    /// The typed parameters of this chunk whose name can be bound again
+    /// (`Int $x is copy`): `$x := V` checks `V`, so it is no fused bind
+    /// (`bind_local_scalar`). Not in `local_types`, whose other readers judge
+    /// declared variables.
+    rebindable_typed_params: HashMap<String, (String, Option<u32>)>,
     /// Names declared by a plain `my <native> $x` scalar declaration, which a
     /// direct read boxes (`SmartMatchLhs::Var::boxed_native`). A parameter of
     /// the same name removes the entry.
@@ -1650,6 +1677,10 @@ pub struct Compiler {
     /// call. The `given` over such a temp binds a read-only topic (#20087);
     /// an `is rw` call still hands back its container, which the op aliases.
     with_value_temps: HashSet<String>,
+    /// The hidden lexicals that hand a control statement's value to its block
+    /// (`if 5 -> *@a { }`), whose source answers a value in no container
+    /// ([`Compiler::note_hidden_arg`]).
+    bare_hidden_args: HashSet<String>,
     /// How the atomic routine being compiled was spelled at its call site, and
     /// whether it is an integer-only `nqp::` op. Set around the lowering of the
     /// call by `with_atomic_spelling`; read by `atomic_target.rs`.
@@ -1746,6 +1777,9 @@ pub struct Compiler {
     /// it bare, so it resolves through the package's static store
     /// (`package_lexicals`) as it does from the body's methods.
     pub package_body_lexicals: HashSet<String>,
+    /// The constants and sigilless variables of those bodies that are lexicals,
+    /// under the names they are stored by.
+    package_body_terms: HashSet<String>,
     /// The `our` names the package bodies around a class or role body's
     /// chunk declare, in `VarDecl` naming. Each is also a lexical alias of
     /// its package's variable, which a nested body's statement chunk reaches
@@ -2032,6 +2066,9 @@ pub struct Compiler {
     /// Index.  Set only during scalar `:=` bind VarDecl compilation so that
     /// `my $b := %h<foo><baz>` creates a HashEntryRef.
     scalar_bind_autovivify: bool,
+    /// The last subscript read compiled: its `Index` op, and the op that reads
+    /// the variable it subscripts.
+    subscript_read: Option<(usize, usize)>,
     /// Set while a block-scoped `use` declares an imported variable
     /// (`bind_block_imported_vars`): where its bind source comes from.
     imported_var_source: Option<block_imported_vars::ImportedVarSource>,
@@ -2216,7 +2253,7 @@ pub struct Compiler {
     /// about to be compiled. `compile_expr_anon_sub(_params)` takes it at
     /// entry and stores it on the closure's `CompiledCode`, so a block nested
     /// inside does not inherit it.
-    pending_declarator_doc: Option<crate::decl_doc::DeclDoc>,
+    pending_declarator_doc: crate::decl_doc::DocSlot,
     /// The source text of the WhateverCode closure about to be compiled
     /// (`Expr::WhateverCurry`'s second field); the closure takes it first.
     pending_wc_source: Option<String>,
@@ -2315,6 +2352,9 @@ pub struct Compiler {
     /// them ([`late_writes`]), scanned once per unit and shared with every
     /// nested compiler.
     unit_writes: std::sync::Arc<late_writes::UnitWrites>,
+    /// How many loop bodies compiled as a block for an own `.map` enclose this
+    /// code (`for_own_map`).
+    own_map_depth: u8,
     /// The operands [`Self::expect_late_writes`] noted, by address, until they
     /// are compiled.
     late_cells: Vec<*const Expr>,
@@ -2330,6 +2370,7 @@ pub struct Compiler {
     /// Constants are `our`-scoped (installed in the package), so once their
     /// declaring block has exited, their stale local slot must not be reused —
     /// such bare-word accesses fall back to GetBareWord (package/global lookup).
+    /// A `constant $x` is `$x` here, which no bare word spells.
     constant_vars_in_scope: std::collections::HashSet<String>,
     /// Bare names whose innermost visible declaration is a lexical type
     /// (`my class`/`my role`/`my grammar`) that shadows a same-named
@@ -2356,6 +2397,9 @@ pub struct Compiler {
     /// This code is compiled inside an `EVAL` unit, at any depth: its compiler
     /// does not see the declarations of the scope the `EVAL` runs in.
     in_eval_lineage: bool,
+    /// The variables that the scopes around the `EVAL` of this unit declare,
+    /// sorted. Empty where the call did not say which scopes those are.
+    outside_eval_names: std::rc::Rc<[String]>,
     /// The sigilless names a `use` in this frame bound to what the module
     /// exports (`bind_block_imported_vars`): fixed once the import ran.
     imported_terms: std::collections::HashSet<String>,
@@ -2400,6 +2444,10 @@ pub struct Compiler {
     /// (`class A {...}`) followed by its real definition is NOT a redeclaration,
     /// and a same-named class in an inner block shadows rather than redeclares.
     class_names_current_scope: std::collections::HashSet<String>,
+    /// The package-scoped types each class body declares, by the class's
+    /// qualified name, with whether a role: an `augment` may not declare one
+    /// again (#25020).
+    augmentable_types: std::collections::HashMap<String, Vec<(Symbol, bool)>>,
     /// The kind each type name of the current lexical block was declared as,
     /// by enclosing package and name (`type_redeclaration.rs`).
     type_names_current_scope:
@@ -2466,6 +2514,14 @@ pub struct Compiler {
     /// declared in, so `enclosing_local_names` does not tell which names they
     /// declare. See [`Self::set_detached_from_scopes`].
     detached_from_scopes: bool,
+    /// The `&name` variables of closed blocks whose name means a scope around
+    /// this code since. A bare `name` is a call then, though nothing here says
+    /// that a routine of the name exists.
+    pub(super) closed_code_vars: HashSet<String>,
+    /// What the statement of the `STATEMENT for LIST` being compiled declares.
+    /// The loop body has a scope of its own here, but the names are those of
+    /// the scope around the statement, and stay visible after it.
+    pub(super) modified_statement_names: HashSet<String>,
     /// This code's `@_` is the implicit slurpy the parser synthesized for a
     /// block that reads it, not a declared one, and no read of it has been
     /// compiled yet. rakudo declares the implicit `@_` where it first reads
@@ -2828,6 +2884,8 @@ impl Compiler {
             fatal_pragma_active: false,
             fatal_pragma_cancelled: false,
             fatalize_calls: false,
+            origin_state_keys: Vec::new(),
+            body_is_do_block: false,
             fatalize_exempt: Vec::new(),
             fatal_slice_indices: Vec::new(),
             lexical_import_chain: Vec::new(),
@@ -2857,6 +2915,8 @@ impl Compiler {
             enclosing_rules: Vec::new(),
             registered_lexsubs: Vec::new(),
             type_body_routine_names: Vec::new(),
+            type_body_import_hiders: Vec::new(),
+            hidden_imports: Default::default(),
             outer_routine_names: Vec::new(),
             block_lexical_type_decls: Vec::new(),
             block_lexical_subset_decls: Vec::new(),
@@ -2897,8 +2957,10 @@ impl Compiler {
             slot_constants: Vec::new(),
             type_shells_after: 0,
             local_types: HashMap::new(),
+            rebindable_typed_params: HashMap::new(),
             boxed_native_scalars: HashSet::new(),
             with_value_temps: HashSet::new(),
+            bare_hidden_args: HashSet::new(),
             atomic_spelling: None,
             provably_bare_receiver_vars: HashSet::new(),
             native_rw_params: HashSet::new(),
@@ -2917,6 +2979,7 @@ impl Compiler {
             type_body_method_writes: None,
             type_body_constants: Default::default(),
             package_body_lexicals: HashSet::new(),
+            package_body_terms: HashSet::new(),
             enclosing_package_ours: HashSet::new(),
             package_runtime_our_names: None,
             eval_unit_lax: false,
@@ -2981,6 +3044,7 @@ impl Compiler {
             raw_list_elem_terminal: false,
             do_stmt_yields_value: false,
             scalar_bind_autovivify: false,
+            subscript_read: None,
             imported_var_source: None,
             bind_terminal: false,
             call_result_methods: Default::default(),
@@ -3010,7 +3074,7 @@ impl Compiler {
             mint_named_pair: false,
             pending_immutable_topic_block: false,
             pending_topic_site_block: false,
-            pending_declarator_doc: None,
+            pending_declarator_doc: Default::default(),
             decl_in_flight: None,
             lexical_stash_key_filter: None,
             constant_vars: std::collections::HashSet::new(),
@@ -3030,6 +3094,7 @@ impl Compiler {
             with_temp_holds_element: false,
             rebound_scalars: Default::default(),
             unit_writes: Default::default(),
+            own_map_depth: 0,
             late_cells: Vec::new(),
             late_hoists: Vec::new(),
             declared_ahead: Vec::new(),
@@ -3041,6 +3106,7 @@ impl Compiler {
             use_declared_names: std::collections::HashSet::new(),
             in_eval_unit: false,
             in_eval_lineage: false,
+            outside_eval_names: std::rc::Rc::from([]),
             imported_terms: std::collections::HashSet::new(),
             enclosing_imported_terms: std::collections::HashSet::new(),
             eval_outer_term_names: std::collections::HashSet::new(),
@@ -3052,6 +3118,7 @@ impl Compiler {
             assigned_my_vars: std::collections::HashSet::new(),
             class_names_current_scope: std::collections::HashSet::new(),
             type_names_current_scope: std::collections::HashMap::new(),
+            augmentable_types: std::collections::HashMap::new(),
             lexical_class_names_current_scope: std::collections::HashSet::new(),
             qualified_class_names_current_scope: std::collections::HashSet::new(),
             outer_constant_names: std::collections::HashSet::new(),
@@ -3064,6 +3131,8 @@ impl Compiler {
             enclosing_type_captures: std::collections::HashSet::new(),
             enclosing_local_names: enclosing_names::EnclosingNames::default(),
             detached_from_scopes: false,
+            closed_code_vars: HashSet::new(),
+            modified_statement_names: HashSet::new(),
             implicit_underscore: false,
             given_binds_args: false,
             implicit_named_underscore: false,
@@ -3740,11 +3809,26 @@ impl Compiler {
                 sym.with_str(|s| {
                     own.contains_key(s)
                         && (self.my_vars_current_scope.contains(s)
+                            || self.declares_constant_variable_here(s)
                             || (bound && self.bound_vars_current_scope.contains(s)))
                 })
             })
             .map(|(_, slot)| *slot)
             .collect()
+    }
+
+    /// Whether the innermost scope declares the variable `name` (a scalar
+    /// without its sigil) as a `constant $name`, `@name` or `%name`.
+    // Cost: O(|name|).
+    fn declares_constant_variable_here(&self, name: &str) -> bool {
+        if name.starts_with(['@', '%']) {
+            // Keyed by the sigil and the name, which has its sigil itself.
+            self.constant_vars_current_scope
+                .contains(&format!("{}{name}", &name[..1]))
+        } else {
+            self.constant_vars_current_scope
+                .contains(&const_fold::scalar_constant_key(name))
+        }
     }
 
     pub(super) fn add_closure_code_baked(&mut self, mut compiled: CompiledCode, esc: bool) -> u32 {
@@ -4240,6 +4324,7 @@ impl Compiler {
         sub.in_closure_body |= self.in_closure_body;
         sub.topic_is_outer |= self.topic_is_outer;
         sub.in_eval_lineage |= self.in_eval_lineage;
+        sub.outside_eval_names.clone_from(&self.outside_eval_names);
         sub.type_body_constants = self.visible_type_body_constants();
         self.inherit_imported_terms(sub);
         sub.outer_write_names = std::sync::Arc::clone(&self.outer_write_names);
@@ -4247,6 +4332,7 @@ impl Compiler {
         sub.keep_caller_scope_names();
         sub.rebound_scalars = std::sync::Arc::clone(&self.rebound_scalars);
         sub.unit_writes = std::sync::Arc::clone(&self.unit_writes);
+        sub.own_map_depth = self.own_map_depth;
         // Hand down every sigilless binding visible here (this frame's own plus
         // the ones it inherited) so a nested closure recognizes a bare reference
         // to an enclosing `\thing` / `my \x` as a lexical capture, not a bareword.
@@ -4342,6 +4428,7 @@ impl Compiler {
         sub.role_type_param_names = self.role_type_param_names.clone();
         sub.lexical_import_chain = self.lexical_import_chain.clone();
         sub.import_region_chain = self.import_region_chain.clone();
+        sub.hidden_imports = std::sync::Arc::clone(&self.hidden_imports);
         sub.lexical_set_decl_mark = self.lexical_set_decl_mark.clone();
         sub.lexical_set_scope = self.lexical_set_scope.clone();
         sub.unit_set_line = self.unit_set_line.clone();
@@ -4979,7 +5066,12 @@ impl Compiler {
         for (name, prev) in frame {
             if let Some(outer_slot) = prev {
                 if outer_slot == u32::MAX {
-                    self.local_map.remove(&name);
+                    if let Some(slot) = self.local_map.remove(&name) {
+                        self.code.hiding_block_slots.insert(slot);
+                    }
+                    if name.starts_with('&') {
+                        self.closed_code_vars.insert(name);
+                    }
                 } else {
                     self.local_map.insert(name, outer_slot);
                 }
@@ -5100,7 +5192,25 @@ impl Compiler {
     /// declare it for all this compile can tell.
     // Cost: as `EnclosingNames::contains`.
     fn enclosing_scope_may_declare(&self, name: &str) -> bool {
-        self.detached_from_scopes || self.enclosing_local_names.contains(name)
+        if self.modified_statement_names.contains(name) {
+            return false;
+        }
+        // A statement of a class body is compiled apart from the scopes around
+        // it.
+        self.detached_from_scopes
+            || self.body_statement_unit
+            || self.enclosing_local_names.contains(name)
+            || self
+                .outside_eval_names
+                .binary_search_by(|outside| outside.as_str().cmp(name))
+                .is_ok()
+    }
+
+    /// `names`, sorted, are the variables of the scopes around the `EVAL` of
+    /// this unit.
+    // Cost: O(n), n = the names, which are copied.
+    pub fn seed_outside_eval_names(&mut self, names: &[String]) {
+        self.outside_eval_names = names.into();
     }
 
     /// A block scope closes: record where each name it declared was visible,
@@ -5211,6 +5321,14 @@ impl Compiler {
     /// `is raw` parameter uses the caller's container and its constraint.
     pub(super) fn note_param_declaration(&mut self, pd: &crate::ast::ParamDef) {
         let name = pd.storage_name();
+        if (pd.type_constraint.is_some() || pd.type_capture.is_some())
+            && pd.traits.iter().any(|t| t == "copy" || t == "rw")
+        {
+            let ty = pd.type_constraint.clone().unwrap_or_default();
+            let slot = self.local_map.get(name.as_ref() as &str).copied();
+            self.rebindable_typed_params
+                .insert(name.to_string(), (ty, slot));
+        }
         if pd.sigilless || pd.traits.iter().any(|t| t == "rw" || t == "raw") {
             // The caller's container constrains a store through it, and the
             // binder carries that constraint into this frame. The slot is still
@@ -6034,6 +6152,7 @@ impl Compiler {
         params: &[String],
         params_def: &[crate::ast::ParamDef],
         rw_block: bool,
+        bare_items: bool,
     ) -> Vec<Stmt> {
         use crate::param_destructure::{bind_stmt, bound_term_decl, decl_stmt, destructure_binds};
         // `rw_block` also holds for a block with a parameter that says `is rw`,
@@ -6189,6 +6308,15 @@ impl Compiler {
                     };
                     let taken = Expr::Literal(crate::ast::Literal::int(positional_slot as i64));
                     let mut rest = call(chunk_var(), "skip", vec![taken]);
+                    // `for 1, 2 -> *@a { @a[0] = 7 }`: no element has a
+                    // container to write.
+                    if bare_items && params_def[i].slurpy && params_def[i].elems_exposed {
+                        return Expr::Call {
+                            name: crate::sym!("__mutsu_bare_slurpy"),
+                            args: vec![rest],
+                            listop: false,
+                        };
+                    }
                     if params_def[i].onearg {
                         let one = Expr::Literal(crate::ast::Literal::int(1));
                         rest = call(rest, "flat", vec![one]);
@@ -7071,6 +7199,8 @@ impl Compiler {
         let stmts = lexical.as_deref().unwrap_or(stmts);
         let resolved = module_variable::with_module_variable(stmts);
         let stmts = resolved.as_deref().unwrap_or(stmts);
+        let repeated = repeated_constants::as_lexical(stmts);
+        let stmts = repeated.as_deref().unwrap_or(stmts);
         // A unit's own descriptor is minted inside its session, so a cached
         // module's `<unit>` keeps the id a fresh compile gives it
         // (ADR-21159). A nested chunk compiler keeps the descriptor its
@@ -7636,11 +7766,17 @@ impl Compiler {
         mode: PhaserBlockResult,
         try_region: Option<helpers_phaser_try::PhaserTryRegion>,
     ) {
+        // Nobody takes the value: it is sunk before the exit phasers run.
+        let sunk = matches!(mode, PhaserBlockResult::Discard)
+            .then(|| sunk_tail::sunk_body(stmts))
+            .flatten();
+        let stmts = sunk.as_deref().unwrap_or(stmts);
         // The block is a `:=` source (`$x := do { LEAVE ...; $s }`): its tail
         // hands out its container, and no other statement sees the flag.
         let rw_branch =
             std::mem::take(&mut self.rw_tail_branch) && matches!(mode, PhaserBlockResult::Push);
         let hoists = std::mem::take(&mut self.next_phaser_scope_hoists);
+        let routine_body = std::mem::take(&mut self.next_phaser_scope_is_routine);
         let idx = self.code.emit(OpCode::BlockScope {
             pre_end: 0,
             enter_end: 0,
@@ -7651,9 +7787,18 @@ impl Compiler {
             end: 0,
             is_bare_block: false,
             decont_result: false,
+            routine_body,
         });
         let entry_phaser = self.in_routine_entry_phaser;
-        self.in_routine_entry_phaser |= std::mem::take(&mut self.next_phaser_scope_is_routine);
+        self.in_routine_entry_phaser |= routine_body;
+        // The parameter of a pointy `given` is bound before any phaser of its
+        // body runs (`given 2 -> $z { ENTER say $z }`).
+        let parameter = stmts
+            .first()
+            .filter(|s| crate::ast::var_marks::binds_pointy_topic(s));
+        if let Some(binding) = parameter {
+            self.compile_stmt(binding);
+        }
         Self::compile_pre_phasers(self, stmts);
         self.code.patch_block_pre_end(idx);
         // When the textually-last statement of the block is an ENTER phaser, its
@@ -7696,6 +7841,7 @@ impl Compiler {
                 kind: PhaserKind::Enter,
                 body,
                 bare,
+                spans,
                 ..
             } = s
             {
@@ -7707,7 +7853,8 @@ impl Compiler {
                 if !bare && self.emit_block_placeholder_die(body) {
                     continue;
                 }
-                let body = &self.mark_phaser_state(body, *bare, false);
+                let at = Self::phaser_block_start(spans.as_deref());
+                let body = &self.mark_phaser_state(body, *bare, false, at);
                 if last_is_enter && i == last_idx {
                     self.compile_phaser_body_value(body, *bare);
                     self.code.emit(OpCode::PushEnterResult);
@@ -7721,6 +7868,7 @@ impl Compiler {
         let mut raw_tail = false;
         let body_stmts: Vec<&Stmt> = stmts
             .iter()
+            .skip(usize::from(parameter.is_some()))
             .filter(|s| !(has_enter && Self::is_enter_hoistable_decl(s)))
             .filter(|s| {
                 !matches!(

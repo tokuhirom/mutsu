@@ -8,15 +8,14 @@ use crate::parser::expr::postfix::{
 use crate::parser::helpers::ws;
 use crate::parser::parse_result::{PError, PResult};
 use crate::parser::stmt::assign::{parse_compound_assign_op, parse_meta_compound_assign_op};
-use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
 
+use super::autoincrement_chain::refused_postfix;
 use super::meta_bracket::{
-    BracketInfix, block_newline_terminates, op_str_to_token_kind, parse_bracket_infix_op,
-    parse_meta_op,
+    BracketInfix, block_newline_terminates, bracketed_infix, parse_bracket_infix_op, parse_meta_op,
 };
 use super::reverse_assoc::{ReverseLevel, Shifted, declared_after, reversed_infix};
-use crate::parser::expr::precedence::with_declared_between;
+use crate::parser::expr::precedence::{non_associative_pair_error, with_declared_between};
 
 /// Try to parse a custom infix word operator at a given precedence range.
 /// Returns Some(remaining_input) if a custom infix was parsed, None otherwise.
@@ -300,14 +299,7 @@ pub fn additive_expr(input: &str) -> PResult<'_, Expr> {
             })?;
             if meta.is_empty() {
                 // Plain bracket infix: [+] or [-]
-                if let Some(tk) = op_str_to_token_kind(&op) {
-                    left = Expr::Binary {
-                        left: Box::new(left),
-                        op: tk,
-                        right: Box::new(right),
-                        form: Default::default(),
-                    };
-                }
+                left = bracketed_infix(op, left, right);
             } else {
                 left = Expr::MetaOp {
                     meta,
@@ -534,14 +526,7 @@ pub fn multiplicative_expr(input: &str) -> PResult<'_, Expr> {
                 )
             })?;
             if meta.is_empty() {
-                if let Some(tk) = op_str_to_token_kind(&op) {
-                    left = Expr::Binary {
-                        left: Box::new(left),
-                        op: tk,
-                        right: Box::new(right),
-                        form: Default::default(),
-                    };
-                }
+                left = bracketed_infix(op, left, right);
             } else {
                 left = Expr::MetaOp {
                     meta,
@@ -600,6 +585,7 @@ fn autoincrement_expr(
             }
         }
         // Recurse to allow nested ++/-- (e.g. ++++$x)
+        let operand = rest;
         let (rest, expr) = match parse_prefix_unary_op(rest) {
             // `---$a` is `--(-$a)`, which fails when it runs, as in rakudo.
             Some((op, _)) if !matches!(op, PrefixUnaryOp::PreInc | PrefixUnaryOp::PreDec) => {
@@ -607,34 +593,8 @@ fn autoincrement_expr(
             }
             _ => autoincrement_expr(rest, base_parser)?,
         };
-        if matches!(
-            expr,
-            Expr::PostfixOp {
-                op: TokenKind::PlusPlus | TokenKind::MinusMinus,
-                ..
-            }
-        ) {
-            let message = match op {
-                PrefixUnaryOp::PreInc => "prefix:<++>",
-                PrefixUnaryOp::PreDec => "prefix:<-->",
-                _ => unreachable!(),
-            };
-            let mut attrs = crate::ast::compile_error::ErrAttrs::new();
-            attrs.insert(
-                "message",
-                crate::ast::compile_error::ErrAttr::str(format!(
-                    "Non-associative operator '{}' cannot be chained",
-                    message
-                )),
-            );
-            let exception = crate::ast::compile_error::CompileError::make_instance(
-                Symbol::intern("X::Syntax::NonAssociative"),
-                attrs,
-            );
-            return Err(PError::fatal_with_exception(
-                format!("Non-associative operator '{}' cannot be chained", message),
-                Box::new(exception),
-            ));
+        if let Some(postfix) = refused_postfix(&operand[..operand.len() - rest.len()], &expr) {
+            return Err(non_associative_pair_error(&input[..len], postfix));
         }
         return Ok((
             rest,
@@ -813,8 +773,12 @@ fn power_expr_loop<'a>(
         // Leave the compound-assignment form `**=` for the assignment parser so
         // an indexed lvalue (`@a[0] **= 2`) reaches it as the bare operand
         // instead of the `**` here eating the base op and stranding the `=`.
-        if !r.starts_with("**=")
-            && let Some(stripped) = r.strip_prefix("**")
+        let power = crate::parser::expr::operators::sequential_meta(r, |inner| {
+            inner.starts_with("**").then_some(((), 0))
+        })
+        .map_or(r, |(_, len)| &r[len..]);
+        if !power.starts_with("**=")
+            && let Some(stripped) = power.strip_prefix("**")
         {
             let (r, _) = ws(stripped)?;
             let (r, exp) = exponent_expr(r).map_err(|err| {

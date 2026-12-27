@@ -184,6 +184,8 @@ pub(super) fn trait_node(
             }
         }
         RoutineTrait::Also(item) => trait_node(names, item)?,
+        RoutineTrait::AlsoStatement(_) => return Err(unsupported("an also statement as a trait")),
+        RoutineTrait::Label(..) => return Err(unsupported("a label as a trait")),
         RoutineTrait::Unsupported(name) => return Err(unsupported(name)),
     })
 }
@@ -322,6 +324,15 @@ pub(super) fn retain(
                 let (phase, block) = super::will_trait::lower(names, item)?;
                 RoutineTrait::Will { phase, block }
             }
+            RakuAstClass::TraitDoes => RoutineTrait::Parent {
+                kind: ParentKind::Does,
+                name: super::lower::simple_type_name(
+                    names,
+                    node,
+                    named_child_or_positional(item)?,
+                )?,
+                args: None,
+            },
             RakuAstClass::TraitIs => {
                 if named_child(item, "type").is_ok() {
                     let (name, argument) = super::routine_traits::lower_custom(names, node, item)?
@@ -372,6 +383,33 @@ pub(super) fn retain(
     }
     crate::ast::routine_trait::retain(body, traits);
     Ok(())
+}
+
+/// Give the node of a routine literal its declarator documentation and the
+/// name `anon method NAME` wrote.
+// Cost: O(f + d), f = fields of the node, d = size of the documentation.
+pub(super) fn mark_literal(node: &mut RakuAstNode, traits: &crate::ast::AnonSubTraits) {
+    super::declarator_docs::attach(node, traits.doc());
+    let Some(name) = traits.routine_name() else {
+        return;
+    };
+    let name = name_parts::operator_or_identifier(&name.resolve());
+    node.fields.splice(
+        0..0,
+        [
+            leaf_field(Some("scope"), Item::str_from("anon")),
+            node_field(Some("name"), name),
+        ],
+    );
+}
+
+/// Whether a `Method` / `Submethod` node is a value that no class gets: one
+/// without a name, or an `anon method NAME`.
+// Cost: O(f), f = fields of the node.
+pub(super) fn is_method_literal(node: &RakuAstNode) -> bool {
+    !node.fields.iter().any(|f| f.name == Some("name"))
+        || (super::lower::leaf_str(node, "scope").is_ok_and(|scope| scope == "anon")
+            && super::lower::call_name_str(node).is_ok())
 }
 
 /// A named routine with its signature and body. The return type is rendered as

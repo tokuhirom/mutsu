@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use super::{Comment, Site, SiteIdent, Table};
-use crate::decl_doc::{DeclDoc, DocComment, DocDeclKind};
+use crate::decl_doc::{DeclDoc, DocComment, DocDeclKind, DocParam};
 
 /// The innermost site of `sites` enclosing offset `at` that `pick` accepts.
 fn enclosing(
@@ -38,7 +38,19 @@ fn in_undeclared_type(site: &Site, at: usize) -> bool {
 /// or the enum or subset around the comment when none starts inside it.
 // Cost: O(s), s = declarations before the comment.
 fn leading_owner(t: &Table, at: usize, comment: &Comment) -> Option<usize> {
-    let next = t.sites.range(comment.next_token..).next().map(|(s, _)| *s);
+    let mut following = t.sites.range(comment.next_token..).peekable();
+    let mut next = None;
+    while let Some((&start, site)) = following.next() {
+        next = Some(start);
+        // A constant is declared behind its value.
+        let declared_in_value = matches!(site.ident, SiteIdent::Variable { behind: true, .. })
+            && following
+                .peek()
+                .is_some_and(|(inner, _)| **inner < site.lines.text_end());
+        if !declared_in_value {
+            break;
+        }
+    }
     let around = t
         .sites
         .range(..at)
@@ -50,10 +62,69 @@ fn leading_owner(t: &Table, at: usize, comment: &Comment) -> Option<usize> {
     }
 }
 
+/// Where `site`, which starts at `start`, last became the declaration a `#=`
+/// at `at` documents: where it is declared, or past its text when it is
+/// declared again at its end.
+// Cost: O(log v), v = variables with a `where` clause.
+fn declared_at(t: &Table, start: usize, site: &Site, at: usize) -> usize {
+    if let Some(&behind_clause) = t.constrained.get(&start) {
+        return behind_clause;
+    }
+    let again = match &site.ident {
+        SiteIdent::Attr { initialized, .. } | SiteIdent::Variable { initialized, .. } => {
+            !initialized
+        }
+        SiteIdent::Param(_) => false,
+        SiteIdent::Package { .. }
+        | SiteIdent::Routine { .. }
+        | SiteIdent::GrammarRule { .. }
+        | SiteIdent::Anon { .. } => true,
+    };
+    let end = site.lines.text_end();
+    if again && end <= at { end } else { start }
+}
+
+fn is_block(site: &Site) -> bool {
+    matches!(site.ident, SiteIdent::Anon { block: true, .. })
+}
+
+/// The routine or block the parameter at `at` belongs to.
+// Cost: O(s), s = declarations before the parameter.
+fn owner_of_params(sites: &BTreeMap<usize, Site>, at: usize) -> Option<(usize, &Site)> {
+    enclosing(sites, at, |ident| {
+        matches!(
+            ident,
+            SiteIdent::Routine { .. } | SiteIdent::Anon { .. } | SiteIdent::GrammarRule { .. }
+        )
+    })
+}
+
+/// The block declared last before `at` that a `#=` starting on `line` there is
+/// next to, by [`super::lines`]' rule, and where it was declared.
+// Cost: O(s), s = declarations before the comment.
+fn block_owner(
+    t: &Table,
+    at: usize,
+    line: i64,
+    last_line: &HashMap<usize, i64>,
+) -> Option<(usize, usize)> {
+    t.sites
+        .range(..at)
+        .filter(|(_, site)| is_block(site))
+        .filter(|(start, site)| {
+            site.lines
+                .base_line(at)
+                .is_some_and(|base| line <= last_line.get(start).map_or(base, |&l| l.max(base)) + 1)
+        })
+        .map(|(&start, site)| (declared_at(t, start, site, at), start))
+        .max()
+}
+
 /// The declaration a trailing `#=` at `at` documents, if any: the one that
 /// started last before it among those whose extent (or the whitespace after
-/// it) it lies in, an enum or subset not declared yet left out, provided rakudo's line rule ([`super::lines`]) still lets
-/// it reach that far. `last_line` holds, per declaration, the start line of
+/// it) it lies in, an enum or subset not declared yet left out (a subset is
+/// declared where its condition starts), provided rakudo's line rule
+/// ([`super::lines`]) still lets it reach that far. `last_line` holds, per declaration, the start line of
 /// the last `#=` it took.
 fn trailing_owner(
     t: &Table,
@@ -61,11 +132,33 @@ fn trailing_owner(
     comment: &Comment,
     last_line: &mut HashMap<usize, i64>,
 ) -> Option<usize> {
-    let (owner, site) = t
-        .sites
-        .range(..at)
-        .rev()
-        .find(|(_, site)| at < site.claim_end && !in_undeclared_type(site, at))?;
+    let around = t.sites.range(..at).rev().find(|(start, site)| {
+        let declared =
+            !in_undeclared_type(site, at) || t.conditions.range(**start..=at).next().is_some();
+        at < site.claim_end && !is_block(site) && declared
+    });
+    // `constant c = sub { }; #= x`: the constant is declared last.
+    let behind = t.sites.range(..at).rev().find(|(_, site)| {
+        matches!(site.ident, SiteIdent::Variable { behind: true, .. })
+            && at < site.claim_end
+            && site.lines.text_end() <= at
+    });
+    let around = behind.or(around);
+    let declared = around.map(|(&start, site)| declared_at(t, start, site, at));
+    let block = block_owner(t, at, comment.line, last_line)
+        .filter(|(block_declared, _)| declared.is_none_or(|declared| declared < *block_declared));
+    if let Some((_, block)) = block {
+        last_line.insert(block, comment.line);
+        return Some(block);
+    }
+    let (owner, site) = around?;
+    // One in the sub-signature of a routine's parameter documents the routine.
+    if matches!(&site.ident, SiteIdent::Param(param) if param.nested)
+        && let Some((routine, _)) =
+            owner_of_params(&t.sites, *owner).filter(|(_, owner)| !is_block(owner))
+    {
+        return Some(routine);
+    }
     if let Some(base) = site.lines.base_line(at) {
         let anchor = last_line.get(owner).map_or(base, |&l| l.max(base));
         if comment.line > anchor + 1 {
@@ -74,6 +167,35 @@ fn trailing_owner(
         last_line.insert(*owner, comment.line);
     }
     Some(*owner)
+}
+
+/// Forget the blocks written in the text of an enum or a subset
+/// (`where { ... }`): the type is declared after them, so they take no comment.
+// Cost: O(s * t), s = declarations, t = enums and subsets around one.
+pub(super) fn drop_blocks_of_types(sites: &mut BTreeMap<usize, Site>) {
+    let types: Vec<(usize, usize)> = sites
+        .iter()
+        .filter(|(_, site)| {
+            matches!(
+                site.ident,
+                SiteIdent::Package {
+                    container: false,
+                    ..
+                }
+            )
+        })
+        .map(|(&start, site)| (start, site.lines.text_end()))
+        .collect();
+    for (start, end) in types {
+        let inside: Vec<usize> = sites
+            .range(start..end)
+            .filter(|(_, site)| is_block(site))
+            .map(|(&at, _)| at)
+            .collect();
+        for at in inside {
+            sites.remove(&at);
+        }
+    }
 }
 
 /// Hand every comment to the declaration it documents (see the module docs).
@@ -93,19 +215,21 @@ fn assign_comments(t: &Table) -> HashMap<usize, DeclDoc> {
             .iter()
             .any(|(&at, comment)| !comment.trailing && leading_owner(t, at, comment).is_none())
     {
-        crate::parser::add_parse_warning(
-            "Potential difficulties:\n    Missing declarand for leading declarator doc".to_string(),
+        crate::parser::add_parse_worry(
+            "Missing declarand for leading declarator doc".to_string(),
             1,
+            crate::parser::primary::span_text::here_pointer(0),
         );
     }
     for (&at, comment) in &t.comments {
         let owner = if comment.trailing {
             let owner = trailing_owner(t, at, comment, &mut last_line);
             if owner.is_none() && !crate::parser::stmt::simple::parser_module_unit() {
-                crate::parser::add_parse_warning(
-                    "Potential difficulties:\n    Missing declarand for trailing declarator doc"
-                        .to_string(),
+                let end = u32::try_from(comment.end).unwrap_or(u32::MAX);
+                crate::parser::add_parse_worry(
+                    "Missing declarand for trailing declarator doc".to_string(),
                     comment.end_line,
+                    crate::parser::primary::span_text::here_pointer(end),
                 );
             }
             owner
@@ -294,17 +418,23 @@ pub(super) fn resolve(t: &Table) -> Vec<DocComment> {
                 entry.wherefore_name = entry.key.clone();
                 entry.kind = DocDeclKind::GrammarRule;
             }
-            SiteIdent::Attr { sigiled } => {
+            SiteIdent::Attr { sigiled, .. } => {
                 entry.nth = enclosing(sites, s, is_container)
                     .and_then(|(owner, _)| type_index.get(&owner).copied());
                 entry.key = member_key(s, sigiled);
                 entry.wherefore_name = entry.key.clone();
                 entry.kind = DocDeclKind::Attr;
             }
-            SiteIdent::Param { sigiled } => {
-                let owner = enclosing(sites, s, |i| {
-                    matches!(i, SiteIdent::Routine { .. } | SiteIdent::Anon { .. })
-                });
+            SiteIdent::Param(param) => {
+                let sigiled = &param.sigiled;
+                let owner = owner_of_params(sites, s).filter(|_| !param.declared);
+                entry.start = param.start;
+                entry.param = Some(Box::new(DocParam {
+                    def: param.def.clone(),
+                    in_block: owner.is_none_or(|(_, site)| {
+                        is_block(site) || matches!(site.ident, SiteIdent::GrammarRule { .. })
+                    }),
+                }));
                 entry.key = match owner.map(|(o, site)| (o, &site.ident)) {
                     Some((
                         o,
@@ -318,13 +448,25 @@ pub(super) fn resolve(t: &Table) -> Vec<DocComment> {
                         entry.line = *line;
                         format!("{}::{sigiled}", routine_key(o, name, *callable))
                     }
-                    Some(_) => format!("&<anon>::{sigiled}"),
+                    Some((o, SiteIdent::GrammarRule { name, line })) => {
+                        entry.line = *line;
+                        format!("{}::{sigiled}", member_key(o, name))
+                    }
+                    Some((o, _)) => {
+                        entry.line = sites
+                            .get(&o)
+                            .and_then(|site| usize::try_from(site.lines.start_line()).ok())
+                            .unwrap_or_default();
+                        format!("&<anon>::{sigiled}")
+                    }
                     None => sigiled.clone(),
                 };
                 entry.wherefore_name = sigiled.clone();
                 entry.kind = DocDeclKind::Param;
+                // A variable of a list has its value's `.WHY`, not this one.
+                entry.is_anonymous = param.declared;
             }
-            SiteIdent::Variable => {
+            SiteIdent::Variable { .. } => {
                 entry.kind = DocDeclKind::Variable;
             }
             SiteIdent::Anon {

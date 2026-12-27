@@ -66,7 +66,7 @@ impl Interpreter {
         }
         let row = payload_row(payload)?;
         let entry = method_table::row(row);
-        if !entry.handler.is_pure() || entry.flags.contains(method_table::RowFlags::EFFECTS) {
+        if !entry.is_pure() || entry.flags.contains(method_table::RowFlags::EFFECTS) {
             return None;
         }
         let facts = entry.name_facts();
@@ -168,8 +168,7 @@ impl Interpreter {
     ) -> Option<method_table::RowId> {
         let row = self.attr_receiver_row(code, ip, target)?;
         let entry = method_table::row(row);
-        (entry.handler.is_pure() && !entry.flags.contains(method_table::RowFlags::EFFECTS))
-            .then_some(row)
+        (entry.is_pure() && !entry.flags.contains(method_table::RowFlags::EFFECTS)).then_some(row)
     }
 
     /// The built-in row of a 0-argument `@!attr.METHOD` or

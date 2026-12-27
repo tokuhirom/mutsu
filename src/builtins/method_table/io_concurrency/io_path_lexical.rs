@@ -280,11 +280,22 @@ fn parent_row(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeErr
     let ctx = PathCtx::of(target)?;
     let p = &ctx.path;
     let mut levels = 1i64;
-    if let Some(ValueView::Int(i)) = args.first().map(Value::view) {
+    if let Some(depth) = args.first() {
+        let number = crate::builtins::method_table::index_arg::int_of(depth);
+        let depth = number.as_ref().unwrap_or(depth);
+        let ValueView::Int(i) = depth.view() else {
+            return Some(Err(
+                crate::runtime::methods_signature_errors::builtin_method_no_match(
+                    target, "parent", args,
+                ),
+            ));
+        };
         if i < 0 {
-            return Some(Err(RuntimeError::new(format!(
-                "X::OutOfRange: Depth of .parent out of range. Is: {i}, should be in 0..*"
-            ))));
+            return Some(Err(RuntimeError::out_of_range_named(
+                "Depth of .parent",
+                Value::int(i),
+                "0..*",
+            )));
         }
         levels = i;
     }
@@ -323,10 +334,15 @@ pub(super) fn add_row(target: &Value, args: &[Value]) -> Option<Result<Value, Ru
     for value in args {
         crate::builtins::flat_val(value, &mut children, true);
     }
-    Some(join_children(
-        &ctx,
-        children.iter().map(Value::to_string_value),
-    ))
+    let mut segments: Vec<String> = children.iter().map(Value::to_string_value).collect();
+    // The children are joined with `/`, so an empty last one leaves it.
+    if let [.., last, end] = segments.as_mut_slice()
+        && end.is_empty()
+        && !last.is_empty()
+    {
+        last.push('/');
+    }
+    Some(join_children(&ctx, segments.into_iter()))
 }
 
 fn join_children(
@@ -350,6 +366,19 @@ fn extension_row(
     named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
     let ctx = PathCtx::of(target)?;
+    // The new extension is a `Str`, not coerced.
+    use crate::runtime::refused_argument::{has_no_text, is_number_or_list};
+    if args.first().is_some_and(|new| {
+        new.is_nil() || is_number_or_list(new) || has_no_text(&new.deref_container())
+    }) {
+        return Some(Err(
+            crate::runtime::methods_signature_errors::builtin_method_no_match(
+                target,
+                "extension",
+                args,
+            ),
+        ));
+    }
     let subst = args.first().map(Value::to_string_value);
     let parts = named.get("parts").cloned();
     let joiner = named.get("joiner").cloned();

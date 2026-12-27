@@ -13,8 +13,8 @@ is $seen, 'loaded', 'a use loads its module before the run-time statements ahead
 is fixture-answer(), 42, '... and imports its symbols';
 
 my $x = 5;
-constant K = $x;
-is K.raku, 'Any', 'a constant does not see a run-time initializer that precedes it';
+constant K = $x // 'unset';
+is K, 'unset', 'a constant does not see a run-time initializer that precedes it';
 
 my $y;
 BEGIN $y = 3;

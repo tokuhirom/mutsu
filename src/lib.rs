@@ -70,12 +70,16 @@ pub(crate) use mutsu_syntax::known_types;
 pub(crate) use mutsu_syntax::lvalue_call;
 pub(crate) use mutsu_syntax::unpack_check;
 pub(crate) mod lvalue_call_values;
+#[doc(hidden)]
+pub use mutsu_core::long_run;
 pub(crate) use mutsu_core::map_grep_plan_data;
 pub(crate) use mutsu_core::method_signature_shared;
 pub(crate) use mutsu_syntax::meta_ns;
 pub(crate) use mutsu_syntax::module_display_files;
 #[doc(hidden)]
 pub mod native_exit_gate;
+#[doc(hidden)]
+pub mod program_stack;
 use mutsu_compiler::outer_frame_vars;
 pub(crate) use mutsu_core::block_operator_set_id;
 pub(crate) use mutsu_core::compile_hooks;
@@ -142,6 +146,7 @@ use mutsu_syntax::static_str_set;
 use mutsu_syntax::str_scan;
 #[doc(hidden)]
 pub use mutsu_syntax::symbol;
+pub(crate) use mutsu_syntax::symbol_set;
 pub(crate) use mutsu_syntax::term_names;
 use mutsu_syntax::token_kind;
 use mutsu_syntax::trace;
@@ -362,6 +367,9 @@ pub fn dump_bytecode(input: &str, source_file: Option<&str>) -> Result<String, R
     use std::fmt::Write;
     // Dumping does not execute: no parse-time probe may run a `use`d module.
     let _no_execute = parser::no_execute::NoExecuteGuard::enter();
+    // Without it the compiler folds no constant, and the listing differs from
+    // the code a run executes.
+    runtime::install_value_layer_compiler();
     let (stmts, _) = parse_dispatch::parse_source_unfinalized(input)?;
     let stmts = rakuast::frontend::finish_unit(stmts)?;
     let _unit_file = unit_source_file::UnitSourceFileGuard::enter(

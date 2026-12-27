@@ -29,7 +29,7 @@ use crate::ast::Stmt;
 
 use super::helpers::{
     is_ident_char, is_raku_identifier_continue, is_raku_identifier_start,
-    normalize_raku_identifier, ws, ws_bol, ws1,
+    normalize_raku_identifier, ws, ws_bol, ws_statement, ws1,
 };
 
 // Re-export submodule items used across submodules
@@ -57,8 +57,8 @@ use sub::{
 pub use idents::declared_name_colonpairs;
 pub(super) use idents::{ends_word, keyword, parse_raku_ident};
 use idents::{
-    ident, lexical_var_name, qualified_ident, starts_unit_class_role_grammar, unnameable_variable,
-    var_name,
+    error_variable, ident, lexical_var_name, qualified_ident, starts_unit_class_role_grammar,
+    unnameable_variable, var_name,
 };
 
 // Re-export the block/statement-list parsers moved to `stmtlist`.
@@ -422,25 +422,28 @@ fn statement_at(input: &str) -> PResult<'_, Stmt> {
     } else {
         // Fall back to expression statement
         match simple::expr_stmt(input) {
-            Ok(r) => Ok(r),
-            Err(err) => {
-                if err.is_fatal() {
-                    Err(err)
-                } else {
-                    // Only now are the table's errors read: an expression
-                    // statement that parses never needs them.
-                    offer_in_table_order(input, lead, failed, &mut best_error);
+            Ok(r) if !fails_in_block(&failed, lead, r.0) => Ok(r),
+            Err(err) if err.is_fatal() && !fails_behind(&failed, lead, err.remaining_len) => {
+                Err(err)
+            }
+            read => {
+                // Only now are the table's errors read: an expression
+                // statement that parses never needs them.
+                offer_in_table_order(input, lead, failed, &mut best_error);
+                if let Err(err) = read
+                    && !err.is_fatal()
+                {
                     best_error.offer(err, input_len);
-                    Err(best_error
-                        .into_error()
-                        .unwrap_or_else(|| PError::expected_at("statement", input)))
                 }
+                Err(best_error
+                    .into_error()
+                    .unwrap_or_else(|| PError::expected_at("statement", input)))
             }
         }
     };
     let mut result = result
         .and_then(|(rest, stmt)| routine_decl_modifier(input, rest, stmt))
-        .map(|parsed| declaration_as_operand(input, parsed));
+        .and_then(|parsed| declaration_as_operand(input, parsed));
     if let Ok((rest, stmt)) = &mut result {
         place_modified_body(input, stmt);
         crate::parser::decl_doc::attach_stmt(input, rest, stmt);
@@ -458,6 +461,44 @@ fn statement_at(input: &str) -> PResult<'_, Stmt> {
         STMT_ANON_STATES_TLS.with(|m| m.borrow_mut().insert(key, minted));
     }
     result
+}
+
+/// Whether a control statement (`given 1 { say 1 2 }`) failed in its block, when
+/// the statement could only be read as a call (`given 1`) or a name (`for`) that
+/// ends where `rest` starts, before that block.
+// Cost: O(p + n), p = the statement parsers that failed, n = the length of the
+// header.
+fn fails_in_block(failed: &[(usize, PError)], lead: Option<&str>, rest: &str) -> bool {
+    let rest = ws(rest).map_or(rest, |(rest, _)| rest);
+    !rest.starts_with([';', '}', ')', ',', '=', '.'])
+        && rest
+            .find('{')
+            .is_some_and(|block| fails_behind(failed, lead, Some(rest.len() - block)))
+}
+
+/// Whether the parser of the control statement `lead` failed behind the point
+/// with `left` bytes left, where its other reading, a call, ends or fails.
+// Cost: O(p), p = the statement parsers that failed.
+fn fails_behind(failed: &[(usize, PError)], lead: Option<&str>, left: Option<usize>) -> bool {
+    let control = lead.is_some_and(|lead| {
+        matches!(
+            lead,
+            "for"
+                | "given"
+                | "when"
+                | "default"
+                | "with"
+                | "without"
+                | "while"
+                | "until"
+                | "whenever"
+        )
+    });
+    let Some(left) = left.filter(|_| control) else {
+        return false;
+    };
+    let behind = |err: &PError| err.remaining_len.is_some_and(|len| len < left);
+    failed.iter().any(|(_, err)| behind(err))
 }
 
 /// Offer the errors of a statement no parser matched, in the table's order:
@@ -504,13 +545,13 @@ fn place_modified_body(input: &str, stmt: &mut Stmt) {
 /// infix after it on its line makes the statement an expression.
 // Cost: O(w), w = whitespace after the declaration; O(n) more, n = length of
 // the statement, when something other than its end follows on the line.
-fn declaration_as_operand<'a>(input: &'a str, parsed: (&'a str, Stmt)) -> (&'a str, Stmt) {
+fn declaration_as_operand<'a>(input: &'a str, parsed: (&'a str, Stmt)) -> PResult<'a, Stmt> {
     let (rest, stmt) = &parsed;
     // `subset S of Int; .say`: the declaration took its `;`.
     if crate::parser::primary::source_tail(input, rest)
         .is_some_and(|tail| tail.before().trim_end().ends_with(';'))
     {
-        return parsed;
+        return Ok(parsed);
     }
     let after = rest.trim_start_matches([' ', '\t']);
     let ends = after.is_empty() || after.starts_with(['\n', '\r', ';', '}', ')', ']', '#']);
@@ -518,12 +559,38 @@ fn declaration_as_operand<'a>(input: &'a str, parsed: (&'a str, Stmt)) -> (&'a s
         || matches!(stmt, Stmt::SubDecl { .. })
         || !crate::rakuast::is_compile_time_declaration(stmt)
     {
-        return parsed;
+        return Ok(parsed);
     }
     match simple::expr_stmt(input) {
-        Ok((tail, whole)) if tail.len() < after.len() => (tail, whole),
-        _ => parsed,
+        Ok((tail, whole)) if tail.len() < after.len() => Ok((tail, whole)),
+        // `enum E <a b> cmp 3 cmp 4`: the operators refuse each other.
+        Err(error) if error.is_fatal() && !crate::parser::second_term::is_second_term(&error) => {
+            Err(error)
+        }
+        _ => match dangling_infix(after) {
+            Some(end) => Err(PError::fatal_at(
+                "X::Comp::AdHoc: Missing required term after infix".to_string(),
+                end,
+            )),
+            None => Ok(parsed),
+        },
     }
+}
+
+/// What follows the infix that `after`, the text behind a declaration,
+/// consists of up to its end: `class A { } does;`.
+// Cost: O(w + k), w = length of the infix, k = the operators.
+fn dangling_infix(after: &str) -> Option<&str> {
+    let length = after.find(|c: char| c.is_whitespace() || ";)]}".contains(c));
+    let (infix, end) = after.split_at(length.unwrap_or(after.len()));
+    let behind = end.trim_start();
+    let ends = behind.is_empty() || behind.starts_with([';', ')', ']', '}']);
+    let written = ["} ", infix].concat();
+    let is_infix = matches!(
+        infix,
+        "+" | "-" | "*" | "/" | "%" | "~" | "|" | "&" | "^" | "x"
+    ) || crate::parser::source_ends_with_infix(&written);
+    (ends && !infix.is_empty() && is_infix).then_some(end)
 }
 
 /// `sub a() { } given 3`: a statement modifier on the same line as a routine,

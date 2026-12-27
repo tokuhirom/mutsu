@@ -174,7 +174,9 @@ pub(super) fn given_block(topic: Expr, block: ParsedBlock) -> Stmt {
     let block = with_placeholder_params(block);
     let body = match block.params {
         BlockParams::Topic { def: Some(def), .. } => {
-            super::pointy_bind::given_pointy_body(*def, block.body)
+            // An array or hash variable never holds a Junction.
+            let may_be_junction = !matches!(topic, Expr::ArrayVar(_) | Expr::HashVar(_));
+            super::pointy_bind::given_pointy_body(*def, block.body, may_be_junction)
         }
         // `-> $a, $b?` binds its parameters; `-> { }` takes none, so
         // calling it with the topic dies, as on rakudo (#22971).
@@ -455,7 +457,7 @@ pub fn lower_sigilless(
     is_value_term: &dyn Fn(&str) -> bool,
 ) -> Result<Stmt, ParseFailure> {
     use crate::ast::parsed::SigillessForm;
-    Ok(match d.form {
+    let mut declaration = match d.form {
         SigillessForm::CallAssign => crate::ast::sigilless_decl::call_assign_expansion(
             d.name,
             d.expr,
@@ -473,5 +475,14 @@ pub fn lower_sigilless(
                 is_value_term,
             )
         }
-    })
+    };
+    // The one declaration, in the group that makes it a term.
+    let decl = match &mut declaration {
+        Stmt::TermDeclGroup(stmts) | Stmt::BindGroup(stmts) => stmts.first_mut(),
+        single => Some(single),
+    };
+    if let Some(Stmt::VarDecl { marks, .. }) = decl {
+        marks.declared_at = d.declared_at;
+    }
+    Ok(declaration)
 }

@@ -13,6 +13,8 @@ pub(crate) struct ReactSubscription {
     pub done: bool,
     /// When true, split incoming chunks into lines before calling the callback.
     pub is_lines: bool,
+    /// Whether a line goes to the body without its line break.
+    pub line_chomp: bool,
     /// Buffer for incomplete lines (when is_lines is true).
     pub line_buffer: String,
     /// Optional limit on number of emissions (from .head(N))
@@ -80,6 +82,7 @@ impl ReactSubscription {
             quit_callbacks: Vec::new(),
             done: false,
             is_lines: false,
+            line_chomp: true,
             line_buffer: String::new(),
             head_limit: None,
             emit_count: 0,
@@ -108,6 +111,8 @@ pub(crate) struct StreamConsumer {
     /// The `whenever` ended itself with `last`: it takes no further value,
     /// and its phasers have run.
     pub ended: bool,
+    /// The body of the `whenever` died.
+    pub died: bool,
     /// How many supply blocks were running when the `whenever` subscribed:
     /// the ones its body is in. The source's own are not among them.
     pub emitters_base: usize,
@@ -192,7 +197,9 @@ impl Interpreter {
             .as_ref()
             .and_then(crate::runtime::supply_promise::emitter_supplier_id_of);
         let of_react = Self::whenever_tap_emitter(&cb).0.is_none();
-        let registered = self.async_state.supply_emit_buffer.last().map_or(0, |f| f.values.len());
+        // The body has a frame of its own: a `whenever` in it is not one of the
+        // running source.
+        self.async_state.supply_emit_buffer.push(EmitFrame::default());
         // A `whenever` in the body belongs to the block the body is written in,
         // not to the source that is emitting.
         let emitters = &mut self.async_state.active_supply_emitters;
@@ -204,9 +211,7 @@ impl Interpreter {
         self.async_state.active_supply_emitters.truncate(base);
         self.async_state.active_supply_emitters.extend(of_source);
         drop(_react_done_handler);
-        if of_react {
-            self.hand_registrations_to_react(registered);
-        }
+        self.hand_registrations_to_loop();
         match cb_result {
             Err(e) if e.is_react_done() => {
                 self.async_state.supply_stream_consumers[idx].done = true;
@@ -224,7 +229,10 @@ impl Interpreter {
                 let ended = self.end_stream_consumer(idx, supplier_id, value, of_react);
                 Some(ended.map_err(|e| self.consumer_failure(e, block)))
             }
-            Err(e) => Some(Err(self.consumer_failure(e, block))),
+            Err(e) => {
+                self.async_state.supply_stream_consumers[idx].died = e.control.is_none();
+                Some(Err(self.consumer_failure(e, block)))
+            }
             Ok(_) => Some(Ok(())),
         }
     }
@@ -269,25 +277,19 @@ impl Interpreter {
 }
 
 impl Interpreter {
-    /// A `whenever` body of the react ran inside the running source body and
-    /// registered `whenever`s of its own, from `first` on in that body's
-    /// frame. They are the react's, not the source's: the source's end must
-    /// not end them, so the drive loop adopts them.
-    // Cost: O(m), m = values in the frame from `first` on.
-    fn hand_registrations_to_react(&mut self, first: usize) {
-        let Some(frame) = self.async_state.supply_emit_buffer.last_mut() else {
-            return;
-        };
-        if frame.is_react || frame.capture_only || frame.values.len() <= first {
-            return;
-        }
-        let (markers, values): (Vec<Value>, Vec<Value>) = frame
-            .values
-            .split_off(first)
-            .into_iter()
-            .partition(Self::is_whenever_subscription_marker);
-        frame.values.extend(values);
-        for marker in markers {
+    /// The `whenever` body that reads a source ran in the topmost frame, while
+    /// that source was emitting: drop the frame. The `whenever`s it registered
+    /// belong to the react or block the body is written in, not to the source,
+    /// whose end must not end them: the drive loop adopts them.
+    // Cost: O(m), m = values in the frame.
+    fn hand_registrations_to_loop(&mut self) {
+        let frame = self.async_state.supply_emit_buffer.pop().unwrap_or_default();
+        // A value here was emitted on another supply's emitter, which has
+        // delivered it.
+        for marker in frame.values {
+            if !Self::is_whenever_subscription_marker(&marker) {
+                continue;
+            }
             if let ValueView::Array(items, ..) = marker.view()
                 && let (Some(source), Some(ValueView::Int(id))) = (items.first(), items.get(4).map(Value::view))
             {
@@ -355,6 +357,7 @@ impl Interpreter {
                 last_callbacks: last_callbacks.to_vec(),
                 done: false,
                 ended: false,
+                died: false,
                 emitters_base,
             });
         let stream_idx = self.async_state.supply_stream_consumers.len() - 1;
@@ -499,11 +502,15 @@ impl Interpreter {
         // source here and now, and its body runs when the block's sources are
         // all open (`supply_setup_queue`). Registering it would leave its marker among the
         // captured values, where the tap took it for an emitted value (#12985).
-        let in_capture = self
-            .async_state
-            .supply_emit_buffer
-            .last()
-            .is_some_and(|f| f.capture_only);
+        //
+        // So is the frame of a source that is emitting to the body: this
+        // `whenever` is of the block the body is written in.
+        let own_block = own_emitter
+            .as_ref()
+            .and_then(crate::runtime::supply_promise::emitter_supplier_id_of);
+        let in_capture = self.async_state.supply_emit_buffer.last().is_some_and(|f| {
+            f.capture_only || (f.owner.is_some() && own_block.is_some() && f.owner != own_block)
+        });
         if !in_capture
             && (!self.async_state.supply_emit_buffer.is_empty()
                 || self.async_state.react_active > 0)
@@ -511,8 +518,11 @@ impl Interpreter {
             if let ValueView::Instance { class_name, .. } = supply_val.view()
                 && class_name == crate::sym!("IO::Socket::Async::Listener")
             {
+                self.async_state.listening_whenever = true;
                 let tap =
-                    self.call_method_with_values(supply_val.clone(), "act", vec![callback])?;
+                    self.call_method_with_values(supply_val.clone(), "act", vec![callback]);
+                self.async_state.listening_whenever = false;
+                let tap = tap?;
                 // Listener taps already carry their close identity
                 // (`listener-id`), so preserve the object `.act` returned.
                 return Ok(result_tap(tap));
@@ -534,11 +544,20 @@ impl Interpreter {
             let supply_val = match supply_val.view() {
                 ValueView::Instance { attributes, .. }
                     if attributes.as_map().contains_key(Self::LIVE_RECIPE_KEY)
+                        && Self::wrap_proc_derived_stages(
+                            &attributes.as_map(),
+                            Value::NIL,
+                            Vec::new(),
+                        )
+                        .is_none()
                         && self
                             .async_state
                             .supply_emit_buffer
                             .last()
-                            .is_some_and(|f| f.is_react) =>
+                            .is_some_and(|f| {
+                                f.is_react
+                                    || crate::runtime::supply_live_recipe::recipe_reads_channel(&supply_val)
+                            }) =>
                 {
                     self.instantiate_live_recipe(&supply_val, true)?
                 }
@@ -617,13 +636,17 @@ impl Interpreter {
             } = supply_val.view()
                 && crate::value::supply_class::is_supply_class(class_name)
             {
+                let whenever_tap = |callback| crate::runtime::native_methods::SupplyTap {
+                    of_whenever: true,
+                    ..crate::runtime::native_methods::SupplyTap::new(callback)
+                };
                 if let Some(ValueView::Int(sid)) =
                     attributes.as_map().get(crate::sym!("supply_id")).map(Value::view)
                 {
                     crate::runtime::native_methods::note_whenever_source_registered(sid as u64);
                     crate::runtime::native_methods::register_supply_tap(
                         sid as u64,
-                        callback_with_id.clone(),
+                        whenever_tap(callback_with_id.clone()),
                     );
                 }
                 // Also register on parent for lines supplies
@@ -632,7 +655,7 @@ impl Interpreter {
                 {
                     crate::runtime::native_methods::register_supply_tap(
                         pid as u64,
-                        callback_with_id,
+                        whenever_tap(callback_with_id),
                     );
                 }
             }
@@ -679,12 +702,16 @@ impl Interpreter {
             let queued = |kind, callback| queued_while_opening(parent_emitter_id, kind, callback);
             let mut tap_args = vec![
                 queued(SetupEventKind::Emit, callback),
-                Value::pair("done".to_string(), queued(SetupEventKind::Done, end_marker)),
+                Value::pair("done".to_string(), queued(SetupEventKind::Done, end_marker.clone())),
             ];
-            // `quit => Nil`: the block this `whenever` is in hears the quit.
-            let quit_cb = quit_callbacks
-                .first()
-                .map_or(Value::NIL, |cb| queued(SetupEventKind::Quit, cb.clone()));
+            // A quit no phaser handles is the enclosing block's.
+            let quit_cb = match parent_emitter_id {
+                Some(sid) => queued(
+                    SetupEventKind::Quit,
+                    Self::build_supply_quit_forwarder(sid, quit_callbacks, end_marker.clone()),
+                ),
+                None => quit_callbacks.first().cloned().unwrap_or(Value::NIL),
+            };
             tap_args.push(Value::pair("quit".to_string(), quit_cb));
             let updated = self.call_method_with_values(supply_val.clone(), "tap", tap_args)?;
             if let Some(sid) = parent_emitter_id {
@@ -725,7 +752,6 @@ impl Interpreter {
             // supplier tap.
             let mut thread_interp = self.fork_for_callback();
             let last_cb = last_callbacks.first().cloned();
-            let quit_cb = quit_callbacks.first().cloned();
             let marker = group_marker;
             // ADR-0031 Decision A #3: run the body through `call_supply_tap`
             // (not the raw `call_sub_value`) so a `die` in this nested
@@ -761,11 +787,17 @@ impl Interpreter {
                             .unwrap_or(false);
                         if ran.is_ok()
                             && !quit_fired
+                            && !emitter_supplier_id.is_some_and(crate::runtime::whenever_end::block_is_over)
                             && let Some(last_cb) = last_cb
                         {
                             let _ = thread_interp.call_sub_value(last_cb, Vec::new());
                         }
-                    } else if let Some(quit_cb) = quit_cb {
+                    } else if let Some(sid) = emitter_supplier_id {
+                        // A quit no phaser handles is the enclosing block's;
+                        // a handled one leaves the done group below.
+                        let forwarder = Self::build_supply_quit_forwarder(sid, quit_callbacks, Value::NIL);
+                        let _ = thread_interp.call_sub_value(forwarder, vec![result]);
+                    } else if let Some(quit_cb) = quit_callbacks.into_iter().next() {
                         let _ = thread_interp.call_sub_value(quit_cb, vec![result]);
                     }
                     // One-shot source complete: leave the enclosing done group,

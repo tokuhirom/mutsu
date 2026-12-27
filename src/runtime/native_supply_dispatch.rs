@@ -361,7 +361,10 @@ impl Interpreter {
                     supplier_register_promise(supplier_id, promise.clone());
                 } else if let Some(reason) = attributes.get("quit_reason").cloned() {
                     promise.break_with(reason, String::new(), String::new());
-                } else if attributes.contains_key("derived_on_demand") {
+                } else if attributes.contains_key("derived_on_demand")
+                    || attributes.contains_key(Self::LIVE_RECIPE_KEY)
+                    || Self::reads_event_channel(attributes)
+                {
                     self.derived_supply_promise(attributes, &promise)?;
                 } else if attributes.contains_key("on_demand_callback") {
                     // For on-demand supplies (created by `supply { ... }` blocks),
@@ -402,8 +405,8 @@ impl Interpreter {
                     .map(|v| v.truthy())
                     .unwrap_or(true);
                 // Over a live source the stage is a per-tap recipe
-                // (ADR-18443).
-                if Self::stage_is_live_recipe(attributes) {
+                // (ADR-18443); a process's stream splits its own lines.
+                if Self::stage_is_live_recipe(attributes) && !Self::is_proc_stream(attributes) {
                     let attrs_map: ValueMap = attributes.into();
                     return Ok(Self::mark_live_recipe(Self::make_on_demand_lines_supply(
                         Value::make_instance(crate::sym!("Supply"), attrs_map),
@@ -613,7 +616,9 @@ impl Interpreter {
                 // yet) materialized `values`, which is right for the
                 // materialized-Supply case but wrong here: see
                 // `todo/tickets/head-on-a-channel-backed-supply-drops-every-value.md`.
+                let reads_channel = Self::reads_event_channel(attributes);
                 let has_channel = !has_supplier
+                    && !reads_channel
                     && (attributes.get("supply_id").is_some()
                         || attributes.get("parent_supply_id").is_some());
                 // An on-demand source (`supply { ... }`) is tapped per tap of
@@ -621,7 +626,7 @@ impl Interpreter {
                 // may never finish.
                 if !has_supplier
                     && !has_channel
-                    && attributes.contains_key("on_demand_callback")
+                    && (reads_channel || attributes.contains_key("on_demand_callback"))
                     && let Some(count) = match args.first().map(Value::view) {
                         None => Some(1),
                         Some(ValueView::Int(n)) => Some(n.max(0) as usize),
@@ -630,7 +635,7 @@ impl Interpreter {
                         _ => None,
                     }
                 {
-                    let is_recipe = attributes.contains_key(Self::LIVE_RECIPE_KEY);
+                    let is_recipe = reads_channel || attributes.contains_key(Self::LIVE_RECIPE_KEY);
                     let attrs_map: ValueMap = attributes.into();
                     let source = Value::make_instance(crate::sym!("Supply"), attrs_map);
                     let head = Self::make_on_demand_head_supply(source, count);
@@ -1409,6 +1414,16 @@ impl Interpreter {
                         Ok(result)
                     };
                 }
+                if Self::is_proc_stream(attributes) {
+                    let promise = crate::value::SharedPromise::new_with_class(crate::sym!("Promise"));
+                    self.derived_supply_promise(attributes, &promise)?;
+                    let (result, ..) = promise.wait();
+                    return if promise.status() == "Broken" {
+                        Err(self.await_died_error(result))
+                    } else {
+                        Ok(result)
+                    };
+                }
                 let source_values =
                     self.supply_get_values(attributes)
                         .map_err(|mut err| match err.exception.take() {
@@ -1437,7 +1452,6 @@ impl Interpreter {
                 // too: `start` serves a tap registered by then live, chunk by
                 // chunk (Rakuish's `$proc.stdout.Channel` drained in a `start`).
                 if attributes.contains_key("on_demand_callback")
-                    || attributes.contains_key("proc_output")
                     || (!supplier_backed && crate::runtime::methods_supply_rows::supply_lists_lazily(attributes))
                 {
                     let supply_val =

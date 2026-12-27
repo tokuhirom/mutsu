@@ -12,7 +12,7 @@ impl Interpreter {
             }
             ValueView::Seq(body) => {
                 let body = std::sync::Arc::clone(&body);
-                if body.is_map_grep_source() || body.is_gather_source() {
+                if body.is_gather_source() || body.is_unread_whole() {
                     self.pull_seq_body(&body)?;
                 }
                 Ok(Some(Value::array_with_kind(
@@ -230,6 +230,11 @@ impl Interpreter {
         slot: Option<u32>,
         kind: SubscriptKind,
     ) -> Result<(), RuntimeError> {
+        if kind == SubscriptKind::Positional
+            && let Some(index) = self.stack.last()
+        {
+            self.refuse_no_int_index(index)?;
+        }
         // A user `postcircumfix` candidate takes `:delete` itself (#14538).
         if kind != SubscriptKind::Unknown
             && let Some(index) = self.stack.last().cloned()
@@ -652,9 +657,14 @@ impl Interpreter {
             return Ok(());
         }
         // Fast path for simple hash delete
-        if let Some(target) = self.place_env_get(place, &var_name).cloned() {
-            self.validate_object_hash_index(&target, &idx)?;
-        }
+        let idx = match self.place_env_get(place, &var_name).cloned() {
+            Some(target) => {
+                let idx = self.coerced_hash_index(&target, idx)?;
+                self.validate_object_hash_index(&target, &idx)?;
+                idx
+            }
+            None => idx,
+        };
         if let Some(result) = self.try_fast_hash_delete(code, place, &var_name, slot, &idx) {
             self.stack.push(result?);
             return Ok(());
@@ -817,8 +827,10 @@ impl Interpreter {
             // A `Map` refuses every removal, including of a key it does not
             // hold. Unlike the quanthashes below it is not an X::Assignment::RO
             // but a plain X::AdHoc, so it has its own guard.
-            crate::runtime::refuse_map_removal(container)?;
-            crate::runtime::refuse_quanthash_removal(container)?;
+            if !names_nothing(&idx) {
+                crate::runtime::refuse_map_removal(container)?;
+                crate::runtime::refuse_quanthash_removal(container)?;
+            }
             Self::delete_from_container(container, idx, &hole_type)?
         } else {
             delete_from_missing_container(idx)
@@ -1021,9 +1033,12 @@ impl Interpreter {
         }
         // A `Map` held in a `$` (`Map.new(...)`) refuses here just as `my %h is
         // Map` does in the named op.
-        crate::runtime::refuse_map_removal(&target)?;
-        crate::runtime::refuse_quanthash_removal(&target)?;
+        if !names_nothing(&idx) {
+            crate::runtime::refuse_map_removal(&target)?;
+            crate::runtime::refuse_quanthash_removal(&target)?;
+        }
         let idx = Self::range_as_keys(&target, idx);
+        let idx = self.coerced_hash_index(&target, idx)?;
         self.validate_object_hash_index(&target, &idx)?;
         let idx = self.object_hash_delete_key(&target, idx);
         let idx = self.quanthash_changed_subscript(&target, idx)?;
@@ -1061,6 +1076,9 @@ impl Interpreter {
         idx: Value,
         hole_type: &str,
     ) -> Result<Value, RuntimeError> {
+        if names_nothing(&idx) {
+            return Ok(Value::array(Vec::new()));
+        }
         if matches!(container.view(), ValueView::Array(_, kind) if kind.is_immutable_list()) {
             return Err(RuntimeError::new("Can not remove elements from a List"));
         }
@@ -1127,6 +1145,12 @@ impl Interpreter {
             removed
         };
         if let Some(removed) = container.with_set_mut(|set, _| match idx.view() {
+            ValueView::Whatever => {
+                let s = crate::value::gc_data_mut(set);
+                s.original_keys = None;
+                let removed = s.elements.drain().map(|_| Value::TRUE).collect();
+                Value::array(removed)
+            }
             ValueView::Array(keys, ..) => {
                 let s = crate::value::gc_data_mut(set);
                 let removed = keys
@@ -1149,6 +1173,12 @@ impl Interpreter {
                 removed
             };
         if let Some(removed) = container.with_bag_mut(|bag, _| match idx.view() {
+            ValueView::Whatever => {
+                let b = crate::value::gc_data_mut(bag);
+                b.original_keys = None;
+                let removed = b.counts.drain().map(|(_, n)| Value::from_bigint(n));
+                Value::array(removed.collect())
+            }
             ValueView::Array(keys, ..) => {
                 let b = crate::value::gc_data_mut(bag);
                 let removed = keys
@@ -1173,6 +1203,12 @@ impl Interpreter {
                 removed
             };
         if let Some(removed) = container.with_mix_mut(|mix, _| match idx.view() {
+            ValueView::Whatever => {
+                let m = crate::value::gc_data_mut(mix);
+                m.original_keys = None;
+                let removed = m.weights.drain().map(|(_, w)| w.to_value()).collect();
+                Value::array(removed)
+            }
             ValueView::Array(keys, ..) => {
                 let m = crate::value::gc_data_mut(mix);
                 let removed = keys
@@ -1187,7 +1223,7 @@ impl Interpreter {
         }) {
             return Ok(removed);
         }
-        if names_positions(&idx) && has_unremovable_elements(container) {
+        if has_unremovable_elements(container) {
             return Err(RuntimeError::new(format!(
                 "Can not remove elements from a {}",
                 crate::runtime::value_type_name(container)
@@ -1212,14 +1248,10 @@ fn range_of_keys(idx: &Value) -> Option<Value> {
     ))
 }
 
-/// Whether the subscript `idx` is a position or a list of positions.
-// Cost: O(k), k = indices.
-fn names_positions(idx: &Value) -> bool {
-    match idx.view() {
-        ValueView::Int(_) => true,
-        ValueView::Array(keys, ..) => keys.iter().all(|k| matches!(k.view(), ValueView::Int(_))),
-        _ => false,
-    }
+/// Whether the subscript `idx` is the empty list, which names no element.
+// Cost: O(1).
+pub(super) fn names_nothing(idx: &Value) -> bool {
+    matches!(idx.view(), ValueView::Array(keys, kind) if !kind.is_itemized() && keys.is_empty())
 }
 
 /// Empty the slots `leaves` of the array `container`, for a `:delete` whose
@@ -1305,6 +1337,23 @@ pub(crate) fn native_delete_refusal(array: &Value, one: bool) -> Option<RuntimeE
     super::vm_shaped_bounds::slot_refusal(array, false, 1)
 }
 
+/// The refusal of a `:delete` from a list whose elements cannot be removed.
+// Cost: O(1).
+pub(crate) fn refuse_list_removal(container: &Value) -> Result<(), RuntimeError> {
+    let container = container.descalarize();
+    let is_list = matches!(
+        container.view(),
+        ValueView::Slip(_) | ValueView::HyperSeq(_) | ValueView::RaceSeq(_)
+    ) || matches!(container.view(), ValueView::Array(_, kind) if kind.is_immutable_list());
+    if is_list || has_unremovable_elements(container) {
+        return Err(RuntimeError::new(format!(
+            "Can not remove elements from a {}",
+            crate::runtime::value_type_name(container)
+        )));
+    }
+    Ok(())
+}
+
 /// Whether `container` is a defined value with elements that `:delete` cannot
 /// take out: a Range, a Seq, a Capture, or a lone Str or number.
 // Cost: O(1).
@@ -1317,6 +1366,7 @@ fn has_unremovable_elements(container: &Value) -> bool {
             | ValueView::RangeExclBoth(..)
             | ValueView::GenericRange { .. }
             | ValueView::Seq(_)
+            | ValueView::LazyList(_)
             | ValueView::Capture { .. }
             | ValueView::Str(_)
             | ValueView::Int(_)
@@ -1391,6 +1441,11 @@ fn delete_from_array(
             }
             Ok(Value::array(results))
         }
+        ValueView::Int(at) if at < 0 => Ok(RuntimeError::out_of_range_failure(
+            "Effective index",
+            Value::int(at),
+            "0..^Inf",
+        )),
         _ => {
             let r = crate::vm::vm_var_multidim_helpers::delete_array_multidim(
                 container,

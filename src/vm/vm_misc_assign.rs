@@ -352,7 +352,7 @@ impl Interpreter {
                         self.stack.push(stored);
                         return Ok(());
                     }
-                    None => return Err(RuntimeError::assignment_ro(None)),
+                    None => return Err(self.assignment_ro_error_for(current)),
                 }
             }
             self.stack
@@ -553,6 +553,15 @@ impl Interpreter {
                     )
                 })
                 .unwrap_or(false);
+        // `%c.=map(...)`, `%c (|)= ...` on a captured typed hash: the contents
+        // are checked against the declared types, and the container keeps them,
+        // as `%c = ...` does (`SetGlobal`).
+        let declares_types = name.starts_with('%')
+            && !name.starts_with("%!")
+            && !name.starts_with("%.")
+            && !name.contains("__")
+            && (loan_env!(self, var_type_constraint(&name)).is_some()
+                || loan_env!(self, var_hash_key_constraint(&name)).is_some());
         let quanthash_store = if attr_is_quanthash {
             let stored =
                 self.coerce_typed_container_assignment(None, &name, raw_val.clone(), false)?;
@@ -567,7 +576,31 @@ impl Interpreter {
         let mut val = if let Some(stored) = quanthash_store {
             stored
         } else if name.starts_with('%') {
-            self.coerce_object_to_hash(raw_val)?
+            let plain = name.contains("__") || name.starts_with("%!") || name.starts_with("%.");
+            let contents = if plain {
+                self.coerce_object_to_hash(raw_val)?
+            } else {
+                self.coerce_hash_var_value(None, &name, raw_val, None)?
+            };
+            if matches!(
+                contents.view(),
+                ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
+            ) {
+                // `%c is BagHash`: its own container took the elements.
+                self.stack.push(contents);
+                return Ok(());
+            }
+            if declares_types {
+                let old = self.get_env_with_main_alias(&name).unwrap_or(Value::NIL);
+                self.hash_container_writethrough_value(
+                    None,
+                    &name,
+                    contents,
+                    &old.deref_container(),
+                )?
+            } else {
+                contents
+            }
         } else if name.starts_with('@') {
             // A by-name aggregate assignment (for example the anonymous
             // array synthesized for `([Z] @ = df)`) follows the same
@@ -744,6 +777,10 @@ impl Interpreter {
             && !name.starts_with('%')
             && let Some(constraint) = declared_constraint.or(attr_constraint)
         {
+            let val = self
+                .types
+                .native_value_in_object(&constraint, &val)
+                .unwrap_or(val);
             let checked = if val.is_nil() {
                 if constraint == "Mu" {
                     val
@@ -1330,7 +1367,7 @@ impl Interpreter {
         } else if slot == u32::MAX
             && let Some(cell) = self.outer_store_lexical_cell(code, sym)
         {
-            value = cell;
+            value = Self::bound_container(cell);
         } else if slot == u32::MAX
             && code.writable_free_scalars.contains(&sym)
             // The variable the running code closes over, not a parameter of
@@ -1367,7 +1404,10 @@ impl Interpreter {
             && let Some(captured) = self.env().get_sym(sym)
             && captured.is_container_ref()
         {
-            value = captured.clone();
+            // The container, not the cell that says which one the variable is
+            // bound to now: a later `$z := ...` is no business of what took
+            // `$z` before it (#25162).
+            value = Self::bound_container(captured.clone());
         } else if let Some(token) = self
             .locals
             .get(slot as usize)

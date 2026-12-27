@@ -144,7 +144,14 @@ impl Interpreter {
         let base = match target.view() {
             ValueView::HashEntryRef { .. } => target.hash_entry_read(),
             ValueView::Scalar(inner) => inner.clone(),
-            ValueView::ContainerRef(cell) => cell.load(),
+            ValueView::ContainerRef(cell) => {
+                let held = cell.load();
+                if held.is_hash_entry_ref_value() {
+                    held.hash_entry_read()
+                } else {
+                    held
+                }
+            }
             _ => target.clone(),
         };
         if !matches!(base.view(), ValueView::Nil | ValueView::Package(_)) {
@@ -334,11 +341,7 @@ impl Interpreter {
                 // still holding `Any` roots one (#17953).
                 match target.view() {
                     ValueView::HashEntryRef { .. } => return true,
-                    ValueView::ContainerRef(cell)
-                        if crate::value::is_container_hole(
-                            &cell.lock().unwrap_or_else(|e| e.into_inner()),
-                        ) =>
-                    {
+                    ValueView::ContainerRef(cell) if cell.load().is_yet_to_fill() => {
                         return true;
                     }
                     _ => {}
@@ -382,6 +385,35 @@ impl Interpreter {
         }
     }
 
+    /// The element an unshaped immutable List has at a small `Int`, taken as
+    /// it is stored: the answer of
+    /// [`Self::exec_index_autovivify_lazy_op_raw_list_elem`] for the shape
+    /// none of its other steps applies to. False, with the stack untouched,
+    /// for anything else.
+    // Cost: O(1).
+    #[inline]
+    fn take_raw_list_element(&mut self) -> bool {
+        let [.., target, index] = self.stack.as_slice() else {
+            return false;
+        };
+        let Some(i) = index.as_int().and_then(|i| usize::try_from(i).ok()) else {
+            return false;
+        };
+        let ValueView::Array(items, kind) = target.view() else {
+            return false;
+        };
+        if !kind.is_immutable_list() || crate::value::shaped_array::is_shaped_array(target) {
+            return false;
+        }
+        let Some(elem) = items.get(i).cloned() else {
+            return false;
+        };
+        let below = self.stack.len() - 2;
+        self.stack.truncate(below);
+        self.stack.push(elem);
+        true
+    }
+
     /// [`Self::exec_index_autovivify_lazy_op`] told whether this subscript's
     /// consumer settles its own writability from the element it receives.
     ///
@@ -402,6 +434,9 @@ impl Interpreter {
         is_positional: bool,
         raw_list_elem: bool,
     ) -> Result<(), RuntimeError> {
+        if terminal && is_positional && raw_list_elem && self.take_raw_list_element() {
+            return Ok(());
+        }
         if terminal && is_positional && self.take_array_element_cell() {
             return Ok(());
         }
@@ -514,6 +549,11 @@ impl Interpreter {
             .storage_behind_subscript(&target, is_positional, protocol)
             .unwrap_or(target);
         let index = self.resolve_whatever_index_on_undefined(index, &target, is_positional);
+        let index = if is_positional {
+            index
+        } else {
+            self.coerced_hash_index(&target, index)?
+        };
         // A lazy-tailed Array reifies far enough for the index before the
         // deferred element container reads `items` (ADR-19760).
         if is_positional {
@@ -561,7 +601,7 @@ impl Interpreter {
             if raw_list_elem
                 && terminal
                 && !is_positional
-                && let Some(cells) = hash_slice_cells(&resolved, &index)
+                && let Some(cells) = self.hash_slice_cells(&resolved, &index)
             {
                 self.stack.push(Value::array(cells).with_bound_slice_flag());
                 return Ok(());
@@ -611,11 +651,7 @@ impl Interpreter {
             // rakudo raises "Cannot assign to an immutable value" on the write,
             // so falling through to the plain read below (a silent no-op) is
             // right, and replacing the `1` with a fresh Hash would not be.
-            ValueView::ContainerRef(cell)
-                if crate::value::is_container_hole(
-                    &cell.lock().unwrap_or_else(|e| e.into_inner()),
-                ) =>
-            {
+            ValueView::ContainerRef(cell) if cell.load().is_yet_to_fill() => {
                 // A position no array has (`$x["a"]`, `$x[-1]`) names no element
                 // to create later: the read answers with its Failure.
                 if is_positional
@@ -642,7 +678,32 @@ impl Interpreter {
             ValueView::ContainerRef(cell) => cell.load(),
             _ => target.clone(),
         };
-        let index = self.resolve_whatever_container_index(index, &resolved);
+        // `my $r := @a[1..*-1][0]`: the step after the slice picks one of the
+        // elements the closure's range selects.
+        let index = if !terminal
+            && is_positional
+            && matches!(index.view(), ValueView::Sub(_))
+            && matches!(resolved.view(), ValueView::Array(..))
+        {
+            self.resolve_whatever_index_for_target(index, Some(&resolved))
+        } else {
+            self.resolve_whatever_container_index(index, &resolved)
+        };
+        // A slice before another subscript is the List of its elements'
+        // containers, one of which that subscript picks.
+        if !terminal
+            && is_positional
+            && matches!(resolved.view(), ValueView::Array(_, kind) if !kind.is_immutable_list())
+            && super::vm_subscript_invocant_ref::selects_a_slice(&index)
+        {
+            self.stack.push(resolved.clone());
+            self.stack.push(index.clone());
+            if let Some(slice) = self.take_subscript_slice_cells(true, false) {
+                self.stack.push(slice);
+                return Ok(());
+            }
+            self.stack.truncate(self.stack.len() - 2);
+        }
 
         match resolved.view() {
             ValueView::Hash(ref map) => {
@@ -1051,11 +1112,11 @@ impl Interpreter {
         failure.map_or(Ok(()), Err)
     }
 
-    /// Throw for a positional subscript whose Range starts at `-Inf`: there is
-    /// no first index to read (`@a[*..2]`).
-    // Cost: O(1).
-    pub(crate) fn refuse_open_start_index(&self, index: &Value) -> Result<(), RuntimeError> {
-        crate::builtins::range_bounds_int::open_start_index_failure(index)
+    /// Throw for a positional subscript that is no `Int`: `@a[Inf]`, or a Range
+    /// that starts at `-Inf` and so has no first index (`@a[*..2]`).
+    // Cost: O(1), O(k) for a list of k indices.
+    pub(crate) fn refuse_no_int_index(&self, index: &Value) -> Result<(), RuntimeError> {
+        crate::builtins::range_bounds_int::no_int_index_failure(index)
             .and_then(|failure| self.failure_to_runtime_error(&failure, true))
             .map_or(Ok(()), Err)
     }
@@ -1130,7 +1191,7 @@ impl Interpreter {
                     let target = self.stack.last().cloned();
                     self.refuse_undefined_index(&index, target.as_ref(), None)?;
                 }
-                self.refuse_open_start_index(&index)?;
+                self.refuse_no_int_index(&index)?;
                 self.converted_subscript(index)?
             } else {
                 crate::vm::vm_positional_index_key::hash_key_slice(index)
@@ -1923,6 +1984,7 @@ impl Interpreter {
                 && !matches!(index.view(), ValueView::Whatever)
                 && !(is_positional && matches!(index.view(), ValueView::Sub(..)))
             {
+                let index = self.coerced_hash_index(&hash_val, index)?;
                 // `Any`/`Mu` key types accept every object (including a Junction
                 // key, which `type_matches_value` would otherwise autothread and
                 // reject). Skip the per-key check for them.
@@ -2224,6 +2286,8 @@ impl Interpreter {
                             | ValueView::Seq(..)
                             | ValueView::Slip(..)
                             | ValueView::LazyList(..)
+                            // `@a[(*, 1)]`: all elements, as one list.
+                            | ValueView::Whatever
                     ) {
                         self.stack.push(target.clone());
                         self.stack.push(effective_idx.clone());
@@ -4092,9 +4156,13 @@ impl Interpreter {
                     })
                     .collect::<Vec<_>>()
                     .join(",");
-                let spelled = format!("{}[{}]", name, args);
-                self.types.register_written_parameterized_subclass(&spelled);
-                Value::package(Symbol::intern(&spelled))
+                if args.is_empty() && name == crate::sym!("Hash") {
+                    target.clone()
+                } else {
+                    let spelled = format!("{}[{}]", name, args);
+                    self.types.register_written_parameterized_subclass(&spelled);
+                    Value::package(Symbol::intern(&spelled))
+                }
             }
             // Pair subscript: $pair<key> returns value if key matches, Nil otherwise
             (ValueView::Pair(key, value), ValueView::Str(idx)) => {
@@ -4126,6 +4194,21 @@ impl Interpreter {
                     value.clone()
                 } else {
                     Value::NIL
+                }
+            }
+            // Any other key of a Pair, by its string form too.
+            // Cost: O(k), k = key length.
+            (
+                ValueView::Pair(..) | ValueView::ValuePair(..),
+                ValueView::Int(_) | ValueView::Num(_) | ValueView::Rat(..) | ValueView::Bool(_),
+            ) if !is_positional => {
+                let key = index.to_string_value();
+                match target.view() {
+                    ValueView::Pair(held, value) if *held == key => value.clone(),
+                    ValueView::ValuePair(held, value) if held.to_string_value() == key => {
+                        value.clone()
+                    }
+                    _ => Value::NIL,
                 }
             }
             // Array + Str is only reachable for an ASSOCIATIVE subscript: a
@@ -4828,43 +4911,6 @@ fn stash_symbols(target: &Value) -> Option<Value> {
         return None;
     }
     attributes.as_map().get("symbols").cloned()
-}
-
-/// The containers a slice of a plain mutable hash by a flat list of keys
-/// selects, the deferred token of each missing one included, or those of all
-/// its values for `*`. `None` for any other receiver or subscript.
-// Cost: O(k), k = keys (all of them for `*`).
-fn hash_slice_cells(hash: &Value, index: &Value) -> Option<Vec<Value>> {
-    let ValueView::Hash(map) = hash.view() else {
-        return None;
-    };
-    if hash.is_immutable_map() {
-        return None;
-    }
-    if matches!(index.view(), ValueView::Whatever) {
-        return hash.hash_element_cells(|_, cell| cell);
-    }
-    if map.key_type.is_some() {
-        return None;
-    }
-    let ValueView::Array(keys, _) = index.view() else {
-        return None;
-    };
-    keys.iter()
-        .map(|key| {
-            let key = key.deref_container();
-            if !matches!(key.view(), ValueView::Str(_) | ValueView::Int(_)) {
-                return None;
-            }
-            let slot = hash.hash_slot_ref(&Value::hash_key_encode(&key), true)?;
-            // The container of a missing entry, as an array's slice holds one.
-            Some(if matches!(slot.view(), ValueView::HashEntryRef { .. }) {
-                slot.into_container_ref()
-            } else {
-                slot
-            })
-        })
-        .collect()
 }
 
 /// Whether `index` is a Range from a negative position, which a slice refuses.

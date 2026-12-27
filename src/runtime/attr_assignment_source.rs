@@ -26,6 +26,11 @@ impl Interpreter {
         if !matches!(sigil, '@' | '%') {
             return Ok(value);
         }
+        // The rows of a jagged array (`has int @.a[2;*]`) are no elements to
+        // convert; `typed_container_attr` makes them.
+        if crate::value::shaped_array::jagged_array_shape(&value).is_some() {
+            return Ok(value);
+        }
         let converting = self
             .get_attr_type_constraint(class, attr)
             .filter(|constraint| self.types.converts_contents(constraint, sigil))
@@ -157,6 +162,26 @@ impl Interpreter {
         Ok(crate::runtime::methods_signature::coerce_attr_value_by_sigil(value, sigil))
     }
 
+    /// Refuse `value` for the attribute `$!attr` when the coercion type
+    /// `coercion` it is declared with takes no such value: `Int(Str)` takes a
+    /// Str or an Int, nothing else.
+    // Cost: two type matches.
+    fn check_attr_coercion_source(
+        &mut self,
+        attr: &str,
+        constraint: &str,
+        coercion: &str,
+        value: &Value,
+    ) -> Result<(), RuntimeError> {
+        let held = value.deref_container();
+        if crate::runtime::types::is_failure_value(&held)
+            || self.declared_type_accepts(coercion, &held)?
+        {
+            return Ok(());
+        }
+        Err(self.typecheck_assignment_failure(constraint, &held, Some(&format!("$!{attr}"))))
+    }
+
     /// `value` as a `$` attribute declared with `constraint` stores it: a
     /// coercion type converts it, and a native type unboxes it or refuses what
     /// it cannot hold (#23338). Other types leave it alone, and a `Nil`, which
@@ -164,6 +189,7 @@ impl Interpreter {
     // Cost: O(1) unless the type coerces; else that coercion.
     pub(crate) fn attr_converted_value(
         &mut self,
+        attr: &str,
         constraint: &str,
         value: Value,
     ) -> Result<Value, RuntimeError> {
@@ -173,19 +199,21 @@ impl Interpreter {
         if !value.is_nil()
             && let Some(coercion) = self.types.coercion_of(constraint)
         {
+            self.check_attr_coercion_source(attr, constraint, &coercion, &value)?;
             return self.try_coerce_value_for_constraint(&coercion, value);
         }
         Ok(value)
     }
 
-    /// `value`, which an initializer gave the `$` or `&` attribute `attr`
-    /// declared with `constraint`, converted as the attribute stores it;
+    /// `value`, which an initializer gave the `$` or `&` attribute `attr` of
+    /// `class`, declared with `constraint`, converted as the attribute stores it;
     /// refused when its type does not match (#23325). A `Nil` resets the
-    /// attribute; smileys and `where` clauses are checked on the finished
+    /// attribute, unless its type is native; smileys and `where` clauses are checked on the finished
     /// object.
     // Cost: O(1) expected for a nominal type; else that type's match.
     pub(crate) fn checked_attr_initial_value(
         &mut self,
+        class: &str,
         attr: &str,
         sigil: char,
         constraint: Option<&str>,
@@ -194,9 +222,6 @@ impl Interpreter {
         let Some(constraint) = constraint.filter(|_| matches!(sigil, '$' | '&')) else {
             return Ok(value);
         };
-        if value.is_nil() {
-            return Ok(value);
-        }
         if sigil == '$'
             && let Some(stored) = self
                 .types
@@ -204,9 +229,15 @@ impl Interpreter {
         {
             return stored;
         }
+        if value.is_nil() {
+            return Ok(value);
+        }
         if let Some(coercion) = self.types.coercion_of(constraint) {
             return match sigil {
-                '$' => self.try_coerce_value_for_constraint(&coercion, value),
+                '$' => {
+                    self.check_attr_coercion_source(attr, constraint, &coercion, &value)?;
+                    self.try_coerce_value_for_constraint(&coercion, value)
+                }
                 _ => Ok(value),
             };
         }
@@ -215,8 +246,10 @@ impl Interpreter {
         {
             return Ok(value);
         }
+        // The message names the type with its smiley (`Int:D`).
+        let reported = self.attribute_reported_constraint(class, attr, constraint);
         Err(self.typecheck_assignment_failure(
-            constraint,
+            &reported,
             &held,
             Some(&super::methods_object_attr_constraints::scalar_attr_display(sigil, attr)),
         ))
@@ -391,6 +424,12 @@ impl Interpreter {
                 return Ok(item.clone());
             }
             let bare = item.deref_container().into_descalarized();
+            if !crate::runtime::types::is_failure_value(&bare)
+                && !interp.declared_type_accepts(coercion.as_deref().unwrap_or(elem_type), &bare)?
+            {
+                let display = format!("{sigil}!{attr}");
+                return Err(interp.type_check_element_failure(&display, elem_type, item));
+            }
             let converted = interp
                 .try_coerce_value_for_constraint(coercion.as_deref().unwrap_or(elem_type), bare)?;
             if interp.attr_elem_type_matches(owner, attr, target, &converted, &mut memo)? {
@@ -472,7 +511,10 @@ pub(crate) fn without_key_objects(value: Value) -> Value {
 // Cost: O(e), e = items of `value`.
 pub(super) fn needs_attr_type(value: &Value, sigil: char) -> bool {
     (sigil == '%'
-        && (is_one_odd_item(value) || is_quanthash(value) || odd_list_error(value).is_some()))
+        && (is_one_odd_item(value)
+            || is_plain_object(value)
+            || is_quanthash(value)
+            || odd_list_error(value).is_some()))
         || (sigil == '@' && is_shaped(value))
         || holds_nil(value, sigil)
 }
@@ -542,12 +584,18 @@ fn is_one_odd_item(value: &Value) -> bool {
     ) || crate::builtins::map_hash_coerce::is_code_or_regex(&bare)
 }
 
-/// Whether `value` is an object that is no `Match`: what a hash takes from it
-/// is up to its class ([`Interpreter::coerce_object_to_hash`]).
+/// Whether what a hash takes from `value` is up to
+/// [`Interpreter::coerce_object_to_hash`]: an object that is no `Match`, a value
+/// with a role mixed in, a junction or a `*`.
 // Cost: O(1).
 fn is_plain_object(value: &Value) -> bool {
-    value.with_deref(|value| {
-        matches!(value.view(), ValueView::Instance { .. }) && !value.is_match_instance()
+    value.with_deref(|value| match value.view() {
+        ValueView::Instance { .. } => !value.is_match_instance(),
+        ValueView::Mixin(..)
+        | ValueView::Junction { .. }
+        | ValueView::Whatever
+        | ValueView::HyperWhatever => true,
+        _ => false,
     })
 }
 

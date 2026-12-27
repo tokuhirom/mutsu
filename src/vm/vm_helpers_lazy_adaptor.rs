@@ -471,7 +471,9 @@ impl Interpreter {
                 let next = idx + args.len();
                 if *grep {
                     let verdict = self
-                        .vm_call_on_value(func.clone(), args.clone(), None)
+                        .call_until_no_redo(|vm| {
+                            vm.vm_call_on_value(func.clone(), args.clone(), None)
+                        })
                         .and_then(|verdict| self.eval_predicate_truthy(&verdict));
                     return match verdict {
                         Ok(true) => Ok(one(vec![Value::array(args)], next)),
@@ -481,7 +483,7 @@ impl Interpreter {
                     };
                 }
                 match self
-                    .vm_call_on_value(func.clone(), args, None)
+                    .call_until_no_redo(|vm| vm.vm_call_on_value(func.clone(), args.clone(), None))
                     .and_then(|v| self.reify_lazy_slip_tail(v))
                 {
                     Ok(v) if v.is_lazy_tail_slip() => {
@@ -553,6 +555,10 @@ impl Interpreter {
                 let keep = self.distinct_admit(state, &elem)?;
                 Ok(one(if keep { vec![elem] } else { Vec::new() }, idx + 1))
             }
+            PipeAdaptor::Fails { exception } => match self.pull_source_element(source, idx)? {
+                Some(elem) => Ok(one(vec![elem], idx + 1)),
+                None => Err(RuntimeError::from_exception_value(exception.clone())),
+            },
             PipeAdaptor::Pairup => {
                 let Some(key) = self.pull_source_element(source, idx)? else {
                     return Ok(AdaptorStep::finished(idx));
@@ -616,7 +622,9 @@ impl Interpreter {
                     let verdict = if test.is_nil() {
                         Value::NIL
                     } else {
-                        self.call_sub_value(test, vec![elem.clone()])?
+                        self.call_until_no_redo(|vm| {
+                            vm.call_sub_value(test.clone(), vec![elem.clone()])
+                        })?
                     };
                     // A block ending in a regex literal (`{ /foo/ }`) matches
                     // it against its topic.

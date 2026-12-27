@@ -156,6 +156,9 @@ impl Interpreter {
                 ValueView::RakuAst(node) => node.class.printed_name().to_string(),
                 _ => self.mop_receiver_owner(&args[0]),
             };
+            if let Some(table) = self.role_method_table(&args[0], &type_name) {
+                return Ok(Value::hash(table));
+            }
             Ok(Value::hash(self.class_method_table(&type_name)))
     }
 
@@ -266,15 +269,26 @@ impl Interpreter {
             let registry = self.types.registry();
             for name in registry.owner_method_names(&type_name) {
                 let name = name.resolve();
-                if registry
-                    .user_method_overloads(&type_name, &name)
-                    .is_some_and(|defs| defs.iter().any(|d| d.is_my))
-                {
-                    table.insert(name.clone(), Value::str(name));
+                let Some(overloads) = registry.user_method_overloads(&type_name, &name) else {
+                    continue;
+                };
+                if let Some(first) = overloads.iter().find(|def| def.is_my) {
+                    let method = self.make_method_object_with_owner(
+                        &name,
+                        first,
+                        overloads.len() > 1,
+                        first.return_type.clone(),
+                        Some(&overloads),
+                        Some(&type_name),
+                    );
+                    table.insert(name.clone(), self.mark_method_table_entry(method));
                 }
             }
             if registry.has_composed_populate(&type_name) {
-                table.insert("POPULATE".to_string(), Value::str("POPULATE".to_string()));
+                table.insert(
+                    "POPULATE".to_string(),
+                    self.make_native_method_object("POPULATE", &type_name),
+                );
             }
             Ok(Value::hash(table))
     }

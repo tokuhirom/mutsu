@@ -109,13 +109,19 @@ pub fn token_decl_scoped(input: &str, scoped: bool) -> PResult<'_, Stmt> {
         return Err(PError::malformed(word.trim_end(), name_start));
     }
     let body_region = rest;
-    let (rest, mut pattern) = parse_raw_braced_regex_body(rest)?;
+    let word = match (is_rule, is_regex) {
+        (true, _) => "rule",
+        (_, true) => "regex",
+        _ => "token",
+    };
+    let (rest, mut pattern) = parse_raw_braced_regex_body(rest, word, name_start)?;
     // Rakudo's `regex_def` ends its body with `<?ENDSTMT>`: a declaration's
     // `}` at end of line ends the statement (`parser::stmt_ending_brace`).
     crate::parser::stmt_ending_brace::mark_stmt_ending_brace(rest);
     // An empty `token`/`regex`/`rule` body is a null regex.
     if pattern.trim().is_empty() {
-        return Err(null_regex_error());
+        let blanks = body_region.len() - body_region[1..].trim_start().len();
+        return Err(null_regex_error().or_at(&body_region[blanks..]));
     }
     let source_pattern = normalize_token_pattern(&pattern);
     reject_attribute_in_regex_decl(&source_pattern)?;
@@ -340,9 +346,12 @@ fn grammar_decl_inner(input: &str, is_lexical: bool) -> PResult<'_, Stmt> {
     parents.extend(does_parents.iter().cloned());
     super::package_syntax::require_definition(name_start, r, "grammar")?;
     super::package_syntax::require_block(r, "grammar")?;
+    super::super::simple::note_type_traits(&custom_traits, parents.iter());
     let (rest, mut body) = {
-        let _pkg =
-            super::super::simple::push_package_path(&name, super::super::simple::PackageBody::Type);
+        let _pkg = super::super::simple::push_package_path(
+            &name,
+            super::super::simple::PackageBody::Grammar,
+        );
         package_body_block(r)?
     };
     let spans = crate::parser::stmt::sub::package_spans(name_span, r, rest, &body);
@@ -446,6 +455,7 @@ pub fn module_decl(input: &str) -> PResult<'_, Stmt> {
     let (rest, mut package_traits) = super::package_decl::parse_package_is_traits(rest)?;
     super::package_syntax::require_definition(header, rest, "module")?;
     super::package_syntax::require_block(rest, "module")?;
+    super::super::simple::note_type_traits(&package_traits.custom, std::iter::empty());
     // A module is a type name: a same-named `sub` declared later does not
     // turn a bare `name` term into a call (`module foo {}; sub foo {}; foo.HOW`).
     // The body can name it too.

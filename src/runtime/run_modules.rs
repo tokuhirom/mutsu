@@ -476,6 +476,7 @@ impl Interpreter {
             enum_type_names,
             enum_value_names,
             decl_docs,
+            layout: crate::parser::unit_layout::known(&preprocessed),
             parse_session,
         };
         self.emit_parse_warnings(tagged_warnings);
@@ -969,8 +970,8 @@ impl Interpreter {
                 }
                 // A term used before its declaration, judged in source order,
                 // before the BEGIN-time effects move to the head.
-                crate::runtime::undeclared_routines::check_terms_in_source_order(&stmts, |name| {
-                    self.module.module_toplevel.enum_keys.read().contains_name(name)
+                crate::runtime::undeclared_routines::check_terms_in_source_order(&stmts, |name, uses| {
+                    self.loaded_uses_bring(name, uses)
                 })?;
                 crate::runtime::undeclared_routines::check_begin_time_order(&stmts)?;
                 // The module's BEGIN-time effects run first, in source order (ADR-0134).
@@ -1032,6 +1033,9 @@ impl Interpreter {
         // document instead. Keep the source view aligned with the parser,
         // including the roast-directive preprocessing used by the main path.
         let module_source = crate::runtime::run_roast_preprocess::maybe_preprocess_roast_directives(&source_text).into_owned();
+        if let Some(layout) = &effects.layout {
+            crate::parser::unit_layout::remember(&module_source, layout.clone());
+        }
         // A loaded module is its own compilation unit: rakudo rejects a call
         // to a routine declared nowhere in it at CHECK time
         // (X::Undeclared::Symbols), before the module body runs -- the same
@@ -1364,9 +1368,9 @@ impl Interpreter {
             // `$=finish` is the module's own data section, not the importer's:
             // an absent one reads as undefined, never as the caller's.
             let importer_had_finish = self.env.contains_key("=finish");
-            match crate::parser::split_finish_section(&module_source).1 {
+            match crate::parser::unit_layout::split(&module_source).1 {
                 Some(content) => {
-                    self.env.insert("=finish".to_string(), Value::str(content));
+                    self.env.insert("=finish".to_string(), Value::str(content.to_string()));
                 }
                 None => {
                     self.env.remove("=finish");

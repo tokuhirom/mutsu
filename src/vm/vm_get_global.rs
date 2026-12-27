@@ -20,8 +20,13 @@ impl Interpreter {
         let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         // `GetGlobalDeferred` hands a pending `HashEntryRef` bind token
         // over whole; every other value reads exactly like `GetGlobal`.
+        let is_topic = code.const_sym(name_idx) == crate::symbol::wk::topic();
         if matches!(code.ops[*ip], OpCode::GetGlobalDeferred(..))
-            && let Some(held) = self.get_env_with_main_alias(name)
+            && let Some(held) = if is_topic && self.topic_lives_in_env(code) {
+                self.env().get_sym(crate::symbol::wk::topic()).cloned()
+            } else {
+                self.get_env_with_main_alias(name)
+            }
         {
             // The caller's binding may be a shared cell that holds the token.
             let token = match held.view() {
@@ -38,10 +43,24 @@ impl Interpreter {
         // body and statement-modifier loop. Answered from `env` exactly as the
         // scalar shortcut below answers it, without the probes ahead of that
         // shortcut that cannot hold `_` (see `topic_read_shortcut`).
-        if code.const_sym(name_idx) == crate::symbol::wk::topic()
-            && let Some(val) = self.topic_read_shortcut(code)
+        if is_topic
+            && let Some(val) = self
+                .topic_read_shortcut(code)
+                .or_else(|| self.topic_cell_read(code))
         {
             self.stack.push(val);
+            *ip += 1;
+            return Ok(());
+        }
+        // `$0` is `$/[0]`, also when a called closure matched last.
+        if name.starts_with(|c: char| c.is_ascii_digit())
+            && let Some(shared) = self.shared_match_var()
+            && let Ok(index) = name.parse()
+        {
+            self.stack
+                .push(crate::vm::vm_value_helpers::bound_slash_positional(
+                    &shared, index,
+                ));
             *ip += 1;
             return Ok(());
         }
@@ -324,6 +343,30 @@ impl Interpreter {
             }
             _ => None,
         }
+    }
+
+    /// The value a plain read of the topic `_` pushes while `_` is bound to a
+    /// shared cell: an element of an array whose elements were handed out as
+    /// containers (`.map`, `.grep` over it). The full arm finds the same cell
+    /// in `env` and dereferences it; `None` leaves it to that arm when the
+    /// cell holds anything that arm goes on to work on.
+    // Cost: O(d), d = env tiers walked.
+    #[inline]
+    fn topic_cell_read(&self, code: &CompiledCode) -> Option<Value> {
+        if self.rw_return_context || !self.topic_lives_in_env(code) {
+            return None;
+        }
+        let held = self.env().get_sym(crate::symbol::wk::topic())?;
+        if !held.is_container_ref() {
+            return None;
+        }
+        let val = held.deref_clone();
+        (!val.is_nil()
+            && !val.is_container_ref()
+            && !val.is_lazy_thunk_value()
+            && !val.is_hash_entry_ref_value()
+            && !val.is_proxy_value())
+        .then_some(val)
     }
 
     /// `$/[N]` for a numbered variable `$N` when `$/` is a List of Matches

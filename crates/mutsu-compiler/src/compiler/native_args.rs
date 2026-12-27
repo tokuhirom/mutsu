@@ -98,7 +98,7 @@ impl Compiler {
             .iter()
             .enumerate()
             .filter(|(_, arg)| !Self::is_named_arg_expr(arg))
-            .filter_map(|(i, arg)| Some((i as u32, Symbol::intern(self.native_arg_type(arg)?))))
+            .filter_map(|(i, arg)| Some((i as u32, Symbol::intern(self.method_arg_type(arg)?))))
             .collect();
         // A `|EXPR` argument moves the positions of the ones after it.
         if natives.is_empty() || args.iter().any(Self::is_slip_interpolation_arg) {
@@ -157,6 +157,9 @@ impl Compiler {
     /// The native type [`Self::is_native_arithmetic_arg`] finds.
     // Cost: O(n), n = operands of the expression.
     pub(super) fn native_arithmetic_arg_type(&self, arg: &Expr) -> Option<&'static str> {
+        if let Expr::Call { name, args, .. } = arg.peel_parens() {
+            return self.nqp_result_type(name.as_str(), args);
+        }
         // A unit that declares an operator may have replaced this one.
         if !self.const_fold_enabled() {
             return None;
@@ -215,6 +218,59 @@ impl Compiler {
         is_native.then_some(kind?.name())
     }
 
+    /// The native type of the argument `arg` of a method call. `$c ?? $i !! $n`
+    /// is native when the branch it takes is: one native branch is enough to
+    /// call it so (a `multi sub` takes the value for a boxed one).
+    // Cost: O(n), n = AST nodes of the argument.
+    // ast-walkers: allow -- follows the value of the argument into its
+    // branches only, not into the subexpressions.
+    fn method_arg_type<'a>(&'a self, arg: &'a Expr) -> Option<&'a str> {
+        match arg.peel_parens() {
+            Expr::Ternary {
+                then_expr,
+                else_expr,
+                ..
+            } => self
+                .method_arg_type(then_expr)
+                .or_else(|| self.method_arg_type(else_expr)),
+            _ => self.native_arg_type(arg),
+        }
+    }
+
+    /// The native type of the value the nqp op call `name(args)` gives: that of
+    /// the op, or, for one that answers an operand, of the operand.
+    // Cost: O(n), n = AST nodes of the arguments.
+    fn nqp_result_type(&self, name: &str, args: &[Expr]) -> Option<&'static str> {
+        let op = name.strip_prefix("nqp::")?;
+        match (op, args) {
+            ("if" | "unless", [_, then, otherwise]) => {
+                let kinds = [then, otherwise].map(|branch| self.nqp_operand_type(branch));
+                // A literal beside a native value is taken as that type.
+                match kinds {
+                    [Some(a), Some(b)] => (a == b).then_some(a),
+                    [Some(a), None] if matches!(otherwise, Expr::Literal(_)) => Some(a),
+                    [None, Some(b)] if matches!(then, Expr::Literal(_)) => Some(b),
+                    _ => None,
+                }
+            }
+            ("bind", [target, _]) => self.nqp_operand_type(target),
+            ("stmts", [.., last]) => self.nqp_operand_type(last),
+            _ => nqp_op_type(op),
+        }
+    }
+
+    /// The native type of an operand of an nqp op.
+    // Cost: O(n), n = AST nodes of the operand.
+    fn nqp_operand_type(&self, operand: &Expr) -> Option<&'static str> {
+        crate::native_types::native_family(self.native_arg_type(operand)?)
+    }
+
+    /// Whether the scalar `name` is a native one, which has no container.
+    // Cost: O(1).
+    pub(super) fn is_native_scalar(&self, name: &str) -> bool {
+        self.native_kind_of_variable(name).is_some()
+    }
+
     /// The native kind of the scalar `name`.
     // Cost: O(1).
     fn native_kind_of_variable(&self, name: &str) -> Option<NativeKind> {
@@ -224,5 +280,39 @@ impl Compiler {
                 .get(name)
                 .or_else(|| self.native_attributes.get(name))?,
         )
+    }
+}
+
+/// The native type of the value the nqp op `op` gives; `None` for one that
+/// gives an object.
+// Cost: O(1).
+fn nqp_op_type(op: &str) -> Option<&'static str> {
+    // The comparisons answer an `int` whatever they compare.
+    if let Some((test, "i" | "u" | "n" | "s" | "I")) = op.rsplit_once('_')
+        && matches!(
+            test,
+            "iseq" | "isne" | "islt" | "isle" | "isgt" | "isge" | "cmp"
+        )
+    {
+        return Some("int");
+    }
+    match op {
+        "add_i" | "sub_i" | "mul_i" | "div_i" | "mod_i" | "neg_i" | "abs_i" | "gcd_i" | "lcm_i"
+        | "bitand_i" | "bitor_i" | "bitxor_i" | "bitneg_i" | "bitshiftl_i" | "bitshiftr_i"
+        | "not_i" | "unbox_i" | "atpos_i" | "push_i" | "pop_i" | "shift_i" | "bindpos_i"
+        | "eqaddr" | "istype" | "isconcrete" | "isnull" | "isnull_s" | "istrue" | "isfalse"
+        | "islist" | "ishash" | "isint" | "isnum" | "isstr" | "existskey" | "existspos"
+        | "elems" | "chars" | "codes" | "ord" | "ordat" | "ordfirst" | "ordbaseat" | "index"
+        | "rindex" | "eqat" | "iscclass" | "findcclass" | "findnotcclass" | "coerce_si"
+        | "coerce_ni" | "objectid" | "where" | "isprime_I" | "bool_I" => Some("int"),
+        "unbox_u" | "time" => Some("uint"),
+        "add_n" | "sub_n" | "mul_n" | "div_n" | "neg_n" | "abs_n" | "pow_n" | "sqrt_n"
+        | "floor_n" | "ceil_n" | "sin_n" | "cos_n" | "exp_n" | "log_n" | "unbox_n" | "atpos_n"
+        | "time_n" | "rand_n" | "coerce_in" | "tonum_I" => Some("num"),
+        "concat" | "substr" | "chr" | "uc" | "lc" | "tc" | "fc" | "flip" | "join" | "x"
+        | "unbox_s" | "atpos_s" | "replace" | "escape" | "coerce_is" | "strfromname" | "push_s"
+        | "shift_s" | "pop_s" | "sha1" | "cwd" | "null_s" | "iterkey_s" | "tostr_I"
+        | "reprname" => Some("str"),
+        _ => None,
     }
 }

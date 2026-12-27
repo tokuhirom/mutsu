@@ -159,20 +159,9 @@ impl Interpreter {
                 }
                 return Ok(());
             }
-            // A bind converts nothing: the variable of a coercion type is bound
-            // to a value of its source type as it is.
-            if let Some(coercion) = self.types.coercion_of(base_constraint)
-                && let Some((target, source)) = crate::type_smiley::split_coercion(&coercion)
-            {
-                let held = bound.deref_container();
-                let source = if source.is_empty() { "Any" } else { source };
-                // A subset of a coercion type (`subset C of Int() where ...`)
-                // has a clause of its own.
-                let is_subset = coercion != base_constraint;
-                if !self.type_matches_value_checked(target, &held)?
-                    && !self.type_matches_value_checked(source, &held)?
-                    || is_subset && !self.type_matches_value_checked(base_constraint, &held)?
-                {
+            let held = bound.deref_container();
+            if let Some(accepts) = self.coercion_type_binds(base_constraint, &held)? {
+                if !accepts {
                     return Err(self.type_check_binding_failure(constraint, &held));
                 }
                 return Ok(());
@@ -192,7 +181,9 @@ impl Interpreter {
         {
             let items = self.force_lazy_list_vm(&list)?;
             value = Value::real_array(items);
-            *self.stack.last_mut().unwrap() = value.clone();
+            if let Some(top) = self.stack.last_mut() {
+                *top = value.clone();
+            }
         }
         // A parallel sequence RHS (`.hyper`/`.race`) or a `Slip` bound to a typed
         // array is reified to a real array here so the eager-array element check
@@ -242,7 +233,9 @@ impl Interpreter {
             };
             if let Some(items) = reified {
                 value = Value::real_array(items);
-                *self.stack.last_mut().unwrap() = value.clone();
+                if let Some(top) = self.stack.last_mut() {
+                    *top = value.clone();
+                }
             }
         }
         // A Buf/Blob assigned to a NATIVE typed array spreads element-wise:
@@ -269,7 +262,9 @@ impl Interpreter {
             };
             if let Some(list) = spread {
                 value = list;
-                *self.stack.last_mut().unwrap() = value.clone();
+                if let Some(top) = self.stack.last_mut() {
+                    *top = value.clone();
+                }
             }
         }
         // Lazy values cannot be stored in native typed arrays
@@ -330,8 +325,27 @@ impl Interpreter {
                     ),
                     _ => Value::seq(fetched),
                 };
-                *self.stack.last_mut().unwrap() = value.clone();
+                if let Some(top) = self.stack.last_mut() {
+                    *top = value.clone();
+                }
             }
+        }
+        if var_name.is_some_and(|name| name.starts_with('@'))
+            && let Some(unboxed) = self.native_elements_unboxed(constraint, &value)
+        {
+            value = unboxed;
+            if let Some(top) = self.stack.last_mut() {
+                *top = value.clone();
+            }
+        }
+        // `my List @a = $(1, 2)`: a list in an item container is one element.
+        if !bind_mode
+            && var_name.is_some_and(|name| name.starts_with('@'))
+            && matches!(value.view(), ValueView::Array(_, kind) if kind.is_itemized() && !kind.is_shaped())
+            && !crate::runtime::native_types::is_native_array_element_type(base_constraint)
+            && self.declared_type_matches(constraint, &value)
+        {
+            return Ok(());
         }
         if var_name.is_some_and(|name| name.starts_with('@'))
             && matches!(value.view(), ValueView::Array(..) | ValueView::Seq(_))
@@ -434,6 +448,18 @@ impl Interpreter {
             && !has_explicit_initializer
             && matches!(value.view(), ValueView::Package(_))
             && self.is_definite_constraint(constraint)
+        {
+            return Ok(());
+        }
+        // A hash or a set given to an array is its list of Pairs, which are
+        // checked as they are stored (`my Pair @a = {a => 1}`).
+        if !bind_mode
+            && var_name.is_some_and(|name| name.starts_with('@'))
+            && matches!(
+                value.view(),
+                ValueView::Hash(_) | ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
+            )
+            && !crate::runtime::native_types::is_native_array_element_type(base_constraint)
         {
             return Ok(());
         }
@@ -563,7 +589,10 @@ impl Interpreter {
                             &value,
                         )
                     } else {
-                        self.type_check_binding_failure(base_constraint, &value)
+                        // `Int:D`, not `Int`: the smiley may be what refused.
+                        let whole = var_name.is_some_and(|name| name.starts_with('$'));
+                        let expected = if whole { constraint } else { base_constraint };
+                        self.type_check_binding_failure(expected, &value)
                     });
                 }
                 let coerced = match base_constraint {
@@ -596,6 +625,8 @@ impl Interpreter {
             || self.module_name_hidden_here(declared_constraint))
             && !is_core_raku_type(declared_constraint)
             && !crate::known_types::is_known_type_constraint(declared_constraint)
+            && !crate::known_compound_types::is_known_compound_type(declared_constraint)
+            && !crate::runtime::undeclared_decl_type::is_setting_only_type(declared_constraint)
             // `CORE::Int` names the setting's type, `CORE::Foo` the registered
             // type a lexical `Foo` hides.
             && !declared_constraint.strip_prefix("CORE::").is_some_and(|own| {
@@ -719,11 +750,22 @@ impl Interpreter {
             }
             return Err(self.typecheck_assignment_failure(&reported, &value, var_name));
         }
-        if !value.is_nil() {
+        // The elements of an `@` variable are converted as they are stored.
+        if !value.is_nil() && !var_name.is_some_and(|name| name.starts_with('@')) {
             let coerced = loan_env!(
                 self,
                 try_coerce_value_for_constraint(constraint, value.clone())
             )?;
+            // A coercion built another container: the variable holds that one,
+            // not the one its initializer names (`my Array[Int]() $x = @o`).
+            if self.array_share_source_pending()
+                && !crate::value::identity::same_aggregate_node(
+                    value.deref_container().descalarize(),
+                    coerced.deref_container().descalarize(),
+                )
+            {
+                self.array_share_source().set(None);
+            }
             *self.stack.last_mut().unwrap() = coerced;
         }
         Ok(())
@@ -788,6 +830,32 @@ impl Interpreter {
             *top = int;
         }
         true
+    }
+
+    /// Whether a variable declared with the coercion type `constraint` binds to
+    /// `held`: a bind converts nothing, so it takes a value of the target or of
+    /// the source type as it is. `None` for a type that is no coercion type.
+    // Cost: two type matches, three for a subset of a coercion type.
+    pub(super) fn coercion_type_binds(
+        &mut self,
+        constraint: &str,
+        held: &Value,
+    ) -> Result<Option<bool>, RuntimeError> {
+        let Some(coercion) = self.types.coercion_of(constraint) else {
+            return Ok(None);
+        };
+        let Some((target, source)) = crate::type_smiley::split_coercion(&coercion) else {
+            return Ok(None);
+        };
+        let source = if source.is_empty() { "Any" } else { source };
+        // A subset of a coercion type (`subset C of Int() where ...`) has a
+        // clause of its own.
+        let is_subset = coercion != constraint;
+        Ok(Some(
+            (self.type_matches_value_checked(target, held)?
+                || self.type_matches_value_checked(source, held)?)
+                && (!is_subset || self.type_matches_value_checked(constraint, held)?),
+        ))
     }
 
     /// `my Str $x := @a[$i]` (#17874): a scalar bound to a value (or a

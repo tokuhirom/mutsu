@@ -376,8 +376,15 @@ pub(crate) fn push_map_value(result: &mut Vec<Value>, val: Value) {
     // result holds what the entry reads as (`Any`, the hash's default).
     let val = if val.is_hash_entry_ref_value() {
         val.hash_entry_read()
-    } else if val.is_container_ref() && val.with_deref(|v| matches!(v.view(), ValueView::Slip(_))) {
-        // A block that answers a variable: the Slip it holds is spread.
+    } else if val.is_container_ref()
+        && val.with_deref(|v| match v.view() {
+            ValueView::Slip(_) => true,
+            ValueView::Package(name) => name == crate::sym!("Slip"),
+            _ => false,
+        })
+    {
+        // A block that answers a variable: the Slip it holds is spread, and the
+        // type object `Slip` is taken out of the variable.
         val.deref_container()
     } else {
         val
@@ -614,6 +621,7 @@ impl Interpreter {
         }
         if let Some(origin) = data.compiled_code.as_deref() {
             compiler.seed_fatalize_calls(origin.fatalize_calls);
+            compiler.seed_state_keys_from(origin);
             compiler.seed_match_var_revision(origin);
             compiler.seed_amp_shadowed_calls_from(origin);
             // The `&`-lexicals the block was written under: a closure nested
@@ -662,6 +670,7 @@ impl Interpreter {
                             }
                         )
                     });
+                compiler.body_is_do_block = true;
                 stmts.push(crate::ast::Stmt::Expr(crate::ast::Expr::DoBlock {
                     body,
                     label: None,
@@ -843,7 +852,7 @@ impl Interpreter {
         // (`runtime/loop_handler_depth.rs`). Without the guard the raise site
         // would convert the signal into a thrown `X::ControlFlow` and silently
         // break this loop.
-        let _loop_handler = crate::runtime::loop_handler_depth::LoopHandlerGuard::new();
+        let _loop_handler = crate::runtime::loop_handler_depth::LoopHandlerGuard::calling(func.as_ref());
         if let Some(ValueView::Sub(data)) = func.as_ref().map(Value::view) {
             // A plan in `slot` means an earlier chunk of this same Seq already
             // classified the callback as inline-loop material: the checks
@@ -974,6 +983,7 @@ impl Interpreter {
                     // contribute the value.
                     let value = match called {
                         Ok(value) => value,
+                        Err(e) if e.is_own_redo() => continue,
                         Err(e) if e.is_own_next() => {
                             if let Some(val) = e.return_value {
                                 push_map_value(&mut out.produced, val);
@@ -1023,8 +1033,10 @@ impl Interpreter {
                     };
                     out.consumed = consumed_base + i + arity;
                     let bare = super::callback_containers::bare_chunk(slot.immutable_source || slot.range_source, &chunk);
-                    let value = self.with_bare_call(bare, |vm| {
-                        vm.call_sub_value(Value::sub_value(data.clone()), chunk)
+                    let value = self.call_until_no_redo(|vm| {
+                        vm.with_bare_call(bare, |vm| {
+                            vm.call_sub_value(Value::sub_value(data.clone()), chunk.clone())
+                        })
                     })?;
                     let value = self.reify_finite_pipe_value(value)?;
                     push_map_value(&mut out.produced, value);
@@ -1303,6 +1315,8 @@ impl Interpreter {
                             let val = vm.reify_finite_pipe_value(val)?;
                             push_map_value(produced, val);
                         }
+                        // The same elements once more.
+                        Err(e) if e.is_own_redo() => continue,
                         // v6.e `next VALUE` / `last VALUE`: the value is the
                         // item's contribution to the map's result.
                         Err(e) if e.is_own_next() => {
@@ -1404,7 +1418,9 @@ impl Interpreter {
                     let chunk: Vec<Value> = src.buf[i..end].to_vec();
                     i = end;
                     out.consumed = consumed_base + i;
-                    let value = self.vm_call_on_value(func.clone(), chunk, None)?;
+                    let value = self.call_until_no_redo(|vm| {
+                        vm.vm_call_on_value(func.clone(), chunk.clone(), None)
+                    })?;
                     let value = super::callback_containers::kept_result(&func, value);
                     let value = self.reify_finite_pipe_value(value)?;
                     push_map_value(&mut out.produced, value);
@@ -1418,14 +1434,17 @@ impl Interpreter {
                 out.consumed = consumed_base + i;
                 // A mixin reaching this loop composes its own `CALL-ME`
                 // (`loop_callback` unwraps any other): call it as a callable.
-                let value = if matches!(func.view(), ValueView::Mixin(..))
+                let as_callable = matches!(func.view(), ValueView::Mixin(..))
                     || matches!(func.view(), ValueView::Sub(data)
-                        if !data.assumed_positional.is_empty() || !data.assumed_named.is_empty())
-                {
-                    self.vm_call_on_value(func.clone(), vec![item], None)?
-                } else {
-                    self.call_sub_value(func.clone(), vec![item])?
-                };
+                        if !data.assumed_positional.is_empty() || !data.assumed_named.is_empty());
+                let value = self.call_until_no_redo(|vm| {
+                    let args = vec![item.clone()];
+                    if as_callable {
+                        vm.vm_call_on_value(func.clone(), args, None)
+                    } else {
+                        vm.call_sub_value(func.clone(), args)
+                    }
+                })?;
                 let value = super::callback_containers::kept_result(&func, value);
                 let value = self.reify_finite_pipe_value(value)?;
                 push_map_value(&mut out.produced, value);
@@ -1482,7 +1501,9 @@ impl Interpreter {
         let mut found = Vec::new();
         let mut indices = Vec::new();
         for (i, item) in list_items.into_iter().enumerate() {
-            let verdict = self.vm_call_on_value(callback.clone(), vec![item.clone()], None)?;
+            let verdict = self.call_until_no_redo(|vm| {
+                vm.vm_call_on_value(callback.clone(), vec![item.clone()], None)
+            })?;
             if self.eval_predicate_truthy(&verdict)? {
                 found.push(item);
                 indices.push(i);
@@ -1817,9 +1838,9 @@ impl FirstMatcher for InterpFirstMatcher<'_> {
             // otherwise bind as a named arg, leaving the block with zero
             // positionals (`%h.first({ .value > 1 })`).
             let call_item = crate::runtime::utils::pair_as_positional(item);
-            let pred = self
-                .0
-                .call_sub_value(pattern.clone(), vec![call_item])?;
+            let pred = self.0.call_until_no_redo(|vm| {
+                vm.call_sub_value(pattern.clone(), vec![call_item.clone()])
+            })?;
             if pred.is_match_instance() {
                 self.0
                     .env_mut()

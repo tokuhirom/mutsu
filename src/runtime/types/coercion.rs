@@ -81,9 +81,10 @@ pub(in crate::runtime) fn coerce_value(target: &str, value: Value) -> Value {
     // `.Complex` method does (ADR-0117: one implementation per primitive):
     // radix and rational forms parse through the full numeric grammar, and a
     // non-numeric string yields the lazy `X::Str::Numeric` Failure rather than
-    // a silent 0 (`sub f(Int() $o)` given "x", #11291).
-    if matches!(base_target, "Int" | "Num" | "Rat" | "Complex")
-        && value.is_str_value()
+    // a silent 0 (`sub f(Int() $o)` given "x", #11291). So does a Num to an
+    // Int: `NaN` and `Inf` give a Failure, and a large one a big integer.
+    if (matches!(base_target, "Int" | "Num" | "Rat" | "Complex") && value.is_str_value()
+        || base_target == "Int" && matches!(value.view(), ValueView::Num(_)))
         && let Some(Ok(coerced)) =
             crate::builtins::methods_0arg::native_method_0arg(&value, Symbol::intern(base_target))
     {
@@ -92,13 +93,12 @@ pub(in crate::runtime) fn coerce_value(target: &str, value: Value) -> Value {
     match base_target {
         "Int" => match value.view() {
             ValueView::Int(_) => value,
-            ValueView::Num(n) => Value::int(n as i64),
             ValueView::Rat(_, 0) => {
-                RuntimeError::divide_by_zero_failure_for_method("Int", "Rational")
+                RuntimeError::divide_by_zero_failure_for_method("Int")
             }
             ValueView::Rat(n, d) => Value::int(n / d),
             ValueView::FatRat(_, 0) => {
-                RuntimeError::divide_by_zero_failure_for_method("Int", "Rational")
+                RuntimeError::divide_by_zero_failure_for_method("Int")
             }
             ValueView::FatRat(n, d) => Value::int(n / d),
             ValueView::Bool(b) => Value::int(if b { 1 } else { 0 }),
@@ -211,6 +211,58 @@ impl Interpreter {
         }
     }
 
+    /// What coercing the undefined `value` into the core type `base_target`
+    /// answers where that is not the ordinary coercion's answer.
+    // Cost: O(1) plus the warning's handlers.
+    fn coerce_undefined(
+        &mut self,
+        base_target: &str,
+        target: &str,
+        value: &Value,
+    ) -> Option<Result<Value, RuntimeError>> {
+        use crate::vm::vm_protocol_verdicts::{NilPredispatchVerdict, nil_predispatch_verdict};
+        if !target.ends_with(":D") && self.matches_coercion_target(base_target, value) {
+            return Some(Ok(value.clone()));
+        }
+        let ValueView::Package(name) = value.view() else {
+            match base_target {
+                "List" => return Some(Ok(Value::array(vec![Value::NIL]))),
+                "Str" => {
+                    return Some(self.raise_resumable_warning(
+                        "Use of Nil in string context",
+                        Value::str(String::new()),
+                    ));
+                }
+                _ => {}
+            }
+            return match nil_predispatch_verdict(base_target, &[])? {
+                NilPredispatchVerdict::Error(err) => Some(Err(err)),
+                NilPredispatchVerdict::Warn { message, resume } => {
+                    Some(self.raise_resumable_warning(&message, resume))
+                }
+            };
+        };
+        match base_target {
+            // `Str` has a `Version` of its own, for instances alone.
+            "Version" if name == crate::sym!("Str") => Some(self.call_method_with_values(
+                value.clone(),
+                "Version",
+                vec![],
+            )),
+            // `Version.new` takes the text of it, which is empty.
+            "Version" => Some(
+                self.warn_type_object_string_context(name.as_str(), false)
+                    .map(|_| Value::version(Vec::new(), false, false)),
+            ),
+            "Str" => Some(
+                self.warn_type_object_string_context(name.as_str(), false)
+                    .map(|_| Value::str(String::new())),
+            ),
+            "Int" => crate::runtime::type_invocation::no_int_of_type_object(name.as_str()).map(Err),
+            _ => None,
+        }
+    }
+
     /// Coerce a value to the target type, trying built-in coercions first,
     /// then falling back to target class COERCE when available.
     pub(in crate::runtime) fn try_coerce_value_with_method(
@@ -241,7 +293,8 @@ impl Interpreter {
         if matches!(
             value.view(),
             ValueView::Scalar(_) | ValueView::Array(..) | ValueView::Seq(..) | ValueView::Hash(..)
-        ) && self.matches_coercion_target(base_target, value.descalarize())
+        ) && self.holds_declared_elements(base_target, value.descalarize())
+            && self.matches_coercion_target(base_target, value.descalarize())
         {
             return Ok(value);
         }
@@ -367,6 +420,30 @@ impl Interpreter {
                 .coerce_to_enum_variant(key, &variants, value.clone())
                 .unwrap_or_else(|| enum_no_value_failure(key, value)));
         }
+        // `Hash()` of a type object is empty, and any other object answers its
+        // own `.Hash`, which refuses one that is no list of pairs.
+        if base_target == "Hash" {
+            match value.view() {
+                ValueView::Package(_) => {
+                    return Ok(if self.matches_coercion_target(base_target, &value) {
+                        value
+                    } else {
+                        Value::hash(ValueMap::default())
+                    });
+                }
+                ValueView::Instance { .. } if !value.is_match_instance() => {
+                    return self.coerce_object_to_hash(value);
+                }
+                ValueView::Instance { .. }
+                | ValueView::Set(..)
+                | ValueView::Bag(..)
+                | ValueView::Mix(..) => {
+                    let coerced = self.call_method_with_values(value.clone(), "Hash", vec![])?;
+                    return self.checked_coercion(base_target, target, &value, "Hash", coerced);
+                }
+                _ => {}
+            }
+        }
         if base_target == "Hash"
             && let Some(err) = crate::builtins::map_hash_coerce::hash_coercion_odd_error(&value)
         {
@@ -374,6 +451,20 @@ impl Interpreter {
         }
         // `List() $x` given a `.map` that has not run yet reads its elements.
         self.reify_map_grep_seq(&value)?;
+        // An undefined value answers as it does for a call written in the
+        // program: `Nil.Num` is 0 with a warning, `Str.Int` is refused.
+        let undefined = value.is_nil() || matches!(value.view(), ValueView::Package(_));
+        if undefined && let Some(answer) = self.coerce_undefined(base_target, target, &value) {
+            return answer;
+        }
+        // A handled Failure answers for itself (`.Int` is `Int`, `.Num` NaN);
+        // an unhandled one was thrown before this.
+        if is_failure_value(&value)
+            && value.is_failure_handled()
+            && crate::core_type_names::contains(base_target)
+        {
+            return self.call_method_with_values(value, &coercion_method_name(base_target), vec![]);
+        }
         let result = coerce_value(target, value.clone());
         // If the coercion returned a Failure, propagate it directly
         if is_failure_value(&result) {
@@ -383,7 +474,12 @@ impl Interpreter {
             return Ok(result);
         }
         let method = coercion_method_name(base_target);
-        match self.call_method_with_values(value.clone(), &method, vec![]) {
+        let answer = if undefined && crate::core_type_names::contains(base_target) {
+            self.try_compiled_method_or_interpret_sym(value.clone(), Symbol::intern(&method), vec![])
+        } else {
+            self.call_method_with_values(value.clone(), &method, vec![])
+        };
+        match answer {
             Ok(coerced) => {
                 // If the method returned a Failure, propagate it directly
                 if is_failure_value(&coerced) {
@@ -398,6 +494,13 @@ impl Interpreter {
                 if !crate::qualified::is_qualified_str(&method) && !coercion_method_absent(&err, &method) =>
             {
                 return Err(err);
+            }
+            // `Int` and `Num` are methods of `Mu`, which have no candidate for
+            // most objects: what the call died with is the answer.
+            Err(err) if matches!(base_target, "Int" | "Num") => return Err(err),
+            // `Nil` answers `Nil` for a method it has not.
+            Err(_) if value.is_nil() && crate::core_type_names::contains(base_target) => {
+                return self.checked_coercion(base_target, target, &value, &method, Value::NIL);
             }
             Err(_) => {}
         }
@@ -442,7 +545,7 @@ impl Interpreter {
                 _ => value.clone(),
             };
             // Try COERCE method first
-            match self.call_method_with_values(
+            match self.try_compiled_method_or_interpret(
                 Value::package(Symbol::intern(&remapped_base_target)),
                 "COERCE",
                 vec![coerce_arg.clone()],
@@ -530,7 +633,7 @@ impl Interpreter {
         if self.types.has_role(&remapped_base_target)
             && self.types.role_or_parent_has_method(&remapped_base_target, "COERCE")
         {
-            let coerced = match self.call_method_with_values(
+            let coerced = match self.try_compiled_method_or_interpret(
                 Value::package(Symbol::intern(&remapped_base_target)),
                 "COERCE",
                 vec![value.clone()],
@@ -555,18 +658,35 @@ impl Interpreter {
         // `subset Names of Array[Name]` target's refinee (Physics::Unit's
         // `method names(--> Names())`). An element outside `T` fails its own
         // typed-array check.
-        if base_target.starts_with("Array[")
-            && base_target.ends_with(']')
-            && let ValueView::Seq(..) | ValueView::Array(..) | ValueView::LazyList(..) =
-                value.view()
-        {
+        // `Hash[T]()` likewise, from a Hash or a list of pairs.
+        let builds = match value.descalarize().view() {
+            ValueView::Seq(..)
+            | ValueView::Array(..)
+            | ValueView::LazyList(..)
+            | ValueView::Hash(..) => is_typed_aggregate(base_target),
+            ValueView::Nil | ValueView::Package(_) => false,
+            _ => is_typed_aggregate(base_target) && base_target.starts_with("Array["),
+        };
+        if builds {
             let type_object = Value::package(Symbol::intern(base_target));
-            let built = self.call_method_with_values(type_object, "new", vec![value.clone()])?;
+            let built = self.call_method_with_values(type_object, "new", vec![value.clone().deitemize_for_sigil_bind()])?;
             if self.matches_coercion_target(base_target, &built) {
                 return Ok(built);
             }
         }
         Err(coerce_impossible_error(target, &value))
+    }
+
+    /// Whether `value` may be of the type `target` as far as its elements go: an
+    /// `Array[T]` or `Hash[T]` is a container that was declared with a type,
+    /// whatever an untyped one happens to hold.
+    // Cost: O(1).
+    fn holds_declared_elements(&self, target: &str, value: &Value) -> bool {
+        !is_typed_aggregate(target)
+            || self
+                .types
+                .container_type_metadata(value)
+                .is_some_and(|info| !info.value_type.is_empty())
     }
 
     /// Coerce into a role that INHERITS a built-in type (`role Markup is Str
@@ -635,6 +755,15 @@ impl Interpreter {
         let (constraint, _) = strip_type_smiley(constraint);
         if let Some((target, source)) = parse_coercion_type(constraint) {
             let target = target.strip_prefix("CORE::").unwrap_or(target);
+            if is_failure_value(&value) && !self.matches_coercion_target(target, &value) {
+                // A Failure is false, and any other method of it throws it.
+                if strip_type_smiley(target).0 == "Bool" {
+                    return self.call_method_with_values(value, "Bool", vec![]);
+                }
+                if let Some(error) = self.failure_to_runtime_error_if_unhandled(&value) {
+                    return Err(error);
+                }
+            }
             // `Str(Num(S))`: a value that is a Str already does not go through
             // the inner coercion.
             if source.is_some_and(is_coercion_constraint) && self.type_matches_value(target, &value)
@@ -676,21 +805,34 @@ impl Interpreter {
             let subset_base = self
                 .types.registry()
                 .subsets
-                .get(&*resolved_target)
+                .get(strip_type_smiley(&resolved_target).0)
                 .map(|subset| subset.base.clone())
                 // `UInt`, the subset of the core that is in no registry.
                 .or_else(|| (&*resolved_target == "UInt").then(|| "Int".to_string()));
             if let Some(base) = subset_base
                 && base != *resolved_target
             {
+                // The type at the bottom of the subsets coerces; the check of
+                // the target covers every `where` on the way.
+                let base = match self.types.resolve_subset_base_type(&base) {
+                    bottom if crate::type_smiley::strip_type_smiley(&bottom) == "UInt" => "Int".to_string(),
+                    bottom => bottom,
+                };
                 if self.matches_coercion_target(&resolved_target, &intermediate) {
                     return Ok(intermediate);
                 }
-                let coerced = self.try_coerce_value_for_constraint(
+                let mut coerced = self.try_coerce_value_for_constraint(
                     &format!("{base}()"),
                     intermediate.clone(),
                 )?;
-                return self.checked_coercion(&resolved_target, target, &intermediate, &base, coerced);
+                // The refinee's method is called on a Bool too: `True.Int` is 1.
+                if let ValueView::Bool(b) = coerced.view()
+                    && strip_type_smiley(&base).0 == "Int"
+                {
+                    coerced = Value::int(i64::from(b));
+                }
+                let method = strip_type_smiley(&base).0;
+                return self.checked_coercion(&resolved_target, target, &intermediate, method, coerced);
             }
             // Rakudo runs a user target's `COERCE`/`new` with `$*COERCION-TYPE`
             // bound to the coercion type itself (`C1(Any)`, not `C1`) — roast
@@ -700,7 +842,22 @@ impl Interpreter {
             // A `my class` registers under a mangled name, hence the remap.
             let class_key = self.coercion_target_storage(&resolved_target);
             if !self.types.registry().classes.contains_key(class_key.as_str()) {
-                return self.try_coerce_value_with_method(&resolved_target, intermediate);
+                let coerced =
+                    self.try_coerce_value_with_method(&resolved_target, intermediate.clone())?;
+                // `Int:D()` takes no type object, though `Int` is an `Int`.
+                if matches!(coerced.view(), ValueView::Package(_))
+                    && let (base, Some(":D")) = strip_type_smiley(&resolved_target)
+                {
+                    let method = coercion_method_name(base).into_owned();
+                    return self.checked_coercion(
+                        &resolved_target,
+                        target,
+                        &intermediate,
+                        &method,
+                        coerced,
+                    );
+                }
+                return Ok(coerced);
             }
             let key = coercion_type_key();
             let saved = self.env.get_sym(key).cloned();
@@ -765,6 +922,12 @@ impl Interpreter {
         }
         Ok(value)
     }
+}
+
+/// Whether `target` names an `Array[...]` or a `Hash[...]`.
+// Cost: O(1).
+fn is_typed_aggregate(target: &str) -> bool {
+    target.ends_with(']') && (target.starts_with("Array[") || target.starts_with("Hash["))
 }
 
 /// Whether `err` says the `COERCE` method has no candidate for the value (or

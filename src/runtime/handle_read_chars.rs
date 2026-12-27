@@ -26,7 +26,7 @@ impl Interpreter {
             if state.closed {
                 return Err(RuntimeError::io_closed("readchars"));
             }
-            state.read_attempted = true;
+            state.start_reading()?;
             let encoding = state.encoding.to_lowercase();
             // Determine if this is a utf16 stream and its byte order
             let utf16_auto = matches!(encoding.as_str(), "utf-16" | "utf16");
@@ -223,7 +223,7 @@ impl Interpreter {
                 // let the caller use the plain codepoint path otherwise.
                 return Ok(None);
             }
-            state.read_attempted = true;
+            state.start_reading()?;
             let file = state
                 .file
                 .as_mut()

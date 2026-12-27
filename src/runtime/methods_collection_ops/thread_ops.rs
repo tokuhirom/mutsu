@@ -150,8 +150,14 @@ impl Interpreter {
             super::set_current_thread_object(thread);
             match thread_interp.call_sub_value(block, vec![]) {
                 Ok(_) => {}
+                // Nothing takes the exception of a bare thread: the program
+                // ends with it, as with one of its mainline.
                 Err(e) => {
-                    eprintln!("Thread error: {}", e.message);
+                    let report = thread_interp
+                        .render_uncaught(&e)
+                        .unwrap_or_else(|| e.message.to_string());
+                    thread_interp.emit_stderr(&format!("{}\n", report.trim_end_matches('\n')));
+                    let _ = thread_interp.builtin_exit(&[Value::int(1)]);
                 }
             }
             // Flush any remaining buffered output from the thread

@@ -137,7 +137,18 @@ impl Interpreter {
             ..Default::default()
         };
         self.dispatch.call_site_bare_args = bare_slurpy;
-        let result = self.vm_call_on_value_at(callable, call_args, None, site)?;
+        self.dispatch.called_on_receiver += 1;
+        let natives = self.native_call_args(code, arg_sources_idx, 1);
+        let tells_natives = natives.is_some();
+        if tells_natives {
+            self.dispatch.call_arg_sources = natives;
+        }
+        let result = self.vm_call_on_value_at(callable, call_args, None, site);
+        if tells_natives {
+            self.dispatch.call_arg_sources = None;
+        }
+        self.dispatch.called_on_receiver -= 1;
+        let result = result?;
         match modifier_idx.map(|idx| crate::vm::vm_value_helpers::const_str(code, idx)) {
             Some("+") | Some("*") => self.stack.push(Value::array(vec![result])),
             _ => self.stack.push(result),
@@ -792,6 +803,12 @@ impl Interpreter {
         {
             held
         } else if target.is_package_value()
+            && modifier.is_none()
+            && let Some(answer) = self.hash_type_object_append(&target, method, &args)
+        {
+            self.stack.push(answer?);
+            return Ok(());
+        } else if target.is_package_value()
             && crate::builtins::method_table::appends_elements(method)
             && !target_name.is_empty()
         {
@@ -998,11 +1015,17 @@ impl Interpreter {
         // raku's implicit `*%_` swallows it and the array is untouched.
         // An augment can give a native container its own method of the same
         // name. Its declared named parameters must reach that method intact.
-        let args = if matches!(target.view(), ValueView::Array(..) | ValueView::Hash(_))
-            && args.iter().any(Value::is_string_pair_value)
+        let args = if args.iter().any(Value::is_string_pair_value)
+            && (matches!(target.view(), ValueView::Array(..) | ValueView::Hash(_))
+                || Self::is_buf_value(&target))
             && !self.native_lever_a_user_override_sym(&target, method_sym)
         {
-            crate::builtins::strip_undeclared_nameds(method, &args).unwrap_or(args)
+            if Self::is_buf_value(&target) {
+                self.without_swallowed_nameds(&target, method, &args)
+            } else {
+                crate::builtins::strip_undeclared_nameds(method, &args)
+            }
+            .unwrap_or(args)
         } else {
             args
         };
@@ -1288,6 +1311,37 @@ impl Interpreter {
         if want_ref && let Some(element) = self.element_reference_call(&target, method, &args) {
             self.stack.push(element);
             return Ok(());
+        }
+        if want_ref
+            && matches!(modifier, None | Some("?"))
+            && let Some(element) = self.element_container_call(&target, method_sym, &args)
+        {
+            self.stack.push(element?);
+            return Ok(());
+        }
+        // `my $a; my $r := $a.ASSIGN-POS(0, 6)`: the variable gets its Array.
+        if want_ref
+            && modifier.is_none()
+            && matches!(method, "ASSIGN-POS" | "ASSIGN-KEY")
+            && matches!(target.view(), ValueView::Package(_) | ValueView::Nil)
+        {
+            let mut place =
+                crate::builtins::method_table::ReceiverPlace::var_in(target_name, &target, code);
+            if let Some(result) =
+                crate::builtins::method_table::invoke_mut(self, &mut place, method_sym, &args)
+            {
+                drop(place);
+                let mut result = result?;
+                let variable = match target_slot {
+                    Some(slot) => self.locals.get(slot as usize).cloned(),
+                    None => self.env().get(target_name).cloned(),
+                };
+                if let Some(variable) = variable {
+                    result = self.vivified_element(&variable, method, &args, result)?;
+                }
+                self.stack.push(result);
+                return Ok(());
+            }
         }
         // `$undefined.AT-POS(3)` reads the element an assignment would create
         // (`Any.AT-POS(Any:U $SELF is rw: Int:D)`): there is nothing in it yet.

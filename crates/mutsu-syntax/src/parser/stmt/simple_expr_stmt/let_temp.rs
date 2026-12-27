@@ -92,9 +92,16 @@ fn let_subscript_stmt<'a>(
     let (after_index, index) = if let Some(key_rest) = rest.strip_prefix('<')
         && let Some(end_pos) = key_rest.find('>')
     {
-        // TODO: a word list (`temp %h<a b>`) is a slice; it is still saved as the
-        // one key "a b", and its deparse says so.
-        let key = Expr::Literal(crate::ast::Literal::str(key_rest[..end_pos].to_string()));
+        // A word list (`temp %h<a b>`) is a slice.
+        let mut words = key_rest[..end_pos]
+            .split_whitespace()
+            .map(|word| Expr::Literal(crate::ast::Literal::str(word.to_string())));
+        let key = match (words.next(), words.next()) {
+            (Some(key), None) => key,
+            (first, second) => {
+                Expr::ArrayLiteral(first.into_iter().chain(second).chain(words).collect())
+            }
+        };
         (Ok(&key_rest[end_pos + 1..]), key)
     } else {
         let close = match rest.as_bytes().first() {
@@ -104,7 +111,7 @@ fn let_subscript_stmt<'a>(
         };
         let parsed = (|| {
             let (r, _) = ws(&rest[1..])?;
-            let (r, idx) = expression(r)?;
+            let (r, idx) = crate::parser::stmt::parse_comma_or_expr(r)?;
             let (r, _) = ws(r)?;
             let (r, _) = parse_char(r, close)?;
             Ok((r, idx))
@@ -191,8 +198,10 @@ fn operand_stmt(input: &str, is_temp: bool) -> PResult<'_, Stmt> {
 // Cost: O(n), n = length of the statement.
 fn general_element_stmt(input: &str, is_temp: bool) -> Option<PResult<'_, Stmt>> {
     let (after, operand) = crate::parser::expr::precedence::power_operand(input).ok()?;
-    let Expr::Index { target, .. } = &operand else {
-        return None;
+    let target = match &operand {
+        Expr::Index { target, .. } => target,
+        Expr::MultiDimIndex { .. } => return Some(operand_stmt(input, is_temp)),
+        _ => return None,
     };
     let written = &input[..input.len() - after.len()];
     let dotted = written
@@ -201,6 +210,20 @@ fn general_element_stmt(input: &str, is_temp: bool) -> Option<PResult<'_, Stmt>>
         .next()
         .is_some_and(|name| name.contains('.'));
     (dotted || is_compound_elem_container(target)).then(|| operand_stmt(input, is_temp))
+}
+
+/// `temp @$r`, `temp %($r) = v`: an aggregate that a contextualizer reaches.
+/// `None` for anything else, an element of one (`temp @($r)[0]`) included.
+// Cost: O(n), n = length of the statement.
+fn contextualized_stmt(input: &str, is_temp: bool) -> Option<PResult<'_, Stmt>> {
+    let after_sigil = input.strip_prefix(['@', '%'])?;
+    if !after_sigil.starts_with(['$', '(']) {
+        return None;
+    }
+    let (_, operand) = crate::parser::expr::precedence::power_operand(input).ok()?;
+    crate::ast::call_result::contextualized_sigil(&operand)
+        .is_some()
+        .then(|| operand_stmt(input, is_temp))
 }
 
 /// The sigil that says how `target` is assigned: a list to `@` and `%`.
@@ -216,7 +239,16 @@ fn target_sigil(target: &Target) -> char {
                 _ => None,
             }
         }
-        Target::Operand(Expr::SymbolicDeref { sigil, .. }) => Some(sigil.as_str()),
+        Target::Operand(operand) => match operand.peel_parens() {
+            Expr::SymbolicDeref { sigil, .. } => Some(sigil.as_str()),
+            // `temp ($a, $b) = 5, 6` is a list assignment, though refused.
+            Expr::ArrayLiteral(_) => Some("@"),
+            // `temp @($r) = 5, 6` assigns a list; `temp @$r = 5, 6` assigns 5.
+            operand @ Expr::Contextualizer { .. } => {
+                crate::ast::call_result::contextualized_sigil(operand)
+            }
+            _ => None,
+        },
         _ => None,
     };
     key.and_then(|key| key.chars().next())
@@ -243,6 +275,9 @@ pub fn let_stmt(input: &str) -> PResult<'_, Stmt> {
     let rest = keyword("let", input).ok_or_else(|| PError::expected("let statement"))?;
     let (rest, _) = ws1(rest)?;
     // `let $obj.m = v`, `let Type.m = v`, a bare `let $obj.m;` (#18392).
+    if let Some(parsed) = contextualized_stmt(rest, false) {
+        return parsed;
+    }
     if let Ok((expr_rest, written)) = expression(rest) {
         if let Some(parsed) = quoted_method_temporize(&written, expr_rest, false) {
             return parsed;
@@ -324,7 +359,10 @@ pub fn let_stmt(input: &str) -> PResult<'_, Stmt> {
 fn is_compound_elem_container(target: &Expr) -> bool {
     matches!(
         target,
-        Expr::Index { .. } | Expr::Grouped(_) | Expr::MethodCall { .. }
+        Expr::Index { .. }
+            | Expr::Grouped(_)
+            | Expr::MethodCall { .. }
+            | Expr::Contextualizer { .. }
     )
 }
 
@@ -389,6 +427,9 @@ pub fn temp_stmt(input: &str) -> PResult<'_, Stmt> {
     let rest = keyword("temp", input).ok_or_else(|| PError::expected("temp statement"))?;
     let (rest, _) = ws1(rest)?;
     if let Some(parsed) = temp_declaration_stmt(rest) {
+        return parsed;
+    }
+    if let Some(parsed) = contextualized_stmt(rest, true) {
         return parsed;
     }
     if let Ok((expr_rest, written)) = expression(rest) {

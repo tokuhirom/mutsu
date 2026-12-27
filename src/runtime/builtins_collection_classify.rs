@@ -54,20 +54,6 @@ impl Interpreter {
         name: &str,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        // The items of a list, or of the list a bound element's container holds.
-        fn as_items(value: &Value) -> Option<Vec<Value>> {
-            match value.deref_container().view() {
-                ValueView::Array(items, ..) => Some(items.iter().cloned().collect()),
-                ValueView::Seq(items) => Some(items.iter().cloned().collect()),
-                ValueView::Slip(items) => Some(items.iter().cloned().collect()),
-                _ => None,
-            }
-        }
-
-        fn mapper_path(value: Value) -> Vec<Value> {
-            as_items(&value).unwrap_or_else(|| vec![value.deref_container()])
-        }
-
         /// The classifier key an array/hash mapper yields for an index or key
         /// it does not hold: the `Any` type object, which is what the
         /// equivalent subscript read (`@mapper[6]`, `%mapper<z>`) answers.
@@ -87,58 +73,16 @@ impl Interpreter {
             }
         }
 
-        /// Returns (paths, is_multi_level).
-        /// `is_multi_level` is true when the mapper returned a list whose
-        /// elements are themselves lists (multi-level paths), as opposed to
-        /// a flat list of single category names.
-        fn mapper_categories(value: Value) -> (Vec<Vec<Value>>, bool) {
-            if let Some(items) = as_items(&value) {
-                if items.is_empty() {
-                    return (Vec::new(), false);
-                }
-                let has_list_element = items.iter().any(|i| as_items(i).is_some());
-                let mut out = Vec::new();
-                for item in items {
-                    out.push(mapper_path(item));
-                }
-                (out, has_list_element)
-            } else {
-                (vec![vec![value]], false)
-            }
-        }
-
-        fn mixed_level_error(name: &str) -> RuntimeError {
-            make_mixed_level_err(name)
-        }
-
-        fn make_mixed_level_err(name: &str) -> RuntimeError {
-            let kind = if name == "categorize" {
-                "categorization"
-            } else {
-                "classification"
-            };
-            let msg = format!(
-                "mapper on {}-list computed to an item with different number of elements in it than previous items, which cannot be used because all values need to have the same number of elements. Mixed-level {} is not supported.",
-                name, kind
-            );
-            let mut attrs = HashMap::new();
-            attrs.insert("message".to_string(), Value::str(msg.clone()));
-            let exception =
-                Value::make_instance(crate::sym!("X::Invalid::ComputedValue"), attrs);
-            let mut err = RuntimeError::new(msg);
-            err.exception = Some(Box::new(exception));
-            err
-        }
-
+        /// File `item` under `path`; `false` when there is a hash of nested
+        /// buckets already, to which an item alone cannot be added.
         fn insert_nested_bucket(
             buckets: &mut ValueMap,
             path: &[Value],
             item: Value,
-            name: &str,
             by_object: bool,
-        ) -> Result<(), RuntimeError> {
+        ) -> Result<bool, RuntimeError> {
             if path.is_empty() {
-                return Ok(());
+                return Ok(true);
             }
             // A bucket is an Array, whose elements default to `Any`.
             let item = crate::builtins::method_table::nil_to_any(item);
@@ -149,7 +93,7 @@ impl Interpreter {
                 && matches!(entry.view(), ValueView::Array(..))
             {
                 entry.with_array_mut(|values, _| crate::gc::Gc::make_mut(values).push(item));
-                return Ok(());
+                return Ok(true);
             }
             let key = bucket_key(&path[0], by_object);
             if path.len() == 1 {
@@ -160,12 +104,12 @@ impl Interpreter {
                 let is_hash = matches!(entry.view(), ValueView::Hash(_));
                 if is_array {
                     entry.with_array_mut(|values, _| crate::gc::Gc::make_mut(values).push(item));
-                    Ok(())
+                    Ok(true)
                 } else if is_hash {
-                    Err(mixed_level_error(name))
+                    Ok(false)
                 } else {
                     *entry = Value::real_array(vec![item]);
-                    Ok(())
+                    Ok(true)
                 }
             } else {
                 let entry = buckets
@@ -179,26 +123,28 @@ impl Interpreter {
                 // object hashes in raku, like the top level).
                 let recurse = |map: &mut crate::gc::Gc<crate::value::HashData>,
                                item: Value|
-                 -> Result<(), RuntimeError> {
+                 -> Result<bool, RuntimeError> {
                     let data = crate::gc::Gc::make_mut(map);
                     if !matches!(path[1].view(), ValueView::Str(_)) {
                         data.original_keys
                             .get_or_insert_with(ValueMap::default)
                             .insert(bucket_key(&path[1], by_object), path[1].clone());
                     }
-                    insert_nested_bucket(&mut data.map, &path[1..], item, name, by_object)
+                    insert_nested_bucket(&mut data.map, &path[1..], item, by_object)
                 };
                 if is_hash {
                     entry
                         .with_hash_mut(|map| recurse(map, item.clone()))
                         .unwrap()
                 } else if is_array {
-                    Err(mixed_level_error(name))
+                    Err(RuntimeError::new(
+                        "Type Array does not support associative indexing.",
+                    ))
                 } else {
                     *entry = Value::hash(ValueMap::default());
                     entry
                         .with_hash_mut(|map| recurse(map, item.clone()))
-                        .unwrap_or(Ok(()))
+                        .unwrap_or(Ok(true))
                 }
             }
         }
@@ -375,9 +321,12 @@ impl Interpreter {
                 _ => None,
             };
 
-        // Track classification level depth across all items for mixed-level detection
-        let mut expected_level: Option<usize> = None;
-        let mut expected_multi_level: Option<bool> = None;
+        let flat_type = match into_target.as_ref().map(Value::view) {
+            Some(ValueView::Bag(..)) => Some("BagHash"),
+            Some(ValueView::Mix(..)) => Some("MixHash"),
+            _ => None,
+        };
+        let mut bucket_paths = super::classify_paths::BucketPaths::new(name, flat_type);
 
         // The hash the buckets go into, with its key and value types.
         let into_hash = into_target
@@ -434,14 +383,16 @@ impl Interpreter {
                 }
                 _ => Value::NIL,
             };
+            // A Failure is no key: it throws as it is looked at.
+            Self::unhandled_failure_error(&mapped)?;
             let mapped = if let ValueView::LazyList(ll) = mapped.view() {
                 Value::array(self.force_lazy_list_bridge(&ll)?)
             } else {
                 mapped
             };
             // ADR-0058: a mapper whose body is a `map`/`grep` hands back a
-            // not-yet-run Seq, and `mapper_categories`/`mapper_path` read its
-            // elements through pure code (`as_items`), which cannot pull. Without
+            // not-yet-run Seq, and `classify_paths` reads its
+            // elements through pure code (`list_items`), which cannot pull. Without
             // this the whole categorization came out empty
             // (`roast/S32-list/categorize.t`'s multi-level row). The sibling
             // `LazyList` force above is the same guard for the older deferral.
@@ -455,28 +406,7 @@ impl Interpreter {
             };
 
             if bag_counts.is_some() || mix_counts.is_some() {
-                let paths = if name == "categorize" {
-                    let (p, _) = mapper_categories(mapped);
-                    p
-                } else {
-                    let path = mapper_path(mapped);
-                    if path.is_empty() {
-                        Vec::new()
-                    } else {
-                        vec![path]
-                    }
-                };
-                for path in paths {
-                    if path.len() != 1 {
-                        return Err(RuntimeError::new(format!(
-                            "X::Invalid::ComputedValue: multi-level {}",
-                            if name == "categorize" {
-                                "categorization"
-                            } else {
-                                "classification"
-                            }
-                        )));
-                    }
+                for path in bucket_paths.of(mapped)? {
                     let (key, elem) = crate::runtime::utils::quanthash_elem_entry(&path[0]);
                     if let Some(counts) = bag_counts.as_mut() {
                         crate::runtime::utils::record_quanthash_original(
@@ -501,35 +431,7 @@ impl Interpreter {
                 continue;
             }
 
-            let (paths, is_multi_level) = if name == "categorize" {
-                mapper_categories(mapped)
-            } else {
-                let path = mapper_path(mapped);
-                let ml = path.len() > 1;
-                let v = if path.is_empty() {
-                    Vec::new()
-                } else {
-                    vec![path]
-                };
-                (v, ml)
-            };
-            if !paths.is_empty() {
-                if let Some(prev_ml) = expected_multi_level {
-                    if is_multi_level != prev_ml {
-                        return Err(make_mixed_level_err(name));
-                    }
-                } else {
-                    expected_multi_level = Some(is_multi_level);
-                }
-            }
-            for path in &paths {
-                if let Some(expected) = expected_level {
-                    if path.len() != expected {
-                        return Err(make_mixed_level_err(name));
-                    }
-                } else {
-                    expected_level = Some(path.len());
-                }
+            for path in &bucket_paths.of(mapped)? {
                 if let Some(first) = path.first()
                     && keep_object_keys
                     && !matches!(first.view(), ValueView::Str(_))
@@ -542,13 +444,12 @@ impl Interpreter {
                     let bucket = buckets.get(&bucket_key(first, keep_object_keys));
                     self.check_classify_bucket(target, bucket, path, &mapped_item)?;
                 }
-                insert_nested_bucket(
-                    &mut buckets,
-                    path,
-                    mapped_item.clone(),
-                    name,
-                    keep_object_keys,
-                )?;
+                let filed =
+                    insert_nested_bucket(&mut buckets, path, mapped_item.clone(), keep_object_keys)?;
+                if !filed {
+                    let type_name = if into_target.is_none() { "Hash[Mu,Mu,Any]" } else { "Hash" };
+                    crate::builtins::method_table::mutating::hash::warn_trailing_item(self, type_name, true)?;
+                }
             }
         }
 

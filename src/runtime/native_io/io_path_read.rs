@@ -104,7 +104,9 @@ impl Interpreter {
             let decoded = self.decode_whole_with_encoding(&bytes, enc)?;
             Ok(Value::str(super::utils::translate_nl_in(decoded)))
         } else {
-            let content = fs::read_to_string(path_buf).map_err(fail)?;
+            let content = String::from_utf8(fs::read(path_buf).map_err(fail)?).or_else(|bad| {
+                crate::builtins::decode_utf8_handle_text_owned(bad.into_bytes())
+            })?;
             Ok(Value::str(super::utils::decode_text_content(content)))
         }
     }
@@ -278,22 +280,12 @@ impl Interpreter {
             .map(|v| v.to_string_value())
             .unwrap_or_default();
         let path_buf = self.resolve_io_path_buf(attributes, &p);
-        let content = match fs::read_to_string(&path_buf) {
-            Ok(c) => super::utils::decode_text_content(c),
-            Err(err) => {
-                return Err(RuntimeError::new(format!(
-                    "Failed to read '{}': {}",
-                    p, err
-                )));
-            }
-        };
-        // Filter out :close (irrelevant for IO::Path) before delegating.
-        let comb_args: Vec<Value> = args
-            .iter()
-            .filter(|a| !matches!(a.view(), ValueView::Pair(k, _) if k == "close"))
-            .cloned()
-            .collect();
-        self.call_method_with_values(Value::str(content), "comb", comb_args)
+        if path_buf.is_dir() {
+            return Err(super::fs_errors::directory_open_error(&p));
+        }
+        let (open_args, comb_args) = split_open_adverbs(args);
+        let content = self.io_path_slurp(attributes, &open_args)?;
+        self.call_method_with_values(content, "comb", comb_args)
     }
 
     /// `IO::Path.split`: the file's contents split as `Str.split` splits them
@@ -306,13 +298,18 @@ impl Interpreter {
         attributes: &AttrMap,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        let is_open_adverb = |a: &Value| {
-            matches!(a.view(), ValueView::Pair(k, _)
-                if matches!(k.as_str(), "enc" | "chomp" | "nl-in" | "close"))
-        };
-        let open_args: Vec<Value> = args.iter().filter(|a| is_open_adverb(a)).cloned().collect();
-        let split_args: Vec<Value> = args.iter().filter(|a| !is_open_adverb(a)).cloned().collect();
+        let (open_args, split_args) = split_open_adverbs(args);
         let content = self.io_path_slurp(attributes, &open_args)?;
         self.dispatch_split_row(content, split_args)
     }
+}
+
+/// The adverbs of `args` that open the file (`:enc`, `:chomp`, `:nl-in`,
+/// `:close`), and the arguments left for the string method.
+// Cost: O(a), a = arguments.
+fn split_open_adverbs(args: &[Value]) -> (Vec<Value>, Vec<Value>) {
+    args.iter().cloned().partition(|arg| {
+        matches!(arg.view(), ValueView::Pair(k, _)
+            if matches!(k.as_str(), "enc" | "chomp" | "nl-in" | "close"))
+    })
 }

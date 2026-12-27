@@ -39,6 +39,7 @@ impl Interpreter {
                 id: crate::value::next_instance_id(),
                 is_direct_code: false,
                 is_rebuilt: false,
+                loop_label: None,
                 empty_sig: false,
                 is_bare_block: false,
                 compiled_code: None,
@@ -117,6 +118,9 @@ impl Interpreter {
             if !data.is_bare_block {
                 next.name = assumed_name(data.name);
             }
+            // The routine it calls checks what it returns; the primed one
+            // declares nothing of its own.
+            next.env.remove("__mutsu_return_type");
             let mut incoming_named = std::collections::HashMap::new();
             let mut given_positionals = 0;
             // The places an earlier `.assuming(*, ...)` left open are filled

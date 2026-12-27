@@ -388,6 +388,7 @@ fn role_decl_parts<'a>(input: &'a str, kw: &str, as_term: bool) -> PResult<'a, S
             parent_roles,
             mut is_hidden_role,
             mut role_is_rw,
+            repr: role_repr,
             is_export,
             export_tags,
             mut custom_traits,
@@ -422,6 +423,11 @@ fn role_decl_parts<'a>(input: &'a str, kw: &str, as_term: bool) -> PResult<'a, S
         .iter()
         .filter_map(|pd| pd.name.strip_prefix(crate::ast::TYPE_CAPTURE_PREFIX))
         .collect();
+    let is_names = parent_roles.iter().filter(|(_, _, from_is)| *from_is);
+    // The `BEGIN`s of a declaration in term position keep running where they are.
+    if !as_term {
+        super::super::simple::note_type_traits(&custom_traits, is_names.map(|(name, ..)| name));
+    }
     let brace = rest;
     let (role_full_name, package_depth) = super::super::simple::role_full_name(&name);
     let role_body = super::super::simple::enter_role_body(role_full_name, package_depth);
@@ -518,6 +524,7 @@ fn role_decl_parts<'a>(input: &'a str, kw: &str, as_term: bool) -> PResult<'a, S
         decl_id: crate::ast::next_class_decl_id(),
         marks: crate::ast::PackageMarks {
             declarator,
+            role_repr,
             ..Default::default()
         },
     };

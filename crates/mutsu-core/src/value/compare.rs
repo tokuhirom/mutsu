@@ -338,6 +338,9 @@ pub fn compare_values(a: &Value, b: &Value) -> i32 {
     if a.is_container_ref() || b.is_container_ref() {
         return compare_values(&a.deref_container(), &b.deref_container());
     }
+    if a.shares_elements_with(b) {
+        return 0;
+    }
     // Moments and durations are ordered by their seconds, not by their text.
     if let Some(order) = compare_temporal(a, b) {
         return order;
@@ -375,11 +378,12 @@ pub fn compare_values(a: &Value, b: &Value) -> i32 {
     if let Some(number) = enum_number(b, a) {
         return compare_values(a, &number);
     }
-    // A Hash is on the finite side of an infinity.
+    // A Hash or a Pair is on the finite side of an infinity.
     let hash_beside_infinity = |hash: &Value, other: &Value| match (hash.view(), other.view()) {
-        (ValueView::Hash(_), ValueView::Num(n)) if n.is_infinite() => {
-            Some(if n.is_sign_positive() { -1 } else { 1 })
-        }
+        (
+            ValueView::Hash(_) | ValueView::Pair(..) | ValueView::ValuePair(..),
+            ValueView::Num(n),
+        ) if n.is_infinite() => Some(if n.is_sign_positive() { -1 } else { 1 }),
         _ => None,
     };
     if let Some(order) =

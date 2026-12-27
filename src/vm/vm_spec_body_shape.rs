@@ -48,7 +48,9 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::Fatalize { .. }
         | SOp::SlipArg
         | SOp::Unscalar
-        | SOp::PlainList => (1, 1),
+        | SOp::PlainList
+        | SOp::IntRange { upto: true, .. } => (1, 1),
+        SOp::IntRange { upto: false, .. } => (2, 1),
         SOp::ValuesChain { arity, .. } => (usize::from(arity) + 1, 1),
         SOp::HashDeclList { n, .. } => (usize::from(n), 0),
         SOp::ListPair { .. }
@@ -59,7 +61,12 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::CArrayStore(_) => (2, 1),
         SOp::HashRowStore(_) => (3, 1),
         // (The region's value is accounted for by its own ops.)
-        SOp::Deopt | SOp::AttrClear(_) | SOp::Try(_) | SOp::SlipCallee(_) | SOp::Nop => (0, 0),
+        SOp::Deopt
+        | SOp::AttrClear(_)
+        | SOp::Try(_)
+        | SOp::SlipCallee(_)
+        | SOp::AttrCodeArg { .. }
+        | SOp::Nop => (0, 0),
         SOp::AttrPush(_)
         | SOp::AttrHashAssign(_)
         | SOp::AttrArrayAssign(_)
@@ -137,6 +144,9 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         SOp::MakeHash(n) => (2 * usize::from(n), 1),
         SOp::FromEnd { .. } => (1, 1),
         SOp::HashDecl(_) => (1, 0),
+        SOp::ListElem | SOp::CallSpread(_) => (2, 1),
+        SOp::SpanSlip { .. } => (1, 1),
+        SOp::BeginValue(_) => (0, 1),
     }
 }
 
@@ -306,6 +316,12 @@ pub(super) fn guard_op(body: &CompiledCode, op: &OpCode, at: usize) -> Option<SO
             SOp::NoRwBind(u16::try_from(at).ok()?)
         }
         OpCode::ResolveAttrRwCandidate(_) => SOp::NoAttrRw,
+        OpCode::UptoRange | OpCode::MakeRange | OpCode::MakeRangeExcl => SOp::IntRange {
+            upto: matches!(op, OpCode::UptoRange),
+            excl: !matches!(op, OpCode::MakeRange),
+        },
+        // A plain value needs no answer about the callee.
+        OpCode::SinkPopCall(_) => SOp::Sink,
         OpCode::FatalizeCallResult | OpCode::ThrowIfFailure => SOp::Fatalize {
             at: u16::try_from(at).ok()?,
             any: matches!(op, OpCode::FatalizeCallResult),

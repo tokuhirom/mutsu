@@ -24,6 +24,10 @@ pub struct VarMarks {
     /// a type written before the name: the RakuAST view renders the trait only.
     /// Not part of [`Self::is_plain`]: it changes no execution path.
     pub type_from_trait: bool,
+    /// The type written before the name is the argument of a `QuantHash` trait
+    /// now: `my Str %h is SetHash` holds `SetHash[Str]` among its traits and
+    /// has no type of its own. The RakuAST view renders the two apart.
+    pub type_in_trait: bool,
     /// The type came from an `of` trait written after the name with nothing
     /// before it (`my @a of Int`): the RakuAST view renders a `Trait::Of`, not
     /// the declaration's `type`. Not part of [`Self::is_plain`]: it changes no
@@ -132,6 +136,10 @@ pub struct VarMarks {
     /// Set by the compiler on a `state` variable of an `ENTER` or a `NEXT`
     /// phaser's own block. Not part of [`VarMarks::is_plain`].
     pub state_site: Option<StateSite>,
+    /// Set by the compiler on a `constant` that is compiled as the `my` of its
+    /// scope and stored in its package besides. Not part of
+    /// [`VarMarks::is_plain`].
+    pub in_package_too: bool,
 }
 
 /// A `state` variable that a run of its block does not start afresh. The copies
@@ -145,6 +153,9 @@ pub struct StateSite {
     /// Whether a statement modifier guards the declaration, whose variable the
     /// statements after it name too.
     pub guarded: bool,
+    /// Where the phaser's block starts in its source, which tells the variable
+    /// from those of another routine of the same name.
+    pub at: u32,
 }
 
 /// What a `my` declares again in its own scope.
@@ -231,8 +242,10 @@ impl VarMarks {
         sigil: char,
         traits: &[(String, Option<super::Expr>)],
         type_constraint: &mut Option<String>,
+        keyed: bool,
     ) {
-        if type_constraint.is_some() {
+        // `my %h{Int} is Hash[Int]` holds `Any` under `Int` keys.
+        if type_constraint.is_some() || keyed {
             return;
         }
         let containers: &[&str] = match sigil {
@@ -247,27 +260,54 @@ impl VarMarks {
         }) else {
             return;
         };
-        let mut depth = 0usize;
-        let comma = arguments.char_indices().find_map(|(at, c)| {
-            match c {
-                '[' | '(' => depth += 1,
-                ']' | ')' => depth = depth.saturating_sub(1),
-                ',' if depth == 0 => return Some(at),
-                _ => {}
+        *type_constraint = match (&crate::parser::split_top_level_commas(arguments)[..], sigil) {
+            ([value], _) => Some(value.trim().to_string()),
+            // A third argument is the default, no part of the type.
+            ([value, key, ..], '%') => {
+                Some(super::keyed_hash::join(Some(value.trim()), key.trim()))
             }
-            None
-        });
-        *type_constraint = match (comma, sigil) {
-            (None, _) => Some(arguments.trim().to_string()),
-            (Some(at), '%') => Some(format!(
-                "{}{{{}}}",
-                arguments[..at].trim(),
-                arguments[at + 1..].trim()
-            )),
             // An `Array` takes one parameter: the run time refuses it.
-            (Some(_), _) => return,
+            _ => return,
         };
         self.type_from_trait = true;
+    }
+
+    /// Give the `QuantHash` trait of a typed `@` or `%` declaration the
+    /// type written before the name: `my Str %h is SetHash` is a
+    /// `SetHash[Str]`, whose elements are checked, not its values. False when
+    /// the declaration has a key type too, which no `QuantHash` takes.
+    // Cost: O(t + n), t = traits, n = length of the type.
+    pub fn type_quant_hash(
+        &mut self,
+        sigil: char,
+        traits: &mut [(String, Option<super::Expr>)],
+        type_constraint: &mut Option<String>,
+    ) -> bool {
+        if !matches!(sigil, '@' | '%') || self.type_from_trait {
+            return true;
+        }
+        let Some((name, _)) = traits.iter_mut().find(|(name, arg)| {
+            arg.is_none()
+                && matches!(
+                    name.split('[').next().unwrap_or(name),
+                    "Set" | "SetHash" | "Bag" | "BagHash" | "Mix" | "MixHash"
+                )
+        }) else {
+            return true;
+        };
+        let Some(written) = type_constraint.take() else {
+            return true;
+        };
+        if super::keyed_hash::split(&written).is_some() {
+            return false;
+        }
+        // The run time reads a `Mix` variable's container off its type.
+        if sigil == '%' && name.starts_with("Mix") {
+            *type_constraint = Some(name.clone());
+        }
+        *name = format!("{name}[{written}]");
+        self.type_in_trait = true;
+        true
     }
 
     /// True for a declaration the parser built without any of these marks,
@@ -343,6 +383,23 @@ pub fn restores_pointy_given_topic(stmt: &super::Stmt) -> bool {
     match stmt {
         super::sequence!(stmts) => stmts.iter().any(|stmt| {
             matches!(stmt, super::Stmt::VarDecl { marks, .. } if marks.restore_pointy_given_topic)
+        }),
+        _ => false,
+    }
+}
+
+/// Whether `stmt` binds the parameter of a pointy `given`/`with` body to the
+/// topic, which the parser puts ahead of the body's own statements.
+// Cost: O(n), n = statements of the sequence.
+pub fn binds_pointy_topic(stmt: &super::Stmt) -> bool {
+    match stmt {
+        super::sequence!(stmts) => stmts.iter().any(|stmt| match stmt {
+            super::Stmt::VarDecl { expr, .. } => match expr {
+                super::Expr::GivenPointyTopic => true,
+                super::Expr::Itemize(inner) => matches!(**inner, super::Expr::GivenPointyTopic),
+                _ => false,
+            },
+            _ => false,
         }),
         _ => false,
     }

@@ -20,7 +20,7 @@ pub(crate) use carray_view::{CArrayView, keep_cast_source};
 #[cfg(feature = "libffi")]
 pub(crate) use carray_view::unmanaged_carray_address;
 mod carray_repr;
-mod box_native;
+pub(crate) mod box_native;
 mod boot_scalar;
 pub(crate) mod boot_collection;
 mod nqp_container_test;
@@ -39,6 +39,7 @@ mod ctor_kernel_eligibility;
 mod ctor_kernel_site_memo;
 pub(crate) use ctor_kernel_site_memo::{CtorKvSiteMemo, NativeCtorPlanCache, SiteKey};
 pub(crate) use ctor_kernel::KernelArgs;
+mod ctor_by_layer;
 mod ctor_phase_plan;
 pub(crate) mod ctor_early_tweaks;
 mod ctor_user_new;

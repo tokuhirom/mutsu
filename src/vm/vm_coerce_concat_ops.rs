@@ -82,6 +82,7 @@ impl Interpreter {
     /// a slurpy parameter reads on demand.
     // Cost: O(e), e = elements slipped, plus producing those of a lazy list.
     pub(super) fn exec_make_argument_slip_op(&mut self) -> Result<(), RuntimeError> {
+        self.fetch_proxy_on_stack(0)?;
         if let Some(operand) = self.stack.last().cloned() {
             self.reify_ending_lazy_array(&operand.into_deref().into_descalarized())?;
         }
@@ -98,6 +99,7 @@ impl Interpreter {
     /// `MakeListSlip`: a slip whose pairs are items, not named arguments.
     // Cost: O(e + d), e = elements slipped, d = depth.
     pub(super) fn exec_make_list_slip_op(&mut self, depth: usize) -> Result<(), RuntimeError> {
+        self.fetch_proxy_on_stack(depth)?;
         let at = self.stack.len() - 1 - depth;
         let operand = self.stack[at].clone().into_deref().into_descalarized();
         let keeps_keys = matches!(operand.view(), ValueView::Hash(map) if map.has_typed_keys());
@@ -324,7 +326,22 @@ impl Interpreter {
         Ok(val)
     }
 
+    /// Replaces the operand `depth` places below the top of the stack, when it
+    /// is a `Proxy`, by what it FETCHes: a list operator works on that value.
+    // Cost: O(1), plus the FETCH.
+    pub(super) fn fetch_proxy_on_stack(&mut self, depth: usize) -> Result<(), RuntimeError> {
+        let Some(at) = self.stack.len().checked_sub(depth + 1) else {
+            return Ok(());
+        };
+        if self.stack[at].is_proxy_value() {
+            let proxy = self.stack[at].clone();
+            self.stack[at] = self.auto_fetch_proxy(&proxy)?;
+        }
+        Ok(())
+    }
+
     pub(super) fn exec_make_slip_op(&mut self) -> Result<(), RuntimeError> {
+        self.fetch_proxy_on_stack(0)?;
         let val = self.stack.pop().unwrap();
         // Slipping (`|EXPR`) always flattens through containers/itemization, e.g.
         // `|$_` where the topic is an itemized Seq element must expand the Seq's
@@ -773,9 +790,25 @@ impl Interpreter {
         // (unlike arithmetic/comparison which uses right-first for tighter
         // junctions). When both operands are junctions and the right is
         // tighter, we thread left first and swap the junction kinds.
-        if matches!(left.view(), ValueView::Junction { .. })
-            || matches!(right.view(), ValueView::Junction { .. })
-        {
+        let threads = |operand: &Value| matches!(operand.view(), ValueView::Junction { .. });
+        if threads(&left) || threads(&right) {
+            // An undefined value beside a junction is text ahead of the
+            // threading, so it warns once (#25063).
+            if !self.user_infix_override("infix:<~>") {
+                let undefined = |operand: &Value| {
+                    crate::vm::vm_undefined_operands::is_undefined_operand(
+                        &operand.deref_container(),
+                    )
+                };
+                if undefined(&left) {
+                    let text = self.concat_operand(left)?;
+                    return self.eval_concat_with_junctions(text, right);
+                }
+                if undefined(&right) {
+                    let text = self.concat_operand(right)?;
+                    return self.eval_concat_with_junctions(left, text);
+                }
+            }
             return self.eval_concat_with_junctions(left, right);
         }
         // A user `infix:<~>` candidate sees the operands before they are

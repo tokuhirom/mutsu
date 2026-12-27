@@ -107,6 +107,10 @@ pub(crate) fn complex_not_real_exception(
         "target".to_string(),
         Value::package(Symbol::intern(target_type)),
     );
+    attrs.insert(
+        "reason".to_string(),
+        Value::str_from("imaginary part not zero"),
+    );
     attrs.insert("source".to_string(), source.clone());
     Value::make_instance(crate::sym!("X::Numeric::Real"), attrs)
 }

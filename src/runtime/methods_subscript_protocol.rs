@@ -64,8 +64,9 @@ pub(crate) fn refuse_map_removal(target: &Value) -> Result<(), RuntimeError> {
 impl crate::runtime::Interpreter {
     /// `Any.DELETE-POS($pos)` and `Any.DELETE-KEY($key)`, which every object
     /// that declares neither inherits: `Nil` for a type object, a `Failure` for
-    /// a value; and `Any.AT-POS($pos)` of a type object no variable holds, its
-    /// own element 0. `None` for another call, and for an invocant that is no
+    /// a value; and of a type object `Any.AT-POS($pos)`, its own element 0
+    /// where no variable holds it, `Any.AT-KEY($key)` and `Any.EXISTS-KEY($key)`,
+    /// which has no keys. `None` for another call, and for an invocant that is no
     /// `Any`.
     // Cost: O(m), m = classes in the invocant's MRO, for those two methods only.
     pub(crate) fn any_element_method(
@@ -77,7 +78,11 @@ impl crate::runtime::Interpreter {
         let what = match method {
             "DELETE-POS" => "elements",
             "DELETE-KEY" => "values",
-            "AT-POS" if matches!(target.view(), ValueView::Package(_)) => "",
+            "AT-POS" | "AT-KEY" | "EXISTS-KEY"
+                if matches!(target.view(), ValueView::Package(_)) =>
+            {
+                ""
+            }
             _ => return None,
         };
         if args.iter().filter(|arg| !arg.is_string_pair_value()).count() != 1
@@ -87,6 +92,12 @@ impl crate::runtime::Interpreter {
                 .any(|class| class == "Any")
         {
             return None;
+        }
+        if method == "AT-KEY" {
+            return Some(Value::package(crate::symbol::wk::any()));
+        }
+        if method == "EXISTS-KEY" {
+            return Some(Value::FALSE);
         }
         if method == "AT-POS" {
             return Some(match crate::runtime::to_int(&args[0]) {
@@ -118,11 +129,14 @@ impl crate::runtime::Interpreter {
             "STORE"
                 | "ASSIGN-POS"
                 | "ASSIGN-KEY"
+                | "AT-KEY"
                 | "DELETE-POS"
                 | "DELETE-KEY"
                 | "EXISTS-KEY"
                 | "AT-POS"
                 | "EXISTS-POS"
+                | "BIND-POS"
+                | "BIND-KEY"
         ) || !self
             .classhow_mro_unhidden_names(target)
             .iter()
@@ -141,6 +155,13 @@ impl crate::runtime::Interpreter {
             .map(Err)
         };
         match method {
+            // An empty List has no element to assign to.
+            "STORE" if positionals.len() == 1
+                && matches!(target.view(), ValueView::Array(items, kind)
+                    if items.is_empty() && !kind.is_real_array()) =>
+            {
+                Some(Ok(target.clone()))
+            }
             "STORE" => {
                 if let Some(refused) = no_candidate() {
                     return Some(refused);
@@ -194,6 +215,21 @@ impl crate::runtime::Interpreter {
                 )))
             }),
             "ASSIGN-KEY" => no_candidate(),
+            // An enum has no shape of `Any`'s, whose rows these are.
+            "AT-KEY" if positionals.len() == 1 && target.is_package_value() => {
+                Some(Ok(Value::package(crate::symbol::wk::any())))
+            }
+            "EXISTS-KEY" if positionals.len() == 1 && target.is_package_value() => {
+                Some(Ok(Value::FALSE))
+            }
+            // A type object autovivifies.
+            "BIND-POS" | "BIND-KEY" if matches!(target.view(), ValueView::Package(_) | ValueView::Nil) => {
+                None
+            }
+            "BIND-POS" => Some(Err(RuntimeError::bind_lhs())),
+            "BIND-KEY" if positionals.len() == 2 => {
+                Some(Err(RuntimeError::bind(&refused_class_name(target))))
+            }
             "DELETE-KEY" | "EXISTS-KEY" if positionals.len() != 1 => no_candidate(),
             "AT-POS" | "EXISTS-POS" | "DELETE-POS" if positionals.len() > 1 => {
                 if matches!(target.view(), ValueView::Package(_) | ValueView::Nil) {
@@ -258,6 +294,12 @@ impl crate::runtime::Interpreter {
         {
             return None;
         }
+        // `Any.flat` and `Any.list` take no argument.
+        if matches!(method, "flat" | "list") && args.iter().any(|arg| !arg.is_string_pair_value()) {
+            return Some(Err(crate::runtime::methods_signature_errors::builtin_method_no_match(
+                target, method, args,
+            )));
+        }
         let list = Value::array(vec![target.clone()]);
         if method == "list" {
             return Some(Ok(list));
@@ -269,7 +311,7 @@ impl crate::runtime::Interpreter {
 /// The type a subscript refusal names `target` by: a `List` is named `List`,
 /// not `Array`, and a typed container with its parameter.
 // Cost: O(1) plus the length of the type's name.
-fn refused_class_name(target: &Value) -> String {
+pub(crate) fn refused_class_name(target: &Value) -> String {
     if let Some(name) = crate::runtime::utils::message_container_name(target) {
         return name;
     }

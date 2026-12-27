@@ -66,8 +66,12 @@ impl Interpreter {
                     result.extend(exception_attribute_objects());
                 }
                 if let Some(cd) = self.types.registry().classes.get(cn) {
+                    // Every class of a hierarchy has its own attribute of a
+                    // name; the catalogue's Pod classes repeat what they
+                    // inherit to give the order.
+                    let repeats = cn.starts_with("Pod::");
                     for attr in &cd.attributes {
-                        if seen_names.insert((attr.name.clone(), attr.sigil)) {
+                        if seen_names.insert((attr.name.clone(), attr.sigil)) || !repeats {
                             result.push(self.make_attribute_object(attr, cn));
                         }
                     }
@@ -388,6 +392,7 @@ impl Interpreter {
                     id: crate::value::next_instance_id(),
                     is_direct_code: false,
                     is_rebuilt: false,
+                    loop_label: None,
                     empty_sig: false,
                     is_bare_block: false,
                     compiled_code,
@@ -656,7 +661,8 @@ impl Interpreter {
             // `has $.x does Foo` — record the role so construction mixes it into
             // the attribute's value (its container does the role). Not a
             // `trait_mod:<does>` dispatch.
-            if kind == "does" {
+            let does = kind == "does";
+            if does && !self.has_trait_mod_handler(crate::ast::var_does::HANDLER) {
                 // A `my role` is registered under its declaration-site storage
                 // name (ADR-0047, #9894); resolve the spelling here, where the
                 // declaring scope's env binding is still visible.
@@ -897,6 +903,16 @@ impl Interpreter {
                 // real error and still propagates.
                 match call_result {
                     Ok(_) => continue,
+                    // CORE mixes the role into the attribute's container.
+                    Err(err) if does && Self::is_trait_mod_no_candidate(&err) => {
+                        let mut args = args.into_iter();
+                        let (attribute, role) = (args.next(), args.next());
+                        self.apply_trait_mod_does(
+                            attribute.unwrap_or(Value::NIL),
+                            role.unwrap_or(Value::NIL),
+                        )?;
+                        continue;
+                    }
                     Err(err) if Self::is_trait_mod_no_candidate(&err) => {}
                     Err(err) => return Err(err),
                 }

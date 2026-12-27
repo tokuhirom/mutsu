@@ -17,17 +17,21 @@ use crate::token_kind::TokenKind;
 const TARGET: &str = "__mutsu_assign_op_target";
 const SOURCE: &str = "__mutsu_assign_op_source";
 
+/// The operator of the routine name `name` (`+=` of `infix:<+=>`).
+// Cost: O(k), k = length of `name`.
+fn infix_symbol(name: &str) -> Option<&str> {
+    let quoted = name.strip_prefix("infix:")?;
+    match quoted.strip_prefix('<') {
+        Some(rest) => rest.strip_suffix('>'),
+        None => quoted.strip_prefix('«')?.strip_suffix('»'),
+    }
+}
+
 /// The operator under the `=` of the routine name `name` (`+` of
 /// `infix:<+=>`), when it is an assignment operator.
 // Cost: O(k), k = length of `name`.
 fn assigned_operator(name: &str) -> Option<&str> {
-    let op = name
-        .strip_prefix("infix:")
-        .and_then(|quoted| match quoted.strip_prefix('<') {
-            Some(rest) => rest.strip_suffix('>'),
-            None => quoted.strip_prefix('«')?.strip_suffix('»'),
-        })?;
-    crate::rakuast::hyper_assign::assignment_metaop_base(op)
+    crate::rakuast::hyper_assign::assignment_metaop_base(infix_symbol(name)?)
 }
 
 /// `base` without its reversing `R`s, and whether they swap the operands.
@@ -98,9 +102,16 @@ impl Compiler {
     // Cost: O(k), k = length of `name`, for any other name.
     pub(super) fn derived_assign_operator<'n>(&self, name: &'n str) -> Option<&'n str> {
         let base = self.ascii_operator(assigned_operator(name)?);
+        // `infix:<⚛+=>` is a core routine; there is no `infix:<⚛+>`.
+        let written = infix_symbol(name);
+        if written.is_some_and(mutsu_syntax::core_infix_names::rakudo_declares_infix) {
+            return None;
+        }
         let forward = unreversed(base).0;
         if CompoundAssignOp::from_op_name(forward).is_none()
             && !mutsu_syntax::core_infix_names::rakudo_declares_infix(forward)
+            // `infix:<xy=>` of a declared `infix:<xy>`.
+            && !self.fold_ctx.saw_operator_decl()
         {
             return None;
         }

@@ -277,12 +277,13 @@ pub(crate) fn sum(target: &Value, args: &[Value]) -> Option<Result<Value, Runtim
                 );
                 return Some(result);
             }
-            Some(
-                items
-                    .iter()
-                    .cloned()
-                    .try_fold(Value::int(0), crate::builtins::arith_add),
-            )
+            Some(items.iter().cloned().try_fold(Value::int(0), |sum, item| {
+                // `"a" but 3` adds its own text, which is no number.
+                if matches!(item.view(), ValueView::Mixin(..)) {
+                    crate::runtime::utils::check_str_numeric(&item)?;
+                }
+                crate::builtins::arith_add(sum, item)
+            }))
         }
         // An Int range's sum is closed-form; an end of `i64::MAX` is `*`/`Inf`.
         ValueView::Range(a, b) => Some(Ok(int_range_sum(Some(a), Some(b), b))),
@@ -342,6 +343,12 @@ pub(crate) fn permutations(target: &Value, args: &[Value]) -> Option<Result<Valu
     if !args.is_empty() {
         return None;
     }
+    if let Some(err) = crate::runtime::type_object_refusal::undefined_list_call(
+        target,
+        crate::sym!("permutations"),
+    ) {
+        return Some(Err(err));
+    }
     // A lazy or infinite receiver has no end to enumerate (`X::Cannot::Lazy`).
     if let Some(err) = super::super::lazy_refusal_error("permutations", target) {
         return Some(Err(err));
@@ -368,6 +375,12 @@ pub(crate) fn permutations(target: &Value, args: &[Value]) -> Option<Result<Valu
 pub(crate) fn combinations(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     if !args.is_empty() {
         return None;
+    }
+    if let Some(err) = crate::runtime::type_object_refusal::undefined_list_call(
+        target,
+        crate::sym!("combinations"),
+    ) {
+        return Some(Err(err));
     }
     // A lazy or infinite receiver has no end to enumerate (`X::Cannot::Lazy`).
     if let Some(err) = super::super::lazy_refusal_error("combinations", target) {
@@ -400,6 +413,12 @@ pub(crate) fn combinations_of(
     let [arg] = args else {
         return None;
     };
+    if let Some(err) = crate::runtime::type_object_refusal::undefined_list_call(
+        target,
+        crate::sym!("combinations"),
+    ) {
+        return Some(Err(err));
+    }
     // A `$k` read out of a variable is an itemized Range or Int.
     let arg = arg.descalarize();
     // `self.list.combinations` counts the list first: a lazy one throws

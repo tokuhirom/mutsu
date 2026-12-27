@@ -21,9 +21,11 @@ impl Interpreter {
         let line = i64::from(self.current_source_line().unwrap_or(0));
         // The check of an `is default(...)` value belongs to the declaration;
         // no `BEGIN` of the program raised it.
-        if Self::is_default_type_refusal(&inner)
-            || missing_operator(&inner).is_some_and(|name| !self.begin_time_hides(name))
-        {
+        if Self::is_default_type_refusal(&inner) {
+            let source = crate::unit_source_text::innermost_source();
+            return crate::runtime::type_name_place::place_type_name(inner, source.as_deref());
+        }
+        if missing_operator(&inner).is_some_and(|name| !self.begin_time_hides(name)) {
             return inner;
         }
         if let Some(early) = &self.control.early_routine_use {
@@ -32,7 +34,7 @@ impl Interpreter {
             if callee.as_deref() == Some(early.name.as_str())
                 || early.as_value && inner.message == early_error.message
             {
-                return early_error;
+                return early.error(crate::unit_source_text::innermost_source().as_deref());
             }
         }
         let inner = match undeclared_callee(&inner) {
@@ -54,27 +56,36 @@ impl Interpreter {
             exception = mixed;
             type_name.push_str("+{X::Comp}");
         }
-        let use_case = format!("evaluating a {phaser}");
-        let mut attrs = ValueMap::default();
-        attrs.insert(
-            "message".to_string(),
-            Value::str(format!(
-                "An exception {type_name} occurred while {use_case}:\n{message}"
-            )),
-        );
-        attrs.insert("exception".to_string(), exception);
-        attrs.insert("use-case".to_string(), Value::str(use_case));
-        attrs.insert("line".to_string(), Value::int(line));
-        attrs.insert("is-compile-time".to_string(), Value::TRUE);
-        if let Some(file) = self.current_source_file() {
-            attrs.insert("filename".to_string(), Value::str(file));
-        }
-        let mut error = RuntimeError::typed("X::Comp::BeginTime", attrs);
-        error.set_code(Some(RuntimeErrorCode::ParseGeneric));
-        if line > 0 {
-            error.set_line(Some(line as usize));
+        let file = self.current_source_file();
+        let mut error = begin_time_exception(exception, &type_name, phaser, &message, line, file);
+        if let Some(source) = crate::unit_source_text::innermost_source() {
+            crate::runtime::type_name_place::place_begin_time(&mut error, &source);
         }
         error
+    }
+
+    /// The error for the `BEGIN`-time region of `code` that starts at `start`
+    /// when it reads a `&name` no routine has yet: rakudo looks the routine up
+    /// as it compiles the region, so nothing of it runs.
+    // Cost: O(1) in a unit without such a use, else O(c), c = ops of the region
+    // and of the closures of `code`.
+    pub(super) fn early_value_error(
+        &self,
+        code: &CompiledCode,
+        start: usize,
+    ) -> Option<RuntimeError> {
+        let early = self.control.early_routine_use.as_ref()?;
+        if !early.is_initializer_value() {
+            return None;
+        }
+        let region = code.ops.get(start..)?;
+        let end = region
+            .iter()
+            .position(|op| matches!(op, OpCode::CheckPhaserEnd))?;
+        region[..end]
+            .iter()
+            .any(|op| reads_code_var(code, op, &early.name))
+            .then(|| early.error(crate::unit_source_text::innermost_source().as_deref()))
     }
 
     /// `err` of a class declaration: rakudo composes the class while it
@@ -100,7 +111,15 @@ impl Interpreter {
             }
             return crate::runtime::type_name_place::place_type_name(err, source.as_deref());
         }
-        if !class_name.starts_with("X::Role::") && class_name != "X::Comp::AdHoc" {
+        if !class_name.starts_with("X::Role::")
+            && ![
+                "X::Comp::AdHoc",
+                "X::Inheritance::Unsupported",
+                "X::Composition::NotComposable",
+                "X::TypeCheck::Attribute::Default",
+            ]
+            .contains(&class_name)
+        {
             return err;
         }
         err.set_code(Some(RuntimeErrorCode::ParseGeneric));
@@ -110,15 +129,43 @@ impl Interpreter {
             err.set_line(Some(line as usize));
         }
         let shown = crate::value::user_facing_type_name(class);
+        let err = crate::runtime::type_name_place::place_type_name(err, source.as_deref());
+        let err =
+            crate::runtime::type_name_place::place_composed_class(err, &shown, source.as_deref());
+        self.as_compile_error(err, &exception)
+    }
+
+    /// `err`, which left the values of an enum: rakudo computes them while it
+    /// compiles the declaration, so it is a compile error at the `enum`.
+    // Cost: O(s) plus a mixin, s = length of the unit's source.
+    pub(super) fn enum_error_at_compile_time(&mut self, mut err: RuntimeError) -> RuntimeError {
+        if err.column().is_some() || err.control.is_some() {
+            return err;
+        }
+        let exception = err.exception_value_with_backtrace(|| None);
+        err.exception = Some(Box::new(exception.clone()));
+        err.set_code(Some(RuntimeErrorCode::ParseGeneric));
+        // The value's own position is not the declaration's.
+        err.set_line(self.current_source_line().map(|line| line as usize));
+        if let Some(source) = crate::unit_source_text::innermost_source() {
+            // Behind an unknown role's name, or at the declaration.
+            err = crate::runtime::type_name_place::place_type_name(err, Some(&source));
+            crate::runtime::type_name_place::place_word(&mut err, &source, &["enum"]);
+        }
+        self.as_compile_error(err, &exception)
+    }
+
+    /// `err`, the refusal `exception` of a declaration, as the error of a
+    /// compilation: it does `X::Comp` and names the unit.
+    // Cost: O(c) plus a mixin, c = classes in the exception's MRO.
+    fn as_compile_error(&mut self, err: RuntimeError, exception: &Value) -> RuntimeError {
         // The unit is named as its `$?FILE` spells it (`EVAL_0`).
-        let mut err = self.name_check_time_unit(
-            crate::runtime::type_name_place::place_composed_class(err, &shown, source.as_deref()),
-        );
-        if let Some(mixed) = self.with_comp_role(&exception) {
+        let mut err = self.name_check_time_unit(err);
+        if let Some(mixed) = self.with_comp_role(exception) {
             // The mixin initializes the role's own attributes: the position is
             // stored on them again.
             let file = self.env().get("?FILE").cloned();
-            if let Err(failed) = self.stamp_comp_exception(&exception, &mixed, file.as_ref()) {
+            if let Err(failed) = self.stamp_comp_exception(exception, &mixed, file.as_ref()) {
                 return failed;
             }
             err.exception = Some(Box::new(mixed));
@@ -144,4 +191,53 @@ impl Interpreter {
                 .type_matches_value_checked("X::Comp", exception)
                 .unwrap_or(false)
     }
+}
+
+/// Whether `op` of `code` reads the routine `name` as a value, or makes a
+/// closure that does.
+// Cost: O(1), for a closure O(c), c = its ops and those of its closures.
+fn reads_code_var(code: &CompiledCode, op: &OpCode, name: &str) -> bool {
+    match op {
+        OpCode::GetCodeVar(name_idx)
+        | OpCode::GetCodeVarLocal { name_idx, .. }
+        | OpCode::CallOnCodeVar { name_idx, .. } => {
+            code.constants
+                .get(*name_idx as usize)
+                .and_then(Value::as_str)
+                == Some(name)
+        }
+        _ => CompiledCode::op_closure_code_idxs(op)
+            .filter_map(|idx| code.closure_compiled_codes.get(idx as usize))
+            .any(|nested| nested.ops.iter().any(|op| reads_code_var(nested, op, name))),
+    }
+}
+
+/// `X::Comp::BeginTime` for `exception`, of the type shown as `type_name`,
+/// which left the region `phaser` at `line`.
+// Cost: O(m), m = length of `message`.
+pub(crate) fn begin_time_exception(
+    exception: Value,
+    type_name: &str,
+    phaser: &str,
+    message: &str,
+    line: i64,
+    file: Option<String>,
+) -> RuntimeError {
+    let use_case = format!("evaluating a {phaser}");
+    let text = format!("An exception {type_name} occurred while {use_case}:\n{message}");
+    let mut attrs = ValueMap::default();
+    attrs.insert("message".to_string(), Value::str(text));
+    attrs.insert("exception".to_string(), exception);
+    attrs.insert("use-case".to_string(), Value::str(use_case));
+    attrs.insert("line".to_string(), Value::int(line));
+    attrs.insert("is-compile-time".to_string(), Value::TRUE);
+    if let Some(file) = file {
+        attrs.insert("filename".to_string(), Value::str(file));
+    }
+    let mut error = RuntimeError::typed("X::Comp::BeginTime", attrs);
+    error.set_code(Some(RuntimeErrorCode::ParseGeneric));
+    if line > 0 {
+        error.set_line(Some(line as usize));
+    }
+    error
 }

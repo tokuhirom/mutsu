@@ -150,6 +150,26 @@ fn join(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer 
             args.len() + 1
         ))));
     }
+    if let Some(err) =
+        crate::runtime::type_object_refusal::undefined_list_call(t, crate::sym!("join"))
+    {
+        return Some(Err(err));
+    }
+    // A class derived from `List` inherits `List.join`, for its instances.
+    if let ValueView::Package(name) = t.view()
+        && i.types
+            .class_mro(name.as_str())
+            .contains(&crate::sym!("List"))
+    {
+        return Some(Err(RuntimeError::parameter_invalid_concreteness(
+            "List",
+            &crate::value::user_facing_type_name(name.as_str()),
+            "join",
+            "self",
+            true,
+            true,
+        )));
+    }
     i.dispatch_join_method(t.clone(), args.to_vec())
 }
 

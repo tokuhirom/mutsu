@@ -5,7 +5,7 @@ use super::super::parse_statement_modifier;
 use super::super::{ident, keyword};
 use super::helpers::register_term_symbol_from_decl_name;
 use super::parse_decl_type_constraint;
-use super::refused_variable::{conflicting_type, refuse_listed_twigil};
+use super::refused_variable::{conflicting_type, refuse_listed_twigil, refuse_native_hash};
 use crate::ast::parsed::ParsedStmt;
 use crate::ast::{Expr, ParamDef, ParamTarget, Stmt};
 use crate::parser::stmt::sub::param_validate::refuse_optional_rw;
@@ -39,6 +39,31 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
     type_constraint: Option<String>,
     statement: bool,
 ) -> PResult<'_, Stmt> {
+    let documented = crate::parser::decl_doc::active().then(|| type_constraint.clone());
+    let (rest, stmt) = destructuring_decl(input, is_state, is_our, type_constraint, statement)?;
+    // The signature reader notes each variable as the parameter it is.
+    if let Some(list_type) = documented
+        && let Ok((list_end, _)) = general_group(input)
+    {
+        let bound = list_end.starts_with(":=") || list_end.starts_with("::=");
+        crate::parser::decl_doc::note_declared_list(
+            input,
+            list_end,
+            rest,
+            list_type.as_deref(),
+            bound,
+        );
+    }
+    Ok((rest, stmt))
+}
+
+fn destructuring_decl(
+    input: &str,
+    is_state: bool,
+    is_our: bool,
+    type_constraint: Option<String>,
+    statement: bool,
+) -> PResult<'_, Stmt> {
     let scope = match (is_state, is_our) {
         (true, _) => "state",
         (_, true) => "our",
@@ -52,7 +77,9 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
             // (`my (**@a) = 1`, `my (:$a!) = 1`, `my (Pair $p (:$key)) = 1`,
             // #22962): read it with the routine signature parser.
             Err(err) if !err.is_fatal() => {
-                let (rest, (group, written)) = general_group(input).map_err(|_| err)?;
+                let (rest, (group, written)) = general_group(input)
+                    .map_err(|_| malformed_member(input, scope).unwrap_or(err))?;
+                crate::parser::stmt::sub::register_body_type_captures(&written);
                 for param in written.iter().filter(|param| param.named) {
                     refuse_optional_rw(param)?;
                 }
@@ -162,8 +189,9 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
     }
 
     // `my ($v, $w) of Int`: the group's type, as `my Int ($v, $w)`.
-    // `does ROLE` and `will PHASE { }` are read and dropped (#22962).
-    // TODO: apply `does`/`will` to each declared variable as rakudo does.
+    // `will PHASE { }` is read and dropped (#22962), and so is a `does ROLE`
+    // no handler of the program's own takes.
+    // TODO: apply both to each declared variable as rakudo does.
     let mut type_constraint = type_constraint;
     loop {
         if let Some(r) = keyword("of", rest)
@@ -174,9 +202,16 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
             rest = ws(r)?.0;
         } else if let Some(r) = keyword("does", rest)
             && let Ok((r, _)) = ws1(r)
-            && let Some((r, _)) = parse_decl_type_constraint(r)
+            && let Some((after, _)) = parse_decl_type_constraint(r)
         {
-            rest = ws(r)?.0;
+            if crate::parser::stmt::simple::has_trait_handler(crate::ast::var_does::HANDLER) {
+                let written = &r[..r.len() - after.len()];
+                let (_, role) = crate::parser::expr::structural_operand(written)?;
+                group_traits
+                    .custom
+                    .push(crate::ast::routine_trait::does_entry(written, role));
+            }
+            rest = ws(after)?.0;
         } else if let Some((r, block)) =
             crate::parser::stmt::will_complain::clause(rest, "a variable")?
         {
@@ -243,7 +278,8 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
         return Err(PError::fatal_with_exception(
             "Term definition requires an initializer".to_string(),
             Box::new(ex),
-        ));
+        )
+        .or_at(input));
     }
     // No assignment. A loose word-logical (`my ($a, $b) andthen ...`) binds
     // looser than the declaration, with the declared variables, as a list, as
@@ -491,10 +527,14 @@ fn written_group<'a>(
     // present `vars.len()` no longer counts the declared positionals.
     let mut has_nested_group = false;
     let mut r = rest;
+    // The `@!` and `&!` so far, which declare no name.
+    let mut unnamed: Vec<&str> = Vec::new();
     loop {
         if r.starts_with(')') {
             break;
         }
+
+        elements::leave_type_capture(r)?;
 
         // Nested group: `my (\d, (\e, \f)) = ...`. Raku binds the corresponding
         // RHS element by recursively destructuring it; we flatten the inner
@@ -529,7 +569,7 @@ fn written_group<'a>(
 
         // Try to parse a type constraint before the variable (e.g. `Foo $d`)
         let mut per_var_type_constraint = None;
-        if elements::sigilless_or_type_capture(r).is_none()
+        if !r.starts_with('\\')
             && let Some((after_tc, tc)) = parse_decl_type_constraint(r)
         {
             let (after_tc_ws, _) = ws(after_tc)?;
@@ -614,9 +654,10 @@ fn written_group<'a>(
         }
 
         // Sigilless variable: \c or \name
-        if let Some(after_backslash) = elements::sigilless_or_type_capture(r) {
+        if let Some(after_backslash) = r.strip_prefix('\\') {
             let (r2, name) = ident(after_backslash)?;
             register_term_symbol_from_decl_name(&name);
+            crate::parser::stmt::simple::note_run_time_term(&name);
             let (r2, _) = ws(r2)?;
             // Parse optional where constraint
             let (r2, where_constraint) = if let Some(r3) = keyword("where", r2) {
@@ -685,8 +726,25 @@ fn written_group<'a>(
                 err
             })?;
             refuse_listed_twigil(r, scope)?;
+            if let Some(symbol) = crate::parser::stmt::error_variable(r) {
+                let after = &r[symbol.len()..];
+                if unnamed.contains(&symbol) {
+                    return Err(crate::parser::stmt::sub::redeclared_variable(symbol, after));
+                }
+                unnamed.push(symbol);
+            }
+            crate::parser::useless_has::note_accessor(r);
+            refuse_native_hash(
+                r,
+                per_var_type_constraint
+                    .as_deref()
+                    .or(type_constraint.as_deref()),
+            )?;
             let (r2, n) = match crate::parser::stmt::unnameable_variable(r) {
                 Some((after, name)) => (after, name.to_string()),
+                None if crate::parser::stmt::error_variable(r) == Some("&!") => {
+                    (&r[2..], "__ANON_CODE__".to_string())
+                }
                 None => crate::parser::stmt::lexical_var_name(r)?,
             };
             if r2.starts_with('(') {
@@ -766,6 +824,30 @@ fn written_group<'a>(
     let (rest, _) = parse_char(r, ')')?;
     let (rest, _) = ws(rest)?;
     Ok((rest, (vars, group_shape, has_nested_group)))
+}
+
+/// The error for a list no reader takes because of something in it
+/// (`my ($a, -> $x)`). One that starts with no parameter at all is no list of
+/// the declarator `scope` (`my (-> $x)`).
+// Cost: O(n), n = length of the list.
+fn malformed_member(list: &str, scope: &str) -> Option<PError> {
+    use crate::parser::parse_result::MISSING_BLOCK;
+    let (inner, _) = ws(list.strip_prefix('(')?).ok()?;
+    let Some(mistake) = crate::parser::stmt::sub::signature_mistake(inner) else {
+        // `my ($x -)`: the parameters end before the list does.
+        let (rest, _) = crate::parser::stmt::parse_param_list_pub(inner).ok()?;
+        return (!rest.is_empty() && !rest.starts_with(')') && !rest.starts_with("-->"))
+            .then(|| PError::malformed("parameter", rest));
+    };
+    let no_parameter = mistake
+        .messages
+        .iter()
+        .any(|message| message.contains(MISSING_BLOCK));
+    Some(if no_parameter {
+        PError::malformed(scope, list)
+    } else {
+        mistake
+    })
 }
 
 /// A declarator list read as a routine signature (`my (**@a)`, `my (|c)`,
@@ -857,11 +939,12 @@ fn general_var(param: &ParamDef) -> DestructureVar {
         is_slurpy: takes_rest && param.slurpy && !param.double_slurpy && !param.onearg,
         is_optional: param.optional_marker,
         is_named: param.named && name.is_some(),
-        name: name.unwrap_or_else(|| "__ANON_STATE#".to_string()),
         default: None,
         per_var_type_constraint: param.type_constraint.clone(),
         where_constraint: param.where_constraint.as_deref().cloned(),
-        sigilless: param.sigilless,
+        // A bare `+` declares nothing.
+        sigilless: param.sigilless && name.is_some(),
+        name: name.unwrap_or_else(|| "__ANON_STATE#".to_string()),
         literal_value: param.literal_value.clone().map(Expr::Literal),
         param_trait: None,
         container_default: None,
@@ -878,7 +961,7 @@ fn general_var_name(param: &crate::ast::ParamDef) -> Option<String> {
     // An anonymous parameter (`[$a, $b]` is named `@`) declares nothing.
     let bare = name.trim_start_matches(['$', '@', '%', '&']);
     if bare.is_empty()
-        || name.starts_with("__")
+        || bare.starts_with("__")
         || !bare.starts_with(crate::parser::helpers::is_raku_identifier_start)
     {
         return None;

@@ -43,6 +43,14 @@ outlier, left out):
 
 ### D1. Move the text once, from a helper thread, 0.3 s after start
 
+(Amended on 2026-12-27, #19197: the interpreter now runs on the process's first thread, so there is
+no idle thread to wait on. The helper starts at the first slow step, a native compilation or a cycle
+collection, that ends later than 30 ms after start (`mutsu_core::long_run`), and sleeps for the rest
+of the 0.3 s. A program shorter than that starts no thread. Memory: a program that never takes such
+a step, for example one that only sleeps or waits for input, no longer pays the 32 MiB of section 3,
+and does not gain either. A program that spreads its time over many modules, the case this ADR is
+for, compiles and collects all the time.)
+
 A detached OS thread sleeps 300 ms, then:
 
 1. maps an anonymous region aligned to 2 MiB, asks for huge pages (`MADV_HUGEPAGE`), and copies
@@ -99,7 +107,7 @@ seconds, peak memory in MB):
 ### D3. When it does nothing
 
 - Not Linux on x86_64 (aarch64 can follow once it is measured there), or a wasm or library build:
-  only the `mutsu` binary's `main` starts the thread, because a host program's text is not ours.
+  only the `mutsu` binary's `main` asks for the move, because a host program's text is not ours.
 - `/sys/kernel/mm/transparent_hugepage/enabled` is `never`: small pages would cost memory for
   nothing.
 - Less than 2 GiB of memory is available: the smaller of `MemAvailable` and what is left under every

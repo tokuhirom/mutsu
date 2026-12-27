@@ -201,9 +201,18 @@ fn our_stash_key(stmt: &Stmt) -> Option<String> {
 }
 
 /// Add `found` to a scope's `declared`; a redeclaration is a new variable.
+/// `$c` and the constant `c` have one entry, which is the variable's: a
+/// `BEGIN` stores into it, and finds the constant without one.
 // Cost: O(d * f), d = variables declared so far, f = those in `found`.
 fn merge_declared(declared: &mut Vec<(String, DeclReach)>, found: Vec<(String, DeclReach)>) {
     for (name, reach) in found {
+        let beside_variable = matches!(reach, DeclReach::Constant(_))
+            && declared
+                .iter()
+                .any(|(known, held)| *known == name && !matches!(held, DeclReach::Constant(_)));
+        if beside_variable {
+            continue;
+        }
         declared.retain(|(known, _)| *known != name);
         declared.push((name, reach));
     }

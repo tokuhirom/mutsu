@@ -104,13 +104,8 @@ impl Interpreter {
         {
             return None;
         }
-        if data
-            .env
-            .get_sym(crate::symbol::well_known::lookup_candidate_idx())
-            .is_some()
-        {
-            return None;
-        }
+        // (First of the probes: an ordinary block has no callable type, and the
+        // others are not made.)
         match data
             .env
             .get_sym(crate::symbol::well_known::callable_type())
@@ -118,6 +113,13 @@ impl Interpreter {
         {
             Some(ValueView::Str(t)) if t.as_str() == "Method" || t.as_str() == "Submethod" => {}
             _ => return None,
+        }
+        if data
+            .env
+            .get_sym(crate::symbol::well_known::lookup_candidate_idx())
+            .is_some()
+        {
+            return None;
         }
         data.env
             .get_sym(crate::symbol::well_known::lookup_class())?;
@@ -1124,6 +1126,10 @@ impl Interpreter {
                 data.env.get_sym(crate::sym!("__mutsu_compose_left")).cloned(),
                 data.env.get_sym(crate::sym!("__mutsu_compose_right")).cloned(),
             ) {
+                // `Variable.willdo(&left)`.
+                if let Some(held) = self.willdo_operand(&right) {
+                    return self.call_sub_value(left, vec![held]);
+                }
                 let right_result = self.call_sub_value(right, call_args)?;
                 // ADR-0058: `composed_result_to_args` spreads a `Seq` result
                 // into the left callable's arguments by reading its elements

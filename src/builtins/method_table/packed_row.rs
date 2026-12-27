@@ -5,25 +5,66 @@
 //! pointer is a relocation the dynamic loader writes at start-up, and the
 //! table's ~3,800 rows (plus [`super::table_const::ALL`]'s pointer to each)
 //! were the largest share of mutsu's start-up relocations. The table now
-//! keeps each row by value, its owner and name as indices into the sorted
-//! name tables the index already builds; only the handler's function
-//! pointer, and a non-empty `named` list, still need the loader. The family
-//! statics are read only by compile-time evaluation, so they leave the
-//! binary.
+//! keeps each row by value and without a pointer: its owner, name and named
+//! arguments are indices into packed string tables, and its handler is an
+//! index into the table of its kind ([`HandlerKind`]). So only the function
+//! pointers themselves need the loader, next to each other in 8 bytes each
+//! (#19197). The family statics are read only by compile-time evaluation, so
+//! they leave the binary.
 
 use super::row::{Handler, MethodRow, RowFlags};
-use super::table_const::{NAMES, OWNER_NAMES};
+use super::table_const::{
+    FRAME_FNS, INTERP_FNS, MUT_FNS, NAMED_FNS, NAMED_KEYS, NAMES, NARROW_FNS, OWNER_NAMES,
+    PURE_FIRST_FNS, PURE_FNS, U,
+};
 use crate::value::{RuntimeError, Value};
+use std::sync::atomic::{AtomicU16, Ordering};
+
+/// Which variant of [`Handler`] a row's handler is, and so which table of
+/// function pointers holds it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub(super) enum HandlerKind {
+    Pure,
+    Narrow,
+    Named,
+    Interp,
+    InterpPureFirst,
+    Mut,
+    Frame,
+}
+
+impl HandlerKind {
+    /// The number of kinds.
+    pub(super) const COUNT: usize = 7;
+
+    // Cost: O(1).
+    pub(super) const fn of(handler: &Handler) -> Self {
+        match handler {
+            Handler::Pure(_) => HandlerKind::Pure,
+            Handler::Narrow(_) => HandlerKind::Narrow,
+            Handler::Named(_) => HandlerKind::Named,
+            Handler::Interp(_) => HandlerKind::Interp,
+            Handler::InterpPureFirst(..) => HandlerKind::InterpPureFirst,
+            Handler::Mut(_) => HandlerKind::Mut,
+            Handler::Frame(..) => HandlerKind::Frame,
+        }
+    }
+}
 
 /// One built-in method, as [`super::row()`] hands it out.
 #[derive(Clone, Copy)]
 pub(crate) struct PackedRow {
     /// The number of positional arguments the row takes.
     pub(crate) arity: u8,
-    pub(crate) handler: Handler,
+    kind: HandlerKind,
+    /// The handler's index in the table of its kind.
+    slot: u16,
     pub(crate) flags: RowFlags,
-    /// The named arguments the row binds ([`MethodRow::named`]).
-    pub(crate) named: &'static [&'static str],
+    /// Where the row's named arguments start in [`NAMED_KEYS`].
+    named_start: u16,
+    /// How many it binds.
+    named_len: u16,
     /// The row's index in [`NAMES`].
     name: u16,
     /// The row's index in [`OWNER_NAMES`].
@@ -32,17 +73,84 @@ pub(crate) struct PackedRow {
 
 impl PackedRow {
     /// `row` with its name and owner at `name` and `owner` of the sorted
-    /// tables.
+    /// tables, its handler at `slot` of the table of its kind and its named
+    /// arguments from `named_start` on in [`NAMED_KEYS`].
     // Cost: O(1); compile time only.
-    pub(super) const fn pack(row: &MethodRow, name: u16, owner: u16) -> Self {
+    pub(super) const fn pack(
+        row: &MethodRow,
+        name: u16,
+        owner: u16,
+        slot: u16,
+        named_start: u16,
+    ) -> Self {
         PackedRow {
             arity: row.arity,
-            handler: row.handler,
+            kind: HandlerKind::of(&row.handler),
+            slot,
             flags: row.flags,
-            named: row.named,
+            named_start,
+            named_len: row.named.len() as u16,
             name,
             owner,
         }
+    }
+
+    /// The method's implementation.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) fn handler(&self) -> Handler {
+        let slot = usize::from(self.slot);
+        match self.kind {
+            HandlerKind::Pure => Handler::Pure(PURE_FNS[slot]),
+            HandlerKind::Narrow => Handler::Narrow(NARROW_FNS[slot]),
+            HandlerKind::Named => Handler::Named(NAMED_FNS[slot]),
+            HandlerKind::Interp => Handler::Interp(INTERP_FNS[slot]),
+            HandlerKind::InterpPureFirst => {
+                let (pure, interp) = PURE_FIRST_FNS[slot];
+                Handler::InterpPureFirst(pure, interp)
+            }
+            HandlerKind::Mut => Handler::Mut(MUT_FNS[slot]),
+            HandlerKind::Frame => {
+                let (frame, interp) = FRAME_FNS[slot];
+                Handler::Frame(frame, interp)
+            }
+        }
+    }
+
+    /// Whether the row's handler can be run without an interpreter.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) const fn is_pure(&self) -> bool {
+        matches!(
+            self.kind,
+            HandlerKind::Pure | HandlerKind::Narrow | HandlerKind::Named
+        )
+    }
+
+    /// Whether the row's handler may need an interpreter to answer (a
+    /// [`Handler::InterpPureFirst`] whose pure half declines does).
+    // Cost: O(1).
+    #[inline]
+    pub(crate) const fn needs_interp(&self) -> bool {
+        matches!(
+            self.kind,
+            HandlerKind::Interp | HandlerKind::InterpPureFirst | HandlerKind::Frame
+        )
+    }
+
+    /// The named arguments the row binds ([`MethodRow::named`]).
+    // Cost: O(1), and O(1) per name.
+    #[inline]
+    pub(crate) fn named(&self) -> impl Iterator<Item = &'static str> {
+        let start = usize::from(self.named_start);
+        (start..start + usize::from(self.named_len)).map(|i| NAMED_KEYS.get(i))
+    }
+
+    /// Whether the row binds any named argument.
+    // Cost: O(1).
+    #[inline]
+    pub(crate) const fn binds_named(&self) -> bool {
+        self.named_len != 0
     }
 
     /// The method's name.
@@ -112,47 +220,54 @@ impl PackedRow {
 /// What a row's method name alone says about calling it: the per-call
 /// questions `dispatch::call` and the built-in site arm used to answer by
 /// comparing the name against fixed lists on every call (#14633). The bits are
-/// computed once per entry of [`NAMES`], from the very predicates that own the
+/// computed once per name, from the very predicates that own the
 /// lists, so the two cannot drift.
 pub(crate) mod name_fact {
     /// [`crate::value::container_read::is_leaf_structure_read`].
-    pub(crate) const LEAF_READ: u8 = 1;
+    pub(crate) const LEAF_READ: u16 = 1;
     /// [`crate::value::container_read::is_element_sample_read`].
-    pub(crate) const SAMPLE_READ: u8 = 1 << 1;
+    pub(crate) const SAMPLE_READ: u16 = 1 << 1;
     /// One of [`crate::builtins::method_table::ANY_VIA_ITERATOR`].
-    pub(crate) const VIA_ITERATOR: u8 = 1 << 2;
+    pub(crate) const VIA_ITERATOR: u16 = 1 << 2;
     /// [`crate::builtins::method_table::native_array_result::retypes`].
-    pub(crate) const RETYPES: u8 = 1 << 3;
+    pub(crate) const RETYPES: u16 = 1 << 3;
     /// [`crate::runtime::Interpreter::renders_receiver_elements`].
-    pub(crate) const RENDERS_ELEMENTS: u8 = 1 << 4;
+    pub(crate) const RENDERS_ELEMENTS: u16 = 1 << 4;
     /// The method is `VAR`.
-    pub(crate) const VAR: u8 = 1 << 5;
+    pub(crate) const VAR: u16 = 1 << 5;
     /// [`crate::runtime::proxy_store::computes_with_elements`].
-    pub(crate) const COMPUTES_ELEMENTS: u8 = 1 << 6;
+    pub(crate) const COMPUTES_ELEMENTS: u16 = 1 << 6;
     /// [`crate::runtime::count_argument::reads_counts`].
-    pub(crate) const READS_COUNTS: u8 = 1 << 7;
+    pub(crate) const READS_COUNTS: u16 = 1 << 7;
+    /// `Cool` reads the text of the receiver
+    /// ([`crate::builtins::method_table::reads_receiver_text`]).
+    pub(crate) const READS_TEXT: u16 = 1 << 8;
 }
 
 impl PackedRow {
     /// The [`name_fact`] bits of the row's method name.
-    // Cost: O(1) after the first call; that call is O(m), m = method names.
+    // Cost: O(1) after the first call for the name; that call is `facts_of`.
     #[inline]
-    pub(crate) fn name_facts(&self) -> u8 {
-        name_facts_table()[usize::from(self.name)]
+    pub(crate) fn name_facts(&self) -> u16 {
+        // Filled name by name: a short program asks about a few of the 1,600,
+        // and working all of them out took it as long as parsing (#19197). A
+        // lost race stores the same bits.
+        static FACTS: [AtomicU16; U] = [const { AtomicU16::new(0) }; U];
+        const KNOWN: u16 = 1 << 15;
+        let slot = &FACTS[usize::from(self.name)];
+        let facts = slot.load(Ordering::Relaxed);
+        if facts & KNOWN != 0 {
+            return facts & !KNOWN;
+        }
+        let facts = facts_of(self.name());
+        slot.store(facts | KNOWN, Ordering::Relaxed);
+        facts
     }
 }
 
-// Cost: O(1) after the first call; that call is O(m), m = method names.
-fn name_facts_table() -> &'static [u8] {
-    static FACTS: std::sync::OnceLock<Box<[u8]>> = std::sync::OnceLock::new();
-    FACTS.get_or_init(|| {
-        crate::runtime::count_argument::intern_count_readers();
-        (0..NAMES.len()).map(|i| facts_of(NAMES.get(i))).collect()
-    })
-}
-
 // Cost: O(1) (fixed lists).
-fn facts_of(name: &str) -> u8 {
+#[cold]
+fn facts_of(name: &str) -> u16 {
     use name_fact::*;
     let mut facts = 0;
     for (holds, bit) in [
@@ -176,9 +291,10 @@ fn facts_of(name: &str) -> u8 {
         ),
         (name == "VAR", VAR),
         (
-            crate::runtime::count_argument::name_reads_counts(name),
+            crate::runtime::count_argument::reads_counts(crate::symbol::Symbol::intern(name)),
             READS_COUNTS,
         ),
+        (super::reads_receiver_text(name), READS_TEXT),
     ] {
         if holds {
             facts |= bit;

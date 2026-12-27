@@ -235,6 +235,14 @@ pub(crate) fn at_pos_index(arg: &Value) -> Result<usize, Option<Result<Value, Ru
     }
 }
 
+/// The position `ASSIGN-POS` stores at for `index`: a `Str` or a `Rat` is read
+/// as its `Int`, as `AT-POS` reads it. `None` for a negative one and for a
+/// value that is no index.
+// Cost: O(d), d = chars of a `Str`; else O(1).
+pub(crate) fn assigned_position(index: &Value) -> Option<usize> {
+    crate::runtime::methods::pos_index(index).or_else(|| at_pos_index(index.descalarize()).ok())
+}
+
 /// Element `idx` of a Range or of a list, or `None` for any other receiver.
 // Cost: O(1) for a list or an unbounded range; O(e) for another range
 // (materialized), e = elements.
@@ -260,6 +268,12 @@ fn at_pos_interp(
     if !matches!(target.view(), ValueView::Array(..)) {
         return None;
     }
+    if let Some(failure) = args
+        .first()
+        .and_then(|index| crate::builtins::method_table::index_arg::no_position(target, index))
+    {
+        return Some(Ok(failure));
+    }
     interp.builtin_at_pos(target, args)
 }
 
@@ -274,6 +288,18 @@ pub(crate) fn at_pos(target: &Value, args: &[Value]) -> Option<Result<Value, Run
     ) {
         return Some(refused);
     }
+    // `<42>`: a value with something mixed in is a list of one, as it is without.
+    if let ValueView::Mixin(inner, _) = target.view()
+        && matches!(
+            inner.view(),
+            ValueView::Int(_) | ValueView::Num(_) | ValueView::Rat(..) | ValueView::Str(_)
+        )
+    {
+        return super::any_subscript::at_pos(target, args);
+    }
+    if let Some(failure) = crate::builtins::method_table::index_arg::no_position(target, &args[0]) {
+        return Some(Ok(failure));
+    }
     match at_pos_index(&args[0]) {
         Ok(idx) => at_pos_of(target, idx),
         Err(answer) => answer,
@@ -286,6 +312,9 @@ pub(crate) fn at_pos(target: &Value, args: &[Value]) -> Option<Result<Value, Run
 // Cost: O(1) for a list; O(e) for a range other than an unbounded one,
 // e = elements (counted by materializing).
 pub(crate) fn exists_pos(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+    if let Some(failure) = crate::builtins::method_table::index_arg::no_position(target, &args[0]) {
+        return Some(Ok(failure));
+    }
     let idx = match args[0].view() {
         ValueView::Int(i) => i,
         ValueView::Num(f) => f as i64,

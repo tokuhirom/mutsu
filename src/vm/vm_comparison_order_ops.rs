@@ -765,6 +765,7 @@ impl Interpreter {
         left: Value,
         right: Value,
     ) -> Result<Value, RuntimeError> {
+        self.refuse_outside_any("leg", &left, &right)?;
         let (left, right) = self.coerce_str_compare_operands(left, right)?;
         self.eval_binary_with_junctions(left, right, |_, l, r| {
             Ok(runtime::make_order(crate::builtins::str_prim::str_order(
@@ -954,6 +955,16 @@ impl Interpreter {
         {
             return Ok(Value::FALSE);
         }
+        // A type object operand (`$seq eqv Any`) is answered by the `:U`
+        // candidate without iterating the other side: the Seq stays usable.
+        // So is a plain scalar one, whose type differs (`$seq eqv 5`).
+        let answered_by_type =
+            |value: &Value| matches!(value.view(), ValueView::Package(_)) || value.is_scalar_leaf();
+        if answered_by_type(&left) && Self::is_unread_seq(&right)
+            || answered_by_type(&right) && Self::is_unread_seq(&left)
+        {
+            return Ok(Value::FALSE);
+        }
         // Both walks below run user code (a Proxy FETCH, an element's `eqv`)
         // over the operands, so a shared Array/Hash is compared as a snapshot
         // (ADR-0068 §20).
@@ -984,11 +995,6 @@ impl Interpreter {
         {
             return Ok(Value::TRUE);
         }
-        // A type object operand (`$seq eqv Any`) is answered by the `:U`
-        // candidate without iterating the other side: the Seq stays usable.
-        // So is a plain scalar one, whose type differs (`$seq eqv 5`).
-        let answered_by_type =
-            |value: &Value| matches!(value.view(), ValueView::Package(_)) || value.is_scalar_leaf();
         let (left, right) = if answered_by_type(&left) || answered_by_type(&right) {
             (left, right)
         } else {

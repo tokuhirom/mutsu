@@ -16,6 +16,7 @@ use crate::runtime::Interpreter;
 use crate::runtime::methods_signature_errors::{
     make_method_not_found_error, make_multi_no_match_error_detailed,
 };
+use crate::runtime::type_object_refusal::core_arity_refusal;
 use crate::symbol::Symbol;
 use crate::value::{RuntimeError, Value, ValueView};
 
@@ -516,6 +517,9 @@ impl Interpreter {
         if !target.is_package_value() {
             // `"9".IO.sqrt`: a path has `Cool`'s numeric methods.
             if is_io_path(target) && is_numeric_family(method) {
+                if let Some(err) = core_arity_refusal("IO::Path", method, args) {
+                    return Some(Err(err));
+                }
                 return Some(self.numify_defined_then_call(target, method, args));
             }
             return None;
@@ -533,6 +537,13 @@ impl Interpreter {
                 return None;
             }
             let (kind, type_name) = self.undefined_numeric_kind(target)?;
+            // An enum has its own `pred` and `succ`, for its members.
+            if matches!(method, "pred" | "succ")
+                && type_name != "Bool"
+                && self.is_enum_type_object(target)
+            {
+                return Some(Err(wants_defined(&type_name, &type_name, method)));
+            }
             return Some(match own_method(kind, &type_name, method)? {
                 Undefined::Refuse(err) => Err(err),
                 Undefined::Itself => Ok(target.clone()),
@@ -544,6 +555,14 @@ impl Interpreter {
             return None;
         }
         let (kind, type_name) = self.undefined_numeric_kind(target)?;
+        let core_type = if self.is_enum_type_object(target) {
+            "Int"
+        } else {
+            &type_name
+        };
+        if let Some(err) = core_arity_refusal(core_type, method, args) {
+            return Some(Err(err));
+        }
         let profile = self.format_call_arg_profile(args);
         if let Some(err) = refusal(kind, &type_name, method, &profile) {
             return Some(Err(err));

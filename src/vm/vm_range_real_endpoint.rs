@@ -206,10 +206,15 @@ impl Interpreter {
         if !Self::is_object_endpoint_range(&self.stack[receiver_idx]) {
             return Ok(());
         }
-        // `Range.ACCEPTS` compares against the endpoints' numeric values.
-        if method.as_str() == "ACCEPTS" {
+        // `Range.ACCEPTS` and `Range.int-bounds` read the endpoints' numeric
+        // values.
+        if matches!(method.as_str(), "ACCEPTS" | "int-bounds") {
             let range = self.stack[receiver_idx].clone();
-            if let Some(bridged) = self.object_endpoint_range_bridged(&range)? {
+            if method.as_str() == "int-bounds" && !self.object_endpoints_have_ints(&range)? {
+                // A range that has none either.
+                let nan = Value::num(f64::NAN);
+                self.stack[receiver_idx] = Value::generic_range(nan.clone(), nan, false, false);
+            } else if let Some(bridged) = self.object_endpoint_range_bridged(&range)? {
                 self.stack[receiver_idx] = bridged;
             }
             return Ok(());
@@ -252,6 +257,32 @@ impl Interpreter {
             self.stack[receiver_idx] = items;
         }
         Ok(())
+    }
+
+    /// Whether every object endpoint of `range` answers `.Int` with an `Int`. A
+    /// Failure it answers instead is handled: the range has no integer bounds.
+    // Cost: O(1) plus one `.Int` call per object endpoint.
+    fn object_endpoints_have_ints(&mut self, range: &Value) -> Result<bool, RuntimeError> {
+        let ValueView::GenericRange { start, end, .. } = range.view() else {
+            return Ok(true);
+        };
+        for endpoint in [start, end] {
+            if !self.is_real_object(endpoint) {
+                continue;
+            }
+            let int =
+                self.try_compiled_method_or_interpret(endpoint.as_ref().clone(), "Int", vec![])?;
+            if let ValueView::Instance { class_name, id, .. } = int.view()
+                && class_name == crate::sym!("Failure")
+            {
+                crate::value::mark_failure_handled(id);
+                return Ok(false);
+            }
+            if !self.type_matches_value("Int", &int) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     // Cost: O(1) plus the object's `Bridge`.

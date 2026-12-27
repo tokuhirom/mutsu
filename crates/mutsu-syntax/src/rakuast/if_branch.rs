@@ -133,7 +133,7 @@ pub fn if_pointy_clause(
 }
 
 fn expand_if_pointy(
-    param_defs: Vec<ParamDef>,
+    mut param_defs: Vec<ParamDef>,
     then_branch: Vec<Stmt>,
 ) -> (Option<String>, Vec<Stmt>) {
     if param_defs.len() == 1 && is_simple_if_binding(&param_defs[0]) {
@@ -183,6 +183,7 @@ fn expand_if_pointy(
     // one rule rather than needing their own: `*@a` flattens the single list
     // argument, `**@a` keeps it whole, `+@a` applies the one-argument rule to
     // it. `**@a` used to be special-cased here for exactly that reason.
+    crate::ast::slurpy_elems::mark_exposed_slurpies(&mut param_defs, &then_branch);
     // Named parameters alone take no argument (`if 1 -> :$n { }`).
     let args = if super::loop_bind::takes_no_positional(&param_defs) {
         Vec::new()
@@ -274,7 +275,7 @@ fn lower_else_binding(
 }
 
 fn expand_else_binding(source_binding: &str, else_clause: ElseClause) -> Vec<Stmt> {
-    let Some(param_defs) = else_clause.binding_params else {
+    let Some(mut param_defs) = else_clause.binding_params else {
         return else_clause.body;
     };
     if param_defs.is_empty() {
@@ -303,6 +304,7 @@ fn expand_else_binding(source_binding: &str, else_clause: ElseClause) -> Vec<Stm
         );
     }
 
+    crate::ast::slurpy_elems::mark_exposed_slurpies(&mut param_defs, &else_clause.body);
     // One argument or none, as in `expand_if_pointy`.
     let args = if super::loop_bind::takes_no_positional(&param_defs) {
         Vec::new()

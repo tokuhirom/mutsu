@@ -201,7 +201,7 @@ impl Interpreter {
                     method_cell.clone(),
                 ))
             }),
-            syms: Default::default(),
+            syms: super::method_def_syms::MethodDefSyms::of_method(&resolved_method_name),
             lexical_package: crate::symbol::Symbol::intern(&cx.saved_package),
             lexical_import_chain: Default::default(),
             params: (effective_params.clone()).into(),
@@ -340,7 +340,13 @@ impl Interpreter {
         // Apply custom trait_mod:<is> for each non-builtin trait on methods.
         // `__`-prefixed entries are internal parser markers, never user
         // traits, so they never reach a user `trait_mod:<is>` candidate.
-        self.apply_method_is_traits(
+        let has_user_traits = decl.custom_traits.iter().any(|(name, _)| !name.starts_with("__"));
+        let hidden_from_traits = has_user_traits && !is_lexical_only && !is_our_only;
+        if hidden_from_traits {
+            let entry = (Symbol::intern(cx.name), Symbol::intern(&resolved_method_name), candidate_idx);
+            self.types.registry_mut().methods_in_trait_dispatch.push(entry);
+        }
+        let traits_result = self.apply_method_is_traits(
             cx.name,
             &resolved_method_name,
             &effective_params,
@@ -356,8 +362,12 @@ impl Interpreter {
             &decl.custom_traits,
             &method_cell,
             candidate_idx,
-        )?;
-        if decl.custom_traits.iter().any(|(name, _)| !name.starts_with("__")) {
+        );
+        if hidden_from_traits {
+            self.types.registry_mut().methods_in_trait_dispatch.pop();
+        }
+        traits_result?;
+        if has_user_traits {
             self.adopt_attributes_added_by_traits(cx);
         }
         self.types.finish_method_value_prototype(

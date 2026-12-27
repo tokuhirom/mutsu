@@ -67,8 +67,10 @@ impl Interpreter {
             | OpCode::IndexBindValue
             | OpCode::IntBitNeg
             | OpCode::ItemArgContainer(..)
+            | OpCode::ItemContainer(..)
             | OpCode::Itemize
             | OpCode::ItemizeArg
+            | OpCode::ItemizeContainer
             | OpCode::ItemizeVar { .. }
             | OpCode::ListInfixItem { .. }
             | OpCode::LoadEnterResult
@@ -109,7 +111,7 @@ impl Interpreter {
             | OpCode::ContainerEqDeconted { .. }
             | OpCode::ContainerEqNamed { .. }
             | OpCode::EvalSite(..)
-            | OpCode::FlattenSlurpy
+            | OpCode::FlattenSlurpy { .. }
             | OpCode::ForAccessorItem(..)
             | OpCode::ListOfVariable { .. }
             | OpCode::MarkAccessorRefContext
@@ -362,6 +364,7 @@ impl Interpreter {
             | OpCode::WhileLoop { .. } => self.exec_ops_group_11(code, ip, compiled_fns),
             OpCode::ApplyPackageTrait { .. }
             | OpCode::BlockMagic
+            | OpCode::BoxCopiedParam(..)
             | OpCode::ClaimTypeTraits { .. }
             | OpCode::ExistsEnvIndex(..)
             | OpCode::ExistsExpr
@@ -468,6 +471,7 @@ impl Interpreter {
             | OpCode::BindLocalAggregate { .. }
             | OpCode::BindLocalScalar { .. }
             | OpCode::BindLocalValue { .. }
+            | OpCode::BindPackageConstant { .. }
             | OpCode::BoundAggregateStore { .. }
             | OpCode::BoxOuterRef { .. }
             | OpCode::CallerVarCell { .. }
@@ -489,6 +493,7 @@ impl Interpreter {
             | OpCode::LocalHoldsContainer(..)
             | OpCode::MarkSigillessBindSource
             | OpCode::PublishExportStashVar { .. }
+            | OpCode::PublishHidingConstant { .. }
             | OpCode::ReactScope { .. }
             | OpCode::RedeclareOurContainer { .. }
             | OpCode::RegisterSubset { .. }

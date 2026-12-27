@@ -63,12 +63,21 @@ impl Compiler {
         );
         chunk_compiler.outer_routine_names = self.routine_names_here();
         chunk_compiler.set_current_package(self.current_package.clone());
+        // What the package's code names as a lexical (a `my` of a class body)
+        // is no variable of the package in a chunk of it either.
+        chunk_compiler
+            .package_body_lexicals
+            .clone_from(&self.package_body_lexicals);
+        chunk_compiler
+            .enclosing_package_ours
+            .clone_from(&self.enclosing_package_ours);
         chunk_compiler.current_distribution = self.current_distribution.clone();
         chunk_compiler.last_source_line = self.last_source_line;
         // An attribute default or a class-body statement calls what the `use`s
         // around the declaration imported (ADR-8751).
         chunk_compiler.lexical_import_chain = self.lexical_import_chain.clone();
         chunk_compiler.import_region_chain = self.import_region_chain.clone();
+        self.hand_down_import_hiders(&mut chunk_compiler);
         self.inherit_deferred_unit_sets(&mut chunk_compiler);
         // The `&` variables around the declaration, so a method of a type the
         // chunk declares (`class G { class A { method m { f() } } }` in
@@ -208,6 +217,9 @@ impl Compiler {
         chunk_compiler.enclosing_package_ours = package_body_lexicals.ours.clone();
         chunk_compiler.seed_enclosing_sigilless(&package_body_lexicals.sigilless);
         chunk_compiler
+            .package_body_terms
+            .clone_from(&package_body_lexicals.terms);
+        chunk_compiler
             .type_aliases
             .extend(class_body_type_aliases.clone());
         if self.type_body_scope.is_some() {
@@ -300,7 +312,11 @@ impl Compiler {
                 | Op::ProtoMethod { chunk, .. }
                 | Op::LeavePhaser { chunk, .. }
                 | Op::Other { chunk, .. } => (chunk, None),
-                Op::Attr { .. } | Op::Method | Op::Does { .. } | Op::TokenRule { .. } => continue,
+                Op::Attr { .. }
+                | Op::Method
+                | Op::Does { .. }
+                | Op::AlsoIs { .. }
+                | Op::TokenRule { .. } => continue,
             };
             for chunk in chunk.iter().chain(hoist_chunk) {
                 self.absorb_outer_captures(&chunk.code);
@@ -536,6 +552,7 @@ impl Compiler {
         // The body's own `use fatal` covers all of it.
         let saved_fatalize_calls = self.fatalize_calls;
         self.fatalize_calls |= Self::own_fatal_pragma(body) == Some(true);
+        let routines_around = self.enter_type_body_routines(body);
         let saved_constants = self.enter_type_body_constants(
             body,
             name_expr
@@ -555,7 +572,9 @@ impl Compiler {
             )
         });
         let attr_decls = self.within_type_body_scope(body, stored_as.as_deref(), |compiler| {
-            compiler.compile_class_attr_decls(body)
+            compiler.compile_attributes_in(body, &[], stored_as.as_deref(), |c| {
+                c.compile_class_attr_decls(body)
+            })
         });
         self.bubble_attr_decl_captures(&attr_decls);
         let method_name_chunks = self.compile_method_name_chunks(body);
@@ -634,6 +653,7 @@ impl Compiler {
         super::class_body_order::run_statements_after_attributes(&mut body_plan, body, *name);
         self.class_body_our_code_vars = saved_our_code_vars;
         self.fatalize_calls = saved_fatalize_calls;
+        self.type_body_import_hiders.truncate(routines_around);
         self.type_body_constants = saved_constants;
         let attr_reads = self.attr_decl_free_var_syms(&attr_decls);
         let outer_types = self.outer_types_named(
@@ -815,6 +835,7 @@ impl Compiler {
                     Some((package_name, is_hidden)),
                 );
                 sub_compiler.unit_subs_prehoisted = true;
+                sub_compiler.next_sub_decl_pass.entered = true;
                 *chunk = Some(Self::compile_decl_chunk(
                     sub_compiler,
                     std::slice::from_ref(raw),
@@ -851,6 +872,9 @@ impl Compiler {
                 &body_lexicals,
                 Some((package_name, is_hidden)),
             );
+            // The topic of the next statement is the one around the class, not
+            // the value of this one.
+            chunk_compiler.unit_tail_discards = true;
             // A body `my` a method writes or rebinds is declared in a shared
             // cell, as a named sub's outer write is: a method called while the
             // body still runs then writes the body's variable through it, not
@@ -1341,6 +1365,7 @@ impl Compiler {
         };
         let saved_aliases = self.enter_type_body_native_names(body);
         let trait_args = self.compile_decl_trait_args(custom_traits);
+        let routines_around = self.enter_type_body_routines(body);
         let saved_constants = self.enter_type_body_constants(body, None);
         let saved_body_scope = {
             // The role's parameters are variables of its body.
@@ -1350,8 +1375,16 @@ impl Compiler {
             }
             self.type_body_scope.replace(std::rc::Rc::new(frame))
         };
+        let role = self.declared_class_storage_name(
+            name.as_str(),
+            self.decl_name_is_prequalified(),
+            *is_lexical,
+            *decl_id,
+        );
         let attr_decls = self.within_type_body_scope(body, None, |compiler| {
-            compiler.compile_role_attr_decls(body)
+            compiler.compile_attributes_in(body, type_param_defs, Some(&role), |c| {
+                c.compile_role_attr_decls(body)
+            })
         });
         self.type_body_constants = saved_constants;
         self.bubble_attr_decl_captures(&attr_decls);
@@ -1474,6 +1507,7 @@ impl Compiler {
                 self.code.named_sub_captures.push((reads, Vec::new()));
             }
         }
+        self.type_body_import_hiders.truncate(routines_around);
         self.fatal_pragma_active = saved_fatal_pragma_active;
         self.fatalize_calls = saved_fatalize_calls;
         let method_outer_lexical_slots = self.local_slots_by_name();
@@ -1556,10 +1590,25 @@ impl Compiler {
         );
         let mut ours = self.enclosing_package_ours.clone();
         ours.extend(body_our_names);
+        let sigilless = Self::sigilless_predecls(body);
         PackageChunkLexicals {
             names: body_lexicals,
             ours,
-            sigilless: Self::sigilless_predecls(body),
+            terms: self
+                .package_body_terms
+                .iter()
+                .cloned()
+                .chain(
+                    crate::ast::scope_members(body)
+                        .filter_map(super::body_scans::lexical_term_storage_name),
+                )
+                .chain(
+                    sigilless
+                        .iter()
+                        .map(|name| crate::term_names::term_key(name)),
+                )
+                .collect(),
+            sigilless,
         }
     }
 
@@ -1721,6 +1770,7 @@ impl Compiler {
                 );
                 chunk_compiler.enter_role_body();
                 chunk_compiler.role_type_param_names = params.to_vec();
+                chunk_compiler.unit_tail_discards = true;
                 // Any other bare variable is a lexical around the role, also
                 // where this unit does not contain its declaration (a role
                 // the parse registers on its own).
@@ -1878,4 +1928,7 @@ pub(super) struct PackageChunkLexicals {
     /// entry: the package store holds them under a term key (`P::\x`), beside
     /// an `our $x`.
     pub(super) sigilless: Vec<String>,
+    /// The constants and sigilless variables of the body and the bodies around
+    /// it, as they are stored ([`Compiler::package_body_terms`]).
+    pub(super) terms: std::collections::HashSet<String>,
 }

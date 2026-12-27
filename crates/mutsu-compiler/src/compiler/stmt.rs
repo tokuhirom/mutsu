@@ -1,4 +1,5 @@
 use super::block_imported_vars::ImportedVarSource;
+use super::const_fold::scalar_constant_key;
 use super::type_redeclaration::TypeDeclKind;
 use super::*;
 use crate::ast::var_marks::TermMark;
@@ -659,6 +660,10 @@ impl Compiler {
             self.compile_stmt_body(&own);
             return;
         }
+        if let Some(bind) = Self::constant_as_variable_bind(stmt) {
+            self.compile_constant_bind(stmt, &bind, false);
+            return;
+        }
         if let Some((bare, block)) = crate::ast::will_complain::split(stmt) {
             self.compile_complaining_decl(&bare, &block);
             return;
@@ -745,7 +750,7 @@ impl Compiler {
         false
     }
 
-    fn compile_stmt_inner(&mut self, stmt: &Stmt) {
+    pub(super) fn compile_stmt_inner(&mut self, stmt: &Stmt) {
         if self.compile_typed_scalar_container(stmt, false) {
             return;
         }
@@ -972,6 +977,7 @@ impl Compiler {
             Stmt::LoopExitGuard {
                 label,
                 body_handles,
+                leave_first,
                 next_ph,
                 exit_ph,
             } => {
@@ -981,6 +987,7 @@ impl Compiler {
                     end: 0,
                     label: label.clone(),
                     body_handles: *body_handles,
+                    leave_first: *leave_first,
                 });
                 self.loop_exit_guards
                     .push((idx, next_ph.clone(), exit_ph.clone()));
@@ -1055,6 +1062,25 @@ impl Compiler {
                 where_constraint,
                 anonymous: _,
             } => {
+                if marks.in_package_too {
+                    self.compile_repeated_constant(stmt, name, *constant);
+                    return;
+                }
+                // `my ::T $x` declares the type `T` too. The declaration of `T`
+                // itself is spelled `::T T` and has no constraint.
+                let captured = type_constraint
+                    .as_deref()
+                    .and_then(crate::qualified::type_capture_name);
+                let type_constraint = if captured == Some(name.as_str()) {
+                    &None
+                } else {
+                    if let Some(captured) = captured {
+                        self.compile_stmt(&crate::rakuast::signature_expand::unbound_capture(
+                            captured,
+                        ));
+                    }
+                    type_constraint
+                };
                 self.note_call_result(name, expr);
                 if name.starts_with("__mutsu_idx_") {
                     self.note_held_key(name, expr);
@@ -1212,7 +1238,9 @@ impl Compiler {
                     _ => type_constraint.clone(),
                 };
                 let owned_type_constraint = match owned_type_constraint {
-                    Some(tc) if tc.starts_with("::") => Some(self.captured_decl_type(&tc)),
+                    Some(tc) if tc.starts_with("::") || tc.contains("(::?CLASS") => {
+                        Some(self.captured_decl_type(&tc))
+                    }
                     // `my Mu $x := EXPR`: a `:=` declaration checks only the
                     // binding against its constraint, and every value binds to
                     // `Mu`. The declared type is unobservable after the bind --
@@ -1263,9 +1291,15 @@ impl Compiler {
                 // shadow *before* inserting this decl into the in-scope set — a
                 // same-scope duplicate errors as X::Redeclaration below, so a hit
                 // here is always an outer shadow.
+                // `constant $z` is another name than `constant z`: both are
+                // spelled `z` here, and the sigil tells them apart.
+                let constant_key = match constant {
+                    Some(crate::ast::ConstantSigil::Scalar) => scalar_constant_key(spelled),
+                    _ => spelled.clone(),
+                };
                 let shadows_outer_constant = is_constant_decl
-                    && (self.constant_vars_in_scope.contains(spelled.as_str())
-                        || self.outer_constant_names.contains(spelled.as_str()));
+                    && (self.constant_vars_in_scope.contains(&constant_key)
+                        || self.outer_constant_names.contains(&constant_key));
                 if is_constant_decl {
                     // X::Redeclaration on a duplicate same-scope `constant` is only
                     // fired when the *sigil* matches. mutsu's AST strips the `$`
@@ -1291,13 +1325,14 @@ impl Compiler {
                         return;
                     }
                     self.constant_vars.insert(spelled.clone());
-                    self.constant_vars_in_scope.insert(spelled.clone());
                     // An inner constant shadows an enclosing `my class` of the
                     // same spelling in turn.
                     self.lexical_type_shadows.remove(spelled.as_str());
                     // A `constant` with a compile-time-constant scalar value is
                     // inlined at its read sites (ADR-0006 §2.2).
-                    self.note_constant_decl(spelled, expr);
+                    self.note_constant_decl(&constant_key, expr);
+                    self.note_native_constant(&constant_key, type_constraint.as_deref());
+                    self.constant_vars_in_scope.insert(constant_key);
                 } else if !self
                     .local_map
                     .contains_key(crate::term_names::term_key(name).as_str())
@@ -1310,6 +1345,7 @@ impl Compiler {
                     // conservatively forgotten, which only costs the inlining —
                     // the bareword still resolves to the term at run time.
                     self.forget_constant(name);
+                    self.forget_constant(&scalar_constant_key(name));
                 }
                 // X::ParametricConstant: typed @/% constants are forbidden
                 if is_constant_decl
@@ -1444,7 +1480,8 @@ impl Compiler {
                 // store, as for an `is default` trait.
                 let defer_type_constraint = has_default_trait || marks.begin_static_definite;
                 let shadows_by_name = !self.local_map.contains_key(name.as_str())
-                    && self.by_name_for_params.iter().any(|p| p == name);
+                    && (self.by_name_for_params.iter().any(|p| p == name)
+                        || !*is_state && !*is_our && self.enclosing_scope_may_declare(name));
                 // `my Str $x := @a[0]`: the declared type checks the bound
                 // value only. The name then holds the bound container, whose
                 // own constraint governs a later store (rakudo stores `5`
@@ -1549,7 +1586,10 @@ impl Compiler {
                 let is_alias = bind.is_some() || marks.bound || marks.sigilless_decl;
                 let term =
                     marks.sigilless_decl || marks.term == crate::ast::var_marks::TermMark::Bound;
-                self.note_native_view(name, term, is_alias.then_some(expr));
+                // A constant is noted with its own declaration above.
+                if !is_constant_decl {
+                    self.note_native_view(name, term, is_alias.then_some(expr));
+                }
                 if !name.starts_with(['@', '%', '&'])
                     && !marks.signature_element
                     && !*is_our
@@ -1800,8 +1840,18 @@ impl Compiler {
                         // element's own cell, like `$x := p` (#14797).
                         let src_idx = self.code.add_constant(Value::str(format!("\\{src}")));
                         self.code.emit(OpCode::GetCallTempRaw(src_idx));
+                    } else if sigilless_bind_vardecl
+                        && let Some(source) = Self::itemized_container_source(expr)
+                    {
+                        self.compile_call_arg(source);
+                        self.code.emit(OpCode::ItemizeContainer);
                     } else if !self.compile_accessor_assign_container(expr) {
                         self.compile_call_arg(expr);
+                        if item_source.is_some() {
+                            self.code.emit(OpCode::ItemizeContainer);
+                        } else if sigilless_bind_vardecl {
+                            self.emit_item_container();
+                        }
                     }
                     self.scalar_bind_autovivify = false;
                     self.bind_terminal = false;
@@ -1850,6 +1900,9 @@ impl Compiler {
                     self.bind_target_direct = true;
                     if !self.compile_accessor_assign_container(expr) {
                         self.compile_call_arg(expr);
+                        if item_source.is_some() {
+                            self.code.emit(OpCode::ItemizeContainer);
+                        }
                     }
                     self.scalar_bind_autovivify = false;
                     self.bind_terminal = false;
@@ -2044,8 +2097,17 @@ impl Compiler {
                         ));
                     }
                 }
-                if type_constraint.is_none() && marks.pointy_param && name.starts_with('&') {
-                    let tc_idx = self.code.add_constant(Value::str("Callable".to_string()));
+                let sigil_role = match name.as_bytes().first() {
+                    Some(b'&') => Some("Callable"),
+                    Some(b'@') => Some("@"),
+                    Some(b'%') => Some("%"),
+                    _ => None,
+                };
+                if type_constraint.is_none()
+                    && marks.pointy_param
+                    && let Some(role) = sigil_role
+                {
+                    let tc_idx = self.code.add_constant(Value::str(role.to_string()));
                     let var_name_idx = self.code.add_constant(Value::str(name.clone()));
                     self.code
                         .emit(OpCode::TypeCheckParam(tc_idx, Some(var_name_idx)));
@@ -2317,15 +2379,11 @@ impl Compiler {
                             self.code.emit(OpCode::MarkScalarBindContext);
                         }
                         self.code.emit(OpCode::SetLocal(slot));
-                        // A `constant` that shadows an outer constant of the same name
-                        // (in an enclosing block or closure) is a fresh lexical binding,
-                        // not a reassignment of the outer package symbol. Compile it as
-                        // a pure `my` lexical: it lives only in its own local slot and
-                        // never touches the shared package store (`our_locals` /
-                        // `SetGlobalRaw`). Writing the package store would clobber the
-                        // outer constant for sibling scopes, and the writeback merge for
-                        // an `our` var declared inside a closure leaks the shadowing
-                        // value back to the caller.
+                        // Of the constants several scopes of one package declare,
+                        // only an exported one gets here as an `our`
+                        // (`repeated_constants`). It keeps out of the package's
+                        // store, where it would clobber the outer one. Any other
+                        // constant that hides an outer one is another package's.
                         if *is_our
                             && (scalar_bind_decont || is_bound_container_vardecl)
                             && self.qualify_our_storage_name(spelled, name) == *name
@@ -2337,7 +2395,15 @@ impl Compiler {
                             // binding just made (#23620).
                             debug_assert!(our_dup);
                             self.code.emit(OpCode::Pop);
-                        } else if *is_our && !shadows_outer_constant {
+                        } else if *is_our
+                            && our_dup
+                            && marks.term != TermMark::No
+                            && self.package_symbol_is_a_type(spelled)
+                        {
+                            // `our \x = 1; class x { }`: the package's symbol `x`
+                            // is the type.
+                            self.code.emit(OpCode::Pop);
+                        } else if *is_our && !(shadows_outer_constant && *is_export) {
                             let qualified = self.qualify_our_storage_name(spelled, name);
                             // Track this slot as `our`-scoped so BlockScope restoration
                             // can sync the local from its global after block exit.
@@ -2459,8 +2525,12 @@ impl Compiler {
                     } else {
                         crate::ast::ReadonlyKind::ImmutableValue
                     };
+                    // A variable the constant hides has the same name.
+                    let slot = constant
+                        .filter(|sigil| !sigil.as_str().is_empty())
+                        .and_then(|_| self.local_map.get(name.as_str()).copied());
                     self.code
-                        .emit(OpCode::MarkVarReadonly(name_idx, kind, None));
+                        .emit(OpCode::MarkVarReadonly(name_idx, kind, slot));
                 }
             }
             Stmt::Assign {
@@ -2791,6 +2861,7 @@ impl Compiler {
                     for mark in deferred_bind_marks {
                         self.code.emit(mark);
                     }
+                    self.emit_param_rebind_check(effective_name);
                 } else {
                     if self.compile_call_result_store(effective_name, execution_expr) {
                         self.code.emit(OpCode::Pop);
@@ -2949,8 +3020,13 @@ impl Compiler {
                 is_until,
                 is_bare_term: _,
             } => {
-                let (pre_stmts, loop_body, post_stmts) =
-                    self.expand_loop_phasers(body, label.as_deref(), false, &[], false);
+                let (pre_stmts, loop_body, post_stmts) = self.expand_loop_phasers(
+                    body,
+                    label.as_deref(),
+                    false,
+                    &[],
+                    super::helpers_phasers::PhasedLoop::Conditional,
+                );
                 for s in &pre_stmts {
                     self.compile_stmt_of_sunk_block(s);
                 }
@@ -3096,16 +3172,7 @@ impl Compiler {
                     self.compile_stmt(&rewritten);
                     return;
                 }
-                // `-> |c` / `-> $a, |c`: the capture is declared in the body
-                // (#22777), the loop binds the positionals.
-                if let Some(desugared) = crate::rakuast::for_capture::desugar(stmt) {
-                    self.unsunk_tail = self.stmt_unsunk;
-                    self.compile_stmt(&desugared);
-                    return;
-                }
-                // Everything below is position-independent and lives in
-                // `control_for.rs`, shared with the expression form.
-                self.compile_for_construct(crate::compiler::control_for::ForParts {
+                let parts = crate::compiler::control_for::ForParts {
                     iterable,
                     param,
                     param_def: param_def.as_ref(),
@@ -3119,7 +3186,26 @@ impl Compiler {
                     is_statement_modifier: *is_statement_modifier,
                     uses_block_magic: *uses_block_magic,
                     collect: false,
-                });
+                };
+                // `-> |c` / `-> $a, |c`: the capture is declared in the body
+                // (#22777), the loop binds the positionals.
+                if let Some(mut desugared) = crate::rakuast::for_capture::desugar(stmt) {
+                    self.unsunk_tail = self.stmt_unsunk;
+                    if self.loop_may_call_own_map(&parts) {
+                        self.compile_for_or_own_map(parts, |c, parts| {
+                            if let Stmt::For { iterable, .. } = &mut desugared {
+                                *iterable = parts.iterable.clone();
+                            }
+                            c.compile_stmt(&desugared);
+                        });
+                    } else {
+                        self.compile_stmt(&desugared);
+                    }
+                    return;
+                }
+                // Everything below is position-independent and lives in
+                // `control_for.rs`, shared with the expression form.
+                self.compile_for_construct(parts);
             }
             // ADR-0048 Phase 2: `loop {}` (headerless and C-style) does not
             // take a signature in raku. `repeat: true` (`repeat {}
@@ -3147,8 +3233,13 @@ impl Compiler {
                 label,
                 ..
             } if !*repeat => {
-                let (pre_stmts, loop_body, post_stmts) =
-                    self.expand_loop_phasers(body, label.as_deref(), false, &[], false);
+                let (pre_stmts, loop_body, post_stmts) = self.expand_loop_phasers(
+                    body,
+                    label.as_deref(),
+                    false,
+                    &[],
+                    super::helpers_phasers::PhasedLoop::Conditional,
+                );
                 // Compile init statement (if any) before the loop opcode
                 if let Some(init_stmt) = init {
                     self.compile_stmt(init_stmt);
@@ -3600,7 +3691,9 @@ impl Compiler {
                         // aliases it rw, as in rakudo (#20067). Any other method,
                         // and a read-only accessor, ignores the marker and answers
                         // the value.
-                        Expr::MethodCall { args, .. } if args.is_empty() => {
+                        Expr::MethodCall { args, .. }
+                            if args.is_empty() || Self::is_accessor_shaped_arg(topic) =>
+                        {
                             self.compile_expr(topic);
                             self.mark_trailing_method_call_as_accessor_ref();
                         }
@@ -3723,9 +3816,12 @@ impl Compiler {
                     })
                 };
                 let pointy_param_name = match body.first() {
+                    // `my $x := $_ given 5` declares a variable of the scope
+                    // around it; a modifier has no parameter.
                     Some(group @ crate::ast::sequence!(inner))
-                        if matches!(group, Stmt::BindGroup(_))
-                            || inner.iter().any(is_pointy_native_decl) =>
+                        if !*is_statement_modifier
+                            && (matches!(group, Stmt::BindGroup(_))
+                                || inner.iter().any(is_pointy_native_decl)) =>
                     {
                         param_name_of(inner)
                     }
@@ -3795,7 +3891,7 @@ impl Compiler {
                 let inline_given = topic_slot.is_some()
                     && (*is_statement_modifier || !Self::branch_declares_block_local(body))
                     && (*is_statement_modifier || !Self::has_let_deep(body))
-                    && !Self::has_block_leave_worthy_phasers(body)
+                    && !Self::given_body_needs_phaser_scope(body)
                     && !Self::has_catch_or_control(body)
                     && !super::body_scans::declares_dynamic_local(body);
                 let ladder = ladder && inline_given;
@@ -3866,7 +3962,7 @@ impl Compiler {
                 // 111) -- see `OpCode::ResetStateLocals`. A statement modifier
                 // has no block of its own.
                 let state_reset = self.emit_branch_state_reset(body, *is_statement_modifier);
-                if Self::has_block_leave_worthy_phasers(body) {
+                if Self::given_body_needs_phaser_scope(body) {
                     // A `given`/`with` body with a LEAVE/KEEP/UNDO phaser is a
                     // real block scope. Like every other `given`, it nets one
                     // value (`stmt_nets_a_stack_value`): a non-final statement
@@ -3917,7 +4013,11 @@ impl Compiler {
                         let is_last = i == body.len() - 1;
                         self.rw_tail_branch = rw_branch
                             && (is_last || matches!(s, Stmt::When { .. } | Stmt::Default(_)));
-                        if is_last {
+                        if is_last && Self::declares_pointy_param(s) {
+                            // A pointy block with no statement answers Nil.
+                            self.compile_stmt_before_value(s);
+                            self.emit_nil_value();
+                        } else if is_last {
                             if !self.compile_when_tail_stmt(s) {
                                 self.compile_stmt(s);
                             }
@@ -4092,20 +4192,9 @@ impl Compiler {
             Stmt::DocPhaser(_) => {}
             // HasDecl outside class context.
             Stmt::HasDecl { is_our, is_my, .. } => {
-                // `our $.x` / `my $.x` in the mainline is not a fatal error in
-                // Raku; it merely warns that generating an accessor method here
-                // is useless (there is no package to attach it to). Only the
-                // `has $.x` form (no `our`/`my`) is fatal.
+                // `our $.x` / `my $.x` in the mainline declares nothing; the
+                // parser gave the worry. Only `has $.x` is fatal.
                 if *is_our || *is_my {
-                    let warn_call = Expr::Call {
-                        name: Symbol::intern("warn"),
-                        args: vec![Expr::Literal(crate::ast::Literal::str(
-                            "Useless generation of accessor method in mainline".to_string(),
-                        ))],
-                        listop: false,
-                    };
-                    self.compile_expr(&warn_call);
-                    self.code.emit(OpCode::Pop);
                     return;
                 }
                 // `Stmt::HasDecl::name` is already the bare (twigil-free) name
@@ -4400,18 +4489,7 @@ impl Compiler {
                 }
             }
 
-            Stmt::PackageRuntimeBody {
-                name,
-                body,
-                lexicals,
-                our_names,
-                constants,
-                decl,
-            } => {
-                self.compile_package_runtime_body(
-                    *name, body, lexicals, our_names, constants, *decl,
-                );
-            }
+            Stmt::PackageRuntimeBody { .. } => self.compile_package_runtime_body(stmt),
 
             // ADR-0048 Phase 2: no phaser body takes a signature in raku
             // (`$^c` inside `BEGIN`/`ENTER`/`LEAVE`/`CONTROL`/`CATCH`/... is
@@ -4488,11 +4566,13 @@ impl Compiler {
                 kind: kind @ (PhaserKind::Init | PhaserKind::Enter),
                 body,
                 bare,
+                spans,
                 ..
             } => {
                 let marked;
                 let body = if *kind == PhaserKind::Enter {
-                    marked = self.mark_phaser_state(body, *bare, false);
+                    let at = Self::phaser_block_start(spans.as_deref());
+                    marked = self.mark_phaser_state(body, *bare, false, at);
                     &marked
                 } else {
                     body
@@ -4840,9 +4920,17 @@ impl Compiler {
                     && let Some(pos) = self
                         .hoisted_sub_plans
                         .iter()
-                        .position(|(n, k, _)| *n == *name && *k == key)
+                        .position(|(n, k, ..)| *n == *name && *k == key)
                 {
-                    let (_, _, hoisted_idx) = self.hoisted_sub_plans.remove(pos);
+                    let (_, _, hoisted_idx, at_entry) = self.hoisted_sub_plans.remove(pos);
+                    // An `our sub` of a nested block has a plan ahead of the
+                    // unit, and may have one at the entry of its block.
+                    let entered = at_entry
+                        || self
+                            .hoisted_sub_plans
+                            .iter()
+                            .any(|(n, k, _, at_entry)| *at_entry && *n == *name && *k == key);
+                    self.code.set_sub_decl_entered(idx, entered);
                     if self.code.sub_decl_plan_fingerprint(hoisted_idx)
                         != self.code.sub_decl_plan_fingerprint(idx)
                     {
@@ -5506,6 +5594,8 @@ impl Compiler {
                     if name_expr.is_none() && !self.claim_type_name(&cname, TypeDeclKind::Class) {
                         return;
                     }
+                    self.augmentable_types
+                        .insert(redeclaration_key.clone(), Self::body_types(body));
                     self.class_names_current_scope
                         .insert(redeclaration_key.clone());
                     if *is_lexical {
@@ -5558,6 +5648,9 @@ impl Compiler {
                 }
             }
             Stmt::AugmentClass { name, body, .. } => {
+                if !self.check_augment_types(name.as_str(), body) {
+                    return;
+                }
                 let site_id = self.augment_site_id(name.as_str(), body);
                 let installed = Self::with_expression_methods(stmt).unwrap_or_else(|| stmt.clone());
                 // The added methods write this frame's lexicals by name (#19795).
@@ -5623,70 +5716,12 @@ impl Compiler {
             } => self.compile_whenever(supply, params, param_defs, body),
             Stmt::Let {
                 name,
-                index,
                 value,
                 is_temp,
                 undefine_first,
-                nested_lvalue,
+                ..
             } => {
-                // A compound element temp (`temp $t[1]<k>[1] = v`,
-                // `temp (@a)[0] = v`): `value` is the whole element assignment;
-                // temporize the element it targets. A bare one (`temp (@a)[0]`)
-                // carries just the element and only saves it.
-                if *nested_lvalue && let Some(elem) = value.as_deref() {
-                    match elem {
-                        Expr::IndexAssign {
-                            target,
-                            index: key,
-                            is_positional,
-                            ..
-                        } => {
-                            self.compile_let_save_elem(
-                                target,
-                                key,
-                                *is_positional,
-                                *is_temp,
-                                Some(elem),
-                            );
-                            return;
-                        }
-                        Expr::Index {
-                            target,
-                            index: key,
-                            is_positional,
-                            ..
-                        } => {
-                            self.compile_let_save_elem(target, key, *is_positional, *is_temp, None);
-                            return;
-                        }
-                        _ => {}
-                    }
-                }
-                // A single-level element temp (`temp @a[i] = v`, `let %h<k>`):
-                // temporize that element, then assign it.
-                if let Some(key) = index {
-                    let target_expr = if let Some(stripped) = name.strip_prefix('@') {
-                        Expr::ArrayVar(stripped.to_string())
-                    } else if let Some(stripped) = name.strip_prefix('%') {
-                        Expr::HashVar(stripped.to_string())
-                    } else {
-                        Expr::Var(name.to_string())
-                    };
-                    let is_positional = !name.starts_with('%');
-                    let assign = value.as_ref().map(|val_expr| Expr::IndexAssign {
-                        target: Box::new(target_expr.clone()),
-                        index: key.clone(),
-                        value: val_expr.clone(),
-                        is_positional,
-                        spelling: Default::default(),
-                    });
-                    self.compile_let_save_elem(
-                        &target_expr,
-                        key,
-                        is_positional,
-                        *is_temp,
-                        assign.as_ref(),
-                    );
+                if self.compile_let_element(stmt).is_some() {
                     return;
                 }
                 // Temporizing a never-declared dynamic variable (`temp $*foo`)
@@ -5694,6 +5729,14 @@ impl Compiler {
                 // that is already in scope. Emit the guard before the save (a no-op
                 // for non-dynamic names and for an already-declared dynamic).
                 self.maybe_emit_dynamic_var_check(name);
+                // A native variable is no container.
+                if self.is_native_scalar(name) {
+                    self.compile_stmt(&crate::ast::temporize::no_container(
+                        Expr::Var(name.clone()),
+                        *is_temp,
+                    ));
+                    return;
+                }
                 // If undefine_first is set, assign Nil to the variable before saving.
                 // This makes LetSave capture the undefined state, so on scope exit
                 // the variable is restored to undefined (and its default value applies).
@@ -5734,7 +5777,7 @@ impl Compiler {
                     self.emit_set_named_var(name);
                 }
             }
-            Stmt::TempMethodAssign { .. } => self.compile_temp_method_assign(stmt),
+            Stmt::TempMethodAssign { .. } => self.compile_temp_method_assign(stmt, false),
             Stmt::SetLine(line, span) => {
                 // No instruction: the line is static data. Attach it to every op
                 // emitted for the statements that follow (`CompiledCode::op_lines`),
@@ -5881,9 +5924,8 @@ impl Compiler {
             // frame's `let` saves are kept or restored, so a tail `let` that
             // yielded the fallback `True`/`Nil` made that decision on a value
             // the source never produced (#7646).
-            Stmt::Let { name, .. } => {
-                let name = name.clone();
-                self.compile_let_stmt_as_value(stmt, &name);
+            Stmt::Let { .. } | Stmt::TempMethodAssign { .. } => {
+                self.compile_let_stmt_as_value(stmt);
             }
             // A sigil-less target is a term (ADR-12441): its value is read
             // back from the term key, not the scalar spelled `name`.

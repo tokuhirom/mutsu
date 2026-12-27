@@ -74,12 +74,18 @@ thread_local! {
     /// value, and the unit declares the constant itself (ADR-20414 B1).
     static UNIT_CONSTANTS: std::cell::RefCell<Vec<String>> =
         const { std::cell::RefCell::new(Vec::new()) };
+    /// The unit's top-level `token`s, `rule`s and `regex`es, which a regex in
+    /// a `BEGIN` may call as a subrule.
+    static UNIT_TOKENS: std::cell::RefCell<Vec<String>> =
+        const { std::cell::RefCell::new(Vec::new()) };
     /// The statement the parser returns next is the replay a parse-time
     /// `BEGIN` left for the prologue, which is no prologue effect of its own.
     pub(super) static REPLAY_RETURNED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// A `BEGIN` nested in the top-level statement being parsed ran at parse
     /// time, leaving its replay inside the statement (ADR-20166).
     pub(super) static NESTED_REPLAY_RETURNED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The line of the `BEGIN`-time code [`at_line_of`] runs.
+    static BEGIN_LINE: std::cell::Cell<Option<i64>> = const { std::cell::Cell::new(None) };
     /// A `DOC BEGIN` is parsed as a phaser before its `DOC` wrapper is built;
     /// it must not run through the ordinary parse-time loader.
     static DOC_PHASER_PARSE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -89,6 +95,17 @@ thread_local! {
     /// returned a nested replay ([`run_unit_begin_at`]).
     pub(super) static BLOCK_FRAGMENT_BEGINS: std::cell::RefCell<Vec<(usize, UnitBegin, bool)>> =
         const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Hands the `BEGIN`-time code written at `input` to the loader by `run`: an
+/// exception that leaves it, and what it asks for its line, name that line.
+// Cost: O(log l) besides `run`, l = lines of the unit.
+pub(in crate::parser) fn at_line_of<T>(input: &str, run: impl FnOnce() -> T) -> T {
+    let line = crate::parser::primary::current_line_number(input);
+    let outer = BEGIN_LINE.with(|cell| cell.replace(Some(line)));
+    let outcome = run();
+    BEGIN_LINE.with(|cell| cell.set(outer));
+    outcome
 }
 
 // Cost: O(1) besides `parse`.
@@ -152,6 +169,8 @@ pub struct UnitNames {
     ours: Vec<String>,
     /// See [`UNIT_CONSTANTS`].
     constants: Vec<String>,
+    /// See [`UNIT_TOKENS`].
+    tokens: Vec<String>,
     package_ours: super::begin_package_ours::UnitPackageOurs,
 }
 
@@ -168,6 +187,12 @@ impl UnitNames {
     // Cost: O(c), c = the unit's such constants.
     pub fn constant(&self, name: &str) -> bool {
         self.constants.iter().any(|constant| constant == name)
+    }
+
+    /// Whether `name` is a top-level `token`, `rule` or `regex` of the unit.
+    // Cost: O(t), t = the unit's tokens.
+    pub fn token(&self, name: &str) -> bool {
+        self.tokens.iter().any(|token| token == name)
     }
 
     /// Whether a package the unit finished at its top level declares `name`
@@ -188,6 +213,7 @@ pub(in crate::parser) fn unit_names() -> UnitNames {
     UnitNames {
         ours: UNIT_OUR_VARS.with(|ours| ours.borrow().clone()),
         constants: UNIT_CONSTANTS.with(|consts| consts.borrow().clone()),
+        tokens: UNIT_TOKENS.with(|tokens| tokens.borrow().clone()),
         package_ours: super::begin_package_ours::unit_package_ours(),
     }
 }
@@ -224,10 +250,11 @@ fn note_unit_pad_declarations(stmt: &Stmt) {
             UNIT_DECLARED_TYPES.with(|types| types.borrow_mut().push(name.resolve()));
             false
         }
-        Stmt::ProtoDecl { .. }
-        | Stmt::TokenDecl { .. }
-        | Stmt::RuleDecl { .. }
-        | Stmt::ProtoToken { .. } => true,
+        Stmt::TokenDecl { name, .. } | Stmt::RuleDecl { name, .. } => {
+            UNIT_TOKENS.with(|tokens| tokens.borrow_mut().push(name.resolve()));
+            true
+        }
+        Stmt::ProtoDecl { .. } | Stmt::ProtoToken { .. } => true,
         _ => false,
     };
     let stubs =
@@ -460,6 +487,14 @@ pub(super) fn note_unit_var(stmt: &Stmt) {
         && custom_traits.is_empty()
         && super::statement_package().is_none()
     {
+        // The pad has one entry for `$c` and `c`, which is the variable's,
+        // whichever is declared first.
+        let beside_variable = UNIT_VARS
+            .with(|vars| vars.borrow().iter().any(|(var, _)| var == name))
+            && !UNIT_CONSTANTS.with(|consts| consts.borrow().contains(name));
+        if beside_variable {
+            return;
+        }
         UNIT_CONSTANTS.with(|consts| {
             let mut consts = consts.borrow_mut();
             if !consts.contains(name) {
@@ -1230,6 +1265,8 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool, both_forms: bool
     let lexical_enum_values = super::begin_scope_enums::scope_lexical_enum_values();
     let compose = COMPOSE_WITH_ROLE_BODIES.with(|compose| compose.borrow_mut().take());
     let unit = crate::compile_time_loader::UnitAtParse {
+        // Code the run parses itself has lines of its own.
+        line: BEGIN_LINE.with(std::cell::Cell::take),
         uses: &uses,
         vars: &vars,
         nested,
@@ -1331,7 +1368,22 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool, both_forms: bool
                     .filter(|(name, _)| !declared.contains(name))
                     .cloned()
                     .collect();
-                let replay = super::begin_declares::declared_replay(&begin, &left, &reached);
+                let mut replay = super::begin_declares::declared_replay(&begin, &left, &reached);
+                // A native variable is zero again after the `BEGIN`, whose own
+                // value (an `EVAL`'s that ends in it) is what it stored.
+                if bare
+                    && let [
+                        Stmt::VarDecl {
+                            type_constraint: Some(ty),
+                            expr: stored @ crate::ast::Expr::Literal(_),
+                            ..
+                        },
+                    ] = body
+                    && crate::native_types::is_native_type_name(ty)
+                    && let Stmt::Phaser { body, .. } = &mut replay
+                {
+                    body.push(Stmt::Expr(stored.clone()));
+                }
                 // A module's that a cache hit would not replay keeps its
                 // declaration as written beside this one (ADR-21056 A2).
                 if replay_unsafe && let Stmt::Phaser { body, .. } = replay {
@@ -1555,6 +1607,35 @@ pub(in crate::parser) fn note_unit_prologue_effects_of(stmt: &Stmt) {
     }
 }
 
+/// Note the user traits of a type whose body starts here: they run in the
+/// prologue, ahead of the body, so no `BEGIN` of the body may run now (#23411).
+/// A lowercase parent that names no type is a trait.
+// Cost: O(t + p), t = `custom`, p = `parents`.
+pub(in crate::parser) fn note_type_traits<'a>(
+    custom: &[(String, Option<crate::ast::Expr>)],
+    mut parents: impl Iterator<Item = &'a String>,
+) {
+    let user = |name: &str| {
+        name.starts_with(|c: char| c.is_lowercase())
+            && !matches!(
+                name,
+                "array_type"
+                    | "ctype"
+                    | "export"
+                    | "hidden"
+                    | "implementation-detail"
+                    | "nativesize"
+                    | "repr"
+                    | "rw"
+                    | "unsigned"
+            )
+            && !super::is_user_declared_type(name)
+    };
+    if custom.iter().any(|(name, _)| user(name)) || parents.any(|parent| user(parent)) {
+        UNIT_PROLOGUE_EFFECT_SEEN.with(|seen| seen.set(true));
+    }
+}
+
 /// Both "effect seen" flags of the unit (`UNIT_BEGIN_SEEN` and
 /// [`UNIT_PROLOGUE_EFFECT_SEEN`]), cleared, to save around a nested parse that
 /// resets them ([`restore_unit_effects_seen`]).
@@ -1589,6 +1670,7 @@ pub(in crate::parser) fn take_parse_time_uses() -> ParseTimeUnitState {
         UNIT_REQUIRE_STUBS.with(|stubs| std::mem::take(&mut *stubs.borrow_mut())),
         UNIT_OUR_VARS.with(|ours| std::mem::take(&mut *ours.borrow_mut())),
         UNIT_CONSTANTS.with(|consts| std::mem::take(&mut *consts.borrow_mut())),
+        UNIT_TOKENS.with(|tokens| std::mem::take(&mut *tokens.borrow_mut())),
         super::begin_package_ours::take_unit_package_ours(),
     )
 }
@@ -1608,6 +1690,7 @@ pub(super) fn suspend_unit_declarations(unit: &mut crate::parser::unit_state::Su
     unit.take(&UNIT_REQUIRE_STUBS, Vec::new());
     unit.take(&UNIT_OUR_VARS, Vec::new());
     unit.take(&UNIT_CONSTANTS, Vec::new());
+    unit.take(&UNIT_TOKENS, Vec::new());
     unit.take_cell(&DOC_PHASER_PARSE, false);
     super::begin_package_ours::suspend_unit_state(unit);
 }
@@ -1620,6 +1703,7 @@ pub(in crate::parser) type ParseTimeUnitState = (
     UnitDeclaredVars,
     bool,
     bool,
+    Vec<String>,
     Vec<String>,
     Vec<String>,
     Vec<String>,
@@ -1641,11 +1725,13 @@ pub(in crate::parser) fn restore_parse_time_uses(
         stubs,
         ours,
         consts,
+        tokens,
         package_ours,
     ): ParseTimeUnitState,
 ) {
     super::begin_package_ours::restore_unit_package_ours(package_ours);
     UNIT_CONSTANTS.with(|saved| *saved.borrow_mut() = consts);
+    UNIT_TOKENS.with(|saved| *saved.borrow_mut() = tokens);
     UNIT_OUR_VARS.with(|saved| *saved.borrow_mut() = ours);
     UNIT_REQUIRE_STUBS.with(|saved| *saved.borrow_mut() = stubs);
     UNIT_PAD_UNMODELLED.with(|saved| saved.set(unmodelled));

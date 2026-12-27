@@ -30,6 +30,7 @@ pub(crate) fn native_element_type(
 /// native fails to unbox.
 // Cost: O(r), r = replacement elements.
 pub(crate) fn native_splice_values(
+    interp: &mut Interpreter,
     native: &str,
     args: &[Value],
 ) -> Result<Vec<Value>, RuntimeError> {
@@ -45,7 +46,7 @@ pub(crate) fn native_splice_values(
     }
     values
         .into_iter()
-        .map(|v| native_element(native, v))
+        .map(|v| native_element(interp, native, v))
         .collect()
 }
 
@@ -75,12 +76,19 @@ impl Interpreter {
             _ => None,
         }
         .filter(|_| values.len() == 1);
-        // `@a.unshift: $buf` adds the elements of the one buffer it is given;
+        // `@a.unshift: $list` adds the elements of the one list or buffer it is given;
         // `push` refuses it.
         let values = match values.as_slice() {
             [buffer] if method == "unshift" => {
                 match crate::runtime::buf_elements::native_elements_array(buffer) {
                     Some(elements) => crate::runtime::value_to_list(&elements),
+                    None if matches!(
+                        buffer.deref_container().deitemize_element().view(),
+                        ValueView::Array(..)
+                    ) =>
+                    {
+                        crate::runtime::value_to_list(&buffer.deref_container().deitemize_element())
+                    }
                     None => values,
                 }
             }
@@ -90,7 +98,12 @@ impl Interpreter {
         for value in values {
             // Only a refused value is looked at again: the common store pays
             // one check and one copy of a small value.
-            match native_element(native, value.clone()) {
+            let element = match single {
+                // The one value is matched by its type, which no object has.
+                Some(_) => plain_native_element(native, value.clone()),
+                None => native_element(self, native, value.clone()),
+            };
+            match element {
                 Ok(element) => taken.push(element),
                 Err(refused) => {
                     if matches!(method, "unshift" | "prepend") {
@@ -145,11 +158,36 @@ impl Interpreter {
     }
 }
 
+/// `items` as the elements of an array of the native type `native`; `None` when
+/// it takes one of them only as an object.
+// Cost: O(n), n = items.
+pub(crate) fn as_native_elements(native: &str, items: &[Value]) -> Option<Vec<Value>> {
+    items
+        .iter()
+        .map(|item| plain_native_element(native, item.clone()).ok())
+        .collect()
+}
+
 /// `v` as an element of native type `native`: the plain number or string in it,
 /// wrapped to the element's width, or Rakudo's refusal to unbox it.
-// Cost: O(1); O(d) for a BigInt, d = its digits.
-fn native_element(native: &str, v: Value) -> Result<Value, RuntimeError> {
+// Cost: O(1); O(d) for a BigInt, d = its digits; for an object that of
+// `TypeState::native_value_in_object`.
+fn native_element(
+    interp: &mut Interpreter,
+    native: &str,
+    v: Value,
+) -> Result<Value, RuntimeError> {
     // An element something holds a reference to is a container.
+    let v = v.deref_container();
+    match interp.types.native_value_in_object(native, &v) {
+        Some(held) => Interpreter::wrap_native_int_by_constraint(native, held),
+        None => plain_native_element(native, v),
+    }
+}
+
+/// [`native_element`] of a value that is no object with a native in it.
+// Cost: O(1); O(d) for a BigInt, d = its digits.
+fn plain_native_element(native: &str, v: Value) -> Result<Value, RuntimeError> {
     let v = v.deref_container();
     if crate::value::native_store_refuses(&v) {
         return Err(NativeNilStore {

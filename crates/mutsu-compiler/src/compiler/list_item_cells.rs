@@ -159,10 +159,39 @@ fn link_source(iterable: &Expr, link: Link) -> Option<Expr> {
                     sugar: *sugar,
                 });
             }
+            // `(|@a).flat`: that of the slipped elements' containers.
+            if method == "flat" && slip_operand(target.peel_parens()).is_some() {
+                check_root(target)?;
+                return Some(Expr::MethodCall {
+                    target: Box::new(link_source(target, link.below(method))?),
+                    name: *name,
+                    args: args.clone(),
+                    modifier: None,
+                    quoted: false,
+                    sugar: *sugar,
+                });
+            }
             if !args_fit || !(takes_values(method) || keeps_containers(method)) {
                 return None;
             }
             check_root(target)?;
+            // `$q = @a[0, 1].reverse`: the slice as a List of the containers.
+            if link.kept && is_slice(target.peel_parens()) {
+                let args = match args.as_slice() {
+                    [block] if matches!(method, "map" | "flatmap" | "duckmap") => {
+                        vec![container_block(block)?]
+                    }
+                    _ => args.clone(),
+                };
+                return Some(Expr::MethodCall {
+                    target: Box::new(call_helper(KEPT_SLICE, target.peel_parens().clone())),
+                    name: *name,
+                    args,
+                    modifier: None,
+                    quoted: false,
+                    sugar: *sugar,
+                });
+            }
             if let Some(held) = held_list(target) {
                 // `$x.list.map(...)`: the inner `.list` is rewritten, not its
                 // variable.
@@ -215,6 +244,26 @@ fn link_source(iterable: &Expr, link: Link) -> Option<Expr> {
                 cells_of(&call, HeldCells::ListedList)
             } else {
                 call
+            })
+        }
+        // `(|@a).reverse`, `(|$x).List`: a list of the elements' containers.
+        Expr::Unary {
+            op: op @ TokenKind::Pipe,
+            expr,
+            word,
+        } if link.inner => {
+            let operand = expr.peel_parens();
+            let cells = if is_array_itself(operand) {
+                cells_of(array_behind(operand), HeldCells::ListedList)
+            } else if matches!(operand, Expr::Var(_) | Expr::Index { .. }) && !is_slice(operand) {
+                cells_of(operand, HeldCells::ArrayList)
+            } else {
+                link_source(operand, link)?
+            };
+            Some(Expr::Unary {
+                op: op.clone(),
+                expr: Box::new(cells),
+                word: *word,
             })
         }
         Expr::HyperMethodCall {
@@ -382,6 +431,9 @@ fn held_source(
     };
     let held = below.unwrap_or_else(|| {
         let held = target.peel_parens();
+        // `(1 ?? @a[0, 1] !! 0).reverse`: a slice it answers is a list.
+        let kept = answering_kept_slices(held);
+        let held = kept.as_ref().unwrap_or(held);
         match cells_of(held, cells) {
             Expr::Call {
                 name,
@@ -730,6 +782,15 @@ pub(super) fn is_nested_slice(expr: &Expr) -> bool {
             if items.iter().any(|item| super::Compiler::for_index_is_slice(item.peel_parens()))))
 }
 
+/// [`answering_kept_slices`], also of an `expr` that is itself a slice.
+// Cost: O(n), n = AST nodes of `expr`.
+pub(super) fn keeping_slices(expr: &Expr) -> Option<Expr> {
+    if is_slice(expr) {
+        return Some(call_helper(KEPT_SLICE, expr.clone()));
+    }
+    answering_kept_slices(expr)
+}
+
 /// The slice of a call [`answering_kept_slices`] built.
 // Cost: O(1).
 pub(super) fn kept_slice(expr: &Expr) -> Option<&Expr> {
@@ -833,7 +894,68 @@ fn held_list(target: &Expr) -> Option<&Expr> {
         | Expr::ZenSlice(inner) => !matches!(inner.peel_parens(), Expr::ArrayVar(_)),
         _ => false,
     };
-    (accessor || listed || matches!(held, Expr::Var(_) | Expr::Index { .. })).then_some(held)
+    (accessor
+        || listed
+        || chooses(held)
+        || is_routine_call(held)
+        || matches!(held, Expr::Var(_) | Expr::Index { .. }))
+    .then_some(held)
+}
+
+/// Whether `expr` calls a routine whose answer may be an Array of the program,
+/// and not one of the list routines [`link_source`] knows.
+// Cost: O(1).
+fn is_routine_call(expr: &Expr) -> bool {
+    match expr {
+        Expr::UserRoutineCall { .. } | Expr::CallOn { .. } => true,
+        Expr::Call { name, .. } => {
+            let name = name.as_str();
+            !(name.starts_with("__mutsu")
+                || matches!(
+                    name,
+                    "values"
+                        | "pairs"
+                        | "kv"
+                        | "keys"
+                        | "list"
+                        | "reverse"
+                        | "sort"
+                        | "unique"
+                        | "squish"
+                        | "repeated"
+                        | "flat"
+                        | "slip"
+                        | "map"
+                        | "grep"
+                        | "first"
+                ))
+        }
+        _ => false,
+    }
+}
+
+/// Whether `expr` answers one of the operands or statements in it, which may be
+/// an Array: `$c ?? @a !! @b`, `@a // 0`, `(@a if $c)`, `do { @a }`.
+// Cost: O(1).
+fn chooses(expr: &Expr) -> bool {
+    match expr {
+        Expr::Ternary { .. } => true,
+        Expr::Binary { op, .. } => matches!(
+            op,
+            TokenKind::OrOr
+                | TokenKind::SlashSlash
+                | TokenKind::AndAnd
+                | TokenKind::OrWord
+                | TokenKind::AndWord
+                | TokenKind::AndThen
+        ),
+        Expr::DoStmt(stmt) => matches!(stmt.as_ref(), Stmt::If { .. } | Stmt::Given { .. }),
+        Expr::DoBlock {
+            origin: crate::ast::DoBlockOrigin::SourceBlock,
+            ..
+        } => true,
+        _ => false,
+    }
 }
 
 /// [`containers_source`] where the program only keeps the list (`$r = LIST`,
@@ -851,8 +973,18 @@ pub(super) fn kept_source(iterable: &Expr) -> Option<Expr> {
             )
     };
     while let Expr::MethodCall { target, name, .. } = link {
+        let method = name.as_str();
+        if is_slice(target.peel_parens())
+            && (lists(method)
+                || matches!(
+                    method,
+                    "cache" | "eager" | "flat" | "head" | "tail" | "skip"
+                ))
+        {
+            break;
+        }
         if let Some(held) = held_list(target) {
-            if !matches!(held, Expr::Var(_)) || !lists(name.as_str()) {
+            if !(matches!(held, Expr::Var(_)) || chooses(held)) || !lists(name.as_str()) {
                 return None;
             }
             break;
@@ -991,6 +1123,11 @@ fn check_root(expr: &Expr) -> Option<()> {
             [list] => check_root(slip_operand(list).unwrap_or(list)),
             _ => None,
         },
+        Expr::Unary {
+            op: TokenKind::Pipe,
+            expr: operand,
+            ..
+        } => check_root(operand),
         Expr::DoBlock {
             origin: crate::ast::DoBlockOrigin::SourceBlock,
             ..

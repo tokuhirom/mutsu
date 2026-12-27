@@ -112,6 +112,11 @@ impl Interpreter {
         {
             return None;
         }
+        // Converting an unhandled Failure throws it, which is for the binding
+        // to do: here it would only be marked as handled.
+        if crate::value::failure_class::is_failure_value(arg) && !arg.is_failure_handled() {
+            return Some(arg.clone());
+        }
         Some(
             self.try_coerce_value_for_constraint(constraint, arg.clone())
                 .unwrap_or_else(|_| arg.clone()),
@@ -497,7 +502,8 @@ impl Interpreter {
             let mut positional_max_count = 0usize;
             let mut has_variadic_positional = false;
             for pd in &positional_params {
-                let is_capture_param = pd.name == "_capture" || (pd.slurpy && pd.sigilless);
+                let is_capture_param =
+                    pd.name == "_capture" || (pd.slurpy && pd.sigilless && !pd.onearg);
                 let is_subsig_capture = pd.is_capture_subsignature();
                 if pd.is_variadic() || is_capture_param || is_subsig_capture {
                     has_variadic_positional = true;
@@ -519,8 +525,16 @@ impl Interpreter {
             // argument is written before a positional).
             let mut p = 0usize;
             for (pd_index, &pd) in positional_params.iter().enumerate() {
+                // The type of `Int +x` and `Int +` constrains nothing.
+                let untyped = (pd.onearg && pd.sigilless && pd.type_constraint.is_some())
+                    .then(|| ParamDef {
+                        type_constraint: None,
+                        ..pd.clone()
+                    });
+                let pd = untyped.as_ref().unwrap_or(pd);
                 let arg_idx = positional_indices.get(p).copied();
-                let is_capture_param = pd.name == "_capture" || (pd.slurpy && pd.sigilless);
+                let is_capture_param =
+                    pd.name == "_capture" || (pd.slurpy && pd.sigilless && !pd.onearg);
                 let is_subsig_capture = pd.is_capture_subsignature();
                 let arg_for_checks: Option<Value> = if pd.is_variadic() || is_capture_param {
                     if is_capture_param {
@@ -1573,12 +1587,15 @@ impl Interpreter {
         if crate::runtime::native_types::native_family(base).is_none() {
             return true;
         }
-        // rakudo 2026.09 dispatches a two-argument call that holds a native
-        // argument through the full bind check, where a boxed `Int` binds an
-        // `int` parameter: `multi f(int, int); f 42, my int $y` works, while
-        // `f 42, 7` and a three-argument call with one native do not.
+        // Rakudo passes a literal beside a native argument of a two-argument
+        // call as that native type: `multi f(int, int); f 42, my int $y`
+        // works, while `f 42, 7`, `f $boxed, my int $y`, `f 42, my num $y` and
+        // a three-argument call with one native do not.
         if args.len() == 2
-            && arg_idx.is_some_and(|idx| idx < 2 && self.native_source_arg(args, Some(1 - idx), site))
+            && let Some(idx) = arg_idx.filter(|idx| *idx < 2)
+            && crate::opcode::marks_literal(site.literal_native_args, idx)
+            && !args[idx].is_big_int()
+            && self.native_arg_fits(constraint, args, Some(1 - idx), site)
         {
             return true;
         }

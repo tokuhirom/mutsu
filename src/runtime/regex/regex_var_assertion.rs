@@ -57,7 +57,7 @@ impl Interpreter {
             && !self.monkey_see_no_eval()
             && crate::runtime::regex_parser::RegexParser::contains_dangerous_regex_code(&text)
         {
-            Some(crate::runtime::regex_parser::RegexParser::make_security_policy_error())
+            Some(self.regex_source_refusal(&text))
         } else {
             None
         };
@@ -100,8 +100,7 @@ impl Interpreter {
             return true;
         }
         crate::runtime::regex_parse::PENDING_REGEX_ERROR.with(|e| {
-            *e.borrow_mut() =
-                Some(crate::runtime::regex_parser::RegexParser::make_security_policy_error());
+            *e.borrow_mut() = Some(self.regex_source_refusal(text));
         });
         false
     }
@@ -119,6 +118,15 @@ impl Interpreter {
         })
     }
 
+    /// `X::Syntax::Reserved` for a hash in `<$h>` or among the elements of
+    /// `<@a>`.
+    // Cost: O(1).
+    fn reserved_hash_assertion_error() -> RuntimeError {
+        crate::runtime::regex_parse_modifier::reserved_in_regex(
+            "The use of a hash as a regex assertion is reserved",
+        )
+    }
+
     /// The error `<$var>` raises when `$var` holds an undefined value (Nil
     /// or a type object): rakudo has no `INTERPOLATE_ASSERTION` candidate for
     /// a `:U` argument, so the call dies with `X::Multi::NoMatch` (#13042).
@@ -132,6 +140,8 @@ impl Interpreter {
         let type_name = match val.view() {
             ValueView::Nil => nil.to_string(),
             ValueView::Package(name) => name.resolve().to_string(),
+            // `INTERPOLATE_ASSERTION(Associative:D)`.
+            ValueView::Hash(_) => return Some(Self::reserved_hash_assertion_error()),
             _ => return None,
         };
         Some(crate::runtime::methods_signature_errors::make_no_match_error_with_message(

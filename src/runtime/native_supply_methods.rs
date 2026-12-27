@@ -173,6 +173,17 @@ impl Interpreter {
             supplier_reset(supplier_id);
             return Ok(false);
         }
+        self.call_end_phaser(done_cb, Vec::new())
+    }
+
+    /// Call a `whenever`'s LAST phaser, or a downstream `done => ...` handler,
+    /// with `args`. `true` when it completed the enclosing supply block.
+    // Cost: O(1) plus the callback.
+    pub(crate) fn call_end_phaser(
+        &mut self,
+        done_cb: Value,
+        args: Vec<Value>,
+    ) -> Result<bool, RuntimeError> {
         // A plain callback here is typically a `whenever`'s LAST phaser (or a
         // downstream `done => ...` handler). A LAST body may itself contain
         // `done` — the `LAST done;` idiom Cro::HTTP2::GeneralParser uses to
@@ -199,7 +210,7 @@ impl Interpreter {
         let react_done_handler =
             stamped.then(crate::runtime::react_done_handler_depth::ReactDoneHandlerGuard::new);
         let res = self
-            .call_sub_value(done_cb, Vec::new())
+            .call_sub_value(done_cb, args)
             .and_then(|value| self.sink_callback_value(&value));
         drop(react_done_handler);
         if emitter.is_some() {

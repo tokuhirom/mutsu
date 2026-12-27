@@ -2065,7 +2065,28 @@ impl Interpreter {
         Ok(())
     }
 
+    /// The `CallOnValue` at `ip` of `code`. Written `$x.$code`, it runs in a
+    /// dispatcher with nothing to defer to.
+    // Cost: O(a) plus the callee's body, a = arguments.
     pub(super) fn exec_call_on_value_op(
+        &mut self,
+        (code, ip): (&CompiledCode, usize),
+        arity: u32,
+        arg_sources_idx: Option<u32>,
+        bare_args: bool,
+        compiled_fns: &CompiledFns,
+    ) -> Result<(), RuntimeError> {
+        let on_receiver = usize::from(code.is_receiver_call(ip));
+        self.dispatch.called_on_receiver += on_receiver;
+        let result =
+            self.call_value_on_stack(code, arity, arg_sources_idx, bare_args, compiled_fns);
+        self.dispatch.called_on_receiver -= on_receiver;
+        result
+    }
+
+    /// Calls the code value below its `arity` arguments on the stack.
+    // Cost: O(a) plus the callee's body, a = arguments.
+    fn call_value_on_stack(
         &mut self,
         code: &CompiledCode,
         arity: u32,
@@ -2083,11 +2104,16 @@ impl Interpreter {
             ));
         }
         let start = self.stack.len() - arity;
+        let mut natives = crate::opcode::NativeArgs::new();
         // A variable bound to a missing element reaches a raw/rw parameter as
         // its entry token, not as the element's current value (#18186).
         if arg_sources_idx.is_some()
-            && let Some((sources, _)) = self.decode_arg_sources_shared(code, arg_sources_idx)
+            && let Some((sources, has_slip)) = self.decode_arg_sources_shared(code, arg_sources_idx)
         {
+            // A `|EXPR` argument moves the positions of the ones after it.
+            if !has_slip {
+                natives.extend_from_slice(sources.natives());
+            }
             let target = self.stack[start - 1].clone();
             self.pass_entry_tokens_to_raw_params(code, &target, start, &sources);
         }
@@ -2163,6 +2189,14 @@ impl Interpreter {
         let (mut args, mut arg_sources) = (args, arg_sources);
         self.pass_containers_to_method_value(code, &target, &mut args, &mut arg_sources);
         self.dispatch.set_pending_call_arg_sources(arg_sources);
+        if !natives.is_empty() {
+            // A method object has taken the names over, not what is native.
+            let sources = self
+                .dispatch
+                .call_arg_sources
+                .get_or_insert_with(|| crate::opcode::ArgSourceNames::shared(Vec::new()));
+            std::sync::Arc::make_mut(sources).tell_natives(natives);
+        }
         let rw_callable = self.in_lvalue_assignment
             && matches!(
                 target.view(),
@@ -4189,7 +4223,7 @@ fn dispatcher_has_container_candidate(data: &crate::value::SubData) -> bool {
 
 /// The candidates `data` dispatches to when it is a multi dispatcher value.
 // Cost: O(c), c = captured candidates.
-fn dispatcher_candidates(data: &crate::value::SubData) -> Option<Vec<Value>> {
+pub(crate) fn dispatcher_candidates(data: &crate::value::SubData) -> Option<Vec<Value>> {
     match data
         .env
         .get_sym(crate::symbol::wk::multi_dispatch_candidates())?

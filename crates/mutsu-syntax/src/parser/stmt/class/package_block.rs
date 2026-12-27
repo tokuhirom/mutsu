@@ -29,6 +29,10 @@ fn with_modifiers((rest, stmt): (&str, Stmt)) -> PResult<'_, Stmt> {
     if same_line && crate::parser::stmt::modifier::is_stmt_modifier_keyword(next) {
         return crate::parser::stmt::modifier::parse_statement_modifier(rest, stmt);
     }
+    // `package P { ... }, 5` is a list: the declaration is its first term.
+    if same_line && next.starts_with(',') {
+        return Err(PError::expected("the end of a declaration"));
+    }
     Ok((rest, stmt))
 }
 
@@ -50,6 +54,7 @@ pub fn package_decl_with_scope(input: &str, is_my: bool) -> PResult<'_, Stmt> {
     let (rest, mut traits) = super::package_traits::parse_package_is_traits(rest)?;
     super::package_syntax::require_definition(header, rest, "package")?;
     super::package_syntax::require_block(rest, "package")?;
+    super::super::simple::note_type_traits(&traits.custom, std::iter::empty());
     // The body, too, can name the package (`package Q { say (Q, 1) }`).
     if !is_anon {
         super::super::simple::register_user_type(&name);

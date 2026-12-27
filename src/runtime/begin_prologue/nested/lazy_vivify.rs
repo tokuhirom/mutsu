@@ -92,12 +92,6 @@ pub(super) fn flag_decl(flag: &str, seeded: Option<(&str, &str)>) -> Stmt {
 /// stores into the static container, each entry keeps its own fresh one
 /// (ADR-21236 amendment 2).
 fn refresh(var: &LazyVar) -> Stmt {
-    let assign = |name: &str, expr: Expr, op| Stmt::Assign {
-        name: name.to_string(),
-        expr,
-        op,
-        target_is_sigilless: false,
-    };
     let take = if matches!(super::cell_ast::sigil_of(&var.name), "@" | "%") {
         Stmt::If {
             cond: holds_elements(&var.cell),
@@ -116,17 +110,34 @@ fn refresh(var: &LazyVar) -> Stmt {
         then_branch: Vec::new(),
         else_branch: vec![
             take,
-            assign(
-                &var.flag,
-                Expr::Literal(crate::ast::Literal::TRUE),
-                crate::ast::AssignOp::Assign,
-            ),
+            mark_touched(&var.flag),
         ],
         binding_var: None,
         is_statement_modifier: true,
         is_unless: false,
         with_kind: None,
     }
+}
+
+// Cost: O(n), n = length of `name`.
+fn assign(name: &str, expr: Expr, op: crate::ast::AssignOp) -> Stmt {
+    Stmt::Assign {
+        name: name.to_string(),
+        expr,
+        op,
+        target_is_sigilless: false,
+    }
+}
+
+/// The statement that sets `flag`: its variable no longer takes the cell's
+/// value.
+// Cost: O(n), n = length of `flag`.
+pub(super) fn mark_touched(flag: &str) -> Stmt {
+    assign(
+        flag,
+        Expr::Literal(crate::ast::Literal::TRUE),
+        crate::ast::AssignOp::Assign,
+    )
 }
 
 /// `CELL.is-lazy || ?CELL`: whether the cell holds an element, without
@@ -561,6 +572,7 @@ impl<'ast> Visit<'ast> for Count<'_> {
     fn visit_expr(&mut self, expr: &'ast Expr) {
         let mentions = match expr {
             Expr::Var(var) => var == self.name,
+            Expr::AssignExpr { name, .. } => name == self.name,
             Expr::ArrayVar(var) => self.names("@", var),
             Expr::HashVar(var) => self.names("%", var),
             Expr::PseudoStash(_) => true,

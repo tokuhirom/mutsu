@@ -120,7 +120,8 @@ fn block_missing_after_arrow(input: &str) -> Result<(), PError> {
     if ends(signature) {
         return Err(missing_block_error(None, signature));
     }
-    let (r, _) = crate::parser::stmt::parse_param_list_pub(signature)?;
+    let (r, _) = crate::parser::stmt::parse_param_list_pub(signature)
+        .map_err(|err| crate::parser::stmt::sub::signature_mistake(signature).unwrap_or(err))?;
     if r.len() == signature.len() {
         return Ok(());
     }
@@ -302,7 +303,7 @@ fn arrow_lambda_written(input: &str) -> PResult<'_, Expr> {
     // A `:` invocant marker (`-> $a: { ... }`) is only valid in a method
     // signature — a pointy block / lambda can never declare one.
     if r.starts_with(':') && !r.starts_with("::") {
-        return Err(crate::parser::stmt::sub::invocant_not_allowed_error().or_at(&r[1..]));
+        return Err(crate::parser::stmt::sub::invocant_not_allowed_at(r));
     }
     if r.starts_with(',') {
         // Multi-param: -> $a, $b { body }
@@ -322,7 +323,7 @@ fn arrow_lambda_written(input: &str) -> PResult<'_, Expr> {
             param_defs.push(next);
             let (r2, _) = ws(r2)?;
             if r2.starts_with(':') && !r2.starts_with("::") {
-                return Err(crate::parser::stmt::sub::invocant_not_allowed_error().or_at(&r2[1..]));
+                return Err(crate::parser::stmt::sub::invocant_not_allowed_at(r2));
             }
             if !r2.starts_with(',') {
                 r = r2;
@@ -427,7 +428,9 @@ fn arrow_lambda_written(input: &str) -> PResult<'_, Expr> {
             // without one nothing says it binds the argument's container, so
             // `t = 5` died with "Cannot modify an immutable Int" where a
             // `sub (\t)` writes through (#14210).
-            && !first.sigilless;
+            && !first.sigilless
+            // Nor has it a slot for a declarator comment (`.WHY`).
+            && !crate::parser::decl_doc::active();
         if simple_single {
             // Strip sigil prefix for Lambda (it handles sigils internally)
             let lambda_name = first
@@ -469,9 +472,10 @@ fn arrow_lambda_written(input: &str) -> PResult<'_, Expr> {
 }
 
 /// For `<->` blocks, add `is rw` trait to params that don't already have
-/// an explicit `is readonly` trait.
+/// an explicit `is readonly` trait. An `is copy` has no effect there (#25020).
 fn inject_rw_trait(params: &mut [crate::ast::ParamDef]) {
     for p in params.iter_mut() {
+        p.traits.retain(|t| t != "copy");
         if !p.traits.iter().any(|t| t == "readonly") && !p.traits.iter().any(|t| t == "rw") {
             p.traits.push("rw".to_string());
         }
@@ -657,7 +661,7 @@ pub fn parse_block_body_routine_with_params<'a>(
     crate::parser::stmt::simple::push_scope();
     crate::parser::stmt::simple::mark_current_scope_routine_body();
     for name in term_names {
-        crate::parser::stmt::simple::register_user_term_symbol(name);
+        crate::parser::stmt::simple::register_sigilless_variable(name);
     }
     for name in code_names {
         crate::parser::stmt::simple::register_user_sub(name);
@@ -728,13 +732,14 @@ pub fn parse_block_body(input: &str) -> PResult<'_, Vec<crate::ast::Stmt>> {
     parse_block_body_with_line_tracking(input, true)
 }
 
-/// Parse a block body with a source-line marker for each contained statement.
-///
-/// Most expression blocks inherit their enclosing statement's source line, but
-/// `try` captures exceptions raised by its body and must preserve the precise
-/// raise site in the resulting backtrace.
-pub fn parse_tracked_block_body(input: &str) -> PResult<'_, Vec<crate::ast::Stmt>> {
-    parse_block_body_with_line_tracking(input, true)
+/// [`parse_block_body`] for the block of a statement prefix, a phaser or a call
+/// (`do { }`, `BEGIN { }`, `f { }`): no node keeps it as a block term, so it is
+/// recorded here as what a `#|` or `#=` documents.
+// Cost: O(n), n = length of the block.
+pub fn parse_prefix_block(input: &str) -> PResult<'_, Vec<crate::ast::Stmt>> {
+    let (rest, body) = parse_block_body(input)?;
+    crate::parser::decl_doc::attach_block(input, rest);
+    Ok((rest, body))
 }
 
 /// Whether any parameter -- including one nested in a destructuring sub-signature --
@@ -752,7 +757,7 @@ fn has_sigilless_param(param_defs: &[crate::ast::ParamDef]) -> bool {
 fn register_sigilless_params(param_defs: &[crate::ast::ParamDef]) {
     for pd in param_defs {
         if pd.sigilless {
-            crate::parser::stmt::simple::register_user_term_symbol(&pd.name);
+            crate::parser::stmt::simple::register_sigilless_variable(&pd.name);
         }
         if let Some(sub) = pd.sub_signature.as_deref() {
             register_sigilless_params(sub);

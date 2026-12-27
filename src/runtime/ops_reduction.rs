@@ -618,8 +618,8 @@ impl Interpreter {
             "~|" => Self::str_bitwise_op(left, right, |a, b| a | b, true),
             "~^" => Self::str_bitwise_op(left, right, |a, b| a ^ b, true),
             "~&" => Self::str_bitwise_op(left, right, |a, b| a & b, false),
-            "+<" => Ok(crate::builtins::int_shift_left(left, right)),
-            "+>" => Ok(crate::builtins::int_shift_right(left, right)),
+            "+<" => crate::builtins::int_shift_left(left, right),
+            "+>" => crate::builtins::int_shift_right(left, right),
             "x" => {
                 if matches!(right.view(), ValueView::Whatever) {
                     let mut env = crate::env::Env::new();
@@ -643,6 +643,7 @@ impl Interpreter {
                         env,
                     ));
                 }
+                Interpreter::refuse_zero_denominator_count(right)?;
                 let Some(n_raw) = Interpreter::parse_repeat_count(right)? else {
                     // `'a' x Inf` is a Failure (X::NYI), not an exception.
                     return Ok(RuntimeError::nyi_failure("Cat object"));

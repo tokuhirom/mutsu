@@ -137,14 +137,35 @@ pub(crate) fn serial(target: &Value, _args: &[Value]) -> Result<Value, RuntimeEr
 /// (or the range's integers, or the lone invocant) name.
 // Cost: O(e), e = elements of the invocant list.
 pub(crate) fn chrs(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
-    let val_to_i64 = |v: &Value| -> i64 {
+    // `Any` has the proto alone: only a `Cool` and a list have a candidate.
+    let type_name = crate::runtime::methods_signature_errors::builtin_receiver_type_name(target);
+    let is_a = |class| crate::runtime::Interpreter::type_matches(class, &type_name);
+    if crate::runtime::Interpreter::is_builtin_type(&type_name)
+        && !target.is_nil()
+        && !target.is_match_instance()
+        && !is_a("Cool")
+        && !is_a("List")
+    {
+        return Err(
+            crate::runtime::methods_signature_errors::make_no_candidates_error("chrs", target, &[]),
+        );
+    }
+    if matches!(target.view(), ValueView::Package(_)) {
+        return Err(
+            crate::runtime::methods_signature_errors::builtin_method_no_match(target, "chrs", &[]),
+        );
+    }
+    let val_to_i64 = |v: &Value| -> Result<i64, RuntimeError> {
         // An `IntStr` (`<67 97>` elements) reads as its integer part.
         let v = crate::value::rat_parts::unwrap_mixin(v.deref_container());
-        match v.view() {
+        Ok(match v.view() {
             ValueView::Int(i) => i,
+            ValueView::Bool(b) => i64::from(b),
+            ValueView::BigInt(n) => return Err(RuntimeError::cannot_unbox_bigint(n.bits() + 1)),
             ValueView::Num(f) => f as i64,
+            ValueView::Enum { .. } => crate::runtime::to_int(&v),
             _ => v.to_string_value().parse::<i64>().unwrap_or(0),
-        }
+        })
     };
     // A string that is no number names no codepoint (`"a".chrs`).
     let no_number = |elem: &Value| -> Option<Value> {
@@ -172,7 +193,15 @@ pub(crate) fn chrs(target: &Value, _args: &[Value]) -> Result<Value, RuntimeErro
                 }
                 _ => elem.clone(),
             };
-            (!matches!(base.view(), ValueView::Int(_) | ValueView::Str(_))).then(|| {
+            (!matches!(
+                base.view(),
+                ValueView::Int(_)
+                    | ValueView::BigInt(_)
+                    | ValueView::Bool(_)
+                    | ValueView::Str(_)
+                    | ValueView::Enum { .. }
+            ))
+            .then(|| {
                 RuntimeError::type_check_operation_failure(
                     &format!("converting element #{index} to .chr"),
                     elem.clone(),
@@ -181,36 +210,21 @@ pub(crate) fn chrs(target: &Value, _args: &[Value]) -> Result<Value, RuntimeErro
             })
         })
     };
-    match target.view() {
-        ValueView::Array(items, ..) => {
-            if let Some(failure) = refused(&items) {
-                return Ok(failure);
-            }
-        }
-        ValueView::Seq(items) => {
-            if let Some(failure) = refused(&items) {
-                return Ok(failure);
-            }
-        }
-        // A number that is no `Int` is refused as an element would be.
-        ValueView::Rat(..) | ValueView::FatRat(..) | ValueView::Num(_) => {
-            if let Some(failure) = refused(std::slice::from_ref(target)) {
-                return Ok(failure);
-            }
-        }
-        _ => {
-            if let Some(failure) = no_number(target) {
-                return Ok(failure);
-            }
-        }
-    }
-    let items: Vec<i64> = match target.view() {
-        ValueView::Array(items, ..) => items.iter().map(&val_to_i64).collect(),
-        ValueView::Seq(items) => items.iter().map(&val_to_i64).collect(),
-        ValueView::Range(a, b) => (a..=b).collect(),
-        ValueView::RangeExcl(a, b) => (a..b).collect(),
-        _ => vec![val_to_i64(target)],
+    let elements = match target.view() {
+        ValueView::Seq(items) => items.to_vec(),
+        // A list in a Scalar (`$(65, 66).chrs`) is read like any other.
+        _ => match target.as_list_items() {
+            Some(items) => items.to_vec(),
+            None => crate::runtime::utils::value_to_list(target),
+        },
     };
+    if let Some(failure) = refused(&elements) {
+        return Ok(failure);
+    }
+    let items = elements
+        .iter()
+        .map(&val_to_i64)
+        .collect::<Result<Vec<i64>, _>>()?;
     let mut s = String::with_capacity(items.len());
     for &code in &items {
         // A literal U+10FFFD is escaped (ADR-17800).
@@ -387,7 +401,10 @@ fn junction_of(
     };
     Some(Ok(Value::junction(
         kind,
-        crate::runtime::Interpreter::value_to_list(&target),
+        crate::runtime::Interpreter::value_to_list(&target)
+            .into_iter()
+            .map(Value::deitemize_element)
+            .collect(),
     )))
 }
 

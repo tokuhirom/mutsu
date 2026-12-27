@@ -24,6 +24,32 @@ fn missing_infix_inside_brackets(input: &str) -> PError {
     )
 }
 
+/// The diagnosis for an `R` or `S` metaoperator with no infix after it
+/// (`1 S max 2`, `1 Rfoo 2`): "Missing infix inside S". Soft, as
+/// [`missing_infix_inside_brackets`] is.
+// Cost: O(w + s), w = length of the word, s = enclosing parser scopes.
+fn missing_infix_inside_letter(r: &str) -> Option<PError> {
+    use crate::parser::expr::precedence_meta_ops::{declared_infix_word_at, is_known_infix};
+    let letter = r.get(..1).filter(|letter| matches!(*letter, "R" | "S"))?;
+    let inner = &r[1..];
+    let absent = inner.starts_with(|c: char| c.is_whitespace() || c.is_ascii_digit())
+        || inner.starts_with(['"', '\'']);
+    let unknown = !absent
+        && !declared_infix_word_at(r)
+        && parse_meta_op(r).is_some_and(|(_, op, _)| !op.is_empty() && !is_known_infix(&op));
+    if !absent && !unknown || crate::parser::stmt_ending_brace::infix_barred_by_stmt_ending_brace(r)
+    {
+        return None;
+    }
+    let what = format!("infix inside {letter}");
+    Some(PError::raw_with_what(
+        format!("X::Syntax::Missing: Missing {what}"),
+        Some(inner.len()),
+        "X::Syntax::Missing",
+        &what,
+    ))
+}
+
 /// Shared loop for Z/X meta operators and infix function calls.
 /// Modifies `left` in place and returns the remaining input. Used to extend a
 /// listop *argument*: the list infixes bind tighter than the listop's comma.
@@ -79,6 +105,9 @@ fn parse_list_infix_loop_impl<'a>(
     loop {
         let (r, _) = ws(rest)?;
         if let Some(err) = cannot_meta_ternary_error(r) {
+            return Err(err);
+        }
+        if let Some(err) = missing_infix_inside_letter(r) {
             return Err(err);
         }
         // `$a R[and]= 42` — a metaop letter over a bracketed infix looser than
@@ -187,14 +216,15 @@ fn parse_list_infix_loop_impl<'a>(
             match bracket_infix {
                 BracketInfix::PlainOp(op, len) => {
                     let r = &r[1 + len..];
-                    let (r, _) = ws(r)?;
-                    let (r, right) = structural_expr(r).map_err(|err| {
+                    let (operand, _) = ws(r)?;
+                    let (r, right) = structural_expr(operand).map_err(|err| {
                         enrich_expected_error(
                             err,
                             "expected expression after negated bracket infix op",
                             r.len(),
                         )
                     })?;
+                    super::operator_adverb::reject_adverb_of(&op, operand, r)?;
                     // An operand with a `*` primes the whole negated match.
                     if op == "~~" && (contains_whatever(left) || contains_whatever(&right)) {
                         *left = Expr::MetaOp {
@@ -316,14 +346,15 @@ fn parse_list_infix_loop_impl<'a>(
             match bracket_infix {
                 BracketInfix::PlainOp(op, len) => {
                     let r = &r[len..];
-                    let (r, _) = ws(r)?;
-                    let (r, right) = structural_expr(r).map_err(|err| {
+                    let (operand, _) = ws(r)?;
+                    let (r, right) = structural_expr(operand).map_err(|err| {
                         enrich_expected_error(
                             err,
                             "expected expression after bracket infix op",
                             r.len(),
                         )
                     })?;
+                    super::operator_adverb::reject_adverb_of(&op, operand, r)?;
                     if op == "~~" {
                         *left = super::chain_cmp::smartmatch(
                             left.clone(),
@@ -456,9 +487,10 @@ fn parse_list_infix_loop_impl<'a>(
                         let at = opened - usize::from(nested.starts_with(']'));
                         return Err(missing_infix_inside_brackets(&bracket[at..]));
                     }
+                    super::custom_infix::refuse_missing_level(&name, &r[len..])?;
                     let r = &r[len..];
-                    let (r, _) = ws(r)?;
-                    let (r, right) = structural_expr(r).map_err(|err| {
+                    let (operand, _) = ws(r)?;
+                    let (r, right) = structural_expr(operand).map_err(|err| {
                         if !crate::parser::stmt::simple::is_user_defined_infix(&name) {
                             return missing_infix_inside_brackets(bracket);
                         }
@@ -468,6 +500,9 @@ fn parse_list_infix_loop_impl<'a>(
                             r.len(),
                         )
                     })?;
+                    if !crate::parser::stmt::simple::is_user_defined_infix(&name) {
+                        super::operator_adverb::reject_adverb_behind(&name, operand, r)?;
+                    }
                     *left = Expr::InfixFunc {
                         name,
                         left: Box::new(left.clone()),
@@ -703,6 +738,14 @@ fn parse_list_infix_loop_impl<'a>(
         // Do not span statement boundaries across newlines — unless the word is
         // an operator the parser has seen declared, which is unambiguous (see
         // `is_declared_custom_infix_word`).
+        // `1 Sminmax 3`: the sequential metaoperator changes nothing here.
+        let r = r
+            .strip_prefix('S')
+            .filter(|inner| {
+                inner.starts_with("minmax")
+                    && !crate::parser::expr::precedence_meta_ops::declared_infix_word_at(r)
+            })
+            .unwrap_or(r);
         let is_minmax = parse_custom_infix_word(r).is_some_and(|(name, _)| name == "minmax");
         if is_minmax
             && let Some(prev) = current_assoc_key.as_deref()

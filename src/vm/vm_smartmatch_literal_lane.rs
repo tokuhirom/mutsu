@@ -7,6 +7,17 @@
 
 use super::*;
 
+/// What `left ~~ right` answers for two machine numbers of one type, `None`
+/// for anything else. `NaN` matches itself, though it is not equal to itself.
+// Cost: O(1).
+#[inline]
+pub(super) fn plain_number_match(left: &Value, right: &Value) -> Option<bool> {
+    if let (Some(a), Some(b)) = (left.as_num(), right.as_num()) {
+        return Some(a == b || (a.is_nan() && b.is_nan()));
+    }
+    Some(left.as_int()? == right.as_int()?)
+}
+
 impl Interpreter {
     /// Run the `SmartMatchExpr` at `*ip` as a plain comparison when its right
     /// side is an `Int` or `Str` literal and the value on the stack is of the

@@ -246,22 +246,38 @@ impl Interpreter {
                 };
                 if let Some(ValueView::Int(sid)) = tap_supply_id.as_ref().map(Value::view) {
                     let sid = sid as u64;
-                    if crate::runtime::native_supply_methods::supply_has_active_callback(&tap_cb) {
+                    let of_proc = attrs.contains_key("proc_output");
+                    let has_callback =
+                        crate::runtime::native_supply_methods::supply_has_active_callback(&tap_cb);
+                    if has_callback || of_proc {
                         let lines_chomp = proc_lines
                             .then(|| attrs.get("line_chomp").map(Value::truthy).unwrap_or(true));
-                        register_supply_tap_with_lines(sid, tap_cb.clone(), lines_chomp);
+                        let callback = if has_callback {
+                            tap_cb.clone()
+                        } else {
+                            Self::ignoring_tap_callback()
+                        };
                         // A Proc::Async output Supply is done when the stream
-                        // ends, not when it is tapped: hand `done =>` to the
-                        // stream's delivery path (live pump or replay).
-                        if attrs.contains_key("proc_output") {
-                            register_supply_done_tap(sid, done_cb.take().unwrap_or(Value::NIL));
+                        // ends, not when it is tapped, and quits when the
+                        // process did not start or its bytes are malformed:
+                        // both handlers go to what feeds the stream (live pump
+                        // or replay).
+                        register_supply_tap(
+                            sid,
+                            SupplyTap {
+                                lines_chomp,
+                                done: if of_proc { done_cb.take() } else { None },
+                                quit: quit_cb.clone(),
+                                ..SupplyTap::new(callback)
+                            },
+                        );
+                        if of_proc
+                            && let Some(quit) = quit_cb.clone()
+                            && let Some(reason) =
+                                crate::runtime::native_proc_async_taps::unstarted_stream_reason(sid)
+                        {
+                            self.call_supply_quit_handler(quit, reason)?;
                         }
-                    }
-                    // A `quit =>` handler on a Proc::Async output Supply fires only
-                    // when the stream ends in a decode error; record it so the
-                    // await-time replay can invoke it.
-                    if let Some(ref qf) = quit_cb {
-                        register_supply_quit_tap(sid, qf.clone());
                     }
                     // Remember the effective decode encoding (a per-tap
                     // `stdout(:enc(...))` overrides the constructor `:enc`), so the
@@ -298,7 +314,11 @@ impl Interpreter {
                     && let Some(rx) = take_supply_channel(sid)
                 {
                     let thread_interp = self.fork_for_callback();
-                    let cb = tap_cb.clone();
+                    let cb = if tap_cb.is_nil() {
+                        Self::ignoring_tap_callback()
+                    } else {
+                        tap_cb.clone()
+                    };
                     let delay = delay_seconds;
                     let done = done_cb.clone();
                     let quit = quit_cb.clone();
@@ -342,6 +362,12 @@ impl Interpreter {
                         "act_loop_close_ids".to_string(),
                         Value::array(vec![Value::int(close_id as i64)]),
                     );
+                    if let Some(callbacks) = attrs.get("on_close_callbacks") {
+                        tap_handle_attrs.insert(
+                            crate::runtime::native_ctor::TAP_ON_CLOSE.to_string(),
+                            callbacks.clone(),
+                        );
+                    }
                     let tap_instance =
                         Value::make_instance(crate::sym!("Tap"), tap_handle_attrs);
                     return Ok((tap_instance, attrs));
@@ -555,8 +581,13 @@ impl Interpreter {
                     if left_by_last && !is_elements {
                         done_cb = None;
                     }
+                    // The `whenever` that reads this block ran `last`: how the
+                    // block fails after that is nothing to its reader.
+                    let reader_left = tap_stopped
+                        && crate::runtime::whenever_end::whenever_end_marker_of(&tap_cb).is_some();
                     if let Err(err) = callback_result
                         && !left_by_last
+                        && !(reader_left && err.control.is_none())
                         && !(is_producer
                             && (body_ran_done || quit_delivered)
                             && err.control.is_none())
@@ -577,7 +608,15 @@ impl Interpreter {
                     // first, so the supplier-backed handling below drives it
                     // (see `normalize_promise_whenever_markers`). The promises
                     // are armed only once those taps are registered.
+                    // Tapping a source below may tap another `supply` block,
+                    // which arms its own promises: keep this block's aside
+                    // until their bodies are registered.
+                    let arms_before = self.async_state.pending_promise_whenever_arms.len();
                     let emitted = self.normalize_promise_whenever_markers(emitted);
+                    let mut promise_arms = self
+                        .async_state
+                        .pending_promise_whenever_arms
+                        .split_off(arms_before);
 
                     // Pre-count whenever subscriptions that participate in the
                     // done group: supplier-backed sources (marker registered on
@@ -899,6 +938,7 @@ impl Interpreter {
                                         scheduler, sid as u64, interval, delay,
                                     ) {
                                         let reason = err.exception_value();
+                                        self.close_opening_block(emitter_supplier_id, &upstream_taps)?;
                                         if let Some(ref qf) = quit_cb {
                                             self.call_block_quit_handler(close_supplier_id, qf.clone(), reason)?;
                                         } else {
@@ -1194,6 +1234,7 @@ impl Interpreter {
                                             err.exception.as_deref().cloned().unwrap_or_else(
                                                 || Value::str(err.message.to_string()),
                                             );
+                                        self.close_opening_block(emitter_supplier_id, &upstream_taps)?;
                                         if let Some(ref qf) = quit_cb {
                                             self.call_block_quit_handler(close_supplier_id, qf.clone(), reason)?;
                                         } else {
@@ -1324,7 +1365,13 @@ impl Interpreter {
                     // Every rewritten `whenever <Promise>` source now has its
                     // body registered as a tap on its stand-in supplier, so the
                     // promises can be armed without racing the registration.
-                    self.arm_pending_promise_whenevers();
+                    promise_arms.append(
+                        &mut self
+                            .async_state
+                            .pending_promise_whenever_arms
+                            .split_off(arms_before),
+                    );
+                    self.arm_promise_whenevers(promise_arms);
                     // The replayed taps closed while the body ran; their
                     // `.on-close` callbacks run now that its sibling
                     // `whenever`s are tapped, so a callback that emits to one
@@ -2098,6 +2145,7 @@ impl Interpreter {
             id: crate::value::next_instance_id(),
             is_direct_code: false,
             is_rebuilt: false,
+            loop_label: None,
             empty_sig: false,
             is_bare_block: true,
             compiled_code: None,

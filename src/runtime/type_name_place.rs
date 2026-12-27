@@ -30,14 +30,29 @@ pub(crate) fn place_type_name(mut err: RuntimeError, source: Option<&str>) -> Ru
         return err;
     };
     // A placeholder in a routine with a signature is refused where the routine
-    // starts.
-    let routine = err
-        .parse_pos()
-        .filter(|_| class_of(&exception).as_deref() == Some("X::Signature::Placeholder"));
+    // starts, and the parser refuses a trait at its statement.
+    // So is one in a method without a signature.
+    let in_method = placeholder_of_method(&exception);
+    // So is the default of a variable.
+    let of_variable = class_of(&exception).as_deref() == Some("X::Parameter::Default::TypeCheck")
+        && attribute(&exception, "what").is_some_and(|what| what.to_string_value() == "variable");
+    let routine = err.parse_pos().filter(|_| {
+        in_method.is_some()
+            || of_variable
+            || matches!(
+                class_of(&exception).as_deref(),
+                Some("X::Signature::Placeholder" | "X::Comp::Trait::Unknown" | "X::Experimental")
+            )
+    });
     if class_of(&exception).as_deref() == Some("X::Comp::Group") {
         let parts = placed_parts(&exception);
         if !parts.is_empty() {
             return place_parts(err, parts, source);
+        }
+        // `my foo (3)`: the parser points at the type alone.
+        if err.column().is_some() {
+            let from = err.line().map_or(0, |line| line_offset(source, line));
+            return place_declaration_type(err, &exception, source, from);
         }
     }
     if err.column().is_some() && routine.is_none() {
@@ -48,6 +63,13 @@ pub(crate) fn place_type_name(mut err: RuntimeError, source: Option<&str>) -> Ru
         None => err.line().map_or(0, |line| line_offset(source, line)),
     };
     let text = |key: &str| attribute(&exception, key).map(|value| value.to_string_value());
+    if let Some((name, method)) = in_method {
+        let head = find(source, from, &method, &Ahead::Word(&["method", "submethod"]));
+        if let Some(at) = find(source, head.unwrap_or(from), &name, &Ahead::Use) {
+            place(&mut err, &exception, source, at);
+        }
+        return err;
+    }
     match class_of(&exception).as_deref() {
         Some("X::InvalidType") => {
             let Some(name) = text("typename") else {
@@ -82,8 +104,35 @@ pub(crate) fn place_type_name(mut err: RuntimeError, source: Option<&str>) -> Ru
             if name.starts_with("$.") {
                 return err;
             }
-            if let Some(at) = find(source, from, &name, &Ahead::Use) {
+            // The type may be declared behind another use of the name on the
+            // line: `class A { has $!a }; class B is A { method m { $!a } }`.
+            let own_body = match (text("package-kind"), text("package-name")) {
+                (Some(kind), Some(package)) => {
+                    let declared = crate::qualified::unqualified_part(crate::symbol::Symbol::intern(&package));
+                    find(source, from, declared.as_str(), &Ahead::Word(&[&kind]))
+                }
+                _ => None,
+            };
+            let at = own_body
+                .and_then(|body| find(source, body, &name, &Ahead::Use))
+                .or_else(|| find(source, from, &name, &Ahead::Use));
+            if let Some(at) = at {
                 place(&mut err, &exception, source, at);
+            }
+        }
+        Some("X::Syntax::Variable::Initializer") => {
+            let at = text("name").and_then(|name| {
+                super::self_initializer_place::find_self_initialized(source, from, &name)
+            });
+            if let Some(at) = at {
+                place(&mut err, &exception, source, at);
+            }
+        }
+        Some("X::Parameter::Default::TypeCheck") if of_variable => {
+            let variable = find(source, from, "default", &Ahead::Word(&["is"]))
+                .and_then(|end| carrier_of(&source[from..end - "default".len()], "variable"));
+            if let Some(at) = variable {
+                place(&mut err, &exception, source, from + at);
             }
         }
         Some("X::Parameter::Default::TypeCheck") => {
@@ -103,14 +152,46 @@ pub(crate) fn place_type_name(mut err: RuntimeError, source: Option<&str>) -> Ru
                 place(&mut err, &exception, source, at);
             }
         }
+        // A computed `is default(...)`, which only its value refuses.
+        Some("X::TypeCheck::Attribute::Default") => {
+            let Some(name) = text("name") else {
+                return err;
+            };
+            let public = name.replacen('!', ".", 1);
+            let at = [public, name]
+                .iter()
+                .filter_map(|name| find(source, from, name, &Ahead::Use))
+                .min();
+            if let Some(at) = at {
+                place(&mut err, &exception, source, at);
+            }
+        }
         Some("X::Comp::Trait::Unknown") => {
             let (Some(name), Some(declaring)) = (text("subtype"), text("declaring")) else {
                 return err;
             };
-            if let Some(at) = find(source, from, &name, &Ahead::Word(&["is"]))
+            let kind = text("type").unwrap_or_else(|| "is".to_string());
+            if let Some(at) = find(source, from, &name, &Ahead::Word(&[&kind]))
                 .and_then(|end| carrier_of(&source[from..end - name.len()], declaring.trim()))
             {
                 place(&mut err, &exception, source, from + at);
+            }
+        }
+        // `sub f is cached`: refused where the routine is named.
+        Some("X::Experimental") if text("use").as_deref() == Some("cached") => {
+            let start = err.parse_pos().map_or(0, |pos| {
+                source.char_indices().nth(pos).map_or(source.len(), |(at, _)| at)
+            });
+            // The parser has placed an `also is cached` already.
+            if source[start..].starts_with("also ") {
+                return err;
+            }
+            let carrier = ["sub", "method", "submethod"]
+                .into_iter()
+                .filter_map(|word| carrier_of(&source[..start], word))
+                .max();
+            if let Some(at) = carrier {
+                place(&mut err, &exception, source, at);
             }
         }
         Some("X::Attribute::NoPackage" | "X::Attribute::Package") => {
@@ -128,14 +209,169 @@ pub(crate) fn place_type_name(mut err: RuntimeError, source: Option<&str>) -> Ru
             let Some(infix) = text("infix") else {
                 return err;
             };
+            // `f .= new` is kept as an assignment.
+            if infix == "="
+                && let Some(end) = infix_after_name(&source[from..], ".=")
+                && infix_after_name(&source[from..], "=").is_none_or(|at| end < at)
+                && let Some(failure) =
+                    crate::parser::error_behind_unknown_name(source, from + end - ".=".len())
+            {
+                return failure.into();
+            }
             if let Some(at) = infix_after_name(&source[from..], &infix) {
+                // `g=3` assigns to what `g` answers, which nothing declares.
+                let before = &source[..from + at - infix.len()];
+                let name = &before[before.trim_end_matches(is_name_char).len()..];
+                if infix == "=" && !name.is_empty() {
+                    let line = 1 + before.matches('\n').count() as i64;
+                    let undeclared = vec![(name.to_string(), line, Vec::new())];
+                    return super::undeclared_routines::undeclared_routines_report(undeclared);
+                }
                 place(&mut err, &exception, source, from + at);
             }
         }
+        Some("X::Bind::Rebind") => {
+            let Some(name) = text("target") else {
+                return err;
+            };
+            let bound = operators_behind_name(source, from, &name)
+                .into_iter()
+                .find(|&at| source[at..].starts_with(":="));
+            if let Some(bound) = bound {
+                let name_end = source[..bound].trim_end().len();
+                place(&mut err, &exception, source, name_end - name.len());
+            }
+        }
+        Some("X::Composition::NotComposable") => {
+            let (Some(composer), Some(target)) = (text("composer"), text("target-name")) else {
+                return err;
+            };
+            let composer = composer.trim_start_matches('(').trim_end_matches(')');
+            if let Some(at) = refused_composer(source, from, composer, &target) {
+                place(&mut err, &exception, source, at);
+            }
+        }
+        Some("X::Comp::BeginTime") => place_begin_time(&mut err, source),
         Some("X::Comp::Group") => return place_declaration_type(err, &exception, source, from),
         _ => {}
     }
     err
+}
+
+/// `err`, a list of undeclared routines, as rakudo reports it when an operator
+/// follows one of the names (`f == 3`, `say f = 3`): its parser takes the name
+/// for a call and looks for an argument where the operator stands, so it stops
+/// there and lists nothing. Any other error is returned as it is.
+///
+/// A word operator there (`f eq 3`) is a further undeclared name, for which
+/// `suggest` finds the names close to it.
+// Cost: O(u * s), u = the undeclared names, s = length of `source`, plus
+// `suggest` for a word operator.
+pub(crate) fn infix_behind_undeclared(
+    err: RuntimeError,
+    source: &str,
+    suggest: &dyn Fn(&str) -> Vec<String>,
+) -> RuntimeError {
+    let Some(exception) = err.exception.as_deref() else {
+        return err;
+    };
+    if class_of(exception).as_deref() != Some("X::Undeclared::Symbols") {
+        return err;
+    }
+    let Some(routines) = attribute(exception, "unk_routines") else {
+        return err;
+    };
+    let ValueView::Hash(routines) = routines.view() else {
+        return err;
+    };
+    let line_of = |lines: &Value| match lines.view() {
+        ValueView::Array(lines, ..) => lines.first().and_then(Value::as_int).unwrap_or(0),
+        _ => lines.as_int().unwrap_or(0),
+    };
+    let operators_behind = |(name, lines): (&String, &Value)| {
+        let from = usize::try_from(line_of(lines)).map_or(0, |line| line_offset(source, line));
+        operators_behind_name(source, from, name)
+    };
+    let behind: Vec<usize> = routines.iter().flat_map(operators_behind).collect();
+    let refused = behind
+        .iter()
+        .filter_map(|&at| Some((at, crate::parser::error_behind_unknown_name(source, at)?)));
+    if let Some((_, failure)) = refused.min_by_key(|(at, _)| *at) {
+        return failure.into();
+    }
+    let words: Vec<_> = behind
+        .iter()
+        .filter_map(|&at| Some((at, crate::parser::unknown_infix_word(&source[at..])?)))
+        .collect();
+    if words.is_empty() {
+        return err;
+    }
+    let suggested = |name: &str| {
+        let lists = ["routine_suggestion", "type_suggestion"].map(|key| attribute(exception, key));
+        lists.into_iter().flatten().find_map(|lists| match lists.view() {
+            ValueView::Hash(lists) => match lists.get(name)?.view() {
+                ValueView::Array(names, ..) => {
+                    Some(names.iter().map(Value::to_string_value).collect::<Vec<_>>())
+                }
+                _ => None,
+            },
+            _ => None,
+        })
+    };
+    let named = routines
+        .iter()
+        .map(|(name, lines)| (name.clone(), line_of(lines), suggested(name).unwrap_or_default()));
+    let words = words.into_iter().map(|(at, word)| {
+        let line = 1 + source[..at].matches('\n').count() as i64;
+        (word.to_string(), line, suggest(word))
+    });
+    super::undeclared_routines::undeclared_routines_report(named.chain(words).collect())
+}
+
+/// The `$^a` that `exception` refuses in a method without a signature, and the
+/// method's name. rakudo gives the error no class of its own.
+// Cost: O(m), m = length of the message.
+fn placeholder_of_method(exception: &Value) -> Option<(String, String)> {
+    if class_of(exception).as_deref() != Some("X::AdHoc") {
+        return None;
+    }
+    let text = ["message", "payload"].iter().find_map(|key| attribute(exception, key))?;
+    let text = text.to_string_value();
+    let named = text.strip_prefix("Placeholder variables (eg. ")?;
+    let (name, advice) = named.split_once(") cannot be used in a method.")?;
+    let (_, written) = advice.split_once("method ")?;
+    let (method, _) = written.split_once(" (")?;
+    Some((name.to_string(), method.to_string()))
+}
+
+/// Where the text behind the bare `name` and white space starts, for every
+/// use of `name` in `source` from byte `from` on. `constant name = 3` declares
+/// it, and a comment or a string does not use it.
+// Cost: O(s + n * l), s = length of `source`, n = the places of `name`, l =
+// length of a line.
+fn operators_behind_name(source: &str, from: usize, name: &str) -> Vec<usize> {
+    let part_of_name = |c: char| c.is_alphanumeric() || "_-'$@%&.!:^*?\\".contains(c);
+    let is_use = |before: &str| {
+        let line = before.rsplit('\n').next().unwrap_or(before);
+        let statement = line.rsplit([';', '{', '}']).next().unwrap_or(line);
+        let declared = statement.split_whitespace().any(|word| word == "constant");
+        let quoted = line.matches('"').count() % 2 == 1;
+        !declared && !quoted && !line.contains("# ") && !before.ends_with(part_of_name)
+    };
+    source[from..]
+        .match_indices(name)
+        .filter(|(at, _)| is_use(&source[..from + at]))
+        .filter_map(|(at, _)| {
+            let after = &source[from + at + name.len()..];
+            let operator = after.trim_start();
+            (operator.len() < after.len()).then_some(source.len() - operator.len())
+        })
+        .collect()
+}
+
+// Cost: O(1).
+fn is_name_char(c: char) -> bool {
+    c.is_alphanumeric() || "_-'".contains(c)
 }
 
 /// The end of the first `infix` in `source` that follows a bare name (`say = 5`).
@@ -144,7 +380,7 @@ fn infix_after_name(source: &str, infix: &str) -> Option<usize> {
     source.match_indices(infix).map(|(at, _)| at).find_map(|at| {
         let after = &source[at + infix.len()..];
         let before = source[..at].trim_end_matches([' ', '\t']);
-        let head = before.trim_end_matches(|c: char| c.is_alphanumeric() || "_-'".contains(c));
+        let head = before.trim_end_matches(is_name_char);
         let bare = head.len() < before.len() && !head.ends_with(['$', '@', '%', '&', '.', '!', ':']);
         (bare && !after.starts_with(['=', '>'])).then_some(at + infix.len())
     })
@@ -240,6 +476,11 @@ fn place_parts(mut err: RuntimeError, parts: Vec<(Value, usize)>, source: &str) 
 // Cost: O(n), n = length of `before`.
 fn carrier_of(before: &str, declaring: &str) -> Option<usize> {
     let behind = |at: usize| before.len() - before[at..].trim_start().len();
+    // `also is NAME` is a statement of its own.
+    let statement = behind(before.rfind([';', '{', '}']).map_or(0, |at| at + 1));
+    if before[statement..].starts_with("also ") {
+        return Some(statement);
+    }
     match declaring {
         "a parameter" => {
             let list = before.rfind(['(', ',']).map(|at| at + 1);
@@ -247,10 +488,33 @@ fn carrier_of(before: &str, declaring: &str) -> Option<usize> {
         }
         "variable" | "an attribute" => before.rfind(['$', '@', '%', '&']),
         _ => {
-            let at = before.rfind(&format!("{declaring} "))?;
-            Some(behind(at + declaring.len()))
+            let declarators: &[&str] = match declaring {
+                // `multi f` and `proto f` declare a sub too.
+                "sub" => &["sub", "multi", "proto", "only"],
+                "regex" => &["regex", "token", "rule"],
+                _ => &[declaring],
+            };
+            declarators
+                .iter()
+                .filter_map(|word| Some(before.rfind(&format!("{word} "))? + word.len()))
+                .max()
+                .map(behind)
         }
     }
+}
+
+/// Where rakudo refuses `composer` as a role of the type `target`, declared
+/// from byte `from` on: at the `also` of `also does`, else at the type's name.
+// Cost: O(s), s = length of `source`.
+fn refused_composer(source: &str, from: usize, composer: &str, target: &str) -> Option<usize> {
+    let declared = find(source, from, target, &Ahead::Word(&["class", "grammar", "role"]))?;
+    let does = find(source, declared, composer, &Ahead::Word(&["does"]))
+        .map(|end| source[..end - composer.len()].trim_end().len() - "does".len());
+    let also = does.and_then(|does| {
+        let lead = source[..does].trim_end();
+        (lead.len() < does && lead.ends_with("also")).then(|| lead.len() - "also".len())
+    });
+    Some(also.unwrap_or(declared - target.len()))
 }
 
 /// `err`, the refused composition of the class `name`, pointing at that name
@@ -341,6 +605,93 @@ pub(crate) fn place_declared(err: &mut RuntimeError, source: &str, name: &str) {
     if let Some(at) = declared {
         place(err, &exception, source, at);
     }
+}
+
+/// `err`, which left a `BEGIN`, a `CHECK` or the initializer of a `constant`,
+/// at the word that introduces it. A line with several of these words tells
+/// them apart only for `constant x = BEGIN …`, where the `BEGIN` raised it.
+// Cost: O(s), s = length of `source`.
+pub(crate) fn place_begin_time(err: &mut RuntimeError, source: &str) {
+    place_word(err, source, &["BEGIN", "CHECK", "constant"]);
+}
+
+/// `err` at the one of `words` on its line that introduces what raised it.
+/// Several of them are told apart only as [`place_begin_time`] says.
+// Cost: O(s), s = length of `source`.
+pub(crate) fn place_word(err: &mut RuntimeError, source: &str, words: &[&str]) {
+    let Some(exception) = err.exception.as_deref().cloned() else {
+        return;
+    };
+    if let Some(at) = word_of(err, source, words) {
+        place(err, &exception, source, at);
+    }
+}
+
+/// Where the one of `words` that introduces what raised `err` stands on its
+/// line, when `err` has no position.
+// Cost: O(s), s = length of `source`.
+fn word_of(err: &RuntimeError, source: &str, words: &[&str]) -> Option<usize> {
+    let line = err.line().filter(|_| err.column().is_none())?;
+    let start = line_offset(source, line);
+    let text = source[start..].lines().next().unwrap_or_default();
+    let name_char = |c: char| c.is_alphanumeric() || "_-'$@%&:".contains(c);
+    let is_word = |at: usize, word: &str| {
+        let (before, after) = (&text[..at], &text[at + word.len()..]);
+        // Neither a part of a name nor in a comment or a string.
+        !before.ends_with(name_char)
+            && !after.starts_with(|c: char| c.is_alphanumeric() || "_-'".contains(c))
+            && !before.contains('#')
+            && before.matches('"').count() % 2 == 0
+            && before.matches('\'').count() % 2 == 0
+    };
+    let mut places: Vec<usize> = words
+        .iter()
+        .flat_map(|word| text.match_indices(word).filter(|(at, word)| is_word(*at, word)))
+        .map(|(at, _)| at)
+        .collect();
+    places.sort_unstable();
+    let at = match places[..] {
+        [at] => at,
+        [outer, inner]
+            if text[outer..inner].starts_with("constant")
+                && text[outer..inner].trim_end().ends_with('=')
+                && !text[outer..inner].contains(';') =>
+        {
+            inner
+        }
+        _ => return None,
+    };
+    Some(start + at)
+}
+
+/// Whether `err` is about a variable declared nowhere, written ahead of what
+/// raised `raised` at compile time or in that very statement: rakudo stops at
+/// the variable as it reads it, so nothing behind it has run.
+// Cost: O(s), s = length of `source`.
+pub(crate) fn is_undeclared_ahead(
+    err: &RuntimeError,
+    raised: &RuntimeError,
+    source: &str,
+) -> bool {
+    if !err.message.contains("Variable '") || !err.message.contains("' is not declared") {
+        return false;
+    }
+    let shown_at = |err: &RuntimeError| {
+        if let Some(pos) = err.parse_pos() {
+            return source.char_indices().nth(pos).map(|(at, _)| at);
+        }
+        let (before, after) = (err.pre_context()?, err.post_context()?);
+        let start = line_offset(source, err.line()?);
+        let line = source[start..].lines().next()?;
+        let at = line.find(&format!("{before}{after}"))?;
+        Some(start + at + before.len())
+    };
+    let raised = shown_at(raised)
+        .or_else(|| word_of(raised, source, &["BEGIN", "CHECK", "constant", "enum", "use"]));
+    let (Some(variable), Some(raised)) = (shown_at(err), raised) else {
+        return false;
+    };
+    variable < raised || !source[raised..variable].contains([';', '\n'])
 }
 
 /// The byte offset at which the 1-based `line` of `source` starts.

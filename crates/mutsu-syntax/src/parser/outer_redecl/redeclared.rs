@@ -243,6 +243,7 @@ impl Ctx {
             marks,
             constant,
             anonymous,
+            is_our,
             ..
         } = stmt
         else {
@@ -257,14 +258,28 @@ impl Ctx {
         {
             return Redeclares::No;
         }
+        // The name of a label (`ast::scope_labels`), which its statement takes.
+        if marks.sigilless_decl && !marks.declared_at.is_some() && matches!(expr, Expr::Host(_)) {
+            return Redeclares::No;
+        }
         let sigilless = marks.term != TermMark::No
             || marks.sigilless_decl
             || *constant == Some(ConstantSigil::Term);
         let Some(symbol) = symbol(name, sigilless) else {
             return Redeclares::No;
         };
-        let line = self.line;
         let site = marks.declared_at;
+        // A constant is declared behind its value.
+        let end = match constant {
+            Some(_) => self.statement.is_some().then_some(self.statement.to),
+            None => (marks.sigilless_decl && site.is_some()).then_some(site.at),
+        };
+        let line = self.line
+            + end
+                .and_then(|end| {
+                    crate::parser::primary::span_text::line_between(self.statement.from, end)
+                })
+                .unwrap_or(0);
         let fatal = marks.signature_element || marks.sigilless_decl || constant.is_some();
         // Anything else is a declaration the parser made, such as the
         // parameter of a `given` block.
@@ -293,17 +308,28 @@ impl Ctx {
             true => Declared::Variable(site),
             false => Declared::Implied,
         };
-        // `enum L <a>; constant a = 1;`, `a: for 1 { }; constant a = 1;`
+        // `enum L <a>; constant a = 1;`, `a: for 1 { }; constant a = 1;`,
+        // `class a { }; my \a = 1;`
         if let Some(term) = symbol.strip_prefix('\\')
             && written
-            && self.found.is_none()
-            && self.has_fixed_name(term)
+            && !generated
+            && (self.has_fixed_name(term, !*is_our || constant.is_some())
+                || (!*is_our || constant.is_some())
+                    && (self.has_package(term) || self.imported_name(term).is_some()))
         {
-            self.found = Some(ScopeDiagnostic::RedeclaredSymbol(
-                term.to_string(),
-                line,
-                None,
-            ));
+            self.refuse_term_and_type(term);
+        }
+        if let Some(term) = symbol.strip_prefix('\\')
+            && *is_our
+            && constant.is_none()
+        {
+            self.note_package_term(term);
+        }
+        if let Some(term) = symbol.strip_prefix('\\')
+            && constant.is_some()
+            && let Some(scope) = self.scopes.last_mut()
+        {
+            scope.constant_terms.insert(term.to_string());
         }
         if !fatal && written && self.found.is_none() && self.lacks_slurpy(&symbol) {
             self.found = Some(ScopeDiagnostic::RedeclaredByPlaceholder(symbol, line));
@@ -333,7 +359,7 @@ impl Ctx {
                     _ => ScopeDiagnostic::RedeclaredSymbol(
                         symbol.trim_start_matches('\\').to_string(),
                         line,
-                        None,
+                        end,
                     ),
                 });
             }
@@ -371,12 +397,44 @@ impl Ctx {
                 .is_some_and(|scope| scope.kind != super::ScopeKind::Method)
     }
 
+    /// Checks the `@!`, `%/`, `&!`, … of a group, which no code can name and
+    /// the tree has without a name: a second group of the scope may not declare
+    /// one again.
+    // Cost: O(n) for a group without one, n = the group's variables, else
+    // O(n + s), s = length of the statement.
+    fn check_redeclared_error_variables(&mut self, group: &SignatureDecl) {
+        let unnamed = |name: &str| {
+            let name = name.trim_start_matches(['@', '%', '&']);
+            name.starts_with("__ANON_") && !name.starts_with("__ANON_STATE")
+        };
+        if !group.declared_at.is_some() || !group.vars.iter().any(|var| unnamed(&var.name)) {
+            return;
+        }
+        let now = Declared::Variable(group.declared_at);
+        for symbol in ["@!", "%!", "&!", "@/", "%/", "&/"] {
+            let Some(place) = self.place_in_group(symbol, group.declared_at.at) else {
+                continue;
+            };
+            let earlier = self.declare_symbol(symbol.to_string(), now);
+            if self.found.is_none() && earlier.is_some_and(|earlier| earlier != now) {
+                let at = Some(place + symbol.len() as u32);
+                let line = self.line_of(at);
+                self.found = Some(ScopeDiagnostic::RedeclaredSymbol(
+                    symbol.to_string(),
+                    line,
+                    at,
+                ));
+            }
+        }
+    }
+
     /// Checks the variables of a group (`my ($x, $y)`), and records them.
     // Cost: O(n), n = the group's variables.
     pub(super) fn check_redeclared_group(&mut self, group: &SignatureDecl) {
         if self.repeats_declaration {
             return;
         }
+        self.check_redeclared_error_variables(group);
         let mut seen = std::collections::HashSet::new();
         for var in &group.vars {
             let Some(symbol) = symbol(&var.name, var.sigilless) else {
@@ -398,7 +456,12 @@ impl Ctx {
                 let place = group
                     .declared_at
                     .is_some()
-                    .then(|| self.place_in_group(&symbol, group.declared_at.at))
+                    .then(|| match earlier == Some(Declared::Implied) && !unwritten {
+                        // The unit's own `$_`, `$/` or `$!`: already the first
+                        // one repeats it.
+                        true => self.place_in_statement(&symbol),
+                        false => self.place_in_group(&symbol, group.declared_at.at),
+                    })
                     .flatten();
                 let at = match unwritten {
                     true => place,

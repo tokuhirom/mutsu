@@ -12,7 +12,7 @@ use num_traits::{ToPrimitive, Zero};
 // Cost: O(1).
 fn num_pow(a: f64, b: f64) -> Value {
     let result = a.powf(b);
-    if result == 0.0 && a != 0.0 && a.is_finite() && b.is_finite() {
+    if result == 0.0 && a != 0.0 && b.is_finite() {
         RuntimeError::numeric_underflow_failure()
     } else {
         Value::num(result)
@@ -35,8 +35,12 @@ pub(crate) fn arith_pow(left: Value, right: Value) -> Value {
         let (br, bi) = crate::runtime::to_complex_parts(&r).unwrap_or((0.0, 0.0));
         // Special case: 0 ** anything = 0+0i (except 0**0 = 1+0i)
         if ar == 0.0 && ai == 0.0 {
+            // A `Complex` zero to a negative real power is `1 / 0`.
+            let real_power = !matches!(r.view(), ValueView::Complex(_, _));
             return if br == 0.0 && bi == 0.0 {
                 Value::complex(1.0, 0.0)
+            } else if real_power && br < 0.0 {
+                Value::complex(f64::NAN, f64::NAN)
             } else {
                 Value::complex(0.0, 0.0)
             };

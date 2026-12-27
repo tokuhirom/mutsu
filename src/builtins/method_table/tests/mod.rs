@@ -503,6 +503,9 @@ fn rows_are_declared_by_rakudo() {
         // `CompUnit::Handle.from-unit` is a submethod too: the snapshot's
         // `methods` line lists it, its `declared` line does not.
         .filter(|row| !(row.owner == "CompUnit::Handle" && row.name == "from-unit"))
+        // Likewise `Variable.willdo`: the snapshot's `methods` line lists it, its
+        // `declared` line does not.
+        .filter(|row| !(row.owner == "Variable" && row.name == "willdo"))
         // Rakudo declares `platform-library-name` on `Distribution::Resource`,
         // which mutsu serves from the IoPath rows it shares with `IO::Path`.
         .filter(|row| !(row.owner == "IO::Path" && row.name == "platform-library-name"))
@@ -735,7 +738,7 @@ fn an_interpreter_row_needs_an_interpreter() {
     assert!(answer(&list, collate, &[]).is_none());
     let row = resolve(Receiver::instance(DispatchShape::List), collate, 0);
     assert!(
-        row.is_some_and(|id| !super::row(id).handler.is_pure()),
+        row.is_some_and(|id| !super::row(id).is_pure()),
         "Any.collate resolves for a List, to an interpreter row"
     );
 }

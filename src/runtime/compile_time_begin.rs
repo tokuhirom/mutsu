@@ -946,6 +946,14 @@ impl Interpreter {
                     // captures is the variable the program writes.
                     left.unwrap_or_else(|| crate::runtime::compile_time_begin_pad::unit_pad_container(name))
                 };
+                // It is a new variable: the type of one the calling code
+                // declared by its name is not its own.
+                if declares_run.contains(name)
+                    && let Some(record) = self.var_type_constraint_record_key(name)
+                {
+                    let previous = self.env.insert(record.clone(), Value::NIL);
+                    stash_aliases.push((record, previous));
+                }
                 // An `our` scalar's container is its stash entry too, which
                 // the run reaches as `$GLOBAL::x` (ADR-20414 B1).
                 if !nested
@@ -1251,6 +1259,17 @@ impl Interpreter {
         for name in pad_vars.iter() {
             self.lexicals.unmark_readonly(name);
         }
+        // Its first statement carries no line of its own.
+        let outer_line = self.cur_source_line;
+        if let Some(line) = unit.line {
+            self.cur_source_line = line;
+        }
+        // It runs in the package whose body it stands in, which a string
+        // `EVAL` in it compiles in.
+        let outer_package = self.current_package_sym();
+        if let Some(package) = &package_scope {
+            self.set_current_package_sym(crate::symbol::Symbol::intern(package));
+        }
         let result = crate::runtime::begin_fragment_imports::with_begin_fragment_run(|| {
             // A module may compile inside a running frame (a run-time
             // `require`, `$*REPO.need`), which the run must leave as it was.
@@ -1260,6 +1279,8 @@ impl Interpreter {
                 self.run_top(&code, &compiled_fns)
             }
         });
+        self.set_current_package_sym(outer_package);
+        self.cur_source_line = outer_line;
         drop(readonly_frame);
         for (name, key, previous) in scope_our_saved {
             let left = match previous {

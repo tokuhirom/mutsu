@@ -825,6 +825,13 @@ impl Interpreter {
                 self.written_param_constraint(pd, constraint)
                     .unwrap_or_else(|| self.resolved_type_capture_name(constraint))
             });
+            // A native parameter takes the native value an object boxes.
+            if !pd.name.starts_with(['@', '%', '&'])
+                && let Some(held) =
+                    self.types.native_value_in_object(&resolved_constraint, &value)
+            {
+                value = held;
+            }
             // For &-sigil parameters, the type constraint specifies the
             // callable's return type, not the type of the value itself.
             // e.g. `Callable &x` means Callable[Callable], `Int &x` means Callable[Int].
@@ -2951,6 +2958,20 @@ impl Interpreter {
                             skip_constraint_recheck,
                             false,
                         )?;
+                        // A native parameter unboxes its argument, whose type
+                        // object it cannot hold.
+                        if !pd.name.starts_with(['@', '%', '&'])
+                            && let Some(constraint) = &pd.type_constraint
+                        {
+                            if let Some(refused) = self
+                                .types
+                                .native_store_unbox_refusal(constraint, &bound_value)
+                            {
+                                return Err(refused);
+                            }
+                            bound_value =
+                                wrap_native_int_for_binding(self, constraint, bound_value)?;
+                        }
                         // An untyped `:@x` is implicitly `Positional`, as its
                         // positional counterpart is: `f(:x(Mu))` and `f(:x(5))`
                         // fail to bind instead of leaving `@x` a scalar.
@@ -3090,6 +3111,7 @@ impl Interpreter {
                             bound_value.stamp_descriptor_name("element");
                         }
                         if self.named_scalar_container_share_eligible(pd)
+                            && !pd.type_constraint.as_deref().is_some_and(is_coercion_constraint)
                             && matches!(
                                 bound_value.view(),
                                 ValueView::Array(..) | ValueView::Hash(..)
@@ -4056,7 +4078,14 @@ impl Interpreter {
                             // vivification token a subscript argument past the
                             // end / at a missing key arrives as (`$r(@a[5])`,
                             // ADR-0059 Slice 3): the first write creates the
-                            // element.
+                            // element. The parameter is that container, not the
+                            // variable a caller's parameter of the same name
+                            // stands for (`f($t<a>)` in `sub f($t is raw)`).
+                            if self.lexicals.sigilless_alias_seen {
+                                self.env.remove_sym(
+                                    crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(pd_name_sym()),
+                                );
+                            }
                         } else if is_rw {
                             // As for the named parameter: the type error wins.
                             if pd.type_constraint.is_some() {
@@ -4169,6 +4198,8 @@ impl Interpreter {
                         && !pd.is_invocant
                         && !pd.sigilless
                         && pd.sub_signature.is_none()
+                        // A container a coercion built is the parameter's own.
+                        && !pd.type_constraint.as_deref().is_some_and(is_coercion_constraint)
                         // Plain `$` scalar param: stored sigil-less (`$n` -> "n"),
                         // unlike `@`/`%`/`&` which keep their sigil. Exclude the
                         // twigil/dynamic forms (`!x`/`.x`/`*x`) and `$_`.
@@ -4988,7 +5019,8 @@ impl Interpreter {
                     )?;
                     if let Some(captured_name) = pd.captured_type_name() {
                         self.bind_type_capture(captured_name, &value);
-                    } else if !pd.name.is_empty() {
+                    }
+                    if !pd.name.is_empty() && !pd.is_bare_type_capture() {
                         // A `$` parameter's default is an item binding, like a
                         // supplied argument: `sub f($a = [])` binds `$[]`, a
                         // single subscript key rather than a slice.
@@ -5025,6 +5057,9 @@ impl Interpreter {
                         false,
                         true,
                     )?;
+                    if let Some(captured_name) = pd.captured_type_name() {
+                        self.bind_type_capture(captured_name, &value);
+                    }
                     if !pd.name.is_empty() {
                         let assigned = self.attributive_omitted_value(binding_name, value)?;
                         self.bind_pd_value_sym(pd, binding_name, pd_name_sym(), assigned);

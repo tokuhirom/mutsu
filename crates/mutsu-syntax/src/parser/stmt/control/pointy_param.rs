@@ -2,6 +2,7 @@ use super::*;
 
 pub fn parse_pointy_param(input: &str) -> PResult<'_, ParamDef> {
     let (r, param) = parse_pointy_param_noted(input)?;
+    crate::parser::decl_doc::attach_param(input, r, &param);
     // The block body opened next binds it (ADR-18342 amendment 1).
     crate::parser::stmt::simple::begin_scope_vars::note_signature_params(std::iter::once(&param));
     Ok((r, param))
@@ -11,6 +12,7 @@ fn parse_pointy_param_noted(input: &str) -> PResult<'_, ParamDef> {
     let anon_states_before = crate::parser::stmt::simple::current_scope_anon_state_count();
     let (mut r, mut param) = parse_pointy_param_inner(input)?;
     crate::parser::stmt::sub_param::refuse_non_scalar_rw(input, &param)?;
+    crate::parser::stmt::sub_param::refuse_native_hash_param(input, r, &param)?;
     crate::parser::stmt::decl::warn_repeated_traits(param.traits.iter().map(String::as_str), input);
     crate::parser::stmt::sub_param::forget_anonymous_param_state(anon_states_before, &param);
     // A default on a capture parameter (`-> |c = 42`) is `X::Parameter::Default`
@@ -116,7 +118,8 @@ fn parse_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
     // parameter parser already builds this shape for `sub f(Pair (:key($k)))`.
     if let Some((after_tc, _)) = super::super::sub_param::parse_type_constraint_expr(input)
         && let Ok((after_ws, _)) = ws(after_tc)
-        && after_ws.starts_with(['(', '['])
+        && (after_ws.starts_with(['(', '['])
+            || crate::parser::stmt::sub_param::after_bare_plus(after_ws).is_some())
     {
         let (r, mut p) = crate::parser::stmt::sub_param::parse_single_param(input)?;
         p.block_param = true;

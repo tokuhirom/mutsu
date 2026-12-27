@@ -1393,7 +1393,26 @@ pub enum PhaserKind {
     Close,
 }
 
+/// The phasers of `body` that its block keeps in its phaser table, as
+/// written; `None` when it has none.
+// Cost: O(s), s = the top-level statements, plus the clone of the phasers.
+pub fn block_phaser_stmts(body: &[Stmt]) -> Option<std::sync::Arc<Vec<Stmt>>> {
+    let kept: Vec<Stmt> = body
+        .iter()
+        .filter(|stmt| matches!(stmt, Stmt::Phaser { kind, .. } if kind.is_kept_by_block()))
+        .cloned()
+        .collect();
+    (!kept.is_empty()).then(|| std::sync::Arc::new(kept))
+}
+
 impl PhaserKind {
+    /// Whether a block keeps a phaser of this kind in its phaser table: the
+    /// compile-time ones (`BEGIN`, `CHECK`, `INIT`, `END`) are not.
+    // Cost: O(1).
+    pub fn is_kept_by_block(&self) -> bool {
+        !matches!(self, Self::Begin | Self::Check | Self::Init | Self::End)
+    }
+
     /// Whether a placeholder in a phaser of this kind written over a bare
     /// statement (`LEAVE say $^a`) is a parameter of the block around it. A
     /// phaser's own block takes none, and a `FIRST` or `QUIT` refuses it in
@@ -1536,6 +1555,10 @@ pub struct DeclPass {
     /// it may shadow an outer `&name` binding instead of redeclaring it
     /// (#13855).
     pub nested_scope: bool,
+    /// The scope's entry registered this same declaration already
+    /// (`hoist_sub_decls`): the declaration in its place is that routine, not
+    /// a new clone of it.
+    pub entered: bool,
     /// The declarator a `my method` / `my submethod` declaration lowered to a
     /// routine plan was written with (`Sub` for every ordinary routine).
     pub declarator: RoutineDeclarator,
@@ -3049,6 +3072,10 @@ pub enum Stmt {
         /// The `our`-scoped sigilless `constant`s the declaration's body
         /// declares, as spelled: a bare word here means the package's.
         constants: Vec<String>,
+        /// The plain `sub`s and `proto`s the declaration's body declares, which
+        /// hide the imported routines of their names in `body`.
+        #[serde(default)]
+        routines: Vec<Symbol>,
         /// Which declaration the body belongs to, so the package name is
         /// qualified the way that declaration's own registration qualifies it.
         decl: PackageRuntimeDecl,
@@ -3237,9 +3264,14 @@ pub enum Stmt {
     /// `body_handles`: the loop body has a `CATCH` or a `CONTROL` of its own.
     /// An iteration it ends is over like any other, so `next_ph` runs, after
     /// `exit_ph`.
+    ///
+    /// `leave_first`: a `next` runs `exit_ph` before `next_ph`, as rakudo does
+    /// in a `while`, `until`, `repeat` or C-style `loop` whose body has no
+    /// `UNDO` and whose values nobody collects. A `for` runs `next_ph` first.
     LoopExitGuard {
         label: Option<String>,
         body_handles: bool,
+        leave_first: bool,
         next_ph: Vec<Stmt>,
         exit_ph: Vec<Stmt>,
     },
@@ -4296,8 +4328,10 @@ pub mod default_trait;
 pub mod does_target;
 pub mod dotty_assign;
 pub(crate) mod element_writes;
+mod enter_state;
 pub mod first_tail;
 pub mod flip_flop;
+pub mod hash_type_arguments;
 pub mod immediate_call;
 pub mod inline_subset_term;
 pub mod keyed_hash;
@@ -4321,6 +4355,7 @@ pub mod react_close;
 pub mod repr_name;
 pub mod role_our_scope;
 pub mod routine_trait;
+pub mod scope_labels;
 pub mod shaped_decl;
 pub mod sigilless_decl;
 pub mod signature_bind;
@@ -4833,6 +4868,8 @@ pub struct AnonSubTraits(Option<Box<AnonSubExtras>>);
 pub struct AnonSubExtras {
     traits: Vec<AnonSubTrait>,
     doc: crate::decl_doc::DocSlot,
+    /// The name of an `anon method NAME`.
+    routine_name: Option<Symbol>,
 }
 
 /// One custom routine trait: its name and optional argument.
@@ -4850,9 +4887,30 @@ impl AnonSubTraits {
             .map_or(&mut [], |extras| &mut extras.traits)
     }
 
+    /// The name a routine literal carries without installing it
+    /// (`anon method m { }`).
+    // Cost: O(1).
+    pub fn routine_name(&self) -> Option<Symbol> {
+        self.0.as_deref().and_then(|extras| extras.routine_name)
+    }
+
+    /// Record the name of an `anon method NAME`.
+    // Cost: O(1).
+    pub fn set_routine_name(&mut self, name: Symbol) {
+        self.0.get_or_insert_with(Box::default).routine_name = Some(name);
+    }
+
     /// The declarator documentation the parser attached to this sub.
     pub fn doc(&self) -> Option<&crate::decl_doc::DeclDoc> {
         self.0.as_deref().and_then(|extras| extras.doc.get())
+    }
+
+    /// The documentation slot of this sub, which stays empty without one.
+    pub fn doc_slot(&self) -> crate::decl_doc::DocSlot {
+        self.0
+            .as_deref()
+            .map(|extras| extras.doc.clone())
+            .unwrap_or_default()
     }
 
     /// Give this sub a documentation slot for the parser to fill.
@@ -4866,7 +4924,7 @@ impl From<Vec<AnonSubTrait>> for AnonSubTraits {
         Self((!v.is_empty()).then(|| {
             Box::new(AnonSubExtras {
                 traits: v,
-                doc: Default::default(),
+                ..Default::default()
             })
         }))
     }
@@ -4947,6 +5005,9 @@ pub struct PackageMarks {
     /// when the name is a trait instead (`is foo`) it is dispatched as written
     /// (#11349).
     pub parent_spellings: Vec<(String, String)>,
+    /// The representation a role's `is repr<...>` names, which its puns have.
+    #[serde(default)]
+    pub role_repr: Option<String>,
 }
 
 #[cfg(test)]

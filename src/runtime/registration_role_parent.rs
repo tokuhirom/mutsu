@@ -6,7 +6,7 @@ use super::registration_class::{
     type_value_name,
 };
 use super::registration_class_decl::{BUILTIN_INHERITABLE_TYPES, BUILTIN_PARENT_TYPES};
-use super::registration_class_compose::substitute_type_param_tokens;
+use super::registration_class_compose::substitute_attribute_type;
 use super::registration_role_arguments::{
     RoleArguments, fill_role_arguments, forwarded_param_name, role_arguments,
 };
@@ -184,6 +184,15 @@ impl Interpreter {
         } else {
             role_name_str
         };
+        // The program's own `trait_mod:<does>` may take it (#25008).
+        if !op.from_is
+            && !role_name_str.contains('[')
+            && !cx.type_params.contains(&role_name_str)
+            && let Some(entry) = self.handled_type_does(name, &role_name_str)
+        {
+            cx.role_def.deferred_custom_traits.push(entry);
+            return Ok(());
+        }
         // A role that was called as a type object (`R.method`) also has a
         // class of the same name, its pun. That is still the role: composing
         // it must merge its attributes (#14076), not record a class parent.
@@ -347,7 +356,7 @@ impl Interpreter {
                 return Err(if op.from_is {
                     self.types.unknown_parent_error(name, &role_name_str)
                 } else {
-                    self.types.unknown_role_error(&role_name_str)
+                    self.types.refused_role_error(&role_name_str, name)
                 });
             }
         };
@@ -520,7 +529,7 @@ impl Interpreter {
                 attr.role_param_bindings = own_arguments(&attr.role_param_bindings);
                 attr.type_constraint = attr
                     .type_constraint
-                    .map(|tc| substitute_type_param_tokens(&tc, &type_subs));
+                    .map(|tc| substitute_attribute_type(&tc, &type_subs));
                 cx.role_def.attributes.push(attr);
             }
             // Its `is built` / `is built(:bind)` goes with it, or a class

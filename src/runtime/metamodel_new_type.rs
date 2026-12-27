@@ -21,6 +21,27 @@ pub(crate) fn is_minted_type_name(name: &str) -> bool {
         .is_some_and(|id| id & MINTED_TYPE_ID_BIT != 0)
 }
 
+/// `Metamodel::DefiniteHOW.new_type(base_type => Int, definite => True)`: the
+/// type `Int:D`, or `Int:U` for a false `definite`. The base type of a definite
+/// type is that of the type it is made of.
+// Cost: O(a), a = arguments.
+fn definite_type(args: &[Value]) -> Value {
+    let named = |key: &str| {
+        args.iter().find_map(|arg| match arg.view() {
+            ValueView::Pair(k, v) if k == key => Some(v.clone().into_deref()),
+            ValueView::ValuePair(k, v) if k.to_string_value() == key => Some(v.clone().into_deref()),
+            _ => None,
+        })
+    };
+    let base = match named("base_type").as_ref().map(Value::view) {
+        Some(ValueView::Package(name)) => name,
+        _ => crate::sym!("Mu"),
+    };
+    let base = crate::type_smiley::strip_type_smiley(base.as_str());
+    let smiley = if named("definite").is_some_and(|v| v.truthy()) { "D" } else { "U" };
+    Value::package(Symbol::intern(&format!("{base}:{smiley}")))
+}
+
 impl Interpreter {
     /// A `new_type` override on a user subclass of `Metamodel::SubsetHOW` for
     /// a type a DECLARE mapping has just registered (Protocol's `protocol
@@ -102,6 +123,20 @@ impl Interpreter {
         how_class: &str,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
+        if how_class == "Metamodel::DefiniteHOW" {
+            return Ok(definite_type(args));
+        }
+        // `Metamodel::CoercionHOW.new_type(Int, Str)` is `Int(Str)`.
+        if how_class == "Metamodel::CoercionHOW"
+            && let [target, source] = args
+            && let ValueView::Package(name) = target.view()
+            && let Some(coercion) = super::type_invocation::coercion_type_literal(
+                &crate::value::user_facing_type_name(name.as_str()),
+                source,
+            )
+        {
+            return Ok(coercion);
+        }
         let name = args
             .iter()
             .find_map(|a| match a.view() {

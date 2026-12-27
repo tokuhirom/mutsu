@@ -363,7 +363,7 @@ fn splice_replacement(
         return Ok(Vec::new());
     }
     if let Some(native) = native_element_type(interp, name, target) {
-        return native_splice_values(&native, args);
+        return native_splice_values(interp, &native, args);
     }
     // splice's own one-argument rule (a lone `Positional` flattens, several
     // arguments never do), ADR-0040 itemization and the ADR-0049 Nil-to-Any
@@ -407,9 +407,21 @@ pub(super) fn splice(
     for arg in read_args.iter_mut().take(2) {
         *arg = arg.deref_container();
     }
+    // A native array reads any value as an integer.
+    if native_element_type(interp, name.as_deref(), &target).is_some() {
+        // `Nil` as the size is the default: everything.
+        if let Some(size) = read_args.get_mut(1).filter(|size| size.is_nil()) {
+            *size = Value::WHATEVER;
+        }
+        for arg in read_args.iter_mut().take(2) {
+            if !is_valid_splice_index(arg) {
+                *arg = interp.call_reader(arg, "Int")?;
+            }
+        }
+    }
     let args = read_args.as_slice();
     // Resolve a callable offset/count (`*-1`) against the array's length.
-    let resolved_args = interp.resolve_splice_callable_args(arr_len, args);
+    let resolved_args = interp.resolve_splice_callable_args(arr_len, args)?;
     // The offset and size take `Int` (plus `Whatever`/`Callable`, resolved
     // above): a `Num`, `Str` or `Array` there matches no candidate and must throw
     // `X::Multi::NoMatch`, not coerce.

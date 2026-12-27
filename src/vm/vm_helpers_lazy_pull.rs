@@ -639,7 +639,12 @@ impl Interpreter {
         // (`runtime/loop_handler_depth.rs`). Without the guard the raise site
         // would convert the signal into a thrown `X::ControlFlow` and silently
         // break this loop.
-        let _loop_handler = crate::runtime::loop_handler_depth::LoopHandlerGuard::new();
+        let callback = list
+            .lazy_pipe
+            .as_ref()
+            .map(|pipe| pipe.lock().unwrap_or_else(|e| e.into_inner()).func.clone());
+        let _loop_handler =
+            crate::runtime::loop_handler_depth::LoopHandlerGuard::calling(callback.as_ref());
         loop {
             // Fast path: enough already cached, or the source is exhausted.
             {
@@ -791,7 +796,7 @@ impl Interpreter {
                     let applied: Result<Vec<Value>, RuntimeError> = if let Some(value) = native {
                         if !is_grep {
                             Ok(vec![value])
-                        } else if matches!(value.view(), ValueView::Bool(true)) {
+                        } else if value.truthy() {
                             Ok(vec![elem])
                         } else {
                             Ok(Vec::new())
@@ -806,20 +811,22 @@ impl Interpreter {
                         // A callback result that is itself a finite pipe or a
                         // plain gather is reified like the eager map path does
                         // (`reify_finite_pipe_value`, #9584).
-                        self.vm_call_on_value(func, vec![elem], None)
-                            .and_then(|v| self.reify_finite_pipe_value(v))
-                            .map(|v| {
-                                if v.is_lazy_tail_slip() {
-                                    // Its tail cannot be seen to end: the stage
-                                    // reads it before the next callback call.
-                                    pending_slip = Some(Self::lazy_slip_receiver(v, ""));
-                                    return Vec::new();
-                                }
-                                match v.view() {
-                                    ValueView::Slip(items) => items.to_vec(),
-                                    _ => vec![v],
-                                }
-                            })
+                        self.call_until_no_redo(|vm| {
+                            vm.vm_call_on_value(func.clone(), vec![elem.clone()], None)
+                        })
+                        .and_then(|v| self.reify_finite_pipe_value(v))
+                        .map(|v| {
+                            if v.is_lazy_tail_slip() {
+                                // Its tail cannot be seen to end: the stage
+                                // reads it before the next callback call.
+                                pending_slip = Some(Self::lazy_slip_receiver(v, ""));
+                                return Vec::new();
+                            }
+                            match v.view() {
+                                ValueView::Slip(items) => items.to_vec(),
+                                _ => vec![v],
+                            }
+                        })
                     };
                     let produced: Vec<Value> = match applied {
                         Ok(p) => p,

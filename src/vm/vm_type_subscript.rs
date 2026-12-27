@@ -251,7 +251,7 @@ impl Interpreter {
 
     /// The type arguments `name[args]` keeps, for a built-in container type or
     /// a user class that inherits from one: `Array` and the quant hashes take
-    /// one, `Hash` reads two and ignores the rest. A value is no type for an
+    /// one, `Hash` up to three. A value is no type for an
     /// `Array` or a `Hash`; a quant hash takes its type. Any other type's
     /// arguments come back as they are.
     // Cost: O(m + a), m = classes in the MRO of `name`, a = arguments.
@@ -287,7 +287,7 @@ impl Interpreter {
             )
         };
         if base == "Hash" {
-            args.truncate(2);
+            args = crate::runtime::hash_type_arguments::canonical_hash_arguments(args)?;
         } else if args.len() > 1 {
             return Err(RuntimeError::new(format!(
                 "Too many positionals passed; expected 3 arguments but got {}",

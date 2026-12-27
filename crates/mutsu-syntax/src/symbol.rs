@@ -95,15 +95,15 @@ macro_rules! sym {
 }
 
 /// Whether a [`Symbol`] is one of several constant names:
-/// `sym_in!(class_name, "Instant" | "Duration")`. It expands to one
-/// [`sym!`](crate::sym) compare per name, so it never resolves the symbol's
-/// text.
+/// `sym_in!(class_name, "Instant" | "Duration")`. Once a site is warm it is
+/// one integer compare per name ([`SymbolSet`](crate::symbol_set::SymbolSet)).
 // Cost: O(k), k = names listed.
 #[macro_export]
 macro_rules! sym_in {
     ($sym:expr, $($name:literal)|+ $(,)?) => {{
-        let sym_in_subject: $crate::symbol::Symbol = $sym;
-        false $(|| sym_in_subject == $crate::sym!($name))+
+        static SYM_IN_SET: $crate::symbol_set::SymbolSet<{ [$($name),+].len() }> =
+            $crate::symbol_set::SymbolSet::new();
+        SYM_IN_SET.contains($sym, concat!($($name, "\0"),+))
     }};
 }
 
@@ -761,12 +761,15 @@ fn compute_flags(s: &str) -> u32 {
 
 /// log2 of [`FLAG_CHUNK_LEN`]: `idx >> FLAG_CHUNK_BITS` picks a symbol id's
 /// chunk and the low bits index within it. See [`FLAG_TABLE`].
-const FLAG_CHUNK_BITS: u32 = 12;
-/// Ids per flag chunk. See [`FLAG_TABLE`].
+const FLAG_CHUNK_BITS: u32 = 9;
+/// Ids per flag chunk. See [`FLAG_TABLE`]. A chunk is written whole when its
+/// first id arrives, so a one-line program, which interns about a thousand
+/// names, pays the page faults of the chunks it fills and not of one long
+/// chunk per table (4,096 ids were 24 pages of [`STR_TABLE`] alone, #19197).
 const FLAG_CHUNK_LEN: usize = 1 << FLAG_CHUNK_BITS;
 /// How many flag chunks [`FLAG_TABLE`] can address — ids past
 /// `FLAG_CHUNKS * FLAG_CHUNK_LEN` go unmemoized.
-const FLAG_CHUNKS: usize = 512;
+const FLAG_CHUNKS: usize = 4096;
 
 /// Lock-free, process-global memo of [`compute_flags`], indexed by symbol id.
 ///
@@ -794,6 +797,34 @@ const FLAG_CHUNKS: usize = 512;
 static FLAG_TABLE: [OnceLock<Box<[AtomicU32; FLAG_CHUNK_LEN]>>; FLAG_CHUNKS] =
     [const { OnceLock::new() }; FLAG_CHUNKS];
 
+/// [`FLAG_CHUNK_BITS`] of a [`SymbolMemo`] and a [`SymbolSymMemo`]. Their
+/// chunks are 16 and 32 KiB, large enough for the allocator to map them fresh,
+/// so a short program only takes the pages it uses; a longer chunk table would
+/// cost every memo that is allocated on the heap.
+const MEMO_CHUNK_BITS: u32 = 13;
+/// Ids per memo chunk.
+const MEMO_CHUNK_LEN: usize = 1 << MEMO_CHUNK_BITS;
+/// How many chunks a memo can address: the ids [`FLAG_TABLE`] reaches.
+const MEMO_CHUNKS: usize = (FLAG_CHUNKS * FLAG_CHUNK_LEN) >> MEMO_CHUNK_BITS;
+
+/// An empty chunk of a [`SymbolMemo`]. Zeroed by the allocator, not written:
+/// a chunk is large enough to be mapped fresh, and a short program then only
+/// takes the pages of the ids it asks about (#19197).
+// Cost: O(1) for fresh memory; O(MEMO_CHUNK_LEN) for reused memory.
+#[cold]
+fn zeroed_u16_chunk() -> Box<[AtomicU16; MEMO_CHUNK_LEN]> {
+    // SAFETY: an array of atomic integers is valid when all its bytes are 0.
+    unsafe { Box::new_zeroed().assume_init() }
+}
+
+/// [`zeroed_u16_chunk`] for a [`SymbolSymMemo`].
+// Cost: as `zeroed_u16_chunk`.
+#[cold]
+fn zeroed_u32_chunk() -> Box<[AtomicU32; MEMO_CHUNK_LEN]> {
+    // SAFETY: as in `zeroed_u16_chunk`.
+    unsafe { Box::new_zeroed().assume_init() }
+}
+
 /// A lock-free, process-global memo of a pure function of a symbol's string,
 /// indexed by symbol id: the [`FLAG_TABLE`] mechanism for a caller that needs
 /// its own bits (a method-name classification, ADR-15737 D2). Ids are global
@@ -801,7 +832,7 @@ static FLAG_TABLE: [OnceLock<Box<[AtomicU32; FLAG_CHUNK_LEN]>>; FLAG_CHUNKS] =
 /// value; a reader that loses the race recomputes. Bit 15 is the table's own
 /// "computed" marker, so a memoized value uses bits 0..=14.
 pub struct SymbolMemo {
-    chunks: [OnceLock<Box<[AtomicU16; FLAG_CHUNK_LEN]>>; FLAG_CHUNKS],
+    chunks: [OnceLock<Box<[AtomicU16; MEMO_CHUNK_LEN]>>; MEMO_CHUNKS],
 }
 
 impl Default for SymbolMemo {
@@ -815,7 +846,7 @@ impl SymbolMemo {
 
     pub const fn new() -> Self {
         Self {
-            chunks: [const { OnceLock::new() }; FLAG_CHUNKS],
+            chunks: [const { OnceLock::new() }; MEMO_CHUNKS],
         }
     }
 
@@ -833,11 +864,11 @@ impl SymbolMemo {
     #[inline]
     pub fn get_with(&self, sym: Symbol, compute: impl FnOnce(&str) -> u16) -> u16 {
         let idx = sym.0 as usize;
-        let Some(cell) = self.chunks.get(idx >> FLAG_CHUNK_BITS) else {
+        let Some(cell) = self.chunks.get(idx >> MEMO_CHUNK_BITS) else {
             return compute(sym.as_str());
         };
         if let Some(chunk) = cell.get() {
-            let v = chunk[idx & (FLAG_CHUNK_LEN - 1)].load(Ordering::Relaxed);
+            let v = chunk[idx & (MEMO_CHUNK_LEN - 1)].load(Ordering::Relaxed);
             if v & Self::COMPUTED != 0 {
                 return v & !Self::COMPUTED;
             }
@@ -847,8 +878,8 @@ impl SymbolMemo {
             v & Self::COMPUTED == 0,
             "memo value must leave bit 15 clear"
         );
-        let chunk = cell.get_or_init(|| Box::new([const { AtomicU16::new(0) }; FLAG_CHUNK_LEN]));
-        chunk[idx & (FLAG_CHUNK_LEN - 1)].store(v | Self::COMPUTED, Ordering::Relaxed);
+        let chunk = cell.get_or_init(zeroed_u16_chunk);
+        chunk[idx & (MEMO_CHUNK_LEN - 1)].store(v | Self::COMPUTED, Ordering::Relaxed);
         v
     }
 }
@@ -858,7 +889,7 @@ impl SymbolMemo {
 /// one 32-bit load on a hit. Ids are global and append-only and the function
 /// is pure, so a racing writer stores the same id.
 pub struct SymbolSymMemo {
-    chunks: [OnceLock<Box<[AtomicU32; FLAG_CHUNK_LEN]>>; FLAG_CHUNKS],
+    chunks: [OnceLock<Box<[AtomicU32; MEMO_CHUNK_LEN]>>; MEMO_CHUNKS],
 }
 
 impl Default for SymbolSymMemo {
@@ -868,19 +899,18 @@ impl Default for SymbolSymMemo {
 }
 
 impl SymbolSymMemo {
-    /// No symbol has id `u32::MAX` (ids are a `Vec`'s length), so it marks an
-    /// entry not computed yet.
-    const EMPTY: u32 = u32::MAX;
+    /// An entry not computed yet. The others hold the answer plus one.
+    const EMPTY: u32 = 0;
 
     pub const fn new() -> Self {
         Self {
-            chunks: [const { OnceLock::new() }; FLAG_CHUNKS],
+            chunks: [const { OnceLock::new() }; MEMO_CHUNKS],
         }
     }
 
     /// Marks an entry whose memoized answer is "no symbol" ([`Self::get_opt`]).
-    /// Ids are a `Vec`'s length, so neither this nor [`Self::EMPTY`] is ever
-    /// a real id.
+    /// Ids are a `Vec`'s length, so neither this nor `u32::MAX`, which has no successor, is
+    /// ever a real id.
     const NONE: u32 = u32::MAX - 1;
 
     /// `compute(sym.as_str())`, computed once per symbol. An id past the
@@ -916,19 +946,18 @@ impl SymbolSymMemo {
     #[inline]
     fn get_raw(&self, sym: Symbol, compute: impl FnOnce(&str) -> u32) -> u32 {
         let idx = sym.0 as usize;
-        let Some(cell) = self.chunks.get(idx >> FLAG_CHUNK_BITS) else {
+        let Some(cell) = self.chunks.get(idx >> MEMO_CHUNK_BITS) else {
             return compute(sym.as_str());
         };
         if let Some(chunk) = cell.get() {
-            let v = chunk[idx & (FLAG_CHUNK_LEN - 1)].load(Ordering::Relaxed);
+            let v = chunk[idx & (MEMO_CHUNK_LEN - 1)].load(Ordering::Relaxed);
             if v != Self::EMPTY {
-                return v;
+                return v - 1;
             }
         }
         let v = compute(sym.as_str());
-        let chunk =
-            cell.get_or_init(|| Box::new([const { AtomicU32::new(Self::EMPTY) }; FLAG_CHUNK_LEN]));
-        chunk[idx & (FLAG_CHUNK_LEN - 1)].store(v, Ordering::Relaxed);
+        let chunk = cell.get_or_init(zeroed_u32_chunk);
+        chunk[idx & (MEMO_CHUNK_LEN - 1)].store(v + 1, Ordering::Relaxed);
         v
     }
 }

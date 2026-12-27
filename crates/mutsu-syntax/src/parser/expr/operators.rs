@@ -1023,13 +1023,14 @@ pub(in crate::parser) fn sequential_meta<T>(
     r: &str,
     parse_op: impl Fn(&str) -> Option<(T, usize)>,
 ) -> Option<(T, usize)> {
-    let inner = r.strip_prefix('S')?;
-    if inner.starts_with(|c: char| c.is_whitespace() || c == 'S')
+    // `1 SS+ 2`: sequential twice is sequential.
+    let inner = r.strip_prefix('S')?.trim_start_matches('S');
+    if inner.starts_with(char::is_whitespace)
         || crate::parser::stmt_ending_brace::infix_barred_by_stmt_ending_brace(r)
     {
         return None;
     }
-    parse_op(inner).map(|(op, len)| (op, len + 1))
+    parse_op(inner).map(|(op, len)| (op, len + r.len() - inner.len()))
 }
 
 /// The [`crate::ast::BinaryForm`] of the word logical `op` spelled at `r`.

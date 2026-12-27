@@ -1,7 +1,7 @@
 //! The arguments the CHECK-time refutation pass can judge: literals, core
 //! type objects and variables declared once with a core type.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::ast::{CallArg, Expr, ParamDef, Stmt};
 use crate::value::Value;
@@ -9,12 +9,26 @@ use crate::value::Value;
 use super::Survey;
 
 /// The static value of a call argument, when it is one a refutation can be
-/// judged on: a literal (`Int`, `Num`, `Rat`, `Str`, `Bool`, `Nil`), a core
-/// type object, or a variable `typed_vars` gives a declared core type, which
-/// stands for its type object (every value it can hold is of that type).
-/// `None` for anything else.
-// Cost: O(1).
-pub(super) fn static_arg(arg: &Expr, typed_vars: &HashMap<&str, &str>) -> Option<Value> {
+/// judged on: a literal (`Int`, `Num`, `Rat`, `Str`, `Nil`), a core
+/// type object, a type of the unit whose header says what it is a kind of, or a
+/// variable `typed_vars` gives one
+/// of these types, which stands for its type object (every value it can hold is
+/// of that type).
+/// `None` for anything else: `True` is a name, which rakudo leaves to the run
+/// time.
+// Cost: O(1); O(a) for a type of the unit, a = its ancestors.
+pub(super) fn static_arg(
+    arg: &Expr,
+    typed_vars: &HashMap<&str, &str>,
+    survey: &Survey<'_>,
+) -> Option<Value> {
+    let type_object = |name: &str| {
+        core_type_object(name).or_else(|| {
+            survey
+                .is_judged_type(name)
+                .then(|| Value::package(crate::symbol::Symbol::intern(name)))
+        })
+    };
     match arg {
         Expr::Literal(value)
             if matches!(
@@ -24,7 +38,6 @@ pub(super) fn static_arg(arg: &Expr, typed_vars: &HashMap<&str, &str>) -> Option
                     | crate::ast::LitView::Num(_)
                     | crate::ast::LitView::Rat(..)
                     | crate::ast::LitView::Str(_)
-                    | crate::ast::LitView::Bool(_)
                     | crate::ast::LitView::Nil
             ) =>
         {
@@ -33,11 +46,205 @@ pub(super) fn static_arg(arg: &Expr, typed_vars: &HashMap<&str, &str>) -> Option
         // What it interpolates is not known, but it makes a `Str`.
         Expr::StringInterpolation(_) => core_type_object("Str"),
         // A core type object (`f(Str)`); a smiley (`Int:D`) is a run-time check.
-        Expr::BareWord(name) => core_type_object(name),
+        Expr::BareWord(name) => type_object(name),
         Expr::Var(name) => typed_vars
             .get(name.as_str())
-            .and_then(|ty| core_type_object(ty)),
+            .and_then(|ty| type_object(ty).or_else(|| native_type_object(ty))),
         _ => None,
+    }
+}
+
+/// The type object of the native type `name`, which stands for a value of a
+/// variable of that type.
+// Cost: O(t), t = length of the name.
+fn native_type_object(name: &str) -> Option<Value> {
+    crate::native_types::is_native_type_name(name)
+        .then(|| Value::package(crate::symbol::Symbol::intern(name)))
+}
+
+/// What the type `decl` declares is written to be a kind of, when that is all
+/// in its header: the parents and roles of a class, `Int` for an enum of plain
+/// words, nothing for a role or a module. `None` when a trait, a `repr` or the
+/// body has a say.
+// Cost: O(p + b), p = parents, b = statements of a role's body.
+pub(super) fn written_kinds(decl: &Stmt) -> Option<Vec<&str>> {
+    let (name, kinds) = match decl {
+        Stmt::ClassDecl {
+            name,
+            name_expr: None,
+            parents,
+            hidden_parents,
+            does_parents,
+            body_parents,
+            repr: None,
+            custom_traits,
+            is_native: false,
+            is_grammar,
+            ..
+        } if hidden_parents.is_empty() && body_parents.is_empty() && custom_traits.is_empty() => {
+            let grammar = (*is_grammar && parents.is_empty()).then_some("Grammar");
+            let written = parents.iter().chain(does_parents).map(String::as_str);
+            (name, written.chain(grammar).collect())
+        }
+        Stmt::RoleDecl {
+            name,
+            type_params,
+            body,
+            custom_traits,
+            ..
+        } if type_params.is_empty()
+            && custom_traits.is_empty()
+            && !body.iter().any(|stmt| matches!(stmt, Stmt::DoesDecl { .. })) =>
+        {
+            (name, Vec::new())
+        }
+        Stmt::EnumDecl {
+            name,
+            variants,
+            base_type: None,
+            roles,
+            custom_traits,
+            ..
+        } if roles.is_empty()
+            && custom_traits.is_empty() =>
+        {
+            (name, vec![enum_value_type(variants)?])
+        }
+        Stmt::Package {
+            name,
+            custom_traits,
+            ..
+        } if custom_traits.is_empty() => (name, Vec::new()),
+        _ => return None,
+    };
+    (!name.is_empty() && !crate::known_types::is_known_type_constraint(name.as_str()))
+        .then_some(kinds)
+}
+
+/// The one type of an enum's values, when they are all plain words or all
+/// literals of that type.
+// Cost: O(v), v = variants.
+fn enum_value_type(variants: &[(String, Option<Expr>)]) -> Option<&'static str> {
+    let type_of = |value: &Option<Expr>| match value {
+        None => Some("Int"),
+        Some(value) => match value.peel_parens() {
+            Expr::Literal(value) | Expr::LiteralSrc(value, _) => match value.view() {
+                crate::ast::LitView::Int(_) => Some("Int"),
+                crate::ast::LitView::Str(_) => Some("Str"),
+                crate::ast::LitView::Num(_) => Some("Num"),
+                crate::ast::LitView::Rat(..) => Some("Rat"),
+                _ => None,
+            },
+            _ => None,
+        },
+    };
+    let mut types = variants.iter().map(|(_, value)| type_of(value));
+    let first = types.next()??;
+    types.all(|ty| ty == Some(first)).then_some(first)
+}
+
+/// The types a parameter of the unit's can be judged by.
+pub(super) struct UnitTypes<'a> {
+    /// Every name the unit declares as a type.
+    pub(super) declared: &'a HashSet<String>,
+    /// The judged ones ([`Survey::kinds_of`]), with what each is a kind of,
+    /// itself first.
+    kinds: HashMap<&'a str, Vec<Value>>,
+}
+
+impl<'a> UnitTypes<'a> {
+    /// The names `declared`, none of them judged.
+    // Cost: O(1).
+    pub(super) fn none_judged(declared: &'a HashSet<String>) -> Self {
+        UnitTypes { declared, kinds: HashMap::new() }
+    }
+
+    /// What the unit's type `name` is a kind of besides itself, when it is
+    /// judged.
+    // Cost: O(1).
+    pub(super) fn parents_of(&self, name: &str) -> Option<&[Value]> {
+        self.kinds.get(name).map(|kinds| &kinds[1..])
+    }
+}
+
+/// How many written parents deep a type of the unit is followed.
+const KIND_DEPTH: usize = 16;
+
+impl Survey<'_> {
+    /// The types of the unit that a parameter's argument is judged by: none
+    /// when the unit augments a type, which can give a core type a role of
+    /// its own.
+    // Cost: O(t * a), t = types of the unit, a = ancestors of one.
+    pub(super) fn judged_types(&self) -> UnitTypes<'_> {
+        let kinds = if self.augments {
+            HashMap::new()
+        } else {
+            self.unit_types
+                .keys()
+                .filter_map(|name| Some((*name, self.kinds_of(name, KIND_DEPTH)?)))
+                .collect()
+        };
+        UnitTypes { declared: &self.type_decls, kinds }
+    }
+
+    /// Whether the unit's type `name` is judged ([`Self::kinds_of`]).
+    // Cost: as `kinds_of`.
+    fn is_judged_type(&self, name: &str) -> bool {
+        self.kinds_of(name, KIND_DEPTH).is_some()
+    }
+
+    /// The type objects the unit's type `name`, declared once, is a kind of:
+    /// itself and what it inherits. A parameter that takes none of them does
+    /// not take the type. `None` when that is not all written down.
+    // Cost: O(a), a = its ancestors.
+    fn kinds_of(&self, name: &str, depth: usize) -> Option<Vec<Value>> {
+        let written = self.unit_types.get(name)?.as_ref()?;
+        if depth == 0 || self.decls.get(name) != Some(&1) {
+            return None;
+        }
+        let mut kinds = vec![Value::package(crate::symbol::Symbol::intern(name))];
+        for parent in written {
+            if self.type_decls.contains(*parent) {
+                kinds.extend(self.kinds_of(parent, depth - 1)?);
+            } else {
+                kinds.push(core_type_object(parent)?);
+            }
+        }
+        Some(kinds)
+    }
+
+    /// The argument lists `args` stands for, one for each combination of what
+    /// its types are kinds of; a call is refuted when every one is. `None` for
+    /// a type object that the unit declares and that is not judged, and for
+    /// more than a few combinations.
+    // Cost: O(c * a), c = combinations, a = arguments.
+    pub(super) fn argument_lists(&self, args: &[Value]) -> Option<Vec<Vec<Value>>> {
+        const MOST: usize = 32;
+        let mut lists: Vec<Vec<Value>> = vec![Vec::with_capacity(args.len())];
+        for arg in args {
+            let kinds = match arg.view() {
+                crate::value::ValueView::Package(name)
+                    if self.decls.contains_key(name.as_str()) =>
+                {
+                    self.kinds_of(name.as_str(), KIND_DEPTH)?
+                }
+                _ => vec![arg.clone()],
+            };
+            if lists.len() * kinds.len() > MOST {
+                return None;
+            }
+            lists = lists
+                .iter()
+                .flat_map(|list| {
+                    kinds.iter().map(move |kind| {
+                        let mut list = list.clone();
+                        list.push(kind.clone());
+                        list
+                    })
+                })
+                .collect();
+        }
+        Some(lists)
     }
 }
 
@@ -132,13 +339,18 @@ fn typed_scalar<'a>(name: &'a str, ty: &'a str) -> Option<(&'a str, &'a str)> {
 
 /// The typed scalars the survey found ([`typed_var_decl`], [`typed_param`]),
 /// by name, when the name is declared nowhere else in the unit: every use of
-/// it then reads that variable, whose values are all of its type.
-// Cost: O(v), v = typed declarations.
+/// it then reads that variable, whose values are all of its type. A parameter
+/// typed by a `subset` of the unit is of the type the subset is made of; a
+/// variable typed by one is left to the run-time check, as in rakudo.
+// Cost: O(v * d), v = typed declarations, d = subsets under one type.
 pub(super) fn typed_vars<'ast>(survey: &Survey<'ast>) -> HashMap<&'ast str, &'ast str> {
     survey
         .typed
         .iter()
         .filter(|(name, _)| survey.var_decls.get(*name) == Some(&1))
-        .copied()
+        .map(|&(name, ty)| match survey.typed_params.contains(name) {
+            true => (name, survey.nominal_type(ty)),
+            false => (name, ty),
+        })
         .collect()
 }

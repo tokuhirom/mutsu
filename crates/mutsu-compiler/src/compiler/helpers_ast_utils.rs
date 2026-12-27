@@ -37,6 +37,8 @@ impl<'a> Visit<'a> for SigillessPredecls<'a> {
             // `BindGroup` when it binds a container) with no lexical scope of
             // its own.
             Stmt::TermDeclGroup(inner) => self.visit_stmts(inner),
+            // `my (\a, \b) := (1, 2)`: one step for each name.
+            Stmt::DestructureGroup(inner) => self.visit_stmts(inner),
             Stmt::BindGroup(inner)
                 if crate::ast::sigilless_decl::is_single_statement_wrapper(inner) =>
             {
@@ -48,12 +50,15 @@ impl<'a> Visit<'a> for SigillessPredecls<'a> {
 }
 
 impl Compiler {
-    /// The sigilless variables (`my \v`) `stmts` declares at its own top level.
+    /// The sigilless variables (`my \v`, and a constant that aliases one)
+    /// `stmts` declares at its own top level.
     // Cost: O(n), n = the statements.
     pub(super) fn sigilless_predecls(stmts: &[Stmt]) -> Vec<String> {
         let mut sigilless = SigillessPredecls::default();
         sigilless.visit_stmts(stmts);
-        sigilless.names.into_iter().map(str::to_string).collect()
+        let mut names: Vec<String> = sigilless.names.into_iter().map(str::to_string).collect();
+        names.extend(Self::aliasing_term_constants(stmts).map(str::to_string));
+        names
     }
 
     /// Whether a `VarDecl`'s RHS is the *parser-synthesized* default for its
@@ -615,7 +620,7 @@ impl Compiler {
             // forever (ADR-0019 C6e-3c: `CompiledSubDeclPlan` no longer has
             // an AST body to fall back to when that happens).
             if let Some(key) = Self::sub_decl_site_key(decl) {
-                self.hoisted_sub_plans.push((name, key, idx));
+                self.hoisted_sub_plans.push((name, key, idx, false));
             }
         }
     }
@@ -856,13 +861,20 @@ impl Compiler {
                 }
             }
             // A term `\v` under its own key: it declares no `$v`.
-            if let Stmt::VarDecl { is_our, .. } = stmt
+            if let Stmt::VarDecl {
+                is_our,
+                type_constraint,
+                ..
+            } = stmt
                 && let Some(name) = crate::term_names::stmt_decl_storage_name(stmt)
             {
-                match self.pending_scope_frame.as_mut() {
-                    Some(frame) => frame.note_predeclared(&name, *is_our),
-                    None => std::rc::Rc::make_mut(&mut self.local_scopes[scope])
-                        .note_predeclared(&name, *is_our),
+                let frame = match self.pending_scope_frame.as_mut() {
+                    Some(frame) => frame,
+                    None => std::rc::Rc::make_mut(&mut self.local_scopes[scope]),
+                };
+                frame.note_predeclared(&name, *is_our);
+                if let Some(ty) = type_constraint {
+                    frame.note_predeclared_type(&name, ty);
                 }
             }
         }
@@ -885,6 +897,8 @@ impl Compiler {
             // A statement of a package body is compiled apart from the scopes
             // around it, whose lexicals are listed here.
             .chain(self.package_body_lexicals.iter())
+            // The code of an `EVAL` sees what the scopes around that declare.
+            .chain(self.outside_eval_names.iter())
             .cloned()
             // In an `EVAL`'d unit, a `\x` of the code that called it.
             .chain(
@@ -909,6 +923,7 @@ impl Compiler {
             routines: self.lexsubs_in_scope(),
             scopes: self.outside_scopes_here(),
             import_chain: self.lexical_import_chain.iter().rev().copied().collect(),
+            hidden_imports: self.hidden_imports_here(),
         };
         self.capture_hidden_names();
         // The unit can name any of them, so this body captures them all.
@@ -1035,7 +1050,7 @@ impl Compiler {
         if let Stmt::SubDecl { name, .. } = stmt
             && let Some(key) = Self::sub_decl_site_key(stmt)
         {
-            self.hoisted_sub_plans.push((*name, key, idx));
+            self.hoisted_sub_plans.push((*name, key, idx, true));
         }
     }
 

@@ -66,6 +66,12 @@ pub(super) fn parse_element_traits<'a>(
             "raw" => ParamTrait::Raw,
             "copy" => ParamTrait::Copy,
             "readonly" => ParamTrait::Readonly,
+            // They say nothing about a variable, which `my $a is required`
+            // refuses.
+            "required" | "onearg" => {
+                r = ws(after_name)?.0;
+                continue;
+            }
             // It only tells multi candidates apart.
             "item" if name.starts_with(['@', '%']) => {
                 r = ws(after_name)?.0;
@@ -117,13 +123,15 @@ pub(super) fn collect_nested_group_vars<'a>(
         if r.starts_with(')') {
             break;
         }
+        leave_type_capture(r)?;
         if r.starts_with('(') {
             let (rest, group) = collect_nested_group_vars(r, vars, scope, depth + 1)?;
             members.push(group);
             r = rest;
-        } else if let Some(after_backslash) = sigilless_or_type_capture(r) {
+        } else if let Some(after_backslash) = r.strip_prefix('\\') {
             let (r2, name) = ident(after_backslash)?;
             register_term_symbol_from_decl_name(&name);
+            crate::parser::stmt::simple::note_run_time_term(&name);
             vars.push(DestructureVar {
                 name,
                 is_slurpy: false,
@@ -195,6 +203,10 @@ pub(super) fn after_element(r: &str) -> Result<&str, PError> {
     if next.len() < r.len() && !next.starts_with(',') {
         return Ok(next);
     }
+    // `my (&g:(Int $x))`: only the signature reader takes one.
+    if r.starts_with(":(") {
+        return Err(PError::expected("`,` or `)` after a declared variable"));
+    }
     if r.starts_with(':') && !r.starts_with("::") {
         return Err(crate::parser::stmt::sub::invocant_not_allowed_error().or_at(&r[1..]));
     }
@@ -210,14 +222,14 @@ pub(super) fn after_element(r: &str) -> Result<&str, PError> {
     Ok(r)
 }
 
-/// The name after a sigilless `\name` or a type capture `::Name` element of a
-/// declaration list. A type capture binds the type object it receives under
-/// that name, which is what binding a sigilless term to it does
-/// (`my (::T, $x) := (Int, 1); say T.^name`).
+/// Refuse an element that captures a type (`::T`, `::T $x`): only the
+/// signature reader, which the caller falls back to, takes one.
 // Cost: O(1).
-pub(super) fn sigilless_or_type_capture(r: &str) -> Option<&str> {
-    r.strip_prefix('\\').or_else(|| {
-        r.strip_prefix("::")
-            .filter(|after| after.starts_with(crate::parser::helpers::is_raku_identifier_start))
-    })
+pub(super) fn leave_type_capture(r: &str) -> Result<(), PError> {
+    match r.strip_prefix("::") {
+        Some(after) if after.starts_with(crate::parser::helpers::is_raku_identifier_start) => {
+            Err(PError::expected("a variable"))
+        }
+        _ => Ok(()),
+    }
 }

@@ -25,9 +25,13 @@ impl Compiler {
     // smiley; the correct approach resolves `::?CLASS` at run time.
     // Cost: O(n), n = the length of `tc`.
     pub(super) fn captured_decl_type(&self, tc: &str) -> String {
+        let class = self.static_class.as_deref().unwrap_or("Mu");
+        // `my Int(::?CLASS) $x` coerces from the class.
+        if !tc.starts_with("::") {
+            return tc.replace("(::?CLASS", &format!("({class}"));
+        }
         match tc.strip_prefix("::?CLASS") {
             Some(smiley) if smiley.is_empty() || smiley.starts_with(':') => {
-                let class = self.static_class.as_deref().unwrap_or("Mu");
                 format!("{class}{smiley}")
             }
             _ => "NQPMu".to_string(),
@@ -122,6 +126,10 @@ impl Compiler {
         }
         if let Some(own) = self.native_redeclaration(stmt) {
             self.compile_expr_do_stmt(&own);
+            return;
+        }
+        if let Some(bind) = Self::constant_as_variable_bind(stmt) {
+            self.compile_constant_bind(stmt, &bind, true);
             return;
         }
         if let Some((bare, block)) = crate::ast::will_complain::split(stmt) {
@@ -223,7 +231,7 @@ impl Compiler {
                 constant: Some(_),
                 ..
             } if name.starts_with(['@', '%']) => {
-                self.compile_let_stmt_as_value(stmt, name);
+                self.compile_stmt_then_read(stmt, name);
             }
             Stmt::If {
                 cond,
@@ -252,6 +260,15 @@ impl Compiler {
                 if self.given_with_own_args(topic, body, *is_statement_modifier, |c, given| {
                     c.compile_expr_do_stmt(given)
                 }) {
+                    return;
+                }
+                // A pointy block with no statement answers Nil.
+                if body.last().is_some_and(Self::declares_pointy_param) {
+                    let mut answering = stmt.clone();
+                    if let Stmt::Given { body, .. } = &mut answering {
+                        body.push(Stmt::Expr(Expr::Literal(crate::ast::Literal::NIL)));
+                    }
+                    self.compile_expr_do_stmt(&answering);
                     return;
                 }
                 let topic = Self::topic_variable(topic);
@@ -361,7 +378,7 @@ impl Compiler {
                     && !Self::branch_declares_block_local(body)
                     && !Self::has_let_deep(body)
                     && !Self::has_catch_or_control(body)
-                    && !Self::has_block_leave_worthy_phasers(body);
+                    && !Self::given_body_needs_phaser_scope(body);
                 let given_idx = if inline_given {
                     self.code.emit(OpCode::GivenEnter {
                         slot: topic_slot.unwrap(),
@@ -389,6 +406,9 @@ impl Compiler {
                 self.with_value_let_frame(body, |c| {
                     if is_statement_modifier {
                         c.compile_modifier_body_value(body)
+                    } else if Self::given_body_needs_phaser_scope(body) {
+                        // A block scope of its own, as the statement `Given`.
+                        c.compile_phaser_branch(body, PhaserBlockResult::Push)
                     } else {
                         c.compile_block_inline(body)
                     }
@@ -444,6 +464,7 @@ impl Compiler {
                 ..
             } if custom_traits.is_empty() && crate::with_desugar::is_tmp_name(name) => {
                 let slot = self.declare_local(name);
+                self.note_hidden_arg(name, expr);
                 if Self::with_condition_is_value(expr) {
                     self.with_value_temps.insert(name.clone());
                 }
@@ -480,7 +501,9 @@ impl Compiler {
                 // A method call condition (`with $obj.attr`) asks an `is rw`
                 // accessor for the attribute's container, which the raw store
                 // keeps for the topic to alias (#20067), as `given` does.
-                if matches!(expr, Expr::MethodCall { args, .. } if args.is_empty()) {
+                if matches!(expr, Expr::MethodCall { args, .. }
+                    if args.is_empty() || Self::is_accessor_shaped_arg(expr))
+                {
                     self.mark_trailing_method_call_as_accessor_ref();
                 }
                 self.code.emit(OpCode::SetLocalRaw(slot));
@@ -575,7 +598,7 @@ impl Compiler {
                 let type_constraint = named_coercion.as_ref().unwrap_or(type_constraint);
                 let captured_type = type_constraint
                     .as_deref()
-                    .filter(|tc| tc.starts_with("::"))
+                    .filter(|tc| tc.starts_with("::") || tc.contains("(::?CLASS"))
                     .map(|tc| Some(self.captured_decl_type(tc)));
                 let type_constraint = captured_type.as_ref().unwrap_or(type_constraint);
                 // Record this inline declaration (`(my $x = ...)`, `(state $a)`)
@@ -609,6 +632,7 @@ impl Compiler {
                 // reduce accumulator is exactly such a constant).
                 let is_constant_decl = constant.is_some();
                 let shadows_outer = self.enclosing_local_names.contains(name)
+                    || self.enclosing_scope_may_declare(name)
                     || self.local_scopes.len() >= 2
                         && self.local_scopes[..self.local_scopes.len() - 1]
                             .iter()
@@ -1810,13 +1834,24 @@ impl Compiler {
             | Stmt::LoopCondDeclGroup(inner)
             | Stmt::AttributeDeclGroup(inner)
             | Stmt::PackageHeaderGroup(inner) => {
+                // `(my $x = $_ for LIST)`: the declaration is the enclosing
+                // scope's, the value is the loop's
+                // (`ast::modifier_decl_hoist::around_loop`).
+                if let [
+                    declaration @ Stmt::VarDecl { .. },
+                    run @ (Stmt::For { .. } | Stmt::While { .. } | Stmt::Given { .. }),
+                ] = inner.as_slice()
+                {
+                    self.compile_stmt(declaration);
+                    self.compile_expr_do_stmt(run);
+                    return;
+                }
                 // Synthesized by a compile site, not written as braces, so it
                 // opens no scope a save could resolve at.
                 self.compile_do_block_expr_scoped(inner, &None, crate::ast::DoBlockOrigin::Desugar);
             }
-            Stmt::Let { name, .. } => {
-                let name = name.clone();
-                self.compile_let_stmt_as_value(stmt, &name);
+            Stmt::Let { .. } | Stmt::TempMethodAssign { .. } => {
+                self.compile_let_stmt_as_value(stmt);
             }
             // A bare call parsed as a statement still produces the value of the
             // call when it is embedded in an expression, such as a braced
@@ -1993,6 +2028,17 @@ impl Compiler {
             self.compile_expr_call(
                 &Symbol::intern("__mutsu_coercion_type"),
                 &[target.clone(), args[0].clone()],
+            );
+            return;
+        }
+        // `Array[Int]()` is `Array[Int](Any)`.
+        if args.iter().all(Self::is_callsite_line_marker)
+            && matches!(target, Expr::Index { .. })
+            && self.names_a_type(target)
+        {
+            self.compile_expr_call(
+                &Symbol::intern("__mutsu_coercion_type"),
+                &[target.clone(), Expr::BareWord("Any".to_string())],
             );
             return;
         }
@@ -2188,7 +2234,12 @@ impl Compiler {
             // one does, so a variable it hands to a call is a shared cell.
             let escaping = self.escaping_position || Self::is_closure_literal_arg(target);
             self.with_escape(escaping, |c| c.compile_expr(target));
-            let arg_sources_idx = self.add_arg_sources_constant(&source_args);
+            // A method object (`$x.$m($i)`, `$m($x, $i)`) ranks a native
+            // argument behind its invocant as one; any other call keeps its
+            // sources plain, which the closure kernels ask for.
+            let may_pass_invocant = matches!(source_args.as_slice(), [first, _, ..]
+                if !matches!(first, Expr::Literal(_)) && self.native_arg_type(first).is_none());
+            let arg_sources_idx = self.add_arg_sources(&source_args, may_pass_invocant);
             let positional_indices = Self::arg_positional_indices(args);
             let deferred_slips = Self::deferred_slips(args);
             self.expect_late_writes_in(args);

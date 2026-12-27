@@ -57,7 +57,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::ast::{Expr, ParamDef, SrcSpan, Stmt};
 use crate::ast_visit::{NameKind, Visit, walk_expr, walk_param, walk_stmt, walk_stmts};
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{RuntimeError, Value};
 
 use super::Interpreter;
 
@@ -125,6 +125,12 @@ struct Survey<'ast> {
     imports: bool,
     /// Names declared as a type anywhere in the unit.
     type_decls: HashSet<String>,
+    /// The types of the unit, by name, with what each is written to be a kind
+    /// of ([`args::written_kinds`]); `None` for one that is augmented or not
+    /// judged.
+    unit_types: HashMap<&'ast str, Option<Vec<&'ast str>>>,
+    /// Whether the unit augments a type.
+    augments: bool,
     /// The base type of every `subset` of the unit.
     subsets: HashMap<&'ast str, &'ast str>,
     /// How often each variable name (without its sigil) is declared, at any
@@ -133,6 +139,8 @@ struct Survey<'ast> {
     /// Every typed scalar declaration or parameter, at any depth, as its
     /// name and type (see `typed_vars`).
     typed: Vec<(&'ast str, &'ast str)>,
+    /// Names of the typed parameters among them.
+    typed_params: HashSet<&'ast str>,
     /// Every by-name call whose arguments are all literals, in source order.
     sites: Vec<Site<'ast>>,
     /// The span of the statement the walk is in.
@@ -210,6 +218,18 @@ impl<'ast> Visit<'ast> for Survey<'ast> {
             Stmt::SubsetDecl { name, base, .. } => {
                 self.subsets.insert(name.as_str(), base);
             }
+            Stmt::ClassDecl { name, .. }
+            | Stmt::RoleDecl { name, .. }
+            | Stmt::EnumDecl { name, .. }
+            | Stmt::Package { name, .. } => {
+                self.unit_types
+                    .entry(name.as_str())
+                    .or_insert_with(|| args::written_kinds(stmt));
+            }
+            Stmt::AugmentClass { name, .. } => {
+                self.unit_types.insert(name.as_str(), None);
+                self.augments = true;
+            }
             Stmt::MethodDecl { name, .. } => {
                 *self.methods.entry(name.to_string()).or_insert(0) += 1;
             }
@@ -242,7 +262,10 @@ impl<'ast> Visit<'ast> for Survey<'ast> {
     }
 
     fn visit_param(&mut self, param: &'ast ParamDef) {
-        self.typed.extend(typed_param(param));
+        if let Some(typed) = typed_param(param) {
+            self.typed.push(typed);
+            self.typed_params.insert(typed.0);
+        }
         walk_param(self, param);
     }
 
@@ -364,6 +387,7 @@ impl Interpreter {
             })
         };
         let typed_vars = typed_vars(&survey);
+        let unit_types = survey.judged_types();
         let mut errors: Vec<RuntimeError> = Vec::new();
         let mut conditions: Vec<Vec<(String, Vec<crate::ast::ParamDef>)>> = Vec::new();
         // What each name reaches outside the unit, resolved once per name.
@@ -375,20 +399,16 @@ impl Interpreter {
             let Some(args) = site
                 .args
                 .iter()
-                .map(|arg| static_arg(arg, &typed_vars))
+                .map(|arg| static_arg(arg, &typed_vars, &survey))
                 .collect::<Option<Vec<Value>>>()
             else {
                 continue;
             };
             // A type object the unit redeclares (a class, a sub of the name)
             // is not the core one.
-            let redeclared = args.iter().any(|arg| {
-                matches!(arg.view(), ValueView::Package(name)
-                    if survey.decls.contains_key(name.as_str()))
-            });
-            if redeclared {
+            let Some(lists) = survey.argument_lists(&args) else {
                 continue;
-            }
+            };
             let unit_proto = survey.unit_proto(site);
             let outer = if nested
                 && unit_proto.is_none()
@@ -409,7 +429,9 @@ impl Interpreter {
             let core: callees::Callee<'_>;
             let (rules, candidates, traited) = match survey.inner_callee(site) {
                 _ if let Some(proto) = &unit_proto
-                    && self.proto_refutes(&proto.declared.params, &args, &survey.type_decls) =>
+                    && lists.iter().all(|args| {
+                        self.proto_refutes(&proto.declared.params, args, &unit_types)
+                    }) =>
                 {
                     by_proto = if proto.only_star {
                         (Rules::Proto, vec![proto.declared.clone()], vec![false])
@@ -463,15 +485,27 @@ impl Interpreter {
                 Rules::Core => true,
                 Rules::Proto => candidates
                     .iter()
-                    .all(|declared| self.proto_refutes(&declared.params, &args, &survey.type_decls)),
+                    .all(|declared| {
+                        lists
+                            .iter()
+                            .all(|args| self.proto_refutes(&declared.params, args, &unit_types))
+                    }),
                 Rules::Multi if unit_proto.as_ref().is_some_and(|proto| !proto.only_star) => true,
-                Rules::CoreArray => args.first().is_some_and(never_binds_array),
+                Rules::CoreArray => lists
+                    .iter()
+                    .all(|args| args.first().is_some_and(never_binds_array)),
                 Rules::Only => spelled
                     .iter()
-                    .all(|declared| self.only_refutes(&declared.params, &args, &survey.type_decls)),
+                    .all(|declared| {
+                        lists
+                            .iter()
+                            .all(|args| self.only_refutes(&declared.params, args, &unit_types))
+                    }),
                 Rules::Multi => {
                     let params: Vec<_> = spelled.iter().map(|declared| &*declared.params).collect();
-                    self.multi_refutes(&params, &args, &survey.type_decls)
+                    lists
+                        .iter()
+                        .all(|args| self.multi_refutes(&params, args, &unit_types))
                 }
             };
             if !refuted {

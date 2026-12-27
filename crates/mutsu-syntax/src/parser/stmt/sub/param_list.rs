@@ -88,6 +88,7 @@ fn is_generated_name(name: &str) -> bool {
 /// recurse so the names inside them are counted exactly once.
 fn collect_sub_signature_vars(sub_params: &[ParamDef], out: &mut Vec<String>) {
     for sp in sub_params {
+        out.extend(error_variable(sp));
         let name = sp.name.as_str();
         let bare = strip_param_sigil(name);
         let declares = !(sp.named_alias
@@ -113,6 +114,35 @@ fn collect_sub_signature_vars(sub_params: &[ParamDef], out: &mut Vec<String>) {
     }
 }
 
+/// The refusal of the variable `symbol`, declared again right before `after`.
+// Cost: O(|symbol|).
+pub(in crate::parser) fn redeclared_variable(symbol: &str, after: &str) -> PError {
+    use crate::ast::compile_error::{CompileError, ErrAttr, ErrAttrs};
+    let mut attrs = ErrAttrs::new();
+    attrs.insert("symbol", ErrAttr::str(symbol.to_string()));
+    attrs.insert("what", ErrAttr::str("symbol".to_string()));
+    let exception = CompileError::make_instance(Symbol::intern("X::Redeclaration"), attrs);
+    PError::fatal_with_exception_at(
+        format!("X::Redeclaration: Redeclaration of symbol '{symbol}'."),
+        Box::new(exception),
+        after,
+    )
+}
+
+/// The `@!` or `&/` that the parameter `param` is written as. It names no
+/// variable, and still no signature may declare it twice.
+// Cost: O(n), n = length of the parameter.
+fn error_variable(param: &ParamDef) -> Option<String> {
+    let unnamed = crate::ast::is_anonymous_param_name(&param.name)
+        || matches!(param.name.as_str(), "@" | "%" | "&");
+    if !unnamed {
+        return None;
+    }
+    let text = crate::parser::primary::span_text::span_text(param.spans.param)?;
+    let at = text.find(['@', '%', '&', '$', '(', '['])?;
+    crate::parser::stmt::error_variable(&text[at..]).map(str::to_string)
+}
+
 /// Check for duplicate parameter names in a signature.
 /// Anonymous parameters (e.g. `$`, `@`, `%`) are excluded.
 pub fn check_duplicate_params(params: &[ParamDef]) -> Result<(), PError> {
@@ -126,6 +156,7 @@ pub fn check_duplicate_params(params: &[ParamDef]) -> Result<(), PError> {
 
     for p in params {
         let name = &p.name;
+        all_var_names.extend(error_variable(p));
         let name_without_sigil = strip_param_sigil(name);
         // What a positional parameter unpacks into (`($a, $b)`, `@a [$b]`) are
         // variables of the same scope (#24325).
@@ -518,7 +549,7 @@ pub fn any_sigilless(params: &[crate::ast::ParamDef]) -> bool {
 pub fn register_sigilless_terms(params: &[crate::ast::ParamDef]) {
     for pd in params {
         if pd.sigilless {
-            super::super::simple::register_user_term_symbol(&pd.name);
+            super::super::simple::register_sigilless_variable(&pd.name);
         }
         if let Some(sub) = &pd.sub_signature {
             register_sigilless_terms(sub);

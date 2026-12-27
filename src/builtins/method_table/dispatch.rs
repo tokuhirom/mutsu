@@ -25,7 +25,7 @@ type Answer = (Result<Value, RuntimeError>, bool);
 #[inline]
 fn call(
     row: &PackedRow,
-    interp: Option<&mut Interpreter>,
+    mut interp: Option<&mut Interpreter>,
     target: &Value,
     positional: &[Value],
     named: Named<'_>,
@@ -50,7 +50,7 @@ fn call(
     // A `.pick`/`.roll`/`.head`/`.tail` row with no interpreter cannot run user code, so it
     // is a leaf read too: it reads the live receiver under the stripe instead
     // of a whole-node snapshot (ADR-0068 §22).
-    let sample_leaf = facts & name_fact::SAMPLE_READ != 0 && !row.handler.needs_interp();
+    let sample_leaf = facts & name_fact::SAMPLE_READ != 0 && !row.needs_interp();
     let mutators = crate::value::container_lock::multi_mutator_threads_live();
     let leaf_read = sample_leaf || facts & name_fact::LEAF_READ != 0;
     let _read_exclusion = if mutators && leaf_read {
@@ -75,7 +75,27 @@ fn call(
         crate::value::container_read::snapshot_read_receiver(row.name(), target)
     };
     let target = snapshot.as_ref().unwrap_or(target);
-    let answer = match row.handler {
+    if let Some(error) = text_refusal(facts, target) {
+        return Some((Err(error), false));
+    }
+    // `[$object, Any].uc` reads what each element answers for `Str`.
+    let element_texts = if facts & name_fact::READS_TEXT != 0
+        && (target.may_hide_a_stringifiable_list() || target.is_pair_or_hash_value())
+        && Interpreter::list_str_needs_interpreter(target)
+    {
+        match interp
+            .as_deref_mut()?
+            .resolve_list_element_stringifiers(target)
+        {
+            Ok(texts) => Some(texts),
+            Err(error) => return Some((Err(error), false)),
+        }
+    } else {
+        None
+    };
+    let rerunnable = rerunnable && element_texts.is_none();
+    let target = element_texts.as_ref().unwrap_or(target);
+    let answer = match row.handler() {
         Handler::Pure(f) => Some((f(target, positional), rerunnable)),
         Handler::Narrow(f) => f(target, positional).map(|r| (r, rerunnable)),
         Handler::Named(f) => f(target, positional, named).map(|r| (r, rerunnable)),
@@ -102,13 +122,28 @@ fn call(
     // #11217: a renderer (`.Str` / `.gist` / `.raku`) that ran out of native
     // stack truncated its text; raise instead of answering with it.
     answer.map(|(result, rerunnable)| {
-        let result = if facts & name_fact::RETYPES != 0 {
+        let result = if facts & name_fact::RETYPES != 0
+            && super::native_array_result::retypes_call(
+                row.name(),
+                positional.len() + named.pairs().len(),
+            ) {
             result.map(|value| super::native_array_result::retype(target, row.name(), value))
         } else {
             result
         };
         (crate::value::render_guard::check_render(result), rerunnable)
     })
+}
+
+/// What a `Cool` method that reads its receiver's text dies with on a Rational
+/// with a zero denominator: `(1/0).uc` is `self.Str.uc`.
+// Cost: O(1): a bit test, and a tag probe for the methods it names.
+#[inline]
+fn text_refusal(facts: u16, target: &Value) -> Option<RuntimeError> {
+    if facts & super::packed_row::name_fact::READS_TEXT == 0 || !target.is_rational_value() {
+        return None;
+    }
+    crate::runtime::utils::zero_denominator_rational_error(target)
 }
 
 /// The List of elements `Any`'s row reads from a built-in receiver with an
@@ -161,7 +196,7 @@ pub(crate) fn invoke_on_inert_scalar(
     args: &[Value],
 ) -> Option<Result<Value, RuntimeError>> {
     use crate::value::DispatchShape as S;
-    let handler = row(id).handler;
+    let handler = row(id).handler();
     if !matches!(
         handler,
         Handler::Pure(_) | Handler::Narrow(_) | Handler::Named(_)
@@ -170,6 +205,9 @@ pub(crate) fn invoke_on_inert_scalar(
         Some(S::Str | S::Int | S::Num | S::Rat | S::FatRat | S::Complex | S::Bool)
     ) {
         return None;
+    }
+    if let Some(error) = text_refusal(row(id).name_facts(), target) {
+        return Some(Err(error));
     }
     let result = match handler {
         Handler::Pure(f) => f(target, args),
@@ -303,7 +341,7 @@ pub(crate) fn invoke_frame(
     let row = row(owners
         .iter()
         .find_map(|owner| super::owner_row(Symbol::intern(owner), method, arity))?);
-    let Handler::Frame(frame, _) = row.handler else {
+    let Handler::Frame(frame, _) = row.handler() else {
         return None;
     };
     if named_count == 0 {
@@ -439,12 +477,25 @@ pub(crate) fn invoke_mut(
     } else {
         mutating::owners_of(place.value()).unwrap_or(&[])
     };
+    // `Cool.subst-mutate` is a list's, a hash's and a match's too.
+    let cool: &[&str] = if method == crate::sym!("subst-mutate")
+        && !matches!(
+            place.value().descalarize().view(),
+            crate::value::ValueView::Package(_)
+        )
+        && interp.type_matches_value("Cool", place.value().descalarize())
+    {
+        &["Cool"]
+    } else {
+        &[]
+    };
     let id = owners
         .iter()
+        .chain(cool)
         .chain(&["Any"])
         .find_map(|owner| super::owner_row(Symbol::intern(owner), method, arity))?;
     let row = row(id);
-    let Handler::Mut(handler) = row.handler else {
+    let Handler::Mut(handler) = row.handler() else {
         return None;
     };
     // An `augment` or `.wrap` of the receiver's type that defines the method
@@ -724,6 +775,13 @@ fn type_object_refusal(
     let crate::value::ValueView::Package(name) = target.view() else {
         return None;
     };
+    if let Some(err) = crate::runtime::type_object_refusal::core_arity_refusal(
+        name.as_str(),
+        method.as_str(),
+        args,
+    ) {
+        return Some(err);
+    }
     // Rakudo refuses an undefined number in the name of the role or the inner
     // method that finds it undefined (`Rat.floor` is `Rational`'s).
     if let Some(err) = crate::runtime::undefined_numeric::builtin_type_object_refusal(
@@ -742,6 +800,11 @@ fn type_object_refusal(
     }
     // The invocant binds before the arguments do, so a row of any arity
     // refuses the type object (`IO::Path.split` with no argument).
+    if let Some(err) =
+        crate::runtime::type_object_refusal::undefined_list_refusal(name.as_str(), method)
+    {
+        return Some(err);
+    }
     let instance = Receiver::instance(receiver.shape);
     let id = std::iter::once(arity)
         .chain(0..=7)
@@ -927,16 +990,14 @@ fn walk_mro(
         declared = true;
         super::owner_rows_at(*owner, method, arity).find_map(|id| {
             let row = row(id);
-            if late_only
-                && !(row.handler.needs_interp() && row.flags.contains(RowFlags::OWNER_ONLY))
-            {
+            if late_only && !(row.needs_interp() && row.flags.contains(RowFlags::OWNER_ONLY)) {
                 return None;
             }
             // An interpreter row reads any argument the way its routine does (a
             // `Seq` of pairs for `trans`, a list of needles for `index`); only a
             // `Junction`, which must autothread, is refused, unless the row's
             // parameters are `Mu` (`JUNCTION_ARGS`).
-            let admitted = if row.handler.needs_interp() {
+            let admitted = if row.needs_interp() {
                 row.flags.contains(RowFlags::JUNCTION_ARGS)
                     || !positional
                         .iter()
@@ -1021,6 +1082,20 @@ fn arity_mismatch(
     if let Some(err) = errors::builtin_multi_arity_mismatch(target, method.as_str(), args) {
         return err;
     }
+    // The type's own method may take fewer than another owner's row does
+    // (`Duration.Rat` against `Rational.Rat`).
+    let type_name = errors::builtin_receiver_type_name(target);
+    if let Some(err) =
+        crate::runtime::type_object_refusal::core_arity_refusal(&type_name, method.as_str(), args)
+    {
+        return err;
+    }
+    // `Any.match` hands everything on to `Str.match`, whose proto counts.
+    if arity == 0 && method == crate::sym!("match") {
+        return RuntimeError::new(crate::runtime::types::arity_message::too_few_positionals(
+            2, None, 1,
+        ));
+    }
     // A row with arity 7 is slurpy (or takes everything the masks hold).
     let max = (0..8).rev().find(|&a| takes_arity(a));
     if let Some(max) = max
@@ -1098,7 +1173,7 @@ pub(crate) fn answer_shapeless(
             method,
             args.len() - named_count,
         )
-        && !row(id).named.is_empty()
+        && row(id).binds_named()
     {
         if row(id).flags.contains(RowFlags::DEFINITE_MULTI)
             && let crate::value::ValueView::Package(name) = target.view()
@@ -1171,7 +1246,10 @@ pub(crate) fn answer_shapeless(
             || shapeless_name_bits(method) & name_bits::COERCE != 0
             // An interpreter row has no answer without one (a count-taking
             // `pick`/`roll`, §9.165).
-            || row(id).handler.needs_interp()
+            || row(id).needs_interp()
+            // `slip(C.new, 1).uc` asks the elements for their `Str`.
+            || (row(id).name_facts() & super::packed_row::name_fact::READS_TEXT != 0
+                && Interpreter::list_str_needs_interpreter(target))
     });
     call(row(id), interp, target, args, Named::NONE).map(|(result, _)| result)
 }
@@ -1184,6 +1262,14 @@ pub(crate) fn cool_text_for_shapeless(method: &str) -> bool {
         || crate::value::COOL_TEXT_FOR_CLOSED_SHAPES.contains(&method)
         || COOL_SEARCH_FOR_SHAPELESS.contains(&method)
         || method == "split"
+}
+
+/// Whether a row named `method` on a number is `Cool`'s `self.Str.METHOD`.
+/// `fmt` is not: a directive may read the number.
+// Cost: O(m), m = audited names.
+pub(crate) fn reads_receiver_text(method: &str) -> bool {
+    method != "fmt"
+        && (cool_text_for_shapeless(method) || matches!(method, "IO" | "Version" | "substr-eq"))
 }
 
 /// The argument-taking `Cool` search methods, read through a `Cool` instance's
@@ -1418,6 +1504,10 @@ pub(crate) fn shapeless_row(
             target.view(),
             ValueView::Seq(_) | ValueView::HyperSeq(_) | ValueView::RaceSeq(_) | ValueView::Slip(_)
         );
+    // So does a shaped array.
+    let list_numeric = list_numeric
+        || (name & name_bits::COOL_NUMERIC != 0
+            && matches!(target.view(), ValueView::Array(_, kind) if kind.is_shaped()));
     let coerce = name & name_bits::COERCE != 0 || lazy_complex || list_numeric;
     let text = text || coerce;
     // A shaped array's element type lives in the interpreter's registry, so
@@ -1524,6 +1614,12 @@ pub(crate) fn shapeless_row(
             owner
         }
         _ if mu => mu_owner,
+        // A shaped array is a `Cool` as any list is; what else it answers
+        // reads its leaves (`vm_shaped_receiver`).
+        ValueView::Array(
+            _,
+            crate::value::ArrayKind::Shaped | crate::value::ArrayKind::ItemShaped,
+        ) if name & name_bits::TEXT != 0 => cool,
         ValueView::Enum { .. }
         | ValueView::LazyList(_)
         | ValueView::Seq(_)
@@ -1653,6 +1749,9 @@ pub(crate) fn shapeless_row(
         // with no shape (`RatStr`, `IntStr`) as the `Cool` its catalog MRO
         // reaches.
         ValueView::Array(..) if coerce => cool,
+        // `Cool`'s string methods read a shaped array's string, as any other
+        // array's.
+        ValueView::Array(_, kind) if text && kind.is_shaped() => cool,
         ValueView::Package(name) if coerce => {
             // `UInt`, the one built-in subset, is not in the catalog: it is
             // an `Int`; a user subset is the type it refines (`subset S of
@@ -1747,7 +1846,7 @@ fn names_declared(row: &PackedRow, pair: &Value) -> bool {
         return true;
     }
     match pair.view() {
-        crate::value::ValueView::Pair(key, _) => row.named.contains(&key.as_str()),
+        crate::value::ValueView::Pair(key, _) => row.named().any(|name| name == key.as_str()),
         _ => false,
     }
 }

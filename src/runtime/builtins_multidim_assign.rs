@@ -357,6 +357,21 @@ impl Interpreter {
         {
             return stored;
         }
+        // An `is Array` / `is Hash` object checks its elements by the type its
+        // storage has (`has Int @.a is M; ... $o.a[0] = "x"`).
+        let storage = crate::vm::vm_storage_backed_instance::backing_container(
+            current.deref_container().descalarize(),
+        );
+        let element_type = match storage.as_ref().map(Value::view) {
+            Some(ValueView::Array(items, _)) => items.value_type.clone(),
+            Some(ValueView::Hash(hash)) => hash.value_type.clone(),
+            _ => None,
+        };
+        let value = if is_bind {
+            value
+        } else {
+            self.checked_computed_element(element_type.as_deref(), None, value)?
+        };
         // A hash-entry location (vivified when empty) is stored into in place
         // (#11355); see `rw_location_container`.
         let (current, in_place) =
@@ -1285,11 +1300,39 @@ impl Interpreter {
             ValueView::Nil => Vec::new(),
             _ => vec![args[2].clone()],
         };
-        let old = self.call_method_with_values(target.clone(), &method, method_args.clone())?;
-        let old = old.deref_container();
         let is_temp = args.get(3).is_none_or(|flag| flag.truthy());
+        let old = self.call_method_with_values(target.clone(), &method, method_args.clone())?;
+        if self.is_readonly_scalar_accessor(&target, &method) {
+            return Err(RuntimeError::localizer_no_container(if is_temp {
+                "temp"
+            } else {
+                "let"
+            }));
+        }
+        let old = old.deref_container();
+        // The accessor of an `@`/`%` attribute answers the container that the
+        // assignment fills.
+        let old = match self.aggregate_attr_sigil(&target, &method) {
+            Some(_) => crate::vm::vm_misc_block::snapshot_container_for_temp(&old),
+            None => old,
+        };
         self.control.let_saves_push_method_attr(target, method, method_args, old, is_temp);
         Ok(Value::NIL)
+    }
+
+    /// Whether `method` on `target` is the generated accessor of a `$`
+    /// attribute that is not `is rw`, which answers a value.
+    // Cost: O(d), d = MRO depth.
+    fn is_readonly_scalar_accessor(&mut self, target: &Value, method: &str) -> bool {
+        let target = target.unwrap_varref().deref_container();
+        let ValueView::Instance { class_name, .. } = target.view() else {
+            return false;
+        };
+        let class = class_name.as_str();
+        self.types
+            .find_public_class_attribute(class, method)
+            .is_some_and(|attr| attr.sigil == '$' && !attr.is_rw)
+            && !self.types.class_has_user_method(class, method)
     }
 
     /// The sigil of the `@`/`%` attribute whose public accessor `method` is on

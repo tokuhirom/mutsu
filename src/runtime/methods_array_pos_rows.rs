@@ -34,9 +34,12 @@ pub(crate) fn array_pos_late(
     method: ArrayPosMethod,
     args: &[Value],
 ) -> Option<Result<Value, RuntimeError>> {
-    let ValueView::Array(items, _) = target.view() else {
+    let ValueView::Array(items, kind) = target.view() else {
         return None;
     };
+    if method == ArrayPosMethod::Bind && !kind.is_real_array() {
+        return Some(Err(RuntimeError::bind_lhs()));
+    }
     // Detect shaped array and native typed array properties
     let shape = crate::runtime::utils::shaped_array_shape(target);
     let is_native = items

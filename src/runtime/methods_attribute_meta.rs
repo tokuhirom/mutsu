@@ -56,12 +56,20 @@ fn build_override_key(meta: &InstanceAttrs) -> (String, String) {
 /// declaration whose bare name collides with another sigil's declaration is
 /// stored under `<sigil>name` (see `attribute_storage_key`); the public one
 /// and every non-colliding attribute keep the bare name.
-// Cost: O(1), two hash probes of the instance's attribute map.
+// Cost: O(n) for the name's length n, and a few hash probes of the instance's
+// attribute map.
 fn attribute_meta_storage_key(
     meta: &InstanceAttrs,
     obj_attrs: &InstanceAttrs,
     attr_name: &str,
 ) -> Symbol {
+    // A class whose attribute a derived class declares again keeps its own copy
+    // under its own name.
+    let owner = meta_value(meta, "__mutsu_attr_owner");
+    let own_key = Symbol::intern(&format!("{}\0{attr_name}", meta_str_of(&owner)));
+    if obj_attrs.as_map().contains_key(own_key) {
+        return own_key;
+    }
     let is_public = meta.as_map().get(crate::sym!("is_public")).is_some_and(|v| v.truthy());
     let sigil = meta_str(meta, "sigil");
     if !is_public && matches!(sigil.as_str(), "@" | "%" | "&" | "$") {

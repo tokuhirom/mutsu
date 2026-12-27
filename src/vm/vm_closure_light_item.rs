@@ -388,7 +388,13 @@ impl Interpreter {
         produced: &mut Vec<Value>,
     ) -> Option<Result<bool, RuntimeError>> {
         let when_matched = self.topic_state.when_matched();
-        let (value, last) = match self.call_light_item(block, items)? {
+        let outcome = loop {
+            match self.call_light_item(block, items)? {
+                Err(e) if e.is_own_redo() => {}
+                outcome => break outcome,
+            }
+        };
+        let (value, last) = match outcome {
             Ok(value) => (Some(value), false),
             Err(e) if e.is_own_next() => (e.return_value, false),
             Err(e) if e.is_own_last() => {

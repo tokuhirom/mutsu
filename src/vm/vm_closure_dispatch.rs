@@ -225,13 +225,15 @@ impl Interpreter {
         pd: &crate::ast::ParamDef,
         is_pointy_block: bool,
     ) -> bool {
-        let constraint_raw = pd.type_constraint.as_deref().unwrap_or(
-            if is_pointy_block || pd.name.starts_with('@') || pd.name.starts_with('%') {
-                "Mu" // pointy blocks and array/hash sigils: implicit Mu
-            } else {
-                "Any" // scalar params ($x stored as "x"): implicit Any
-            },
-        );
+        // What an aggregate or a code parameter takes is a role a `Junction`
+        // does not do, whatever its element type is.
+        if pd.name.starts_with(['@', '%', '&']) {
+            return true;
+        }
+        let constraint_raw =
+            pd.type_constraint
+                .as_deref()
+                .unwrap_or(if is_pointy_block { "Mu" } else { "Any" });
         // For coercion types like `Bool(Mu)`, the nominal type is the
         // inner type (Mu) — autothreading is based on the nominal type.
         // `Junction:D` / `Mu:U` bind a Junction whole like the bare type.
@@ -364,7 +366,14 @@ impl Interpreter {
         let pushed_samewith = cc.uses_samewith
             && !cc.is_routine
             && self.dispatch.push_captured_samewith_context(&data.env);
-        let result = self.call_compiled_closure_in_unit(data, cc, args, topic, compiled_fns);
+        let (deferral, result) = match self.push_method_value_dispatch(data, cc, &args) {
+            Ok(pushed) => (
+                pushed,
+                self.call_compiled_closure_in_unit(data, cc, args, topic, compiled_fns),
+            ),
+            Err(error) => (Default::default(), Err(error)),
+        };
+        self.pop_method_value_dispatch(deferral);
         self.dispatch.pop_captured_samewith_context(pushed_samewith);
         if let Some(saved) = saved_topic_source {
             self.topic_state.restore_topic_source(saved);
@@ -796,6 +805,7 @@ impl Interpreter {
             .then(|| self.enter_package_guarded_sym(data.package));
             // Armed right before the bind, which takes it at its entry.
             self.dispatch.pending_nominal_verified = nominal_verified;
+            self.preset_function_invocant(&data.param_defs, &data.params, &args);
             // The binder reads the caller's argument sources by name (a `|c`
             // capture's cells, an `is rw` alias), so it runs with static links
             // suppressed, as a named routine's bind does: the closure frame's
@@ -2134,12 +2144,13 @@ impl Interpreter {
                     Some(value) => Err(RuntimeError::return_signal(value)),
                     None => Ok(ret_val),
                 };
+                let kept = Self::kept_by_block(cc, effective_return_spec.as_deref(), &result);
                 let finished = loan_env!(
                     self,
                     finalize_return_with_spec(result, effective_return_spec.as_deref())
                 );
                 if !cc.is_routine {
-                    return finished;
+                    return finished.map(|value| kept.unwrap_or(value));
                 }
                 self.with_returning_frame(finished, || {
                     super::vm_return_check_frame::ReturningRoutine::of_closure(data, cc)

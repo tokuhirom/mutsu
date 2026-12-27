@@ -76,6 +76,14 @@ pub(super) fn selects_a_slice(index: &Value) -> bool {
     )
 }
 
+/// The number of elements of `items`, which `array` holds, while no other
+/// thread restructures it (ADR-0068).
+// Cost: O(1).
+fn length_under_lock(array: &Value, items: &crate::value::ArrayData) -> usize {
+    let _structure = crate::value::container_lock::ContainerStructGuard::acquire_for(None, array);
+    items.len()
+}
+
 impl Interpreter {
     /// `Index` in receiver position. Produces the element's container when the
     /// program could have a raw-invocant callee, and is `Index` otherwise.
@@ -86,10 +94,30 @@ impl Interpreter {
         slice_cells: bool,
         want_cell: bool,
     ) -> Result<(), RuntimeError> {
+        if is_positional && slice_cells && !vivify && self.take_plain_list_span() {
+            return Ok(());
+        }
         if is_positional && vivify {
             self.positional_store_index_on_top(None)?;
         }
         if !is_positional && vivify {
+            // `%h{*}.push(7)`: the slice, which is a List, not an element.
+            if self
+                .stack
+                .last()
+                .is_some_and(|key| matches!(key.view(), ValueView::Whatever))
+                && let Some(at) = self.stack.len().checked_sub(2)
+                && self.stack[at].with_deref(|held| held.descalarize().as_hash().is_some())
+            {
+                self.stack.pop();
+                let hash = self.stack.pop().unwrap_or(Value::NIL).into_deref();
+                let elements = match hash.descalarize().view() {
+                    ValueView::Hash(map) => map.values().map(Value::deref_container).collect(),
+                    _ => Vec::new(),
+                };
+                self.stack.push(Value::array(elements));
+                return Ok(());
+            }
             self.store_key_on_top()?;
         }
         // `$p[1].push(3)` on an empty `Proxy` stores the Array it indexes.
@@ -136,7 +164,11 @@ impl Interpreter {
                     .with_deref(crate::value::shaped_hash::shaped_hash_dims)
                     .is_none()
                 {
+                    let index = self.coerced_hash_index(&target, index)?;
                     self.validate_object_hash_index(&target, &index)?;
+                    if let Some(top) = self.stack.last_mut() {
+                        *top = index;
+                    }
                 }
             }
         }
@@ -313,10 +345,12 @@ impl Interpreter {
         }
         // `f($x<a>)` while `$x` still holds `Any`: a parameter that binds the
         // element's container creates it, and `$x`'s, on its first write.
-        let undefined_root = self.stack.len() >= 2
-            && super::vm_given_topic_alias::holds_undefined_container(
-                &self.stack[self.stack.len() - 2],
-            );
+        // So does one of an element that does not exist yet (`f(%h<x>)` whose
+        // `$x is rw` goes on to `f($x<a>)`).
+        let undefined_root = self.stack.len().checked_sub(2).is_some_and(|at| {
+            let root = &self.stack[at];
+            super::vm_given_topic_alias::holds_undefined_container(root)
+        });
         // `f(@a.map({ $_ })[0])`: the item a Seq holds may be a container.
         let seq_root = self.stack.len() >= 2
             && matches!(self.stack[self.stack.len() - 2].view(), ValueView::Seq(_));
@@ -333,6 +367,13 @@ impl Interpreter {
                 mark.is_positional,
                 true,
             );
+        }
+        // The index itself may have given the variable its value since its
+        // container was read (`f($x[($x = [1, 2]).elems])`).
+        if let Some(at) = self.stack.len().checked_sub(2)
+            && self.stack[at].is_container_ref()
+        {
+            self.stack[at] = self.stack[at].deref_container();
         }
         let binds =
             !self.missing_symbol_on_top() && self.index_arg_callee_binds_container(code, mark);
@@ -576,6 +617,18 @@ impl Interpreter {
             .or_else(|| self.element_reference(delegate, &index, is_positional))
     }
 
+    /// The container of the element `index` that `target` holds, or `None`
+    /// when its elements are values.
+    // Cost: O(1) amortized: one slot promotion, or one hash probe.
+    pub(crate) fn held_element_container(
+        &mut self,
+        target: &Value,
+        index: &Value,
+        is_positional: bool,
+    ) -> Option<Value> {
+        self.subscript_element_cell(target.descalarize(), index, is_positional, false)
+    }
+
     /// The location `target[index]` (`target{index}` unless `is_positional`)
     /// names, for [`Self::take_subscript_element_cell`]; `None` for every
     /// shape it does not hand out (see there). Leaves the stack alone.
@@ -594,6 +647,10 @@ impl Interpreter {
             // silent success — worse than the silent no-op it is today. A
             // `Lazy` array has a location for each element it holds already;
             // the others are the caller's to reify (`take_slice_cells`).
+            // Another thread may be restructuring the array (ADR-0068). The
+            // guard ends before the index can run code of its own.
+            let structure =
+                crate::value::container_lock::ContainerStructGuard::acquire_for(None, target);
             let len = match target.view() {
                 ValueView::Array(
                     items,
@@ -626,11 +683,14 @@ impl Interpreter {
                 }
                 _ => return None,
             };
+            drop(structure);
             // `@a[*-1].mut` addresses one element like any other subscript, so
             // the `*` is resolved here the same way the read path resolves it.
             let index = self
                 .eval_whatever_code_index(index, len as i64)
                 .unwrap_or_else(|| index.clone());
+            // `@a[1.7]` and `@a[True]` name the element their `Int` does.
+            let index = super::vm_positional_index_key::positional_index_as_int(index);
             let ValueView::Int(i) = index.view() else {
                 return None;
             };
@@ -708,6 +768,51 @@ impl Interpreter {
         Some(cell)
     }
 
+    /// `$list[1..3]` for an immutable List, whose elements are values and have
+    /// no container to hand out, and a Range of two small `Int`s within reach:
+    /// the List of those elements. False, with the stack untouched, for
+    /// anything else.
+    // Cost: O(k), k = selected elements.
+    fn take_plain_list_span(&mut self) -> bool {
+        let [.., target, index] = self.stack.as_slice() else {
+            return false;
+        };
+        let (from, to) = match index.view() {
+            ValueView::Range(a, b) if b < i64::MAX => (a, b + 1),
+            ValueView::RangeExcl(a, b) => (a, b),
+            _ => return false,
+        };
+        let ValueView::Array(items, kind) = target.view() else {
+            return false;
+        };
+        let (Ok(from), Ok(to)) = (usize::try_from(from), usize::try_from(to)) else {
+            return false;
+        };
+        if !kind.is_immutable_list()
+            || items.lazy_tail.is_some()
+            || items.has_native_backing()
+            || from >= to
+            || self.dispatch.lexical_postcircumfix_in_scope()
+        {
+            return false;
+        }
+        let Some(span) = items.get(from..to) else {
+            return false;
+        };
+        if span
+            .iter()
+            .any(|v| v.is_container_ref() || v.is_nil() || matches!(v.view(), ValueView::Scalar(_)))
+        {
+            return false;
+        }
+        let list = Value::array(span.to_vec());
+        self.dispatch.skip_postcircumfix_overload = false;
+        let below = self.stack.len() - 2;
+        self.stack.truncate(below);
+        self.stack.push(list);
+        true
+    }
+
     /// [`Self::take_subscript_slice_cells`] over an array that may still have a
     /// lazy tail: the tail first gives the elements the slice selects.
     // Cost: O(k) amortized, k = selected elements, plus what producing them costs.
@@ -739,8 +844,11 @@ impl Interpreter {
         let [.., target, index] = self.stack.as_slice() else {
             return Ok(());
         };
-        let len = match target.deref_container().view() {
-            ValueView::Array(items, _) if items.lazy_tail.is_none() => items.len(),
+        let target = target.deref_container();
+        let len = match target.view() {
+            ValueView::Array(items, _) if items.lazy_tail.is_none() => {
+                length_under_lock(&target, &items)
+            }
             _ => return Ok(()),
         };
         let index = index.clone();
@@ -801,7 +909,7 @@ impl Interpreter {
                         if items.lazy_tail.is_some() {
                             return None;
                         }
-                        endless_range_in_reach(&key, items.len())?
+                        endless_range_in_reach(&key, length_under_lock(target, &items))?
                             .map(Value::int)
                             .collect()
                     } else {
@@ -819,6 +927,56 @@ impl Interpreter {
             });
         }
         Some(cells)
+    }
+
+    /// The containers a slice of a mutable hash by a flat list of keys selects,
+    /// the deferred token of each missing one included, or those of all its
+    /// values for `*`. `None` for any other receiver or subscript, a key that
+    /// the declared key type refuses included.
+    // Cost: O(k), k = keys (all of them for `*`), plus a type check of each for
+    // a hash with a declared key type.
+    pub(super) fn hash_slice_cells(&mut self, hash: &Value, index: &Value) -> Option<Vec<Value>> {
+        let ValueView::Hash(map) = hash.view() else {
+            return None;
+        };
+        if hash.is_immutable_map() {
+            return None;
+        }
+        if matches!(index.view(), ValueView::Whatever) {
+            return hash.hash_element_cells(|_, cell| cell);
+        }
+        let ValueView::Array(keys, _) = index.view() else {
+            return None;
+        };
+        let key_type = map.key_type.as_ref().map(ToString::to_string);
+        keys.iter()
+            .map(|key| {
+                let key = key.deref_container();
+                if !matches!(key.view(), ValueView::Str(_) | ValueView::Int(_)) {
+                    return None;
+                }
+                let stored = match &key_type {
+                    Some(key_type) => {
+                        if !self.type_matches_value(key_type, &key) {
+                            return None;
+                        }
+                        let which = crate::runtime::utils::value_which_key(&key);
+                        if !map.map.contains_key(&which) {
+                            hash.hash_record_original_key(&which, &key);
+                        }
+                        which
+                    }
+                    None => Value::hash_key_encode(&key),
+                };
+                let slot = hash.hash_slot_ref(&stored, true)?;
+                // The container of a missing entry, as an array's slice holds one.
+                Some(if matches!(slot.view(), ValueView::HashEntryRef { .. }) {
+                    slot.into_container_ref()
+                } else {
+                    slot
+                })
+            })
+            .collect()
     }
 
     /// A slice argument (`f(@a[0, 2])`, `f(%h<a c>)`) toward a callee that
@@ -883,7 +1041,7 @@ impl Interpreter {
             // An array with a lazy tail does not know its end yet: the
             // ordinary read answers a lazy slice.
             ValueView::Array(items, _) if is_positional && items.lazy_tail.is_none() => {
-                endless_range_in_reach(&index, items.len())
+                endless_range_in_reach(&index, length_under_lock(&target, &items))
             }
             _ => None,
         };

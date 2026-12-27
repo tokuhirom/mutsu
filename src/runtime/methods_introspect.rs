@@ -389,7 +389,7 @@ impl Interpreter {
         // `ParametricRoleHOW` (not cached; the registered role takes over).
         if let ValueView::Package(name) = target.view() {
             let resolved = name.resolve();
-            if self.types.registry().roles_in_trait_dispatch.contains(&resolved) {
+            if self.types.registry().roles_in_trait_dispatch.iter().any(|(role, _)| *role == resolved) {
                 return Ok(native_how_instance(
                     "Metamodel::ParametricRoleHOW",
                     &resolved,
@@ -866,7 +866,7 @@ impl Interpreter {
             && let Some(doc) = sub_data
                 .compiled_code
                 .as_ref()
-                .and_then(|code| code.declarator_doc.clone())
+                .and_then(|code| code.declarator_doc.get().cloned())
         {
             let pod = make_pod_declarator(&doc, target.clone());
             self.declarator_docs
@@ -1447,7 +1447,7 @@ impl Interpreter {
                                     crate::value::type_arg_display_name(&info.value_type),
                                     crate::value::type_arg_display_name(key_type)
                                 )));
-                            } else if info.value_type != "Any" && info.value_type != "Mu" {
+                            } else if !info.value_type.is_empty() {
                                 return Ok(Value::str(format!(
                                     "Hash[{}]",
                                     crate::value::type_arg_display_name(&info.value_type)
@@ -1455,9 +1455,7 @@ impl Interpreter {
                             }
                         }
                         ValueView::Array(_, kind)
-                            if kind.is_real_array()
-                                && info.value_type != "Any"
-                                && info.value_type != "Mu" =>
+                            if kind.is_real_array() && !info.value_type.is_empty() =>
                         {
                             return Ok(Value::str(format!(
                                     "Array[{}]",

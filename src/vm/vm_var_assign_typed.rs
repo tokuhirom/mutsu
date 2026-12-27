@@ -362,13 +362,22 @@ impl Interpreter {
                             coercion_target(constraint).unwrap_or_else(|| constraint.clone());
                         let coerced = if self.declared_type_accepts(&target_type, val)? {
                             val.clone()
+                        } else if coercion_target(constraint).is_some()
+                            && !crate::runtime::types::is_failure_value(val)
+                            && !self.declared_type_accepts(constraint, val)?
+                        {
+                            return Err(self.type_check_element_failure(var_name, constraint, val));
                         } else {
                             loan_env!(
                                 self,
                                 try_coerce_value_for_constraint(constraint, val.clone())
                             )?
                         };
-                        if !self.declared_type_accepts(&target_type, &coerced)? {
+                        // The Failure of a conversion is stored.
+                        if !(coercion_target(constraint).is_some()
+                            && crate::runtime::types::is_failure_value(&coerced))
+                            && !self.declared_type_accepts(&target_type, &coerced)?
+                        {
                             return Err(self.type_check_element_failure(var_name, constraint, val));
                         }
                         if subset_converts {
@@ -435,6 +444,10 @@ impl Interpreter {
         let ValueView::Array(rows, kind) = value.view() else {
             return Ok(value.clone());
         };
+        if crate::runtime::native_types::is_native_array_element_type(constraint) {
+            let type_args = Some(vec![constraint.to_string()]);
+            return self.construct_jagged_array(shape, Some(value.clone()), &type_args);
+        }
         let mut coerced_rows = Vec::with_capacity(rows.len());
         for row in rows.iter() {
             let row = row.deref_container();
@@ -584,7 +597,15 @@ impl Interpreter {
             // A plain type constraint (e.g. `Array`) must type-check elements
             // strictly without coercing scalars into containers.
             let is_coercion = coercion_target(constraint).is_some();
-            let coerced = if self.declared_type_matches(&target_type, item) {
+            let unboxed = if native_constraint {
+                self.types
+                    .native_value_in_object(&target_type, &item.deref_container())
+            } else {
+                None
+            };
+            let coerced = if let Some(held) = unboxed {
+                held
+            } else if self.declared_type_matches(&target_type, item) {
                 item.clone()
             } else if target_type == "Array" {
                 match item.view() {
@@ -616,13 +637,19 @@ impl Interpreter {
                     try_coerce_value_for_constraint(constraint, item.clone())
                 )?
             };
-            if !self.declared_type_accepts(&target_type, &coerced)? {
+            // The Failure of a conversion is stored (`my Num() @a = "abc"`).
+            if !(is_coercion && crate::runtime::types::is_failure_value(&coerced))
+                && !self.declared_type_accepts(&target_type, &coerced)?
+            {
                 return Err(self.type_check_element_failure(var_name, constraint, item));
             }
             // Wrap/check native integer overflow for native typed arrays
             let coerced = Self::wrap_native_int_by_constraint(&target_type, coerced)?;
             coerced_items.push(if subset_converts {
                 self.coerced_element(constraint, coerced)?
+            } else if is_coercion {
+                // The conversion's list or hash is one item in its element.
+                coerced.itemize_for_element_store()
             } else {
                 coerced
             });

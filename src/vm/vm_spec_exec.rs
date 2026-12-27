@@ -98,7 +98,16 @@ impl Interpreter {
         // handle itself, which the match below handles as before.
         #[cfg(feature = "jit")]
         let native = spec.native_entry(run.body);
+        #[cfg(not(feature = "jit"))]
+        let native: Option<usize> = None;
+        // (The stress mode looks at every op, and a `given` clause's ops run
+        // in its own scope.)
+        let quiet =
+            native.is_none() && spec.givens.is_empty() && !super::vm_spec_tier::spec_stress();
         loop {
+            if quiet {
+                pc = self.spec_quiet_run(run, pc, &mut stack, &locals);
+            }
             #[cfg(feature = "jit")]
             let native_step = match native {
                 Some(entry) => match super::vm_spec_native::run_native(
@@ -976,6 +985,8 @@ impl Interpreter {
             SOp::SlipCallee(at) => {
                 self.spec_attr_code_callee(run, at)?;
             }
+            SOp::IntRange { upto, excl } => Self::spec_int_range(stack, upto, excl)?,
+            SOp::AttrCodeArg { mark, call } => self.spec_attr_code_arg(run, mark, call)?,
             SOp::SlipArg => Self::spec_slip_arg(stack)?,
             SOp::Nop => {}
             SOp::MatchValue(k) => {
@@ -1004,6 +1015,9 @@ impl Interpreter {
                 stack.push(v)?;
             }
             SOp::ValueArg(at) => self.spec_value_arg(run, at)?,
+            SOp::ListElem | SOp::SpanSlip { .. } | SOp::BeginValue(_) | SOp::CallSpread(_) => {
+                return self.spec_list_elem(run, op, stack, stores, effected);
+            }
             SOp::CallValue { at, arity } => {
                 return self.spec_call_value(run, (at, arity), stack, stores, effected);
             }

@@ -11,7 +11,7 @@ impl Interpreter {
     /// rakudo's anonymous `Hash[Int].new<a> = "x"` does. Answers the value to
     /// store, which a coercion type converts.
     // Cost: O(1) plus the type check of `val` against `value_type`.
-    pub(super) fn checked_computed_element(
+    pub(crate) fn checked_computed_element(
         &mut self,
         value_type: Option<&str>,
         container: Option<&Value>,
@@ -115,7 +115,7 @@ impl Interpreter {
     /// `Some` is what a coercion element type binds in place of `val`.
     // Cost: O(1) for an untyped container; else one type check, plus the
     // coercion.
-    pub(super) fn check_bound_element(
+    pub(crate) fn check_bound_element(
         &mut self,
         container: &Value,
         val: &Value,
@@ -319,6 +319,10 @@ impl Interpreter {
             }
             _ => val,
         };
+        let val = self
+            .types
+            .native_value_in_object(&c.ty, &val)
+            .unwrap_or(val);
         // Type-check before narrowing: a user `subset int8 of Int where ...`
         // shares its name with a native width, and wrapping first would turn
         // an out-of-range value into an in-range one that then passes (the

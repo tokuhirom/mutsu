@@ -66,6 +66,25 @@ impl Interpreter {
         Some(())
     }
 
+    /// `^$n`, `$a .. $b`, `$a ..^ $b` of plain `Int`s. `None` leaves any
+    /// other operand (a number of another type, an allomorph, a container)
+    /// to the frame.
+    // Cost: O(1).
+    pub(super) fn spec_int_range(stack: &mut SpecStack, upto: bool, excl: bool) -> Option<()> {
+        let int = |v: &Value| match v.view() {
+            ValueView::Int(i) if v.as_mixed_in_number().is_none() => Some(i),
+            _ => None,
+        };
+        let to = int(stack.peek(0)?)?;
+        let from = if upto { 0 } else { int(stack.peek(1)?)? };
+        if !upto {
+            stack.pop()?;
+        }
+        stack.set_top(crate::builtins::arith::range::int_range(
+            from, to, false, excl,
+        ))
+    }
+
     /// `target`'s generated accessor through the accessor-lane entry the
     /// body's memo `memo` of `memos` holds for `target`'s layout, as the lane
     /// reads it (`accessor_lane_read`); `None` on a memo miss or a value the
@@ -255,7 +274,13 @@ impl Interpreter {
         self.stack.extend(args);
         let empty_fns = CompiledFns::default();
         let fns = run.fns.unwrap_or(&empty_fns);
-        let r = self.exec_call_on_value_op(run.body, u32::from(arity), None, bare_args, fns);
+        let r = self.exec_call_on_value_op(
+            (run.body, usize::from(at)),
+            u32::from(arity),
+            None,
+            bare_args,
+            fns,
+        );
         if let Err(e) = r {
             self.stack.truncate(base);
             return Some(Step::Err(e));

@@ -212,13 +212,28 @@ pub(crate) fn arith_bounds(range_val: &Value) -> Option<(Value, Value, bool, boo
     ))
 }
 
-/// The Failure of a positional subscript whose Range starts at `-Inf`
-/// (`@a[-Inf..2]`, `@a[*..2]`): its first index is no `Int`. An itemized one
+/// The Failure of a positional subscript that is no `Int`: `NaN` or an
+/// infinity, alone or in a list of indices (`@a[Inf]`, `@a[0, NaN]`), or a
+/// Range that starts at `-Inf` (`@a[-Inf..2]`, `@a[*..2]`). An itemized Range
 /// stands for its count, which is no `Int` either. `None` for every other
 /// index.
-// Cost: O(1).
-pub(crate) fn open_start_index_failure(index: &Value) -> Option<Value> {
+// Cost: O(1), O(k) for a list of k indices.
+pub(crate) fn no_int_index_failure(index: &Value) -> Option<Value> {
     let range = index.descalarize();
+    let no_int = |value: &Value| match value.view() {
+        ValueView::Num(number) if !number.is_finite() => Some(
+            crate::builtins::method_table::scalars::coerce::cannot_convert_to_int_failure(
+                value, number,
+            ),
+        ),
+        _ => None,
+    };
+    if let ValueView::Array(indices, _) = index.view() {
+        return indices.iter().find_map(|index| no_int(index.descalarize()));
+    }
+    if let Some(failure) = no_int(range) {
+        return Some(failure);
+    }
     if !range.is_range() {
         return None;
     }
@@ -248,7 +263,11 @@ pub(crate) fn open_start_index_failure(index: &Value) -> Option<Value> {
 pub(crate) fn range_sum(range_val: &Value) -> Option<Value> {
     let (start, end, excl_start, excl_end) = arith_bounds(range_val)?;
     let infinity = |v: &Value, f: f64| matches!(v.view(), ValueView::Num(n) if n == f);
-    let ends_nowhere = infinity(&end, f64::INFINITY);
+    // `<1/0>` is as far away as `Inf`.
+    let ends_nowhere = match end.view() {
+        ValueView::Rat(n, 0) | ValueView::FatRat(n, 0) => n > 0,
+        _ => infinity(&end, f64::INFINITY),
+    };
     if infinity(&start, f64::NEG_INFINITY) {
         let sum = if ends_nowhere {
             f64::NAN

@@ -11,7 +11,10 @@ impl Interpreter {
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
         // A native array's `sort`/`reverse`/... answer is a native array.
-        if !crate::builtins::method_table::native_array_result::retypes(method_sym.as_str()) {
+        if !crate::builtins::method_table::native_array_result::retypes_call(
+            method_sym.as_str(),
+            args.len(),
+        ) {
             return self.try_compiled_method_mut_or_interpret_sym_inner(
                 target_name,
                 target,
@@ -279,7 +282,7 @@ impl Interpreter {
             && class_name == crate::sym!("Seq")
         {
             self.dispatch.method_dispatch_pure = true;
-            return Ok(self.try_native_seq_construct(&args));
+            return self.native_seq_new(&args);
         }
         // Native IO::Socket::INET construction (mut path twin of the above).
         if let Some(class_name) = new_on_package

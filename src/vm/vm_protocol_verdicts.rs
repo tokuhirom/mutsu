@@ -44,7 +44,7 @@ use crate::value::ValueMap;
 /// `nil_predispatch_verdict` answers (a warning and a zero).
 const NIL_COOL_COERCIONS: &[&str] = &[
     "Rat", "FatRat", "Num", "Complex", "Real", "abs", "floor", "ceiling", "round", "truncate",
-    "sign", "Stringy", "ords",
+    "sign", "Stringy", "ords", "Version",
 ];
 
 pub(crate) enum NilPredispatchVerdict {
@@ -150,6 +150,11 @@ pub(crate) fn nil_predispatch_verdict(
                 Err(err) => NilPredispatchVerdict::Error(err),
             })
         }
+        // `Cool.Version` is `Version.new(self.Str)`.
+        "Version" if no_args => Some(NilPredispatchVerdict::Warn {
+            message: "Use of Nil in string context".into(),
+            resume: Value::version(Vec::new(), false, false),
+        }),
         "Stringy" if no_args => Some(NilPredispatchVerdict::Warn {
             message: "Use of Nil in string context".into(),
             resume: Value::str(String::new()),
@@ -257,6 +262,9 @@ impl Interpreter {
         method: &str,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
+        if method == "ACCEPTS" {
+            return Some(crate::builtins::method_table::collections::nil_own::accepts(self, args));
+        }
         crate::builtins::method_table::invoke_owner(self, &["Nil"], method, args, || Value::NIL)
     }
 }

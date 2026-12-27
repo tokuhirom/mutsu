@@ -769,6 +769,36 @@ impl Compiler {
                         None => self.code.add_constant(Value::str(name.clone())),
                     };
                     self.emit_bare_word_over_scalar(name_idx);
+                } else if !crate::compile_shared::is_builtin_type(name)
+                    && self
+                        .local_map
+                        .contains_key(crate::symbol::amp_sym(Symbol::intern(name)).as_str())
+                {
+                    // The `&name` of a block that has ended (a visible one was
+                    // called above): the word is undeclared unless it names
+                    // something else (`{ my &f = {1} }; enum E <f>; f`).
+                    let routine = Symbol::intern(name);
+                    if self.lexical_import_chain_idx(routine).is_some() {
+                        self.compile_expr(&Expr::Call {
+                            name: routine,
+                            args: Vec::new(),
+                            listop: true,
+                        });
+                    } else {
+                        let name_idx = self.code.add_constant(Value::str(name.clone()));
+                        self.emit_bare_word_over_scalar(name_idx);
+                    }
+                } else if !self.closed_code_vars.is_empty()
+                    && !crate::compile_shared::is_builtin_type(name)
+                    && self
+                        .closed_code_vars
+                        .contains(crate::symbol::amp_sym(Symbol::intern(name)).as_str())
+                {
+                    self.compile_expr(&Expr::Call {
+                        name: Symbol::intern(name),
+                        args: Vec::new(),
+                        listop: true,
+                    });
                 } else if !self.emit_written_type(name) {
                     let name_idx = self.code.add_constant(Value::str(name.clone()));
                     // A bare `g` naming a routine a block-scoped `use` bound is
@@ -1164,6 +1194,23 @@ impl Compiler {
                     listop: *listop,
                 });
             }
+            // `slip($a, $b)` is the Slip of the List `($a, $b)`, which holds
+            // the variables' containers.
+            Expr::Call { name, args, listop }
+                if *name == crate::sym!("slip")
+                    && args.len() > 1
+                    && !self.routine_name_taken(*name, "slip")
+                    && !args.iter().any(|arg| {
+                        super::deferred_slip::slip_operand(arg).is_none()
+                            && Self::is_named_arg_expr(arg)
+                    }) =>
+            {
+                self.compile_expr(&Expr::Call {
+                    name: *name,
+                    args: vec![Expr::ArrayLiteral(args.clone())],
+                    listop: *listop,
+                });
+            }
             Expr::Call { .. } if super::list_item_cells::kept_slice(expr).is_some() => {
                 if let Some(slice) = super::list_item_cells::kept_slice(expr) {
                     self.compile_expr(slice);
@@ -1300,6 +1347,7 @@ impl Compiler {
             // existing typed aggregate constructor path.
             Expr::CallOn { target, args }
                 if Self::is_parameterized_aggregate_type_expr(target)
+                    && !args.iter().all(Self::is_callsite_line_marker)
                     && !self.sole_arg_names_a_type(args) =>
             {
                 self.compile_expr(&Expr::MethodCall {
@@ -1856,10 +1904,10 @@ impl Compiler {
                 self.code
                     .emit(OpCode::MopMacro(crate::opcode::MopMacroKind::Var));
             }
-            // `S.AT-KEY(k)` on a sigilless binding: the receiver is read
+            // `S.AT-KEY(k)` / `S.AT-POS(i)` on a sigilless binding: the receiver is read
             // through its raw slot so a missing element's deferred token
-            // survives (`compile_expr_method_generic`, #21875). `AT-KEY`
-            // writes nothing back to the binding.
+            // survives (`compile_expr_method_generic`, #21875). They
+            // write nothing back to the binding.
             Expr::MethodCall {
                 target,
                 name,
@@ -1867,7 +1915,7 @@ impl Compiler {
                 modifier: None,
                 quoted,
                 ..
-            } if *name == crate::sym!("AT-KEY")
+            } if crate::sym_in!(*name, "AT-KEY" | "AT-POS")
                 && args.len() == 1
                 && matches!(target.as_ref(), Expr::BareWord(bare) if self.sigilless_locals.contains(bare.as_str())) =>
             {
@@ -1991,6 +2039,7 @@ impl Compiler {
                     target: Box::new(Self::called_code(name_expr).clone()),
                     args: args.collect(),
                 });
+                self.code.mark_last_op_receiver_call();
             }
             // Dynamic method call: target."$name"(args)
             Expr::DynamicMethodCall {
@@ -2097,6 +2146,9 @@ impl Compiler {
                 is_bind,
             } => {
                 self.note_copied_list(name, *is_bind, expr);
+                if *is_bind && crate::rakuast::loop_bind::is_while_arg(name) {
+                    self.note_hidden_arg(name, expr);
+                }
                 if !*is_bind && self.compile_scope_name_store(name, expr) {
                     return;
                 }
@@ -2481,6 +2533,7 @@ impl Compiler {
                 // A block with a `CATCH` is compiled as a `try`.
                 let own_topic =
                     Self::has_catch_or_control(body) && super::body_scans::rebinds_topic(body);
+                self.suppress_loop_block_state_reset |= std::mem::take(&mut self.body_is_do_block);
                 self.in_topic_scope_if(own_topic, |c| {
                     c.compile_do_block_node(body, label, *origin)
                 });
@@ -2601,7 +2654,7 @@ impl Compiler {
                 is_block,
                 doc,
             } => {
-                self.pending_declarator_doc = doc.get().cloned();
+                self.pending_declarator_doc = doc.clone();
                 self.compile_expr_anon_sub(body, *is_rw || *is_raw, *is_block);
             }
             Expr::AnonSubParams {
@@ -2619,7 +2672,7 @@ impl Compiler {
                 // `{ $^a }` is a `Block` like raku's, not an anonymous `Sub`.
                 declarator,
             } => {
-                self.pending_declarator_doc = custom_traits.doc().cloned();
+                self.pending_declarator_doc = custom_traits.doc_slot();
                 self.compile_expr_anon_sub_params(
                     params,
                     param_defs,
@@ -2630,7 +2683,9 @@ impl Compiler {
                     custom_traits,
                     *is_whatever_code,
                     *declarator,
-                    crate::symbol::well_known::anon(),
+                    custom_traits
+                        .routine_name()
+                        .unwrap_or_else(crate::symbol::well_known::anon),
                     None,
                 );
             }
@@ -2919,7 +2974,7 @@ impl Compiler {
     /// `is_scan` controls whether to collect intermediate results (scan/triangle
     /// reduction `[\op]`) or just return the final result (`[op]`).
     fn compile_thunk_reduction(&mut self, op: &str, items: &[Expr], is_scan: bool) {
-        if items.is_empty() {
+        if items.is_empty() && !is_scan {
             // Identity value for empty reduction
             match op {
                 "^^" | "xor" => {

@@ -28,7 +28,7 @@ pub(super) fn is_blank(c: char) -> bool {
 
 /// The length of the `doc-identifier` that starts `text`.
 // Cost: O(n), n = length of the identifier.
-pub(super) fn identifier_len(text: &str) -> Option<usize> {
+pub fn identifier_len(text: &str) -> Option<usize> {
     let alpha = |c: char| c.is_alphabetic() || c == '_';
     text.starts_with(alpha).then(|| {
         text.find(|c: char| !(alpha(c) || c.is_numeric() || matches!(c, '-' | '\'')))

@@ -6,12 +6,11 @@
 //! type, a slurpy) leaves the whole call to the binder, whatever comes after
 //! it. A multi is refuted when every candidate is, each judged as a whole.
 
-use std::collections::HashSet;
-
 use crate::ast::ParamDef;
 use crate::value::{Value, ValueView};
 
 use super::Interpreter;
+use super::args::UnitTypes;
 use crate::runtime::types::param_display_name;
 
 /// Which of rakudo's static checks judges a callee: an `only` sub's, a
@@ -57,6 +56,10 @@ fn is_optional(param: &ParamDef) -> bool {
     param.optional_marker || param.default.is_some()
 }
 
+fn is_rw(param: &ParamDef) -> bool {
+    !param.named && param.traits.iter().any(|t| t == "rw")
+}
+
 /// The type `ty` without its smiley, when it has one.
 fn without_smiley(ty: &str) -> Option<&str> {
     [":D", ":U", ":_"]
@@ -78,9 +81,12 @@ fn stops_the_judgement(param: &ParamDef, captures: &[&str]) -> bool {
         || param.is_invocant
         || param.default.is_some()
         || param.name.starts_with('&')
-        || param.traits.iter().any(|t| t == "rw")
+        || is_rw(param)
         || param.type_constraint.as_deref().is_some_and(|ty| {
-            without_smiley(ty).is_some() || coercion(ty).is_some() || captures.contains(&ty)
+            without_smiley(ty).is_some()
+                // The type of an `Int() @a` is its elements'.
+                || coercion(ty).is_some() && !param.name.starts_with(['@', '%'])
+                || captures.contains(&ty)
         })
 }
 
@@ -124,7 +130,7 @@ impl Interpreter {
         &mut self,
         params: &[ParamDef],
         args: &[Value],
-        user_types: &HashSet<String>,
+        user_types: &UnitTypes<'_>,
     ) -> bool {
         let mut left = args.iter();
         // Rakudo gives each parameter the argument in its place, a named one
@@ -159,9 +165,11 @@ impl Interpreter {
                 return true;
             };
             match self.static_fit(param, arg, user_types) {
+                // A native parameter unboxes its argument at run time; rakudo
+                // judges it only for a lone argument.
+                Fit::Never | Fit::Fits if is_native(param) && args.len() > 1 => return false,
                 Fit::Never => return true,
                 Fit::Unsure => return false,
-                // A native parameter unboxes its argument at run time.
                 Fit::Fits if is_native(param) => return false,
                 Fit::Fits => {}
             }
@@ -177,7 +185,7 @@ impl Interpreter {
         &mut self,
         candidates: &[&[ParamDef]],
         args: &[Value],
-        user_types: &HashSet<String>,
+        user_types: &UnitTypes<'_>,
     ) -> bool {
         let of_arity: Vec<&[ParamDef]> = candidates
             .iter()
@@ -205,9 +213,16 @@ impl Interpreter {
         if tried != 0 && tried != of_arity.len() {
             return false;
         }
+        // A literal is no container: it refutes an `is rw` parameter, when each
+        // candidate has one.
+        let all_rw = candidates.iter().all(|params| params.iter().any(is_rw));
         of_arity.iter().all(|params| {
             let mut never = false;
             for (param, arg) in params.iter().filter(|p| is_fixed(p)).zip(args) {
+                if all_rw && is_rw(param) && !matches!(arg.view(), ValueView::Package(_)) {
+                    never = true;
+                    continue;
+                }
                 match self.static_fit(param, arg, user_types) {
                     Fit::Never => never = true,
                     Fit::Unsure => return false,
@@ -220,7 +235,18 @@ impl Interpreter {
 
     /// Whether the nominal type of `param` takes the static argument `arg`.
     // Cost: O(t), one type match.
-    fn static_fit(&mut self, param: &ParamDef, arg: &Value, user_types: &HashSet<String>) -> Fit {
+    fn static_fit(&mut self, param: &ParamDef, arg: &Value, user_types: &UnitTypes<'_>) -> Fit {
+        // A native variable is judged by the type its value is boxed as. A
+        // native parameter leaves it to the binder.
+        let boxed = match arg.view() {
+            ValueView::Package(name) => boxed_native(name.as_str()),
+            _ => None,
+        };
+        let arg = match &boxed {
+            Some(_) if is_native(param) => return Fit::Fits,
+            Some(boxed) => boxed,
+            None => arg,
+        };
         let declared = param.type_constraint.as_deref();
         let ty = match (param.name.chars().next(), declared, &param.literal_value) {
             // The type of an `Int @a` is its elements'.
@@ -246,6 +272,9 @@ impl Interpreter {
         if crate::native_types::is_native_type_name(ty) {
             return native_fit(ty, arg);
         }
+        if let Some(parents) = user_types.parents_of(ty) {
+            return self.unit_type_fit(ty, parents, arg);
+        }
         if !judgeable(ty, user_types) {
             return Fit::Fits;
         }
@@ -254,6 +283,20 @@ impl Interpreter {
             return Fit::Unsure;
         }
         self.fit(ty, arg)
+    }
+
+    /// Whether the unit's own type `ty`, a kind of `parents`, takes the static
+    /// argument `arg`. The value of a type that `ty` is a kind of may be a `ty`.
+    // Cost: O(p) type matches, p = parents.
+    fn unit_type_fit(&mut self, ty: &str, parents: &[Value], arg: &Value) -> Fit {
+        let given = match arg.view() {
+            ValueView::Package(name) if name.as_str() == ty => return Fit::Fits,
+            ValueView::Package(name) => name.as_str().to_string(),
+            _ => crate::runtime::value_type_name(arg).to_string(),
+        };
+        let may_stand_for = matches!(given.as_str(), "Any" | "Mu" | "Junction")
+            || parents.iter().any(|parent| self.type_matches_value(&given, parent));
+        if may_stand_for { Fit::Unsure } else { Fit::Never }
     }
 
     /// Whether the type `ty` takes the static argument `arg`.
@@ -286,6 +329,17 @@ fn needs_bind_check(param: &ParamDef) -> bool {
         || ((param.named || takes_many(param)) && !slurps_named(param))
 }
 
+/// The type object of what a value of the native type `ty` is boxed as.
+// Cost: O(t), t = length of the name.
+fn boxed_native(ty: &str) -> Option<Value> {
+    let boxed = match crate::native_types::native_family(ty)? {
+        "num" => "Num",
+        "str" => "Str",
+        _ => "Int",
+    };
+    Some(Value::package(crate::symbol::Symbol::intern(boxed)))
+}
+
 fn is_native(param: &ParamDef) -> bool {
     param
         .type_constraint
@@ -312,20 +366,21 @@ fn takes_count(params: &[ParamDef], count: usize) -> bool {
 /// Whether `ty` is a core type the pass can judge an argument by: no type the
 /// unit declares itself, whose values only the binder knows.
 // Cost: O(t), t = length of the type name.
-fn judgeable(ty: &str, user_types: &HashSet<String>) -> bool {
+fn judgeable(ty: &str, user_types: &UnitTypes<'_>) -> bool {
     let base = ty.split('[').next().unwrap_or(ty);
     !ty.contains(['(', '{'])
-        && !user_types.contains(base)
+        && !user_types.declared.contains(base)
         && crate::known_types::is_known_type_constraint(base)
 }
 
-/// Whether the native type `ty` takes `arg`: rakudo refutes an integer or a
-/// string literal of another kind and leaves the rest to the binder.
+/// Whether the native type `ty` takes `arg`: rakudo refutes an `Int`, `Num` or
+/// `Str` literal of another kind and leaves the rest to the binder.
 // Cost: O(t), t = length of the type name.
 fn native_fit(ty: &str, arg: &Value) -> Fit {
     let given = match arg.view() {
         ValueView::Int(_) => "int",
         ValueView::Str(_) => "str",
+        ValueView::Num(_) => "num",
         _ => return Fit::Fits,
     };
     let wanted = match ty {
@@ -334,9 +389,7 @@ fn native_fit(ty: &str, arg: &Value) -> Fit {
         _ if ty.starts_with(['i', 'u']) || ty == "byte" => "int",
         _ => return Fit::Fits,
     };
-    // An integer literal for a `num` is refuted or not depending on what
-    // follows it; the binder refuses it in any case.
-    if given == wanted || (given, wanted) == ("int", "num") {
+    if given == wanted {
         Fit::Fits
     } else {
         Fit::Never

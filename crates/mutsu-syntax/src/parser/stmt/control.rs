@@ -57,7 +57,7 @@ pub fn block_with_pointy_params<'a>(input: &'a str, params: &[ParamDef]) -> PRes
         super::simple::register_user_sub(name);
     }
     for name in term_names {
-        super::simple::register_user_term_symbol(name);
+        super::simple::register_sigilless_variable(name);
     }
     let mut result = block_inner(rest);
     super::simple::finish_block_anon_states(&mut result);
@@ -130,11 +130,22 @@ fn condition_expr_inner(input: &str) -> PResult<'_, Expr> {
 }
 
 /// The second reading of a condition whose first failed with `error`. Where both
-/// fail, a compile error the first one found (`if "\d" { }`) is the message.
+/// fail, a compile error the first one found (`if "\d" { }`) is the message, and
+/// else the error of the reading that got further (`if (1 2) { }`).
 // Cost: O(1).
 fn more_specific<'a>(error: PError, second: PResult<'a, Expr>) -> PResult<'a, Expr> {
     match second {
-        Err(other) if error.is_fatal() && !other.is_fatal() => Err(error),
+        Err(other) if error.is_fatal() != other.is_fatal() => {
+            Err(if error.is_fatal() { error } else { other })
+        }
+        Err(other) => {
+            let left = |err: &PError| err.remaining_len.unwrap_or(usize::MAX);
+            Err(if left(&error) <= left(&other) {
+                error
+            } else {
+                other
+            })
+        }
         second => second,
     }
 }

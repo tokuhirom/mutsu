@@ -12,7 +12,8 @@ use super::*;
 use crate::value::ArrayKind;
 
 use super::builtins_multidim::{
-    array_to_list, has_multi_indices, multidim_collect_leaves, multidim_delete, multidim_index,
+    array_to_list, has_multi_indices, is_positional_target, is_resolved_per_level,
+    multidim_collect_leaves, multidim_delete, multidim_delete_leaves, multidim_index,
 };
 
 /// The empty-list `()` a missing multidim leaf reports for a plain
@@ -23,6 +24,27 @@ pub(super) fn multidim_empty_list() -> Value {
         crate::gc::Gc::new(crate::value::ArrayData::new(vec![])),
         ArrayKind::List,
     )
+}
+
+/// `@a[1;**]` of an array without a shape: each dimension is read as an `Int`,
+/// which a `HyperWhatever` has not.
+// Cost: O(d), d = the dimensions.
+pub(crate) fn refuse_open_dimension(target: &Value, dims: &[Value]) -> Result<(), RuntimeError> {
+    let is_open = |dim: &Value| matches!(dim.view(), ValueView::HyperWhatever);
+    let refused = dims.len() > 1
+        && dims.iter().any(is_open)
+        && target.with_deref(|v| {
+            let items = v.descalarize();
+            matches!(items.view(), ValueView::Array(..))
+                && !crate::runtime::utils::is_shaped_array(items)
+        });
+    if !refused {
+        return Ok(());
+    }
+    Err(RuntimeError::typed_msg(
+        "X::Multi::NoMatch",
+        "Cannot resolve caller Int(HyperWhatever:D: ); none of these signatures matches:\n    (Mu:U \\v:: *%_)",
+    ))
 }
 
 /// What a plain (non-negated) `:v`/`:k`/`:p` adverb reports for a missing
@@ -67,6 +89,18 @@ fn one_element_from_6e(target: &Value, dims: &[Value]) -> bool {
         && crate::runtime::utils::shaped_array_shape(target)
             .is_some_and(|shape| shape.len() == dims.len())
         && dims.iter().all(|dim| matches!(dim.view(), ValueView::Int(i) if i >= 0))
+}
+
+/// The `Int` a string, a `Num` or a `Rat` index stands for; any other index
+/// as it is.
+// Cost: O(1), or the length of a string.
+fn position_key(index: Value) -> Value {
+    match index.view() {
+        ValueView::Num(f) if f >= 0.0 => Value::int(f as i64),
+        ValueView::Rat(n, d) if d != 0 => Value::int(n / d),
+        ValueView::Str(s) => s.parse::<i64>().map_or_else(|_| index.clone(), Value::int),
+        _ => index,
+    }
 }
 
 impl Interpreter {
@@ -161,9 +195,8 @@ impl Interpreter {
         // Multi-result mode for Whatever/list indices: collect each leaf, then
         // delete, returning the deleted values (each decontainerized).
         if has_multi_indices(&indices) {
-            let mut leaves = Vec::new();
-            multidim_collect_leaves(&target_val, &indices, &[], &mut leaves);
-            multidim_delete(&mut target_val, &indices);
+            let leaves = multidim_collect_leaves(self, &target_val, &indices)?;
+            multidim_delete_leaves(&mut target_val, &indices, &leaves);
             let values: Vec<Value> = leaves
                 .into_iter()
                 .map(|(_, v, _)| array_to_list(v))
@@ -244,6 +277,28 @@ impl Interpreter {
                 }
             })
             .collect();
+        refuse_open_dimension(target, &indices)?;
+        // A dimension that counts from the end of its level is a slice, which
+        // the walk of the leaves resolves at each level. From 6.e a code object
+        // is a slice only next to another one.
+        let from_6e = crate::parser::current_language_version().starts_with("6.e");
+        let is_slice = |dim: &Value| {
+            !matches!(dim.view(), ValueView::Sub(..)) && has_multi_indices(std::slice::from_ref(dim))
+        };
+        if indices.len() > 1
+            && indices.iter().any(is_resolved_per_level)
+            && (!from_6e || indices.iter().any(is_slice))
+            && is_positional_target(target)
+        {
+            return indices
+                .into_iter()
+                .map(|dim| match dim.view() {
+                    ValueView::Whatever | ValueView::Array(..) => Ok(dim),
+                    _ if is_resolved_per_level(&dim) => Ok(dim),
+                    _ => self.object_subscript(dim).map(position_key),
+                })
+                .collect();
+        }
         let mut resolved = Vec::with_capacity(indices.len());
         // Read through a `ContainerRef`/`Scalar` so the WhateverCode length probe
         // (`match current { Array => len }`) sees the real container.
@@ -309,24 +364,8 @@ impl Interpreter {
                     } else {
                         idx.clone()
                     };
-                    let coerced = if matches!(current.view(), ValueView::Array(..))
-                        && matches!(
-                            idx.view(),
-                            ValueView::Str(_)
-                                | ValueView::Num(_)
-                                | ValueView::Rat(..)
-                                | ValueView::FatRat(..)
-                                | ValueView::BigRat(..)
-                        ) {
-                        match idx.view() {
-                            ValueView::Num(f) if f >= 0.0 => Value::int(f as i64),
-                            ValueView::Rat(n, d) if d != 0 => Value::int(n / d),
-                            ValueView::Str(s) => s
-                                .parse::<i64>()
-                                .map(Value::int)
-                                .unwrap_or_else(|_| idx.clone()),
-                            _ => idx.clone(),
-                        }
+                    let coerced = if matches!(current.view(), ValueView::Array(..)) {
+                        position_key(idx.clone())
                     } else {
                         idx.clone()
                     };

@@ -7,7 +7,7 @@
 //! turns each into the statement the parser reads, which the declaration's
 //! lowering takes out the same way.
 
-use super::{Item, RakuAstNode};
+use super::{Item, ItemView, RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::routine_trait::{ParentKind, RoutineTrait};
 use crate::ast::{Expr, Stmt};
@@ -67,12 +67,32 @@ pub(super) fn says(body: &[Stmt], wanted: &str) -> bool {
         .any(|item| matches!(item, RoutineTrait::Is { name, .. } if name == wanted))
 }
 
+/// The `Statement::Also` of a routine's body whose place the trait record `stmt`
+/// marks; `None` for the record that opens the body, and for a place in the
+/// body of a type, whose record gives the statement.
+// Cost: O(t + a), t = traits, a = size of their arguments.
+pub(super) fn in_routine(
+    names: &NameScope,
+    stmt: &Stmt,
+) -> Result<Option<RakuAstNode>, ParseFailure> {
+    let Some(traits) = crate::ast::routine_trait::also_at(stmt) else {
+        return Ok(None);
+    };
+    if crate::ast::routine_trait::type_also_at(stmt).is_some() {
+        return Ok(None);
+    }
+    let nodes = traits.iter().map(|item| {
+        super::routine_source::trait_node(names, item).map(|node| Item::rakuast(Box::new(node)))
+    });
+    let nodes = nodes.collect::<Result<_, _>>()?;
+    Ok(Some(super::role::also_is_statement(nodes)))
+}
+
 // Cost: O(a), a = size of the trait.
 fn statement(names: &NameScope, item: &RoutineTrait) -> Result<RakuAstNode, ParseFailure> {
     let node = super::routine_source::trait_node(names, item)?;
-    Ok(super::role::also_is_statement(Item::rakuast(Box::new(
-        node,
-    ))))
+    let node = Item::rakuast(Box::new(node));
+    Ok(super::role::also_is_statement(vec![node]))
 }
 
 /// The `is` clause an `also is Parent;` statement of a class or grammar body
@@ -182,4 +202,113 @@ pub(super) fn take(body: &mut Vec<Stmt>) -> LoweredAlso {
         false
     });
     taken
+}
+
+/// The routine `node` with the traits of the `also is` statements of its body,
+/// those of its nested blocks too, as its own; `None` when it has none.
+// Cost: O(n), n = size of the body.
+pub(super) fn applied_to_routine(node: &RakuAstNode) -> Option<RakuAstNode> {
+    if !is_routine(node.class) || !holds_also(node, true) {
+        return None;
+    }
+    let mut node = node.clone();
+    let mut taken = Vec::new();
+    take_from(&mut node, &mut taken);
+    match node
+        .fields
+        .iter_mut()
+        .find(|field| field.name == Some("traits"))
+    {
+        Some(RakuAstField {
+            value: RakuAstFieldValue::List(traits),
+            ..
+        }) => traits.append(&mut taken),
+        _ => node.fields.push(RakuAstField {
+            name: Some("traits"),
+            value: RakuAstFieldValue::List(taken),
+        }),
+    }
+    Some(node)
+}
+
+// Cost: O(1).
+fn is_routine(class: RakuAstClass) -> bool {
+    matches!(
+        class,
+        RakuAstClass::Sub | RakuAstClass::Method | RakuAstClass::Submethod
+    )
+}
+
+/// Whether an `also` statement below a node of `class` is another's.
+// Cost: O(1).
+fn owns_also(class: RakuAstClass) -> bool {
+    is_routine(class)
+        || matches!(
+            class,
+            RakuAstClass::Class
+                | RakuAstClass::Role
+                | RakuAstClass::Grammar
+                | RakuAstClass::Module
+                | RakuAstClass::Package
+        )
+}
+
+/// Whether `node` is a `Statement::Also` that a routine's body applies: `also
+/// does` is left to the statement's own lowering.
+// Cost: O(t), t = traits of the statement.
+fn is_trait_statement(node: &RakuAstNode) -> bool {
+    node.class == RakuAstClass::StatementAlso
+        && node.fields.iter().all(|field| match &field.value {
+            RakuAstFieldValue::List(traits) => traits.iter().all(|item| {
+                matches!(item.view(), ItemView::RakuAst(item) if item.class == RakuAstClass::TraitIs)
+            }),
+            _ => false,
+        })
+}
+
+// Cost: O(n), n = size of `node`.
+fn holds_also(node: &RakuAstNode, top: bool) -> bool {
+    if is_trait_statement(node) {
+        return true;
+    }
+    let below =
+        |item: &Item| matches!(item.view(), ItemView::RakuAst(node) if holds_also(node, false));
+    (top || !owns_also(node.class))
+        && node.fields.iter().any(|field| match &field.value {
+            RakuAstFieldValue::Node(value) => below(value),
+            RakuAstFieldValue::List(items) => items.iter().any(below),
+            _ => false,
+        })
+}
+
+/// Moves the traits of the `also` statements below `node` to `taken`.
+// Cost: O(n * d), n = size of `node`, d = depth of the blocks around them.
+fn take_from(node: &mut RakuAstNode, taken: &mut Vec<Item>) {
+    let mut visit = |item: &mut Item| {
+        let ItemView::RakuAst(below) = item.view() else {
+            return true;
+        };
+        if is_trait_statement(below) {
+            for field in &below.fields {
+                if let RakuAstFieldValue::List(traits) = &field.value {
+                    taken.extend(traits.iter().cloned());
+                }
+            }
+            return false;
+        }
+        if holds_also(below, false) {
+            let mut below = RakuAstNode::clone(below);
+            take_from(&mut below, taken);
+            *item = Item::rakuast(Box::new(below));
+        }
+        true
+    };
+    node.fields.retain_mut(|field| match &mut field.value {
+        RakuAstFieldValue::Node(value) => visit(value),
+        RakuAstFieldValue::List(items) => {
+            items.retain_mut(&mut visit);
+            true
+        }
+        _ => true,
+    });
 }

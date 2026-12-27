@@ -4,13 +4,13 @@
 //! translation for code. A helper thread copies the first [`TEXT_BYTES`] of the
 //! executable's code into anonymous memory backed by huge pages, and moves the
 //! copy over the original addresses with one `mremap`. It does so
-//! [`START_DELAY`] after start, so a short program pays only for the thread.
+//! [`START_DELAY`] after start, so a short program does not pay for it.
 //!
 //! Only the `mutsu` binary does this: the code of a program that embeds the
 //! library is not ours to replace. `MUTSU_HUGE_TEXT=off` turns it off.
 
 use std::path::{Component, Path};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const HUGE_PAGE: usize = 2 << 20;
 
@@ -26,21 +26,33 @@ const START_DELAY: Duration = Duration::from_millis(300);
 /// the old mapping is gone (ADR-24071 D4).
 const MIN_AVAILABLE: u64 = 2 << 30;
 
-/// Start the helper thread, unless it is turned off.
-// Cost: O(1), one thread.
-pub(crate) fn spawn() {
+/// The helper thread starts only in a program that is still busy after this,
+/// and sleeps for the rest of [`START_DELAY`]: creating it costs a short
+/// program a few percent of its time (#19197).
+const THREAD_DELAY: Duration = Duration::from_millis(30);
+
+/// Have the code moved once the program has run for [`START_DELAY`], unless
+/// the move is turned off. A program that is idle from the start, and so never
+/// takes a slow step, keeps its file pages.
+// Cost: O(1).
+pub(crate) fn arrange() {
     let off =
         std::env::var("MUTSU_HUGE_TEXT").is_ok_and(|v| v == "0" || v.eq_ignore_ascii_case("off"));
-    if off {
-        return;
+    if !off {
+        mutsu::long_run::when_long_running(THREAD_DELAY, start_helper);
     }
-    // A failure to start it is no reason to stop the program.
+}
+
+fn start_helper(program_start: Instant) {
+    // Without the thread the program runs on from its file pages.
     let _ = std::thread::Builder::new()
-        .name("mutsu-huge-text".to_string())
-        .stack_size(128 * 1024)
-        .spawn(|| {
+        .name("huge-text".to_string())
+        .stack_size(256 * 1024)
+        .spawn(move || {
+            // The program's signals are for its other threads, and one here
+            // could interrupt `mremap` between the unmap and the move.
             block_signals();
-            std::thread::sleep(START_DELAY);
+            std::thread::sleep(START_DELAY.saturating_sub(program_start.elapsed()));
             if system_allows()
                 && let Some((start, len)) = text_range()
             {
@@ -127,15 +139,15 @@ fn available_memory(read: impl Fn(&Path) -> Option<String>) -> Option<u64> {
     Some(available)
 }
 
-/// A signal could interrupt `mremap` between the unmap and the move.
+/// Block every signal for the calling thread.
 // Cost: O(1).
 fn block_signals() {
-    // SAFETY: `set` is initialized by `sigfillset` before it is read, and the
+    // SAFETY: `all` is initialized by `sigfillset` before it is read, and the
     // mask changes for this thread only.
     unsafe {
-        let mut set = std::mem::MaybeUninit::<libc::sigset_t>::uninit();
-        libc::sigfillset(set.as_mut_ptr());
-        libc::pthread_sigmask(libc::SIG_BLOCK, set.as_ptr(), std::ptr::null_mut());
+        let mut all = std::mem::MaybeUninit::<libc::sigset_t>::uninit();
+        libc::sigfillset(all.as_mut_ptr());
+        libc::pthread_sigmask(libc::SIG_BLOCK, all.as_ptr(), std::ptr::null_mut());
     }
 }
 

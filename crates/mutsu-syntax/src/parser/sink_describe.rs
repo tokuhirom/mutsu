@@ -291,7 +291,7 @@ pub(super) fn is_word_quote(text: &str) -> bool {
 
 /// Whether `expr` hands its sink on rather than being one useless value: a
 /// list, a parenthesized expression, a spelled term, a `do` block, a conditional,
-/// or the block of a call such as `start`.
+/// a block nobody calls, or the block of a call such as `start`.
 // Cost: O(1).
 pub(super) fn distributes_sink(expr: &Expr) -> bool {
     matches!(
@@ -305,6 +305,7 @@ pub(super) fn distributes_sink(expr: &Expr) -> bool {
             | Expr::Call { .. }
             | Expr::Lambda { .. }
             | Expr::AnonSubParams { .. }
+            | Expr::AnonSub { is_block: true, .. }
     ) || short_circuit_value(expr).is_some()
         || loose_xor_operands(expr).is_some()
 }
@@ -322,6 +323,27 @@ pub(super) fn is_operator_expr(expr: &Expr) -> bool {
             | Expr::InfixFunc { .. }
             | Expr::PositionalPair(_)
     )
+}
+
+/// Whether `expr` is a compound assignment an operand primes (`$x += *`,
+/// `$x R//= *`): it makes a routine and assigns nothing.
+// Cost: O(n), n = nodes of the operands.
+pub(super) fn is_curried_assign(expr: &Expr) -> bool {
+    use crate::ast::parsed::{CompoundMeta, ParsedExpr};
+    use crate::parser::{compound_source_primes, contains_whatever};
+    let Expr::Ast(node) = expr else {
+        return false;
+    };
+    let ParsedExpr::CompoundAssign(assign) = node.as_ref() else {
+        return false;
+    };
+    match assign.meta {
+        CompoundMeta::Reverse => {
+            contains_whatever(&assign.target) || contains_whatever(&assign.source)
+        }
+        CompoundMeta::Dotty | CompoundMeta::TopicDotty => false,
+        _ => compound_source_primes(&assign.op, &assign.source),
+    }
 }
 
 /// Whether `arg` is the call-site marker the parser stamps onto a call

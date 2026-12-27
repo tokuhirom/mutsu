@@ -331,6 +331,25 @@ impl Compiler {
         Some(format!("{}::{member}", frame.lexical_package(head)?))
     }
 
+    /// Seed the compile of an `EVAL` with the lexical packages (`my class O`,
+    /// `my module M`) around it, spelling and storage name: `O::I` in the unit
+    /// names a member of that storage.
+    // Cost: O(p), p = `packages`.
+    pub fn seed_outer_lexical_packages(
+        &mut self,
+        packages: impl IntoIterator<Item = (String, String)>,
+    ) {
+        let mut packages = packages.into_iter().peekable();
+        if packages.peek().is_none() {
+            return;
+        }
+        let mut frame = super::lex_scope::ScopeFrame::new();
+        for (name, storage) in packages {
+            frame.note_lexical_package(&name, storage);
+        }
+        self.declaring_scopes.push(std::rc::Rc::new(frame));
+    }
+
     /// Declare, in the unit's root scope, the types a declaration composed
     /// on its own at parse time sees around it: spelling and registered name.
     // Cost: O(t), t = `types`.
@@ -495,7 +514,25 @@ impl Compiler {
                     sugar: false,
                 }],
             })],
-            Expr::AnonSub { body, .. } => body.clone(),
+            Expr::AnonSub { body, .. } => {
+                let mut body = body.clone();
+                // An assignment statement leaves no value: the clause goes by
+                // what it assigned.
+                if let Some(Stmt::Assign {
+                    name,
+                    target_is_sigilless,
+                    ..
+                }) = body.last()
+                {
+                    let assigned = if *target_is_sigilless {
+                        Expr::BareWord(name.clone())
+                    } else {
+                        crate::ast::signature_decl::declared_var_read(name)
+                    };
+                    body.push(Stmt::Expr(assigned));
+                }
+                body
+            }
             expr => vec![Stmt::Expr(expr.clone())],
         }
     }
@@ -611,7 +648,18 @@ impl Compiler {
         if let Some(line) = self.last_source_line {
             chunk_compiler.code.set_emit_line(line);
         }
-        let (code, fns) = chunk_compiler.compile(body);
+        // The parameters are nearer than a variable of the module's with the
+        // same name, which a by-name read would find first.
+        chunk_compiler
+            .routine_scoped_names
+            .extend(package.bound.iter().cloned());
+        let (mut code, fns) = chunk_compiler.compile(body);
+        code.routine_scoped_free = code
+            .free_var_syms
+            .iter()
+            .filter(|sym| sym.with_str(|name| package.bound.iter().any(|bound| bound == name)))
+            .copied()
+            .collect();
         crate::opcode::CompiledDeclExpr {
             code: std::sync::Arc::new(code),
             fns: std::sync::Arc::new(fns),

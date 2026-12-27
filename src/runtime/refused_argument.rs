@@ -48,6 +48,8 @@ enum Takes {
     Operand,
     /// No positional argument at all.
     Nothing,
+    /// How many levels of a list to flatten, where the type has levels.
+    Levels,
     /// A string, which it hands on as a native one.
     NativeText,
     /// A `Real`, once the invocant is a `Numeric`.
@@ -72,7 +74,7 @@ fn takes(method: Symbol) -> Option<Takes> {
     } else if crate::sym_in!(
         method,
         "contains" | "starts-with" | "ends-with" | "index" | "rindex" | "indices" | "fmt" | "chomp"
-            | "samecase" | "samemark" | "samespace" | "comb" | "parse-base"
+            | "samecase" | "samemark" | "samespace" | "comb" | "parse-base" | "extension"
     ) {
         Some(Text)
     } else if crate::sym_in!(method, "uniprop" | "uniprops" | "unimatch") {
@@ -97,7 +99,7 @@ fn takes(method: Symbol) -> Option<Takes> {
         Some(Numbers("Numeric"))
     } else if crate::sym_in!(method, "classify-list" | "categorize-list") {
         Some(Lookup)
-    } else if crate::sym_in!(method, "chop" | "substr" | "combinations" | "indent" | "skip") {
+    } else if crate::sym_in!(method, "chop" | "substr" | "combinations" | "indent" | "skip" | "AT-POS") {
         Some(Coerced("Int"))
     } else if crate::sym_in!(method, "exp" | "tail" | "pick" | "roll") {
         Some(Coerced("Numeric"))
@@ -107,11 +109,17 @@ fn takes(method: Symbol) -> Option<Takes> {
         Some(Radix)
     } else if crate::sym_in!(method, "clone") {
         Some(Nothing)
+    } else if crate::sym_in!(method, "flat") {
+        Some(Levels)
+    } else if crate::sym_in!(method, "grab" | "grabpairs") {
+        Some(Coerced("Real"))
+    } else if crate::sym_in!(method, "base-repeating") {
+        Some(Coerced("Numeric"))
     } else if crate::sym_in!(method, "unpolar") {
         Some(Angle)
     } else if crate::sym_in!(
         method,
-        "can" | "yyyy-mm-dd" | "mm-dd-yyyy" | "dd-mm-yyyy" | "mm-dd" | "yyyy-mm"
+        "can" | "truncated-to" | "yyyy-mm-dd" | "mm-dd-yyyy" | "dd-mm-yyyy" | "mm-dd" | "yyyy-mm"
     ) {
         Some(NativeText)
     } else if crate::sym_in!(method, "polymod" | "head") {
@@ -124,6 +132,8 @@ fn takes(method: Symbol) -> Option<Takes> {
         Some(Parameter("$separator", "Str(Cool)"))
     } else if crate::sym_in!(method, "rotate") {
         Some(Parameter("$rotate", "Int(Cool)"))
+    } else if crate::sym_in!(method, "in-timezone") {
+        Some(Parameter("$timezone", "Int(Cool)"))
     } else if crate::sym_in!(method, "roots") {
         Some(Parameter("$n", "Cool"))
     } else {
@@ -148,6 +158,14 @@ fn most_positionals(method: Symbol) -> Option<usize> {
     }
 }
 
+/// Whether an allomorph, a `Duration`, an `Instant`, a buffer or a `Capture`
+/// declares `method` without the argument that a row its call reaches reads
+/// (`<42>.chomp(2)`, `$duration.Rat(0.1)`, `$blob.flat(2)`).
+// Cost: O(1).
+fn has_narrower_owner(method: Symbol) -> bool {
+    crate::sym_in!(method, "chomp" | "Rat" | "flat")
+}
+
 /// Whether `args` hold more than `most` positional ones.
 // Cost: O(1) unless there are more than `most` arguments; then O(a), a =
 // arguments.
@@ -159,7 +177,7 @@ fn has_extra(args: &[Value], most: usize) -> bool {
 /// rows take a number or a string only.
 // Cost: O(1).
 fn list_reader(method: Symbol) -> Option<&'static str> {
-    if crate::sym_in!(method, "chop" | "indent" | "head" | "rotate" | "base") {
+    if crate::sym_in!(method, "chop" | "indent" | "head" | "rotate" | "base" | "base-repeating" | "flat") {
         Some("Int")
     } else if crate::sym_in!(method, "round") {
         Some("Real")
@@ -171,6 +189,23 @@ fn list_reader(method: Symbol) -> Option<&'static str> {
     } else {
         None
     }
+}
+
+/// Whether `value` is a plain number or a list, which a `Str:D` parameter does
+/// not take. An allomorph and a mixin may be a `Str`.
+// Cost: O(1).
+pub(crate) fn is_number_or_list(value: &Value) -> bool {
+    let value = value.deref_container();
+    let value = value.descalarize();
+    is_list(value)
+        || matches!(
+            value.view(),
+            ValueView::Int(_)
+                | ValueView::BigInt(_)
+                | ValueView::Num(_)
+                | ValueView::Rat(..)
+                | ValueView::Bool(_)
+        )
 }
 
 /// Whether `value` is a collection, whose number is that of its elements.
@@ -194,7 +229,7 @@ pub(crate) fn is_list(value: &Value) -> bool {
 /// `Whatever`, a pair, a block or a routine. A `Regex` is what the text
 /// methods look for.
 // Cost: O(1).
-pub(super) fn has_no_text(value: &Value) -> bool {
+pub(crate) fn has_no_text(value: &Value) -> bool {
     match value.view() {
         ValueView::Whatever | ValueView::ValuePair(..) => true,
         // A named regex is a routine here too.
@@ -251,7 +286,7 @@ fn may_be_unreadable(method: Symbol, value: &Value) -> bool {
 
 /// Whether `value` is code, a class of its own aside.
 // Cost: O(1).
-fn is_code(value: &Value) -> bool {
+pub(crate) fn is_code(value: &Value) -> bool {
     matches!(
         value.view(),
         ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. }
@@ -323,11 +358,20 @@ pub(crate) fn regex_with_parameters_called_directly(
 fn reads_as_such(method: Symbol, value: &Value) -> bool {
     match value.view() {
         ValueView::Whatever => {
-            crate::sym_in!(method, "indent" | "head" | "tail" | "skip" | "pick" | "roll")
+            crate::sym_in!(method, "indent" | "head" | "tail" | "skip" | "pick" | "roll" | "flat" | "grab" | "grabpairs")
         }
         ValueView::ValuePair(..) => false,
-        _ => crate::sym_in!(method, "substr" | "head" | "tail" | "skip" | "pick"),
+        _ => crate::sym_in!(method, "substr" | "head" | "tail" | "skip" | "pick" | "grab" | "grabpairs"),
     }
+}
+
+/// Whether `value` is a list whose `AT-POS` reads an `Int` of any index.
+// Cost: O(1).
+fn is_listed(value: &Value) -> bool {
+    matches!(
+        value.view(),
+        ValueView::Array(..) | ValueView::Seq(_) | ValueView::Slip(_) | ValueView::LazyList(_)
+    )
 }
 
 /// Whether `value` is a `Set`, a `Bag` or a `Mix`, mutable or not.
@@ -359,7 +403,7 @@ pub(crate) fn may_be_callable(value: &Value) -> bool {
 
 /// The positional argument `at`, without the variable that holds it.
 // Cost: O(a), a = arguments.
-fn positional(args: &[Value], at: usize) -> Option<Cow<'_, Value>> {
+pub(super) fn positional(args: &[Value], at: usize) -> Option<Cow<'_, Value>> {
     let arg = args
         .iter()
         .filter(|arg| !matches!(arg.view(), ValueView::Pair(..)))
@@ -382,7 +426,7 @@ fn has_position(method: Symbol) -> bool {
 /// no `Int`. An endless count takes everything.
 // Cost: O(1).
 fn has_no_int(method: Symbol, number: f64) -> bool {
-    if crate::sym_in!(method, "rotate" | "skip" | "combinations" | "substr") {
+    if crate::sym_in!(method, "rotate" | "skip" | "combinations" | "substr" | "roots" | "base") {
         !number.is_finite()
     } else if crate::sym_in!(method, "tail" | "pick" | "roll") {
         number.is_nan() || number == f64::NEG_INFINITY
@@ -411,6 +455,8 @@ mod name_bits {
     pub(super) const UNDEFINED: u16 = 1 << 7;
     /// [`super::may_be_unreadable`] may hold.
     pub(super) const PICKY: u16 = 1 << 8;
+    /// [`super::has_narrower_owner`] holds.
+    pub(super) const NARROWED: u16 = 1 << 9;
 }
 
 // Cost: O(1) after the first call for a name.
@@ -432,6 +478,7 @@ fn name_bits_of(method: Symbol) -> u16 {
                     | Takes::Modulus
                     | Takes::TimeUnits
                     | Takes::Nothing
+                    | Takes::Levels
                     | Takes::NativeText
                     | Takes::Angle
             )
@@ -458,6 +505,7 @@ fn name_bits_of(method: Symbol) -> u16 {
                 has_position(method) || method == crate::sym!("substr"),
                 name_bits::SECOND,
             ),
+            (has_narrower_owner(method), name_bits::NARROWED),
         ] {
             if holds {
                 bits |= bit;
@@ -491,6 +539,9 @@ pub(super) fn may_refuse(method: Symbol, args: &[Value]) -> bool {
     if bits & name_bits::UNDEFINED != 0 && undefined_argument::has_type_object(args) {
         return true;
     }
+    if bits & name_bits::NARROWED != 0 && has_extra(args, 0) {
+        return true;
+    }
     let Some(first) = positional(args, 0) else {
         return false;
     };
@@ -514,15 +565,18 @@ pub(super) fn may_refuse(method: Symbol, args: &[Value]) -> bool {
     if bits & name_bits::STRICT == 0 {
         // `$text.substr(*-2)` is an ordinary call (#24882).
         return bits & name_bits::TAKES != 0 && has_no_text(&first) && !reads_as_such(method, &first)
+            // On a type object nothing else reads the text.
+            || crate::sym_in!(method, "combinations") && first.is_str_value()
             || bits & name_bits::LIST != 0 && is_list(&first)
             || bits & name_bits::SCALE != 0 && crate::runtime::utils::has_no_number(&first);
     }
     match takes(method) {
         Some(Takes::Code | Takes::Test) => !is_code(&first),
-        Some(Takes::Lookup | Takes::TimeUnits) => !may_be_callable(&first),
+        Some(Takes::Lookup) => !may_be_callable(&first),
         Some(Takes::Numbers(_)) => args.iter().any(|arg| !matches!(arg.view(), ValueView::Int(_))),
         Some(Takes::Modulus) => args.iter().any(|arg| !matches!(arg.view(), ValueView::Int(_))),
         Some(Takes::Integer) => !matches!(first.view(), ValueView::Int(_)),
+        Some(Takes::Levels) => true,
         Some(Takes::PropertyName | Takes::NativeText) => {
             !first.is_str_value() || has_extra(args, 1)
         }
@@ -559,6 +613,22 @@ impl Interpreter {
         if matches!(target.view(), ValueView::Nil | ValueView::Junction { .. }) {
             return None;
         }
+        if has_narrower_owner(method)
+            && (crate::value::types::is_plain_allomorph(target)
+                || matches!(target.view(), ValueView::Instance { class_name, .. }
+                    if crate::sym_in!(class_name, "Duration" | "Instant")))
+        {
+            let name = crate::value::types::what_type_name(target);
+            return super::type_object_refusal::core_arity_refusal(&name, method.as_str(), args);
+        }
+        if method == crate::sym!("flat")
+            && positional(args, 0).is_some()
+            && (matches!(target.view(), ValueView::Capture { .. }) || Self::is_buf_value(target))
+        {
+            return Some(super::methods_signature_errors::builtin_method_no_match(
+                target, "flat", args,
+            ));
+        }
         if most_positionals(method).is_some_and(|most| has_extra(args, most))
             && !self.type_matches_value("Supply", target)
         {
@@ -586,8 +656,13 @@ impl Interpreter {
         if takes == Takes::Closures {
             return self.tree_refusal(target, args);
         }
-        if let ValueView::Package(name) = target.view() {
-            return self.sampling_type_refusal(name, method, &first);
+        if let ValueView::Package(name) = target.view()
+            && !crate::sym_in!(
+                method,
+                "reduce" | "produce" | "deepmap" | "duckmap" | "nodemap" | "flatmap" | "classify" | "categorize"
+            )
+        {
+            return self.type_object_argument_refusal(target, name, method, args);
         }
         // `Set` is no `Cool`, and a class of the program answers for itself.
         if !builtin_type_declares(target, method.as_str()) {
@@ -601,6 +676,8 @@ impl Interpreter {
         }
         if let ValueView::Num(count) = first.view()
             && has_no_int(method, count)
+            // No other number has a `base` for a `Num`.
+            && (!crate::sym_in!(method, "base") || self.type_matches_value("Int", target))
         {
             // Nothing to turn, to skip or to take, so the count is not read.
             let empty = target
@@ -657,7 +734,9 @@ impl Interpreter {
                 .type_matches_value("Callable", &first))
             .then(|| super::methods_collection_ops::sort::sort_no_match(target, args)),
             Takes::Code => (!self.type_matches_value("Callable", &first)).then(no_candidate),
-            Takes::Integer => (!self.type_matches_value("Int", &first)).then(no_candidate),
+            Takes::Integer => (matches!(first.view(), ValueView::Package(_))
+                || !self.type_matches_value("Int", &first))
+            .then(no_candidate),
             Takes::TimeUnits if !self.type_matches_value("Dateish", target) => None,
             Takes::TimeUnits => match first.view() {
                 ValueView::Array(units, _) => units
@@ -667,9 +746,27 @@ impl Interpreter {
                         let unit = unit.to_string_value();
                         RuntimeError::new(format!("Can not use a {unit} as a time unit"))
                     }),
+                // The first element is asked for its own first.
+                _ if first.is_range() => {
+                    let unit = self.pull_source_element(&first, 0).ok()??;
+                    Some(RuntimeError::new(format!(
+                        "This type ({}) does not support positional operations",
+                        crate::value::what_type_name(&unit)
+                    )))
+                }
                 _ => (!self.type_matches_value("Positional", &first)).then(no_candidate),
             },
             Takes::Nothing => Some(no_candidate()),
+            Takes::Levels
+                if ["Blob", "Capture"].iter().any(|kind| self.type_matches_value(kind, target)) =>
+            {
+                Some(no_candidate())
+            }
+            Takes::Levels if crate::vm::vm_shaped_bounds::is_native_array(target) => {
+                use crate::runtime::types::arity_message::too_many_positionals;
+                let got = args.iter().filter(|arg| !arg.is_string_pair_value()).count() + 1;
+                Some(RuntimeError::new(too_many_positionals(1, 1, got)))
+            }
             // `Metamodel::ClassHOW.can` takes the type before the name.
             Takes::NativeText if positional(args, 1).is_some() => None,
             Takes::NativeText => (!self.type_matches_value("Str", &first)).then(|| {
@@ -769,10 +866,16 @@ impl Interpreter {
                     })
                 };
                 let smiley = if undefined { 'U' } else { 'D' };
+                // `categorize` adds the list of its invocant.
+                let added = if crate::sym_in!(method, "categorize") {
+                    "List:D".to_string()
+                } else {
+                    let undefined = matches!(target.view(), ValueView::Package(_));
+                    format!("{}:{}", type_of(target), if undefined { 'U' } else { 'D' })
+                };
                 let profile = format!(
-                    "{}:{smiley}, {}:D, :as({})",
+                    "{}:{smiley}, {added}, :as({})",
                     type_of(&first),
-                    type_of(target),
                     named("as").as_deref().unwrap_or("Callable"),
                 );
                 let into = named("into");
@@ -799,7 +902,7 @@ impl Interpreter {
             Takes::Angle => Some(no_coercion("Numeric")),
             Takes::Text => Some(no_candidate()),
             // An `IO::Path` reads its file first.
-            Takes::TextOf(..) if self.type_matches_value("IO::Path", target) => None,
+            Takes::TextOf("split", _) if self.type_matches_value("IO::Path", target) => None,
             Takes::TextOf(inner, "") => {
                 let text = Value::str_from("");
                 let is_text = self.type_matches_value("Str", target);
@@ -827,15 +930,33 @@ impl Interpreter {
                 Some(no_coercion("Numeric"))
             }
             Takes::Scale
-                if !self.type_matches_value("Numeric", target)
+                if !self.type_matches_value("Cool", target)
                     && !self.type_matches_value("Iterable", target) =>
             {
                 None
             }
-            // `Blob` and `Seq` have a `join` that takes anything.
+            // These have a `join` that takes anything.
             Takes::Parameter("$separator", _)
                 if matches!(target.view(), ValueView::Seq(_))
+                    || crate::vm::vm_shaped_bounds::is_native_array(target)
                     || self.type_matches_value("Blob", target) =>
+            {
+                None
+            }
+            // Every other value has an `AT-POS` that says what it takes.
+            Takes::Coerced(_)
+                if crate::sym_in!(method, "AT-POS") && !is_listed(target) =>
+            {
+                None
+            }
+            Takes::Levels => Some(no_coercion("Numeric")),
+            // An immutable one gives nothing away, whatever the count.
+            Takes::Coerced(_)
+                if crate::sym_in!(method, "grab" | "grabpairs")
+                    && !matches!(
+                        target.view(),
+                        ValueView::Set(_, true) | ValueView::Bag(_, true) | ValueView::Mix(_, true)
+                    ) =>
             {
                 None
             }
@@ -853,67 +974,6 @@ impl Interpreter {
             Takes::Parameter(name, wanted) => {
                 Some(self.typecheck_binding_parameter_failure(name, wanted, &first))
             }
-        }
-    }
-
-    /// The error of `Bool.pick(/x/)` and `Bool.roll({ 1 })`, and of the same
-    /// on an enum. Every other type object answers in its own way.
-    // Cost: O(1) probes, then the message's length.
-    fn sampling_type_refusal(
-        &self,
-        type_name: Symbol,
-        method: Symbol,
-        count: &Value,
-    ) -> Option<RuntimeError> {
-        if !crate::sym_in!(method, "pick" | "roll")
-            || !(type_name == crate::sym!("Bool")
-                || self.types.registry().enum_types.contains_key(type_name.as_str()))
-        {
-            return None;
-        }
-        let is_regex = Interpreter::is_regex_like_value(count);
-        if crate::sym_in!(method, "pick") {
-            return is_regex.then(|| regex_called_directly(&[Value::int(0)]));
-        }
-        (is_regex || is_code(count)).then(|| builtin_method_no_match(count, "Numeric", &[]))
-    }
-
-    /// The error of `$target.tree(|args)`: a closure is called with each
-    /// level of the list, and what follows it goes to the `tree` of the
-    /// elements, which takes no other two arguments.
-    // Cost: O(a) type checks and the first element, a = arguments.
-    fn tree_refusal(&mut self, target: &Value, args: &[Value]) -> Option<RuntimeError> {
-        let args: Vec<Value> = args
-            .iter()
-            .filter(|arg| !matches!(arg.view(), ValueView::Pair(..)))
-            .map(|arg| arg.deref_container().descalarize().clone())
-            .collect();
-        let mut target = target.clone();
-        let mut left = args.as_slice();
-        loop {
-            let refused = match left {
-                [] => false,
-                _ if matches!(target.view(), ValueView::Package(_)) => true,
-                [level] => matches!(level.view(), ValueView::ValuePair(..)),
-                [level, ..] => !self.type_matches_value("Callable", level),
-            };
-            if refused {
-                return Some(builtin_method_no_match(&target, "tree", left));
-            }
-            if left.len() < 2 {
-                return None;
-            }
-            target = match target.view() {
-                ValueView::Array(items, _) => items.first()?.deref_container().descalarize().clone(),
-                ValueView::Hash(_) => crate::runtime::utils::value_to_list(&target)
-                    .into_iter()
-                    .next()?,
-                _ if target.is_range() => crate::runtime::utils::value_to_list(&target)
-                    .into_iter()
-                    .next()?,
-                _ => return None,
-            };
-            left = &left[1..];
         }
     }
 
@@ -939,7 +999,7 @@ impl Interpreter {
         };
         let list = arg.deref_container().descalarize().clone();
         // A `Set` is no `Cool`, which these take.
-        let cool_only = reader == "Str" || crate::sym_in!(method, "rotate" | "base");
+        let cool_only = reader == "Str" || crate::sym_in!(method, "rotate" | "base" | "base-repeating");
         if !is_list(&list) || cool_only && is_quant_hash(&list) {
             return Ok(None);
         }

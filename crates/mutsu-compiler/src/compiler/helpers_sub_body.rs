@@ -507,6 +507,7 @@ impl Compiler {
                 end: 0,
                 is_bare_block: false,
                 decont_result: !(is_rw || is_raw || crate::opcode::body_uses_return_rw(body)),
+                routine_body: true,
             });
             // PRE phasers (forward order, before ENTER)
             sub_compiler.in_routine_entry_phaser = true;
@@ -514,7 +515,7 @@ impl Compiler {
             sub_compiler.code.patch_block_pre_end(idx);
             let mut body_main: Vec<Stmt> = Vec::new();
             // Collect all ENTER phaser bodies for potential value production
-            let mut enter_bodies: Vec<(Vec<Stmt>, bool)> = Vec::new();
+            let mut enter_bodies: Vec<(Vec<Stmt>, bool, u32)> = Vec::new();
             // The routine's plain declarations exist before its ENTER phasers
             // run, so a phaser may assign them (`is_enter_hoistable_decl`).
             let routine_has_enter = body.iter().any(|s| {
@@ -539,9 +540,11 @@ impl Compiler {
                         kind: PhaserKind::Enter,
                         body: enter_body,
                         bare,
+                        spans,
                         ..
                     } => {
-                        enter_bodies.push((enter_body.clone(), *bare));
+                        let at = Self::phaser_block_start(spans.as_deref());
+                        enter_bodies.push((enter_body.clone(), *bare, at));
                     }
                     Stmt::Phaser {
                         kind:
@@ -570,9 +573,9 @@ impl Compiler {
                     ..
                 })
             ) && !sink_last_expr;
-            for (i, (enter_body, bare)) in enter_bodies.iter().enumerate() {
+            for (i, (enter_body, bare, at)) in enter_bodies.iter().enumerate() {
                 let is_last_enter = i == enter_bodies.len() - 1;
-                let enter_body = &sub_compiler.mark_phaser_state(enter_body, *bare, false);
+                let enter_body = &sub_compiler.mark_phaser_state(enter_body, *bare, false, *at);
                 if is_last_enter && last_is_enter {
                     sub_compiler.compile_phaser_body_value(enter_body, *bare);
                     sub_compiler.code.emit(OpCode::PushEnterResult);
@@ -796,6 +799,7 @@ impl Compiler {
             return_fast_type: None,
             return_smiley: None,
             return_definite_const: None,
+            block_phasers: crate::ast::block_phaser_stmts(body),
             // The declaring package, matching the package component of this
             // function's `compiled_fns` key (built from `key_package` above).
             package: key_package,
@@ -1007,8 +1011,7 @@ impl Compiler {
             param_defs.len(),
             cf.trir.is_some().then_some((key, fingerprint)),
         );
-        let native_return = (!multi).then_some(cf.return_type.as_deref()).flatten();
-        self.note_native_return(name, native_return);
+        self.note_native_return(name, cf.return_type.as_deref(), multi);
         self.compiled_functions.insert(key, cf);
         Some(key)
     }
@@ -1049,6 +1052,7 @@ impl Compiler {
                 _ => {
                     Self::assigns_to_variable_element(expr)
                         || Self::assigns_to_container(expr)
+                        || Self::is_element_method_call(expr)
                         || matches!(expr, Expr::Try { .. } | Expr::DoBlock { label: None, .. })
                         || self.is_container_choice(expr)
                         || self.sigilless_local_container_name(expr).is_some()
@@ -1262,6 +1266,29 @@ impl Compiler {
         self.rw_tail_branch = false;
     }
 
+    /// Whether the last statement of a routine declares a named routine or
+    /// regex, which is then what the routine answers. A `sub` in the body of a
+    /// `sub` is left to the call (`Interpreter::trailing_sub_decl_value`).
+    // Cost: O(1).
+    fn tail_is_its_routine(&self, stmt: &Stmt) -> bool {
+        match stmt {
+            Stmt::SubDecl {
+                name,
+                name_expr: None,
+                ..
+            } => self.is_method_body && !name.is_empty(),
+            Stmt::MethodDecl {
+                name,
+                name_expr: None,
+                is_my,
+                is_submethod,
+                ..
+            } => (*is_my || *is_submethod) && !name.is_empty(),
+            Stmt::TokenDecl { name, .. } | Stmt::RuleDecl { name, .. } => !name.is_empty(),
+            _ => false,
+        }
+    }
+
     fn compile_routine_body_stmts(
         sub_compiler: &mut Compiler,
         body: &[Stmt],
@@ -1394,9 +1421,8 @@ impl Compiler {
                     // whether the frame keeps or restores its own `let` saves
                     // (#7646), so it must not fall through to the valueless
                     // default.
-                    Stmt::Let { name, .. } => {
-                        let name = name.clone();
-                        sub_compiler.compile_let_stmt_as_value(stmt, &name);
+                    Stmt::Let { .. } | Stmt::TempMethodAssign { .. } => {
+                        sub_compiler.compile_let_stmt_as_value(stmt);
                         continue;
                     }
                     Stmt::Say(_)
@@ -1405,6 +1431,10 @@ impl Compiler {
                     | Stmt::Note(_)
                     | Stmt::Take(..) => {
                         sub_compiler.compile_tail_builtin_value(stmt);
+                        continue;
+                    }
+                    s if sub_compiler.tail_is_its_routine(s) => {
+                        sub_compiler.with_escape(true, |c| c.compile_expr_do_stmt(s));
                         continue;
                     }
                     _ => {}
@@ -1776,6 +1806,9 @@ impl Compiler {
         let own_match_var = is_block
             .then(|| sub_compiler.emit_own_match_var(body))
             .flatten();
+        if !is_routine {
+            sub_compiler.box_copied_params(param_defs.iter(), body);
+        }
         // A `sub` declared in a *block* is lexical to it. A statement-level block
         // gets that from `BlockScope`; a block compiled as a callable has no such
         // boundary, so bracket the body with a routine-registry save/restore.
@@ -1849,6 +1882,7 @@ impl Compiler {
                 end: 0,
                 is_bare_block: false,
                 decont_result: false,
+                routine_body: is_routine,
             });
             sub_compiler.in_routine_entry_phaser = is_routine;
             Self::compile_pre_phasers(&mut sub_compiler, body);
@@ -1891,10 +1925,12 @@ impl Compiler {
                     kind: PhaserKind::Enter,
                     body: ph_body,
                     bare,
+                    spans,
                     ..
                 } = stmt
                 {
-                    let ph_body = &sub_compiler.mark_phaser_state(ph_body, *bare, false);
+                    let at = Self::phaser_block_start(spans.as_deref());
+                    let ph_body = &sub_compiler.mark_phaser_state(ph_body, *bare, false, at);
                     if last_is_enter && i == enter_last_idx {
                         sub_compiler.compile_phaser_body_value(ph_body, *bare);
                         sub_compiler.code.emit(OpCode::PushEnterResult);
@@ -2006,6 +2042,10 @@ impl Compiler {
                 if is_value && sub_compiler.compile_type_decl_value(stmt) {
                     continue;
                 }
+                if is_value && sub_compiler.tail_is_its_routine(stmt) {
+                    sub_compiler.with_escape(true, |c| c.compile_expr_do_stmt(stmt));
+                    continue;
+                }
                 if is_value && let Stmt::Assign { name, .. } = stmt {
                     sub_compiler.compile_stmt(stmt);
                     sub_compiler.emit_tail_var_stmt_value(stmt, name, true);
@@ -2013,9 +2053,8 @@ impl Compiler {
                 }
                 // `let`/`temp` is an assignment too — see the twin arm in
                 // `compile_routine_body_stmts` (#7646).
-                if is_value && let Stmt::Let { name, .. } = stmt {
-                    let name = name.clone();
-                    sub_compiler.compile_let_stmt_as_value(stmt, &name);
+                if is_value && matches!(stmt, Stmt::Let { .. } | Stmt::TempMethodAssign { .. }) {
+                    sub_compiler.compile_let_stmt_as_value(stmt);
                     continue;
                 }
                 sub_compiler.compile_routine_stmt(stmt, is_value);
@@ -2117,6 +2156,10 @@ impl Compiler {
                             continue;
                         }
                         s if sub_compiler.compile_type_decl_value(s) => continue,
+                        s if sub_compiler.tail_is_its_routine(s) => {
+                            sub_compiler.with_escape(true, |c| c.compile_expr_do_stmt(s));
+                            continue;
+                        }
                         Stmt::Assign { name, .. } => {
                             sub_compiler.compile_stmt(stmt);
                             sub_compiler.emit_tail_var_stmt_value(stmt, name, true);
@@ -2124,9 +2167,8 @@ impl Compiler {
                         }
                         // `let`/`temp` is an assignment too — see the twin arm
                         // in `compile_routine_body_stmts` (#7646).
-                        Stmt::Let { name, .. } => {
-                            let name = name.clone();
-                            sub_compiler.compile_let_stmt_as_value(stmt, &name);
+                        Stmt::Let { .. } | Stmt::TempMethodAssign { .. } => {
+                            sub_compiler.compile_let_stmt_as_value(stmt);
                             continue;
                         }
                         Stmt::Say(_)

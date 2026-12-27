@@ -432,8 +432,10 @@ impl Interpreter {
     /// dispatch: a class with its own `sum` or its own elements answers itself.
     // Cost: O(1); O(t) for a string of t bytes.
     fn is_lone_dispatched_addend(&mut self, value: &Value) -> bool {
-        // A `Channel` is the list of what it receives.
-        if !list_aggregate::is_dispatched_addend(value)
+        // A `Channel` is the list of what it receives, a `Match` that of its
+        // positional captures.
+        if value.is_match_instance()
+            || !list_aggregate::is_dispatched_addend(value)
             || matches!(value.view(), ValueView::Channel(_))
         {
             return false;
@@ -517,6 +519,9 @@ impl Interpreter {
             let item = &element.deref_container();
             let named;
             let item = if item.is_package_value() {
+                // As in `$total + $item`: a numeric type object throws.
+                Self::unhandled_failure_error(&total)?;
+                self.check_numeric_operand_pair(&total, item, "Numeric")?;
                 let name = match element.view() {
                     ValueView::ContainerRef(cell) => {
                         cell.descriptor_name().map(|name| name.resolve())

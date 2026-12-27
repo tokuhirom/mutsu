@@ -1959,6 +1959,12 @@ impl Interpreter {
                             Err(e) => native_err = Some(e),
                         }
                     }
+                    if let Some(held) = self
+                        .types
+                        .native_value_in_object(&resolved_constraint, &val)
+                    {
+                        val = held;
+                    }
                     if self
                         .types
                         .native_int_binding_type(&resolved_constraint)
@@ -3083,7 +3089,7 @@ impl Interpreter {
 /// The capture of an `.^add_method` closure literal is the whole scope it was
 /// written in, so installing every entry on every call cost the size of that
 /// scope twice, once to insert and once more to merge back.
-/// Internal `__mutsu_*` keys are always installed.
+/// Internal `__mutsu_*` keys are always installed; a parameter's name never.
 // Cost: O(p) for the signature test, p = parameters; the name test is O(1)
 // after the chunk's first call (see `mentions_name_memo`).
 fn captured_name_reachable(
@@ -3091,9 +3097,10 @@ fn captured_name_reachable(
     method_def: &crate::runtime::MethodDef,
     sym: Symbol,
 ) -> bool {
-    cc.mentions_name_memo(sym) != Some(false)
+    (cc.mentions_name_memo(sym) != Some(false)
         || sym.starts_with("__mutsu_")
-        || !signature_reads_only_builtins(method_def)
+        || !signature_reads_only_builtins(method_def))
+        && !method_def.param_syms().contains(&sym)
 }
 
 /// Whether binding `method_def`'s signature reads nothing from the method's

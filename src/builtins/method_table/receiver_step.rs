@@ -722,6 +722,16 @@ pub(crate) fn mixin_step(target: &Value, method_sym: Symbol) -> Option<MixinStep
             return Some(MixinStep::Answer(Ok(Value::str(text))));
         }
     }
+    // A `Rat` with anything mixed in writes its fraction (`(1.5 but 3).raku`
+    // is `<3/2>`); a role may declare its own `raku`.
+    if method == "raku"
+        && !has_role()
+        && matches!(inner.view(), ValueView::Rat(..))
+        && crate::value::types::allomorph_type_name(inner, mixins).is_none()
+        && let Some(text) = super::gist_str::raku_of_str(inner, "")
+    {
+        return Some(MixinStep::Answer(Ok(Value::str(text))));
+    }
     // An allomorph's `wordcase` reads the Str part but keeps the allomorph
     // type; its other string methods are `Str`'s and `Cool`'s rows on the Str
     // part (§9.101).
@@ -827,6 +837,21 @@ pub(crate) fn mixin_step(target: &Value, method_sym: Symbol) -> Option<MixinStep
         };
         if let Some(rendered) = rendered {
             return Some(MixinStep::Answer(Ok(Value::str(rendered))));
+        }
+        // So does a `Map` (`Map+{R}.new((a => 1))`), whose `.raku` may need the
+        // interpreter (`dispatch_mixin_method_call`).
+        if method == "raku" && crate::runtime::Interpreter::is_map(inner) {
+            return Some(MixinStep::Decline);
+        }
+        if crate::runtime::Interpreter::is_map(inner)
+            && let Some(Ok(text)) =
+                crate::builtins::methods_0arg::native_method_0arg(inner, method_sym)
+            && let Some(rest) = text.to_string_value().strip_prefix("Map")
+        {
+            let suffix = crate::value::role_mixin_suffix(mixins).unwrap_or_default();
+            return Some(MixinStep::Answer(Ok(Value::str(format!(
+                "Map{suffix}{rest}"
+            )))));
         }
     }
     // A type object (`Any but role Meows {...}`) names its composed type in

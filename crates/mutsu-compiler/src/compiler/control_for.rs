@@ -255,8 +255,18 @@ impl Compiler {
     }
 
     /// [`Self::compile_for_construct`] with the block's parameters known.
-    // Cost: that of the body.
+    // Cost: that of the body, twice where `for_own_map` applies.
     fn compile_for_parts(&mut self, parts: ForParts<'_>) {
+        if self.loop_may_call_own_map(&parts) {
+            self.compile_for_or_own_map(parts, Self::compile_for_loop);
+        } else {
+            self.compile_for_loop(parts);
+        }
+    }
+
+    /// [`Self::compile_for_parts`] as a loop of this frame.
+    // Cost: that of the body.
+    pub(super) fn compile_for_loop(&mut self, parts: ForParts<'_>) {
         let rewritten;
         let parts = if parts.is_statement_modifier
             && let Some(body) = self.hoist_feed_body(parts.body)
@@ -397,8 +407,13 @@ impl Compiler {
         // `collect` is exactly "this caller wants the body's trailing value", which is
         // what decides whether the phaser lowering must preserve it across appended
         // NEXT/LEAVE bodies.
-        let (pre_stmts, loop_body, post_stmts) =
-            self.expand_loop_phasers(body, label.as_deref(), collect, last_params, owns_topic);
+        let (pre_stmts, loop_body, post_stmts) = self.expand_loop_phasers(
+            body,
+            label.as_deref(),
+            collect,
+            last_params,
+            super::helpers_phasers::PhasedLoop::For { owns_topic },
+        );
         for s in &pre_stmts {
             self.compile_stmt_of_sunk_block(s);
         }
@@ -434,7 +449,22 @@ impl Compiler {
         let bind_stmts = if multi_slot_params {
             Vec::new()
         } else {
-            Self::build_for_bind_stmts(param, param_def, param_idx, params, params_def, rw_block)
+            let bare_items = params_def.iter().any(|def| def.slurpy)
+                && self.receiver_provably_yields_bare_items(iterable);
+            let mut slurpies = Vec::new();
+            if bare_items {
+                slurpies.extend_from_slice(params_def);
+                crate::ast::slurpy_elems::mark_exposed_slurpies(&mut slurpies, &loop_body);
+            }
+            Self::build_for_bind_stmts(
+                param,
+                param_def,
+                param_idx,
+                params,
+                if bare_items { &slurpies } else { params_def },
+                rw_block,
+                bare_items,
+            )
         };
 
         // A sigilless raw binding (`-> \v`) aliases the source element directly;
@@ -676,6 +706,25 @@ impl Compiler {
             self.compile_expr(iterable.peel_parens());
             self.emit_wrap_var_ref(&name);
             self.code.emit(OpCode::ForElementSource(None));
+        } else if (has_raw
+            || has_rw && !has_copy
+            || param.is_none()
+                && params.is_empty()
+                && !super::for_topic_alias::topic_alias_unobservable(body))
+            && Self::itemized_operand(iterable.peel_parens()).is_some()
+        {
+            // `for $(5) -> \x { x = 6 }`.
+            let item = iterable.peel_parens();
+            if let Some(source) =
+                Self::itemized_container_source(item).filter(|s| self.is_element_loop_source(s))
+            {
+                self.compile_element_reference(source);
+                self.code.emit(OpCode::ItemizeContainer);
+            } else {
+                self.compile_expr(item);
+                self.emit_item_container();
+            }
+            self.code.emit(OpCode::ForElementSource(None));
         } else if (param.is_none() && params.is_empty() || (has_rw || has_raw) && !has_copy)
             && Self::is_choice_topic(iterable)
         {
@@ -805,6 +854,11 @@ impl Compiler {
             }
         }
         self.suppress_list_var_alias = saved_suppress;
+        // `$p` that holds an Array without a Scalar (`Positional $p`,
+        // `my $p := @a`) hands out the elements of the Array, as `@$p` does.
+        let bare_scalar = !synthetic_scalar_wrap
+            && matches!(iterable.peel_parens(), Expr::Var(name)
+                if name.starts_with(|c: char| c.is_alphabetic()));
         // The topic of `for @a.kv { }`, or the one parameter of
         // `for @a.kv -> \v { }`, is an index or an element, by turns: the items
         // are not the source's, one for one, and an element is its container.
@@ -819,7 +873,17 @@ impl Compiler {
             let source_name = self
                 .placeholder_name_for(&source_name)
                 .unwrap_or(source_name);
-            let source_slot = self.local_map.get(source_name.as_str()).copied();
+            // The writes reach the elements; none is owed to `$p` itself.
+            let source_slot = self
+                .local_map
+                .get(source_name.as_str())
+                .copied()
+                .filter(|_| !bare_scalar);
+            let source_name = if bare_scalar {
+                format!("${source_name}")
+            } else {
+                source_name
+            };
             let source_idx = self.variable_name_constant(&source_name);
             if Self::for_iterable_is_reversed(iterable) {
                 self.code
@@ -945,6 +1009,12 @@ impl Compiler {
         // The loop parameter rebinds the name's slot, so a call argument
         // naming it is no longer the routine's readonly parameter (#13782).
         for name in param.iter().chain(params.iter()) {
+            // Nor is the slot a readonly term's alone (`my \x = 1` in an
+            // earlier block): a sigilless parameter may name a container.
+            if name.starts_with('\\') {
+                let slot = self.local_map.get(name.as_str()).copied();
+                self.note_other_term_binding(slot);
+            }
             self.readonly_scalar_params.remove(name.as_str());
         }
         // A readonly single `-> $p` parameter has no container of its own: a
@@ -1164,17 +1234,22 @@ impl Compiler {
             .iter()
             .map(|p| self.local_map.get(p.as_str()).copied())
             .collect();
-        // When the block parameter has a type constraint other than Mu or
-        // Junction, junction items are autothreaded (expanded into their
-        // eigenstates).
-        let autothread_junctions = match param_def.as_ref() {
-            Some(def) => match def.type_constraint.as_deref() {
-                None | Some("Mu") | Some("Junction") => false,
-                Some(_) => true,
-            },
-            // No param_def means default (Mu) — no autothreading.
-            None => false,
+        // A parameter with a type other than Mu or Junction takes no Junction:
+        // the loop runs such a turn once for each eigenstate. `@r` and `%r`
+        // ask for a role that no Junction does.
+        let refuses_junction = |def: &crate::ast::ParamDef| match def.type_constraint.as_deref() {
+            _ if def.is_variadic() => false,
+            None => def.name.starts_with(['@', '%']),
+            Some("Mu") | Some("Junction") => false,
+            Some(_) => true,
         };
+        let autothread_params = param_def
+            .iter()
+            .chain(params_def.iter().filter(|_| param_def.is_none()))
+            .take(u32::BITS as usize)
+            .enumerate()
+            .filter(|(_, def)| refuses_junction(def))
+            .fold(0, |mask, (at, _)| mask | 1 << at);
         // A multi-parameter loop's batch reaches its parameter binds (the body
         // prefix built by `build_for_bind_stmts`) through a local slot, not
         // the env (`ForLoopSpec::chunk_local`). A `race`/`hyper` loop runs the
@@ -1227,7 +1302,7 @@ impl Compiler {
                 kv_mode,
                 source_var_names,
                 source_var_locals,
-                autothread_junctions,
+                autothread_params,
                 fatal_items: !collect
                     && self.loop_fatalizes_items(body)
                     && params.is_empty()
@@ -1251,6 +1326,17 @@ impl Compiler {
                             .get(i)
                             .is_some_and(|def| def.traits.iter().any(|t| t == "copy"))
                     })
+                    .collect(),
+                copy_param_types: param_def
+                    .iter()
+                    .chain(params_def)
+                    .filter(|def| {
+                        !def.sigilless
+                            && !def.is_variadic()
+                            && !def.name.starts_with(['@', '%', '&'])
+                            && def.traits.iter().any(|t| t == "copy")
+                    })
+                    .map(|def| (def.name.clone(), def.type_constraint.clone()))
                     .collect(),
                 multi_param_declared_rw: {
                     // The parser folds "some parameter says `is rw`" into
@@ -1284,7 +1370,9 @@ impl Compiler {
                     .collect(),
                 loop_var_wraps_element: Self::for_iterable_wraps_pair(iterable),
                 values_mode: Self::for_iterable_is_values_alias(iterable),
-                scalar_list_source: Self::for_iterable_is_scalar_list_source(iterable),
+                // An `is raw` `$p` bound to a Scalar is the one item.
+                scalar_list_source: bare_scalar && may_write_items
+                    || Self::for_iterable_is_scalar_list_source(iterable),
                 single_array_source: Self::for_single_array_source(iterable),
                 single_array_source_local: self
                     .for_single_array_source_local(&Self::for_single_array_source(iterable)),
@@ -1292,7 +1380,8 @@ impl Compiler {
                 // The one item of `for $s` is the Scalar, whatever it holds.
                 source_items_are_bare: !synthetic_scalar_wrap
                     && self.receiver_provably_yields_bare_items(iterable)
-                    || self.is_readonly_scalar_iterable(iterable),
+                    // A bare `$p` hands out the elements of what it holds.
+                    || synthetic_scalar_wrap && self.is_readonly_scalar_iterable(iterable),
                 source_has_bare_items: Self::list_literal_has_bare_items(iterable)
                     || has_rw && !has_copy && Self::choice_has_bare_operand(iterable)
                     || self.is_element_loop_source(iterable)
@@ -1370,9 +1459,39 @@ impl Compiler {
             .cloned()
             .collect();
         self.push_local_scope();
+        let bind_start = self.code.ops.len();
         for s in &bind_prefix {
             self.compile_stmt(s);
         }
+        // The body may bind a typed writable parameter again, to a value of
+        // its type. Any other parameter hides a routine's of the same name.
+        let outer_rebindable = self.rebindable_typed_params.clone();
+        for def in param_def.iter().chain(params_def) {
+            let writable = has_rw || def.traits.iter().any(|t| t == "copy" || t == "rw");
+            match def.type_constraint.clone().filter(|_| writable) {
+                Some(ty) => {
+                    let slot = self.local_map.get(&def.name).copied();
+                    self.rebindable_typed_params
+                        .insert(def.name.clone(), (ty, slot))
+                }
+                None => self.rebindable_typed_params.remove(&def.name),
+            };
+        }
+        // `-> Int $x is copy`: the loop registers the container's type
+        // (`ForLoopSpec::copy_param_types`), so a store has to look it up. An
+        // untyped one only settles that a typed variable of the name outside
+        // the loop does not speak for it.
+        for def in param_def.iter().chain(params_def) {
+            if def.traits.iter().any(|t| t == "copy") {
+                if def.type_constraint.is_some() {
+                    self.code.poison_declared_constraint(&def.name);
+                    self.keep_registered_type(bind_start, &def.name);
+                } else {
+                    self.code.note_untyped_declaration(&def.name);
+                }
+            }
+        }
+        self.box_copied_params(param_def.iter().chain(params_def), &loop_body);
         // The bind statements declare the parameters untyped (their type
         // travels in `ForLoopSpec`), which drops each name's `local_types`
         // entry (#21120); the body still reads a typed parameter as typed.
@@ -1473,6 +1592,12 @@ impl Compiler {
         // closure's `&?BLOCK` (a loop inside `start { }` or a block) nor a
         // `CATCH` region in the body changes what it names (#20449). Nested
         // closures compile with their own compiler and keep their own.
+        let own_names = if is_statement_modifier && !Self::loop_body_is_sole_block(&loop_body) {
+            super::body_scans::own_level_names(&loop_body)
+        } else {
+            Default::default()
+        };
+        let around_names = std::mem::replace(&mut self.modified_statement_names, own_names);
         let block_magic_shadowed =
             block_callable_local.map(|slot| self.local_map.insert("&?BLOCK".to_string(), slot));
         if collect {
@@ -1505,6 +1630,7 @@ impl Compiler {
             self.compile_scope_restored_loop_body(&loop_body, body, is_statement_modifier);
             self.for_modifier_call = false;
         }
+        self.modified_statement_names = around_names;
         match block_magic_shadowed {
             Some(Some(previous)) => {
                 self.local_map.insert("&?BLOCK".to_string(), previous);
@@ -1517,6 +1643,7 @@ impl Compiler {
         if let Some(p) = &readonly_loop_param {
             self.readonly_scalar_params.remove(p.as_str());
         }
+        self.rebindable_typed_params = outer_rebindable;
         for (name, old) in loop_param_types {
             if let Some(old) = old {
                 self.local_types.insert(name, old);

@@ -160,7 +160,9 @@ impl Compiler {
                 args,
                 modifier: None,
                 ..
-            } if args.is_empty() && self.return_rw_container_name(arg).is_none() => {
+            } if (args.is_empty() || Self::is_element_method_call(arg))
+                && self.return_rw_container_name(arg).is_none() =>
+            {
                 self.compile_expr(arg);
                 self.mark_trailing_method_call_as_accessor_ref();
             }
@@ -1306,6 +1308,13 @@ impl Compiler {
         if !Self::may_hand_out_container(arg) {
             return;
         }
+        // The marker runs with the arguments of the call it precedes above the
+        // callee (`f(@a.ASSIGN-POS(0, 6))`).
+        let stack_offset = stack_offset
+            + match arg.peel_parens() {
+                Expr::MethodCall { args, .. } => args.len() as u32,
+                _ => 0,
+            };
         // No named argument has this shape, so it follows a `|slip`.
         let positional = positional.unwrap_or(crate::opcode::RWARG_POSITIONAL_UNKNOWN);
         self.insert_accessor_ref_marker(OpCode::MarkRwArgRefContextCallee(Box::new(
@@ -1658,7 +1667,8 @@ impl Compiler {
     }
 
     /// The shape half of [`Self::may_hand_out_container`]: an argument-less
-    /// method call or an attribute.
+    /// method call, an attribute, or a call that stores an element and answers
+    /// its container (`@a.ASSIGN-POS(0, 6)`).
     // Cost: O(1), nested parentheses aside.
     pub(super) fn is_accessor_shaped_arg(arg: &Expr) -> bool {
         matches!(
@@ -1669,7 +1679,29 @@ impl Compiler {
                 quoted: false,
                 ..
             } if args.is_empty()
+                || args.len() == 2 && Self::is_element_method_call(arg)
         ) || matches!(arg.peel_parens(), Expr::Var(name) if crate::value::attr_twigil_base(name).is_some())
+    }
+
+    /// Whether `expr` calls one of the methods that answer the container of an
+    /// element: `@a.AT-POS(0)`, `%h.ASSIGN-KEY("a", 6)`.
+    // Cost: O(1), nested parentheses aside.
+    pub(super) fn is_element_method_call(expr: &Expr) -> bool {
+        let Expr::MethodCall {
+            name,
+            args,
+            modifier: None,
+            quoted: false,
+            ..
+        } = expr.peel_parens()
+        else {
+            return false;
+        };
+        match args.len() {
+            1 => name.with_str(|n| matches!(n, "AT-POS" | "AT-KEY")),
+            2 => name.with_str(|n| matches!(n, "ASSIGN-POS" | "ASSIGN-KEY")),
+            _ => false,
+        }
     }
 
     /// Turn the trailing `X.values` call, a by-name `CallMethodMut` that hands
@@ -1770,6 +1802,50 @@ impl Compiler {
         }
     }
 
+    /// What `$(EXPR)` itemizes. (`EXPR.item` may be a method of the object's
+    /// own.)
+    // Cost: O(1).
+    pub(super) fn itemized_operand(expr: &Expr) -> Option<&Expr> {
+        match expr {
+            Expr::Contextualizer {
+                kind: crate::ast::ContextKind::Item,
+                inner,
+            } => Some(inner),
+            _ => None,
+        }
+    }
+
+    /// The operand of an itemization when it may answer a container, which the
+    /// itemization then hands on: `$(@a[0])`, `$($o.v)`, `$(f())`.
+    // Cost: O(p), p = parentheses around the operand.
+    pub(super) fn itemized_container_source(expr: &Expr) -> Option<&Expr> {
+        let operand = Self::itemized_operand(expr)?.peel_parens();
+        matches!(
+            operand,
+            Expr::Var(_)
+                | Expr::Index { .. }
+                | Expr::MethodCall { .. }
+                | Expr::Call { .. }
+                | Expr::CallOn { .. }
+        )
+        .then_some(operand)
+    }
+
+    /// After `expr` was compiled for a binding: when it ends in an `.item` call
+    /// (`$(5)`, `$x.item`), leave the item's container.
+    // Cost: O(1).
+    pub(super) fn emit_item_container(&mut self) {
+        let mut at = self.code.ops.len();
+        while at > 0 && matches!(self.code.ops[at - 1], OpCode::ContainerizePair) {
+            at -= 1;
+        }
+        if at > 0
+            && let Some(source) = self.item_call_source(at - 1)
+        {
+            self.code.emit(OpCode::ItemContainer(source));
+        }
+    }
+
     /// For the `.item` call at op `at` (`$(5)`, `$x.item`): the name of the
     /// variable it is called on, or `Some(None)` for a value. `None` for any
     /// other call, and for an element (`@a[0].item`), whose container the
@@ -1814,54 +1890,35 @@ impl Compiler {
         (is_item && !of_element).then_some(source)
     }
 
-    /// Read the root of the subscript argument `arg` (`f($x<a>)`), whose
-    /// `Index` is op `last`, as its container while it still holds `Any`: a
-    /// parameter that binds the element then creates it in `$x` on the first
-    /// write. Only an index that cannot read `$x` itself qualifies, so the
-    /// nearest read of the slot before `last` is the root's.
-    // Cost: O(k), k = ops of the index expression.
-    fn defer_undefined_arg_root(&mut self, arg: &Expr, last: usize) {
-        let Expr::Index { target, index, .. } = arg else {
-            return;
-        };
-        let Expr::Var(name) = target.as_ref() else {
-            return;
-        };
-        let index_is_apart = match index.as_ref() {
-            Expr::Literal(_) => true,
-            Expr::ArrayLiteral(keys) => {
-                keys.len() <= 8 && keys.iter().all(|key| matches!(key, Expr::Literal(_)))
-            }
-            Expr::Var(other) => other != name,
-            _ => false,
-        };
-        if !index_is_apart || !Self::is_plain_lexical_name(name) {
-            return;
-        }
-        let Some(slot) = self.local_map.get(name.as_str()).copied() else {
-            self.defer_undefined_captured_arg_root(name, last);
-            return;
-        };
-        if let Some(root) = self.code.ops[..last]
-            .iter_mut()
-            .rev()
-            .take(12)
-            .find(|op| matches!(op, OpCode::GetLocal(s) if *s == slot))
-        {
-            *root = OpCode::GetLocalDeferred(slot);
-        }
-    }
-
-    /// [`Self::defer_undefined_arg_root`] for a root this code captured.
+    /// Read the root of the subscript argument `arg` (`f($x<a>)`,
+    /// `f(x{@p[0]})`), whose `Index` is op `last`, as its container while it
+    /// holds nothing yet: a parameter that binds the element then creates it
+    /// in `$x` on the first write.
     // Cost: O(1).
-    fn defer_undefined_captured_arg_root(&mut self, name: &str, last: usize) {
-        let root = (last.saturating_sub(3)..last).rev().find(|&at| {
-            matches!(self.code.ops[at], OpCode::GetGlobal(idx, _)
-                if self.code.constants[idx as usize].as_str() == Some(name))
-        });
-        if let Some(at) = root {
-            self.register_deferred_root_if_free(name);
-            self.defer_read_by_name(at);
+    fn defer_undefined_arg_root(&mut self, arg: &Expr, last: usize) {
+        let Expr::Index { target, .. } = arg else {
+            return;
+        };
+        let Some((_, read_at)) = self
+            .subscript_read
+            .filter(|(index_at, _)| *index_at == last)
+        else {
+            return;
+        };
+        let captured = match target.as_ref() {
+            Expr::Var(name) if Self::is_plain_lexical_name(name) => Some(name),
+            Expr::BareWord(name) if self.sigilless_locals.contains(name.as_str()) => None,
+            _ => return,
+        };
+        match (&self.code.ops[read_at], captured) {
+            (OpCode::GetLocal(slot), _) => {
+                self.code.ops[read_at] = OpCode::GetLocalDeferred(*slot);
+            }
+            (OpCode::GetGlobal(..), Some(name)) => {
+                self.register_deferred_root_if_free(name);
+                self.defer_read_by_name(read_at);
+            }
+            _ => {}
         }
     }
 

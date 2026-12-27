@@ -65,12 +65,12 @@ mod slang_wrapper_block;
 mod user_ops;
 pub use begin_at_parse::UnitNames;
 pub(in crate::parser) use begin_at_parse::{
-    UnitBeginValue, compose_with_role_bodies, import_unit_use, install_unit_sub_for,
-    note_parse_time_use, note_unit_prologue_effects_of, note_unit_sub, restore_parse_time_uses,
-    restore_unit_effects_seen, restore_unit_state_keeping_begin_values, run_unit_begin_value,
-    run_unit_will_begins, take_parse_time_uses, take_unit_effects_seen, unit_declares_nothing,
-    unit_declares_var, unit_names, unit_pad_models_declarations, unit_parse_time_uses,
-    unit_require_stubs, unit_var_value_at_parse,
+    UnitBeginValue, at_line_of, compose_with_role_bodies, import_unit_use, install_unit_sub_for,
+    note_parse_time_use, note_type_traits, note_unit_prologue_effects_of, note_unit_sub,
+    restore_parse_time_uses, restore_unit_effects_seen, restore_unit_state_keeping_begin_values,
+    run_unit_begin_value, run_unit_will_begins, take_parse_time_uses, take_unit_effects_seen,
+    unit_declares_nothing, unit_declares_var, unit_names, unit_pad_models_declarations,
+    unit_parse_time_uses, unit_require_stubs, unit_var_value_at_parse,
 };
 pub(in crate::parser) use begin_trace::trace_effect_reason;
 use begin_var_traits::innermost_role_body;
@@ -128,14 +128,14 @@ pub(in crate::parser) use compile_consts::{
     lookup_compile_time_constant, lookup_enum_value_text, lookup_export_tag_constant,
     lookup_int_constant, lookup_literal_constant, lookup_operator_constant,
     lookup_static_list_constant, mark_current_scope_routine_body,
-    mark_current_scope_self_available, pop_scope, prepend_anon_state_decls, push_scope,
-    push_scope_without_params, quoted_newline, record_anon_state_name,
+    mark_current_scope_self_available, note_computed_constant, pop_scope, prepend_anon_state_decls,
+    push_scope, push_scope_without_params, quoted_newline, record_anon_state_name,
     register_compile_time_constant, register_enum_value_text, register_export_tag_constant,
     register_int_constant, register_literal_constant, register_loaded_use_exports,
     register_operator_constant, register_static_list_constant, register_use_exports,
-    register_use_exports_deferring_routines, restore_worries, self_available, set_quoted_newline,
-    set_trace_pragma, suppress_worries, trace_pragma_active, truncate_current_scope_anon_states,
-    worries_suppressed,
+    register_use_exports_deferring_routines, restore_worries, sees_computed_constant,
+    self_available, set_quoted_newline, set_trace_pragma, suppress_worries, trace_pragma_active,
+    truncate_current_scope_anon_states, worries_suppressed,
 };
 pub(in crate::parser) use control_stmts::is_known_call;
 pub(in crate::parser) use l10n::{l10n_vocabulary_snapshot, restore_l10n_vocabulary};
@@ -147,6 +147,7 @@ pub use module_exports::exported_types::{
 pub use module_exports::exported_vars::{
     ExportedVar, exports_unlisted_vars, scanned_exported_vars, scanned_exported_vars_complete,
 };
+pub(in crate::parser) use module_exports::installed_names::installed_by;
 pub use module_exports::module_declared_types;
 pub use module_exports::{CanonicalScans, TEST_EXPORTS, canonical_export_scans};
 pub(in crate::parser) use module_exports::{
@@ -174,7 +175,7 @@ pub(in crate::parser) use pragma_preseed::{
     note_unit_role, package_declared, statement_package, take_package_body_next,
 };
 pub use pragma_preseed::{
-    is_extended_user_sub_base, is_user_declared_sub, parse_scope_declares,
+    has_trait_handler, is_extended_user_sub_base, is_user_declared_sub, parse_scope_declares,
     term_keywords_shadowable, visible_user_infix_subs,
 };
 /// Crate-wide for the compiler's `is_definite_return_spec` too: an imported
@@ -192,8 +193,8 @@ pub use registry::lookup_custom_infix_precedence;
 pub(in crate::parser) use registry::{
     builtin_infix_level, declare_keywords_snapshot, declared_level, declared_loop_label_value,
     declared_word_level_infix, is_declared_loop_label, lookup_op_prec, lookup_postfix_precedence,
-    lookup_prefix_precedence, lookup_user_infix_assoc, register_loop_label, register_op_prec,
-    register_op_precedence, register_user_infix_assoc, register_user_sub,
+    lookup_prefix_precedence, lookup_user_infix_assoc, own_loop_labels, register_loop_label,
+    register_op_prec, register_op_precedence, register_user_infix_assoc, register_user_sub,
     register_user_test_assertion_sub, reset_user_subs, resolve_op_precedence,
     restore_declare_keywords, set_eval_language_version_preseed,
 };
@@ -227,9 +228,9 @@ pub(in crate::parser) use user_ops::{
     is_declared_symbol_name, is_user_declared_postfix_sub, is_user_declared_prefix_sub,
     is_user_defined_infix, match_user_declared_circumfix_op, match_user_declared_infix_symbol_op,
     match_user_declared_postcircumfix_op, match_user_declared_postfix_op,
-    match_user_declared_prefix_op, match_user_declared_term_symbol,
-    register_user_callable_term_symbol, register_user_sigiled_value_term,
-    register_user_term_symbol, scope_own_routine_names,
+    match_user_declared_prefix_op, match_user_declared_term_symbol, names_a_run_time_term,
+    note_run_time_term, register_sigilless_variable, register_user_callable_term_symbol,
+    register_user_sigiled_value_term, register_user_term_symbol, scope_own_routine_names,
 };
 pub use user_ops::{is_statement_prefix_word, is_user_declared_value_term};
 
@@ -270,6 +271,9 @@ pub(in crate::parser) struct LexicalScope {
     /// candidate a variable trait's family joins).
     foreign_trait_mods: bool,
     term_symbols: HashMap<String, TermBinding>,
+    /// Those of `term_symbols` that hold a container or a value known only at
+    /// run time: a sigilless variable or parameter, a constant of a `$x`.
+    run_time_terms: HashSet<String>,
     /// Compile-time constants (name → string value) for resolving `<<$x>>` in operator names.
     compile_time_constants: HashMap<String, String>,
     /// Term constants whose initializer is an operator's code reference
@@ -280,6 +284,8 @@ pub(in crate::parser) struct LexicalScope {
     /// Constants with an integer value (`constant N = 3`): name → value, which
     /// the colon pair of an extended name (`sub a:x(N * 2)`) may compute with.
     int_constants: HashMap<String, i64>,
+    /// A constant whose value the parse does not know is declared here.
+    computed_constant: bool,
     /// Term constants whose value is a literal, by name.
     literal_constants: HashMap<String, crate::ast::Literal>,
     /// Constants whose value is a list of colon pairs (`constant TAGS =
@@ -625,13 +631,34 @@ pub(in crate::parser) fn restore_scopes(scopes: Vec<LexicalScope>) {
     SCOPES.with(|current| *current.borrow_mut() = scopes);
 }
 
-/// What kind of package a body belongs to, as far as its methods go.
+/// What kind of package a body belongs to.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum PackageBody {
-    /// A class, role or grammar: it takes the methods declared in it.
-    Type,
+    Class,
+    Role,
+    Grammar,
     Module,
     Package,
+}
+
+impl PackageBody {
+    /// Whether the package takes the methods declared in it.
+    // Cost: O(1).
+    pub(in crate::parser) fn is_type(self) -> bool {
+        matches!(self, Self::Class | Self::Role | Self::Grammar)
+    }
+
+    /// The declarator.
+    // Cost: O(1).
+    pub(in crate::parser) fn declarator(self) -> &'static str {
+        match self {
+            Self::Class => "class",
+            Self::Role => "role",
+            Self::Grammar => "grammar",
+            Self::Module => "module",
+            Self::Package => "package",
+        }
+    }
 }
 
 /// A package-like declarator whose body is being parsed.
@@ -651,12 +678,12 @@ fn level_names(path: &[PackageLevel]) -> Vec<String> {
 // Cost: O(1), plus the length of the innermost role's name.
 pub(in crate::parser) fn innermost_package_body() -> Option<PackageBody> {
     if in_unnamed_package_body() {
-        return Some(PackageBody::Type);
+        return Some(PackageBody::Class);
     }
     PACKAGE_PATH.with(|path| {
         let path = path.borrow();
         match (innermost_role_body(), path.last()) {
-            (Some((_, depth)), _) if depth >= path.len() => Some(PackageBody::Type),
+            (Some((_, depth)), _) if depth >= path.len() => Some(PackageBody::Role),
             (_, Some(level)) => Some(level.body),
             (_, None) => UNIT_PACKAGE_BODY.with(|body| *body.borrow()),
         }

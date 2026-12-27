@@ -159,7 +159,7 @@ impl Interpreter {
         })
     }
 
-    fn is_enum_type_object(&self, value: &Value) -> bool {
+    pub(super) fn is_enum_type_object(&self, value: &Value) -> bool {
         matches!(value.view(), ValueView::Package(name)
             if self.types.registry().enum_types.contains_key(name.as_str()))
     }

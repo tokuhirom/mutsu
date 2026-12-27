@@ -132,7 +132,7 @@ fn contains_dispatch_leaf_seen(
 fn is_typed_aggregate(value: &Value) -> bool {
     matches!(value.view(), ValueView::Array(..) | ValueView::Hash(_))
         && crate::runtime::embedded_container_type_info(value)
-            .is_some_and(|info| !matches!(info.value_type.as_str(), "" | "Any" | "Mu"))
+            .is_some_and(|info| !info.value_type.is_empty())
 }
 
 /// Whether `value` is a *container* holding a leaf whose `.raku` needs method
@@ -509,6 +509,29 @@ impl Interpreter {
         )))
     }
 
+    /// `.raku` of the `Capture` `inner` under the roles `suffix` names; `None`
+    /// for another value.
+    // Cost: as `expand_raku_leaves`, plus the length of the text.
+    pub(crate) fn mixed_capture_repr(
+        &mut self,
+        inner: &Value,
+        suffix: &str,
+    ) -> Option<Result<Value, RuntimeError>> {
+        if !matches!(inner.view(), ValueView::Capture { .. }) {
+            return None;
+        }
+        let expanded = match self.expand_raku_leaves(inner, &mut Vec::new(), 0) {
+            Ok(expanded) => expanded,
+            Err(error) => return Some(Err(error)),
+        };
+        let ValueView::Capture { positional, named } = expanded.view() else {
+            return None;
+        };
+        Some(Ok(Value::str(
+            crate::value::raku_repr::mixed_capture_raku(suffix, positional, named),
+        )))
+    }
+
     /// Render one element for `.raku` with leaf dispatch applied (used by the
     /// typed-container `.raku` paths, which build their own outer text).
     pub(crate) fn raku_element_repr(&mut self, value: &Value) -> Result<String, RuntimeError> {
@@ -519,6 +542,29 @@ impl Interpreter {
         Ok(crate::builtins::methods_0arg::raku_repr::raku_value(&expanded))
     }
 
+
+    /// Render one element as a positional argument of `Array[T].new(...)`: a
+    /// Pair with an identifier as its key is `"a" => 1` there, as `:a(1)`
+    /// would be a named argument.
+    // Cost: as `raku_element_repr`.
+    pub(crate) fn raku_argument_repr(&mut self, value: &Value) -> Result<String, RuntimeError> {
+        let item = value.deref_container();
+        let named = match item.view() {
+            ValueView::Pair(key, inner) => Some((key.to_string(), inner.clone())),
+            ValueView::ValuePair(key, inner) => match key.view() {
+                ValueView::Str(key) => Some((key.to_string(), inner.clone())),
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some((key, inner)) = named
+            && crate::value::raku_repr::is_adverbial_pair_key(&key)
+        {
+            let key = crate::builtins::methods_0arg::raku_repr::raku_value(&Value::str(key));
+            return Ok(format!("{key} => {}", self.raku_element_repr(&inner)?));
+        }
+        self.raku_element_repr(value)
+    }
 
     /// The `.raku` of a typed `Array`/`Hash` ([`is_typed_aggregate`]), or
     /// `None` for any other value.

@@ -48,7 +48,7 @@ pub(super) static STR_ROWS: &[MethodRow] = &[
     row!("Str", "univals", 0, univals, TOK),
     row!("Str", "unimatch", 1, unimatch, ARG_TOK),
     row!("Str", "unimatch", 2, unimatch_in, ARG_TOK),
-    row!("Str", "uniparse", 0, uniparse, TOK),
+    row!("Str", "uniparse", 0, uniparse, RowFlags::DEFINITE_MULTI),
     row!("Str", "NFC", 0, nfc, NONE),
     row!("Str", "NFD", 0, nfd, NONE),
     row!("Str", "NFKC", 0, nfkc, NONE),
@@ -67,7 +67,7 @@ pub(super) static COOL_ROWS: &[MethodRow] = &[
     row!("Cool", "unimatch", 1, unimatch, ARG),
     row!("Cool", "unimatch", 2, unimatch_in, ARG),
     row!("Cool", "uniparse", 0, uniparse, NONE),
-    row!("Cool", "parse-names", 0, uniparse, TOK),
+    row!("Cool", "parse-names", 0, uniparse, RowFlags::DEFINITE),
     row!("Cool", "NFC", 0, nfc, NONE),
     row!("Cool", "NFD", 0, nfd, NONE),
     row!("Cool", "NFKC", 0, nfkc, NONE),
@@ -104,6 +104,12 @@ fn codepoint(target: &Value) -> Option<i64> {
     match target.view() {
         ValueView::Int(i) => Some(i),
         ValueView::Bool(b) => Some(i64::from(b)),
+        // Past a machine word: no codepoint, on the side its sign says.
+        ValueView::BigInt(n) => Some(if n.sign() == num_bigint::Sign::Minus {
+            i64::MIN
+        } else {
+            i64::MAX
+        }),
         _ => None,
     }
 }
@@ -123,6 +129,15 @@ pub(crate) fn uniname(target: &Value, _args: &[Value]) -> Option<Result<Value, R
     }
     Some(match codepoint(target) {
         Some(cp) => crate::builtins::unicode::uniname_from_int(cp).map(Value::str),
+        // Past the last codepoint, whatever its size.
+        None if let ValueView::BigInt(n) = target.view() => {
+            let cp = if n.sign() == num_bigint::Sign::Minus {
+                -1
+            } else {
+                i64::MAX
+            };
+            crate::builtins::unicode::uniname_from_int(cp).map(Value::str)
+        }
         None => Ok(first_char(target).map_or(Value::NIL, |ch| {
             Value::str(crate::builtins::unicode::unicode_char_name(ch))
         })),
@@ -207,7 +222,14 @@ fn cool_codepoint(target: &Value) -> Option<Result<Value, RuntimeError>> {
     {
         return None;
     }
-    let number = super::numify::numify(target).ok()?;
+    let number = if crate::runtime::undefined_numeric::is_io_path(target) {
+        match super::numify::numify(&Value::str(target.to_string_value())) {
+            Ok(number) => std::borrow::Cow::Owned(number.into_owned()),
+            Err(failure) => return Some(Err(super::numify::thrown(failure))),
+        }
+    } else {
+        super::numify::numify(target).ok()?
+    };
     if let ValueView::Complex(re, im) = number.view()
         && im != 0.0
     {
@@ -272,6 +294,9 @@ pub(crate) fn uniprops(target: &Value, _args: &[Value]) -> Option<Result<Value, 
 /// `.uniprops($property)`: one property value per character, as a `Seq`.
 // Cost: O(n), n = chars of the receiver.
 pub(crate) fn uniprops_of(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+    if is_type_object(target) {
+        return Some(Err(builtin_method_no_match(target, "uniprops", args)));
+    }
     let property = args[0].to_string_value();
     let props = with_str(target, |s| {
         s.chars()

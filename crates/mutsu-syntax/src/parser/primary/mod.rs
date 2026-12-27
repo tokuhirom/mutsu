@@ -266,6 +266,16 @@ fn unit_declares_routine(name: &str) -> bool {
     })
 }
 
+/// Whether the text of the buffer being parsed contains one of `words`.
+// Cost: O(n * w), n = its length, w = `words`.
+pub(in crate::parser) fn source_mentions(words: &[&str]) -> bool {
+    ORIGINAL_SOURCE.with(|s| {
+        let origin = s.borrow();
+        let text = origin.text.as_deref();
+        text.is_some_and(|text| words.iter().any(|word| text.contains(word)))
+    })
+}
+
 /// The text of the buffer being parsed and the character offset of `input`
 /// in it, when `input` is the rest of that buffer from some place on (a slang
 /// host matches there with the whole buffer as its `.orig`, as rakudo's
@@ -361,6 +371,8 @@ pub(super) fn set_original_source(source: &str) {
     fragment_attempts::adopt_lent_attempts();
     LEAKED_REGIONS.with(|r| r.borrow_mut().clear());
     source_regions::swap_heredoc_bodies(Vec::new());
+    crate::parser::heredoc_readers::clear();
+    crate::parser::heredoc_hoist::clear();
     trivia_runs::clear();
 }
 
@@ -525,6 +537,19 @@ pub(in crate::parser) fn is_source_end(input: &str) -> bool {
     }
     let len = ORIGINAL_SOURCE.with(|s| s.borrow().len);
     source_offset(input).is_none_or(|offset| offset >= len)
+}
+
+/// Whether nothing but blanks stands before `input` on its line of the
+/// original source; `None` where that is unknown.
+// Cost: O(h + b), h = leaked heredoc regions, b = the blanks.
+pub(in crate::parser) fn opens_line(input: &str) -> Option<bool> {
+    let at = source_offset(input)?;
+    ORIGINAL_SOURCE.with(|s| {
+        let origin = s.borrow();
+        let line = origin.text.as_deref()?.get(..at)?;
+        let line = line.trim_end_matches([' ', '\t']);
+        Some(line.is_empty() || line.ends_with(['\n', '\u{feff}']))
+    })
 }
 
 /// The byte offset in the original source that the parser position `input`
@@ -1126,13 +1151,14 @@ fn primary_term<'a>(input: &'a str, fresh: &mut bool) -> PResult<'a, Expr> {
         // `my @a = 1, , 2`) is rakudo's `X::Syntax::InfixInTermPosition` too,
         // not a generic "Confused". Nor does one begin with an `=`, so the
         // longest infix spelled there is the one to name.
-        for op in [
-            "===", "=:=", "=~=", "==>", "==", "=>", "=", ",", "..^", "..",
-        ] {
-            if let Some(after) = input.strip_prefix(op) {
-                best_error.offer(PError::infix_in_term_position(op, after), input_len);
-                break;
-            }
+        let operator = input
+            .starts_with("=>")
+            .then_some("=>")
+            .or_else(|| ident::infix_after_listop::infix_only(input))
+            .or_else(|| input.starts_with(',').then_some(","));
+        if let Some(op) = operator {
+            let after = &input[op.len()..];
+            best_error.offer(PError::infix_in_term_position(op, after), input_len);
         }
         // A slang's own `term` / `value` / `number` productions compete ahead of
         // the built-in ones (ADR-15762 §2.1).
@@ -1306,6 +1332,8 @@ pub(in crate::parser) fn suspend_unit_state(unit: &mut crate::parser::unit_state
     unit.take(&ORIGINAL_SOURCE, SourceOrigin::empty());
     unit.take(&LEAKED_REGIONS, Vec::new());
     source_regions::suspend_unit_state(unit);
+    crate::parser::heredoc_readers::suspend_unit_state(unit);
+    crate::parser::heredoc_hoist::suspend_unit_state(unit);
     unit.take_cell(&PENDING_SPAN_BASE, None);
     unit.take_cell(&PENDING_LINE_BASE, None);
     trivia_runs::suspend_unit_state(unit);

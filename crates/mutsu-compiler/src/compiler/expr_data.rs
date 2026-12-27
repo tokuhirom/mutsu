@@ -45,7 +45,7 @@ impl Compiler {
         // `AssignExpr("self")` would rebind an ordinary object invocant.  The
         // VM accepts this marker only when the implicit invocant is a live
         // aggregate container supplied by the caller.
-        if !is_bind && name == "self" && self.lexically_in_method {
+        if !is_bind && matches!(name, "self" | "\\self") && self.lexically_in_method {
             self.with_escape(true, |c| c.compile_expr(expr));
             let marker = self.code.add_constant(Value::str(
                 crate::env::IMPLICIT_SELF_ASSIGN_NAME.to_string(),
@@ -113,6 +113,7 @@ impl Compiler {
             if defer_bind_marks {
                 self.emit_rebind_marks(name);
             }
+            self.emit_param_rebind_check(name);
             self.emit_code_var_check(name, expr, CodeVarStore::Bind);
             self.emit_set_named_var(name);
             // Leave the assigned value on the stack (expression context).
@@ -576,6 +577,12 @@ impl Compiler {
                 _ => SubscriptKind::Unknown,
             };
             let delete_positional = delete_kind == SubscriptKind::Positional;
+            // `False`, or no answer at all: no element is there to remove, which
+            // no immutable value refuses.
+            let nothing_there = (flags & 3 == 0).then(|| {
+                self.code.emit(OpCode::Dup);
+                self.code.emit(OpCode::JumpIfFalse(0))
+            });
             if let Some(var_name) = self.written_container_name(delete_target) {
                 if Self::index_assign_target_requires_eval(delete_target) {
                     self.compile_expr(delete_target);
@@ -607,6 +614,9 @@ impl Compiler {
             }
             // Keep the :exists result on the stack.
             self.code.emit(OpCode::Pop);
+            if let Some(jump) = nothing_there {
+                self.code.patch_jump(jump);
+            }
         }
     }
 
@@ -1276,6 +1286,7 @@ impl Compiler {
                     self.note_subscript_key(index, is_positional);
                     let index_at = self.code.ops.len();
                     self.code.emit(OpCode::Index { is_positional });
+                    self.subscript_read = single_read.then_some((index_at, read_at));
                     if !is_positional && single_read {
                         self.code
                             .upvalue_index_candidates
@@ -1350,6 +1361,7 @@ impl Compiler {
                 self.note_subscript_key(index, is_positional);
                 let index_at = self.code.ops.len();
                 self.code.emit(OpCode::Index { is_positional });
+                self.subscript_read = single_read.then_some((index_at, read_at));
                 if let Some(kind) = target_kind {
                     self.code.note_subscript_target(index_at, kind);
                 }

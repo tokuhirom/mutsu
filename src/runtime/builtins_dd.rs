@@ -75,8 +75,21 @@ impl Interpreter {
                 .write_to_named_handle("$*ERR", &format!("{prefix}{element_repr}"), true)
                 .map(|_| ());
         }
-        let value_repr =
+        let mut value_repr =
             rendered.unwrap_or_else(|| crate::builtins::methods_0arg::raku_repr::raku_value(val));
+        // A Failure shows no `backtrace` argument, nor that it was handled
+        // (#25020).
+        if matches!(val.deref_container().view(), ValueView::Instance { class_name, .. }
+            if crate::value::failure_class::is_failure_class(class_name))
+        {
+            let plain = value_repr
+                .strip_prefix("&CORE::infix:<orelse>(")
+                .and_then(|rest| rest.strip_suffix(", *.self)"))
+                .unwrap_or(&value_repr);
+            if let Some(head) = plain.strip_suffix(", backtrace => Backtrace.new)") {
+                value_repr = format!("{head})");
+            }
+        }
         let source_name = self
             .dispatch.call_arg_sources
             .as_ref()

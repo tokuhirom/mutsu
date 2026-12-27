@@ -332,9 +332,19 @@ impl Interpreter {
         if let (Some(list), None) = (values.next(), values.next()) {
             call_args[list] = args[list].descalarize().clone();
         }
-        call_args.push(Value::pair("into".to_string(), target));
-        self.builtin_classify(classify_name, &call_args)
-            .map(|r| with_set_mutability(r, result_mutable))
+        call_args.push(Value::pair("into".to_string(), target.clone()));
+        let filled = self.builtin_classify(classify_name, &call_args)?;
+        // The hash itself takes the entries: every holder of it sees them, and
+        // it is the answer.
+        if let (ValueView::Hash(old), ValueView::Hash(new)) = (target.view(), filled.view())
+            && !target.is_immutable_map()
+        {
+            if !crate::gc::Gc::ptr_eq(&old, &new) {
+                Self::hash_inplace_reassign_inheriting_meta(&old, &new);
+            }
+            return Ok(target.clone().deitemize_for_sigil_bind());
+        }
+        Ok(with_set_mutability(filled, result_mutable))
     }
 
     /// Dispatch "match": the `Any.match` row's handler and the cascade's arm.
@@ -346,6 +356,9 @@ impl Interpreter {
         target: Value,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
+        if Self::is_buf_value(&target) {
+            return Err(Self::buf_as_str_error(&target, "Str"));
+        }
         let mut args = args;
         if let Some(first) = args.first_mut() {
             *first = std::mem::replace(first, Value::NIL).without_regex_roles();
@@ -356,6 +369,13 @@ impl Interpreter {
             ValueView::Instance { class_name, .. }
                 if Self::is_systemic_class(class_name.as_str()) =>
             {
+                self.call_method_with_values(target.clone(), "Str", vec![])?
+            }
+            // `Bool.match("o")`: a type object is the empty string, with a warning.
+            ValueView::Package(name) if !self.has_user_method(name.as_str(), "Str") => {
+                self.warn_type_object_string_context(name.as_str(), false)?
+            }
+            ValueView::Package(_) => {
                 self.call_method_with_values(target.clone(), "Str", vec![])?
             }
             _ => target,
@@ -618,6 +638,13 @@ impl Interpreter {
             {
                 return None;
             }
+            if let Some(err) = super::type_object_refusal::core_arity_refusal(
+                class_name.as_str(),
+                method,
+                &args,
+            ) {
+                return Some(Err(err));
+            }
             // An `Int` subclass's `.Numeric` is the instance itself, so it
             // takes its `Int` payload instead of re-entering this dispatch.
             let coerced = if let Some(payload) =
@@ -625,7 +652,17 @@ impl Interpreter {
             {
                 payload
             } else if let Ok(v) = self.call_method_with_values(target.clone(), "Numeric", vec![]) {
-                v
+                // A `Duration` or an `Instant` is its own `.Numeric`: only its
+                // `Num` gets out of this dispatch.
+                if matches!(v.view(), ValueView::Instance { .. }) {
+                    match self.call_method_with_values(target, "Num", vec![]) {
+                        Ok(num) if !matches!(num.view(), ValueView::Instance { .. }) => num,
+                        Ok(_) => return None,
+                        Err(e) => return Some(Err(e)),
+                    }
+                } else {
+                    v
+                }
             } else if let Ok(v) = self.call_method_with_values(target, "Bridge", vec![]) {
                 v
             } else {

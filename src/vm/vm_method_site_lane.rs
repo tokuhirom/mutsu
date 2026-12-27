@@ -255,7 +255,7 @@ impl Interpreter {
             return None;
         }
         // A row with effects is not re-run by the debug cross-check.
-        let pure = method_table::row(row).handler.is_pure()
+        let pure = method_table::row(row).is_pure()
             && !method_table::row(row)
                 .flags
                 .contains(method_table::RowFlags::EFFECTS);
@@ -265,7 +265,7 @@ impl Interpreter {
         // Only a `Str`: `dispatch::call` may read a shared container receiver
         // through a snapshot, which this bypasses.
         if let method_table::Handler::InterpPureFirst(pure_first, _) =
-            method_table::row(row).handler
+            method_table::row(row).handler()
             && self.stack[base].is_str_value()
         {
             let (target, args) = self.stack[base..].split_first()?;
@@ -319,7 +319,8 @@ impl Interpreter {
         arity: usize,
     ) -> Resolved {
         let method = crate::vm::vm_value_helpers::const_str(code, name_idx);
-        if crate::vm::vm_call_method_mut_ops::scalar_early_lane_skips(method)
+        if (crate::vm::vm_call_method_mut_ops::scalar_early_lane_skips(method)
+            && !lists_match_captures(receiver, method))
             || crate::vm::vm_call_method_mut_prenative::dispatch_branches_before_native_probe(
                 method,
             )
@@ -515,4 +516,15 @@ pub(super) fn payload_matches(payload: u32, receiver: Receiver, arity: usize) ->
 pub(super) fn payload_row(payload: u32) -> Option<RowId> {
     let bits = payload as u16;
     (bits != MISS_ROW_BITS).then(|| RowId::from_bits(bits))
+}
+
+/// Whether `method` on `receiver` lists a `Match`'s captures. The branches
+/// that inspect these names ahead of the native probe hand out the containers
+/// of an array or a hash; a match has none, so its row is the full path's
+/// answer.
+// Cost: O(1).
+fn lists_match_captures(receiver: Receiver, method: &str) -> bool {
+    !receiver.type_object
+        && matches!(receiver.shape, crate::value::DispatchShape::Match)
+        && matches!(method, "values" | "kv" | "pairs" | "antipairs" | "list")
 }

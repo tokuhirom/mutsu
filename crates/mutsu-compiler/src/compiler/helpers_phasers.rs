@@ -1,6 +1,15 @@
 use super::*;
 use crate::ast::TakeKind;
 
+/// The loop whose phasers [`Compiler::expand_loop_phasers`] lowers.
+#[derive(Clone, Copy)]
+pub(super) enum PhasedLoop {
+    /// A `for`; `owns_topic`: its body has a `$_` of its own.
+    For { owns_topic: bool },
+    /// A `while`, `until`, `repeat` or C-style `loop`.
+    Conditional,
+}
+
 impl Compiler {
     /// Whether `body` applies the traits of a variable
     /// (`begin_prologue::lift_unit_var_traits`): it holds a `Stmt::VarTrait`
@@ -222,6 +231,29 @@ impl Compiler {
         })
     }
 
+    /// Whether the body of a `given` or `with` runs as a phaser block scope:
+    /// it has a phaser of [`Self::has_block_leave_worthy_phasers`], a `FIRST`,
+    /// which runs in that scope's prologue (`emit_first_phasers`), or a
+    /// `POST`, whose `$_` is the value of the body. A body of nothing but
+    /// phasers has no such value (the wrappers of a loop's `POST`).
+    // Cost: O(s), s = statements.
+    pub(super) fn given_body_needs_phaser_scope(body: &[Stmt]) -> bool {
+        let has_first = body.iter().any(|s| {
+            matches!(
+                s,
+                Stmt::Phaser {
+                    kind: PhaserKind::First,
+                    ..
+                }
+            )
+        });
+        has_first
+            || Self::has_block_leave_worthy_phasers(body)
+            || (Self::has_inline_scope_phasers(body)
+                && crate::ast::last_value_stmt_index(body, crate::ast::TailSkip::Markers)
+                    .is_some_and(|i| !matches!(body[i], Stmt::Phaser { .. })))
+    }
+
     /// The body of a FIRST/NEXT/LAST phaser as a single statement. A
     /// statement-form (`bare`) phaser shares the
     /// enclosing block's lexical scope, so it is spliced in scope-less; a
@@ -321,7 +353,7 @@ impl Compiler {
         label: Option<&str>,
         wants_value: bool,
         loop_params: &[String],
-        owns_topic: bool,
+        kind: PhasedLoop,
     ) -> (Vec<Stmt>, Vec<Stmt>, Vec<Stmt>) {
         let has_first_exprs = super::enter_phaser_exprs::stmts_have_first_expr(body);
         if !Self::has_phasers(body) && !Self::stmts_have_enter_phaser_expr(body) && !has_first_exprs
@@ -374,12 +406,17 @@ impl Compiler {
                 continue;
             }
             if let Stmt::Phaser {
-                kind, body, bare, ..
+                kind,
+                body,
+                bare,
+                spans,
+                ..
             } = stmt
             {
                 match kind {
                     PhaserKind::Enter => {
-                        let body = self.mark_phaser_state(body, *bare, false);
+                        let at = Self::phaser_block_start(spans.as_deref());
+                        let body = self.mark_phaser_state(body, *bare, false, at);
                         enter_ph.push(Self::loop_phaser_body(&body, *bare))
                     }
                     PhaserKind::Leave | PhaserKind::Keep | PhaserKind::Undo => {
@@ -387,7 +424,8 @@ impl Compiler {
                     }
                     PhaserKind::First => first_ph.push(Self::loop_phaser_body(body, *bare)),
                     PhaserKind::Next => {
-                        let body = self.mark_phaser_state(body, *bare, true);
+                        let at = Self::phaser_block_start(spans.as_deref());
+                        let body = self.mark_phaser_state(body, *bare, true, at);
                         next_ph.push(Self::loop_phaser_body(&body, *bare))
                     }
                     PhaserKind::Last => last_ph.push(Self::loop_phaser_body(body, *bare)),
@@ -420,11 +458,12 @@ impl Compiler {
         };
         // Save $_ from each iteration so LAST phasers can see it. A block with
         // no `$_` of its own sees the enclosing one there too (#24094).
-        let last_topic_var = if last_ph.is_empty() || !owns_topic {
-            None
-        } else {
-            Some(self.next_tmp_name("__mutsu_loop_last_topic_"))
-        };
+        let last_topic_var =
+            if last_ph.is_empty() || !matches!(kind, PhasedLoop::For { owns_topic: true }) {
+                None
+            } else {
+                Some(self.next_tmp_name("__mutsu_loop_last_topic_"))
+            };
         // Capture block return value for POST phasers (POST sees $_ as block result)
         let post_topic_var = if post_ph.is_empty() {
             None
@@ -633,6 +672,8 @@ impl Compiler {
             (!next_ph.is_empty() || !early_exit_ph.is_empty()).then(|| Stmt::LoopExitGuard {
                 label: label.map(str::to_string),
                 body_handles: Self::has_catch_or_control(&body_main),
+                leave_first: matches!(kind, PhasedLoop::Conditional)
+                    && !exit_ph.iter().any(|(kind, _)| *kind == PhaserKind::Undo),
                 next_ph: next_ph.clone(),
                 exit_ph: early_exit_ph,
             });
@@ -693,10 +734,19 @@ impl Compiler {
         let capture_var = result_var.clone().or(post_topic_var.clone()).or(value_var);
         let guarded = exit_guard.is_some();
         loop_body.extend(exit_guard);
+        // A body that ends in a variable answers its container, which is read
+        // where it stands.
+        let tail_var = match body_main.last() {
+            Some(Stmt::Expr(Expr::Var(name))) => Some(name.clone()),
+            Some(Stmt::Assign { name, .. }) if !name.starts_with(['@', '%']) => Some(name.clone()),
+            _ => None,
+        };
         let body_taken = matches!(
             body_main.last(),
             Some(Stmt::Take(_, TakeKind::Take | TakeKind::LoopValue)) if capture_var.is_some()
         );
+        // The temp is bound to the value, not assigned it: the loop collects
+        // what the body answered, a list unitemized and a variable's container.
         if let Some(cap_var) = capture_var.clone() {
             if let Some((last, prefix)) = body_main.split_last() {
                 loop_body.extend(prefix.iter().cloned());
@@ -704,7 +754,7 @@ impl Compiler {
                     Stmt::Expr(expr) => loop_body.push(Stmt::Assign {
                         name: cap_var,
                         expr: expr.clone(),
-                        op: AssignOp::Assign,
+                        op: AssignOp::Bind,
                         target_is_sigilless: false,
                     }),
                     // A trailing `take <expr>` (the gather-lowered loop
@@ -715,7 +765,7 @@ impl Compiler {
                         loop_body.push(Stmt::Assign {
                             name: cap_var.clone(),
                             expr: expr.clone(),
-                            op: AssignOp::Assign,
+                            op: AssignOp::Bind,
                             target_is_sigilless: false,
                         });
                         loop_body.push(Stmt::Take(Expr::Var(cap_var), *kind));
@@ -727,7 +777,7 @@ impl Compiler {
                         loop_body.push(Stmt::Assign {
                             name: cap_var,
                             expr: Expr::Literal(crate::ast::Literal::TRUE),
-                            op: AssignOp::Assign,
+                            op: AssignOp::Bind,
                             target_is_sigilless: false,
                         });
                     }
@@ -736,16 +786,15 @@ impl Compiler {
                     // post-assignment value, not an undefined `Nil`.
                     Stmt::Assign { name, .. } | Stmt::VarDecl { name, .. } => {
                         loop_body.push(last.clone());
-                        // An aggregate target is a defined container, not a value to read back.
-                        let value = if name.starts_with(['@', '%']) {
-                            Expr::Literal(crate::ast::Literal::TRUE)
-                        } else {
-                            Expr::Var(name.clone())
+                        let value = match (name.strip_prefix('@'), name.strip_prefix('%')) {
+                            (Some(array), _) => Expr::ArrayVar(array.to_string()),
+                            (_, Some(hash)) => Expr::HashVar(hash.to_string()),
+                            _ => Expr::Var(name.clone()),
                         };
                         loop_body.push(Stmt::Assign {
                             name: cap_var,
                             expr: value,
-                            op: AssignOp::Assign,
+                            op: AssignOp::Bind,
                             target_is_sigilless: false,
                         });
                     }
@@ -754,7 +803,7 @@ impl Compiler {
                     block if Self::is_plain_block_stmt(block) => loop_body.push(Stmt::Assign {
                         name: cap_var,
                         expr: Expr::DoStmt(Box::new(block.clone())),
-                        op: AssignOp::Assign,
+                        op: AssignOp::Bind,
                         target_is_sigilless: false,
                     }),
                     other => {
@@ -762,7 +811,7 @@ impl Compiler {
                         loop_body.push(Stmt::Assign {
                             name: cap_var,
                             expr: Expr::Literal(crate::ast::Literal::NIL),
-                            op: AssignOp::Assign,
+                            op: AssignOp::Bind,
                             target_is_sigilless: false,
                         });
                     }
@@ -771,7 +820,7 @@ impl Compiler {
                 loop_body.push(Stmt::Assign {
                     name: cap_var,
                     expr: Expr::Literal(crate::ast::Literal::NIL),
-                    op: AssignOp::Assign,
+                    op: AssignOp::Bind,
                     target_is_sigilless: false,
                 });
             }
@@ -783,7 +832,7 @@ impl Compiler {
                     loop_body.push(Stmt::Assign {
                         name: pv,
                         expr: Expr::Var(rv),
-                        op: AssignOp::Assign,
+                        op: AssignOp::Bind,
                         target_is_sigilless: false,
                     });
                 }
@@ -807,7 +856,9 @@ impl Compiler {
             loop_body.push(Stmt::Given {
                 topic: post_topic,
                 body: post_body,
-                is_statement_modifier: false,
+                // No block of its own: the `state` variables of a statement
+                // `POST` belong to the loop body.
+                is_statement_modifier: true,
                 with_kind: None,
             });
         }
@@ -857,9 +908,9 @@ impl Compiler {
         // body's value was already `take`n into the enclosing gather.
         if let Some(capture_var) = capture_var
             && !body_taken
-            && (wants_value || result_var.is_some())
+            && wants_value
         {
-            loop_body.push(Stmt::Expr(Expr::Var(capture_var)));
+            loop_body.push(Stmt::Expr(Expr::Var(tail_var.unwrap_or(capture_var))));
         }
 
         // Leave the original declarations visible to the tail-value lowering

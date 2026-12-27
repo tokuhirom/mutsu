@@ -42,6 +42,16 @@ pub enum StrayPlaceholder {
     Attribute(String),
 }
 
+/// The message of `X::Placeholder::Block`, broken into lines as rakudo's is.
+// Cost: O(n), n = length of `placeholder`.
+pub fn signatureless_block_message(placeholder: &str) -> String {
+    let text = format!(
+        "Placeholder variable '{placeholder}' may not be used here because the surrounding \
+         block does not take a signature."
+    );
+    crate::word_wrap::naive_word_wrap(&text, 72)
+}
+
 impl StrayPlaceholder {
     /// The exception class, the placeholder and the message rakudo refuses
     /// the program with.
@@ -49,10 +59,7 @@ impl StrayPlaceholder {
     pub fn into_error(self) -> (&'static str, String, String) {
         match self {
             StrayPlaceholder::Block(ph) => {
-                let message = format!(
-                    "Placeholder variable '{ph}' may not be used here because the surrounding \
-                     block does not take a signature."
-                );
+                let message = signatureless_block_message(&ph);
                 ("X::Placeholder::Block", ph, message)
             }
             StrayPlaceholder::Signature(ph) => {
@@ -303,6 +310,11 @@ impl<'ast> Visit<'ast> for StrayFinder {
                         RoutineDeclarator::Block | RoutineDeclarator::PointyBlock
                     ) {
                         self.nested(inner, |v| v.found = v.pointy(body));
+                    } else {
+                        // `sub ($b) { $^a }`, a `method` literal.
+                        self.nested(inner, |v| {
+                            v.found = v.first_in(body).map(StrayPlaceholder::Signature);
+                        });
                     }
                 }
                 self.nested(inner, |v| walk_expr(v, expr));
@@ -547,6 +559,12 @@ impl StrayFinder {
     // only for the statement a parsed `for` wraps.
     // Cost: O(n), n = size of the statement.
     fn visit_body_stmt(&mut self, stmt: &Stmt) {
+        if let Stmt::Ast(node) = stmt
+            && let ParsedStmt::Modified(m) = node.as_ref()
+            && let Some(body) = m.called_block()
+        {
+            self.note_block(key(&*m.stmt), body);
+        }
         if !super::placeholders::has_block_body(stmt)
             || super::placeholder_kind::placeholder_body_kind(stmt)
                 == super::placeholder_kind::PlaceholderBodyKind::Transparent

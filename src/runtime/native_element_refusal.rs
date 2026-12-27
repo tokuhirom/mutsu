@@ -5,7 +5,7 @@
 use super::nqp_ops_coerce::cannot_unbox_to;
 use crate::runtime::Interpreter;
 use crate::symbol::Symbol;
-use crate::value::{RuntimeError, Value};
+use crate::value::{RuntimeError, Value, ValueView};
 
 /// Whether the declared type `ty` is that of a native element.
 // Cost: O(|ty|).
@@ -73,18 +73,19 @@ impl Interpreter {
             .collect()
     }
 
-    /// Refuses the arguments of `array[ty].new` that are no elements of the
-    /// native type `ty`.
+    /// The arguments of `array[ty].new` as elements of the native type `ty`: an
+    /// allomorph (`<3>`) gives its number or its string. Refuses a value that is no element.
     // Cost: O(n) type checks, n = `items`; O(1) when `ty` is no native type.
-    pub(crate) fn check_native_array_items(
+    pub(crate) fn native_array_items(
         &mut self,
         ty: &str,
-        items: &[Value],
-    ) -> Result<(), RuntimeError> {
+        mut items: Vec<Value>,
+    ) -> Result<Vec<Value>, RuntimeError> {
         if !is_native(ty) {
-            return Ok(());
+            return Ok(items);
         }
-        for item in items {
+        for given in &mut items {
+            let item = &*given;
             // `Nil` is stored as the default of the container it comes in.
             let any = Value::package(crate::symbol::wk::any());
             let item = if item.is_nil() { &any } else { item };
@@ -96,10 +97,49 @@ impl Interpreter {
             if let Some(refusal) = super::box_native::unbox_type_object_error(item, what) {
                 return Err(refusal);
             }
+            if let Some(held) = self.types.native_value_in_object(ty, item) {
+                *given = held;
+                continue;
+            }
             if !self.declared_type_accepts(ty, item)? {
                 return Err(cannot_unbox_to(ty, item));
             }
+            let unboxed = match item.view() {
+                ValueView::Mixin(..) if what == "a str" => {
+                    crate::runtime::nqp_ops_text::nqp_native_str_operand(item)?
+                }
+                ValueView::Mixin(inner, _) => Value::clone(inner),
+                _ => continue,
+            };
+            *given = unboxed;
         }
-        Ok(())
+        Ok(items)
+    }
+
+    /// Refuses the range `range` as the elements of an array of the native type
+    /// `ty`: an integer one takes a finite range of `Int`s.
+    // Cost: O(|ty|).
+    pub(crate) fn check_native_array_range(ty: &str, range: &Value) -> Result<(), RuntimeError> {
+        let family = crate::runtime::native_types::native_family_name(ty);
+        if !is_native(ty) || matches!(family, "str" | "num") {
+            return Ok(());
+        }
+        let of_ints = match range.view() {
+            ValueView::Range(_, end)
+            | ValueView::RangeExcl(_, end)
+            | ValueView::RangeExclStart(_, end)
+            | ValueView::RangeExclBoth(_, end) => end != i64::MAX,
+            ValueView::GenericRange { start, end, .. } => {
+                let is_int = |v: &Value| matches!(v.view(), ValueView::Int(_) | ValueView::BigInt(_));
+                is_int(start) && is_int(end)
+            }
+            _ => true,
+        };
+        match of_ints {
+            true => Ok(()),
+            false => Err(RuntimeError::new(
+                "Can only initialize an int array with an int Range",
+            )),
+        }
     }
 }

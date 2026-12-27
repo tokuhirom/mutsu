@@ -1,7 +1,7 @@
 use super::*;
 use crate::parser::expr::precedence_meta_ops::{
-    ReverseLevel, Shifted, redeclared_set_algebra, reject_list_op_after_reversed, reversed_infix,
-    set_algebra_at,
+    ReverseLevel, Shifted, loose_hyper_tail, redeclared_set_algebra, reject_list_op_after_reversed,
+    reversed_infix, set_algebra_at,
 };
 
 pub fn not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
@@ -71,6 +71,7 @@ pub fn not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
 pub fn flipflop_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
     let (rest, expr) = flipflop_chain(input, mode)?;
     let expr = super::operator_adverb::give_to_operator(input, rest, expr)?;
+    super::term_adverb::refuse_behind_term(input, rest, &expr)?;
     Ok((rest, expr))
 }
 
@@ -115,8 +116,16 @@ fn flipflop_chain(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
 // Cost: O(n), n = length of the expression.
 pub fn conditional_operand(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
     use crate::parser::stmt::simple::{PREC_CONDITIONAL, PREC_OR_OR};
-    with_declared_between(input, PREC_CONDITIONAL, PREC_OR_OR, &|s| {
-        or_or_expr_mode(s, mode)
+    let tight = |s| {
+        with_declared_between(s, PREC_CONDITIONAL, PREC_OR_OR, &|s| {
+            or_or_expr_mode(s, mode)
+        })
+    };
+    let (rest, left) = tight(input)?;
+    loose_hyper_tail(input, rest, left, &|s| {
+        with_declared_between(s, PREC_CONDITIONAL, PREC_OR_OR, &|s| {
+            or_or_expr_mode(s, mode)
+        })
     })
 }
 

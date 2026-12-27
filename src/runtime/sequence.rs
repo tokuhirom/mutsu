@@ -117,6 +117,7 @@ impl Interpreter {
         let left = left.deitemize_element();
         let right = right.deitemize_element();
         Self::unhandled_failure_error(&right)?;
+        self.read_unread_seq(&left)?;
         // A Seq at the end is a list like any other, once it has been read.
         let right = if right.is_seq_value() {
             self.read_unread_seq(&right)?;
@@ -336,6 +337,19 @@ impl Interpreter {
             && let Some(result) = self.eval_enum_sequence(seed, endpoint_kind.as_ref(), exclusive)?
         {
             return Ok(result);
+        }
+
+        // A Junction steps up until it matches the end.
+        if generator.is_none()
+            && let [seed] = seeds.as_slice()
+            && matches!(seed.view(), ValueView::Junction { .. })
+        {
+            let end = match endpoint_kind.as_ref() {
+                None => None,
+                Some(EndpointKind::Value(end)) => Some((end, true)),
+                Some(_) => endpoint.as_ref().map(|end| (end, false)),
+            };
+            return self.eval_junction_sequence(seed, end, exclusive, extra_rhs);
         }
 
         // Objects step towards an endpoint of their class (`$date ... $later`).
@@ -1019,6 +1033,7 @@ impl Interpreter {
                 }
                 SeqMode::Closure
                 | SeqMode::Objects(_)
+                | SeqMode::Junction
                 | SeqMode::Undeducible(_)
                 | SeqMode::ExactStep(_)
                 | SeqMode::ExactRatio(_) => None,

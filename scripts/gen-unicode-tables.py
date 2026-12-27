@@ -12,8 +12,8 @@ from UCD_DIR (all in that one directory), and rewrites in place:
 - crates/mutsu-core/src/builtins/uniprop/value_aliases.rs: the names of the property values;
 - crates/mutsu-core/src/builtins/uniprop/binary_tables.rs: the binary properties
   that `binary_props.rs` does not derive from others;
-- crates/mutsu-core/src/builtins/uniprop/word_break_table.rs, line_break_table.rs and
-  east_asian_width_table.rs: Word_Break, Line_Break and East_Asian_Width;
+- crates/mutsu-core/src/builtins/uniprop/*_table.rs of the enumerated properties
+  (`value_tables` lists them);
 - crates/mutsu-syntax/src/ucd/numval_table.rs: adds the values of the letters and
   other numbers VERSION added;
 - crates/mutsu-syntax/src/ucd/data/NewNames-VERSION.txt: the names of the
@@ -249,12 +249,14 @@ def binary_properties():
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def value_table(file, prop, prefix, left_out, note, keep=lambda cp: True):
-    """The table of an enumerated property, without the values `left_out`."""
+def value_table(file, prop, prefix, left_out, note, keep=lambda cp: True, field=0):
+    """The table of an enumerated property, without the values `left_out`.
+
+    `field` is where `file` has the value, counted after the codepoints."""
     joined = []
-    for lo, hi, value in sorted((*span(field), value)
-                                for field, (value, *_) in entries(fetch(file))
-                                if value not in left_out):
+    for lo, hi, value in sorted((*span(codes), values[field])
+                                for codes, values in entries(fetch(file))
+                                if values[field] not in left_out):
         for cp in filter(keep, range(lo, hi + 1)):
             if joined and joined[-1][1] + 1 == cp and joined[-1][2] == value:
                 joined[-1][1] = cp
@@ -292,6 +294,17 @@ def value_tables(age):
                 {"XX"}, "`XX` and the unassigned codepoints", assigned)
     value_table("EastAsianWidth.txt", "East_Asian_Width", "EAST_ASIAN_WIDTH",
                 {"N"}, "`N` and the unassigned codepoints", assigned)
+    value_table("extracted/DerivedBidiClass.txt", "Bidi_Class", "BIDI_CLASS",
+                {"L"}, "`L` and the unassigned codepoints", assigned)
+    value_table("VerticalOrientation.txt", "Vertical_Orientation", "VERTICAL_ORIENTATION",
+                {"R"}, "`R` and the unassigned codepoints", assigned)
+    value_table("extracted/DerivedDecompositionType.txt", "Decomposition_Type",
+                "DECOMPOSITION_TYPE", {"Canonical"}, "`Canonical` and `None`")
+    # Not the derived files: MoarVM has the type and the group as ArabicShaping.txt
+    # lists them, without the `T` that follows from General_Category.
+    value_table("ArabicShaping.txt", "Joining_Type", "JOINING_TYPE", {"U"}, "`U`", field=1)
+    value_table("ArabicShaping.txt", "Joining_Group", "JOINING_GROUP",
+                {"No_Joining_Group"}, "`No_Joining_Group`", field=2)
 
 
 blocks()

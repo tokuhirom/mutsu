@@ -17,6 +17,7 @@ See docs/ecosystem-parity.md and docs/dist-compat-sweep.md.
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 import re
@@ -26,6 +27,8 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -191,11 +194,30 @@ def _entry_url(entry: dict) -> str | None:
     return entry.get("source-url")
 
 
+def _download(url: str, pauses=(10, 30, 90)) -> bytes:
+    """What `url` holds. An index host that is overloaded for a moment (HTTP
+    5xx or 429, or no answer) is asked again after each of `pauses` seconds: a
+    single 503 cost the whole sweep of 2026-12-27.
+    """
+    for pause in (*pauses, None):
+        try:
+            with urllib.request.urlopen(url, timeout=180) as response:
+                return response.read()
+        except OSError as error:
+            # HTTPError and URLError are OSErrors; only the former has a code.
+            code = getattr(error, "code", None)
+            passing = code is None or code >= 500 or code == 429
+            if pause is None or not passing:
+                raise
+            print(f"{url}: {error}; asking again in {pause}s", file=sys.stderr)
+            time.sleep(pause)
+    raise AssertionError("the last attempt returns or raises")
+
+
 def _fetch_json(url: str, cache_path: str, refresh: bool):
     if refresh or not os.path.exists(cache_path):
         os.makedirs(os.path.dirname(cache_path), exist_ok=True)
-        with urllib.request.urlopen(url, timeout=180) as response:
-            data = response.read()
+        data = _download(url)
         with open(cache_path, "wb") as fh:
             fh.write(data)
     with open(cache_path, "rb") as fh:
@@ -1726,6 +1748,27 @@ def _self_test() -> int:
             if ledger_stamp(repo) != "abc123":
                 print(f"ledger_stamp: read {ledger_stamp(repo)!r}", file=sys.stderr)
                 failures += 1
+
+    # A download outlives two 503s, and does not repeat a 404.
+    real_open = urllib.request.urlopen
+    for codes, want in (([503, 503], b"ok"), ([404], 404), ([503] * 4, 503)):
+        left = list(codes)
+
+        def fake_open(url, timeout):
+            if left:
+                raise urllib.error.HTTPError(url, left.pop(0), "refused", {}, None)
+            return io.BytesIO(b"ok")
+
+        urllib.request.urlopen = fake_open
+        try:
+            got = _download("self-test", pauses=(0, 0, 0))
+        except urllib.error.HTTPError as error:
+            got = error.code
+        finally:
+            urllib.request.urlopen = real_open
+        if got != want or left:
+            print(f"_download: {codes} gave {got!r}, want {want!r}", file=sys.stderr)
+            failures += 1
 
     print(f"ecosystem_common self-test: "
           f"{'all cases pass' if not failures else f'{failures} failure(s)'}")

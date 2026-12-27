@@ -42,6 +42,42 @@ pub(super) fn single_key_exists(
     }
 }
 
+/// The answer of a slice's `:exists` for `rows`, the keys it names and whether
+/// each is there, in the form its second adverb asks for.
+// Cost: O(k), k = keys.
+fn slice_exists(rows: Vec<(Value, bool)>, negated: bool, adverb_bits: u32) -> Value {
+    // `:!kv` and `:!p` report the keys that are not there as well.
+    let rows = rows
+        .into_iter()
+        .filter(|(_, there)| *there || !matches!(adverb_bits, 1 | 3));
+    let mut out = Vec::new();
+    for (key, there) in rows {
+        let answer = Value::truth(there ^ negated);
+        match adverb_bits {
+            1 | 2 => {
+                crate::runtime::push_slice_key(&mut out, key);
+                out.push(answer);
+            }
+            3 | 4 => out.push(Value::value_pair(key, answer)),
+            _ => out.push(answer),
+        }
+    }
+    Value::array(out)
+}
+
+/// Whether one of the answers of an `:exists` is `found`: the answer itself,
+/// one in a slice, or the value of a pair.
+// Cost: O(k), k = answers.
+fn answers(answer: &Value, found: bool) -> bool {
+    match answer.view() {
+        ValueView::Bool(answer) => answer == found,
+        ValueView::Array(items, ..) => items.iter().any(|item| answers(item, found)),
+        ValueView::Pair(_, value) => answers(value, found),
+        ValueView::ValuePair(_, value) => answers(value, found),
+        _ => false,
+    }
+}
+
 impl Interpreter {
     /// Whether the index on top of the stack goes unchanged to the
     /// `EXISTS-POS` of the object below it.
@@ -81,11 +117,62 @@ impl Interpreter {
         Ok(Value::array(crate::runtime::utils::value_to_list(&items)))
     }
 
+    /// The refusal of `target[...]:delete` / `target{...}:delete` for a value
+    /// that gives up no element, whatever the subscript names.
+    // Cost: O(1) for a core value; O(m) for an instance, m = classes and
+    // roles of its type; O(n) for the text of a refused Set, n = elements.
+    fn refuse_any_removal(&mut self, target: &Value, positional: bool) -> Result<(), RuntimeError> {
+        let held = target.deref_container();
+        let held = held.descalarize();
+        if positional {
+            self.refuse_positional_delete(held, None)?;
+            crate::vm::refuse_list_removal(held)
+        } else {
+            crate::runtime::refuse_map_removal(held)?;
+            crate::runtime::refuse_quanthash_removal(held)
+        }
+    }
+
+    /// The `:exists` half of a subscript. When a `:delete` follows and one of
+    /// the elements asked about is there, a target that gives up none refuses.
+    // Cost: as `exists_index_adv`, plus O(k) for the answers of a `:delete`.
+    pub(super) fn exec_exists_index_adv_op(
+        &mut self,
+        flags: u32,
+        array_var_name: Option<String>,
+    ) -> Result<(), crate::value::RuntimeError> {
+        if flags & crate::opcode::EXISTS_THEN_DELETE == 0 {
+            return self.exists_index_adv(flags, array_var_name);
+        }
+        let above = usize::from(flags & 2 != 0) + usize::from(flags & 4 == 0) + 1;
+        let target = self
+            .stack
+            .len()
+            .checked_sub(above)
+            .map(|at| self.stack[at].clone());
+        self.exists_index_adv(flags, array_var_name)?;
+        // A negated `:exists` answers `False` for an element that is there.
+        let negated = flags & 1 != 0;
+        if flags & 2 == 0
+            && let (Some(target), Some(answer)) = (target, self.stack.last())
+            && answers(answer, !negated)
+        {
+            let positional = match SubscriptKind::from_flags(flags) {
+                SubscriptKind::Unknown => {
+                    crate::vm::vm_slice_index_tree::array_len(&target).is_some()
+                }
+                kind => kind == SubscriptKind::Positional,
+            };
+            self.refuse_any_removal(&target, positional)?;
+        }
+        Ok(())
+    }
+
     /// Rich :exists adverb handler supporting negation, parameterized arg,
     /// zen slice, and secondary adverbs (:kv, :!kv, :p, :!p, :!v).
     // Cost: O(1) for a single index (bounds check plus hole probe); O(k) for a slice,
     // k = indices; O(j) for a Junction key, j = eigenstates.
-    pub(super) fn exec_exists_index_adv_op(
+    fn exists_index_adv(
         &mut self,
         flags: u32,
         array_var_name: Option<String>,
@@ -149,7 +236,7 @@ impl Interpreter {
             // (ADR-19760).
             let (target, index) = (self.stack[n - 2].clone(), self.stack[n - 1].clone());
             if kind == SubscriptKind::Positional {
-                self.refuse_open_start_index(&index)?;
+                self.refuse_no_int_index(&index)?;
             }
             self.reify_array_for_index(&target, &index)?;
         }
@@ -237,10 +324,11 @@ impl Interpreter {
             && adverb_bits != 0
             && kind == SubscriptKind::Positional
             && self.stack.len() >= 2
-            && matches!(
+            && (matches!(
                 self.stack[self.stack.len() - 2].view(),
-                ValueView::Array(..) | ValueView::Seq(_)
-            )
+                ValueView::Array(..) | ValueView::Seq(_) | ValueView::LazyList(_)
+            ) || self.stack[self.stack.len() - 2].is_range()
+                || Self::is_buf_value(&self.stack[self.stack.len() - 2]))
             && let Some(index) = self.stack.last_mut()
         {
             let int = crate::vm::vm_positional_index_key::positional_index_as_int(
@@ -408,6 +496,26 @@ impl Interpreter {
                 && (target.is_range() || matches!(target.view(), ValueView::LazyList(_)))
             {
                 self.generated_items_asked_about(target, &idx)?
+            } else if kind == SubscriptKind::Positional
+                && (adverb_bits != 0 || !matches!(idx.view(), ValueView::Int(_)))
+                && let Some(bytes) = Self::buf_as_byte_items(&target)
+            {
+                Value::array_with_kind(Value::array_arc(bytes), crate::value::ArrayKind::List)
+            } else {
+                target
+            };
+            // A slice of a lone value reads the list of that value.
+            let target = if kind == SubscriptKind::Positional
+                && !matches!(idx.view(), ValueView::Int(_) | ValueView::Whatever)
+                && !matches!(target.view(), ValueView::Hash(_))
+                && !target.is_quanthash()
+                && !target.is_package_value()
+                && target.is_one_element_under_positional_subscript()
+            {
+                Value::array_with_kind(
+                    Value::array_arc(vec![target]),
+                    crate::value::ArrayKind::List,
+                )
             } else {
                 target
             };
@@ -567,61 +675,7 @@ impl Interpreter {
                                 (k.clone(), there && (!deletes || seen.insert(key)))
                             })
                             .collect();
-                        let result = match adverb_bits {
-                            0 => Value::array(
-                                pairs
-                                    .iter()
-                                    .map(|(_, exists)| Value::truth(*exists ^ effective_negated))
-                                    .collect(),
-                            ),
-                            1 => {
-                                let mut vals = Vec::new();
-                                for (key, exists) in &pairs {
-                                    if *exists {
-                                        vals.push(key.clone());
-                                        vals.push(Value::truth(*exists ^ effective_negated));
-                                    }
-                                }
-                                Value::array(vals)
-                            }
-                            2 => {
-                                let mut vals = Vec::new();
-                                for (key, exists) in &pairs {
-                                    vals.push(key.clone());
-                                    vals.push(Value::truth(*exists ^ effective_negated));
-                                }
-                                Value::array(vals)
-                            }
-                            3 => {
-                                let mut vals = Vec::new();
-                                for (key, exists) in &pairs {
-                                    if *exists {
-                                        vals.push(Value::value_pair(
-                                            key.clone(),
-                                            Value::truth(*exists ^ effective_negated),
-                                        ));
-                                    }
-                                }
-                                Value::array(vals)
-                            }
-                            4 => {
-                                let mut vals = Vec::new();
-                                for (key, exists) in &pairs {
-                                    vals.push(Value::value_pair(
-                                        key.clone(),
-                                        Value::truth(*exists ^ effective_negated),
-                                    ));
-                                }
-                                Value::array(vals)
-                            }
-                            5 => Value::array(
-                                pairs
-                                    .iter()
-                                    .map(|(_, exists)| Value::truth(*exists ^ effective_negated))
-                                    .collect(),
-                            ),
-                            _ => Value::NIL,
-                        };
+                        let result = slice_exists(pairs, effective_negated, adverb_bits);
                         self.stack.push(result);
                         return Ok(());
                     }
@@ -629,122 +683,14 @@ impl Interpreter {
                     ValueView::Whatever => {
                         let pairs: Vec<(Value, bool)> =
                             map.keys().map(|k| (map.typed_key(k), true)).collect();
-                        let result = match adverb_bits {
-                            0 => Value::array(
-                                pairs
-                                    .iter()
-                                    .map(|(_, exists)| Value::truth(*exists ^ effective_negated))
-                                    .collect(),
-                            ),
-                            1 => {
-                                let mut vals = Vec::new();
-                                for (key, exists) in &pairs {
-                                    if *exists {
-                                        vals.push(key.clone());
-                                        vals.push(Value::truth(*exists ^ effective_negated));
-                                    }
-                                }
-                                Value::array(vals)
-                            }
-                            2 => {
-                                let mut vals = Vec::new();
-                                for (key, exists) in &pairs {
-                                    vals.push(key.clone());
-                                    vals.push(Value::truth(*exists ^ effective_negated));
-                                }
-                                Value::array(vals)
-                            }
-                            3 => {
-                                let mut vals = Vec::new();
-                                for (key, exists) in &pairs {
-                                    if *exists {
-                                        vals.push(Value::value_pair(
-                                            key.clone(),
-                                            Value::truth(*exists ^ effective_negated),
-                                        ));
-                                    }
-                                }
-                                Value::array(vals)
-                            }
-                            4 => {
-                                let mut vals = Vec::new();
-                                for (key, exists) in &pairs {
-                                    vals.push(Value::value_pair(
-                                        key.clone(),
-                                        Value::truth(*exists ^ effective_negated),
-                                    ));
-                                }
-                                Value::array(vals)
-                            }
-                            5 => Value::array(
-                                pairs
-                                    .iter()
-                                    .map(|(_, exists)| Value::truth(*exists ^ effective_negated))
-                                    .collect(),
-                            ),
-                            _ => Value::NIL,
-                        };
+                        let result = slice_exists(pairs, effective_negated, adverb_bits);
                         self.stack.push(result);
                         return Ok(());
                     }
                     ValueView::Num(f) if f.is_infinite() && f.is_sign_positive() => {
                         let pairs: Vec<(Value, bool)> =
                             map.keys().map(|k| (map.typed_key(k), true)).collect();
-                        let result = match adverb_bits {
-                            0 => Value::array(
-                                pairs
-                                    .iter()
-                                    .map(|(_, exists)| Value::truth(*exists ^ effective_negated))
-                                    .collect(),
-                            ),
-                            1 => {
-                                let mut vals = Vec::new();
-                                for (key, exists) in &pairs {
-                                    if *exists {
-                                        vals.push(key.clone());
-                                        vals.push(Value::truth(*exists ^ effective_negated));
-                                    }
-                                }
-                                Value::array(vals)
-                            }
-                            2 => {
-                                let mut vals = Vec::new();
-                                for (key, exists) in &pairs {
-                                    vals.push(key.clone());
-                                    vals.push(Value::truth(*exists ^ effective_negated));
-                                }
-                                Value::array(vals)
-                            }
-                            3 => {
-                                let mut vals = Vec::new();
-                                for (key, exists) in &pairs {
-                                    if *exists {
-                                        vals.push(Value::value_pair(
-                                            key.clone(),
-                                            Value::truth(*exists ^ effective_negated),
-                                        ));
-                                    }
-                                }
-                                Value::array(vals)
-                            }
-                            4 => {
-                                let mut vals = Vec::new();
-                                for (key, exists) in &pairs {
-                                    vals.push(Value::value_pair(
-                                        key.clone(),
-                                        Value::truth(*exists ^ effective_negated),
-                                    ));
-                                }
-                                Value::array(vals)
-                            }
-                            5 => Value::array(
-                                pairs
-                                    .iter()
-                                    .map(|(_, exists)| Value::truth(*exists ^ effective_negated))
-                                    .collect(),
-                            ),
-                            _ => Value::NIL,
-                        };
+                        let result = slice_exists(pairs, effective_negated, adverb_bits);
                         self.stack.push(result);
                         return Ok(());
                     }
@@ -779,49 +725,44 @@ impl Interpreter {
                     }
                 }
             }
-            if let ValueView::Set(set, _) = target.view() {
-                let exists_for_key =
-                    |key: &Value| set.contains(&crate::runtime::utils::quanthash_elem_entry(key).0);
-                let result = match idx.view() {
-                    ValueView::Array(items, ..) => Value::array(
-                        items
-                            .iter()
-                            .map(|k| Value::truth(exists_for_key(k) ^ effective_negated))
-                            .collect(),
-                    ),
-                    _ => Value::truth(exists_for_key(&idx) ^ effective_negated),
+            if target.is_quanthash() {
+                let there = |key: &Value| {
+                    let entry = crate::runtime::utils::quanthash_elem_entry(key).0;
+                    match target.view() {
+                        ValueView::Set(set, _) => set.contains(&entry),
+                        ValueView::Bag(bag, _) => bag.contains_key(&entry),
+                        ValueView::Mix(mix, _) => mix.contains_key(&entry),
+                        _ => false,
+                    }
                 };
-                self.stack.push(result);
-                return Ok(());
-            }
-            if let ValueView::Bag(bag, _) = target.view() {
-                let exists_for_key = |key: &Value| {
-                    bag.contains_key(&crate::runtime::utils::quanthash_elem_entry(key).0)
+                let keys = match idx.view() {
+                    ValueView::Whatever => {
+                        let keys = target.clone();
+                        let keys =
+                            self.try_compiled_method_or_interpret(keys, "keys", Vec::new())?;
+                        Some(crate::runtime::utils::value_to_list(&keys))
+                    }
+                    ValueView::Array(items, kind) if !kind.is_itemized() => Some(items.to_vec()),
+                    _ => None,
                 };
-                let result = match idx.view() {
-                    ValueView::Array(items, ..) => Value::array(
-                        items
-                            .iter()
-                            .map(|k| Value::truth(exists_for_key(k) ^ effective_negated))
-                            .collect(),
-                    ),
-                    _ => Value::truth(exists_for_key(&idx) ^ effective_negated),
-                };
-                self.stack.push(result);
-                return Ok(());
-            }
-            if let ValueView::Mix(mix, _) = target.view() {
-                let exists_for_key = |key: &Value| {
-                    mix.contains_key(&crate::runtime::utils::quanthash_elem_entry(key).0)
-                };
-                let result = match idx.view() {
-                    ValueView::Array(items, ..) => Value::array(
-                        items
-                            .iter()
-                            .map(|k| Value::truth(exists_for_key(k) ^ effective_negated))
-                            .collect(),
-                    ),
-                    _ => Value::truth(exists_for_key(&idx) ^ effective_negated),
+                let result = match keys {
+                    Some(keys) => {
+                        let mut seen = rustc_hash::FxHashSet::default();
+                        let mut rows = Vec::with_capacity(keys.len());
+                        for key in keys {
+                            let entry = crate::runtime::utils::quanthash_elem_entry(&key).0;
+                            let there = there(&key) && (!deletes || seen.insert(entry));
+                            rows.push((key, there));
+                        }
+                        slice_exists(rows, effective_negated, adverb_bits)
+                    }
+                    None => {
+                        let there = there(&idx);
+                        let beside =
+                            crate::opcode::EXISTS_THEN_DELETE | crate::opcode::EXISTS_BESIDE_DELETE;
+                        let deletes = flags & beside != 0;
+                        single_key_exists(idx, there, effective_negated, adverb_bits, deletes)
+                    }
                 };
                 self.stack.push(result);
                 return Ok(());

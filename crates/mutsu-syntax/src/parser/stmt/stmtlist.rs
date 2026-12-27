@@ -14,8 +14,16 @@ use crate::parser::{parse_result::PError, primary::source_tail};
 
 /// Parse a block: { stmts }
 /// Pushes/pops a lexical import scope so that `use` inside a block
-/// only affects that block and its children.
+/// only affects that block and its children. The body of a `proto` is no block
+/// of its own: see [`proto_block`].
 pub fn block(input: &str) -> PResult<'_, Vec<Stmt>> {
+    let (rest, body) = proto_block(input)?;
+    crate::parser::decl_doc::attach_block(input, rest);
+    Ok((rest, body))
+}
+
+/// [`block`] for the body of a routine, which `#|` and `#=` do not document.
+pub fn proto_block(input: &str) -> PResult<'_, Vec<Stmt>> {
     let (input, _) =
         parse_char(input, '{').map_err(|_| PError::expected_at(MISSING_BLOCK, input))?;
     simple::push_scope();
@@ -412,7 +420,8 @@ fn stmt_list_inner(
     if let Some(wrapped) = crate::parser::stmt::simple::statementlist_wrapper(input, suppressed) {
         return wrapped;
     }
-    let mut stmts = Vec::new();
+    let of_unit = allow_mainline_capture && emit_setline;
+    let mut stmts = crate::parser::unit_prefix::ParsedStatements::new(input, of_unit);
     // The lexicals a slang's `statement` action merged into this scope
     // (ADR-21813 §2.3): compile-time lexicals of the whole block, so they
     // open the list (see `with_merged`).
@@ -423,10 +432,11 @@ fn stmt_list_inner(
     // (see `trace::empty_statements`).
     let mut open_terminator = false;
     loop {
+        stmts.next_statement();
         // Use ws_bol (beginning-of-line) so that Pod blocks at the start of
         // the file or after newlines are consumed.  The regular ws() defaults
         // to at_line_start=false, which is correct for mid-line positions.
-        let (r, _) = ws_bol(rest)?;
+        let (r, _) = ws_statement(rest)?;
         // Consume any standalone semicolons
         let separators = r;
         let r = consume_semicolons(r);
@@ -454,14 +464,17 @@ fn stmt_list_inner(
                 None => empty,
             }));
         }
-        let (r, _) = ws_bol(r)?;
+        let (r, _) = ws_statement(r)?;
+        if let Some(error) = crate::parser::pod_delimited::inside_line_error(r) {
+            return Err(error);
+        }
         // End of block or input
         if r.is_empty() || r.starts_with('}') {
             if !stmts.is_empty() {
                 trace::end_of_list(r);
             }
             refuse_second_handler(input, &stmts)?;
-            return Ok((r, with_merged(merged_lexicals, stmts)));
+            return Ok((r, with_labels(with_merged(merged_lexicals, stmts.finish()))));
         }
         // No statement starts with another bracket's closer.
         if r.starts_with([')', ']']) {
@@ -492,7 +505,10 @@ fn stmt_list_inner(
                 body.extend(tail_stmts);
             }
             stmts.push(main_sub);
-            return Ok((tail_rest, with_merged(merged_lexicals, stmts)));
+            return Ok((
+                tail_rest,
+                with_labels(with_merged(merged_lexicals, stmts.finish())),
+            ));
         }
         if allow_mainline_capture
             && let Some(after_multi) = keyword("multi", r)
@@ -677,7 +693,10 @@ fn stmt_list_inner(
                 }
                 None => decl,
             });
-            return Ok((tail_rest, with_merged(merged_lexicals, stmts)));
+            return Ok((
+                tail_rest,
+                with_labels(with_merged(merged_lexicals, stmts.finish())),
+            ));
         }
         // Emit source line info for deprecation tracking and error reporting.
         let line = crate::parser::primary::current_line_number(r);
@@ -968,6 +987,8 @@ fn stmt_list_inner(
                 // The same, across a line break: only a `;` or a closing `}` ends
                 // a statement, so `say 5` newline `say 6` is not two of them
                 // (#16975, #23712).
+                let consumed =
+                    super::statement_boundary::without_trailing_pod(consumed_raw).trim_end();
                 if super::statement_boundary::runs_into_next_line(consumed, r_ws) {
                     let at_block = crate::parser::second_term::start_of(r_ws);
                     return Err(PError::fatal_at(
@@ -1089,6 +1110,24 @@ fn with_merged(mut merged: Vec<Stmt>, stmts: Vec<Stmt>) -> Vec<Stmt> {
     }
     merged.extend(stmts);
     merged
+}
+
+/// `stmts`, a list's statements, with the labels of the list's scope ahead of
+/// them when code of the list looks names up at run time (`EVAL 'L.name'`).
+// Cost: O(1) without labels; else O(t + n), t = the buffer's text, n = size of
+// the statements.
+fn with_labels(mut stmts: Vec<Stmt>) -> Vec<Stmt> {
+    let labels = crate::parser::stmt::simple::own_loop_labels();
+    if !labels.is_empty()
+        && crate::parser::primary::source_mentions(&["EVAL", "::(", "throws-like", "eval-"])
+        && crate::ast::scope_labels::looks_names_up(&stmts)
+    {
+        let records = labels
+            .into_iter()
+            .map(|(name, label)| crate::ast::scope_labels::record(name, label));
+        stmts.splice(0..0, records);
+    }
+    stmts
 }
 
 /// Consume zero or more semicolons.

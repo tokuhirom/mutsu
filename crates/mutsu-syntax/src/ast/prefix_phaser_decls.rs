@@ -28,6 +28,11 @@
 //! `my $slot; ENTER { $slot := VALUE }` goes ahead of the statement, which reads
 //! the slot. The slot is bound, because the term stands for the container the
 //! block returned: `my $x := ENTER { my $q = 5; $q }` makes a writable `$x`.
+//!
+//! A `LEAVE`, `KEEP` or `UNDO` written as a term (`f(LEAVE { })`), and the one
+//! of a `will leave` trait on a declaration written as a term, run on exit from
+//! the scope they stand in. The term answers `Nil`, the declaration its
+//! variable.
 
 use super::bind_decl::{self, BindKind};
 use super::default_at_begin;
@@ -55,8 +60,8 @@ pub fn hoist(stmts: &mut Vec<Stmt>) {
     }
 }
 
-/// Move the `ENTER` terms of a unit's top-level `stmts` alone, ahead of the
-/// split that takes the unit's `ENTER` phasers out of its body.
+/// Move the `ENTER` and exit terms of a unit's top-level `stmts` alone, ahead
+/// of the split that takes the unit's phasers out of its body.
 // Cost: O(n), n = size of the tree.
 pub fn hoist_enter_terms(stmts: &mut Vec<Stmt>) {
     let mut hoist = Hoist {
@@ -125,14 +130,17 @@ pub fn is_enter_hoistable_decl(stmt: &Stmt) -> bool {
             custom_traits,
             ..
         } => custom_traits.iter().all(is_fixed_default),
-        // The variable of a `$`, which an `ENTER` may count with.
+        // A variable that keeps its value, which an `ENTER` may count with.
         Stmt::VarDecl {
-            anonymous: true,
             is_state: true,
             has_initializer: false,
+            is_our: false,
+            constant: None,
+            bind: None,
+            where_constraint: None,
             custom_traits,
             ..
-        } => custom_traits.is_empty(),
+        } => custom_traits.iter().all(is_fixed_default),
         Stmt::VarDecl {
             constant: Some(super::ConstantSigil::Code),
             expr: Expr::Literal(_) | Expr::Host(_),
@@ -275,6 +283,9 @@ struct Around {
     /// The clones the scope's entry makes of the static containers the
     /// statement uses, by variable: each goes ahead of the variable's next use.
     clones: Vec<(String, Vec<Stmt>)>,
+    /// The exit phasers of `will` traits, which go to the front of the scope:
+    /// they run after its exit blocks.
+    trait_exits: Vec<Stmt>,
 }
 
 #[derive(Default)]
@@ -289,7 +300,7 @@ struct Hoist {
     /// Whether an `ENTER` term stays where it is: in a parameter's default or
     /// an attribute's initializer, which no statement list holds.
     keep_enter: bool,
-    /// Whether only `ENTER` terms are moved.
+    /// Whether only `ENTER` and exit terms are moved.
     enter_only: bool,
     /// Whether `DYNAMIC::<$x>` is `LEXICAL::<$x>` ([`super::plain_dynamic_names`]).
     dynamic_is_lexical: bool,
@@ -570,6 +581,54 @@ impl Hoist {
         }
     }
 
+    /// Take the phasers of the `will` traits out of `group`, a variable
+    /// declaration written as a term. What is left answers the variable.
+    // Cost: O(n), n = size of `group`.
+    fn will_ahead(&mut self, group: Vec<Stmt>) -> Stmt {
+        let (mut exits, rest) = super::var_will::partition_exits(group);
+        exits.iter_mut().for_each(|exit| self.visit_stmt_mut(exit));
+        self.around.trait_exits.extend(exits);
+        let mut left = Vec::new();
+        for mut stmt in rest {
+            match &stmt {
+                // The unit's prologue runs it, behind the declaration.
+                Stmt::Phaser { kind, .. } if *kind != PhaserKind::Begin => {
+                    self.visit_stmt_mut(&mut stmt);
+                    self.around.before.push(stmt);
+                }
+                _ => left.push(stmt),
+            }
+        }
+        // The prologue gets the declaration with its `begin` phasers, and the
+        // term assigns the variable.
+        if left.len() > 1
+            && let Some(Stmt::VarDecl {
+                name,
+                expr,
+                has_initializer,
+                ..
+            }) = left.first()
+            && let Some(unset) = super::statement_phasers::uninitialized_decl(&left[0])
+        {
+            let term = if *has_initializer {
+                Expr::AssignExpr {
+                    name: name.clone(),
+                    expr: Box::new(expr.clone()),
+                    is_bind: false,
+                }
+            } else {
+                read_var(name)
+            };
+            left[0] = unset;
+            self.around.before.push(Stmt::WillGroup(left));
+            return Stmt::Expr(term);
+        }
+        match left.len() {
+            1 => left.remove(0),
+            _ => Stmt::WillGroup(left),
+        }
+    }
+
     /// Walk a statement modifier's body, which is part of the scope around it.
     // Cost: O(n), n = size of `body`.
     fn visit_modified(&mut self, body: &mut Vec<Stmt>) {
@@ -668,6 +727,9 @@ impl VisitMut for Hoist {
             super::statement_phasers::lift(stmts);
         }
         self.visit_scope(stmts);
+        if is_scope && !self.enter_only {
+            super::enter_state::split(stmts);
+        }
         if is_scope {
             self.unreachable.truncate(reachable);
         }
@@ -731,6 +793,7 @@ impl Hoist {
         let in_head = std::mem::take(&mut self.in_head);
         let keep_enter = std::mem::take(&mut self.keep_enter);
         let mut walked = Vec::with_capacity(stmts.len());
+        let mut exits = Vec::new();
         // The clones no statement has needed yet.
         let mut pending: Vec<(String, Vec<Stmt>)> = Vec::new();
         for mut stmt in stmts.drain(..) {
@@ -742,12 +805,18 @@ impl Hoist {
                 !used
             });
             self.visit_stmt_mut(&mut stmt);
-            let Around { before, clones } = std::mem::take(&mut self.around);
-            walked.extend(before);
+            let around = std::mem::take(&mut self.around);
+            walked.extend(around.before);
             walked.push(stmt);
-            pending.extend(clones);
+            pending.extend(around.clones);
+            exits.extend(around.trait_exits);
         }
-        *stmts = walked;
+        *stmts = if exits.is_empty() {
+            walked
+        } else {
+            exits.append(&mut walked);
+            exits
+        };
         self.in_head = in_head;
         self.keep_enter = keep_enter;
         self.around = outer;
@@ -929,6 +998,52 @@ impl Hoist {
             } if !self.keep_enter && sole_declaration(body).is_none() => {
                 let body = std::mem::take(body);
                 *expr = self.enter_ahead(body, false);
+            }
+            Expr::PhaserExpr {
+                kind: kind @ PhaserKind::Leave,
+                body,
+            } if !self.keep_enter && sole_declaration(body).is_none() => {
+                let (kind, mut body) = (kind.clone(), std::mem::take(body));
+                self.visit_stmts_mut(&mut body);
+                self.around.before.push(Stmt::Phaser {
+                    kind,
+                    body,
+                    condition: None,
+                    end_index: None,
+                    spans: Default::default(),
+                    bare: false,
+                    scope: 0,
+                });
+                *expr = Expr::Literal(Literal::NIL);
+            }
+            Expr::DoStmt(stmt)
+                if !self.keep_enter
+                    && matches!(
+                        &**stmt,
+                        Stmt::Phaser {
+                            kind: PhaserKind::Keep
+                                | PhaserKind::Undo
+                                | PhaserKind::Next
+                                | PhaserKind::Last,
+                            body,
+                            ..
+                        } if sole_declaration(body).is_none()
+                    ) =>
+            {
+                self.visit_stmt_mut(stmt);
+                let nil = Stmt::Expr(Expr::Literal(Literal::NIL));
+                self.around.before.push(std::mem::replace(stmt, nil));
+            }
+            Expr::DoStmt(stmt)
+                if !self.keep_enter
+                    && matches!(&**stmt, Stmt::WillGroup(group)
+                        if matches!(group.first(), Some(Stmt::VarDecl { .. }))) =>
+            {
+                if let Stmt::WillGroup(group) = &mut **stmt {
+                    let decl = self.will_ahead(std::mem::take(group));
+                    **stmt = decl;
+                }
+                walk_expr_mut(self, expr);
             }
             // A parameter's default or an attribute's initializer has no
             // statement list to declare in.

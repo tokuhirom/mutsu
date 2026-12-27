@@ -205,6 +205,9 @@ impl Interpreter {
             let nominal = crate::value::user_facing_type_name(&nominal).into_owned();
             return self.typecheck_binding_parameter_failure(param, &nominal, value);
         }
+        if let Some(error) = crate::runtime::box_native::native_param_refusal(spelled, value) {
+            return error;
+        }
         // Rakudo iterates what an `@` parameter is given, and a Failure throws.
         if expected == "Positional"
             && let Some(error) = self.failure_to_runtime_error_if_unhandled(value.descalarize())

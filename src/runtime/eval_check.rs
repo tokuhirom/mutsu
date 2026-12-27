@@ -319,6 +319,7 @@ impl Interpreter {
             interp: self,
             unit: stmts,
             declared: std::cell::OnceCell::new(),
+            own: std::cell::OnceCell::new(),
             captures: Captures::default(),
             error: None,
         };
@@ -407,6 +408,12 @@ impl Interpreter {
             }
             let arg = arg.trim();
             if arg.is_empty() || crate::qualified::is_type_capture(arg) || captures.contains(arg) {
+                continue;
+            }
+            // A value of the setting (`R[True]`, `R[Less]`).
+            if matches!(arg, "True" | "False" | "Inf" | "NaN" | "Empty")
+                || crate::builtin_enum_consts::is_variant(arg)
+            {
                 continue;
             }
             // Only consider a bare uppercase type identifier.

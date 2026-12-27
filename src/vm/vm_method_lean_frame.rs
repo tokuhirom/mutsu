@@ -171,6 +171,8 @@ pub(crate) fn lean_frame_eligible_with(
                 || (shapes == LeanShapes::PhaseStep && lean_attributive_named_ok(def, idx, pd))
                 || (matches!(shapes, LeanShapes::Method | LeanShapes::SlurpyMethod)
                     && lean_plain_named_ok(def, idx, pd))
+                || (matches!(shapes, LeanShapes::Method | LeanShapes::SlurpyMethod)
+                    && crate::opcode::FastParamCheck::is_plain_code(pd))
                 || (shapes == LeanShapes::SlurpyMethod
                     && crate::vm::vm_method_array_slurpy::method_array_slurpy_light(pd)))
                 && pd.type_constraint.as_deref().is_none_or(|tc| {
@@ -258,8 +260,15 @@ impl Interpreter {
         // fast binder's gate checks it: a supplied value against its
         // precomputed plan, an omitted one by its constant default.
         let named_ok = def.param_defs.iter().enumerate().all(|(idx, pd)| {
-            !pd.named
-                || crate::value::attr_twigil_base(&pd.name).is_some()
+            if !pd.named {
+                return true;
+            }
+            if let Some(plan) = def.plain_named_fast(idx)
+                && crate::vm::vm_named_param_keys::plain_named_admits(pd, plan, args) == Some(true)
+            {
+                return true;
+            }
+            crate::value::attr_twigil_base(&pd.name).is_some()
                 || crate::vm::vm_call_eligibility::named_param_fast_eligible(
                     pd,
                     args,
@@ -302,6 +311,11 @@ impl Interpreter {
                 return crate::vm::vm_light_aggregate_params::light_aggregate_arg_admitted(
                     sigil, a,
                 );
+            }
+            // A `&x` takes a code object; what else is `Callable`, and what
+            // is not, the general binder tells.
+            if crate::opcode::FastParamCheck::is_plain_code(pd) {
+                return a.is_sub_value();
             }
             if crate::opcode::FastParamCheck::is_copied_array(pd) {
                 return crate::vm::vm_light_aggregate_params::copied_array_arg_admitted(a);

@@ -10,7 +10,8 @@ use crate::parser::helpers::{
 use crate::parser::parse_result::{PError, PResult, merge_expected_messages, parse_char};
 use crate::parser::primary::current_line_number;
 use crate::parser::primary::ident::anon_sub::{
-    make_anon_method, parse_anon_method_with_params, parse_anon_sub_with_params,
+    make_anon_method, named_routine_literal, parse_anon_method_with_params,
+    parse_anon_sub_with_params,
 };
 use crate::parser::primary::ident::bare_core_routine::{bare_routine_error, names_core_routine};
 use crate::parser::primary::ident::listop::{
@@ -29,8 +30,7 @@ use crate::parser::primary::ident::statement_terminator::restore_statement_termi
 use crate::parser::primary::ident::supply::supply_block;
 use crate::parser::primary::misc::{
     anon_class_expr, anon_class_expr_scoped, anon_grammar_expr, anon_role_expr,
-    anon_role_expr_scoped, mark_anon_package_decl, parse_block_body, parse_block_body_routine,
-    parse_tracked_block_body,
+    anon_role_expr_scoped, mark_anon_package_decl, parse_block_body_routine, parse_prefix_block,
 };
 use crate::parser::stmt::keyword;
 
@@ -550,6 +550,9 @@ fn parse_require_expr<'a>(input: &'a str, rest: &'a str) -> PResult<'a, Expr> {
 }
 
 pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
+    if let Some(rest) = input.strip_prefix("self") {
+        crate::parser::primary::container::refuse_adverb_of_term("self", rest)?;
+    }
     // `parse_raku_ident` deliberately diagnoses a trailing `::` without an
     // identifier.  Recognize the one legal parenthesized continuation first:
     // a bare package-qualified symbolic dereference (`MY::("$x")`).
@@ -951,7 +954,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         "try" if !rest.starts_with('(') => {
             let (r, _) = ws(rest)?;
             if r.starts_with('{') {
-                let (r, body) = parse_tracked_block_body(r)?;
+                let (r, body) = parse_prefix_block(r)?;
                 return Ok((r, Expr::Try { body, catch: None }));
             }
             // `try` accepts a statement. Keep `react` in statement position so
@@ -1040,7 +1043,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             let (r, _) = ws(rest)?;
             if r.starts_with('{') {
                 let opens = opens_statement(input);
-                let (r, body) = parse_block_body(r)?;
+                let (r, body) = parse_prefix_block(r)?;
                 let (r_ws, _) = ws(r)?;
                 // A `}` that ends its line ends the statement, so a loop
                 // keyword on a later line opens a new one; only the same-line
@@ -1086,7 +1089,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                     }
                 };
                 if starts_with_control_statement(r)
-                    && let Some((r_after, stmt)) = control_statement_term(control(r))?
+                    && let Some((r_after, stmt)) = control_statement_term(r, control(r))?
                 {
                     let r_after = restore_statement_terminator(r, r_after);
                     return Ok((
@@ -1150,7 +1153,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         "with" | "without" if !super::lone_keyword::names_declared_routine(&name, input) => {
             if ws1(rest).is_ok()
                 && let Some((r, stmt)) =
-                    control_statement_term(crate::parser::stmt::with_stmt_pub(input))?
+                    control_statement_term(input, crate::parser::stmt::with_stmt_pub(input))?
             {
                 super::lone_keyword::refuse_statement_as_term(&name, input)?;
                 return Ok((r, Expr::DoStmt(Box::new(stmt))));
@@ -1159,7 +1162,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         "given" if !super::lone_keyword::names_declared_routine(&name, input) => {
             if ws1(rest).is_ok()
                 && let Some((r, stmt)) =
-                    control_statement_term(crate::parser::stmt::given_stmt_pub(input))?
+                    control_statement_term(input, crate::parser::stmt::given_stmt_pub(input))?
             {
                 super::lone_keyword::refuse_statement_as_term(&name, input)?;
                 return Ok((r, Expr::DoStmt(Box::new(stmt))));
@@ -1175,7 +1178,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         "when" if !super::lone_keyword::names_declared_routine(&name, input) => {
             if ws1(rest).is_ok()
                 && let Some((r, stmt)) =
-                    control_statement_term(crate::parser::stmt::when_stmt_pub(input))?
+                    control_statement_term(input, crate::parser::stmt::when_stmt_pub(input))?
             {
                 super::lone_keyword::refuse_statement_as_term(&name, input)?;
                 return Ok((r, Expr::DoStmt(Box::new(stmt))));
@@ -1411,15 +1414,13 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 // so strip it and let the nameless form below handle it
                 // (#8294).
                 let r = strip_null_decl_name_marker(r);
-                // `anon method NAME ...`: raku keeps the name on the routine,
-                // which a method literal has nowhere to carry, so it is read
-                // and dropped rather than left to fail the parse.
-                let r_after_name = crate::parser::parse_result::take_while1(r, |c: char| {
-                    c.is_alphanumeric() || c == '_' || c == '-'
-                })
-                .map(|(r, _name)| r)
-                .and_then(|r| ws(r).map(|(r, _)| r))
-                .unwrap_or(r);
+                // `anon method NAME ...`: the routine keeps the name, and no
+                // class gets a method.
+                let (r_after_name, name) =
+                    match crate::parser::primary::var::parse_ident_with_hyphens(r) {
+                        Ok((rest, name)) => (ws(rest)?.0, Some(name)),
+                        Err(_) => (r, None),
+                    };
                 if r_after_name.starts_with('(') {
                     let (r, params_body) = parse_anon_method_with_params(r_after_name, declarator)
                         .map_err(|err| PError {
@@ -1430,11 +1431,12 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                             remaining_len: err.remaining_len.or(Some(r_after_name.len())),
                             exception: err.exception,
                         })?;
-                    return Ok((r, params_body));
+                    return Ok((r, named_routine_literal(params_body, name)));
                 }
                 if r_after_name.starts_with('{') {
                     let (r, body) = parse_block_body_routine(r_after_name)?;
-                    return Ok((r, make_anon_method(body, declarator)));
+                    let literal = make_anon_method(body, declarator);
+                    return Ok((r, named_routine_literal(literal, name)));
                 }
             }
             // anon [Type] sub { ... } — anonymous sub with return type
@@ -1662,7 +1664,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         "gather" if !rest.starts_with('(') => {
             let (r, _) = ws(rest)?;
             if r.starts_with('{') {
-                let (r, body) = parse_block_body(r)?;
+                let (r, body) = parse_prefix_block(r)?;
                 return Ok((r, Expr::Gather(body)));
             }
             // A modified statement that does not end the enclosing statement:
@@ -1839,7 +1841,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         "start" if !rest.starts_with('(') => {
             let (r, _) = ws(rest)?;
             if r.starts_with('{') {
-                let (r, body) = parse_block_body(r)?;
+                let (r, body) = parse_prefix_block(r)?;
                 // A `start` block takes no signature, so a placeholder used
                 // directly in it can never be captured: rakudo rejects the
                 // program at compile time, in a routine body as much as in
@@ -1944,8 +1946,9 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         return Err(PError::expected("expression"));
     }
 
-    // Labeled loop in expression context, e.g. `MEOW: for ^10 { ... }`
-    if is_loop_label_name(&name) {
+    // Labeled loop in expression context, e.g. `MEOW: for ^10 { ... }`. A
+    // declared type is the invocant of a call there: `f(A: 1, 2)`.
+    if is_loop_label_name(&name) && !crate::parser::stmt::simple::is_user_declared_type(&name) {
         let (r_ws, _) = ws(rest)?;
         if r_ws.starts_with(':')
             && let Ok((r, stmt)) = crate::parser::stmt::labeled_loop_stmt_pub(input)
@@ -2191,6 +2194,12 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
     if rest_unspaced.starts_with('(') {
         let (rest, _) = parse_char(rest_unspaced, '(')?;
         let (rest, _) = ws(rest)?;
+        if (crate::known_types::is_known_type_constraint(&name)
+            || crate::parser::stmt::simple::is_user_declared_type(&name))
+            && let Some(coercion) = super::term_literals::coercion_from_pseudo_class(&name, rest)
+        {
+            return Ok(coercion);
+        }
         // Try invocant colon syntax: foo($obj:) or foo($obj: $a, $b)
         // Parse first arg, then check for ':'
         if let Ok((r_first, first_arg)) = expression(rest) {
@@ -2409,7 +2418,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             && !crate::parser::stmt::simple::is_user_declared_sub(&name)
             && !crate::parser::stmt::simple::is_imported_function(&name))
         && (name == "BEGIN" || !crate::parser::primary::misc::braces_are_hash_composer(r))
-        && let Ok((r2, block_body)) = parse_block_body(r)
+        && let Ok((r2, block_body)) = parse_prefix_block(r)
     {
         if name == "BEGIN" {
             return super::term_literals::begin_value(input, r2, block_body, false, |body| {
@@ -2537,7 +2546,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
     // `supply { ... }` expression: lower to `Supply.on-demand(-> $emitter { ... })`.
     if name == "supply"
         && r.starts_with('{')
-        && let Ok((r2, block_body)) = parse_block_body(r)
+        && let Ok((r2, block_body)) = parse_prefix_block(r)
     {
         return Ok((r2, supply_block(block_body)));
     }
@@ -2770,6 +2779,23 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
     if call_names_a_type(&name, input) {
         return Ok((rest, type_term(name)));
     }
+    // `say=3`, `abs , 3`: rakudo decides both by the word alone.
+    if rest.starts_with(['=', ' ', '\t', '\n'])
+        && let Some(error) = super::bare_core_routine::error_before_operator(&name, rest)
+    {
+        return Err(error);
+    }
+    // `f=3`, `f+=3`: no argument of the routine `f`, but a write to its result.
+    if super::infix_after_listop::assigns_to_result(rest)
+        && !is_type_like_name
+        && !is_nullary_term_keyword
+        && !is_infix_word_op(&name)
+        && !crate::parser::binds_term_name(&name)
+        && !crate::parser::term_keywords_shadowable()
+        && super::listop_head::is_routine(&name)
+    {
+        return Ok((rest, make_call_expr(name, input, Vec::new())));
+    }
     if (!is_unshadowed_keyword(&name)
         // `my $x = repeat { ... } while $y`: no statement starts there.
         || name == "repeat"
@@ -2889,14 +2915,14 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 let arg = super::circumfix::positional_operand(arg);
                 return Ok((r2, make_listop_expr(call_name, input, vec![arg])));
             }
-        } else if is_user_sub
-            && let Ok((r2, expr)) = make_call_expr_from_listop_args(r, input, call_name.clone())
-        {
-            return Ok((r2, expr));
-        } else if is_imported_sub
-            && let Ok((r2, expr)) = make_call_expr_from_listop_args(r, input, call_name.clone())
-        {
-            return Ok((r2, expr));
+        } else if is_user_sub || is_imported_sub {
+            match make_call_expr_from_listop_args(r, input, call_name.clone()) {
+                Ok(call) => return Ok(call),
+                Err(err) if crate::parser::expr::precedence::term_adverb::is_refusal(&err) => {
+                    return Err(err);
+                }
+                Err(_) => {}
+            }
         }
         if hyphen_forward_call
             && let Ok((r2, expr)) = make_call_expr_from_listop_args(r, input, name.clone())
@@ -2912,6 +2938,19 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             && let Ok((r2, expr)) = make_call_expr_from_listop_args(r, input, name.clone())
         {
             return Ok((r2, expr));
+        }
+        // `f == 3` of a routine `f`: the operator stands where rakudo looks for
+        // the first argument.
+        if !is_type_like_name
+            && !is_user_prefix_sub
+            && !name_is_enum_value
+            && !crate::parser::stmt::simple::is_user_declared_value_term(&name)
+            && !crate::parser::stmt::simple::is_imported_value_term(&name)
+            && !crate::parser::term_keywords_shadowable()
+            && (is_user_sub || is_imported_sub || super::listop_head::is_undeclared_listop(&name))
+            && rest.starts_with(char::is_whitespace)
+        {
+            super::infix_after_listop::refuse(r)?;
         }
         // A type name followed by a bare anonymous sigil that ends at a
         // closing delimiter (`[@ Int @]`, `(Int @)`) is not a call of the
@@ -3332,7 +3371,8 @@ fn start_block_placeholder_error(placeholder: &str) -> PError {
     // rebuilds the error keeps the class (see
     // `placeholder_overrides_signature_error`).
     let message = format!(
-        "X::Placeholder::Block: Placeholder variable '{placeholder}' may not be used here because the surrounding block does not take a signature."
+        "X::Placeholder::Block: {}",
+        crate::ast::stray_placeholders::signatureless_block_message(placeholder)
     );
     PError::fatal_with_exception(message, Box::new(exception))
 }
@@ -3502,14 +3542,32 @@ fn is_unshadowed_keyword(name: &str) -> bool {
 }
 
 /// A control statement read as a term: its own fatal error is the diagnosis
-/// (`do given 5 { when 3 { } when 4 { } }`: "Strange text after block"), any
-/// other failure lets the word be read as something else.
-// Cost: O(1).
-fn control_statement_term(read: PResult<'_, Stmt>) -> Result<Option<(&str, Stmt)>, PError> {
+/// (`do given 5 { when 3 { } when 4 { } }`: "Strange text after block"), and so
+/// is one of the code in its block (`do given 5 { say 1 2 }`); any other failure
+/// lets the word at `input` be read as something else.
+// Cost: O(n), n = length of the text before the error.
+fn control_statement_term<'a>(
+    input: &str,
+    read: PResult<'a, Stmt>,
+) -> Result<Option<(&'a str, Stmt)>, PError> {
     match read {
         Ok(found) => Ok(Some(found)),
         Err(error) if error.is_fatal() => Err(error),
-        Err(_) => Ok(None),
+        Err(error) => {
+            let failed_at = error
+                .remaining_len
+                .and_then(|left| input.len().checked_sub(left))
+                .and_then(|read| input.split_at_checked(read))
+                .filter(|(read, _)| read.contains(" {"));
+            let Some((_, tail)) = failed_at else {
+                return Ok(None);
+            };
+            match crate::parser::unclosed::error_at(tail) {
+                Some(unclosed) => Err(unclosed),
+                None if error.names_exception() => Err(error.hardened()),
+                None => Ok(None),
+            }
+        }
     }
 }
 

@@ -149,7 +149,10 @@ impl Interpreter {
     /// fresh, untouched `.map`/`.grep` result this way saw 0 elements even
     /// though the same value answers its true length once forced (`.elems`,
     /// `say`, ...) — issue #8533.
-    fn materialize_hyper_operand(&mut self, v: &Value) -> Result<Vec<Value>, RuntimeError> {
+    pub(super) fn materialize_hyper_operand(
+        &mut self,
+        v: &Value,
+    ) -> Result<Vec<Value>, RuntimeError> {
         match v.view() {
             ValueView::Seq(body) if body.needs_touch() => {
                 let body = std::sync::Arc::clone(&body);
@@ -245,6 +248,10 @@ impl Interpreter {
         dwim_right: bool,
         assigning: bool,
     ) -> Result<(), RuntimeError> {
+        self.fetch_proxy_on_stack(0)?;
+        if !assigning {
+            self.fetch_proxy_on_stack(1)?;
+        }
         let of_slip = self.stack_operand_is_slip(1)
             || self.stack_operand_is_slip(0)
                 && self
@@ -327,8 +334,7 @@ impl Interpreter {
         // assigns (`@a >>+=>> 1`), which must write the live elements.
         let (left, right) = if !crate::value::container_lock::multi_mutator_threads_live() || {
             let name = op.as_str();
-            name.ends_with('=')
-                && !matches!(name, "==" | "!=" | "<=" | ">=" | "===" | "=:=" | "=~=")
+            name == "=" || mutsu_syntax::rakuast::function_meta::is_assignment_op(name)
         } {
             (left, right)
         } else {
@@ -728,6 +734,19 @@ impl Interpreter {
                     i % right_len
                 }
             };
+            // Numbers out of a `.map` or a range, which only have to be
+            // produced before the loop over plain lists can take them.
+            if !left_ext
+                && !right_ext
+                && let Some(results) = self.hyper_numeric_elements(
+                    op,
+                    (&left_list, is_listy(left)),
+                    (&right_list, is_listy(right)),
+                    (dwim_left, dwim_right),
+                )
+            {
+                return Ok(self.hyper_list_result(left, right, results));
+            }
             // The elements of an Array are in containers of their own.
             let right_holds_items =
                 matches!(right.view(), ValueView::Array(_, k) if k.is_real_array());

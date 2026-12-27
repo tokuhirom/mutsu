@@ -71,7 +71,7 @@ impl Interpreter {
             // (`try_native_seq_construct`). Reads/writes only VM-owned state
             // (the `predictive_seq_iters` carrier table + the deferred-iter
             // side table keyed off the Seq's own Arc).
-            Ok(self.try_native_seq_construct(&args))
+            self.native_seq_new(&args)
     }
 
     /// `Pair`.
@@ -151,7 +151,7 @@ impl Interpreter {
             // splices into the new Slip; every other value stays one element.
             // Cost: O(n) in the total number of spliced elements.
             let mut items = Vec::with_capacity(args.len());
-            for a in args {
+            for a in args.into_iter().filter(|a| !a.is_string_pair_value()) {
                 match a.view() {
                     ValueView::Slip(inner) => items.extend(inner.iter().cloned()),
                     _ => items.push(a),
@@ -166,6 +166,9 @@ impl Interpreter {
         _c: &CtorCall<'_>,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
+            if args.iter().any(|arg| !arg.is_string_pair_value()) {
+                return Err(crate::runtime::methods_object_dispatch_new::constructor_positional_error("Match"));
+            }
             // Shared single implementation with the VM's native fast path.
             Ok(crate::runtime::methods_object_native_ctors_misc::build_native_match_value(&args))
     }

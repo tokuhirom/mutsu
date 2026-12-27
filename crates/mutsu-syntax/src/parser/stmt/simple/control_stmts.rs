@@ -26,12 +26,9 @@ fn try_invocant_colon_stmt<'a>(name: &str, arg: &Expr, rest: &'a str) -> PResult
 
 /// Parse `return` statement.
 pub fn return_stmt(input: &str) -> PResult<'_, Stmt> {
-    // The glued form is a routine call when a lexical routine shadows the
-    // keyword (`sub return($x) { ... }; return(3)`). Leave it to expression
-    // parsing; the spaced `return (...)` remains the return statement.
-    if is_user_declared_sub("return")
-        && keyword("return", input).is_some_and(|rest| rest.starts_with('('))
-    {
+    // A routine call when a lexical routine shadows the keyword (`sub
+    // return($x) { ... }; return 3`). Leave it to expression parsing.
+    if is_user_declared_sub("return") && keyword("return", input).is_some() {
         return Err(PError::expected("return statement"));
     }
     // If "return" is a declared term symbol (e.g. sigilless variable \return),
@@ -399,6 +396,14 @@ fn unwrap_single_trailing_comma(expr: crate::ast::Expr) -> crate::ast::Expr {
 
 /// Parse `take` or `take-rw` statement.
 pub fn take_stmt(input: &str) -> PResult<'_, Stmt> {
+    // `my sub take($x) { … }; take 1` calls the sub.
+    for name in ["take-rw", "take"] {
+        if keyword(name, input).is_some()
+            && (is_user_declared_sub(name) || is_imported_function(name))
+        {
+            return Err(PError::expected("take shadowed by user sub"));
+        }
+    }
     // Try `take-rw` first (longer match wins)
     if let Some(rest) = keyword("take-rw", input)
         && let Ok((rest, _)) = ws1(rest)
@@ -498,7 +503,8 @@ fn block_of_keyword<'a>(input: &'a str, rest: &'a str) -> Result<&'a str, PError
     let (next, _) = ws(rest)?;
     let spaced = next.len() < rest.len() || next.is_empty();
     let name = &input[..input.len() - rest.len()];
-    if spaced && !super::is_declared_symbol_name(name) && !next.starts_with(['{', '-', '<', '=']) {
+    let operand = !next.starts_with("->") && next.starts_with(['{', '-', '<', '=']);
+    if spaced && !super::is_declared_symbol_name(name) && !operand {
         return Err(crate::parser::stmt::missing_block_error(None, next));
     }
     Ok(next)
@@ -705,7 +711,8 @@ fn unmodified_phaser(input: &str, as_term: bool) -> PResult<'_, (bool, Stmt)> {
     let mut ran_left = None;
     if kind == PhaserKind::Begin {
         let at = crate::parser::primary::unit_offset_of(brace);
-        match super::begin_at_parse::run_unit_begin_at(&body, bare, at) {
+        let run = || super::begin_at_parse::run_unit_begin_at(&body, bare, at);
+        match super::begin_at_parse::at_line_of(input, run) {
             super::begin_at_parse::UnitBegin::Ran(replay) if replay.is_empty() => {
                 return Ok((rest, (bare, Stmt::Block(Vec::new()))));
             }
@@ -891,6 +898,7 @@ fn starts_with_infix_operand_marker(input: &str) -> bool {
 
 /// Whether the `}` before `rest` closes the first operand of a longer
 /// expression on the same line rather than a statement: an infix (`{ $_ } == 1`,
+/// `{ 1 }, { 2 }`,
 /// `BEGIN { 1 } // 2`, `{ $_ } ?? 1 !! 2`, `{ $_ } Z 1`) or a postfix glued to it
 /// (`{ 1 }[0]`, `{ 1 }».abs`).
 // Cost: O(k), k = the infixes in scope.
@@ -913,7 +921,9 @@ pub(in crate::parser::stmt) fn block_is_operand(rest: &str) -> bool {
         || keyword("but", r).is_some()
         || keyword("does", r).is_some()
         || (r.starts_with('.') && !r.starts_with(".."))
-        || crate::core_infix_names::longest_core_symbolic_infix(r).is_some_and(|op| op != ",")
+        // `{ 1 } = 3` is refused when it runs.
+        || (r.starts_with('=') && !r.starts_with("=>"))
+        || crate::core_infix_names::longest_core_symbolic_infix(r).is_some()
 }
 
 /// Parse a block statement: { ... }

@@ -668,6 +668,10 @@ impl Interpreter {
             Ok(parsed) => parsed,
             Err(e) => {
                 let e = super::type_name_place::place_type_name(e, Some(&preprocessed));
+                let e = self.undeclared_ahead_of_failure(e, &preprocessed, |interp, stmts| {
+                    interp.check_scope_variables(stmts, false)?;
+                    interp.check_routine_forward_vars(stmts)
+                });
                 let e = super::unit_worries::join(e, unit_warnings);
                 // A module the parse already loaded registered its END phasers
                 // (ADR-17558), and rakudo runs them when the compile fails
@@ -692,6 +696,14 @@ impl Interpreter {
         // the mainline itself may read `$=pod`. Built from the *user's*
         // statements only, so an injected prelude role cannot contribute a
         // declarator block.
+        // Which lines hold Pod and which the text of a string is known now, and
+        // so is which `=finish` ends the unit.
+        if crate::parser::unit_layout::known(&preprocessed).is_some_and(|layout| {
+            preprocessed.contains("=finish")
+                || !layout.has_pods(&self.declarator_docs.pod_block_starts)
+        }) {
+            self.collect_pod_sources(&preprocessed);
+        }
         self.add_pod_declarator_entries_from_stmts(&stmts, unit_docs);
         if let UnitRun::Doc(renderer) = run {
             crate::doc_mode::render_instead(&mut stmts, renderer)?;
@@ -751,8 +763,8 @@ impl Interpreter {
         );
         // A term used before its declaration, judged in source order for the
         // same reason (ADR-15760 Amendment 1, 1b).
-        let premature_term = crate::runtime::undeclared_routines::check_terms_in_source_order(&stmts, |name| {
-            self.module.module_toplevel.enum_keys.read().contains_name(name)
+        let premature_term = crate::runtime::undeclared_routines::check_terms_in_source_order(&stmts, |name, uses| {
+            self.loaded_uses_bring(name, uses)
         });
         // So are the packages it leaves undefined.
         let unresolved_packages =
@@ -898,7 +910,12 @@ impl Interpreter {
         let (static_refuted, deferred_refutation) =
             super::static_refute_check::defer_past_check_phase(static_refuted, prologue_len, &body_main);
         let checked = undeclared_types
-            .and_then(|()| match self.check_undeclared_symbols_with_guards(&body_main) {
+            .and_then(|()| match self
+                .check_undeclared_symbols_with_guards(&body_main)
+                .map_err(|err| super::type_name_place::infix_behind_undeclared(err, &preprocessed, &|word| {
+                    self.types.suggest_routine_names_including(word, &Default::default())
+                }))
+            {
                 // rakudo stops at an undeclared variable while it parses, and
                 // lists the undeclared routines after that.
                 // A value the compile needs at once is missed before them.
@@ -978,6 +995,7 @@ impl Interpreter {
                     && let Err(e) = self.run_begin_prologue_only(&body_main[..prologue_len])
                     // The declaration the check refused is in it too.
                     && e.message != err.message
+                    && !super::type_name_place::is_undeclared_ahead(&err, &e, &preprocessed)
                 {
                     return Err(crate::runtime::undeclared_routines::at_compile_time(
                         e,

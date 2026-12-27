@@ -5,11 +5,12 @@ use crate::meta_ns::MetaNs;
 use crate::runtime::registration_class_site::ClassBodyRun;
 use crate::runtime::registration_sub::EnumSite;
 use crate::symbol::Symbol;
+use crate::vm::vm_class_traits::ClassTraits;
 
 /// Whether two spellings of a trait with its bracket (`rec[1, 2]`) are the same
 /// one: a resolved type name has lost the blanks the source wrote.
 // Cost: O(n), n = length of the spellings.
-fn same_trait_spelling(written: &str, resolved: &str) -> bool {
+pub(super) fn same_trait_spelling(written: &str, resolved: &str) -> bool {
     let glyphs = |text: &str| -> String { text.split_whitespace().collect() };
     written == resolved || glyphs(written) == glyphs(resolved)
 }
@@ -17,7 +18,10 @@ fn same_trait_spelling(written: &str, resolved: &str) -> bool {
 /// The source spelling of a parent the compiler package-qualified (`foo` for
 /// `M::foo` inside `unit module M`), recorded in `parent_spellings`.
 // Cost: O(p), p = the declaration's package-qualified parents.
-fn parent_spelling<'a>(spellings: &'a [(String, String)], qualified: &str) -> Option<&'a str> {
+pub(super) fn parent_spelling<'a>(
+    spellings: &'a [(String, String)],
+    qualified: &str,
+) -> Option<&'a str> {
     spellings
         .iter()
         .find(|(q, _)| q == qualified)
@@ -29,7 +33,7 @@ fn parent_spelling<'a>(spellings: &'a [(String, String)], qualified: &str) -> Op
 /// rakudo takes `is NAME(ARG)` for an unknown parent. Rakudo's own candidates
 /// for `hidden`, `rw` and `implementation-detail` accept an argument.
 // Cost: O(t), t = traits on the declaration.
-fn user_type_trait(traits: &crate::opcode::DeclTraits) -> Option<&str> {
+pub(super) fn user_type_trait(traits: &crate::opcode::DeclTraits) -> Option<&str> {
     traits.iter().map(|(name, _)| name.as_str()).find(|name| {
         !name.starts_with("__")
             && !matches!(*name, "hidden" | "implementation-detail" | "rw")
@@ -123,7 +127,10 @@ impl Interpreter {
                         Ok(())
                     }
                     Err(_) if code.role_decl_plans[plan_idx as usize].pass.hoisted => Ok(()),
-                    Err(error) => Err(error),
+                    Err(error) => {
+                        let name = code.role_decl_plans[plan_idx as usize].name;
+                        Err(self.composition_error_at_compile_time(error, name.as_str()))
+                    }
                 }
             }
             Some(crate::opcode::CompiledDeclPlanRef::Proto(plan_idx)) => {
@@ -246,7 +253,7 @@ impl Interpreter {
             if let Some(saved) = saved_package {
                 self.set_current_package(saved);
             }
-            let result = registered?;
+            let result = registered.map_err(|err| self.enum_error_at_compile_time(err))?;
             // A `my enum` is lexical: its type name and every variant name die
             // with the enclosing block, so record them the way `DeclareVar`
             // records a `my $x`. Block exit otherwise propagated the variant
@@ -821,42 +828,7 @@ impl Interpreter {
             });
             let repr = &resolved_repr;
             if let Some(repr_name) = repr.as_deref() {
-                if repr_name == "CUnion" {
-                    self.register_cunion_class(&storage_name);
-                } else if repr_name == "CStruct" {
-                    self.types.register_cstruct_class(&storage_name);
-                } else if repr_name == "CPPStruct" {
-                    self.types.register_cppstruct_class(&storage_name);
-                } else if repr_name == "CPointer" {
-                    self.types.register_cpointer_class(&storage_name);
-                } else if repr_name == "CArray" {
-                    self.types.register_carray_class(&storage_name);
-                } else if repr_name == "Uninstantiable" {
-                    self.types
-                        .registry_mut()
-                        .uninstantiable_classes
-                        .insert(storage_name.to_string());
-                } else if repr_name == "NativeCall" {
-                    self.types.register_nativecall_class(&storage_name);
-                } else if repr_name == "CStr" {
-                    self.types
-                        .registry_mut()
-                        .cstr_classes
-                        .insert(storage_name.to_string());
-                } else {
-                    if repr_name == "VMArray" || repr_name == "VMHash" {
-                        self.types
-                            .register_vm_storage_class(&storage_name, repr_name == "VMHash");
-                    }
-                    if let Some(repr) = crate::ast::repr_name::known_repr(repr_name)
-                        && repr != "P6opaque"
-                    {
-                        self.types
-                            .registry_mut()
-                            .named_repr_classes
-                            .insert(storage_name.to_string(), repr);
-                    }
-                }
+                self.register_class_repr(&storage_name, repr_name);
             }
             // TODO: Detect redeclaration of package-scoped classes across
             // EVAL boundaries (X::Redeclaration). Currently deferred because
@@ -1026,7 +998,15 @@ impl Interpreter {
             // methods (#22972).
             self.types
                 .note_declaring_package(&storage_name, qualified_sym, current_package_sym);
+            let type_traits = ClassTraits {
+                custom: custom_traits,
+                spellings: parent_spellings,
+                parent_args: parent_arg_chunks,
+                parents: &mapped_parents,
+                forward_shell: hoisted_shell == crate::runtime::HoistedShell::Forward,
+            };
             let modifiers = crate::runtime::ClassDeclModifiers {
+                type_traits: (!traits_ran_in_shell).then_some(type_traits),
                 class_is_rw: *class_is_rw,
                 is_hidden: *is_hidden,
                 is_lexical: *is_lexical,
@@ -1490,109 +1470,22 @@ impl Interpreter {
                 // A nested declaration's shell (`HoistedShell::Nested`) already ran
                 // them at compile time, once (#12708); the in-place registration,
                 // repeated on every entry of the enclosing code, must not.
-                let has_trait_mod = !traits_ran_in_shell
-                    && (self.has_registry_or_lexical_trait_mod("trait_mod:<is>")
-                        || self.has_any_trait_mod_is());
-                if !has_trait_mod
-                    && !traits_ran_in_shell
-                    && let Some(unknown) = user_type_trait(custom_traits)
-                {
-                    self.rollback_deferred_trait_class_decl(deferred_trait_rollback);
-                    return Err(self.types.unknown_parent_error(&storage_name, unknown));
-                }
-                if has_trait_mod && (!custom_traits.is_empty() || !deferred_traits.is_empty()) {
-                    let type_obj = Value::package(Symbol::intern(&storage_name));
-                    // Dispatch explicitly parsed custom traits (with args)
-                    for (trait_name, trait_arg) in custom_traits {
-                        // Internal markers (hoisted, ...)
-                        // are not user traits; never dispatch them to trait_mod:<is>.
-                        if trait_name.starts_with("__")
-                            || crate::runtime::native_decl::is_native_type_trait(trait_name)
-                            || crate::runtime::array_type_trait::is_array_type_trait(trait_name)
-                            || trait_name == crate::runtime::implementation_detail_types::TRAIT_NAME
-                        {
-                            continue;
+                if !traits_ran_in_shell {
+                    // What waited for the body: every trait of a stub, else
+                    // the names and parents the body gave the class.
+                    let late = if *is_stub {
+                        type_traits
+                    } else {
+                        ClassTraits {
+                            custom: &[],
+                            parents: &mapped_body_parents,
+                            ..type_traits
                         }
-                        let trait_value = match trait_arg {
-                            Some(arg) => self.eval_decl_trait_arg(arg)?,
-                            None => Value::TRUE,
-                        };
-                        let named_arg = Value::pair(trait_name.clone(), trait_value);
-                        // As in rakudo, an `is foo(...)` no candidate accepts is
-                        // an unknown parent, whichever candidates exist.
-                        match self.vm_call_trait_mod_is(vec![type_obj.clone(), named_arg]) {
-                            Ok(_) => {}
-                            Err(err) if Self::is_trait_mod_no_candidate(&err) => {
-                                self.rollback_deferred_trait_class_decl(deferred_trait_rollback);
-                                return Err(self
-                                    .types
-                                    .unknown_parent_error(&storage_name, trait_name));
-                            }
-                            Err(err) => return Err(err),
-                        }
-                    }
-                    // Dispatch deferred unknown parents as custom traits (no
-                    // args). `validate_class_parents` optimistically deferred
-                    // these lowercase names on seeing *any* `trait_mod:<is>`
-                    // proto/multi at all -- if none of its candidates actually
-                    // match this shape, that guess was wrong and it really was
-                    // an unknown parent all along (mirrors the sibling
-                    // variable-/attribute-trait no-candidate fallback).
-                    // A hoisted shell carries the header's parents but not its
-                    // traits; the real declaration dispatches them, once.
-                    let deferred_traits: &[String] =
-                        if hoisted_shell == crate::runtime::HoistedShell::Forward {
-                            &[]
-                        } else {
-                            &deferred_traits
-                        };
-                    for trait_name in deferred_traits {
-                        let spelling =
-                            parent_spelling(parent_spellings, trait_name).unwrap_or(trait_name);
-                        let args = parent_arg_chunks
-                            .iter()
-                            .find(|(key, _)| same_trait_spelling(key, trait_name))
-                            .map(|(_, args)| args.as_slice());
-                        let named_arg = self.deferred_trait_argument(spelling, args)?;
-                        match self.vm_call_trait_mod_is(vec![type_obj.clone(), named_arg]) {
-                            Ok(_) => {}
-                            Err(err) if Self::is_trait_mod_no_candidate(&err) => {
-                                self.rollback_deferred_trait_class_decl(deferred_trait_rollback);
-                                return Err(self
-                                    .types
-                                    .unknown_parent_error(&storage_name, trait_name));
-                            }
-                            Err(err) => return Err(err),
-                        }
-                    }
-                }
-                // Raku desugars `is Parent` to `trait_mod:<is>($type, Parent)`; when a
-                // KNOWN-class parent matches a *typed* user candidate
-                // (`multi trait_mod:<is>(Mu:U, SomeType:U)`, more specific than the
-                // default add-parent), also dispatch it so the trait runs — e.g. the
-                // AOP module's `add_aspect` on `class Example is LoggingAspect` where
-                // `LoggingAspect` does `MethodBoundaryAspect` (`advent2011-day14`).
-                // Plain inheritance already happened in `register_class_decl`; this
-                // only ADDS the trait's side effect. Runs OUTSIDE the block above (a
-                // class with only known-class parents has empty custom/deferred trait
-                // lists). Gated on a matching typed candidate, so a parent with no
-                // such candidate (ordinary inheritance) is untouched.
-                if has_trait_mod {
-                    let type_obj = Value::package(Symbol::intern(&storage_name));
-                    for parent in &mapped_parents {
-                        let parent_obj = Value::package(Symbol::intern(parent));
-                        let call_args = vec![type_obj.clone(), parent_obj];
-                        // A block-imported candidate (ADR-8751) applies when it
-                        // accepts the parent; none accepting is no trait.
-                        if let Some(result) =
-                            self.try_lexical_trait_mod("trait_mod:<is>", &call_args)
-                        {
-                            result?;
-                        } else if self.typed_is_trait_candidate_matches(&call_args) {
-                            self.at_trait_time(|vm| {
-                                vm.vm_call_function("trait_mod:<is>", call_args)
-                            })?;
-                        }
+                    };
+                    if let Err(err) = self.run_class_traits(&storage_name, &late, &deferred_traits)
+                    {
+                        self.rollback_deferred_trait_class_decl(deferred_trait_rollback);
+                        return Err(err);
                     }
                 }
 
@@ -1809,7 +1702,7 @@ impl Interpreter {
     /// redeclaration instead. `rollback` is the snapshot the caller took off
     /// `Interpreter::deferred_trait_class_rollback` right after registering,
     /// not a fresh read of that field — see the take site for why.
-    fn rollback_deferred_trait_class_decl(
+    pub(crate) fn rollback_deferred_trait_class_decl(
         &mut self,
         rollback: Option<(
             String,
@@ -1833,32 +1726,6 @@ impl Interpreter {
                 .compound_declared_types
                 .remove(&name);
         }
-    }
-
-    /// Whether a *typed* user `trait_mod:<is>` candidate matches `call_args`
-    /// (`[class_type, parent_type]`): a candidate whose SECOND positional
-    /// parameter carries a non-universal type constraint that the parent
-    /// satisfies. Used to route `is KnownParent` through the trait (Raku's
-    /// `is X` desugaring) only when a user overrode it for that parent type —
-    /// an unconstrained `(Mu, Mu)`-style candidate (which would match every
-    /// parent) is deliberately NOT counted, so ordinary inheritance is
-    /// untouched. See `advent2011-day14` AOP.
-    fn typed_is_trait_candidate_matches(&mut self, call_args: &[Value]) -> bool {
-        // A probe: a candidate whose `where` dies is not an override.
-        let matches = self
-            .resolve_all_matching_candidates("trait_mod:<is>", call_args)
-            .unwrap_or_default();
-        matches.iter().any(|def| {
-            def.param_defs
-                .iter()
-                .filter(|p| !p.named && !p.is_invocant)
-                .nth(1)
-                .and_then(|p| p.type_constraint.as_deref())
-                .is_some_and(|tc| {
-                    let base = tc.trim_end_matches(":U").trim_end_matches(":D");
-                    !matches!(base, "Mu" | "Any" | "Cool" | "")
-                })
-        })
     }
 
     pub(super) fn exec_augment_class_op(
@@ -1976,6 +1843,7 @@ impl Interpreter {
             is_lexical,
             language_version,
             declarator,
+            repr,
             source_compound_name,
             custom_traits,
             pass,
@@ -2169,6 +2037,11 @@ impl Interpreter {
                     is_hoisted_shell,
                 )
             )?;
+            if let Some(repr) = repr {
+                self.types
+                    .registry_mut()
+                    .set_role_repr(&qualified_name, *role_id, repr);
+            }
             // A `my role` declared by the EVAL string itself is EVAL-local and
             // gets torn down with it (`system_eval_string`). One declared while
             // a MODULE is loading is not: the module's compunit outlives the
@@ -2222,17 +2095,6 @@ impl Interpreter {
                 deferred_body_ops,
                 pass.hoisted,
             )?;
-            // The body's `BEGIN`s run once, as the role is declared (#21001).
-            if !pass.hoisted {
-                self.run_role_body_begins(&qualified_name, *role_id, deferred_body_ops)?;
-                // They wrote the declaring scope's lexicals into env by name
-                // and queued a caller-var writeback: claim it into this
-                // frame's slots now, as a class body's statements do. In a
-                // `package`/`module` body nothing else would, since the
-                // body's exit restores only the slots the body names
-                // itself (#21008).
-                self.apply_pending_caller_var_writeback(code);
-            }
             // A role declared in a CLASS body (`unit class UA; role Connection
             // { … }`) is scoped to that class, like a nested `my class`. Record
             // the short name so `resolve_suppressed_type` resolves it through the
@@ -2390,6 +2252,9 @@ impl Interpreter {
             {
                 return Err(self.types.unknown_parent_error(&qualified_name, unknown));
             }
+            if traits_run_here {
+                self.apply_type_does_traits(&qualified_name, &role_deferred)?;
+            }
             if has_trait_mod && (!custom_traits.is_empty() || !role_deferred.is_empty()) {
                 let type_obj = Value::package(Symbol::intern(&qualified_name));
                 for (trait_name, trait_arg) in custom_traits {
@@ -2419,7 +2284,10 @@ impl Interpreter {
                 // args); fall back to the unknown-parent diagnosis if no
                 // candidate actually matches this shape (see the matching
                 // comment on the class-registration site above).
-                for trait_name in &role_deferred {
+                for trait_name in role_deferred
+                    .iter()
+                    .filter(|entry| crate::ast::routine_trait::does_type(entry).is_none())
+                {
                     let args = parent_ops
                         .iter()
                         .find(|op| same_trait_spelling(op.name.as_str(), trait_name))
@@ -2451,6 +2319,19 @@ impl Interpreter {
                 if let Some(role_id) = registry.roles.get(&qualified_name).map(|r| r.role_id) {
                     registry.how_built_roles.insert(*decl_id, role_id);
                 }
+            }
+
+            // The body's `BEGIN`s run once, as the role is declared (#21001),
+            // after its traits, as in rakudo.
+            if !pass.hoisted {
+                self.run_role_body_begins(&qualified_name, *role_id, deferred_body_ops)?;
+                // They wrote the declaring scope's lexicals into env by name
+                // and queued a caller-var writeback: claim it into this
+                // frame's slots now, as a class body's statements do. In a
+                // `package`/`module` body nothing else would, since the
+                // body's exit restores only the slots the body names
+                // itself (#21008).
+                self.apply_pending_caller_var_writeback(code);
             }
 
             // A role declared inside a routine closes over that routine's

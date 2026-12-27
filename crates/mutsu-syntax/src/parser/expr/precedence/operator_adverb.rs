@@ -12,7 +12,7 @@ use crate::ast::parsed::ParsedExpr;
 use crate::ast::subscript_adverb::pair_key;
 use crate::ast::{BinaryForm, Expr, Literal};
 use crate::parser::parse_result::PError;
-use crate::parser::primary::container::adverb_not_allowed_error;
+use crate::parser::primary::container::{adverb_not_allowed_error, refuse_adverb_of_term};
 use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
 
@@ -222,6 +222,42 @@ fn infix_spelling(op: &TokenKind) -> Option<&str> {
         TokenKind::Ident(name) => name.as_str(),
         _ => return crate::parser::sink_describe::pure_op_symbol(op),
     })
+}
+
+/// `1 [&&] 2 :foo`: the adverb at `rest` behind the bracketed infix
+/// `operator`, which may take none. `operand` starts with its right operand:
+/// behind an operator looser than an adverb, the adverb is that operand's.
+// Cost: O(n), n = length of the adverb.
+pub(super) fn reject_adverb_of(operator: &str, operand: &str, rest: &str) -> Result<(), PError> {
+    reject_adverb_behind(operator, operand, rest)?;
+    if !refuses_adverbs(operator) {
+        return Ok(());
+    }
+    super::chain_cmp::reject_chaining_adverb(rest, operator)
+}
+
+/// `(1, 2) [Z] (3, 4) :foo`: the adverb at `rest` behind the right operand,
+/// which starts at `operand`, of an infix looser than an adverb. Such an adverb
+/// is the operand's, which takes none. Nothing is said for a tighter infix.
+// Cost: O(n), n = length of the operand and the adverb.
+pub(super) fn reject_adverb_behind(
+    operator: &str,
+    operand: &str,
+    rest: &str,
+) -> Result<(), PError> {
+    if !is_looser_than_adverbs(operator) {
+        return Ok(());
+    }
+    refuse_adverb_of_term(before(operand, rest).trim_end(), rest)
+}
+
+/// Whether the infix is looser than item assignment, where an adverb binds.
+// Cost: O(1), a fixed list.
+fn is_looser_than_adverbs(operator: &str) -> bool {
+    matches!(
+        operator,
+        "," | "Z" | "X" | "and" | "or" | "xor" | "andthen" | "orelse" | "notandthen"
+    )
 }
 
 /// Whether the infix is compiled to something else than a call: the

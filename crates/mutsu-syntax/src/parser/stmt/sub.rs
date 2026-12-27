@@ -31,6 +31,7 @@ mod traits;
 // --- Re-exports preserving each function's original visibility. ---
 
 pub(in crate::parser) use bodiless::{is_declarator_of, require_routine_block, unit_scoped_sub};
+pub use export_trait::parse_export_trait_tags;
 pub use install_order::{is_operator_routine_name, note_proto_installed};
 
 // Signature/parameter validation (param_validate.rs).
@@ -63,7 +64,7 @@ pub use sub_name::{refuse_special_form, validate_categorical_parts};
 
 // Sub declaration parsing (sub_decl.rs).
 pub(super) use sub_decl::{
-    anon_multi_check, declared_or_known_name, parse_indirect_decl_name,
+    anon_multi_check, declared_or_known_name, parse_indirect_decl_name, refuse_unknown_name,
     register_parse_affecting_traits, sub_decl, sub_decl_body, sub_decl_with_semicolon_mode,
     top_level_main_semicolon_decl,
 };
@@ -73,22 +74,26 @@ pub use sub_decl::{INDIRECT_DECL_NAME, op_prec_trait};
 
 // Trait parsing (traits.rs, also_traits.rs).
 pub use also_traits::{anon_routine_with_also, hoist_nested_also};
-pub use traits::SubTraits;
-pub use traits::{invocant_not_allowed_error, reject_attr_params_in_sub, reject_invocant_in_sub};
-pub(super) use traits::{parse_sub_traits, parse_sub_traits_upto};
+pub use traits::{SubTraits, does_clause};
+pub(super) use traits::{experimental_cached_error, parse_sub_traits, parse_sub_traits_upto};
+pub use traits::{
+    invocant_not_allowed_at, invocant_not_allowed_error, reject_attr_params_in_sub,
+    reject_invocant_in_sub,
+};
 
 // Parameter list parsing (param_list.rs, return_type.rs).
 pub(in crate::parser) use param_list::after_param_comma;
 pub(super) use param_list::parse_param_list;
+pub(in crate::parser) use param_list::redeclared_variable;
 pub(super) use param_list::{
     any_callable_param, any_sigilless, has_type_capture, register_body_type_captures,
     register_callable_param_terms, register_sigilless_terms,
 };
 pub use param_list::{check_duplicate_params, invalid_param_smiley_error};
-pub(in crate::parser) use return_type::parse_routine_params;
 pub(super) use return_type::{
     parse_param_list_with_return, parse_return_type_annotation, skip_return_type_annotation,
 };
+pub(in crate::parser) use return_type::{parse_routine_params, signature_mistake};
 
 // --- Re-exports forwarded from the sibling `sub_param` module. ---
 

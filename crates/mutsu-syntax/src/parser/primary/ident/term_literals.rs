@@ -3,8 +3,9 @@ use crate::ast::{Expr, Stmt, spelled::Spelling};
 use crate::parser::expr::expression;
 use crate::parser::helpers::ws;
 use crate::parser::parse_result::{PError, PResult, parse_char, parse_tag};
+use crate::parser::primary::container::refuse_adverb_of_term;
 use crate::parser::primary::current_line_number;
-use crate::parser::primary::misc::parse_block_body;
+use crate::parser::primary::misc::parse_prefix_block;
 use crate::parser::primary::number::is_superscript_digit;
 use crate::symbol::Symbol;
 
@@ -72,6 +73,7 @@ pub fn class_literal(input: &str) -> PResult<'_, Expr> {
             .next()
             .is_none_or(|c| !c.is_alphanumeric() && c != '_' && c != '-')
     {
+        refuse_adverb_of_term("::?PACKAGE", after)?;
         return Ok((after, pseudo_package("?PACKAGE")));
     }
     if let Some(after) = rest.strip_prefix("?MODULE")
@@ -80,6 +82,7 @@ pub fn class_literal(input: &str) -> PResult<'_, Expr> {
             .next()
             .is_none_or(|c| !c.is_alphanumeric() && c != '_' && c != '-')
     {
+        refuse_adverb_of_term("::?MODULE", after)?;
         return Ok((after, pseudo_package("?MODULE")));
     }
     // Handle ::?CLASS — compile-time class pseudo-package
@@ -89,6 +92,7 @@ pub fn class_literal(input: &str) -> PResult<'_, Expr> {
             .next()
             .is_none_or(|c| !c.is_alphanumeric() && c != '_' && c != '-')
     {
+        refuse_adverb_of_term("::?CLASS", after)?;
         return Ok((after, pseudo_package("?CLASS")));
     }
     // Handle ::?ROLE — compile-time role pseudo-package
@@ -98,7 +102,22 @@ pub fn class_literal(input: &str) -> PResult<'_, Expr> {
             .next()
             .is_none_or(|c| !c.is_alphanumeric() && c != '_' && c != '-')
     {
+        refuse_adverb_of_term("::?ROLE", after)?;
         return Ok((after, pseudo_package("?ROLE")));
+    }
+    // No other `::?NAME` exists.
+    if let Some(name) = rest.strip_prefix('?')
+        && let Ok((after, name)) = crate::parser::stmt::ident_pub(name)
+        && !after.starts_with("::")
+        && !matches!(name.as_str(), "PACKAGE" | "MODULE" | "CLASS" | "ROLE")
+    {
+        let symbol = format!("::?{name}");
+        return Err(crate::parser::stmt::decl::refusal(
+            "X::NoSuchSymbol",
+            &format!("No such symbol '{symbol}'"),
+            &[("symbol", &symbol)],
+            input,
+        ));
     }
     // Handle ::($expr) — indirect name lookup, optionally followed by static
     // segments (`::($n)::Bar`) and/or a trailing `::` (`::($n)::`, also before
@@ -696,7 +715,7 @@ pub fn keyword_literal(input: &str) -> PResult<'_, Expr> {
             super::lone_keyword::refuse_glued(kw, r)?;
             let (r, _) = ws(r)?;
             if r.starts_with('{') {
-                let (r, body) = parse_block_body(r)?;
+                let (r, body) = parse_prefix_block(r)?;
                 if phaser_kind == crate::ast::PhaserKind::Begin {
                     return begin_value(input, r, body, false, |body| Expr::PhaserExpr {
                         kind: phaser_kind,
@@ -759,7 +778,7 @@ pub fn keyword_literal(input: &str) -> PResult<'_, Expr> {
         super::lone_keyword::refuse_glued("once", r)?;
         let (r, _) = ws(r)?;
         if r.starts_with('{') {
-            let (r, body) = parse_block_body(r)?;
+            let (r, body) = parse_prefix_block(r)?;
             return Ok((r, Expr::Once { body }));
         } else {
             // The phaser covers the whole comma list, a sequence included
@@ -811,6 +830,58 @@ fn pseudo_package(name: &str) -> Expr {
     })
 }
 
+/// `::?CLASS:D` or `::?ROLE:U` as the only argument of the type `coercer`
+/// (`Int(::?CLASS:D)`), at `input` behind the parenthesis: the coercion type
+/// `Int(C:D)`.
+// Cost: O(1).
+pub(super) fn coercion_from_pseudo_class<'a>(
+    coercer: &str,
+    input: &'a str,
+) -> Option<(&'a str, Expr)> {
+    let (rest, class) = [("::?CLASS:", "?CLASS"), ("::?ROLE:", "?ROLE")]
+        .into_iter()
+        .find_map(|(spelled, name)| Some((input.strip_prefix(spelled)?, name)))?;
+    let definite = rest.starts_with('D');
+    if !definite && !rest.starts_with('U') {
+        return None;
+    }
+    let (rest, _) = ws(&rest[1..]).ok()?;
+    let rest = rest.strip_prefix(')')?;
+    let named = |name: &str, value: Expr| Expr::Binary {
+        left: Box::new(Expr::Literal(Literal::str(name.to_string()))),
+        op: crate::token_kind::TokenKind::FatArrow,
+        right: Box::new(value),
+        form: Default::default(),
+    };
+    let new_type = |metaclass: &str, args: Vec<Expr>| Expr::MethodCall {
+        target: Box::new(Expr::BareWord(metaclass.to_string())),
+        name: Symbol::intern("new_type"),
+        args,
+        modifier: None,
+        quoted: false,
+        sugar: false,
+    };
+    let source = new_type(
+        "Metamodel::DefiniteHOW",
+        vec![
+            named("base_type", pseudo_package(class)),
+            named(
+                "definite",
+                Expr::Literal(if definite {
+                    Literal::TRUE
+                } else {
+                    Literal::FALSE
+                }),
+            ),
+        ],
+    );
+    let coercer = Expr::BareWord(coercer.to_string());
+    Some((
+        rest,
+        new_type("Metamodel::CoercionHOW", vec![coercer, source]),
+    ))
+}
+
 /// `::(A)::(B)...`: the dynamic parts after the first, as one symbolic name
 /// `A ~ "::" ~ B ...` looked up like `CALLERS::('$x')` is (a pseudo-package
 /// head walks its frames or scopes), keeping the parts apart for RakuAST.
@@ -842,7 +913,8 @@ pub(in crate::parser) fn begin_value<'a>(
 ) -> PResult<'a, Expr> {
     use crate::parser::stmt::simple::UnitBeginValue;
     crate::parser::heredoc_timing::check_begin(input, rest, &body)?;
-    match crate::parser::stmt::simple::run_unit_begin_value(&body, bare) {
+    let run = || crate::parser::stmt::simple::run_unit_begin_value(&body, bare);
+    match crate::parser::stmt::simple::at_line_of(input, run) {
         UnitBeginValue::Ran(value) => Ok((rest, value)),
         UnitBeginValue::Failed(message) => Err(PError::fatal_at(message, input)),
         UnitBeginValue::Kept => Ok((rest, phaser(body))),

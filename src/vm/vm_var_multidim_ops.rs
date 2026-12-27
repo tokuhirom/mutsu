@@ -108,9 +108,14 @@ impl Interpreter {
 
         // For shaped arrays, check bounds before reading
         let is_shaped = crate::runtime::utils::is_shaped_array(&target);
-        if is_shaped {
+        let dims = if is_shaped {
+            let dims = open_last_dimension(&target, dims)?;
             self.shaped_subscript(&target, &dims)?;
-        }
+            dims
+        } else {
+            crate::runtime::builtins_multidim_ops::refuse_open_dimension(&target, &dims)?;
+            dims
+        };
 
         let target = if is_positional {
             target
@@ -118,6 +123,12 @@ impl Interpreter {
             assoc_walk_level(target)
         };
         let mut result = self.multi_dim_index_read(&target, &dims)?;
+        if (result.is_nil()
+            || matches!(result.view(), ValueView::Package(name) if name == crate::sym!("Any")))
+            && let Some(hole) = crate::runtime::methods_jagged_array::jagged_hole(&target)
+        {
+            result = hole;
+        }
         // Under 6.d and earlier an ASSOCIATIVE multi-dim subscript is a slice
         // even when every dimension is a single key: raku hands back a `List`
         // (`%h{1;2}` is `(5,)`, so `%h{1;2} + 3` is `4`, not `8`). 6.e drops
@@ -748,8 +759,8 @@ impl Interpreter {
         Some(self.multi_dim_hash_read(None, &answers, &first, &rest[1..]))
     }
 
-    /// Read the dimensions `rest` below an array's element. A hash there is a
-    /// list of one, like any value that is no array: `@a[0;0]` is the hash
+    /// Read the dimensions `rest` below an array's element. A hash or a pair
+    /// there is a list of one, like any value that is no array: `@a[0;0]` is the hash
     /// `@a[0]` and `@a[0;1]` is out of range.
     // Cost: that of `multi_dim_index_read`.
     fn multi_dim_element_read(
@@ -757,8 +768,13 @@ impl Interpreter {
         element: &Value,
         rest: &[Value],
     ) -> Result<Value, RuntimeError> {
-        let is_hash = element.with_deref(|v| matches!(v.descalarize().view(), ValueView::Hash(..)));
-        if rest.is_empty() || !is_hash {
+        let is_associative = element.with_deref(|v| {
+            matches!(
+                v.descalarize().view(),
+                ValueView::Hash(..) | ValueView::Pair(..) | ValueView::ValuePair(..)
+            )
+        });
+        if rest.is_empty() || !is_associative {
             return self.multi_dim_index_read(element, rest);
         }
         if let Some(answer) = scalar_level_read(element, rest) {
@@ -832,6 +848,13 @@ impl Interpreter {
             ) {
                 return self.multi_dim_index_read(&inner, dims);
             }
+        }
+        // A range or a buffer is a list of its elements.
+        let plain = target.deref_container().into_descalarized();
+        if (plain.is_range() || matches!(plain.view(), ValueView::Instance { .. }))
+            && let Some(elements) = crate::vm::vm_multidim_level_read::list_as_level(&plain)
+        {
+            return self.multi_dim_index_read(&elements, dims);
         }
         // A `$`-itemized aggregate that isn't an Array/Hash/Slip (a Seq, a
         // Range, ...) is wrapped in a genuine `Scalar` container by
@@ -1444,6 +1467,8 @@ impl Interpreter {
             {
                 Ok(())
             } else {
+                let assign_value =
+                    slf.jagged_native_value(container, assign_value, is_slice_assignment)?;
                 slf.prepare_jagged_write(container, &resolved_dims, Some(&assign_value))?;
                 slf.multi_dim_assign(
                     container,
@@ -2685,7 +2710,10 @@ fn not_associative_leaves(value: &Value, rest: &[Value]) -> Value {
 fn scalar_level_read(target: &Value, dims: &[Value]) -> Option<Value> {
     let plain = target.deref_container().into_descalarized();
     if !(crate::vm::vm_multidim_level_read::is_core_scalar(&plain)
-        || matches!(plain.view(), ValueView::Hash(..)))
+        || matches!(
+            plain.view(),
+            ValueView::Hash(..) | ValueView::Pair(..) | ValueView::ValuePair(..)
+        ))
     {
         return None;
     }
@@ -2745,7 +2773,7 @@ pub(super) fn expand_pipe_multidim_dims(dims: Vec<Value>) -> Vec<Value> {
     dims
 }
 
-pub(super) fn normalize_multidim_dim(dim: &Value) -> Value {
+pub(crate) fn normalize_multidim_dim(dim: &Value) -> Value {
     // An unbounded-end range (`1..*` lowered to an Inf / i64::MAX end)
     // cannot be expanded eagerly (capacity overflow); the indexing sites
     // expand it per level via `expand_unbounded_range_dim`. Classify it as
@@ -3043,4 +3071,25 @@ fn ensure_array_size(target: &mut Value, min_size: usize) {
         // the associative `fresh_assoc_level`.
         *target = Value::real_array_unassigned(items).itemize_for_element_store();
     }
+}
+
+/// The dimensions of `@a[1;**]` on the shaped array `target`: a `**` at the end
+/// stands for `*` in every dimension that is left. Anywhere else it is an error.
+// Cost: O(d), d = dimensions of the array.
+fn open_last_dimension(target: &Value, mut dims: Vec<Value>) -> Result<Vec<Value>, RuntimeError> {
+    let is_open = |dim: &Value| matches!(dim.view(), ValueView::HyperWhatever);
+    let Some(at) = dims.iter().position(is_open) else {
+        return Ok(dims);
+    };
+    if at + 1 < dims.len() {
+        return Err(RuntimeError::new(
+            "Only the last dimension of a subscript can take **",
+        ));
+    }
+    dims.pop();
+    let depth = crate::runtime::utils::shaped_array_shape(target).map_or(0, |shape| shape.len());
+    while dims.len() < depth {
+        dims.push(Value::WHATEVER);
+    }
+    Ok(dims)
 }

@@ -171,7 +171,7 @@ fn undefined_owner(target: &Value) -> Option<&'static str> {
 /// The `Cool` names Rakudo's `Blob` role declares for itself: `chars` and
 /// `codes` raise `X::Buf::AsStr` (verified against rakudo v2026.07: of the
 /// `Cool`-only names, a `Buf` or `Blob` `.can` these two alone, 2026-10-13).
-const BLOB_DECLARED_COOL_NAMES: &[&str] = &["chars", "codes"];
+const BLOB_DECLARED_COOL_NAMES: &[&str] = &["chars", "codes", "bytes"];
 
 /// The `Cool` text and search methods a `Pair`, `Capture`, `Version` or
 /// quanthash does not resolve (verified against rakudo v2026.07 on each of

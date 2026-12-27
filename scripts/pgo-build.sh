@@ -179,6 +179,18 @@ t2=$(date +%s)
 
 # 3. Optimized build of what the caller asked for.
 note "3/3 profile-guided build"
-RUSTFLAGS="${RUSTFLAGS:-} -Cprofile-use=$PROFDATA_FILE" plain_build "$@"
+# `full`: the shipped binary also gets the slower part of the startup text layout
+# (crates/mutsu-cli/build.rs).
+MUTSU_STARTUP_LAYOUT="${MUTSU_STARTUP_LAYOUT:-full}" \
+    RUSTFLAGS="${RUSTFLAGS:-} -Cprofile-use=$PROFDATA_FILE" plain_build "$@"
 t3=$(date +%s)
+# A stale startup text layout costs every start ~1 ms and nothing else shows it.
+if [ "$HOST" = x86_64-unknown-linux-gnu ] && [ -x "$TARGET_DIR/$GEN_SUBDIR/mutsu" ] &&
+    ! python3 scripts/gen-startup-layout.py --check --min-share 0.6 \
+        --binary "$TARGET_DIR/$GEN_SUBDIR/mutsu" >&2; then
+    if [ -n "${GITHUB_ACTIONS:-}" ]; then
+        echo "::warning title=startup layout is stale::run scripts/gen-startup-layout.py (#19197)"
+    fi
+    note "WARNING: linker/startup-text.list is stale; run scripts/gen-startup-layout.py"
+fi
 note "timings: instrumented build $((t1 - start))s, training $((t2 - t1))s, optimized build $((t3 - t2))s"

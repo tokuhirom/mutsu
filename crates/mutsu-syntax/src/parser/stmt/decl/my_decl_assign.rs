@@ -95,8 +95,11 @@ pub(super) fn my_decl_assign_or_default<'a>(
     }
 
     // Assignment
+    if let Some(after) = super::super::assign::after_item_assign(rest) {
+        return handle_simple_assign(after, s, true);
+    }
     if rest.starts_with('=') && !rest.starts_with("==") && !rest.starts_with("=>") {
-        return handle_simple_assign(&rest[1..], s);
+        return handle_simple_assign(&rest[1..], s, false);
     }
 
     // `my $qu ⚛= $!queue-unblock;` (Async::Workers) — an atomic store used as a
@@ -107,7 +110,7 @@ pub(super) fn my_decl_assign_or_default<'a>(
     // name still go through the atomic machinery, exactly as they do after a
     // plain `my atomicint $i = 5`.
     if let Some(stripped) = rest.strip_prefix("⚛=") {
-        return handle_simple_assign(stripped, s);
+        return handle_simple_assign(stripped, s, false);
     }
 
     // Method-call-assign .= in declaration: my Type $var .= method(args)
@@ -220,6 +223,10 @@ pub(super) fn my_decl_assign_or_default<'a>(
 
     // Binding := or ::=
     if let Some(stripped) = rest.strip_prefix("::=").or_else(|| rest.strip_prefix(":=")) {
+        // A shape builds the array, which a bind would replace.
+        if s.shape_dims.is_some() {
+            return Err(PError::no_bind_target(declared));
+        }
         return handle_binding(stripped, s);
     }
 
@@ -269,11 +276,15 @@ pub(super) fn my_decl_assign_or_default<'a>(
             keyword("but", after_ws).map(|r| ("but", r))
         };
         if let Some((op, r)) = mixin {
+            if op == "does" {
+                super::malformed_declarator::require_role_name(r)?;
+            }
             let (r, _) = ws(r)?;
             // The role operand binds tighter than assignment: parse it at the
             // structural level so `R[Str] = <init>` is not swallowed as an
             // index-assign on `R`, then split the initializer back out.
             if let Ok((r2, role_operand)) = crate::parser::expr::structural_operand(r) {
+                let role_rest = r2;
                 let (r2, init_stmt) = {
                     let (after, _) = ws(r2)?;
                     let op = if after.starts_with(":=") {
@@ -317,6 +328,15 @@ pub(super) fn my_decl_assign_or_default<'a>(
                     Some(_) => None,
                 };
                 let block = match (stmt, plain_init) {
+                    (decl @ Stmt::VarDecl { .. }, Some(init))
+                        if op == "does"
+                            && crate::parser::stmt::simple::has_trait_handler(
+                                crate::ast::var_does::HANDLER,
+                            ) =>
+                    {
+                        let written = r[..r.len() - role_rest.len()].trim_end();
+                        crate::ast::var_does::as_trait(decl, written, role_operand, init)
+                    }
                     (decl @ Stmt::VarDecl { .. }, Some(init)) if op == "does" => {
                         crate::parser::stmt::control::parsed_block::finish(
                             crate::ast::parsed::ParsedStmt::DoesDecl {
@@ -516,17 +536,17 @@ pub(super) fn unreadable_value(what: &str, err: PError, rhs_input: &str) -> PErr
     PError::malformed(what, rhs_input)
 }
 
-fn handle_simple_assign(input: &str, s: MyDeclState) -> PResult<'_, Stmt> {
+fn handle_simple_assign(input: &str, s: MyDeclState, item: bool) -> PResult<'_, Stmt> {
     let (rest, _) = ws(input)?;
     // Save flags before `s` is partially moved.
-    let is_scalar = !s.is_array && !s.is_hash;
+    let is_scalar = item || !s.is_array && !s.is_hash;
     let var_name_for_leave = s.name.clone();
     // Scalar declarations stop at comma; array/hash consume the full comma list.
     // The RHS is parsed at a precedence that stops before the loose
     // word-logicals (`and`/`or`/`andthen`/...): in Raku they are looser than the
     // declaration's `=`, so `my $x = 1 and 2` is `(my $x = 1) and 2`.
     let rhs_input = rest;
-    let (rest, expr) = if s.is_array || s.is_hash {
+    let (rest, expr) = if !is_scalar {
         parse_assign_expr_or_comma_no_word_logical(rest)
             .map_err(|e| malformed_initializer(e, rhs_input))?
     } else {

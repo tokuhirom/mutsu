@@ -363,6 +363,17 @@ impl Interpreter {
     // Cost: O(1) for a non-list; otherwise O(n), n = nested elements, plus the
     // pull of each unread List.
     pub(crate) fn reify_unread_lists(&mut self, value: &Value) -> Result<(), RuntimeError> {
+        self.reify_unread_lists_within(value, &mut Vec::new())
+    }
+
+    /// [`Self::reify_unread_lists`] below the lists in `open`, by the address
+    /// of their elements: a list may hold itself.
+    // Cost: as there, plus O(d) per list, d = its depth.
+    fn reify_unread_lists_within(
+        &mut self,
+        value: &Value,
+        open: &mut Vec<*const Value>,
+    ) -> Result<(), RuntimeError> {
         if !value.holds_unread_list() {
             return Ok(());
         }
@@ -373,9 +384,18 @@ impl Interpreter {
         {
             self.pull_seq_body(&body)?;
         }
-        for item in value.as_list_items().unwrap_or_default().to_vec() {
-            self.reify_unread_lists(&item)?;
+        let items = value.as_list_items().unwrap_or_default();
+        let address = items.as_ptr();
+        if open.contains(&address) {
+            return Ok(());
         }
+        open.push(address);
+        // A pull may run code that changes the list.
+        let items = items.to_vec();
+        for item in &items {
+            self.reify_unread_lists_within(item, open)?;
+        }
+        open.pop();
         Ok(())
     }
 
@@ -604,11 +624,11 @@ impl Interpreter {
     /// (`IO::Handle.lines`, `Seq.new($iterator)`), but ADR-0058 makes every
     /// `.map` deferred, so the many `ValueView::Seq(items)` readers that cannot
     /// pull would silently see an empty sequence. This is the one-line guard
-    /// those call sites use: it is a no-op for every other value (including
-    /// every other `SeqSource`, whose streaming semantics must NOT be forced at
-    /// an argument boundary), and a `MapGrep` source is always finite — its
-    /// `items` were materialized at the `.map` call — so forcing it can never
-    /// hang.
+    /// those call sites use. A `MapGrep` source is always finite — its `items`
+    /// were materialized at the `.map` call — so forcing it can never hang. A
+    /// `Seq.new($iterator)` that is not lazy is read to its end too, as
+    /// rakudo's reader of it does. Every other value, a lazy or streaming
+    /// `SeqSource` included, is left alone.
     ///
     /// Reification is non-consuming and idempotent: the body keeps its
     /// identity and stays readable afterwards.
@@ -623,10 +643,12 @@ impl Interpreter {
                 false => Ok(()),
             };
         }
-        if let Some(body) = value.seq_body_of()
-            && body.is_map_grep_or_stage()
-        {
-            self.pull_seq_body(&body)?;
+        if let Some(body) = value.seq_body_of() {
+            // An iterator that calls itself lazy may never end: left unread.
+            self.resolve_seq_iterator_laziness(&body)?;
+            if body.is_unread_whole() {
+                self.pull_seq_body(&body)?;
+            }
         }
         Ok(())
     }
@@ -684,8 +706,9 @@ impl Interpreter {
         Ok(())
     }
 
-    /// Run a not-yet-run `.map`/`.grep` or a plain gather an argument holds, so
-    /// that a callee's pure code sees its elements. The callee decides whether
+    /// Run a not-yet-run `.map`/`.grep` an argument holds, and with `gather` a
+    /// plain gather or an iterator that is not lazy, so that a callee's pure
+    /// code sees its elements. The callee decides whether
     /// its read consumes the Seq ([`SeqBody::pull`]).
     // Cost: the Seq's pull; O(1) for every other value.
     pub(crate) fn pull_argument_seq(
@@ -696,8 +719,14 @@ impl Interpreter {
         if !value.holds_seq_body() {
             return Ok(());
         }
-        if let Some(body) = value.seq_body_of()
-            && (body.is_map_grep_source() || (gather && body.is_gather_source()))
+        let Some(body) = value.seq_body_of() else {
+            return Ok(());
+        };
+        if gather {
+            self.resolve_seq_iterator_laziness(&body)?;
+        }
+        if body.is_map_grep_source()
+            || (gather && (body.is_gather_source() || body.is_unread_whole()))
         {
             body.pull(|source, out| self.pull_seq_source_listing(source, out))?;
         }

@@ -45,6 +45,10 @@ pub(super) type Undeclared = (&'static str, String, Vec<String>);
 /// no variable and no term.
 pub(super) const CALL_BEFORE_ASSIGNMENT: &str = "=";
 
+/// The sigil slot of an [`Undeclared`] for a term that a signature literal
+/// binds and nothing declares.
+pub(super) const UNBOUND_TERM: &str = "\\";
+
 /// The first variable used without a declaration in scope, as
 /// `(sigil, name, suggestions)`, and the line of the statement that uses it.
 // Cost: O(n * d), n = size of the snippet's AST, d = depth of the scope
@@ -65,6 +69,7 @@ pub(super) fn first_undeclared_var(
         forward: None,
         bind_mode: false,
         outer_bind: None,
+        in_signature_bind: false,
         found: None,
         line: 0,
     };
@@ -92,6 +97,7 @@ pub(super) fn first_outer_bind(interp: &Interpreter, stmts: &[Stmt]) -> Option<S
         forward: None,
         bind_mode: true,
         outer_bind: None,
+        in_signature_bind: false,
         found: None,
         line: 0,
     };
@@ -183,6 +189,8 @@ struct UndeclaredVars<'a> {
     /// snippet declares, is recorded in `outer_bind`.
     bind_mode: bool,
     outer_bind: Option<String>,
+    /// Inside the statements a `:(...) := ...` expands to.
+    in_signature_bind: bool,
     /// The statement being visited is a statement of a statement list (not
     /// one embedded in an expression): its assignment target is judged.
     judged_stmt: bool,
@@ -513,6 +521,20 @@ impl UndeclaredVars<'_> {
         }
     }
 
+    /// The term `name` a signature literal binds (`:(\a) := \(4)`).
+    // Cost: O(d), d = depth of the scope stack.
+    fn bound_term(&mut self, name: &str) {
+        let declared = self.is_declared(name) && !self.spellings.is_only_sigiled(name)
+            || self.interp.term_binding(name).is_some();
+        if declared || !self.strict || self.bind_mode || self.found.is_some() {
+            return;
+        }
+        let found = Some((UNBOUND_TERM, name.to_string(), Vec::new()));
+        if !self.forward_ignores(found.as_ref()) {
+            self.found = found;
+        }
+    }
+
     /// A routine body's scope: its parameters (declared as the signature is
     /// walked), checked first for a `where` that names a later parameter.
     fn routine(&mut self, param_defs: &[ParamDef], stmt: &Stmt) {
@@ -591,6 +613,15 @@ impl<'ast> Visit<'ast> for UndeclaredVars<'_> {
                 self.spellings.note_enum(variants);
                 walk_stmt(self, stmt);
             }
+            // `:($x) := \(4)` binds what the signature bound, also to a
+            // variable around the `EVAL`: no `:=` as a program writes it.
+            crate::ast::sequence!(stmts)
+                if self.bind_mode && crate::ast::signature_bind::is_expansion(stmts) =>
+            {
+                let outer = std::mem::replace(&mut self.in_signature_bind, true);
+                walk_stmts(self, stmts);
+                self.in_signature_bind = outer;
+            }
             // Only uses after it see the new name (`$foo ~ my $foo` is
             // undeclared); its own initializer already does (`my $x = $x`).
             Stmt::VarDecl { name, .. } => {
@@ -605,10 +636,17 @@ impl<'ast> Visit<'ast> for UndeclaredVars<'_> {
                 target_is_sigilless,
                 ..
             } => {
-                if self.bind_mode && matches!(op, crate::ast::AssignOp::Bind) {
+                if self.bind_mode
+                    && !self.in_signature_bind
+                    && matches!(op, crate::ast::AssignOp::Bind)
+                {
                     self.note_outer_bind(name, *target_is_sigilless);
                 }
-                self.assign_target(name, *target_is_sigilless);
+                if *target_is_sigilless && matches!(op, crate::ast::AssignOp::Bind) {
+                    self.bound_term(name);
+                } else {
+                    self.assign_target(name, *target_is_sigilless);
+                }
                 self.judging(false, |v| v.visit_expr(expr));
             }
             // `temp $x`, `let $x = 3`: only a declared variable can be saved.
@@ -808,6 +846,17 @@ impl<'ast> Visit<'ast> for UndeclaredVars<'_> {
             } if self.bind_mode => {
                 self.note_outer_bind(name, false);
                 walk_expr(self, expr);
+            }
+            // `say $w = 2`, `if $w = 2 { }`: the target must be declared, as
+            // that of a statement (`assign_target`). A term key (`\t`, or `$t` of
+            // `term:<$t>`) and a code variable are not judged there either.
+            Expr::AssignExpr { name, .. }
+                if self.strict
+                    && !name.starts_with(['&', '$', '\\'])
+                    && !name.contains("__mutsu") =>
+            {
+                self.judging(true, |v| v.assign_target(name, false));
+                self.judging(false, |v| walk_expr(v, expr));
             }
             // The replacement sees what the pattern declares.
             Expr::Subst {

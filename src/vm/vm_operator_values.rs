@@ -82,6 +82,17 @@ impl StrCmp {
     }
 }
 
+/// [`str_cmp_leaf`] of operands still to be made strings.
+// Cost: as `str_cmp_leaf`, plus the calls of the operands' `Stringy`.
+fn coerced_str_cmp_leaf<const KIND: usize>(
+    vm: &mut Interpreter,
+    left: Value,
+    right: Value,
+) -> Result<Value, RuntimeError> {
+    let (left, right) = vm.coerce_str_compare_operands(left, right)?;
+    str_cmp_leaf::<KIND>(vm, left, right)
+}
+
 /// One junction-free string comparison; `K` indexes [`StrCmp::ALL`]. `ne` is
 /// never threaded itself (it negates the threaded `eq`), so `K` is never 1.
 fn str_cmp_leaf<const K: usize>(
@@ -224,6 +235,39 @@ impl Interpreter {
             };
             return Ok(Value::truth(holds));
         }
+        // `ne` is `!eq`.
+        let name = match kind {
+            StrCmp::Eq | StrCmp::Ne => "eq",
+            StrCmp::Lt => "lt",
+            StrCmp::Gt => "gt",
+            StrCmp::Le => "le",
+            StrCmp::Ge => "ge",
+        };
+        self.refuse_outside_any(name, &left, &right)?;
+        // An object beside a Junction is made a string once per eigenstate, and
+        // an undefined value warns as often (#25063).
+        let per_state = |object: &Value, states: &Value| {
+            matches!(states.view(), ValueView::Junction { .. })
+                && (matches!(object.view(), ValueView::Instance { .. })
+                    || crate::vm::vm_undefined_operands::is_undefined_operand(
+                        &object.deref_container(),
+                    ))
+        };
+        if per_state(&left, &right) || per_state(&right, &left) {
+            let leaf: fn(&mut Interpreter, Value, Value) -> Result<Value, RuntimeError> = match kind
+            {
+                StrCmp::Eq | StrCmp::Ne => coerced_str_cmp_leaf::<0>,
+                StrCmp::Lt => coerced_str_cmp_leaf::<2>,
+                StrCmp::Gt => coerced_str_cmp_leaf::<3>,
+                StrCmp::Le => coerced_str_cmp_leaf::<4>,
+                StrCmp::Ge => coerced_str_cmp_leaf::<5>,
+            };
+            let result = self.eval_binary_with_junctions(left, right, leaf)?;
+            return Ok(match kind {
+                StrCmp::Ne => Value::truth(!result.truthy()),
+                _ => result,
+            });
+        }
         let (left, right) = self.coerce_str_compare_operands(left, right)?;
         // `eval_binary_with_junctions` takes a plain `fn`, so the comparison is
         // picked here rather than captured.
@@ -290,7 +334,8 @@ impl Interpreter {
         }
         self.warm_which_identity_for_identity(&left);
         self.warm_which_identity_for_identity(&right);
-        let result = self.eval_binary_with_junctions(left, right, |_, l, r| {
+        let result = self.eval_binary_with_junctions(left, right, |vm, l, r| {
+            vm.refuse_unidentifiable(&l, &r)?;
             Ok(Value::truth(runtime::values_identical(&l, &r)))
         })?;
         Ok(if negate {

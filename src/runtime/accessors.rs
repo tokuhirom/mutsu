@@ -727,6 +727,9 @@ impl Interpreter {
             None => self.type_matches_value_checked(spec, &checked)?,
         };
         if !matched {
+            if let Some(held) = self.box_target_returned(spec, &checked) {
+                return Ok(held);
+            }
             let declared = if spec.contains('[') {
                 Some(self.resolve_declared_type_name(spec))
             } else {
@@ -750,6 +753,12 @@ impl Interpreter {
                 return Ok(value);
             }
             return Err(self.throw_type_check_return(spec, &checked));
+        }
+        // A returned container stays one, so the caller can write to it.
+        if !value.is_container_ref()
+            && let Some(unboxed) = self.native_return(spec, &value)
+        {
+            return unboxed;
         }
         Ok(value)
     }
@@ -818,7 +827,7 @@ impl Interpreter {
         };
 
         // Try to coerce the value
-        let coerced = self.try_coerce_value_for_return(base_target, value.clone())?;
+        let coerced = self.try_coerce_value_for_return(full_target, value.clone())?;
         // A conversion that answers a Failure returns it (`--> E(Int)` given a
         // value the enum has not).
         if super::types::is_failure_value(&coerced) {
@@ -850,18 +859,12 @@ impl Interpreter {
     }
 
     /// Try to coerce a value for a return type constraint.
-    /// For subset types, coerces to the subset's base type first.
+    /// A subset coerces to its base type and checks the answer.
     fn try_coerce_value_for_return(
         &mut self,
         target: &str,
         value: Value,
     ) -> Result<Value, RuntimeError> {
-        // If target is a subset, coerce to the subset's base type
-        let subset = self.types.registry().subsets.get(target).cloned();
-        if let Some(subset) = subset {
-            let (base, _) = super::types::strip_type_smiley(&subset.base);
-            return self.try_coerce_value_for_constraint(&format!("{}()", base), value);
-        }
         self.try_coerce_value_for_constraint(&format!("{}()", target), value)
     }
 

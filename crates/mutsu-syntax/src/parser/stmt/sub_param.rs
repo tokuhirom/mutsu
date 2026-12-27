@@ -27,9 +27,9 @@ pub(in crate::parser) mod where_constraint;
 pub(in crate::parser::stmt) use obsolete_marker::refuse_marked_sigil;
 // make_param is pub(crate): used from crate::parser::primary::misc::lambda
 pub use helpers::{
-    array_or_hash_slurpy, constant_literal, fold_parenthesised_pointy_params, in_param_default,
-    literal_param_tail, literal_param_type, make_param, parse_literal_param_value,
-    parse_param_default_expr,
+    after_bare_plus, array_or_hash_slurpy, constant_literal, fold_parenthesised_pointy_params,
+    in_param_default, literal_param_tail, literal_param_type, make_param,
+    parse_literal_param_value, parse_param_default_expr,
 };
 
 // These were pub(super) in the original file (visible within `stmt`).
@@ -40,9 +40,11 @@ pub(super) use method_decl::{
     method_decl_body_my, submethod_decl,
 };
 pub(super) use param_inner::parse_single_param;
+pub(in crate::parser) use param_inner::refuse_native_hash_param;
 pub(super) use param_inner::reserved_shape;
 pub use param_inner::{param_spans, refuse_non_scalar_rw, reject_shape_in_parens};
 pub(in crate::parser) use type_constraint::check_invalid_type_smiley;
+pub(super) use type_constraint::refuse_unknown_pseudo_type;
 pub(super) use type_constraint::smiley_after_type_arguments;
 pub(super) use type_constraint::{
     parse_implicit_invocant_marker, parse_of_type_constraint_chain, parse_type_constraint_expr,

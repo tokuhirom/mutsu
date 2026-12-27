@@ -411,7 +411,11 @@ impl Interpreter {
         let (user_sub_names, user_value_term_names) = if nameless {
             (Vec::new(), Vec::new())
         } else {
-            (self.collect_eval_user_sub_names(), self.collect_eval_user_value_term_names())
+            let mut subs = self.collect_eval_user_sub_names();
+            if src.contains("does") && self.reaches_does_handler() {
+                subs.push(crate::ast::var_does::HANDLER.to_string());
+            }
+            (subs, self.collect_eval_user_value_term_names())
         };
         // Parsing and static module probes can reset parser import tables.
         // Capture the calling unit's names before either step. The
@@ -451,7 +455,7 @@ impl Interpreter {
         // `$*CU` while it compiles: it skips the retention.
         let unit_parse = crate::unit_source_text::UnitParseGuard::enter(may_read_compunit);
         let outside_classes = src.contains('!') && !self.in_class_package();
-        let takes_no_methods = ["method", "token", "rule", "regex"]
+        let takes_no_methods = ["method", "token", "rule", "regex", "$.", "@.", "%.", "&."]
             .iter()
             .any(|word| src.contains(word))
             && (self.frame_invocant().is_some() || !self.in_class_package());
@@ -510,13 +514,20 @@ impl Interpreter {
                 ) {
                     Ok(lowered) => lowered,
                     Err(refusal) => {
-                        self.validate_eval_source(&stmts).map_err(|err| {
-                            super::type_name_place::place_type_name(err, Some(src))
-                        })?;
-                        return Err(super::type_name_place::place_type_name(
-                            refusal.into(),
-                            Some(src),
-                        ));
+                        let place =
+                            |err| super::type_name_place::place_type_name(err, Some(src));
+                        let refusal = place(refusal.into());
+                        // An undeclared variable and the refusal are reported
+                        // in source order.
+                        if self.check_eval_undeclared_vars(&stmts).is_err() {
+                            return Err(self.undeclared_ahead_of_failure(
+                                refusal,
+                                src,
+                                |interp, stmts| interp.check_eval_undeclared_vars(stmts),
+                            ));
+                        }
+                        self.validate_eval_source(&stmts).map_err(place)?;
+                        return Err(refusal);
                     }
                 };
                 self.declare_unit_data(src, &mut stmts);
@@ -527,12 +538,15 @@ impl Interpreter {
                 // Do a partial parse to find any BEGIN phasers and execute them
                 // before returning the parse error.
                 let warnings = crate::parser::take_parse_warnings();
+                let parse_err = super::type_name_place::place_type_name(parse_err, Some(src));
+                let err = self.undeclared_ahead_of_failure(parse_err, src, |interp, stmts| {
+                    interp.check_eval_undeclared_vars(stmts)
+                });
                 let (partial_stmts, _) =
                     crate::parser::parse_program_partial_with_operators(src, op_names, caller_operators);
                 // The second parse finds what the first one found.
                 crate::parser::take_parse_warnings();
                 self.execute_begin_phasers(&partial_stmts, already_run_begins);
-                let err = super::type_name_place::place_type_name(parse_err, Some(src));
                 Err(super::unit_worries::join(err, warnings))
             }
         }
@@ -599,6 +613,14 @@ impl Interpreter {
             self.module.eval_prerun_sets.clear();
             // An undeclared routine or name is a CHECK-time report.
             validated.map_err(|err| {
+                let err = match source {
+                    Some(source) => {
+                        crate::runtime::type_name_place::infix_behind_undeclared(err, source, &|word| {
+                            self.types.suggest_routine_names_including(word, &Default::default())
+                        })
+                    }
+                    None => err,
+                };
                 let undeclared = err.exception.as_deref().is_some_and(|exception| {
                     matches!(exception.view(), ValueView::Instance { class_name, .. }
                         if class_name.as_str() == "X::Undeclared::Symbols")
@@ -743,6 +765,7 @@ impl Interpreter {
         // Collect the names this snippet declares and snapshot exactly
         // those, so they are restored afterwards while a plain assignment
         // (`EVAL '$a = 999'`, which must write through) is untouched.
+        let unit_level = super::eval_decl_scans::unit_level_lexical_keys(&stmts);
         let eval_shadowed: Vec<(crate::symbol::Symbol, Option<Value>)> =
             super::eval_decl_scans::eval_declared_lexical_keys(&stmts)
                 .into_iter()
@@ -817,6 +840,14 @@ impl Interpreter {
         let outer_unstarted =
             std::mem::replace(&mut self.control.mainline_unstarted, has_end_phasers);
         let mut outcome = self.eval_unit_value(&stmts, &mut free_var_writes);
+        // A `when`/`default` of the unit's own leaves the unit, as it leaves
+        // any block: a `given` or `for` around the `EVAL` goes on.
+        if matches!(&outcome, Err(e) if e.is_succeed())
+            && crate::compiler::Compiler::body_has_toplevel_when(&stmts)
+        {
+            self.topic_state.set_when_matched(false);
+            outcome = outcome.or_else(|e| Ok(e.return_value.unwrap_or(Value::NIL)));
+        }
         if std::mem::replace(&mut self.control.mainline_unstarted, outer_unstarted) {
             self.control.drop_current_compunit_end_phasers();
         }
@@ -885,18 +916,6 @@ impl Interpreter {
         for name in eval_introduced_stubs {
             self.types.registry_mut().reported_stub_errors.insert(name);
         }
-        // When the last statement is an assignment, the VM pops the
-        // value from the stack, so eval_block_value returns Nil/Any.
-        // In Raku, EVAL returns the value of the last expression,
-        // which for assignments is the assigned value.
-        if let Ok(value) = &mut outcome
-            && (value.is_nil()
-                || matches!(value.view(), ValueView::Package(name) if name == crate::sym!("Any")))
-            && let Some(Stmt::Assign { name, .. }) = stmts.last()
-            && let Some(assigned) = self.env.get(name).cloned()
-        {
-            *value = assigned;
-        }
         // Drop the EVAL's own `my` lexicals (plain user lexical keys that
         // did not exist before) so they don't leak into the caller's pad.
         //
@@ -938,6 +957,11 @@ impl Interpreter {
         // Restore the caller's value for each name the snippet re-declared,
         // so the EVAL's `my` stayed scoped to the EVAL.
         for (sym, prev) in eval_shadowed {
+            // Only a block of the snippet declared the name, and its exit took
+            // that away: what the snippet wrote besides is the caller's.
+            if snippet_free_var_writes.contains(&sym) && !unit_level.contains(&sym) {
+                continue;
+            }
             match prev {
                 Some(v) => {
                     self.env.insert_sym(sym, v);

@@ -36,7 +36,7 @@ impl Interpreter {
         // where `grep` throws.
         let read = crate::runtime::element_adverbs::read_element_args(
             "first",
-            crate::runtime::utils::value_type_name(&target),
+            &crate::runtime::methods_signature_errors::invocant_type_name(&target),
             args,
         );
         let form = match read.form {
@@ -354,11 +354,16 @@ impl Interpreter {
         let mut result = Vec::new();
         let mut stopped = false;
         for d in &divisors {
+            // The digits before it can be read.
             if is_zero(d) {
-                return Err(RuntimeError::numeric_divide_by_zero_full(
-                    Some(n.clone()),
-                    Some("polymod"),
-                ));
+                let error =
+                    RuntimeError::numeric_divide_by_zero_full(Some(n), Some("polymod"));
+                return Ok(crate::vm::failing_stage(result, error));
+            }
+            // `n mod $d` floors `n / $d`, which has no floor when the
+            // denominator is zero.
+            if matches!(n.view(), ValueView::Rat(_, 0) | ValueView::FatRat(_, 0)) {
+                return Err(RuntimeError::round_by_zero(None));
             }
             // For infinite lists, stop when n reaches 0
             if has_infinite && is_zero(&n) {
@@ -412,22 +417,27 @@ impl Interpreter {
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
         match args[0].view() {
-            // .tree(n) — tree to n levels; .tree(0) is the receiver
-            ValueView::Int(n) if n >= 0 => {
-                Ok(crate::value::flat::tree_to_depth(&target, n as usize))
-            }
-            // .tree(*) or .tree(Inf) — full depth (same as .tree())
+            // .tree(*) — full depth (same as .tree())
             ValueView::Whatever => Ok(crate::value::flat::tree_to_depth(&target, usize::MAX)),
-            ValueView::Num(f) if f.is_infinite() && f.is_sign_positive() => {
-                Ok(crate::value::flat::tree_to_depth(&target, usize::MAX))
-            }
             // .tree([&first, *@rest]) is .tree(&first, |@rest)
-            ValueView::Array(closures, ..) => {
+            ValueView::Array(closures, ..)
+                if closures.first().is_some_and(super::refused_argument::may_be_callable) =>
+            {
                 let closures: Vec<Value> = closures.iter().map(Value::deref_container).collect();
                 self.tree_with_closures(target, &closures)
             }
             ValueView::Sub(_) => self.tree_with_closures(target, args),
-            _ => Ok(target),
+            // .tree(n) — tree to n levels, a list being the number of its
+            // elements; .tree(0) is the receiver
+            _ => {
+                let levels = self.call_reader(args[0].descalarize(), "Int")?;
+                Ok(match levels.view() {
+                    ValueView::Int(n) if n > 0 => {
+                        crate::value::flat::tree_to_depth(&target, n as usize)
+                    }
+                    _ => target,
+                })
+            }
         }
     }
 
@@ -646,6 +656,10 @@ pub(in crate::runtime) fn polymod_temporal_types(res: Value, is_duration: bool) 
     let ValueView::Seq(items) = res.view() else {
         return res;
     };
+    // One that ends in an error is read as it is.
+    if !items.holds_eager_elements() {
+        return res;
+    }
     let typed = items
         .iter()
         .enumerate()

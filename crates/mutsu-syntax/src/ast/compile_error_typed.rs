@@ -20,6 +20,57 @@ pub fn exception_message_text(class_name: &str, text: &str) -> String {
     }
 }
 
+/// What a program that uses the trait `kind NAME` has to `use` for it.
+// Cost: O(1).
+fn forgotten_import(kind: &str, name: &str) -> Option<&'static str> {
+    match (kind, name) {
+        ("is", "cached") => Some("experimental :cached"),
+        (
+            "is",
+            "cpp-const" | "cpp-ref" | "encoded" | "mangled" | "native" | "nativeconv" | "symbol",
+        ) => Some("NativeCall"),
+        ("is", "test-assertion") => Some("Test"),
+        ("will", "complain") => Some("experimental :will-complain"),
+        _ => None,
+    }
+}
+
+/// The lines rakudo lists under "expecting any of" for the unknown trait
+/// `kind NAME` of `declaring`; a variable's error has none.
+// Cost: O(1).
+fn expected_traits(kind: &str, name: &str, declaring: &str) -> &'static [&'static str] {
+    const ROUTINE: &[&str] = &[
+        "rw raw default DEPRECATED inlinable onlystar export leading_docs",
+        "trailing_docs revision-gated implementation-detail hidden-from-backtrace",
+        "hidden-from-USAGE pure nodal equiv tighter looser assoc",
+        "",
+        "or did you forget to 'use NativeCall'?",
+    ];
+    match (kind, declaring) {
+        ("will", "an attribute") => &["lazy"],
+        ("is", "an attribute") => &[
+            "rw",
+            "readonly",
+            "box_target",
+            "leading_docs",
+            "trailing_docs",
+        ],
+        ("is", "a parameter") => &[
+            "rw",
+            "readonly",
+            "copy",
+            "raw",
+            "required",
+            "item",
+            "leading_docs",
+            "trailing_docs",
+        ],
+        ("is", "sub" | "method" | "submethod" | "regex") if name == "native" => ROUTINE,
+        ("is", "sub" | "method" | "submethod" | "regex") => &ROUTINE[..3],
+        _ => &[],
+    }
+}
+
 impl CompileError {
     /// An exception of `class_name` whose `message` attribute is `text`
     /// (normalized by [`exception_message_text`]).
@@ -118,23 +169,31 @@ impl CompileError {
     /// constant.
     // Cost: O(n), n = length of `trait_name`.
     pub fn unknown_variable_trait(trait_name: &str) -> Self {
-        Self::unknown_trait(trait_name, " variable")
+        Self::unknown_trait("is", trait_name, " variable")
     }
 
     /// The same for a parameter of a declared signature.
     // Cost: O(n), n = length of `trait_name`.
     pub fn unknown_parameter_trait(trait_name: &str) -> Self {
-        Self::unknown_trait(trait_name, "a parameter")
+        Self::unknown_trait("is", trait_name, "a parameter")
     }
 
+    /// `X::Comp::Trait::Unknown` for the trait `kind NAME` of `declaring`
+    /// ("sub", "an attribute"), with the traits rakudo's setting takes there.
     // Cost: O(n), n = length of the names.
-    fn unknown_trait(trait_name: &str, declaring: &str) -> Self {
-        let msg =
-            format!("Can't use unknown trait 'is' -> '{trait_name}' in {declaring} declaration.");
+    pub fn unknown_trait(kind: &str, name: &str, declaring: &str) -> Self {
+        let mut msg =
+            format!("Can't use unknown trait '{kind}' -> '{name}' in {declaring} declaration.");
+        if let Some(import) = forgotten_import(kind, name) {
+            msg.push_str(&format!("\nDid you forget 'use {import}'?"));
+        }
         let mut attrs = ErrAttrs::new();
-        attrs.insert("type", ErrAttr::str_from("is"));
-        attrs.insert("subtype", ErrAttr::str_from(trait_name));
+        attrs.insert("type", ErrAttr::str_from(kind));
+        attrs.insert("subtype", ErrAttr::str_from(name));
         attrs.insert("declaring", ErrAttr::str_from(declaring));
+        let expected = expected_traits(kind, name, declaring).iter();
+        let expected = expected.map(|one| ErrAttr::str_from(one)).collect();
+        attrs.insert("highexpect", ErrAttr::array(expected));
         CompileError::typed("X::Comp::Trait::Unknown", attrs, msg)
     }
 
@@ -252,11 +311,7 @@ impl CompileError {
         } else {
             (
                 "X::Placeholder::Block",
-                format!(
-                    "Placeholder variable '{}' may not be used here because the \
-                     surrounding block does not take a signature.",
-                    placeholder
-                ),
+                crate::ast::stray_placeholders::signatureless_block_message(placeholder),
             )
         };
         let mut attrs = ErrAttrs::new();

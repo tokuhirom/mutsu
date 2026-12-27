@@ -17,6 +17,8 @@ struct Useless {
     at: u32,
     line: i64,
     name: String,
+    /// Whether it is the method of `my $.a`.
+    accessor: bool,
     /// The package the declaration is in.
     place: &'static str,
 }
@@ -55,13 +57,30 @@ pub(in crate::parser) fn unnoted<T>(read: impl FnOnce() -> T) -> T {
 // Cost: O(n), n = length of the name, plus the line lookup, for a declaration
 // that no class takes; O(1) for any other.
 pub(in crate::parser) fn note(start: &str, written: &str) {
+    note_method(start, written, false);
+}
+
+/// Note the accessor that `my $.a` makes when no class takes it. `variable`
+/// starts at the sigil.
+// Cost: as `note`.
+pub(in crate::parser) fn note_accessor(variable: &str) {
+    let Some(name) = variable.get(1..).and_then(|rest| rest.strip_prefix('.')) else {
+        return;
+    };
+    if let Ok((_, name)) = super::stmt::parse_raku_ident(name) {
+        note_method(variable, name, true);
+    }
+}
+
+// Cost: as `note`.
+fn note_method(start: &str, written: &str, accessor: bool) {
     if ANONYMOUS.with(Cell::get) {
         return;
     }
     let place = match super::stmt::simple::innermost_package_body() {
-        Some(PackageBody::Type) => return,
         Some(PackageBody::Module) => "a module",
         Some(PackageBody::Package) => "a package",
+        Some(_) => return,
         None => "the mainline",
     };
     let at = super::primary::source_span(start, start).from;
@@ -73,6 +92,7 @@ pub(in crate::parser) fn note(start: &str, written: &str) {
         at,
         line: super::primary::current_line_number(start),
         name: written.to_string(),
+        accessor,
         place,
     };
     NOTED.with(|noted| noted.borrow_mut().push(useless));
@@ -95,15 +115,28 @@ pub(super) fn take(takes_no_methods: bool) -> Vec<Worry> {
     }
     own.sort_by_key(|useless| useless.at);
     own.dedup_by_key(|useless| useless.at);
-    own.into_iter()
-        .map(|useless| Worry {
-            message: useless.message(),
-            line: useless.line,
-            at: useless.at,
+    let mut worries = Vec::with_capacity(own.len());
+    for useless in own {
+        let (line, at) = (useless.line, useless.at);
+        let message = useless.message();
+        let accessor = useless.accessor && useless.place == "the mainline";
+        worries.push(Worry {
+            message,
+            line,
+            at,
             kind: Kind::Useless {
                 name: useless.name,
                 place: useless.place,
             },
-        })
-        .collect()
+        });
+        if accessor {
+            worries.push(Worry {
+                message: "Useless generation of accessor method in mainline".to_string(),
+                line,
+                at,
+                kind: Kind::Plain,
+            });
+        }
+    }
+    worries
 }

@@ -244,6 +244,7 @@ pub fn version_raku_repr(full: &str) -> String {
 pub fn object_hash_key_repr(typed: &Value) -> String {
     match typed.view() {
         ValueView::Package(_)
+        | ValueView::Nil
         | ValueView::ParametricRole { .. }
         | ValueView::Pair(..)
         | ValueView::ValuePair(..) => format!("({})", raku_value(typed)),
@@ -513,6 +514,9 @@ fn raku_value_as_element(v: &Value) -> String {
         // the sigil for Array/Hash/Seq.
         ValueView::Hash(_) if v.hash_is_itemized() => {
             raku_value(&v.clone().with_hash_itemized(false))
+        }
+        ValueView::Slip(_) if v.slip_is_itemized() => {
+            raku_value(&v.clone().with_slip_itemized(false))
         }
         ValueView::Scalar(inner) if matches!(inner.view(), ValueView::Seq(_)) => {
             // The Scalar IS the element's container: a Seq it holds that is
@@ -1002,6 +1006,7 @@ fn raku_value_node(v: &Value) -> String {
                 }
             }
         }
+        ValueView::BigRat(n, d) if v.is_bigfatrat() => format!("FatRat.new({}, {})", n, d),
         ValueView::BigRat(n, d) => {
             if d == &num_bigint::BigInt::from(0) {
                 format!("<{}/0>", n)
@@ -1224,7 +1229,10 @@ fn raku_value_node(v: &Value) -> String {
                     map.declared_type.as_deref(),
                 );
                 let inner = parts.join(", ");
-                if inner.is_empty() {
+                if map.value_type.as_deref() == Some("Mu") && map.key_type.as_deref() == Some("Any")
+                {
+                    format!(":{{{inner}}}")
+                } else if inner.is_empty() {
                     format!("(my {} %{})", value_type, key_suffix)
                 } else {
                     format!("(my {} %{} = {})", value_type, key_suffix, inner)
@@ -1431,10 +1439,27 @@ fn raku_value_node(v: &Value) -> String {
                 // one names the role with it: `Set+{R}.new("a")`. Every other
                 // kind renders through its inner value unchanged.
                 rendered
+            } else if let ValueView::Capture { positional, named } = inner.view()
+                && let Some(suffix) = crate::value::types::role_mixin_suffix(mixins)
+            {
+                mixed_capture_raku(&suffix, positional, named)
             } else if let ValueView::Enum { key, .. } = inner.view() {
                 enum_raku_repr(&crate::value::types::what_type_name(v), key.as_str())
             } else {
-                raku_value(inner)
+                // `5 but "x"` writes the text its `Str` answers.
+                let text = match mixins.get("Str") {
+                    Some(text) => text.to_string_value(),
+                    None => inner.to_string_value(),
+                };
+                let rendered = raku_of_str(inner, &text).unwrap_or_else(|| raku_value(inner));
+                let is_map = matches!(inner.view(), ValueView::Hash(map)
+                    if map.declared_type.as_deref() == Some("Map"));
+                let suffix = crate::value::types::role_mixin_suffix(mixins).filter(|_| is_map);
+                // `Map+{R}.new((:a(1)))`; a Hash shows no type.
+                match (rendered.strip_prefix("Map"), suffix) {
+                    (Some(rest), Some(suffix)) => format!("Map{suffix}{rest}"),
+                    _ => rendered,
+                }
             }
         }
         // A Junction renders as its constructor call over its `.raku`-rendered
@@ -1459,6 +1484,23 @@ fn raku_value_node(v: &Value) -> String {
             data.whatever_code_repr().unwrap_or_default()
         }
         _ => v.to_string_value(),
+    }
+}
+
+/// The `.raku` of `value` with something mixed in, when its `Str` answers
+/// `text`: Rakudo's `Int.raku` is `self.Str`, `Complex.raku` puts that in
+/// angle brackets, `Num.raku` adds an exponent, and `Rat.raku` writes a
+/// decimal for a plain `Rat` only (`(1.5 but "x").raku` is `<3/2>`). `None`
+/// for a value that renders as it does without the mixin.
+// Cost: O(n), n = length of `text`.
+pub fn raku_of_str(value: &Value, text: &str) -> Option<String> {
+    match value.view() {
+        ValueView::Int(_) | ValueView::BigInt(_) => Some(text.to_string()),
+        ValueView::Complex(..) => Some(format!("<{text}>")),
+        ValueView::Num(n) if n.is_finite() && !text.contains('e') => Some(format!("{text}e0")),
+        ValueView::Num(_) => Some(text.to_string()),
+        ValueView::Rat(n, d) if d > 1 => Some(format!("<{n}/{d}>")),
+        _ => None,
     }
 }
 
@@ -1516,7 +1558,9 @@ pub fn setbagmix_raku_named(v: &Value, type_override: Option<&str>) -> Option<St
                 let mut keys: Vec<(&String, &num_bigint::BigInt)> = b.iter().collect();
                 keys.sort_by_key(|(k, _)| (*k).clone());
                 keys.iter()
-                    .map(|(k, w)| format!("{}=>{}", raku_value(&b.typed_key(k)), w))
+                    .map(|(k, w)| {
+                        format!("{}=>{}", raku_value(&b.typed_key(k).deitemize_element()), w)
+                    })
                     .collect::<Vec<_>>()
                     .join(",")
             })
@@ -1531,7 +1575,11 @@ pub fn setbagmix_raku_named(v: &Value, type_override: Option<&str>) -> Option<St
                 keys.iter()
                     .map(|(k, w)| {
                         let w_str = raku_value(&w.to_value());
-                        format!("{}=>{}", raku_value(&m.typed_key(k)), w_str)
+                        format!(
+                            "{}=>{}",
+                            raku_value(&m.typed_key(k).deitemize_element()),
+                            w_str
+                        )
                     })
                     .collect::<Vec<_>>()
                     .join(",")
@@ -1634,4 +1682,33 @@ fn range_endpoint_display(v: i64) -> String {
     } else {
         v.to_string()
     }
+}
+
+/// `.raku` of a `Capture` with a role mixed in: `Capture+{R}.new(list => (1),
+/// hash => {:a})`, the attributes that are not empty.
+// Cost: O(n log n) plus the rendering of n parts.
+pub fn mixed_capture_raku(
+    suffix: &str,
+    positional: &[Value],
+    named: &crate::value::ValueMap,
+) -> String {
+    let mut attributes = Vec::new();
+    if !positional.is_empty() {
+        let items: Vec<String> = positional.iter().map(raku_value).collect();
+        attributes.push(format!("list => ({})", items.join(", ")));
+    }
+    if !named.is_empty() {
+        let mut keys: Vec<&String> = named.keys().collect();
+        keys.sort();
+        let pairs: Vec<String> = keys
+            .into_iter()
+            .map(|key| raku_value(&Value::pair(key.clone(), named[key].clone())))
+            .collect();
+        attributes.push(format!("hash => {{{}}}", pairs.join(", ")));
+    }
+    let class = format!("Capture{suffix}.new");
+    if attributes.is_empty() {
+        return class;
+    }
+    format!("{class}({})", attributes.join(", "))
 }

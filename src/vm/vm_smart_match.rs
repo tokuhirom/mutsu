@@ -214,6 +214,14 @@ pub(crate) fn pure_smart_match(left: &Value, right: &Value) -> Option<bool> {
         return pure_smart_match(left, &inner.as_ref().clone());
     }
 
+    // `Str.ACCEPTS` reads the text of a string itself, not the `.Str` of a
+    // role mixed into it: `("abc" but "shown") ~~ "abc"`.
+    if let ValueView::Mixin(inner, _) = left.view()
+        && let (ValueView::Str(text), ValueView::Str(matcher)) = (inner.view(), right.view())
+    {
+        return Some(*text == *matcher);
+    }
+
     match (left.view(), right.view()) {
         // Whatever / HyperWhatever on RHS always matches (`$x ~~ (**)` is True for
         // any value — a bare `**` pattern matches everything, like `*`).
@@ -299,6 +307,13 @@ pub(crate) fn pure_smart_match(left: &Value, right: &Value) -> Option<bool> {
             Some(Interpreter::value_is_nan(left))
         }
         (ValueView::Num(a), _) if a.is_nan() && !needs_interpreter_lhs(right) => {
+            Some(Interpreter::value_is_nan(right))
+        }
+        // `0/0` is NaN too: cross-multiplied it would equal every number.
+        (_, ValueView::Rat(0, 0) | ValueView::FatRat(0, 0)) if !needs_interpreter_lhs(left) => {
+            Some(Interpreter::value_is_nan(left))
+        }
+        (ValueView::Rat(0, 0) | ValueView::FatRat(0, 0), _) if is_numericish_matcher(right) => {
             Some(Interpreter::value_is_nan(right))
         }
 
@@ -992,6 +1007,25 @@ impl Interpreter {
         {
             return self.vm_smart_match_into(left, &value.to_value(), err);
         }
+        // `Numeric.ACCEPTS` reads the topic through its own `.Numeric`, and one
+        // that throws does not match (`class N is Int { method Numeric { die } }`).
+        if let ValueView::Instance { class_name, .. } = left.view()
+            && is_numericish_matcher(right)
+            && self.has_user_method(class_name.as_str(), "Numeric")
+            // Two `Int`s are compared as they are.
+            && !(matches!(right.view(), ValueView::Int(_) | ValueView::BigInt(_))
+                && self.types.class_mro(class_name.as_str()).contains(&crate::sym!("Int")))
+        {
+            return match self.try_compiled_method_or_interpret(left.clone(), "Numeric", vec![]) {
+                Ok(number) => {
+                    // A Failure it answers is handled by the match.
+                    number.mark_failure_handled();
+                    crate::runtime::types::value_is_defined(&number)
+                        && self.vm_smart_match_into(&number, right, err)
+                }
+                Err(_) => false,
+            };
+        }
         // `Range.ACCEPTS` compares against the endpoints' numeric values: an
         // endpoint object doing `Real` is read through its `.Bridge` (#20925).
         if Self::is_object_endpoint_range(right) {
@@ -1051,6 +1085,11 @@ impl Interpreter {
                     | ValueView::ValuePair(..)
             )
         {
+            // The type object of a hash is an associative without elements.
+            if self.is_hash_type_object(left) {
+                let absent = Value::package(crate::sym!("Any"));
+                return self.vm_smart_match_into(&absent, &val, err);
+            }
             // Route the key-method call through the Interpreter's unified compiled-first
             // dispatch (ledger §1): user-defined methods run as compiled bytecode;
             // only native/reflective methods bottom out at the interpreter.

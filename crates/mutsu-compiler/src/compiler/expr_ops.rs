@@ -318,13 +318,7 @@ impl Compiler {
         // These need to compute with the base op and then assign back.
         // `»=»` is one of them: its base op IS `=`, which yields its right
         // operand, so the distributed list is what gets stored back.
-        let is_assign_op = op == "="
-            || (op.ends_with('=')
-                && op.len() > 1
-                && !matches!(
-                    op,
-                    "==" | "!=" | "<=" | ">=" | "===" | "!==" | "<=>" | "=~=" | "=:="
-                ));
+        let is_assign_op = op == "=" || crate::rakuast::function_meta::is_assignment_op(op);
         // The base op of `»+=»` is `+`; the base op of `»=»` is `=` itself.
         // Only computed for an assignment hyper-op: slicing off a trailing byte
         // is safe there (every such op ends in the ASCII `=`), but not for an
@@ -348,6 +342,7 @@ impl Compiler {
                 self.code.note_compound_op(self.code.ops.len());
             }
             self.emit_hyper_base_op(base_op, dwim_left, dwim_right);
+            self.note_hyper_operands(left, right);
             // A slice of a named scalar or hash (`is_named_assign_target`);
             // `compile_hyper_assign_through` took every other left side.
             if let Expr::Index {
@@ -383,6 +378,7 @@ impl Compiler {
                 dwim_left,
                 dwim_right,
             });
+            self.note_hyper_operands(left, right);
         }
     }
 
@@ -529,9 +525,15 @@ impl Compiler {
         {
             let mut targets = Vec::with_capacity(stmts.len());
             for stmt in stmts {
-                let Stmt::VarDecl { name, .. } = stmt else {
+                let name = match stmt {
+                    Stmt::VarDecl { name, .. } => name,
+                    // The read of a variable declared ahead of the statement.
+                    Stmt::Expr(read) => {
+                        targets.push(read.clone());
+                        continue;
+                    }
                     // The expansion's source-form record emits nothing.
-                    continue;
+                    _ => continue,
                 };
                 self.compile_stmt(stmt);
                 targets.push(if let Some(name) = name.strip_prefix('@') {

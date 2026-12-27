@@ -270,7 +270,13 @@ impl Interpreter {
                     ValueView::Instance { attributes, .. }
                         if attributes
                             .as_map()
-                            .contains_key(crate::runtime::Interpreter::LIVE_RECIPE_KEY) =>
+                            .contains_key(crate::runtime::Interpreter::LIVE_RECIPE_KEY)
+                            && crate::runtime::Interpreter::wrap_proc_derived_stages(
+                                &attributes.as_map(),
+                                Value::NIL,
+                                Vec::new(),
+                            )
+                            .is_none() =>
                     {
                         bridged = self.instantiate_live_recipe(&items[0], true)?;
                         &bridged
@@ -322,13 +328,8 @@ impl Interpreter {
                         let supply_attrs =
                             stage_base.unwrap_or_else(|| (*attributes.as_map()).clone());
                         let supply_id = self.resolve_supply_channel_id(&supply_attrs);
-                        let is_lines = matches!(
-                            attributes
-                                .as_map()
-                                .get(crate::sym!("is_lines"))
-                                .map(Value::view),
-                            Some(ValueView::Bool(true))
-                        );
+                        let is_lines = supply_attrs.get("is_lines").is_some_and(Value::truthy);
+                        let line_chomp = supply_attrs.get("line_chomp").is_none_or(Value::truthy);
                         // A `.head(N)` under `map`/`grep` stages limits the
                         // stream they read.
                         let head_limit = crate::vm::vm_react_supply_helpers::extract_head_limit(
@@ -357,11 +358,12 @@ impl Interpreter {
                                 whenever_id,
                                 receiver: Some(rx),
                                 close_callbacks: Self::extract_supply_on_close_callbacks(
-                                    &(attributes).as_map(),
+                                    &supply_attrs,
                                 ),
                                 last_callbacks,
                                 quit_callbacks,
                                 is_lines,
+                                line_chomp,
                                 head_limit,
                                 ..ReactSubscription::new(sub_callback)
                             });
@@ -471,6 +473,7 @@ impl Interpreter {
                                             last_callbacks: Self::marker_phasers(&items, 2),
                                             done: false,
                                             ended: false,
+                                            died: false,
                                             emitters_base,
                                         });
                                     (id, dp, self.async_state.supply_stream_consumers.len() - 1)
@@ -532,14 +535,13 @@ impl Interpreter {
                                 // the react lives on, so an earlier `whenever`'s
                                 // consumer must stay registered. Dying still
                                 // unwinds every consumer this react pushed.
-                                self.async_state
-                                    .supply_stream_consumers
-                                    .truncate(stream_idx);
-                                let quit_cbs = items
-                                    .get(3)
-                                    .and_then(crate::runtime::react_whenever::value_array_items)
-                                    .unwrap_or_default();
-                                if self.deliver_supply_body_quit(&quit_cbs, &mut od_err)? {
+                                if self.quit_block_start(
+                                    emitter_supplier_id,
+                                    stream_idx,
+                                    &quit_callbacks,
+                                    &mut od_err,
+                                    Self::extract_supply_on_close_callbacks(&attributes.as_map()),
+                                )? {
                                     continue;
                                 }
                                 self.async_state
@@ -594,10 +596,15 @@ impl Interpreter {
                                 // above is. The body's live subscriptions go with it.
                                 Err(mut quit) => {
                                     react_subs.truncate(subs_before);
-                                    self.async_state
-                                        .supply_stream_consumers
-                                        .truncate(stream_idx);
-                                    if self.deliver_supply_body_quit(&quit_callbacks, &mut quit)? {
+                                    if self.quit_block_start(
+                                        emitter_supplier_id,
+                                        stream_idx,
+                                        &quit_callbacks,
+                                        &mut quit,
+                                        Self::extract_supply_on_close_callbacks(
+                                            &attributes.as_map(),
+                                        ),
+                                    )? {
                                         continue;
                                     }
                                     self.async_state

@@ -100,7 +100,7 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
         // flag on the traced statement, not as a statement of its own.
         Stmt::SetLine(..) | Stmt::Trace { .. } => Ok(None),
         // The written traits are rendered by the routine they open.
-        Stmt::Ast(_) if stmt.is_routine_traits() => Ok(None),
+        Stmt::Ast(_) if stmt.is_routine_traits() => super::also_statements::in_routine(names, stmt),
         // A construct the parser built in its RakuAST shape (ADR-10723
         // Stage 2): rendered, not reconstructed.
         Stmt::Ast(node) => super::parsed_view::parsed_node(names, node).map(Some),
@@ -1574,13 +1574,13 @@ pub(super) fn var_decl_statement(
             unrendered.join(", ")
         )));
     }
-    // build_type_node validates simple/definite and defers the rest. A
-    // key-typed hash (`my Int %h{Str}`) splits into its value `type` and a
-    // `shape`.
+    let (custom_traits, written) = decl_traits::written(custom_traits, type_constraint, marks);
+    // build_type_node validates simple/definite and defers the rest. A keyed
+    // hash (`my Int %h{Str}`) splits into its value `type` and a `shape`.
     let keyed = super::keyed_hash::split(name, type_constraint.as_deref(), marks);
     let type_name = match keyed {
         Some((value, _)) => value,
-        None => marks.written_type(type_constraint),
+        None => written.as_deref(),
     };
     let (type_name, of_type) = decl_traits::split_of(type_name, marks);
     let scope = if is_our {
@@ -1658,7 +1658,7 @@ pub(super) fn var_decl_statement(
     if let Some((dims, _)) = &shaped {
         super::keyed_hash::insert_dimensions(names, &mut decl, dims)?;
     }
-    let mut traits = decl_traits::view_node(names, custom_traits)?;
+    let mut traits = decl_traits::view_node(names, &custom_traits)?;
     decl_traits::push_of(names, &mut traits, of_type)?;
     if is_dynamic && !twigil_dynamic {
         // The parser keeps `is dynamic` as a flag and its written position.
@@ -3589,7 +3589,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFail
                     }
                     None => anon_routine_node(names, param_defs, body, return_type.as_deref())?,
                 };
-                super::declarator_docs::attach(&mut node, custom_traits.doc());
+                super::routine_source::mark_literal(&mut node, custom_traits);
                 if super::routine_source::apply(names, &mut node, body)? {
                     return Ok(node);
                 }
@@ -4335,7 +4335,7 @@ pub(super) fn parameter(
         ParamTarget::Anonymous(_) => ("%", ""),
         _ => split_sigil(&pd.name),
     };
-    let mut node = if pd.sigilless && pd.slurpy {
+    let mut node = if pd.sigilless && (pd.slurpy || pd.onearg) {
         let mut node = sigilless_slurpy_parameter(pd, type_setting);
         if let Some(t) = ordinary_type_constraint {
             node.fields.retain(|field| field.name != Some("type"));
@@ -4585,7 +4585,7 @@ fn sigilless_slurpy_parameter(pd: &ParamDef, type_setting: bool) -> RakuAstNode 
     if type_setting {
         fields.push(node_field(Some("type"), type_setting_any()));
     }
-    if pd.name != super::lower::ANONYMOUS_CAPTURE && pd.target != ParamTarget::Parens {
+    if super::lower::names_term(pd) {
         fields.push(node_field(
             Some("target"),
             RakuAstNode {

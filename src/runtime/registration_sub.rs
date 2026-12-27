@@ -637,9 +637,11 @@ impl Interpreter {
                 && !crate::runtime::runtime_class_query::is_parametric_builtin_type_name(base)
                 && (declared_packages.contains(base)
                     || declared_classes.contains(base)
-                    || crate::runtime::runtime_class_query::is_non_parametric_builtin_type_name(
-                        base,
-                    ))
+                    // A role of the program may have a built-in type's name.
+                    || !declared_types.contains(base)
+                        && crate::runtime::runtime_class_query::is_non_parametric_builtin_type_name(
+                            base,
+                        ))
             {
                 return Err(crate::runtime::runtime_class_query::not_parametric_error(
                     crate::symbol::Symbol::intern(base),
@@ -1194,7 +1196,7 @@ impl Interpreter {
             if self.types.routines().functions.contains_key(&fq_sym)
                 && self.dispatch.parse_installed_subs.remove(&fq_sym)
             {
-                self.note_registration_callable_id(&self.current_package(), name);
+                self.note_declared_callable_id(&self.current_package(), name, pass);
                 return Ok(SubRegisterOutcome::Unchanged);
             }
         }
@@ -1235,8 +1237,12 @@ impl Interpreter {
                                 .map(|file| file.as_str())
                 });
             if already_installed {
-                self.note_registration_callable_id(&self.current_package(), name);
-                self.reclone_wrapped_registration(fq_sym);
+                self.note_declared_callable_id(&self.current_package(), name, pass);
+                // The routine the scope's entry installed may be wrapped or
+                // handed out by now: it stays the one.
+                if !pass.entered {
+                    self.reclone_wrapped_registration(fq_sym);
+                }
                 return Ok(SubRegisterOutcome::Unchanged);
             }
         }
@@ -1313,7 +1319,7 @@ impl Interpreter {
                 if !crate::qualified::is_global_name(&pkg) {
                     self.types.mark_my_scoped_routine(fq);
                 }
-                self.note_registration_callable_id(&pkg, name);
+                self.note_declared_callable_id(&pkg, name, pass);
                 return Ok(SubRegisterOutcome::Installed {
                     multi_keys: Vec::new(),
                 });
@@ -1378,7 +1384,7 @@ impl Interpreter {
             // `exec_register_sub_op_in_registry`). Only a signature-less
             // routine's implicit `*@_`/`*%_` comes from the plan.
             let defs = if param_defs.is_empty() {
-                std::sync::Arc::new(metadata.effective_param_defs.clone())
+                std::sync::Arc::new(metadata.implicit_param_defs.clone())
             } else {
                 shared_signature
                     .map(|(_, defs)| (*defs).clone())
@@ -1849,7 +1855,7 @@ impl Interpreter {
                     crate::runtime::cow_table_mut(&mut self.dispatch.registered_stub_decl_sites)
                         .insert((single_key_sym, fp));
                 }
-                self.note_registration_callable_id(&self.current_package(), name);
+                self.note_declared_callable_id(&self.current_package(), name, pass);
                 return Ok(SubRegisterOutcome::Unchanged);
             }
             // When re-registering a hoisted sub with custom traits, skip redeclaration
@@ -1868,7 +1874,7 @@ impl Interpreter {
                 let decl_body_is_empty =
                     metadata.map_or_else(|| body.is_empty(), |m| m.body_is_empty);
                 if decl_body_is_empty && same_signature {
-                    self.note_registration_callable_id(&self.current_package(), name);
+                    self.note_declared_callable_id(&self.current_package(), name, pass);
                     return Ok(SubRegisterOutcome::Unchanged);
                 }
             }
@@ -1941,7 +1947,7 @@ impl Interpreter {
                         .registered_stub_decl_sites
                         .contains(&(single_key_sym, fp))
                 {
-                    self.note_registration_callable_id(&self.current_package(), name);
+                    self.note_declared_callable_id(&self.current_package(), name, pass);
                     return Ok(SubRegisterOutcome::Unchanged);
                 }
                 return Err(RuntimeError::redeclaration_routine(name));
@@ -2093,6 +2099,14 @@ impl Interpreter {
             {
                 def.set_routine_cell(self.dispatch.fresh_clone_cell(altered.routine_cell()));
             }
+            // The same declaration, registered at its scope's entry, is the
+            // same routine: what was done to it since then stays on it.
+            if pass.entered
+                && let Some(entered) = self.types.routines().functions.get(&fq_sym)
+                && self.hoisted_twin_of(entered, &def, multi, restarting_unit).0
+            {
+                def.set_routine_cell(entered.routine_cell().clone());
+            }
             let arc = std::sync::Arc::new(def);
             // Record this declaration's fingerprint so a later re-execution of the
             // same `RegisterSub` site is recognized as an idempotent no-op. Reuse
@@ -2218,7 +2232,7 @@ impl Interpreter {
             let fq = self.current_package_qualified(name).to_string();
             self.types.mark_my_scoped_routine(fq);
         }
-        self.note_registration_callable_id(&self.current_package(), name);
+        self.note_declared_callable_id(&self.current_package(), name, pass);
         if is_method_value_decl {
             // Build from the def just installed so the value carries the
             // plan's bytecode — a `my method foo {...}` used as a wrap
@@ -2302,7 +2316,10 @@ impl Interpreter {
             || (custom_traits
                 .iter()
                 .any(|(t, _)| crate::ast::routine_trait::will_phase(t).is_some())
-                && self.has_trait_mod_handler("trait_mod:<will>"));
+                && self.has_trait_mod_handler("trait_mod:<will>"))
+            || custom_traits
+                .iter()
+                .any(|(t, _)| crate::ast::routine_trait::does_type(t).is_some());
         let role_trait_key = has_trait_mod
             .then(|| {
                 let def = self
@@ -2378,7 +2395,8 @@ impl Interpreter {
                 // `will PHASE BLOCK` goes to `trait_mod:<will>`; any other
                 // entry is an `is` trait.
                 let will_phase = crate::ast::routine_trait::will_phase(trait_name);
-                if will_phase.is_none() && !has_is_handler {
+                let does = crate::ast::routine_trait::does_type(trait_name).is_some();
+                if will_phase.is_none() && !does && !has_is_handler {
                     // `test-assertion` is a builtin trait (mutsu's parser
                     // already recorded it on the def via `is_test_assertion`);
                     // it must not be reported as unknown just because no user
@@ -2436,6 +2454,11 @@ impl Interpreter {
                 };
                 if let Some(phase) = will_phase {
                     self.apply_routine_will_trait(sub_val, trait_arg_val, phase, &trait_dynamics)?;
+                    continue;
+                }
+                if does {
+                    let role = trait_arg_val.unwrap_or(Value::NIL);
+                    self.apply_routine_does_trait(sub_val, role, &trait_dynamics)?;
                     continue;
                 }
                 // Try positional dispatch first: if the trait name is a known type/role,
@@ -3192,13 +3215,17 @@ impl Interpreter {
             }
             enum_variants.push((key.clone(), val));
         }
+        let has_type_object = enum_variants
+            .iter()
+            .any(|(_, val)| matches!(val, EnumValue::Generic(v) if v.is_nil() || matches!(v.view(), ValueView::Package(_))));
+        if has_type_object && !matches!(site, EnumSite::Shell(_)) {
+            return Err(RuntimeError::new(
+                "Using a type object as a value for an enum not yet implemented. Sorry.",
+            ));
+        }
         if let EnumSite::Shell(id) = site {
-            // Rakudo refuses a type object as a value; here the value may need
-            // a variable that is set when the code runs.
-            if enum_variants
-                .iter()
-                .any(|(_, val)| matches!(val, EnumValue::Generic(v) if v.is_nil() || matches!(v.view(), ValueView::Package(_))))
-            {
+            // The declaration reports the type object when it is reached.
+            if has_type_object {
                 return Ok(Value::NIL);
             }
             if id != 0 {

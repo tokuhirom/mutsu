@@ -18,6 +18,9 @@
 //!      that is, so `#| doc` above `my $x = anon sub {}` documents the
 //!      variable, while `my $x = #| doc\n anon sub {}` and `#| doc\n is sub
 //!      {}, ...` document the sub;
+//!    - a block (`if 1 { }`, `-> $x { }`, `do { }`) is a declaration too. It
+//!      is declared where it starts and once more where it ends, so a `#=`
+//!      after `my $x = { 1 };` documents the block and not `$x`;
 //!    - a `#=` documents the declaration that started last before it among
 //!      those whose extent (or the whitespace after it) it lies in, so in
 //!      `class C {\n#= doc\n has $.a; #= attr\n}` the first comment is
@@ -36,18 +39,22 @@
 //! at all, so an ordinary parse pays one substring search.
 
 mod lines;
+mod params;
 mod resolve;
 mod site;
 
 use site::stmt_ident;
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::helpers::ws;
 use super::primary::source_offset;
-use crate::ast::{Expr, ParamDef, Stmt};
+use crate::ast::{Expr, Stmt};
 use crate::decl_doc::{DocComment, DocSlot};
+pub(in crate::parser) use params::{
+    ParamSite, attach_listed_attribute, attach_param, note_declared_list,
+};
 
 /// A `#|` or `#=` comment the parser skipped.
 struct Comment {
@@ -96,11 +103,10 @@ pub(in crate::parser) enum SiteIdent {
     Attr {
         /// `$!name`, `@!name`, ...
         sigiled: String,
+        /// Whether a default follows the declaration proper.
+        initialized: bool,
     },
-    Param {
-        /// `$name`, or a bare sigil for an anonymous parameter.
-        sigiled: String,
-    },
+    Param(Box<ParamSite>),
     Anon {
         block: bool,
         callable: Option<&'static str>,
@@ -109,7 +115,13 @@ pub(in crate::parser) enum SiteIdent {
         slot: DocSlot,
     },
     /// A variable: takes the comments that document it, reports nothing.
-    Variable,
+    /// `initialized`: declared before the text of its initializer. `behind`: a
+    /// constant or a sigilless name, declared behind it, so that a `#|` ahead
+    /// of it documents what the initializer declares first.
+    Variable {
+        initialized: bool,
+        behind: bool,
+    },
 }
 
 /// One declaration the parse recorded, keyed by its start offset.
@@ -130,6 +142,11 @@ struct Table {
     /// `#|` comments whose following token is not known yet.
     pending_leading: Vec<usize>,
     sites: BTreeMap<usize, Site>,
+    /// Where the conditions of subsets start (`subset S of T where <HERE>`).
+    conditions: BTreeSet<usize>,
+    /// Where a variable with a `where` clause is declared, behind the clause,
+    /// by where its declaration starts.
+    constrained: BTreeMap<usize, usize>,
 }
 
 thread_local! {
@@ -157,6 +174,8 @@ pub(in crate::parser) fn begin_unit(source: &str) -> UnitGuard {
         comments: BTreeMap::new(),
         pending_leading: Vec::new(),
         sites: BTreeMap::new(),
+        conditions: BTreeSet::new(),
+        constrained: BTreeMap::new(),
     });
     TABLES.with(|t| t.borrow_mut().push(table));
     LAST_UNIT_DOCS.with(|d| d.borrow_mut().clear());
@@ -294,9 +313,8 @@ fn claim_end(end: &str) -> &str {
 /// Record the declaration spanning `start..end` (to the end of the source
 /// when `extends_to_eof`).
 fn attach(start: &str, end: &str, ident: SiteIdent, extends_to_eof: bool) {
-    // A block's documentation is written inside it (`my $b = {;\n#= doc\n}`):
-    // a `#=` after a block used as a value -- the `where { ... }` of a
-    // `subset` -- documents the declaration the block is part of.
+    // How far a `#=` after a block reaches is a matter of lines, not of the
+    // text in between (see `resolve::block_owner`).
     let claims_trailing = !matches!(ident, SiteIdent::Anon { block: true, .. });
     attach_claiming(start, end, ident, extends_to_eof, claims_trailing);
 }
@@ -331,6 +349,24 @@ fn attach_claiming(
             },
         );
     });
+}
+
+/// The condition of a subset starts at `input`: the subset is declared there,
+/// so a `#=` inside or behind the condition documents it.
+// Cost: O(log c), c = conditions noted so far.
+pub(in crate::parser) fn note_subset_condition(input: &str) {
+    if let Some(at) = source_offset(input) {
+        with_table(|t| t.conditions.insert(at));
+    }
+}
+
+/// The variable whose declaration starts at `start` has a `where` clause, and
+/// is declared behind it, at `after`: ahead of its initializer.
+// Cost: O(log v), v = such variables noted so far.
+pub(in crate::parser) fn note_constrained_variable(start: &str, after: &str) {
+    if let (Some(start), Some(after)) = (source_offset(start), source_offset(after)) {
+        with_table(|t| t.constrained.insert(start, after));
+    }
 }
 
 /// A statement parsed from `start` to `end`: record it if it is a declaration.
@@ -410,40 +446,52 @@ pub(in crate::parser) fn attach_anon(start: &str, end: &str, expr: &mut Expr) {
     attach(start, end, ident, false);
 }
 
-/// A signature parameter parsed from `start` to `end`.
-pub(in crate::parser) fn attach_param(start: &str, end: &str, param: &ParamDef) {
+/// The block of a statement or of a statement prefix (`if 1 { }`, `try { }`),
+/// written from `start` (its `{`, or the `->` of its parameters) to `end`.
+/// A block that is a term of its own is recorded by [`attach_anon`], which
+/// has a node to document.
+// Cost: O(n), n = length of the block; O(1) in a unit without such comments.
+pub(in crate::parser) fn attach_block(start: &str, end: &str) {
     if !active() {
         return;
     }
-    let (sigil, name) = crate::ast::param_display::sigil_and_name(param);
-    let sigiled = format!("{sigil}{name}");
-    // Rakudo lets a `#=` document the parameter only right after its
-    // variable (`$a #= doc`, `Int $a? #= doc`) or after the `,` that ends it.
-    // After a default, a `where` or a trait with no `,` in between
-    // (`$a = 1 #= doc\n)`), and after a sigilless `\a` either way, the
-    // comment documents the routine instead (#10953).
-    let decorated =
-        param.default.is_some() || param.where_constraint.is_some() || !param.traits.is_empty();
-    // The parameter parser hands back its input past the trailing whitespace,
-    // so a `#=` there sits inside `start..end`; cut the extent where it starts.
-    let end = lines::trailing_doc_start(start, end).unwrap_or(end);
-    // The `,` must come before the comment: `$a = 1 #= doc\n, $b` documents
-    // the routine.
-    let after_comma = end.trim_start().starts_with(',');
-    let claims_trailing = !param.sigilless && (after_comma || !decorated);
-    attach_claiming(
-        start,
-        end,
-        SiteIdent::Param { sigiled },
-        false,
-        claims_trailing,
-    );
+    let recorded = source_offset(start)
+        .is_none_or(|at| with_table(|t| t.sites.contains_key(&at)).unwrap_or(true));
+    if recorded {
+        return;
+    }
+    let ident = SiteIdent::Anon {
+        block: true,
+        callable: None,
+        return_type: None,
+        slot: DocSlot::default(),
+    };
+    attach(start, end, ident, false);
+}
+
+/// [`attach_block`] for a block with parameters, written from `arrow`: its `{`
+/// at `brace` declares nothing by itself.
+// Cost: O(n), n = length of the block.
+pub(in crate::parser) fn attach_pointy_block(arrow: &str, brace: &str, end: &str) {
+    if !active() {
+        return;
+    }
+    if arrow.len() != brace.len()
+        && let Some(at) = source_offset(brace)
+    {
+        with_table(|t| t.sites.remove(&at));
+    }
+    attach_block(arrow, end);
 }
 
 /// Name every documented declaration of the unit being parsed and publish
 /// them for [`take_unit_docs`].
 pub(in crate::parser) fn finish_unit() {
-    let docs = with_table(|t| resolve::resolve(t)).unwrap_or_default();
+    let docs = with_table(|t| {
+        resolve::drop_blocks_of_types(&mut t.sites);
+        resolve::resolve(t)
+    })
+    .unwrap_or_default();
     LAST_UNIT_DOCS.with(|d| *d.borrow_mut() = docs);
 }
 

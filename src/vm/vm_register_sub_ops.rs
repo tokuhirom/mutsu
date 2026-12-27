@@ -31,7 +31,8 @@ impl Interpreter {
                         "a parameter",
                     )
                 };
-                if !self.has_trait_mod_handler("trait_mod:<is>") {
+                let does = crate::ast::routine_trait::does_type(trait_name).is_some();
+                if !does && !self.has_trait_mod_handler("trait_mod:<is>") {
                     return Err(unknown());
                 }
                 // Hand the candidate a real Parameter, the way raku does. A
@@ -60,6 +61,11 @@ impl Interpreter {
                     }
                     None => Value::TRUE,
                 };
+                if does {
+                    self.apply_routine_does_trait(param_val.clone(), arg_value, &[])?;
+                    p.trait_meta().set(param_val);
+                    continue;
+                }
                 let named_arg = Value::pair(trait_name.clone(), arg_value);
                 let call_result = loan_env!(
                     self,
@@ -625,7 +631,7 @@ impl Interpreter {
                     .collect::<Vec<_>>()
             });
             let outcome = if let Some(multi_keys) = reused_twin {
-                self.note_registration_callable_id(&self.current_package(), &resolved_name);
+                self.note_declared_callable_id(&self.current_package(), &resolved_name, *pass);
                 crate::runtime::registration_sub::SubRegisterOutcome::Installed { multi_keys }
             } else {
                 self.loan_env_for(|i| {
@@ -978,7 +984,7 @@ impl Interpreter {
                 let bodies = primary_compiled
                     .into_iter()
                     .chain((0..signature_alternates.len()).filter_map(|i| plan_compiled(i + 1)));
-                for compiled in bodies {
+                for compiled in bodies.filter(|body| body.rebinds_outer_variable()) {
                     for sym in &compiled.get().code.free_var_rebinds {
                         if let Some((_, slot)) = free_var_decl_slots.iter().find(|(s, _)| s == sym)
                             && (own_scope_decl_slots.contains(slot)
@@ -992,7 +998,7 @@ impl Interpreter {
             if *scope != crate::ast::SubScope::Our {
                 for slot in 0..=signature_alternates.len() {
                     if let Some(compiled) = plan_compiled(slot) {
-                        self.inherit_type_sub_captures(code, &resolved_name, compiled.get());
+                        self.inherit_type_sub_captures(code, &resolved_name, compiled);
                     }
                 }
             }
@@ -1214,7 +1220,16 @@ impl Interpreter {
                     // rebinds the alias the declaring frame reads, not the
                     // package variable (#17508).
                     let our_alias = !code.my_declared_sym.contains(&sym);
+                    // So is a `constant $x` of the sub's own scope, whose
+                    // value the package has too.
+                    let own_constant = our_alias
+                        && free_var_decl_slots.iter().any(|(s, slot)| {
+                            *s == sym
+                                && (hoist_seed_slots.contains(slot)
+                                    || own_scope_decl_slots.contains(slot))
+                        });
                     if our_alias
+                        && !own_constant
                         && !crate::vm::vm_package_containers::our_alias_of_frame(code, &name)
                     {
                         continue;
@@ -1298,7 +1313,7 @@ impl Interpreter {
                     // An `our` alias is never seeded: its container is the
                     // package variable's, which its declaration installs.
                     let seeded = if is_hoisted_pass
-                        && !our_alias
+                        && (!our_alias || own_constant)
                         && baked.is_some()
                         && *scope != crate::ast::SubScope::Our
                         && hoist_seed_slots.contains(&(slot_idx as u32))
@@ -1340,11 +1355,21 @@ impl Interpreter {
                     } else {
                         let boxed = cur.into_container_ref();
                         let boxed = self.cell_of_captured_local(Some(code), slot_idx, &name, boxed);
+                        // The sub asks the cell whether it may be written to.
+                        if own_constant
+                            && !name.starts_with(['@', '%', '&'])
+                            && let ValueView::ContainerRef(cell) = boxed.view()
+                        {
+                            cell.set_binding_decision(Some(crate::ast::ReadonlyKind::Immutable));
+                        }
                         self.locals[slot_idx] = boxed.clone();
                         self.env_mut().insert(name.clone(), boxed.clone());
                         crate::vm::vm_stats::record_mainline_lexical_box();
                         boxed
                     };
+                    if !is_hoisted_pass {
+                        self.decide_captured_cell(&name, &cell);
+                    }
                     // A name the sub rebinds, or this declaring frame itself
                     // rebinds after the sub is registered (`$l := ...` read by
                     // `sub f { $l }`), needs a binding cell (a cell whose

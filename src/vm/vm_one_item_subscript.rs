@@ -306,6 +306,9 @@ impl Interpreter {
         {
             return Ok(());
         }
+        if index.is_some_and(super::vm_var_delete_ops::names_nothing) {
+            return Ok(());
+        }
         let refused = match held.view() {
             ValueView::Uni(_) => true,
             ValueView::Instance { class_name, .. } => {
@@ -560,7 +563,9 @@ fn names_first_only(index: &Value) -> bool {
 pub(super) fn slice_length(index: &Value) -> Option<usize> {
     match index.view() {
         ValueView::Array(items, kind) if !kind.is_itemized() => Some(items.len()),
-        ValueView::Range(from, to) => Some(usize::try_from(to.saturating_sub(from) + 1).ok()?),
+        ValueView::Range(from, to) => {
+            Some(usize::try_from(to.saturating_sub(from).saturating_add(1)).ok()?)
+        }
         ValueView::RangeExcl(from, to) => Some(usize::try_from(to.saturating_sub(from)).ok()?),
         _ => None,
     }

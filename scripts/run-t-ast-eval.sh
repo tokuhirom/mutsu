@@ -12,5 +12,6 @@ MUTSU_BIN="${MUTSU_BIN:-target/debug/mutsu}"
 MUTSU_T_TIMEOUT="${MUTSU_T_TIMEOUT:-30}"
 
 test_file="$1"
-exec scripts/flaky-retry.sh "$test_file" \
+source scripts/exec-with-flaky-retry.sh
+exec_with_flaky_retry "$test_file" \
   timeout "$MUTSU_T_TIMEOUT" "$MUTSU_BIN" scripts/ast-eval-driver.raku "$test_file"

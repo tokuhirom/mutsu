@@ -26,6 +26,7 @@ pub use stmt::simple::{
 // literal (see `Interpreter::apply_single_mixin`).
 pub use primary::consumed_len;
 pub use primary::ident::fold_line_in_code_blocks;
+pub use primary::ident::infix_after_listop::{error_behind_unknown_name, unknown_infix_word};
 pub use primary::ident::slipped_control_stmt;
 pub use primary::ident::{TEST_CALLSITE_LINE_KEY, callsite_line_arg, stamp_call_site_markers};
 pub use primary::ident::{
@@ -130,8 +131,11 @@ pub fn register_rakuast_user_sub_binding(stmt: &crate::ast::Stmt) {
 }
 pub mod forward_code_vars;
 pub mod helpers;
+mod heredoc_hoist;
+mod heredoc_readers;
 mod heredoc_timing;
 pub use helpers::split_angle_words;
+mod class_body_vars;
 pub mod infix_stopper;
 pub mod later_vars;
 pub(in crate::parser) mod memo;
@@ -156,6 +160,7 @@ mod sink_describe;
 pub mod sink_warn;
 pub mod soft_sorry;
 mod stmt;
+pub mod unit_prefix;
 pub use stmt::control::rw_block_param;
 pub use stmt::sub_param::make_param;
 
@@ -201,11 +206,13 @@ pub fn parse_regex_call_arg_list(input: &str) -> Option<(&str, Vec<crate::ast::E
     primary::parse_bounded_call_arg_list(input).ok()
 }
 
+mod noted_worries;
 mod private_calls;
 pub mod stmt_ending_brace;
 pub mod term_boundary;
 pub mod term_origins;
 mod unclosed;
+pub mod unit_layout;
 mod unit_passes;
 pub mod unit_revisions;
 pub mod unit_state;
@@ -557,6 +564,7 @@ pub fn restore_slang_state(
     stmt::simple::set_slang_modes(modes);
     stmt::simple::set_l10n_vocabulary(vocabulary);
 }
+pub(in crate::parser) use stmt::simple::installed_by;
 /// Re-exported crate-wide for the same twin: an imported `constant` may be a
 /// type alias, which only the runtime can tell (#11706).
 pub use stmt::simple::is_imported_value_term;
@@ -1538,7 +1546,7 @@ fn with_parse_hint(mut err: ParseFailure) -> ParseFailure {
 }
 
 /// The message of a second term with no operator between.
-const TWO_TERMS: &str = "Confused. Two terms in a row";
+pub(in crate::parser) const TWO_TERMS: &str = "Confused. Two terms in a row";
 
 /// What rakudo says of a non-ASCII symbol or number that follows a term at
 /// byte `at` of `source`, where a word or an ASCII term is "Two terms in a
@@ -1930,100 +1938,6 @@ fn refused_part(part: &str, error: PError) -> PError {
     refused
 }
 
-/// Split `input` at its `=finish` line: the code before it, and the text after
-/// the `=finish` line (the `$=finish` data section), if there is one. A
-/// `=finish` line inside a heredoc body (`q:to/END/` ... `END`) is text, not the
-/// marker.
-// Cost: O(n), n = length of `input`.
-pub fn split_finish_section(input: &str) -> (&str, Option<String>) {
-    // `=finish` on the very first line: no code before it.
-    if input.starts_with("=finish") {
-        let content = input.find('\n').map_or("", |nl| &input[nl + 1..]);
-        return (&input[..0], Some(content.to_string()));
-    }
-    let Some(idx) = finish_line_offset(input) else {
-        return (input, None);
-    };
-    let content = &input[idx + "\n=finish".len()..];
-    // Skip to next newline
-    let content = content.find('\n').map_or("", |nl| &content[nl + 1..]);
-    (&input[..idx], Some(content.to_string()))
-}
-
-/// The offset of the `\n` that precedes the first `=finish` line outside any
-/// heredoc body.
-// Cost: O(n), n = length of `input`.
-fn finish_line_offset(input: &str) -> Option<usize> {
-    // Every answer below is the offset of a `\n=finish`, so a unit without
-    // one needs no line walk: one search instead of a heredoc scan of every
-    // line, which every module load paid (~1M instructions for `Test`).
-    if !input.contains("\n=finish") {
-        return None;
-    }
-    // Delimiters of the heredocs opened on the lines read so far, whose bodies
-    // follow; the line that equals the first one closes it.
-    let mut pending: std::collections::VecDeque<String> = std::collections::VecDeque::new();
-    let mut offset = 0;
-    for (n, line) in input.split_inclusive('\n').enumerate() {
-        let text = line.trim_end_matches(['\n', '\r']);
-        if let Some(delimiter) = pending.front() {
-            if text.trim() == delimiter.as_str() {
-                pending.pop_front();
-            }
-        } else if n > 0 && text.starts_with("=finish") {
-            return Some(offset - 1);
-        } else {
-            pending.extend(heredoc_delimiters(text));
-        }
-        offset += line.len();
-    }
-    // A heredoc that never closes was not one: read the unit as plain text.
-    if pending.is_empty() {
-        None
-    } else {
-        input.find("\n=finish")
-    }
-}
-
-/// The delimiters of the heredocs a line opens: `:to/END/`, `:to<END>`,
-/// `:to"END"`, `<<END`, `<<"END"`.
-// Cost: O(l), l = length of the line.
-fn heredoc_delimiters(line: &str) -> Vec<String> {
-    let mut found = Vec::new();
-    let mut rest = line;
-    while let Some(at) = rest.find(":to").or_else(|| rest.find("<<")) {
-        let (marker, tail) = if rest[at..].starts_with(":to") {
-            (":to", &rest[at + 3..])
-        } else {
-            ("<<", &rest[at + 2..])
-        };
-        let tail = tail.trim_start();
-        let (open, body) = match tail.chars().next() {
-            Some(c @ ('/' | '<' | '"' | '\'' | '(' | '{' | '[')) => {
-                (Some(c), &tail[c.len_utf8()..])
-            }
-            _ => (None, tail),
-        };
-        let closer = match open {
-            Some('<') => '>',
-            Some('(') => ')',
-            Some('{') => '}',
-            Some('[') => ']',
-            Some(c) => c,
-            None => ' ',
-        };
-        let end = body
-            .find(|c: char| c == closer || (open.is_none() && !(c.is_alphanumeric() || c == '_')))
-            .unwrap_or(body.len());
-        let name = &body[..end];
-        if !name.is_empty() && (open.is_some() || marker == "<<") {
-            found.push(name.to_string());
-        }
-        rest = &rest[at + marker.len()..];
-    }
-    found
-}
-
 /// Parse a full program using the nom-based parser.
 /// Returns `(statements, Option<finish_content>)`.
 pub fn parse_program(input: &str) -> Result<(Vec<Stmt>, Option<String>), ParseFailure> {
@@ -2039,6 +1953,7 @@ pub fn parse_program(input: &str) -> Result<(Vec<Stmt>, Option<String>), ParseFa
 pub fn parse_program_unfinalized(input: &str) -> Result<(Vec<Stmt>, Option<String>), ParseFailure> {
     let _origins = term_origins::begin(true);
     let _private_calls = private_calls::begin();
+    unit_prefix::take();
     // Re-entrant (a nested EVAL or module load parses from inside a running
     // program), which the claim-at-exit rule handles without a depth counter.
     let _region = crate::parse_hooks::enter_parse_region();
@@ -2083,8 +1998,8 @@ pub fn parse_program_unfinalized(input: &str) -> Result<(Vec<Stmt>, Option<Strin
     crate::trace::trace_log!("parse", "parser start memo={}", memo_enabled);
     primary::set_original_source(input);
     unclosed::reset();
-    // Split off =finish content before parsing
-    let (source, finish_content) = split_finish_section(input);
+    let source = input;
+    let layout = unit_layout::Unit::begin();
     let _doc_unit = decl_doc::begin_unit(source);
     // A REPL line parsed in the language an earlier line left (`$?LANG`).
     stmt::simple::apply_slang_preseed().map_err(ParseFailure::new)?;
@@ -2120,10 +2035,16 @@ pub fn parse_program_unfinalized(input: &str) -> Result<(Vec<Stmt>, Option<Strin
                     col_num,
                 );
                 err.set_parse_pos(source[..near_offset].chars().count());
+                unit_prefix::put(stmts, false);
                 Err(err)
             } else {
-                settle_unit(source, passes, &mut stmts, outside_classes)
-                    .map(|()| (stmts, finish_content))
+                match settle_unit(source, passes, &mut stmts, outside_classes) {
+                    Ok(()) => Ok((stmts, layout.finish(source))),
+                    Err(refused) => {
+                        unit_prefix::put(stmts, true);
+                        Err(refused)
+                    }
+                }
             }
         }
         Err(e) => {
@@ -2405,8 +2326,10 @@ pub(crate) fn parse_program_recovering_unfinalized(
     // Its offsets are into `input`, not the enclosing unit's source: keep its
     // declarator comments out of the enclosing unit's doc table.
     let _doc_unit = decl_doc::mute_unit();
-    let (source, finish_content) = split_finish_section(input);
+    let source = input;
+    let layout = unit_layout::Unit::begin();
     let (mut stmts, skipped) = stmt::stmt_list_partial(source);
+    let finish_content = layout.finish(source);
     stmt::trace::number_statements(&mut stmts);
     let errors = skipped
         .into_iter()

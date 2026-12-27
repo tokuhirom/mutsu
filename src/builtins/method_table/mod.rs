@@ -63,6 +63,7 @@ pub(crate) use instances::exception::formatted as exception_formatted_message;
 pub(crate) use instances::exception::no_message_text as exception_no_message_text;
 pub(crate) use instances::objat::objat_str;
 pub(crate) use instances::rakuast_node::child_items as rakuast_child_items;
+pub(crate) use instances::temporal_shift::native_count as date_native_count;
 pub(crate) mod io_concurrency;
 pub(crate) mod lazy_pull;
 mod lvalue;
@@ -77,7 +78,7 @@ pub(crate) use lazy_refusal::sorted_range;
 pub(crate) use scalars::numify::numeric_range_elems;
 pub(crate) mod gist_str;
 pub(crate) mod lazy_stream;
-mod mutating;
+pub(crate) mod mutating;
 pub(crate) mod native_array_result;
 mod owner_pure;
 mod packed_row;
@@ -158,9 +159,11 @@ pub(crate) use dispatch::{
     admits, answer, answer_as, answer_shapeless, cool_text_for_shapeless, invoke, invoke_base,
     invoke_frame, invoke_in, invoke_mixin_self, invoke_mro, invoke_mro_late, invoke_mro_late_syms,
     invoke_mro_syms, invoke_mut, invoke_on_inert_scalar, invoke_owner, invoke_owner_raw,
-    shapeless_row, try_dispatch_in,
+    reads_receiver_text, shapeless_row, try_dispatch_in,
 };
-pub(crate) use implicit_named::{strip_undeclared_nameds, strip_undeclared_nameds_sym};
+pub(crate) use implicit_named::{
+    strip_nameds_undeclared_by, strip_undeclared_nameds, strip_undeclared_nameds_sym,
+};
 pub(crate) use mutating::owners_of as mut_owners_of;
 pub(crate) use mutating::type_object_owners as mut_type_object_owners;
 pub(crate) use owner_pure::invoke_owner_pure;
@@ -171,10 +174,10 @@ pub(crate) use row::{CallFrameCtx, Handler, InterpFn, MethodRow, Named, NarrowFn
 use table::all_rows;
 use table::names_any_row;
 pub(crate) use table::{
-    Receiver, RowId, base_row, max_row_arity, names_a_row, owner_declares, owner_declares_late,
-    owner_declares_sym, owner_has_row, owner_row, owner_row_names, owner_rows_at, resolve, row,
-    row_arity_range, seq_consumes, seq_lazy_ok, seq_pulls_one, seq_resolved_owner, shape_has_row,
-    some_row_binds_named, walks_mro_early,
+    Receiver, RowId, base_row, max_row_arity, names_a_row, owner_binds_named, owner_declares,
+    owner_declares_late, owner_declares_sym, owner_has_row, owner_row, owner_row_names,
+    owner_rows_at, resolve, row, row_arity_range, seq_consumes, seq_lazy_ok, seq_pulls_one,
+    seq_resolved_owner, shape_has_row, some_row_binds_named, walks_mro_early,
 };
 pub(crate) use table::{class_method_named, class_method_owner};
 pub(crate) use table::{invoke_preemptive_any_row, preemptive_any_row, preemptive_mu_row};

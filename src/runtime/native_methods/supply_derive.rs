@@ -38,6 +38,14 @@ impl Interpreter {
     /// must tap it per tap of its own like an on-demand one, never snapshot
     /// its (empty) `values`.
     // Cost: O(1).
+    pub(crate) fn is_proc_stream(attributes: &AttrMap) -> bool {
+        !attributes.contains_key("supplier_id")
+            && attributes.get("proc_output").is_some_and(Value::truthy)
+    }
+
+    /// Whether `attributes` is a [`Self::is_proc_stream`] or a Supply that owns
+    /// an event channel.
+    // Cost: O(1).
     pub(in crate::runtime) fn is_channel_backed_source(attributes: &AttrMap) -> bool {
         if attributes.contains_key("supplier_id") {
             return false;
@@ -50,6 +58,20 @@ impl Interpreter {
                 .get("supply_id")
                 .and_then(Value::as_int)
                 .is_some_and(|id| id > 0 && crate::runtime::native_methods::has_supply_channel(id as u64))
+    }
+
+    /// Whether `attributes` is a [`Self::is_channel_backed_source`], or a view
+    /// of one that reads its parent's channel (`.head(N)`, `.lines`).
+    // Cost: O(1).
+    pub(crate) fn reads_event_channel(attributes: &AttrMap) -> bool {
+        Self::is_channel_backed_source(attributes)
+            || !attributes.contains_key("supplier_id")
+                && attributes
+                    .get("parent_supply_id")
+                    .and_then(Value::as_int)
+                    .is_some_and(|id| {
+                        id > 0 && crate::runtime::native_methods::has_supply_channel(id as u64)
+                    })
     }
 
     /// A `whenever` over `map`/`grep`/`do`/`reduce` stages stacked on a
@@ -68,6 +90,9 @@ impl Interpreter {
     ) -> Option<(AttrMap, Value, Vec<Value>)> {
         let mut stages = Vec::new();
         let mut cur = attrs.clone();
+        // The `.on-close` callbacks of every stage: closing the subscription
+        // closes them all, the source first.
+        let mut closers = Self::extract_supply_on_close_callbacks(&cur);
         while let Some(source) = cur.get("derive_source").cloned() {
             let mode = cur.get("derive_mode")?.to_string_value();
             if !matches!(mode.as_str(), "map" | "grep" | "do" | "reduce") {
@@ -78,6 +103,10 @@ impl Interpreter {
                 return None;
             };
             cur = attributes.as_map().clone();
+            closers.splice(0..0, Self::extract_supply_on_close_callbacks(&cur));
+        }
+        if !closers.is_empty() {
+            cur.insert("on_close_callbacks".to_string(), Value::array(closers));
         }
         // The root is a stream the react drive loop reads itself: a
         // `Proc::Async` output, or a Supply owning an event channel
@@ -85,13 +114,7 @@ impl Interpreter {
         // parent's channel, #21808). Run as an on-demand body instead, the
         // stage tapped the stream and returned at once, which the react took
         // for the supply's end.
-        let reads_parent_channel = cur
-            .get("parent_supply_id")
-            .and_then(Value::as_int)
-            .is_some_and(|id| id > 0 && crate::runtime::native_methods::has_supply_channel(id as u64));
-        if stages.is_empty()
-            || !(Self::is_channel_backed_source(&cur) || reads_parent_channel)
-        {
+        if stages.is_empty() || !Self::reads_event_channel(&cur) {
             return None;
         }
         let mut next = callback;
@@ -169,10 +192,12 @@ impl Interpreter {
     /// a plain one, a `Supplier::Preserving` one (each tap of the stage taps
     /// it, so its first one replays the backlog) or a `schedule-on` one --
     /// but not a shared on-demand one or one carrying seeded values, which
-    /// keep their eager stage for now.
+    /// keep their eager stage for now. A supply that reads an event channel is
+    /// such a source too: an output stream of a `Proc::Async`, what a socket
+    /// receives, `Supply.interval`.
     // Cost: O(1).
     pub(in crate::runtime) fn stage_is_live_recipe(attributes: &AttrMap) -> bool {
-        if attributes.contains_key(Self::LIVE_RECIPE_KEY) {
+        if attributes.contains_key(Self::LIVE_RECIPE_KEY) || Self::reads_event_channel(attributes) {
             return true;
         }
         let seeded = !attributes.get("live").is_some_and(Value::truthy)
@@ -238,7 +263,7 @@ impl Interpreter {
         })
     }
 
-    /// `.Promise` of a derived on-demand supply: tap it and keep the promise
+    /// `.Promise` of a derived on-demand supply, or of a `Proc::Async` stream: tap it and keep the promise
     /// with the last emitted value when it is done (break it on quit). The
     /// promise stays planned until then, like rakudo's.
     // Cost: O(1) plus the tap.
@@ -254,21 +279,12 @@ impl Interpreter {
             Value::int(next_collect_id() as i64),
         );
         let fwd = Value::make_instance(Symbol::intern(CLASS), fwd_attrs);
-        let tap_args = vec![
-            native_method_shim(fwd.clone(), "__mutsu_promise_emit", true),
-            Value::pair(
-                "done".to_string(),
-                native_method_shim(fwd.clone(), "__mutsu_promise_done", false),
-            ),
-            Value::pair(
-                "quit".to_string(),
-                native_method_shim(fwd, "__mutsu_promise_quit", true),
-            ),
-        ];
+        let emit = native_method_shim(fwd.clone(), "__mutsu_promise_emit", true);
+        let done = native_method_shim(fwd.clone(), "__mutsu_promise_done", false);
+        let quit = native_method_shim(fwd, "__mutsu_promise_quit", true);
         let attrs_map: ValueMap = attributes.into();
         let supply = Value::make_instance(crate::sym!("Supply"), attrs_map);
-        self.call_method_with_values(supply, "tap", tap_args)?;
-        Ok(())
+        self.tap_to_the_end(&supply, emit, done, quit)
     }
 
     /// The callable of a stage died with `err`: quit the stage's supply and
@@ -292,6 +308,13 @@ impl Interpreter {
     pub(in crate::runtime) fn unhandled_quit_handler() -> Value {
         let forwarder = Value::make_instance(Symbol::intern(CLASS), HashMap::new());
         native_method_shim(forwarder, "__mutsu_unhandled_quit", true)
+    }
+
+    /// The callback of a tap that was given none.
+    // Cost: O(1).
+    pub(in crate::runtime) fn ignoring_tap_callback() -> Value {
+        let forwarder = Value::make_instance(Symbol::intern(CLASS), HashMap::new());
+        native_method_shim(forwarder, "__mutsu_ignore", true)
     }
 
     pub(in crate::runtime) fn native_supply_derive(
@@ -335,6 +358,8 @@ impl Interpreter {
                 }
                 Ok(Value::NIL)
             }
+            // Cost: O(1).
+            "__mutsu_ignore" => Ok(Value::NIL),
             // Cost: O(1).
             "__mutsu_unhandled_quit" => Err(Self::runtime_error_from_supply_reason(arg)),
             // Cost: O(1) plus one call of the stage callable.

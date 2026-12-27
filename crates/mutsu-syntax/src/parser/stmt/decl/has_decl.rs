@@ -35,15 +35,19 @@ fn has_decl_list<'a>(
             break;
         }
         let (r, member) = attribute(rest, rest, is_embedded, Place::Member(group_type.as_ref()))?;
+        crate::parser::decl_doc::attach_listed_attribute(rest, r, &member);
         declared.push(rest);
         stmts.push(member);
         let (r, _) = ws(r)?;
         rest = match r.strip_prefix(',') {
             Some(after) => after,
+            // `has ($.a; $.b)`: a signature's other separator.
+            None if r.starts_with(';') && !r.starts_with(";;") => &r[1..],
             None if r.starts_with(')') => r,
             None => return Err(PError::expected_at("',' or ')' in has list", r)),
         };
     }
+    let list_end = rest;
     let (mut rest, _) = ws(rest)?;
 
     // Parse optional traits on grouped has declaration: `is rw`, `is default(expr)`, etc.
@@ -112,6 +116,17 @@ fn has_decl_list<'a>(
         }
     }
 
+    let (after, _) = ws(rest)?;
+    let assigns = after.starts_with(".=")
+        || after.starts_with('=') && !after.starts_with("==") && !after.starts_with("=>");
+    if assigns && !after.starts_with("=:=") {
+        return Err(PError::comp_adhoc_at(
+            "Cannot assign to a list of 'has' scoped declarations".to_string(),
+            input,
+        ));
+    }
+
+    crate::parser::decl_doc::note_declared_list(input, list_end, rest, None, false);
     let (rest, _) = opt_char(rest, ';');
     Ok((
         rest,
@@ -350,6 +365,7 @@ pub(in crate::parser::stmt) fn has_decl(input: &str) -> PResult<'_, Stmt> {
     };
     let rest = keyword(scope_kw, input).ok_or_else(|| PError::expected("has declaration"))?;
     let (rest, _) = ws1(rest)?;
+    super::super::sub_param::refuse_unknown_pseudo_type(rest)?;
 
     // `has` cannot be used as the scope for a routine/package-style declaration.
     // `has sub`, `has package`, `has class`, etc. are X::Declaration::Scope.
@@ -510,6 +526,17 @@ fn attribute<'a>(
     // canonicalized as a lexical's is (#20465). `has $.x: ARGLIST` keeps its
     // space after the colon, which no colonpair starts with.
     let (rest, name) = crate::parser::stmt::declared_name_colonpairs(rest, name.to_string())?;
+    if !member {
+        crate::parser::expr::precedence::term_adverb::refuse_signature(input, rest)?;
+    }
+
+    // A list of attributes is a signature: `has ($.a!, $.b?)`.
+    let (rest, marked_required) = match rest.as_bytes().first() {
+        Some(mark @ (b'!' | b'?')) if matches!(place, Place::Member(_)) => {
+            (&rest[1..], *mark == b'!')
+        }
+        _ => (rest, false),
+    };
 
     // `has $.x: ARGLIST` -- see `parse_colon_arglist`. When present, the rest
     // of this declaration is parsed from an empty statement (`;`) and the real
@@ -597,7 +624,7 @@ fn attribute<'a>(
     let traits_start = rest;
     let mut is_rw = false;
     let mut is_readonly = false;
-    let mut is_required: Option<Option<String>> = None;
+    let mut is_required: Option<Option<String>> = marked_required.then_some(None);
     let mut required_reason: Option<Box<Expr>> = None;
     let mut is_default_trait: Option<Expr> = None;
     let mut is_type: Option<String> = None;
@@ -876,8 +903,7 @@ fn attribute<'a>(
             // `:lazy`.
             let (r_ws, _) = ws(r)?;
             if r_ws.starts_with('{') {
-                let (after_block, trait_arg) =
-                    crate::parser::primary::misc::block_or_hash_expr(r_ws)?;
+                let (after_block, trait_arg) = super::super::will_complain::trait_block(r_ws)?;
                 unknown_traits.push(("will".to_string(), trait_name.to_string(), Some(trait_arg)));
                 let (r2, _) = ws(after_block)?;
                 rest = r2;
@@ -894,6 +920,7 @@ fn attribute<'a>(
         // the statement parser, which mis-reads it as a class-level `does Foo`
         // composition. Applied to the attribute's value at construction.
         while let Some(r) = keyword("does", rest) {
+            super::malformed_declarator::require_role_name(r)?;
             let Ok((r, _)) = ws1(r) else { break };
             let Ok((r, role_name)) = ident(r) else { break };
             trait_order.push(AttrTrait::Custom);
@@ -1166,6 +1193,8 @@ fn attribute<'a>(
         return Err(PError::fatal_with_exception(message, Box::new(ex)));
     }
 
+    super::refused_variable::refuse_native_hash(declared, type_constraint.as_deref())?;
+
     // Apply `use attributes :D/:U/:_` pragma if no explicit smiley on the type
     let has_type = type_constraint.is_some() || hash_key_type.is_some();
     let smiley_from_pragma = type_smiley.is_none() && has_type && {
@@ -1188,7 +1217,14 @@ fn attribute<'a>(
     // the container itself defaults to an empty (defined) Array/Hash, so it needs
     // no initializer. Only scalar-like attributes (`$`, `&`) must be initialized.
     let effective_smiley = type_smiley.as_deref().unwrap_or("_");
-    if effective_smiley == "D"
+    // `Int:D(Str:D)` stores an `Int:D`.
+    let coerces_to_definite = type_constraint.as_deref().filter(|tc| {
+        crate::type_smiley::split_coercion(tc).is_some_and(|(target, source)| {
+            // `Int:D()` is not asked for one, unlike `Int:D(Any:D)`.
+            target.ends_with(":D") && !matches!(source, "" | "Any")
+        })
+    });
+    if (effective_smiley == "D" || coerces_to_definite.is_some())
         && sigil != b'@'
         && sigil != b'%'
         && !has_explicit_default
@@ -1205,7 +1241,9 @@ fn attribute<'a>(
             .is_some_and(crate::parser::stmt::class::role_decl::is_role_type_capture)
     {
         // :D attribute without a default or `is required` → X::Syntax::Variable::MissingInitializer
-        let tc_display = if let Some(ref tc) = type_constraint {
+        let tc_display = if let Some(tc) = coerces_to_definite {
+            crate::type_smiley::name_empty_coercions(tc.to_string())
+        } else if let Some(ref tc) = type_constraint {
             format!("{}:D", tc)
         } else {
             "Any:D".to_string()

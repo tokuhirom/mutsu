@@ -40,6 +40,8 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::Decont
         | SOp::DecontResult
         | SOp::SlipCallee(_)
+        | SOp::AttrCodeArg { .. }
+        | SOp::IntRange { .. }
         | SOp::SlipArg
         | SOp::Nop
         | SOp::Arith(_)
@@ -121,6 +123,9 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::Itemize
         | SOp::CallPure { .. }
         | SOp::ValueArg(_)
+        | SOp::ListElem
+        | SOp::SpanSlip { .. }
+        | SOp::BeginValue(_)
         | SOp::Deopt => true,
         // The routine's frame selects the bindings it reads.
         SOp::Free(_)
@@ -128,6 +133,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::FreeHashStore(_)
         | SOp::Call { .. }
         | SOp::CallValue { .. }
+        | SOp::CallSpread(_)
         | SOp::CallSub { .. }
         | SOp::CallImport { .. }
         | SOp::WhileStart(_)
@@ -196,6 +202,8 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::WhileTest(_)
             | SOp::CallAttrCode { .. }
             | SOp::SlipCallee(_)
+            | SOp::AttrCodeArg { .. }
+            | SOp::IntRange { .. }
             | SOp::SlipArg
             | SOp::Try(_)
             | SOp::Fatalize { .. }
@@ -265,5 +273,9 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::HashRowStore(_)
             | SOp::AttrElemStore(_)
             | SOp::AttrHashStore(_)
+            | SOp::ListElem
+            | SOp::SpanSlip { .. }
+            | SOp::BeginValue(_)
+            | SOp::CallSpread(_)
     )
 }

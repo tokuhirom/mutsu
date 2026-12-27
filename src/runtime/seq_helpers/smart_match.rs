@@ -327,6 +327,13 @@ impl Interpreter {
         }
     }
 
+    /// Whether `value` is the type object of a hash or a map, which a pair
+    /// matcher takes for an associative without elements.
+    // Cost: as `type_matches_value`, for a type object only.
+    pub(crate) fn is_hash_type_object(&mut self, value: &Value) -> bool {
+        matches!(value.view(), ValueView::Package(_)) && self.type_matches_value("Map", value)
+    }
+
     /// [`Interpreter::smart_match`], leaving the first exception raised while
     /// matching in `err`.
     pub(crate) fn smart_match_into(
@@ -1061,22 +1068,23 @@ impl Interpreter {
                 }
                 self.regex_single_match(left, right, true)
             }
+            // Each value matches as it does on its own (`4 but "x" ~~ 3|4`).
             (_, ValueView::Junction { kind, values }) => match kind {
                 crate::value::JunctionKind::Any => {
-                    values.iter().any(|v| self.smart_match_into(left, v, err))
+                    values.iter().any(|v| self.vm_smart_match_into(left, v, err))
                 }
                 crate::value::JunctionKind::All => {
-                    values.iter().all(|v| self.smart_match_into(left, v, err))
+                    values.iter().all(|v| self.vm_smart_match_into(left, v, err))
                 }
                 crate::value::JunctionKind::One => {
                     values
                         .iter()
-                        .filter(|v| self.smart_match_into(left, v, err))
+                        .filter(|v| self.vm_smart_match_into(left, v, err))
                         .count()
                         == 1
                 }
                 crate::value::JunctionKind::None => {
-                    values.iter().all(|v| !self.smart_match_into(left, v, err))
+                    values.iter().all(|v| !self.vm_smart_match_into(left, v, err))
                 }
             },
             // Pair ~~ Pair compares the keys and smartmatches the values. A
@@ -1201,6 +1209,10 @@ impl Interpreter {
                     ValueView::ValuePair(key, val) => (key.to_string_value(), val.clone()),
                     _ => unreachable!("guarded by the arm pattern"),
                 };
+                if self.is_hash_type_object(left) {
+                    let absent = Value::package(crate::sym!("Any"));
+                    return self.smart_match_into(&absent, &val, err);
+                }
                 match self.try_compiled_method_or_interpret(left.clone(), &method_name, Vec::new())
                 {
                     Ok(result) => result.truthy() == val.truthy(),
@@ -1714,6 +1726,7 @@ impl Interpreter {
             // When RHS is NaN, check if LHS is also NaN
             (_, ValueView::Num(b)) if b.is_nan() => Self::value_is_nan(left),
             (ValueView::Num(a), _) if a.is_nan() => Self::value_is_nan(right),
+            (_, ValueView::Rat(0, 0) | ValueView::FatRat(0, 0)) => Self::value_is_nan(left),
             // Complex comparison (NaN-aware: any NaN component means NaN smartmatch)
             (ValueView::Complex(ar, ai), ValueView::Complex(br, bi)) => {
                 let a_nan = ar.is_nan() || ai.is_nan();
@@ -1755,6 +1768,19 @@ impl Interpreter {
                 } else {
                     false
                 }
+            }
+            // An object of a subclass of a numeric type compares as its number.
+            (
+                ValueView::Instance { .. },
+                ValueView::Int(_)
+                | ValueView::BigInt(_)
+                | ValueView::Num(_)
+                | ValueView::Rat(..)
+                | ValueView::FatRat(..)
+                | ValueView::Complex(..)
+                | ValueView::Str(_),
+            ) if let Some(number) = crate::value::numeric_payload::numeric_subclass_payload(left) => {
+                self.smart_match_inner(&number, right, err)
             }
             // `Numeric.ACCEPTS(Any:D \a)` is `a == self`: an instance of a
             // user class composing `Real` compares through the operator,
@@ -1885,7 +1911,12 @@ impl Interpreter {
                         };
                         self.smart_match_inner(&n, &right, err)
                     }
-                    _ => false,
+                    // A Failure it answers is handled by the match.
+                    Ok(n) => {
+                        n.mark_failure_handled();
+                        false
+                    }
+                    Err(_) => false,
                 }
             }
             // Two members of one enum match when they are the same member.

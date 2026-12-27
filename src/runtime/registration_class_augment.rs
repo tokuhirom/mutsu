@@ -259,7 +259,7 @@ impl Interpreter {
                         crate::value::RoutinePrototype::new(site, method_cell.clone())));
                     let def = MethodDef {
                         value_prototype: prototype.clone(),
-                        syms: Default::default(),
+                        syms: super::method_def_syms::MethodDefSyms::of_method(&resolved_method_name),
                         lexical_package,
                         lexical_import_chain: lexical_import_chain.into(),
                         params: (effective_params.clone()).into(),
@@ -958,6 +958,7 @@ impl Interpreter {
             .collect::<Vec<_>>()];
         let parent_pre_args = [Some(parent_args[0].as_slice())];
         let modifiers = super::registration_class::ClassDeclModifiers {
+            type_traits: None,
             is_grammar: false,
             class_is_rw: false,
             is_hidden: false,
@@ -983,6 +984,9 @@ impl Interpreter {
             traits_ran_in_shell: false,
         };
         self.register_class_decl(&pun_name, &parents, modifiers)?;
+        if let Some(repr) = &role.repr {
+            self.register_class_repr(&pun_name, repr);
+        }
         if from_defaults {
             // Rakudo composes the default curry, which is named after the
             // role: `E.new.^roles` is `(E)` and `E.new ~~ E[Any]` is False.
@@ -1155,7 +1159,7 @@ impl Interpreter {
                     let tc = tc.replace("::?CLASS", role_name);
                     attribute_types.insert(
                         attr.clone(),
-                        super::registration_class_compose::substitute_type_param_tokens(
+                        super::registration_class_compose::substitute_attribute_type(
                             &tc,
                             &default_type_subs,
                         ),

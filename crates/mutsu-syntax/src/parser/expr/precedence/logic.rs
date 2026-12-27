@@ -537,9 +537,11 @@ pub fn assign_not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         };
     }
 
-    // `[=]` is the bracketed spelling of `=` (`@a[0] [=] 8`).
-    let eq_len = if r.starts_with("[=]") {
-        3
+    // `[=]` and `S=` assign to one item, whatever the target (`@a [=] 1, 2` is
+    // `(@a = 1), 2`).
+    let after_item_assign = crate::parser::stmt::assign::after_item_assign(r);
+    let eq_len = if let Some(after) = after_item_assign {
+        r.len() - after.len()
     } else if r.starts_with('=') && !r.starts_with("==") && !r.starts_with("=>") {
         1
     } else {
@@ -559,7 +561,8 @@ pub fn assign_not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
     // it binds tighter than the comma (`flat $::('b') = l(), l()` is
     // `flat (($::('b') = l()), l())`). An `@`/`%` symbolic deref keeps the
     // comma-absorbing list-assignment RHS.
-    let scalar_item_assign = matches!(&expr, Expr::Var(_))
+    let scalar_item_assign = after_item_assign.is_some()
+        || matches!(&expr, Expr::Var(_))
         || matches!(&expr, Expr::SymbolicDeref { sigil, .. } if sigil == "$")
         || matches!(&expr, Expr::IndirectTypeLookup(_));
     let (r, rhs) = if scalar_item_assign {
@@ -598,8 +601,21 @@ pub fn assign_not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         if matches!(
             &expr,
             Expr::Literal(_) | Expr::LiteralSrc(..) | Expr::Whatever | Expr::HyperWhatever
-        ) {
+        ) || crate::rakuast::is_written_value(&expr)
+        {
             let (r, rhs) = item_expr(after_equals, mode)?;
+            return Ok((
+                r,
+                crate::parser::stmt::assign::written_assignment(expr, rhs),
+            ));
+        }
+        // `my $z = do { $x } = 5`, `say -$x = 5`. With a comma or a list infix
+        // behind the source the reader of the statement or the parentheses
+        // decides whose it is.
+        if crate::rakuast::is_callable_lvalue_assign_target(&expr)
+            && let Ok((r, rhs)) = item_expr(after_equals, mode)
+            && ends_item_assignment(ws(r)?.0)
+        {
             return Ok((
                 r,
                 crate::parser::stmt::assign::written_assignment(expr, rhs),
@@ -619,6 +635,19 @@ pub fn assign_not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         r,
         Expr::Ast(Box::new(crate::ast::parsed::ParsedExpr::Assign(node))),
     ))
+}
+
+/// Whether nothing at the start of `text`, which stands behind the source of an
+/// item assignment, could belong to a list assignment's source.
+// Cost: O(1).
+fn ends_item_assignment(text: &str) -> bool {
+    const LOOSE: [&str; 6] = ["or", "and", "xor", "orelse", "andthen", "notandthen"];
+    text.is_empty()
+        || text.starts_with([';', ')', ']', '}', '{'])
+        || crate::parser::primary::ident::predicates::is_stmt_modifier_ahead(text)
+        || LOOSE
+            .iter()
+            .any(|word| crate::parser::stmt::keyword(word, text).is_some())
 }
 
 /// Whether an expression-context `TARGET[INDEX] := v` may bind into `target`:

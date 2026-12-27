@@ -516,7 +516,9 @@ impl Interpreter {
             // `Symbol`, so a miss -- the common outcome, a bareword type name
             // such as `Bool` probed under every enclosing package -- does not
             // re-intern its text in each store it asks.
-            if let Some(v) = self.get_our_var_sym(candidate) {
+            if !(term_candidate && self.lexicals.our_table().is_repeated_term(candidate))
+                && let Some(v) = self.get_our_var_sym(candidate)
+            {
                 return Some(v);
             }
             let env_hit = if term_candidate {
@@ -1448,8 +1450,14 @@ impl Interpreter {
             return None;
         }
         // A sigil-less name whose final segment starts uppercase is a package
-        // or type (`OUR::A36`), not a variable — resolved elsewhere.
-        if sigil.is_empty() {
+        // or type (`OUR::A36`), not a variable — resolved elsewhere. A
+        // `constant $C` of several scopes is known to be one.
+        if sigil.is_empty()
+            && !self
+                .lexicals
+                .our_table()
+                .is_repeated_term(Symbol::intern(bare))
+        {
             // `name` carries `OUR::`, so it always splits; the last segment
             // is memoized per symbol.
             let last = crate::qualified::split_qualified_var(Symbol::intern(name))
@@ -2402,6 +2410,12 @@ impl Interpreter {
                 // scoped key dropped on block exit). Nothing to reconcile.
                 continue;
             };
+            // The carrier rebound the variable (`eval_caller_rebind_cell`): the
+            // slot takes the new binding, whatever it was bound to.
+            if Self::binding_cell_of(&env_val).is_some() {
+                self.locals[i] = env_val;
+                continue;
+            }
             // A plain scalar is safe to copy from env: it carries no live `:=`
             // cell, so overwriting the slot cannot clobber shared state. This is
             // the common EVAL case (`$x = scalar`).
@@ -2457,6 +2471,15 @@ impl Interpreter {
             // sibling's. The per-write mirror (`flush_local_to_env`) keeps env
             // tracking the live slot instead. All-false with the gate off.
             if code.dup_named_locals.get(i).copied().unwrap_or(false) {
+                continue;
+            }
+            // The slot is a nested block's own variable. The enclosing one of
+            // that name is the env entry, written by name.
+            if code.hiding_block_slots.contains(&(i as u32))
+                || code
+                    .local_sym(i)
+                    .is_some_and(|sym| code.forced_free_var_syms.contains(&sym))
+            {
                 continue;
             }
             // Do not CREATE an env entry from a Nil slot: a package block's own
@@ -3138,9 +3161,8 @@ impl Interpreter {
             let container = cur.into_container_ref();
             self.mark_boxed_env_term(Symbol::intern(&name), &container);
             self.set_env_with_main_alias(&name, container.clone());
-            if let Some(idx) = code.locals.iter().rposition(|n| n == &name) {
-                self.locals[idx] = container.clone();
-            }
+            // The locals are the caller's here, not those of `code`.
+            //
             // A variable of the running frame itself is in no other frame: what
             // they hold under this name is another variable (#24533).
             let name_sym = Symbol::intern(&name);

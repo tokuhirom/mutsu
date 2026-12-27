@@ -66,6 +66,8 @@ impl OpCode {
             | OpCode::Itemize
             | OpCode::ItemizeArg
             | OpCode::ItemArgContainer(..)
+            | OpCode::ItemContainer(..)
+            | OpCode::ItemizeContainer
             | OpCode::Not
             | OpCode::Concat
             | OpCode::NumEq
@@ -155,6 +157,8 @@ impl OpCode {
             | OpCode::PublishOuterVar { .. }
             | OpCode::RegisterVarExport { .. }
             | OpCode::PublishExportStashVar { .. }
+            | OpCode::PublishHidingConstant { .. }
+            | OpCode::BindPackageConstant { .. }
             | OpCode::ShareLazyArrayInit { .. }
             | OpCode::SetCallerVar { .. }
             | OpCode::CallerVarCell { .. }
@@ -186,7 +190,7 @@ impl OpCode {
             | OpCode::Transliterate { .. }
             | OpCode::TakeMatchVar
             | OpCode::TryCatch { .. } => FrameOpClass::RoutineState,
-            OpCode::FlattenSlurpy
+            OpCode::FlattenSlurpy { .. }
             | OpCode::MakeCapture { .. }
             | OpCode::CallMethodDynamic { .. }
             | OpCode::CallMethodDynamicMut { .. }
@@ -521,6 +525,7 @@ impl OpCode {
             | OpCode::ClearPackageStub { .. }
             | OpCode::SeedPackageBodySlots { .. }
             | OpCode::ShadowedBodySlots { .. }
+            | OpCode::BoxCopiedParam(..)
             | OpCode::SetCurrentPackage { .. }
             | OpCode::HyperMethodCall { .. }
             | OpCode::HyperOp { .. }

@@ -474,7 +474,7 @@ impl Interpreter {
                     .replace_container_contents(&coerced)
                     .then(|| result.clone())
             }
-            ValueView::Hash(_) => {
+            ValueView::Hash(_) if !result.is_immutable_map() => {
                 if let Some(err) = crate::builtins::map_hash_coerce::hash_coercion_odd_error(&value) {
                     return Err(err);
                 }
@@ -786,6 +786,11 @@ impl Interpreter {
                 Some(callable) => {
                     self.assign_callable_lvalue_with_values(callable, call_args, value)
                 }
+                // `now = 3`: a term, whose value is immutable.
+                None if matches!(name, "now" | "time") => {
+                    let answered = self.call_function(name, call_args)?;
+                    self.builtin_assignment_ro(&[answered])
+                }
                 None => Err(RuntimeError::new(format!("Unknown call: {}", name))),
             },
         }
@@ -1053,7 +1058,14 @@ impl Interpreter {
         // error the store raises instead.
         if let Some(lhs) = args.first() {
             Self::unhandled_failure_error(lhs)?;
-            return Err(RuntimeError::assignment_ro_value(lhs.clone()));
+            // rakudo shows a named routine as `&f`.
+            if let ValueView::Sub(code) = lhs.view()
+                && !code.name.resolve().is_empty()
+            {
+                let shown = format!("&{}", code.name.resolve());
+                return Err(RuntimeError::assignment_ro_value_with_gist(lhs.clone(), &shown));
+            }
+            return Err(self.assignment_ro_error_for(lhs.clone()));
         }
         Err(RuntimeError::assignment_ro(None))
     }
@@ -1216,22 +1228,30 @@ impl Interpreter {
         let saved = self.env.clone();
         let marks = self.lexicals.enter_readonly_frame();
         let bound = self.bind_function_args_values(&defs, &names, &call_args);
-        self.lexicals.exit_readonly_frame(marks);
         let mut out = crate::value::ValueMap::default();
         if bound.is_ok() {
             for name in crate::runtime::value_to_list(vars) {
                 let name = name.to_string_value();
                 if let Some(v) = self.env.get(&name) {
                     // A `$` variable has a container, if a readonly one; a
-                    // sigilless name is the value itself.
+                    // sigilless name and a captured type are the value itself.
                     let is_scalar = crate::term_names::term_spelling(&name).is_none()
-                        && !name.starts_with(['@', '%', '&']);
+                        && !name.starts_with(['@', '%', '&'])
+                        && !self.has_type_capture_binding(&name);
                     let v = v.clone();
-                    let v = if is_scalar && !v.is_container_ref() { v.into_container_ref() } else { v };
+                    let v = match self.lexicals.readonly_kind(&name) {
+                        // `:($x) := \($y)`: `$x = 1` is refused after it.
+                        Some(kind) if is_scalar => Value::container_ref(crate::gc::Gc::new(
+                            crate::value::ContainerCell::new_readonly_binding(v.into_deref(), kind),
+                        )),
+                        _ if is_scalar && !v.is_container_ref() => v.into_container_ref(),
+                        _ => v,
+                    };
                     out.insert(name, v);
                 }
             }
         }
+        self.lexicals.exit_readonly_frame(marks);
         self.env = saved;
         bound.map_err(|err| self.name_binding_code(err))?;
         // A Map: a value in it has no container of its own.

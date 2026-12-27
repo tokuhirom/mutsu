@@ -912,8 +912,8 @@ impl Interpreter {
                 // `%h.AT-KEY('a').AT-KEY('b') = v` on a missing `a`: the
                 // invocant is the deferred token, extended rather than read
                 // as `Any` (#21875).
-                if method == "AT-KEY"
-                    && let Some(deeper) = Self::deferred_token_at_key(&target, &method_args[0])
+                if let Some(deeper) =
+                    Self::deferred_token_below(&target, &method_args[0], method == "AT-POS")
                     && let Some(assigned) = self.assign_lvalue_container(&deeper, value.clone())
                 {
                     return assigned;
@@ -949,9 +949,18 @@ impl Interpreter {
                 // An item a Seq hands out may be a container: `@a.skip(1).head = 9`.
                 if matches!(target.view(), ValueView::Seq(_))
                     && matches!(method, "head" | "tail" | "first" | "AT-POS")
-                    && let Some(assigned) = self.assign_lvalue_container(&answer, value)
+                    && let Some(assigned) =
+                        self.assign_lvalue_container(&answer, value.clone())
                 {
                     return assigned;
+                }
+                // An Array or a Hash is a container itself: `$pair.key = 3`
+                // for a key that is an Array.
+                let answer = answer.into_descalarized();
+                if is_aggregate(&answer)
+                    && let Some(stored) = self.store_into_aggregate_lvalue(&answer, value)?
+                {
+                    return Ok(stored);
                 }
                 return Err(self.assignment_ro_error_for(answer));
             }

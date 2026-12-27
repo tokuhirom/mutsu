@@ -1,5 +1,6 @@
 use super::*;
 use crate::runtime::role_concretizations::concretization_owner;
+use crate::ast::hash_type_arguments::HashTypeArguments;
 
 /// How deep `type_matches_value_why` may nest in itself (a subset whose base
 /// leads back to it, an alias cycle). A legitimate check nests a handful of
@@ -116,7 +117,44 @@ impl Interpreter {
                     .collect(),
             );
         }
+        if let Some(value) = self.spelled_role_argument(name) {
+            return value;
+        }
         Value::package(Symbol::intern(trimmed))
+    }
+
+    /// The value a role's argument spelled `name` stands for where it is no
+    /// type: a routine (`R[&code]`), a variable or constant, an enum value, a
+    /// `Bool` or a list of such (`R[(1, 2)]`).
+    // Cost: O(n), n = bytes of the spelling, plus the lookup of each name in
+    // it that is no core type.
+    fn spelled_role_argument(&self, name: &str) -> Option<Value> {
+        if let Some(inner) = name.strip_prefix('(').and_then(|rest| rest.strip_suffix(')')) {
+            let elements = split_generic_args(inner);
+            return (elements.len() > 1).then(|| {
+                let of = |element: &&str| self.type_arg_value_from_name(element);
+                Value::array(elements.iter().map(of).collect())
+            });
+        }
+        match name {
+            "True" => return Some(Value::TRUE),
+            "False" => return Some(Value::FALSE),
+            _ => {}
+        }
+        if let Some(routine) = name.strip_prefix('&') {
+            return Some(self.resolve_code_var(routine)).filter(|value| !value.is_nil());
+        }
+        // A scalar is stored under its name without the sigil.
+        if let Some(scalar) = name.strip_prefix('$') {
+            return self.env().get(scalar).map(Value::deref_container);
+        }
+        if name.contains(['\u{0}', '[', '(', ' '])
+            || crate::runtime::utils::is_known_type_constraint(name)
+            || self.has_type_direct(name)
+        {
+            return None;
+        }
+        self.constraint_value(name)
     }
 
     /// Whether the element type `actual` of a container is the type argument
@@ -2036,6 +2074,19 @@ impl Interpreter {
             {
                 return true;
             }
+            // `my Str @a is Array[Int]` is an `Array[Int][Str]`, whose parent
+            // is `Array[Int]`.
+            if matches!(base, "Array" | "Hash")
+                && let Some(declared) = self
+                    .types
+                    .container_type_metadata(value)
+                    .and_then(|info| info.declared_type)
+                && let Some((parent, _)) = crate::ast::keyed_hash::split_last_arguments(&declared)
+                && parent.ends_with(']')
+            {
+                let wanted = crate::ast::keyed_hash::canonical_name(constraint);
+                return wanted == parent || wanted == declared;
+            }
             match base {
                 "array" => {
                     if let ValueView::Array(..) = value.view()
@@ -2094,19 +2145,34 @@ impl Interpreter {
                     return false;
                 }
                 "Hash" | "Associative" => {
-                    // Handle Hash[ValueType,KeyType] with two type parameters
-                    let (value_type, key_type) = if let Some(comma_pos) = inner.find(',') {
-                        let vt = inner[..comma_pos].trim();
-                        let kt = inner[comma_pos + 1..].trim();
-                        (vt, Some(kt))
-                    } else {
-                        (inner, None)
-                    };
+                    let HashTypeArguments {
+                        value: value_type,
+                        key: key_type,
+                        default,
+                    } = HashTypeArguments::parse(inner);
                     if let ValueView::Hash(_) = value.view() {
                         // Check container type metadata first (typed hashes)
                         if let Some(metadata) = self.types.container_type_metadata(value) {
                             if base == "Hash" {
-                                let value_ok = self.type_argument_is(&metadata.value_type, value_type);
+                                let own_default = match metadata.declared_type.as_deref() {
+                                    Some(declared) => HashTypeArguments::of_type(declared)
+                                        .and_then(|args| args.default),
+                                    // `:{ }` is a `Hash[Mu,Mu,Any]`.
+                                    None if metadata.value_type.is_empty() => Some("Any"),
+                                    None => None,
+                                };
+                                let default_ok = match (own_default, default) {
+                                    (Some(actual), Some(expected)) => {
+                                        self.type_argument_is(actual, expected)
+                                    }
+                                    (None, None) => true,
+                                    _ => false,
+                                };
+                                let of = match metadata.value_type.as_str() {
+                                    "" => "Mu",
+                                    of => of,
+                                };
+                                let value_ok = default_ok && self.type_argument_is(of, value_type);
                                 let key_ok = match (metadata.key_type.as_deref(), key_type) {
                                     (Some(actual), Some(expected)) => {
                                         self.type_argument_is(actual, expected)
@@ -2927,8 +2993,8 @@ pub(crate) fn split_generic_args(inner: &str) -> Vec<&str> {
     let mut depth: usize = 0;
     for (index, byte) in inner.bytes().enumerate() {
         match byte {
-            b'[' => depth += 1,
-            b']' => depth = depth.saturating_sub(1),
+            b'[' | b'(' => depth += 1,
+            b']' | b')' => depth = depth.saturating_sub(1),
             b',' if depth == 0 => {
                 args.push(inner[start..index].trim());
                 start = index + 1;

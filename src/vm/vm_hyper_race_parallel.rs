@@ -291,8 +291,11 @@ impl Interpreter {
                 let mut results = Vec::with_capacity(batch.len());
                 let mut error: Option<RuntimeError> = None;
                 // `next` skips the element, `last` ends the sequence with it.
-                let _loop_handler =
+                let _outer_loops =
                     crate::runtime::loop_handler_depth::LoopHandlerGuard::any_label();
+                let _loop_handler = crate::runtime::loop_handler_depth::LoopHandlerGuard::calling(
+                    Some(&block_clone),
+                );
                 for chunk in batch.chunks(group) {
                     if error.is_some() {
                         break;
@@ -308,14 +311,16 @@ impl Interpreter {
                     let call_result = crate::vm::guard_worker_panic(|| {
                         // A Str-keyed Pair element is one positional argument,
                         // not a named one (`pair_as_positional`, as `map`).
-                        vm.vm_call_on_value(
-                            block_clone.clone(),
-                            chunk
-                                .iter()
-                                .map(crate::runtime::utils::pair_as_positional)
-                                .collect(),
-                            None,
-                        )
+                        vm.call_until_no_redo(|vm| {
+                            vm.vm_call_on_value(
+                                block_clone.clone(),
+                                chunk
+                                    .iter()
+                                    .map(crate::runtime::utils::pair_as_positional)
+                                    .collect(),
+                                None,
+                            )
+                        })
                     });
                     match call_result {
                         Ok(val) => {

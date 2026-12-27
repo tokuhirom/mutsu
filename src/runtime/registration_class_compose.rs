@@ -57,6 +57,30 @@ pub(super) fn substitute_type_param_tokens(name: &str, subs: &[(String, String)]
     result
 }
 
+/// The type of a role's attribute written `name`, its type parameters replaced
+/// as [`substitute_type_param_tokens`] does. An attribute whose type a native
+/// argument gives (`role R[::T] { has T $.x }`, `R[int]`) is an ordinary one
+/// of the boxed type, as in rakudo: it starts as `Int`, not as `0`.
+// Cost: O(n * s), n = length of `name`, s = substitutions.
+pub(super) fn substitute_attribute_type(name: &str, subs: &[(String, String)]) -> String {
+    let boxed = |argument: &str| crate::runtime::box_native::boxed_type_name(argument);
+    // `has Array[T] $.x` stays an `Array[int]`.
+    if name.contains(['[', '(', '{']) {
+        return substitute_type_param_tokens(name, subs);
+    }
+    if !subs.iter().any(|(_, argument)| boxed(argument).is_some()) {
+        return substitute_type_param_tokens(name, subs);
+    }
+    let subs: Vec<(String, String)> = subs
+        .iter()
+        .map(|(param, argument)| {
+            let argument = boxed(argument).unwrap_or(argument);
+            (param.clone(), argument.to_string())
+        })
+        .collect();
+    substitute_type_param_tokens(name, &subs)
+}
+
 /// Everything the role-composition walk over the class-header parents
 /// produces besides the mutations to the `ClassDef` itself. Consumed by the
 /// binding store, the pun installer, and the composed-role recorder that run
@@ -449,12 +473,12 @@ impl Interpreter {
                     .or_insert_with(|| v.clone());
             }
         }
-        let capture_variables = self.types.role_capture_variable_bindings(
+        let capture_variables = self.role_parameter_variables(
             base_role_name,
             role.role_id,
             &role_param_names,
             &role_arg_values,
-        );
+        )?;
         for (p, v) in &capture_variables {
             cx.out
                 .class_role_param_bindings
@@ -569,6 +593,17 @@ impl Interpreter {
                 }
                 let mut attr = attr.clone();
                 attr.role_param_bindings = member_bindings(&attr.role_param_bindings);
+                if let Some(constraint) = attr.type_constraint.take() {
+                    let boxed = substitute_attribute_type(&constraint, &type_subs);
+                    let native = boxed != substitute_type_param_tokens(&constraint, &type_subs);
+                    if native && attr.default_is_seed {
+                        // The type object that `T` names is the native one.
+                        attr.default = Some(crate::opcode::DeclTraitArg::Literal(
+                            Value::package(Symbol::intern(&boxed)),
+                        ));
+                    }
+                    attr.type_constraint = Some(if native { boxed } else { constraint });
+                }
                 cx.class_def.attributes.insert(place, attr);
                 place += 1;
             }
@@ -650,6 +685,16 @@ impl Interpreter {
             .map(|((_, attr), ty)| (attr.clone(), substitute_type_param_tokens(ty, &type_subs)))
             .collect();
         for (attr, ty) in role_is_types {
+            // `has Str %.h is SetHash` is a `SetHash[Str]` here too.
+            let of = self
+                .types.registry()
+                .role_attribute_types
+                .get(&(base_role_name.to_string(), attr.clone()))
+                .map(|of| substitute_type_param_tokens(of, &type_subs));
+            let ty = match of {
+                Some(of) => self.typed_attr_container(&ty, &of)?,
+                None => ty,
+            };
             self.types.registry_mut()
                 .class_attribute_is_types
                 .entry((cx.name.to_string(), attr))
@@ -680,7 +725,7 @@ impl Interpreter {
             .map(|((_, attr), tc)| {
                 (
                     attr.clone(),
-                    substitute_type_param_tokens(&tc.replace("::?CLASS", cx.name), &type_subs),
+                    substitute_attribute_type(&tc.replace("::?CLASS", cx.name), &type_subs),
                 )
             })
             .collect();
@@ -1007,6 +1052,10 @@ impl Interpreter {
                 .filter(|((r, _), _)| *r == role)
                 .map(|((_, attr), decl)| (attr.clone(), decl.clone()))
                 .collect();
+            if pending.is_empty() {
+                continue;
+            }
+            let declared: std::collections::HashSet<String> = self.role_method_names(&role);
             for (attr, decl) in pending {
                 self.types.registry_mut()
                     .role_attribute_pending_traits
@@ -1042,8 +1091,58 @@ impl Interpreter {
                     }
                 }
             }
+            if let Some(cx) = cx.as_deref() {
+                self.compose_methods_added_to_role(&role, &declared, cx.name);
+            }
         }
         Ok(())
+    }
+
+    /// The names of the methods the role `role` holds.
+    // Cost: O(m), m = the role's methods.
+    fn role_method_names(&self, role: &str) -> std::collections::HashSet<String> {
+        let registry = self.types.registry();
+        registry
+            .roles
+            .get(role)
+            .map(|def| def.methods.keys().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    /// Give `class_name` the methods a trait added to `role`
+    /// (`$*PACKAGE.^add_method`) after the ones it had, `declared`, were
+    /// composed. A method the class has under that name stays.
+    // Cost: O(m), m = the role's methods.
+    fn compose_methods_added_to_role(
+        &mut self,
+        role: &str,
+        declared: &std::collections::HashSet<String>,
+        class_name: &str,
+    ) {
+        let added: Vec<(String, Vec<MethodDef>)> = {
+            let registry = self.types.registry();
+            let Some(def) = registry.roles.get(role) else {
+                return;
+            };
+            def.methods
+                .iter()
+                .filter(|(name, _)| !declared.contains(*name))
+                .map(|(name, defs)| (name.clone(), defs.clone()))
+                .collect()
+        };
+        let owner = Symbol::intern(class_name);
+        for (name, defs) in added {
+            let mut registry = self.types.registry_mut();
+            if registry.user_method_overloads(class_name, &name).is_some() {
+                continue;
+            }
+            for mut def in defs {
+                def.original_role = Some(role.to_string());
+                resolve_role_pseudo_types_in_method(&mut def, class_name, role);
+                def.role_origin = Some(role.to_string());
+                registry.push_user_method(owner, Symbol::intern(&name), def);
+            }
+        }
     }
 
 }
@@ -1083,6 +1182,23 @@ impl crate::runtime::type_state::TypeState {
         owners.extend(self.role_ancestor_names(role_name));
         for attr in &role.attributes {
             let key = (cx.name.to_string(), attr.name.clone());
+            let mut declared = attr
+                .declaring_package
+                .map(|p| p.resolve())
+                .into_iter()
+                .chain(owners.iter().cloned());
+            // `has @.x does R`: the class's container does it too.
+            let mixed_in = declared.clone().find_map(|owner| {
+                self.registry()
+                    .class_attribute_does_roles
+                    .get(&(owner, attr.name.clone()))
+                    .cloned()
+            });
+            if let Some(roles) = mixed_in {
+                self.registry_mut()
+                    .class_attribute_does_roles
+                    .insert(key.clone(), roles);
+            }
             if self
                 .registry()
                 .class_attribute_trait_objects
@@ -1090,12 +1206,7 @@ impl crate::runtime::type_state::TypeState {
             {
                 continue;
             }
-            let declared = attr
-                .declaring_package
-                .map(|p| p.resolve())
-                .into_iter()
-                .chain(owners.iter().cloned());
-            let found = declared.into_iter().find_map(|owner| {
+            let found = declared.find_map(|owner| {
                 self.registry()
                     .class_attribute_trait_objects
                     .get(&(owner, attr.name.clone()))

@@ -27,10 +27,11 @@ use crate::symbol::Symbol;
 use crate::value::{DispatchShape, Value, ValueView};
 
 /// The names `Allomorph` declares to read the numeric part, although `Str`
-/// declares them too: the numeric coercions, truth and the increments.
-const ALLOMORPH_NUMERIC: [&str; 12] = [
+/// declares them too: the numeric coercions, truth, the increments and the
+/// moment of a number of seconds.
+const ALLOMORPH_NUMERIC: [&str; 13] = [
     "Bool", "Numeric", "Real", "Int", "Num", "Rat", "FatRat", "Complex", "Bridge", "succ", "pred",
-    "narrow",
+    "narrow", "DateTime",
 ];
 
 /// The names an allomorph answers about itself, which neither part can and
@@ -137,13 +138,22 @@ pub(super) fn keep_allomorph<F>(
     match answer {
         Some((Ok(value), flag))
             if !std::ptr::eq(allomorph, part)
-                // `round($scale)` and `Int.abs` build a new number even when equal.
+                // `round($scale)`, `Int.abs` and `Num.abs` build a new number even when equal.
                 && arity == 0
                 && !(method == crate::sym!("abs")
-                    && matches!(part.dispatch_shape(), Some(DispatchShape::Int)))
+                    && matches!(
+                        part.dispatch_shape(),
+                        Some(DispatchShape::Int | DispatchShape::Num)
+                    ))
                 && ALLOMORPH_RETURNS_SELF.contains(&method.as_str())
                 && value.dispatch_shape() == part.dispatch_shape()
                 && value == *part =>
+        {
+            Some((Ok(allomorph.clone()), flag))
+        }
+        // `Str.indent(0)` returns its invocant.
+        Some((Ok(value), flag))
+            if arity == 1 && method == crate::sym!("indent") && value == *part =>
         {
             Some((Ok(allomorph.clone()), flag))
         }

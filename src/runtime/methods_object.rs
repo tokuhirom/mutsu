@@ -148,11 +148,11 @@ impl Interpreter {
             // then runs the BUILD and TWEAK phases via the shared
             // `run_build_phase` / `run_tweak_phase` helpers (same ordering /
             // dispatch / `fail` semantics as the full constructor). A custom
-            // `BUILDALL` (replaces the whole build plan) or custom `new` still
+            // `POPULATE` (replaces the whole build plan) or custom `new` still
             // fall through. A class with an unprovided `is required` or unset
             // class-typed attribute also falls through at build time (it may be
             // set by BUILD, which the conservative native path does not assume).
-            let simple = registry.user_method_overloads(&cls, "BUILDALL").is_none()
+            let simple = registry.user_method_overloads(&cls, "POPULATE").is_none()
                 && (allow_user_new
                     || (registry.user_method_overloads(&cls, "new").is_none()
                         // A `proto method new` owns the dispatch, body or not.
@@ -353,7 +353,7 @@ impl Interpreter {
             has_custom_bless,
             has_container_defaults,
             attrs_fully_known,
-            user_buildall,
+            user_populate,
         ) = if registered {
             let class_attrs = std::sync::Arc::new(self.types.collect_class_attributes(cn_resolved));
             let collected = self.collect_attribute_type_constraints(cn_resolved);
@@ -395,21 +395,7 @@ impl Interpreter {
                 });
             }
             let has_custom_bless = self.has_user_method(cn_resolved, "bless");
-            // Same MRO probe `run_user_buildall_hook` ran per construction.
-            let user_buildall = {
-                let registry = self.types.registry();
-                let declares = |m: &str| {
-                    mro.iter()
-                        .any(|cls| registry.user_method_overloads(cls, m).is_some())
-                };
-                if declares("BUILDALL") {
-                    Some("BUILDALL")
-                } else if declares("POPULATE") {
-                    Some("POPULATE")
-                } else {
-                    None
-                }
-            };
+            let user_populate = self.types.registry().builds_through_user_populate(&mro);
             // See `NativeCtorPlan::attrs_fully_known`. Roles are flattened into
             // `ClassDef::attributes` at composition time, so only the MRO's
             // classes need to be registered for the attribute set to be complete.
@@ -476,7 +462,7 @@ impl Interpreter {
                 has_custom_bless,
                 has_container_defaults,
                 attrs_fully_known,
-                user_buildall,
+                user_populate,
             )
         } else {
             (
@@ -488,7 +474,7 @@ impl Interpreter {
                 false,
                 false,
                 false,
-                None,
+                false,
             )
         };
         let attr_syms = std::sync::Arc::new(
@@ -740,7 +726,7 @@ impl Interpreter {
             tweak_steps,
             early_tweaks,
             probe_skeleton,
-            user_buildall,
+            user_populate,
             create_slots,
             layout,
             ctor_kernels: Default::default(),
@@ -1089,6 +1075,12 @@ impl Interpreter {
                 },
             );
             Ok(arr)
+        } else if let Some((base, element)) = typed_quanthash(type_name) {
+            // `is SetHash[Str]`, or `is SetHash` of a typed attribute.
+            let untyped = self.coerce_value_to_is_type(base, sigil, value, initialize)?;
+            let checked = self.typed_quanthash_elements(untyped, element)?;
+            let arguments = Some(vec![element.to_string()]);
+            Ok(self.tag_quanthash_type(checked, type_name, base, &arguments))
         } else if let Some(base) =
             if crate::runtime::methods_quanthash_ctor::is_quanthash_ctor_type(type_name) {
                 Some(type_name)
@@ -1153,8 +1145,14 @@ impl Interpreter {
             // A non-Array container type (Buf, BagHash, ...): dispatch to its
             // `.new` with the provided (sigil-coerced) value, just like the
             // uninitialized `is Type` path builds an empty one with `.new`.
-            let arg = crate::runtime::methods_signature::coerce_attr_value_by_sigil(value, sigil);
+            let arg =
+                crate::runtime::methods_signature::coerce_attr_value_by_sigil(value.clone(), sigil);
             let type_obj = Value::package(crate::symbol::Symbol::intern(type_name));
+            // `is M[Any,Int]` keeps the keys of the pairs it is given.
+            if sigil == '%' && self.types.typed_container_parent(type_name, "Hash").is_some() {
+                let container = self.call_method_with_values(type_obj, "new", Vec::new())?;
+                return self.try_compiled_method_or_interpret(container, "STORE", vec![value]);
+            }
             self.call_method_with_values(type_obj, "new", vec![arg])
         }
     }
@@ -1204,6 +1202,14 @@ impl Interpreter {
                 .map(|_| container),
         )
     }
+}
+
+/// `SetHash[Str]` as its `QuantHash` class and element type; `None` for any
+/// other type name.
+// Cost: O(n), n = length of the name.
+fn typed_quanthash(type_name: &str) -> Option<(&str, &str)> {
+    let (base, element) = crate::ast::keyed_hash::split_last_arguments(type_name)?;
+    crate::runtime::methods_quanthash_ctor::is_quanthash_ctor_type(base).then_some((base, element))
 }
 
 /// The class a mixin class name (`Base+{R}+{S}`) is built on, past every

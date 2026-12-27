@@ -319,6 +319,14 @@ pub(crate) fn builtin_type_no_match(
     method_name: &str,
     args: &[Value],
 ) -> RuntimeError {
+    // The proto counts the arguments before any candidate is asked.
+    if let Some(refusal) = super::type_object_refusal::core_arity_refusal(
+        catalog_type_name(declared_class_name(type_name)),
+        method_name,
+        args,
+    ) {
+        return refusal;
+    }
     let call = crate::runtime::dispatch_proto_call::multi_call_profile(method_name, args);
     let profile = call
         .strip_prefix(method_name)
@@ -338,6 +346,14 @@ pub(crate) fn builtin_method_no_match(
     method_name: &str,
     args: &[Value],
 ) -> RuntimeError {
+    // The proto counts the arguments before any candidate is asked.
+    if let Some(refusal) = super::type_object_refusal::core_arity_refusal(
+        catalog_type_name(declared_class_name(&builtin_receiver_type_name(target))),
+        method_name,
+        args,
+    ) {
+        return refusal;
+    }
     let call = crate::runtime::dispatch_proto_call::multi_call_profile(method_name, args);
     let profile = call
         .strip_prefix(method_name)
@@ -386,6 +402,17 @@ pub(crate) fn builtin_receiver_type_name(target: &Value) -> String {
     }
 }
 
+/// [`crate::runtime::value_type_name`], except that a type object is named
+/// itself (`Any`), not `Package`.
+// Cost: O(1) for a defined value; O(n) for a type object, n = chars of its
+// name.
+pub(crate) fn invocant_type_name(target: &Value) -> std::borrow::Cow<'static, str> {
+    match target.view() {
+        crate::value::ValueView::Package(_) => crate::value::what_type_name(target).into(),
+        _ => crate::runtime::value_type_name(target).into(),
+    }
+}
+
 /// The error a built-in method call on `target` raises when no candidate of
 /// `method` takes its number of positionals, as rakudo reports it: a multi
 /// whose proto binds the call raises `X::Multi::NoMatch` listing its
@@ -425,8 +452,21 @@ pub(crate) fn builtin_multi_arity_mismatch(
 /// (a `%?RESOURCES` entry has an `IO::Path` shape but no `sibling`).
 // Cost: O(a), a = the ancestry length of the invocant's type.
 pub(crate) fn builtin_type_declares(target: &Value, method_name: &str) -> bool {
+    if let Some(base) = enum_base_type(target) {
+        return super::builtin_method_sigs::declares(&base, method_name);
+    }
     let type_name = builtin_receiver_type_name(target);
     super::builtin_method_sigs::declares(declared_class_name(&type_name), method_name)
+}
+
+/// The type of the values of the enumeration that the member `target` belongs
+/// to, whose methods the member has; `None` for any other value.
+// Cost: O(1).
+fn enum_base_type(target: &Value) -> Option<String> {
+    let crate::value::ValueView::Enum { value, .. } = target.view() else {
+        return None;
+    };
+    Some(crate::value::what_type_name(&value.to_value()))
 }
 
 /// The `X::Multi::NoMatch` a built-in multi method raises for a call with
@@ -446,13 +486,18 @@ pub(crate) fn make_builtin_method_no_match_error(
             | crate::value::ValueView::ParametricRole { .. }
             | crate::value::ValueView::Nil
     );
+    // The table knows no enumeration of the program.
+    let signatures: Vec<String> = enum_base_type(target)
+        .and_then(|base| super::builtin_method_sigs::candidate_signatures(&base, method_name))
+        .map(|sigs| sigs.iter().map(|sig| (*sig).to_string()).collect())
+        .unwrap_or_default();
     make_multi_no_match_error_detailed(
         method_name,
         &crate::runtime::utils::message_container_name(target)
             .unwrap_or_else(|| builtin_receiver_type_name(target)),
         concrete,
         profile,
-        &[],
+        &signatures,
     )
 }
 
@@ -531,6 +576,9 @@ impl super::Interpreter {
         );
         if sigs.is_empty() {
             return self.proto_without_candidates(target, class_name, method_name, args);
+        }
+        if let Some(error) = self.mutable_method_no_match(target, class_name, method_name, args, None) {
+            return error;
         }
         if let Some(error) = self.valued_method_no_match(target, method_name, args, &sigs) {
             return error;

@@ -65,37 +65,41 @@ impl Interpreter {
     /// (`RankProfile::unreached_wins`), so two candidates still tied here
     /// are tied on it too (`multi g(Int $a?)` / `multi g(Str $a?)` for `g()`
     /// is ambiguous, #12852).
-    // Cost: O(p), p = parameters.
+    // Cost: O(p) plus one hierarchy walk per coercion type, p = parameters.
     pub(super) fn candidate_dispatch_shape(
         &self,
         def: &FunctionDef,
+        args: &[Value],
         positional_args: usize,
     ) -> Vec<DispatchShape> {
         let mut positional = 0usize;
-        dispatch_visible_params(def)
+        let params = dispatch_visible_params(def);
+        let bound = self.dispatch_param_arguments(&params, args);
+        params
             .into_iter()
+            .zip(bound)
             // A slurpy hash (`*%m`) never takes a positional, so it does not
             // change the candidate's dispatch shape: `multi f(*%m)` and
             // `multi f()` tie for `f()` and are reported ambiguous.
-            .filter(|p| !(p.slurpy && p.name.starts_with('%')))
-            .filter(|p| {
-                if p.named || p.slurpy || p.double_slurpy {
+            .filter(|(p, _)| !(p.slurpy && p.name.starts_with('%')))
+            .filter(|(p, _)| {
+                if p.named || p.is_variadic() {
                     return true;
                 }
                 positional += 1;
                 positional <= positional_args || !(p.optional_marker || p.default.is_some())
             })
-            .map(|p| {
+            .map(|(p, arg)| {
                 // Include sigil-based implicit type constraint in the shape
                 // so that @-param and $-param are distinguishable.
                 let effective_type = if let Some(tc) = p.type_constraint.as_deref() {
-                    // A coercion param is shaped by the type it *accepts*, so
-                    // that `Int() $` and `Str() $` (both `(Any)`) are seen as
-                    // the same shape and can be reported as ambiguous once
-                    // ranking has tied them.
-                    let shape = crate::runtime::types::parse_coercion_type(tc)
-                        .map(|(_, source)| source.unwrap_or("Any").to_string())
-                        .unwrap_or_else(|| tc.to_string());
+                    // A coercion param is shaped by the one of its two types
+                    // that takes the argument, so that `Int() $` ties with
+                    // `Int $` for 1 and with `Str() $` for "1" (both take it
+                    // as an `Any`), and can be reported as ambiguous.
+                    let shape = self
+                        .parameter_dispatch_constraint(p, tc, arg.as_ref())
+                        .to_string();
                     // Rakudo ignores the width within a native family when
                     // deciding whether equally-ranked candidates are
                     // ambiguous: `int`, `int8`, and `int32` all describe the
@@ -109,21 +113,24 @@ impl Interpreter {
                     // distinction: rakudo ranks `multi f(Int $x)` and
                     // `multi f(Int:U $x)` (or `Int:D`) as tied, so a call
                     // both bind is ambiguous (#13064).
+                    // A coercion type keeps it: `Str:D()` is narrower than
+                    // `Str:D` for a Str.
                     let shape = match [":D", ":U", ":_"]
                         .iter()
+                        .filter(|_| !crate::runtime::types::is_coercion_constraint(tc))
                         .find_map(|smiley| shape.strip_suffix(smiley))
                     {
                         Some(base) => base.to_string(),
                         None => shape,
                     };
                     Some(shape)
-                } else if !p.slurpy && p.name.starts_with('@') {
+                } else if !p.is_variadic() && p.name.starts_with('@') {
                     Some("__sigil_@__".to_string())
-                } else if !p.slurpy && p.name.starts_with('%') {
+                } else if !p.is_variadic() && p.name.starts_with('%') {
                     Some("__sigil_%__".to_string())
                 } else if p.name.starts_with('&') {
                     Some("__sigil_&__".to_string())
-                } else if !p.slurpy {
+                } else if !p.is_variadic() {
                     // An unconstrained `$`-param IS an `Any` param in raku, so
                     // `multi f(Any $x)` and `multi f($y)` are the same shape
                     // (and hence an ambiguous pair, not a silent win for
@@ -142,7 +149,8 @@ impl Interpreter {
                     // `multi f($v is raw)` with `multi f($v)` and `f(Any:U)`,
                     // so `is default` can break the tie (PDF::COS `COERCE`).
                     false,
-                    p.traits.iter().any(|t| t == "copy"),
+                    // Nor is `is copy`.
+                    false,
                 )
             })
             .collect()

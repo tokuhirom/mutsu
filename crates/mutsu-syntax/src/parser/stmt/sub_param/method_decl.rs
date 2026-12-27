@@ -213,7 +213,7 @@ fn method_decl_body_with_my(
         super::super::simple::mark_current_scope_self_available();
         for pd in &param_defs {
             if pd.sigilless {
-                super::super::simple::register_user_term_symbol(&pd.name);
+                super::super::simple::register_sigilless_variable(&pd.name);
             }
         }
         // A `&done` / `&emit` parameter shadows the keyword of the same name,
@@ -253,6 +253,7 @@ fn method_decl_body_with_my(
         return_type.as_deref(),
         &traits.custom_traits,
     )?;
+    crate::parser::heredoc_timing::note_routine(input, rest, &format!(".{name}"), &body);
     crate::ast::routine_trait::attach(&mut body, traits.source_traits);
     let mut spans = super::super::sub::routine_spans(
         name_span,

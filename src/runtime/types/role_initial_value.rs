@@ -67,6 +67,7 @@ impl Interpreter {
             interp.type_check_assignment_failure(&shown, "<anon>", value)
         };
         let value = match self.checked_attr_initial_value(
+            role_name,
             &attr.name,
             attr.sigil,
             constraint,

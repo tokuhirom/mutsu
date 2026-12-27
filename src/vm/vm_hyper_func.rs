@@ -110,8 +110,8 @@ impl Interpreter {
         }
         let both_scalar =
             !crate::vm::vm_hyper_ops::is_listy(&left) && !crate::vm::vm_hyper_ops::is_listy(&right);
-        let left_list = Interpreter::value_to_list(&left);
-        let right_list = Interpreter::value_to_list(&right);
+        let left_list = self.materialize_hyper_operand(&left)?;
+        let right_list = self.materialize_hyper_operand(&right)?;
         let left_len = left_list.len();
         let right_len = right_list.len();
         // An empty side that dwims, or that meets one that does, leaves nothing
@@ -491,12 +491,7 @@ impl Interpreter {
                 .resolve()
                 .strip_prefix("infix:<")
                 .and_then(|s| s.strip_suffix('>'))
-            && inner.ends_with('=')
-            && inner.len() > 1
-            && !matches!(
-                inner,
-                "==" | "!=" | "<=" | ">=" | "===" | "!==" | "=:=" | "!=:=" | "<=>"
-            )
+            && mutsu_syntax::rakuast::function_meta::is_assignment_op(inner)
         {
             return true;
         }
@@ -539,10 +534,5 @@ fn is_assign_metaop_ref(func_value: Option<&Value>) -> bool {
     else {
         return false;
     };
-    inner.ends_with('=')
-        && inner.len() > 1
-        && !matches!(
-            inner.as_str(),
-            "==" | "!=" | "<=" | ">=" | "===" | "!==" | "=:=" | "!=:=" | "<=>"
-        )
+    mutsu_syntax::rakuast::function_meta::is_assignment_op(&inner)
 }

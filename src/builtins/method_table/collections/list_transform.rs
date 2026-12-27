@@ -95,6 +95,14 @@ fn flat_levels(
     args: &[Value],
     named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
+    // A `Capture` or a buffer has `Any.flat` only, which takes no level.
+    if matches!(target.view(), ValueView::Capture { .. })
+        || crate::runtime::Interpreter::is_buf_value(target)
+    {
+        return Some(Err(
+            crate::runtime::methods_signature_errors::builtin_method_no_match(target, "flat", args),
+        ));
+    }
     let hammer = named.get("hammer").is_some_and(Value::truthy);
     // `Array.flat($levels)` without `:hammer` never reads the level.
     if !hammer
@@ -162,6 +170,12 @@ fn flat_named(
     args: &[Value],
     named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
+    // A `List` or `Hash` type object is the one element of a new `List`.
+    if let ValueView::Package(name) = target.view()
+        && matches!(name.as_str(), "List" | "Hash" | "Map" | "Seq")
+    {
+        return Some(Ok(Value::array(vec![target.clone()])));
+    }
     match named.get("hammer") {
         None => flat(target, args),
         Some(hammer) if hammer.truthy() => Some(Ok(flat_hammer(target))),
@@ -172,8 +186,14 @@ fn flat_named(
 /// `flat(:hammer)`: flatten every level, arrays included.
 // Cost: O(t), t = leaves of the receiver.
 fn flat_hammer(target: &Value) -> Value {
-    // A `Hash` flattens as its pairs (`%h.flat(:hammer)` is `%h.flat`).
-    if let ValueView::Hash(_) = target.view() {
+    // A `Hash` or a quant hash flattens as its pairs (`%h.flat(:hammer)` is
+    // `%h.flat`), and a buffer as its elements.
+    if crate::value::value_buf::buf_hyper_operand(target).is_some()
+        || matches!(
+            target.view(),
+            ValueView::Hash(_) | ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
+        )
+    {
         let pairs = Value::array(crate::runtime::utils::value_to_list_for_receiver(target));
         return crate::builtins::methods_narg::flatten::flatten_target(&pairs, None, true);
     }

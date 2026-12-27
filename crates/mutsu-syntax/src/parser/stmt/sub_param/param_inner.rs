@@ -2,11 +2,28 @@ use crate::ast::ParamDef;
 use crate::parser::helpers::{ws, ws1};
 use crate::parser::parse_result::{PError, PResult, parse_char};
 
+/// Refuse a `%` parameter with a native value type (`int %h`), read from
+/// `input` up to `rest`.
+// Cost: O(n), n = length of the parameter's text.
+pub(in crate::parser) fn refuse_native_hash_param(
+    input: &str,
+    rest: &str,
+    p: &ParamDef,
+) -> Result<(), PError> {
+    if p.slurpy || p.double_slurpy || !p.name.starts_with('%') {
+        return Ok(());
+    }
+    let text = &input[..input.len() - rest.len()];
+    let at = target_offset(text, p).map_or(0, |(at, _)| at);
+    crate::parser::stmt::decl::refuse_native_hash(&input[at..], p.type_constraint.as_deref())
+}
+
 pub fn parse_single_param(input: &str) -> PResult<'_, ParamDef> {
     let anon_states_before = crate::parser::stmt::simple::current_scope_anon_state_count();
     let (mut rest, mut p) = parse_single_param_inner(input)?;
     reject_shape_in_parens(input, rest, &p)?;
     refuse_non_scalar_rw(input, &p)?;
+    refuse_native_hash_param(input, rest, &p)?;
     crate::parser::stmt::decl::warn_repeated_traits(p.traits.iter().map(String::as_str), input);
     super::helpers::forget_anonymous_param_state(anon_states_before, &p);
     // A capture parameter (`|`, `|c`) takes no default, but rakudo parses one
@@ -20,6 +37,10 @@ pub fn parse_single_param(input: &str) -> PResult<'_, ParamDef> {
             p.default = Some(default);
             rest = after;
         }
+    }
+    // `*&c` binds the one block a `&c` does.
+    if p.slurpy && !p.double_slurpy && p.default.is_none() && p.name.starts_with('&') {
+        p.slurpy = false;
     }
     // The `is required` trait is exactly the `!` required marker; normalize it
     // onto the canonical `required` flag (and drop the now-redundant trait) so
@@ -334,7 +355,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
             && !matches!(name.as_str(), "where" | "is")
         {
             // Its own `where` reads it too: `sub c(|c where { c.elems == 2 })`.
-            crate::parser::stmt::simple::register_user_term_symbol(&name);
+            crate::parser::stmt::simple::register_sigilless_variable(&name);
             let mut p = super::helpers::make_param(name);
             p.slurpy = true;
             p.sigilless = true;
@@ -428,14 +449,15 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
             p.onearg = true;
             return Ok((r, p));
         }
-        if tail.is_empty() || tail.starts_with([')', ',', ';']) || tail.starts_with("-->") {
+        if super::helpers::after_bare_plus(rest).is_some() {
             let mut p = super::helpers::make_param("@__ANON_ARRAY__".to_string());
             p.onearg = true;
             // No sigil was written, which tells it from `+@` (`+$` to rakudo).
             p.sigilless = true;
             p.named = named;
             p.type_constraint = type_constraint;
-            return Ok((after_plus, p));
+            let rest = sigilless_param_tail(tail, &mut p)?;
+            return Ok((rest, p));
         }
     }
 
@@ -448,30 +470,13 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
         let r = &rest[1..];
         if let Ok((r, name)) = super::super::ident(r) {
             let (r, _) = ws(r)?;
-            // Handle traits (is copy, is rw, etc.)
-            let (r, (param_traits, param_trait_args)) = super::helpers::param_traits(r)?;
-            // `+bar where all-items ...` (WhereList): a `where` constraint
-            // may follow, exactly as on a `\bar` parameter.
-            let (r, where_constraint) = super::where_constraint::parse_optional_where(r)?;
-            // Default value
-            let (r, default) = if r.starts_with('=') && !r.starts_with("==") {
-                let r = &r[1..];
-                let (r, _) = ws(r)?;
-                let (r, expr) = super::helpers::parse_param_default_expr(r)?;
-                (r, Some(expr))
-            } else {
-                (r, None)
-            };
             let mut p = super::helpers::make_param(name);
-            p.where_constraint = where_constraint;
             p.slurpy = true;
             p.onearg = true;
             p.sigilless = true;
             p.named = named;
-            p.default = default;
             p.type_constraint = type_constraint;
-            p.traits = param_traits;
-            p.trait_args = param_trait_args;
+            let r = sigilless_param_tail(r, &mut p)?;
             return Ok((r, p));
         }
     }
@@ -503,6 +508,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
         return Ok((r, p));
     }
 
+    super::type_constraint::refuse_unknown_pseudo_type(rest)?;
     // Handle ::?CLASS and ::?ROLE pseudo-types in signatures (must come before named check)
     if rest.starts_with("::?CLASS") || rest.starts_with("::?ROLE") {
         let end = if rest.starts_with("::?CLASS") { 8 } else { 7 };
@@ -820,6 +826,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
                 .strip_prefix('+')
                 .is_some_and(|r| r.starts_with(crate::parser::helpers::is_raku_identifier_start))
             || r2.starts_with('\\')
+            || super::helpers::after_bare_plus(r2).is_some()
         {
             type_constraint = Some(tc);
             rest = r2;
@@ -837,6 +844,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
             // A type-only parameter may still carry traits / a where clause:
             // `Pointer is rw` (a NativeCall out-parameter), `Int where * > 0`.
             || super::super::keyword("is", r2).is_some()
+            || super::super::keyword("does", r2).is_some()
             || super::super::keyword("where", r2).is_some()
             // ... and a default: `Str = Str` (SQL::Abstract's `render-from`).
             || (r2.starts_with('=') && !r2.starts_with("==") && !r2.starts_with("=>"))
@@ -913,9 +921,10 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
     // (`Int +x`) is accepted and constrains nothing, as in rakudo (#23182).
     if let Some(tc) = &type_constraint
         && !named
-        && rest
-            .strip_prefix('+')
-            .is_some_and(|r| r.starts_with(crate::parser::helpers::is_raku_identifier_start))
+        && rest.strip_prefix('+').is_some_and(|r| {
+            r.starts_with(crate::parser::helpers::is_raku_identifier_start)
+                || super::helpers::after_bare_plus(rest).is_some()
+        })
     {
         let (r, mut p) = parse_single_param_inner(rest)?;
         p.type_constraint = Some(tc.clone());
@@ -946,6 +955,11 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
         slurpy_sigil = Some(rest.as_bytes()[2] as char);
         rest = &rest[2..];
     }
+    // `Int +$x`: refused once the program is read, as `+$x` is.
+    else if type_constraint.is_some() && (rest.starts_with("+$") || rest.starts_with("+&")) {
+        onearg = true;
+        rest = &rest[1..];
+    }
     // Slurpy marker may appear after a type constraint:
     // e.g. `Code *$block`, `Int *@xs`, `Hash *%h`.
     else if rest.starts_with('*')
@@ -961,7 +975,11 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
     }
 
     // Handle literal value parameters: multi sub foo(0), foo(-١), foo(Inf), foo("x")
-    if let Some((after_lit, v)) = super::helpers::parse_literal_param_value(rest) {
+    // `\c where { c == 2 }` declares a term its `where` reads. As an expression it
+    // would be read ahead of the declaration, and the outcome remembered.
+    if !rest.starts_with('\\')
+        && let Some((after_lit, v)) = super::helpers::parse_literal_param_value(rest)
+    {
         crate::parser::heredoc_timing::check_literal_parameter(rest, after_lit)?;
         // A literal written before a parameter is that parameter's value
         // constraint (`'multi' :$multiness!`, `42 $n`): rakudo makes it a
@@ -1004,7 +1022,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
         // From here on the name is a term, whatever quote or keyword it spells:
         // `\m where m > 0`.
         if !name.is_empty() {
-            crate::parser::stmt::simple::register_user_term_symbol(&name);
+            crate::parser::stmt::simple::register_sigilless_variable(&name);
         }
         let (r_after_name_ws, _) = ws(r)?;
         let (r, sigilless_sub_signature) = if r_after_name_ws.starts_with('(') {
@@ -1666,6 +1684,25 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
     p.code_signature = code_sig;
     p.shape_constraints = shape_constraints;
     Ok((rest, p))
+}
+
+/// The traits (`is copy`), the `where` constraint and the default of the
+/// parameter `p`, which has no sigil (`+foo`, a bare `+`). They start at `input`.
+// Cost: O(n), n = length of the three.
+fn sigilless_param_tail<'a>(input: &'a str, p: &mut ParamDef) -> Result<&'a str, PError> {
+    let (rest, (traits, trait_args)) = super::helpers::param_traits(input)?;
+    p.traits = traits;
+    p.trait_args = trait_args;
+    // `+bar where all-items ...` (WhereList).
+    let (rest, constraint) = super::where_constraint::parse_optional_where(rest)?;
+    p.where_constraint = constraint;
+    if !super::helpers::starts_param_default(rest) {
+        return Ok(rest);
+    }
+    let (value, _) = ws(&rest[1..])?;
+    let (rest, default) = super::helpers::parse_param_default_expr(value)?;
+    p.default = Some(default);
+    Ok(rest)
 }
 
 /// `Int ($y, $z) = 1`: the sub-signature `input` starts with, behind the type

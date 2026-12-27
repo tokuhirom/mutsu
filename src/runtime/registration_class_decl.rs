@@ -23,6 +23,7 @@ use super::registration_class_deferred_parents::DeferredParentCx;
 use super::registration_class_parents::ParentValidation;
 use super::registration_class_validate::ClassRegSnapshot;
 use super::*;
+use crate::vm::vm_class_traits::AlsoTraits;
 
 pub(crate) use crate::compile_shared::BUILTIN_PARENT_TYPES;
 
@@ -114,6 +115,7 @@ impl Interpreter {
             self.types.registry_mut().package_kinds.remove(name);
         }
         let ClassDeclModifiers {
+            type_traits,
             is_grammar,
             class_is_rw,
             is_hidden,
@@ -195,6 +197,8 @@ impl Interpreter {
         // arguments keeps composing at the stub.
         let (parents, does_parents, parent_pre_args) =
             self.types.carry_stub_class_does(name, is_stub_body, parents, does_parents, parent_pre_args);
+        let (parents, does_parents, parent_pre_args, handled_does) =
+            self.split_handled_does(name, parents, does_parents, parent_pre_args);
         let parent_pre_args = parent_pre_args.as_ref();
         // A declared class (not an `augment`) that shadows a built-in type's
         // name and names no parent class is an ordinary class: it inherits
@@ -227,8 +231,6 @@ impl Interpreter {
         self.types.registry_mut()
             .class_attribute_is_types
             .retain(|(cn, _), _| cn != name);
-
-        self.types.check_class_role_redeclaration(name, is_lexical, is_stub_body)?;
 
         // If this is a stub registration but the class already exists and is
         // NOT a stub (i.e., it was already filled in by a hoisted real
@@ -289,6 +291,8 @@ impl Interpreter {
             deferred_body_parents,
         } =
             self.validate_class_parents(name, parents, does_parents, hidden_parents, body_parents)?;
+        deferred_custom_traits.extend(handled_does);
+        deferred_custom_traits.extend(self.handled_body_does(name, body_plan));
         // A deferred `also is` parent takes no part in the header phase (issue
         // #8099): it is re-resolved after the body has run. Drop it -- together
         // with its position-aligned bracket-argument chunks, so the two stay in
@@ -457,7 +461,29 @@ impl Interpreter {
             }
             return Ok(deferred_custom_traits);
         }
-        let mut class_def = self.run_class_body(
+        // As in rakudo, the header's traits meet a class with its parents and
+        // roles and an empty body; the body then finds what they did.
+        let mut also = AlsoTraits::none();
+        if let Some(traits) = type_traits {
+            let mut names = deferred_body_parents.clone();
+            deferred_custom_traits
+                .extend(crate::vm::vm_class_traits::take_header_repeats(&mut names, body_parents));
+            let (mut header, header_parents, body) =
+                traits.split(body_plan, body_parents, names);
+            header.parents = &header_parents;
+            also = body;
+            let run = self.run_class_traits(name, &header, &deferred_custom_traits);
+            let undo = self.types.deferred_trait_class_rollback.take();
+            if let Err(err) = run {
+                self.rollback_deferred_trait_class_decl(undo);
+                return Err(err);
+            }
+            deferred_custom_traits.clear();
+            if let Some(updated) = self.types.registry().classes.get(name).cloned() {
+                class_def = updated.into_value();
+            }
+        }
+        let walked = self.run_class_body(
             name,
             class_def,
             is_hidden,
@@ -476,7 +502,23 @@ impl Interpreter {
             is_hoisted_shell,
             super::registration_class_site::ClassBodyRun::Registers,
             traits_ran_in_shell,
-        )?;
+            &mut also,
+        );
+        let mut class_def = match walked {
+            Ok(class_def) => class_def,
+            Err(err) => {
+                if also.refused {
+                    self.rollback_deferred_trait_class_decl(Some((name.to_string(), snapshot)));
+                }
+                return Err(err);
+            }
+        };
+        // The names left are types the body may have made.
+        let late_parents = if type_traits.is_some() {
+            also.into_names()
+        } else {
+            deferred_body_parents.clone()
+        };
         // `also is Parent` applies at its position in the BODY, so its parent
         // is resolved here -- after the body has had its chance to introduce
         // it, and still before `finalize_class_registration` computes the C3
@@ -487,7 +529,7 @@ impl Interpreter {
             let outcome = match self.apply_deferred_body_parents(
                 name,
                 &mut class_def,
-                &deferred_body_parents,
+                &late_parents,
                 DeferredParentCx {
                     source_parents,
                     class_lang_rev: &class_lang_rev,

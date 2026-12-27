@@ -29,6 +29,13 @@ pub enum RoutineTrait {
     /// `also TRAIT;`: a trait written as a statement of a package body. The
     /// parser applies it as a header trait; it is no part of the header.
     Also(Box<RoutineTrait>),
+    /// The place in a routine's body of one `also` statement with these
+    /// traits, in a record of its own; the record that opens the body holds
+    /// each of them as an `Also`.
+    AlsoStatement(Vec<RoutineTrait>),
+    /// No trait: a statement label of the list it stands in, with its `Label`
+    /// object, in a record of its own (`ast::scope_labels`).
+    Label(String, super::HostValue),
     Unsupported(String),
 }
 
@@ -94,6 +101,30 @@ pub fn will_phase(name: &str) -> Option<&str> {
     name.strip_prefix(WILL_MARK)
 }
 
+/// What marks a `custom_traits` entry as a `does` trait: the entry of `does
+/// Role` is named `does Role`, and its argument is the role's expression.
+const DOES_MARK: &str = "does ";
+
+/// The `custom_traits` entry of `does TYPE` on a routine, a parameter or a
+/// variable, whose `trait_mod:<does>` the program declares itself.
+// Cost: O(|name|).
+pub fn does_entry(name: &str, role: Expr) -> (String, Option<Expr>) {
+    (does_name(name), Some(role))
+}
+
+/// The name of [`does_entry`]'s entry.
+// Cost: O(|name|).
+pub fn does_name(name: &str) -> String {
+    format!("{DOES_MARK}{name}")
+}
+
+/// The type a `custom_traits` entry named `name` applies when it is a `does`
+/// trait.
+// Cost: O(1).
+pub fn does_type(name: &str) -> Option<&str> {
+    name.strip_prefix(DOES_MARK)
+}
+
 /// Add a trait the parser has just read to the record being built.
 // Cost: O(1) plus building the trait.
 pub fn note(written: &mut Vec<RoutineTrait>, make: impl FnOnce() -> RoutineTrait) {
@@ -115,12 +146,23 @@ pub fn retain(body: &mut Vec<Stmt>, traits: Vec<RoutineTrait>) {
     }
 }
 
-/// Add `traits` to the record that opens `body`, which may have none yet.
+/// Whether `record` is not the one that opens a body: the place of an `also`
+/// statement, or a label.
+// Cost: O(1).
+fn stands_alone(record: &[RoutineTrait]) -> bool {
+    matches!(
+        record,
+        [RoutineTrait::AlsoStatement(_) | RoutineTrait::Label(..)]
+    )
+}
+
+/// Add `traits` to the record that opens `body`, which may have none yet. A
+/// record that stands alone is not it.
 // Cost: O(n + t), n = statements in the body, t = traits.
 pub fn append(body: &mut Vec<Stmt>, traits: Vec<RoutineTrait>) {
     let record = body.iter_mut().find_map(|stmt| match stmt {
         Stmt::Ast(node) => match node.as_mut() {
-            ParsedStmt::RoutineTraits(record) => Some(record),
+            ParsedStmt::RoutineTraits(record) if !stands_alone(record) => Some(record),
             _ => None,
         },
         _ => None,
@@ -143,6 +185,55 @@ pub fn also(body: &[Stmt]) -> impl Iterator<Item = &RoutineTrait> {
         })
 }
 
+/// What marks the place of an `also` statement with `traits` in a routine's
+/// body: as inert as the record that opens it.
+// Cost: O(1).
+pub fn also_place(traits: Vec<RoutineTrait>) -> Stmt {
+    let record = vec![RoutineTrait::AlsoStatement(traits)];
+    Stmt::Ast(Box::new(ParsedStmt::RoutineTraits(record)))
+}
+
+/// What marks the place of `also is NAME`, the trait `item`, in the body of a
+/// type: the registration of the type runs the trait there.
+// Cost: O(1).
+pub fn type_also_place(item: RoutineTrait) -> Stmt {
+    also_place(vec![RoutineTrait::Also(Box::new(item))])
+}
+
+/// The trait whose place in the body of a type `stmt` marks.
+// Cost: O(1).
+pub fn type_also_at(stmt: &Stmt) -> Option<&RoutineTrait> {
+    match also_at(stmt)? {
+        [RoutineTrait::Also(item)] => Some(item),
+        _ => None,
+    }
+}
+
+/// The traits of the `also` statement whose place `stmt` marks.
+// Cost: O(1).
+pub fn also_at(stmt: &Stmt) -> Option<&[RoutineTrait]> {
+    let Stmt::Ast(node) = stmt else {
+        return None;
+    };
+    match node.as_ref() {
+        ParsedStmt::RoutineTraits(record) => match record.as_slice() {
+            [RoutineTrait::AlsoStatement(traits)] => Some(traits),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Whether the record `traits` has `is NAME`, in the header or as an `also`.
+// Cost: O(t), t = traits.
+pub fn applies(traits: &[RoutineTrait], wanted: &str) -> bool {
+    traits.iter().any(|item| match item {
+        RoutineTrait::Is { name, .. } => name == wanted,
+        RoutineTrait::Also(item) => applies(std::slice::from_ref(&**item), wanted),
+        _ => false,
+    })
+}
+
 /// Whether a routine's return type was written as a `returns` / `of` trait
 /// rather than a `-->` arrow: an undeclared one is `X::InvalidType`, while an
 /// undeclared `-->` type is `X::Undeclared`.
@@ -159,7 +250,7 @@ pub fn return_type_is_trait(body: &[Stmt]) -> bool {
 pub fn get(body: &[Stmt]) -> Option<&[RoutineTrait]> {
     body.iter().find_map(|stmt| match stmt {
         Stmt::Ast(node) => match node.as_ref() {
-            ParsedStmt::RoutineTraits(traits) => Some(traits.as_slice()),
+            ParsedStmt::RoutineTraits(traits) if !stands_alone(traits) => Some(traits.as_slice()),
             _ => None,
         },
         _ => None,

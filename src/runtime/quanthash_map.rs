@@ -169,7 +169,7 @@ pub(crate) fn immutable_result_error(type_name: &str) -> RuntimeError {
 impl Interpreter {
     /// `deepmap`, `duckmap` or `nodemap` of a QuantHash: the block gets each
     /// weight, and the result is a QuantHash of the same type. `None` for any
-    /// other receiver, and for `Set.nodemap`.
+    /// other receiver.
     // Cost: O(n) block calls, n = elements.
     pub(crate) fn map_quanthash_weights(
         &mut self,
@@ -187,9 +187,6 @@ impl Interpreter {
         if how == WeightMap::Duck && !mutable {
             return Some(Err(immutable_result_error(type_name)));
         }
-        if how == WeightMap::Node && !mutable && type_name == "Set" {
-            return None;
-        }
         Some(self.map_weights_of(kind, block, target, how))
     }
 
@@ -201,7 +198,8 @@ impl Interpreter {
         target: &Value,
         how: WeightMap,
     ) -> Result<Value, RuntimeError> {
-        let _loop_handler = crate::runtime::loop_handler_depth::LoopHandlerGuard::new();
+        let _loop_handler =
+            crate::runtime::loop_handler_depth::LoopHandlerGuard::calling(Some(block));
         let items = crate::runtime::value_to_list(target);
         let (elems, weights) = split_quanthash_items(kind, &items);
         let mut kept = Vec::with_capacity(elems.len());
@@ -212,11 +210,12 @@ impl Interpreter {
                 QuantHashHyper::Set { .. } if how != WeightMap::Deep => Value::TRUE,
                 _ => weight,
             };
-            let result = match self.call_sub_value(block.clone(), vec![weight.clone()]) {
+            let result = match self
+                .call_until_no_redo(|vm| vm.call_sub_value(block.clone(), vec![weight.clone()]))
+            {
                 Ok(result) => result.deref_container(),
                 Err(e) if e.is_own_next() => continue,
                 Err(e) if e.is_own_last() => break,
-                Err(e) if e.is_redo() => return Err(e),
                 Err(_) if how == WeightMap::Duck => weight,
                 Err(e) => return Err(e),
             };

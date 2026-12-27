@@ -736,6 +736,13 @@ impl Interpreter {
             self.stack.push(element);
             return Ok(());
         }
+        if want_ref
+            && matches!(modifier, None | Some("?"))
+            && let Some(element) = self.element_container_call(&target, method_sym, &args)
+        {
+            self.stack.push(element?);
+            return Ok(());
+        }
         crate::vm::vm_render_guards::metarole_render_failure(method, &target)?;
         if super::vm_render_guards::renders_itemized_raku(method, &target)
             && let Some(rendered) = self.raku_repr_with_dispatch(&target)?
@@ -1122,6 +1129,13 @@ impl Interpreter {
         } else {
             target
         };
+        if target.is_package_value()
+            && modifier_idx.is_none()
+            && let Some(answer) = self.hash_type_object_append(&target, method, &args)
+        {
+            self.stack.push(answer?);
+            return Ok(());
+        }
         // HyperSeq/RaceSeq: the methods they declare are their rows
         // (ADR-11276 §9.137); every other method reads the sequence as its
         // `List`, below.
@@ -1387,7 +1401,14 @@ impl Interpreter {
                             "callmethod",
                             "mut-row",
                         );
-                        self.stack.push(result?);
+                        let mut result = result?;
+                        if want_ref
+                            && undefined_element
+                            && let Some(cell) = &receiver_cell
+                        {
+                            result = self.vivified_element(cell, method, &args, result)?;
+                        }
+                        self.stack.push(result);
                         return Ok(());
                     }
                 }
@@ -1628,6 +1649,24 @@ impl Interpreter {
                 crate::opcode::ArgSourceNames::with_natives(names, name.native_args.to_vec());
             self.dispatch.call_arg_sources = Some(std::sync::Arc::new(sources));
         }
+    }
+
+    /// Which arguments of the call site `arg_sources_idx` describes are native
+    /// values, `shift` positions further on. `None` when none is, or when a
+    /// `|EXPR` argument moves the positions.
+    // Cost: O(1) without a native argument, else O(a), a = arguments.
+    pub(super) fn native_call_args(
+        &mut self,
+        code: &CompiledCode,
+        arg_sources_idx: Option<u32>,
+        shift: u32,
+    ) -> Option<std::sync::Arc<crate::opcode::ArgSourceNames>> {
+        arg_sources_idx?;
+        let (sources, has_slip) = self.decode_arg_sources_shared(code, arg_sources_idx)?;
+        if has_slip {
+            return None;
+        }
+        sources.natives_alone(shift).map(std::sync::Arc::new)
     }
 
     /// `Mu.perl` is `self.raku` (ADR-11276 §9.152): the name a `CallMethod` or

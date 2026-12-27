@@ -328,12 +328,28 @@ fn lower_modified(
             other => finish_kept(names, other)?,
         }
     };
-    super::modifier_lower::lower(Modified {
+    let mut modified = crate::ast::parsed::ParsedStmt::Modified(Modified {
         stmt: Box::new(stmt),
         condition,
         loop_,
         body: crate::ast::SrcSpan::NONE,
-    })
+    });
+    // A parsed unit has these blocks' `*%_` written out already.
+    if expression.class == RakuAstClass::Block
+        && super::underscore_bindings::declares_named_only(expression)?
+    {
+        let own = crate::ast::parsed::OuterArgs {
+            hash: true,
+            ..Default::default()
+        };
+        crate::ast::block_slurpies::declare_on_modified(&mut modified, own);
+    }
+    match modified {
+        crate::ast::parsed::ParsedStmt::Modified(modified) => {
+            super::modifier_lower::lower(modified)
+        }
+        other => super::lower_parsed_stmt(names, other),
+    }
 }
 
 /// Lower a signature-literal `:=` through the parser's shared expansion.
@@ -420,6 +436,9 @@ pub(super) fn lower_stmt_kept(names: &NameScope, node: &RakuAstNode) -> Result<S
     }
     if let Some(restored) = super::stub_package::restore(node) {
         return lower_stmt_kept(names, &restored);
+    }
+    if let Some(routine) = super::also_statements::applied_to_routine(node) {
+        return lower_stmt_kept(names, &routine);
     }
     // A feed keeps declarations as operands until compiler lowering. The
     // loose-tail declaration splitter would turn a leftwards sink into an
@@ -574,7 +593,7 @@ pub(super) fn lower_stmt_kept(names: &NameScope, node: &RakuAstNode) -> Result<S
         }
         RakuAstClass::Method if super::proto::is_proto(node) => super::proto::lower(names, node),
         RakuAstClass::Method | RakuAstClass::Submethod
-            if !node.fields.iter().any(|f| f.name == Some("name")) =>
+            if super::routine_source::is_method_literal(node) =>
         {
             Ok(Stmt::Expr(lower_method_literal(names, node)?))
         }
@@ -1230,6 +1249,7 @@ fn lower_term_declaration(names: &NameScope, node: &RakuAstNode) -> Result<Stmt,
                 is_state,
                 is_our,
                 form: crate::ast::parsed::SigillessForm::CallAssign,
+                declared_at: Default::default(),
             },
             &|name| super::shadowed_terms::is_declared_term(names, name),
         );
@@ -1248,6 +1268,7 @@ fn lower_term_declaration(names: &NameScope, node: &RakuAstNode) -> Result<Stmt,
             is_state,
             is_our,
             form,
+            declared_at: Default::default(),
         },
         &|name| super::shadowed_terms::is_declared_term(names, name),
     )
@@ -2265,6 +2286,10 @@ pub(super) fn routine_return_type(
                     custom.push(crate::ast::routine_trait::will_entry(&phase, block));
                     continue;
                 }
+                RakuAstClass::TraitDoes if is_traits.is_some() => {
+                    custom.push(super::routine_traits::lower_does(names, node, t)?);
+                    continue;
+                }
                 // A method's `handles TERM`: `routine_source::retain` keeps it.
                 RakuAstClass::TraitHandles if is_traits.is_some() => continue,
                 _ => return Err(unsupported(node)),
@@ -2491,6 +2516,11 @@ fn lower_parameter(
         // `sub f(Int)`: a parameter of a bare type.
         form = ParamTarget::TypeOnly;
         crate::ast::TYPE_ONLY_PARAM.to_string()
+    } else if named_child(parameter, "sub-signature").is_err() && is_single_argument(parameter) {
+        // The bare `+`.
+        sigilless = true;
+        form = ParamTarget::Anonymous('@');
+        crate::ast::ANON_ARRAY_PARAM.to_string()
     } else if parameter.fields.iter().any(|f| {
         f.name == Some("slurpy")
             && matches!(&f.value, RakuAstFieldValue::Node(v)
@@ -2586,6 +2616,12 @@ fn lower_parameter(
                 def.traits.push(name);
                 continue;
             }
+            if t.class == RakuAstClass::TraitDoes {
+                let (name, role) = super::routine_traits::lower_does(names, owner, t)?;
+                def.trait_args.extend(role.map(|role| (name.clone(), role)));
+                def.traits.push(name);
+                continue;
+            }
             if t.class != RakuAstClass::TraitIs {
                 return Err(unsupported(owner));
             }
@@ -2637,7 +2673,8 @@ fn lower_parameter(
             // `+a` and `|c` are the parser's sigilless slurpies, told apart
             // by `onearg`.
             Some(RakuAstClass::ParameterSlurpySingleArgument) if def.sigilless => {
-                def.slurpy = true;
+                // The parser marks the bare `+` as it marks `+@a`.
+                def.slurpy = has_target;
                 def.onearg = true;
             }
             // `+@a` / `+$a` / `+%a`: the parser marks only `onearg`.
@@ -2771,6 +2808,25 @@ fn lower_parameter(
 /// The name the parser gives an anonymous capture parameter (`|`).
 pub(super) const ANONYMOUS_CAPTURE: &str = "_capture";
 
+/// Whether the sigilless slurpy `pd` has a name of its own (`+a`, `|c`), unlike
+/// a bare `+` or `|`.
+// Cost: O(1).
+pub(super) fn names_term(pd: &ParamDef) -> bool {
+    pd.name != ANONYMOUS_CAPTURE
+        && !matches!(pd.target, ParamTarget::Parens | ParamTarget::Anonymous(_))
+}
+
+/// Whether the node `parameter` has the marker of a single-argument slurpy.
+// Cost: O(f), f = fields.
+fn is_single_argument(parameter: &RakuAstNode) -> bool {
+    parameter.fields.iter().any(|field| {
+        field.name == Some("slurpy")
+            && matches!(&field.value, RakuAstFieldValue::Node(marker)
+                if super::slurpy_marker_class(marker)
+                    == Some(RakuAstClass::ParameterSlurpySingleArgument))
+    })
+}
+
 /// A default positional (required, non-slurpy, untyped) `ParamDef` for `name`.
 pub(super) fn positional_param(name: &str) -> ParamDef {
     ParamDef {
@@ -2832,7 +2888,8 @@ pub(super) fn with_block_scope<T>(
     })
 }
 
-/// A nameless `Method` / `Submethod` -> `parser::anon_method_expr` over its
+/// A `Method` / `Submethod` that is a value (`is_method_literal`) ->
+/// `parser::anon_method_expr` over its
 /// written parameters. A declared invocant is folded into the receiver by the
 /// parser, so a signature naming one stays the boundary.
 // Cost: O(n), n = size of the node.
@@ -2897,6 +2954,9 @@ fn lower_method_literal(names: &NameScope, node: &RakuAstNode) -> Result<Expr, P
         *is_rw = flags.is_rw;
         *is_raw = flags.is_raw;
         *traits = custom_traits.into();
+        if node.fields.iter().any(|f| f.name == Some("name")) {
+            traits.set_routine_name(crate::symbol::Symbol::intern(&call_name_str(node)?));
+        }
     }
     Ok(literal)
 }
@@ -3268,6 +3328,19 @@ fn expression_assign(names: &NameScope, node: &RakuAstNode) -> Result<Option<Exp
         return Ok(None);
     }
     let target = lower_expr(names, left)?;
+    // `sub f { } = 3`, `class C { } = 3`: the declared object is immutable.
+    if let Expr::DoStmt(declaration) = &target
+        && matches!(
+            **declaration,
+            Stmt::SubDecl { .. }
+                | Stmt::ClassDecl { .. }
+                | Stmt::RoleDecl { .. }
+                | Stmt::EnumDecl { .. }
+        )
+    {
+        let source = lower_expr(names, named_child(node, "right")?)?;
+        return Ok(Some(super::literal_assign_ro_expr(target, source)));
+    }
     if matches!(target, Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_))
         || !(super::assign_lower::is_expression_target(&target)
             || super::assign_lower::is_callable_lvalue_target(&target)
@@ -3424,6 +3497,7 @@ fn lower_named_call(names: &NameScope, node: &RakuAstNode) -> Result<Expr, Parse
     // (its argument is evaluated once, in boolean context), not a sub call.
     if matches!(name.as_str(), "not" | "so")
         && args.len() == 1
+        && !matches!(&args[0], Expr::Unary { op, .. } if *op == crate::token_kind::TokenKind::Pipe)
         && !super::declared_routines::is_declared(names, &name)
         && !super::declared_routines::is_user_call(node)
     {
@@ -3553,6 +3627,13 @@ pub(super) fn lower_var_decl_kept(
     }
     if !is_attribute && let Some((stripped, roles)) = super::var_does::split(node)? {
         let declaration = lower_var_decl_plain(names, &stripped)?;
+        if names
+            .unit()
+            .routines
+            .contains(crate::ast::var_does::HANDLER)
+        {
+            return super::var_does::lower_traits(names, node, declaration, &roles);
+        }
         return super::var_does::lower_expansion(names, node, declaration, &roles);
     }
     lower_var_decl_plain(names, node)
@@ -3603,7 +3684,7 @@ fn lower_var_decl_plain(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, P
         None => None,
     };
     let super::decl_traits::LoweredTraits {
-        traits: custom_traits,
+        traits: mut custom_traits,
         dynamic: dynamic_trait,
         dynamic_pos,
         of_type,
@@ -3629,7 +3710,15 @@ fn lower_var_decl_plain(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, P
         sigil.chars().next().unwrap_or('$'),
         &custom_traits,
         &mut type_constraint,
+        false,
     );
+    if !marks.type_quant_hash(
+        sigil.chars().next().unwrap_or('$'),
+        &mut custom_traits,
+        &mut type_constraint,
+    ) {
+        return Err(unsupported(node));
+    }
     let anonymous = node.class == RakuAstClass::VarDeclarationAnonymous;
     let desigil = if anonymous {
         // The parser's names for a bare declared `$` / `@` / `%`.
@@ -4740,6 +4829,9 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
     if let Some(expr) = super::deferred_name::lower(names, node) {
         return expr;
     }
+    if let Some(routine) = super::also_statements::applied_to_routine(node) {
+        return lower_expr(names, &routine);
+    }
     // `1 [+] 2` runs as `1 + 2` (#18504).
     if let Some(peeled) = super::bracketed_infix::peeled(node) {
         return lower_expr(names, &peeled);
@@ -4935,7 +5027,7 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
         // A nameless `Method` / `Submethod` is a method literal; the parser's
         // own builder puts the synthetic receiver back in front.
         RakuAstClass::Method | RakuAstClass::Submethod
-            if !node.fields.iter().any(|f| f.name == Some("name")) =>
+            if super::routine_source::is_method_literal(node) =>
         {
             lower_method_literal(names, node)
         }

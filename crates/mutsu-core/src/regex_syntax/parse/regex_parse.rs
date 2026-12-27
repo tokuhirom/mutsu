@@ -521,61 +521,46 @@ fn validate_regex_parse(pattern: &str) -> Result<(), RuntimeError> {
     }
     if pattern.contains('~')
         && let Some(parsed) = &parsed
-        && contains_bare_tilde(parsed, 0)?
+        && let Some(starts) = bare_tilde(parsed, 0)?
     {
-        return Err(RuntimeError::new(
-            "Unrecognized regex metacharacter ~ (must be quoted to match literally)",
-        ));
+        return Err(match starts {
+            true => make_null_regex_error(),
+            false => make_unrecognized_metachar_error('~'),
+        });
     }
     Ok(())
 }
 
+/// A `~` that joins no goal and atom: whether it starts its branch, where
+/// rakudo misses the branch, and does not know the `~` elsewhere.
 // Cost: O(n), n = tokens in the structurally parsed regex.
-fn contains_bare_tilde(pattern: &RegexPattern, depth: usize) -> Result<bool, RuntimeError> {
+fn bare_tilde(pattern: &RegexPattern, depth: usize) -> Result<Option<bool>, RuntimeError> {
     if depth >= 128 {
         return Err(RuntimeError::new("Regex nesting exceeds validation limit"));
     }
-    for token in &pattern.tokens {
-        if let Some(separator) = &token.separator
-            && contains_bare_tilde(&separator.pattern, depth + 1)?
-        {
-            return Ok(true);
-        }
-        match &token.atom {
-            RegexAtom::TildeMarker => return Ok(true),
+    for (index, token) in pattern.tokens.iter().enumerate() {
+        let inner: &[&RegexPattern] = match &token.atom {
+            RegexAtom::TildeMarker => return Ok(Some(index == 0)),
             RegexAtom::Group(inner)
             | RegexAtom::CaptureGroup(inner)
             | RegexAtom::CaptureIsolatedGroup(inner)
             | RegexAtom::CaptureIsolatedGroupScoped(inner, _)
-            | RegexAtom::Lookaround { pattern: inner, .. } => {
-                if contains_bare_tilde(inner, depth + 1)? {
-                    return Ok(true);
-                }
-            }
-            RegexAtom::QqInterp { fallback, .. } => {
-                if contains_bare_tilde(fallback, depth + 1)? {
-                    return Ok(true);
-                }
-            }
+            | RegexAtom::Lookaround { pattern: inner, .. } => &[inner],
+            RegexAtom::QqInterp { fallback, .. } => &[fallback],
+            RegexAtom::GoalMatch { goal, inner, .. } => &[goal, inner],
             RegexAtom::Alternation(branches)
             | RegexAtom::SequentialAlternation(branches)
-            | RegexAtom::Conjunction(branches) => {
-                for branch in branches {
-                    if contains_bare_tilde(branch, depth + 1)? {
-                        return Ok(true);
-                    }
-                }
+            | RegexAtom::Conjunction(branches) => &branches.iter().collect::<Vec<_>>(),
+            _ => &[],
+        };
+        let separator = token.separator.as_ref().map(|separator| &separator.pattern);
+        for pattern in inner.iter().copied().chain(separator) {
+            if let Some(starts) = bare_tilde(pattern, depth + 1)? {
+                return Ok(Some(starts));
             }
-            RegexAtom::GoalMatch { goal, inner, .. }
-                if contains_bare_tilde(goal, depth + 1)?
-                    || contains_bare_tilde(inner, depth + 1)? =>
-            {
-                return Ok(true);
-            }
-            _ => {}
         }
     }
-    Ok(false)
+    Ok(None)
 }
 
 pub use crate::regex_syntax::skip_opaque_var_ref;

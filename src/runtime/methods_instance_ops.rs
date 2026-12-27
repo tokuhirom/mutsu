@@ -1275,6 +1275,8 @@ impl Interpreter {
                         // `path` method: rakudo's `Distribution::Resource` is not an
                         // `IO::Path` (#16206).
                         && !(cn == "Distribution::Resource" && method == "path")
+                        // The seconds of a moment are no method of it.
+                        && !(method == "value" && matches!(cn.as_str(), "Instant" | "Duration"))
                         && let Some(val) = attributes.as_map().get(method)
                     {
                         // Check for deprecated attribute accessor
@@ -1868,14 +1870,22 @@ impl Interpreter {
                     ValueView::Nil => Ok(Value::NIL),
                     // `Array`/`Hash` answer with their container descriptor's
                     // name: the variable they were declared as, else "element".
-                    ValueView::Hash(data) => Ok(Value::str(
+                    ValueView::Hash(data) if !target.is_immutable_map() => Ok(Value::str(
                         data.descriptor_name.as_deref().unwrap_or("element").to_string(),
                     )),
-                    ValueView::Array(data, _)
-                        if crate::runtime::value_type_name(&target) == "Array" =>
+                    // A shaped array has one descriptor for all its elements.
+                    ValueView::Array(data, kind)
+                        if kind.is_real_array()
+                            && !crate::builtins::method_table::native_array_result::is_native_array(
+                                &target,
+                            ) =>
                     {
+                        let declared = data.descriptor_name.as_deref();
                         Ok(Value::str(
-                            data.descriptor_name.as_deref().unwrap_or("element").to_string(),
+                            declared
+                                .filter(|_| kind != crate::value::ArrayKind::Shaped)
+                                .unwrap_or("element")
+                                .to_string(),
                         ))
                     }
                     // `Code`'s `name` reads an attribute, which a `Code` type
@@ -2113,6 +2123,9 @@ impl Interpreter {
                 if let Some(answer) = self.any_store_method(&target, method, &args) {
                     return answer;
                 }
+                if let Some(err) = super::type_object_refusal::any_method_refusal(&target, method, &args) {
+                    return Err(err);
+                }
                 // A built-in method the receiver has, called with more
                 // positionals than any candidate takes, fails to bind, with
                 // the error rakudo's proto/candidates raise for it.
@@ -2129,6 +2142,13 @@ impl Interpreter {
                             &target, method, &args,
                         )
                     {
+                        return Err(err);
+                    }
+                    if let Some(err) = super::type_object_refusal::core_arity_refusal(
+                        &super::methods_signature_errors::builtin_receiver_type_name(&target),
+                        method,
+                        &args,
+                    ) {
                         return Err(err);
                     }
                     let got = args.iter().filter(|arg| !arg.is_string_pair_value()).count();
@@ -2214,6 +2234,9 @@ impl Interpreter {
                 if let Some(err) = self.type_object_refusal(&target, method, &args).or_else(|| {
                     super::type_object_refusal::promise_class_method_refusal(&target, method)
                 }) {
+                    return Err(err);
+                }
+                if let Some(err) = self.unbound_method_call(&target, method, &args) {
                     return Err(err);
                 }
                 // Rakudo words a `Str` invocant's miss `for string 'abc'`.
@@ -2353,6 +2376,17 @@ impl Interpreter {
         target: Value,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
+        // The type is `Mu:U`: a value is not one.
+        if args.len() > 1
+            || args.first().is_some_and(|arg| {
+                !matches!(arg.view(), ValueView::Junction { .. } | ValueView::Proxy { .. })
+                    && crate::runtime::types::value_is_defined(&arg.deref_container())
+            })
+        {
+            return Err(methods_signature_errors::builtin_method_no_match(
+                &target, "are", args,
+            ));
+        }
         // `.are` walks the invocant's `iterator`, so a class with its own
         // (a `does Positional` linked list) is judged by the elements it
         // yields, not as one item (Functional::LinkedList via ValueClass's
@@ -2366,16 +2400,25 @@ impl Interpreter {
                 if values.is_empty() {
                     return Ok(Value::NIL);
                 }
-                let candidates = self.are_candidate_type_names(&values);
-                for candidate in candidates {
-                    if values
-                        .iter()
-                        .all(|value| self.type_matches_value(&candidate, value))
-                    {
-                        return Ok(Value::package(Symbol::intern(&candidate)));
+                // The first of the types and roles of the first value that
+                // every value is of. `Nil` shares none but `Mu`.
+                let first = values[0].deref_container();
+                let nils = values.iter().filter(|value| value.is_nil()).count();
+                if nils == 0 || nils == values.len() {
+                    for candidate in self.classhow_mro_with_roles(&first, false)? {
+                        let name = match candidate.view() {
+                            ValueView::Package(name) => name.resolve(),
+                            _ => crate::value::what_type_name(&candidate),
+                        };
+                        if values
+                            .iter()
+                            .all(|value| self.type_matches_value(&name, value))
+                        {
+                            return Ok(candidate);
+                        }
                     }
                 }
-                Ok(Value::package(crate::symbol::wk::any()))
+                Ok(Value::package(crate::sym!("Mu")))
             }
             [expected] => {
                 let expected_type = self.are_expected_type_name(expected);
@@ -2408,49 +2451,12 @@ impl Interpreter {
         }
     }
 
-    fn are_candidate_type_names(&mut self, values: &[Value]) -> Vec<String> {
-        let mut names = Vec::new();
-        for value in values {
-            for candidate in self.are_specific_candidate_type_names(value) {
-                if !names.contains(&candidate) {
-                    names.push(candidate);
-                }
-            }
-        }
-        for fallback in ["Dateish", "Real", "Numeric", "Cool", "Any"] {
-            let fallback = fallback.to_string();
-            if !names.contains(&fallback) {
-                names.push(fallback);
-            }
-        }
-        names
-    }
-
-    fn are_specific_candidate_type_names(&mut self, value: &Value) -> Vec<String> {
-        match value.view() {
-            // The `Cool`/`Any`/`Mu` that close the MRO of a value or a type object (as opposed
-            // to being its own type, `Mu.new`) are the LAST resort:
-            // they must not outrank the shared-role fallbacks the caller
-            // appends (`(DateTime.now, Date.today).are` is `Dateish`,
-            // `(Int, Num).are` is `Real`).
-            ValueView::Instance { class_name, .. } | ValueView::Package(class_name) => self
-                .types.class_mro(class_name.as_str())
-                .iter()
-                .enumerate()
-                .filter(|(i, s)| *i == 0 || !matches!(s.as_str(), "Cool" | "Any" | "Mu"))
-                .map(|(_, s)| s.resolve())
-                .collect(),
-            // ADR-0019 E1b: authoritative TypeId classifier owner (was
-            // `value_type_name`) — see `Interpreter::dispatch_owner_name`.
-            _ => vec![self.dispatch_owner_name(value).to_string()],
-        }
-    }
-
     fn are_expected_type_name(&self, value: &Value) -> String {
         match value.view() {
             ValueView::Package(name) => name.resolve(),
             ValueView::Str(name) => name.to_string(),
             ValueView::Instance { class_name, .. } => class_name.resolve(),
+            ValueView::Nil => "Nil".to_string(),
             _ => value.to_string_value(),
         }
     }

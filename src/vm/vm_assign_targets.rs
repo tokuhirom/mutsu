@@ -198,7 +198,17 @@ impl Interpreter {
                     self.store_into_aggregate_lvalue(cell, item)?
                 }
                 ValueView::Hash(_) => self.store_into_aggregate_lvalue(cell, item)?,
-                ValueView::Array(..) | ValueView::Junction { .. } => {
+                // `@a[0, (1, 2)] Z= 5, 6`: a list assignment, which gives the
+                // elements it has no value for their default.
+                ValueView::Array(listed, _) => {
+                    let mut values = crate::runtime::value_to_list_for_receiver(&item);
+                    if values.len() < listed.len() {
+                        values.resize(listed.len(), Value::NIL);
+                    }
+                    self.store_through_targets(cell, &Value::array(values), ThroughStore::Meta)?;
+                    continue;
+                }
+                ValueView::Junction { .. } => {
                     self.store_through_targets(cell, &item, ThroughStore::Meta)?;
                     continue;
                 }
@@ -311,7 +321,13 @@ impl Interpreter {
                 }
                 return Ok(());
             }
-            ValueView::Hash(_) => {
+            ValueView::Hash(entries) => {
+                if store != ThroughStore::Meta
+                    && target.is_immutable_map()
+                    && let Some(held) = entries.values().next()
+                {
+                    return Err(self.assignment_ro_error_for(held.deref_container()));
+                }
                 if let ValueView::Hash(results) = result.descalarize().view() {
                     // Each key of the result is assigned on its own; an entry
                     // of the target it does not name stays.
@@ -324,6 +340,17 @@ impl Interpreter {
                 }
                 self.store_into_aggregate_lvalue(target, result.clone())?;
                 return Ok(());
+            }
+            // The weights of a QuantHash are stored in it, wherever it is held.
+            ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
+                if store != ThroughStore::Meta
+                    && super::vm_hyper_quanthash::quanthash_kind(result.descalarize())
+                        .is_some() =>
+            {
+                if let Some(weight) = super::vm_hyper_quanthash::fixed_weight(target) {
+                    return Err(self.assignment_ro_error_for(weight));
+                }
+                return super::vm_hyper_quanthash::store_all_weights(target, result.descalarize());
             }
             // `(@a | @b) X+= 1` assigns the result to `@a` and to `@b`; a hyper
             // operator has a result for each.
@@ -452,5 +479,9 @@ fn descends_together(held: &Value, result: &Value) -> bool {
                 | ValueView::HyperSeq(_)
                 | ValueView::RaceSeq(_)
         ) | (ValueView::Hash(_), ValueView::Hash(_))
+            | (
+                ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..),
+                ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
+            )
     )
 }

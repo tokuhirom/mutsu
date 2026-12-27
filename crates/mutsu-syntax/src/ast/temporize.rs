@@ -82,7 +82,7 @@ pub fn element_expr(
 /// `temp` / `let` over an operand that is not a container: the operand runs,
 /// then `X::Localizer::NoContainer` is thrown naming the prefix.
 // Cost: O(1), plus the size of the operand (it is moved, not copied).
-fn no_container(operand: Expr, is_temp: bool) -> Stmt {
+pub fn no_container(operand: Expr, is_temp: bool) -> Stmt {
     let localizer = if is_temp { "temp" } else { "let" };
     let error = Expr::MethodCall {
         target: Box::new(Expr::BareWord("X::Localizer::NoContainer".to_string())),
@@ -120,7 +120,10 @@ fn may_answer_container(operand: &Expr) -> bool {
         Expr::SymbolicDeref { .. } | Expr::Ternary { .. } => true,
         // A sigilless variable.
         Expr::BareWord(_) => true,
-        expr => super::call_result::is_container_call(expr),
+        expr => {
+            super::call_result::contextualized_sigil(expr).is_some()
+                || super::call_result::is_container_call(expr)
+        }
     }
 }
 
@@ -252,9 +255,34 @@ fn subscripted_root(operand: &Expr) -> Option<&Expr> {
     }
     let holds_elements = match root {
         Expr::BareWord(name) => name == "self",
-        root => root.container_var_key().is_some() || super::call_result::is_container_call(root),
+        root => {
+            root.container_var_key().is_some()
+                || super::call_result::contextualized_sigil(root).is_some()
+                || super::call_result::is_container_call(root)
+        }
     };
     holds_elements.then_some(root)
+}
+
+/// `@a[$i;$j]` as `@a[$i][$j]`, whose last step the save addresses; any other
+/// operand as it is. (`%h{$a;$b}` answers a list, which is no container.)
+// Cost: O(d), d = dimensions.
+fn dimensions_as_steps(operand: Expr) -> Expr {
+    match operand {
+        Expr::MultiDimIndex {
+            target,
+            dimensions,
+            is_positional: true,
+        } => dimensions
+            .into_iter()
+            .fold(*target, |target, index| Expr::Index {
+                target: Box::new(target),
+                index: Box::new(index),
+                is_positional: true,
+                spelling: Default::default(),
+            }),
+        other => other,
+    }
 }
 
 /// `element` with its root ([`subscripted_root`]) bound to a temporary: the
@@ -296,6 +324,7 @@ pub fn expand(t: Temporized) -> Option<Stmt> {
     };
     let (stmt, name, index) = match target {
         Target::Operand(operand) => {
+            let operand = dimensions_as_steps(operand);
             let Some(root) = subscripted_root(&operand) else {
                 return Some(expand_operand(operand, is_temp, assigned));
             };

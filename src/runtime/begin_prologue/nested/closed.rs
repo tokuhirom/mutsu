@@ -227,6 +227,9 @@ pub(crate) fn begin_body_core_names(
     if mentions.has_begin {
         return refused("a BEGIN of its own");
     }
+    if super::mentions::reads_outer_attribute(body) {
+        return refused("it reads an attribute of the class around it");
+    }
     if changes_other_type {
         return refused(format!(
             "it changes a type the parse did not compose ({})",
@@ -284,6 +287,12 @@ pub(crate) fn begin_body_core_names(
         // `BEGIN` in its place.
         if matches!(kind, NameKind::Regex) && (reach.scope_token)(name) {
             return refused(format!("a regex calls {name}, a token of a scope around it"));
+        }
+        // One of the unit's own is declared in the prologue.
+        if matches!(kind, NameKind::Regex)
+            && (reach.unit_names.token(name) || crate::parser::unit_declares_name(name))
+        {
+            return refused(format!("a regex calls {name}, which the unit declares"));
         }
         if own_subs.contains(name)
             || body_imports.names.contains(name)
@@ -442,6 +451,14 @@ pub(crate) fn begin_body_core_names(
                 None => return refused("it declares a token whose pattern the analysis cannot read"),
             }
         }
+    }
+    // So is what the code of its regex literals calls; the compiled body
+    // lists the variables that code reads already.
+    let literals = super::token_reads::TokenReads::of_literals(body);
+    if !literals.is_without_code() {
+        let mut calls = literals.scan();
+        calls.free.clear();
+        scan.merge(calls);
     }
     // A literal `EVAL` makes the body reflective; what its text reaches is
     // checked by name above, so only the rest of the body must not be.

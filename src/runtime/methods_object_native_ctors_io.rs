@@ -100,6 +100,17 @@ impl Interpreter {
                 ValueView::Pair(_, _) => {}
                 _ if positional_path.is_none() => {
                     Self::unhandled_failure_error(&arg.deref_container())?;
+                    if arg.deref_container().is_nil()
+                        || arg.deref_container().descalarize().is_package_value()
+                        || crate::runtime::refused_argument::has_no_text(&arg.deref_container())
+                    {
+                        return Err(crate::runtime::methods_signature_errors::builtin_type_no_match(
+                            cn_resolved,
+                            false,
+                            "new",
+                            args,
+                        ));
+                    }
                     positional_path = Some(arg.to_string_value());
                 }
                 _ => {
@@ -244,20 +255,75 @@ impl Interpreter {
     ) -> Option<Result<Value, RuntimeError>> {
         let cn = class_name.resolve();
         if cn == "Instant" && method.replace('-', "_") == "from_posix" {
-            let posix = args.first().cloned().unwrap_or_else(|| Value::int(0));
+            let given: Vec<&Value> = args
+                .iter()
+                .filter(|arg| !arg.is_string_pair_value())
+                .collect();
+            // The seconds are read with `floor`, which no undefined value but a
+            // `Cool` that numifies has.
+            if let [posix, ..] = given.as_slice()
+                && let ValueView::Package(name) = posix.deref_container().view()
+            {
+                match name.as_str() {
+                    "Mu" => {
+                        return Some(Err(
+                            super::methods_signature_errors::builtin_method_no_match(
+                                &Value::package(class_name),
+                                "from-posix",
+                                args,
+                            ),
+                        ));
+                    }
+                    "Any" => {
+                        return Some(Err(RuntimeError::meta_method_not_found("floor", "Any")));
+                    }
+                    number @ ("Int" | "Num" | "Rat" | "FatRat") => {
+                        return Some(Err(RuntimeError::parameter_invalid_concreteness(
+                            number, number, "floor", "self", true, true,
+                        )));
+                    }
+                    _ => {}
+                }
+            }
+            let (posix, prefer_leap_second) = match given.as_slice() {
+                [posix] => ((*posix).clone(), false),
+                [posix, prefer]
+                    if matches!(prefer.deref_container().view(), ValueView::Bool(_)) =>
+                {
+                    ((*posix).clone(), prefer.truthy())
+                }
+                _ => {
+                    return Some(Err(
+                        super::methods_signature_errors::builtin_method_no_match(
+                            &Value::package(class_name),
+                            "from-posix",
+                            args,
+                        ),
+                    ));
+                }
+            };
             // `Instant.from-posix("abc")` numifies its argument, so a string
             // that is no number dies with X::Str::Numeric (App::RaCoCo's
             // index reader relies on that to skip a bad timestamp).
             if let Err(err) = crate::runtime::utils::check_str_numeric(&posix) {
                 return Some(Err(err));
             }
+            // What is no `Cool` has no `floor`.
+            if crate::runtime::refused_argument::has_no_text(&posix) || posix.is_quanthash() {
+                let type_name = crate::value::what_type_name(&posix);
+                return Some(Err(RuntimeError::meta_method_not_found("floor", &type_name)));
+            }
+            // The `floor` is read as a native integer, which that of a `Complex`
+            // is not.
+            if crate::runtime::count_argument::reads_as_complex(&posix) {
+                return Some(Err(RuntimeError::new(
+                    "This type cannot unbox to a native integer: P6opaque, Complex",
+                )));
+            }
             let mut attrs = HashMap::new();
             attrs.insert(
                 "value".to_string(),
-                crate::builtins::arith::posix_to_tai(
-                    &posix,
-                    args.get(1).is_some_and(Value::truthy),
-                ),
+                crate::builtins::arith::posix_to_tai(&posix, prefer_leap_second),
             );
             return Some(Ok(Value::make_instance(crate::sym!("Instant"), attrs)));
         }
@@ -355,14 +421,16 @@ pub(crate) fn build_native_proc_async_value(
     args: &[Value],
 ) -> Result<Value, RuntimeError> {
     let mut positional = Vec::new();
-    let mut w_flag = false;
+    let mut w_flag = None;
     let mut enc = Value::str_from("utf-8");
     let mut pty: Option<crate::runtime::proc_pty::PtySize> = None;
     let mut translate_nl = Value::TRUE;
+    let mut arg0 = None;
+    let mut verbatim = Value::FALSE;
     for arg in args {
         match arg.view() {
             ValueView::Pair(key, value) if key == "w" => {
-                w_flag = value.truthy();
+                w_flag = Some(value.truthy());
             }
             ValueView::Pair(key, value) if key == "enc" => {
                 enc = Value::str(value.to_string_value());
@@ -370,13 +438,18 @@ pub(crate) fn build_native_proc_async_value(
             ValueView::Pair(key, value) if key == "translate-nl" => {
                 translate_nl = value.clone();
             }
+            ValueView::Pair(key, value) if key == "arg0" => {
+                arg0 = Some(Value::str(value.to_string_value()));
+            }
+            ValueView::Pair(key, value) if key == "win-verbatim-args" => {
+                verbatim = Value::truth(value.truthy());
+            }
             ValueView::Pair(key, value) if key == "pty" => {
                 pty = proc_async_pty_arg(value)?;
             }
             // Rakudo's signature is `(*@args where .so, *%_)`: EVERY named
             // argument lands in the slurpy `*%_` and is absorbed, whether
-            // or not `Proc::Async` knows it (`:r`, `:in`, `:translate-nl`,
-            // `:win-verbatim-args`, a typo, ...). Only genuine positionals
+            // or not `Proc::Async` knows it (`:r`, `:in`, a typo, ...). Only genuine positionals
             // become the command. Pushing an unrecognised named `Pair` into
             // `cmd` used to make it stringify as an argv element ("r\tTrue"),
             // so `Proc::Async.new(:r, 'echo', 'Raku')` tried to spawn a
@@ -493,9 +566,13 @@ pub(crate) fn build_native_proc_async_value(
         "ready_promise".to_string(),
         Value::promise(SharedPromise::new()),
     );
-    if w_flag {
-        attrs.insert("w".to_string(), Value::TRUE);
+    if let Some(w) = w_flag {
+        attrs.insert("w".to_string(), Value::truth(w));
     }
+    if let Some(name) = arg0 {
+        attrs.insert("arg0".to_string(), name);
+    }
+    attrs.insert("win-verbatim-args".to_string(), verbatim);
     Ok(Value::make_instance(class_name, attrs))
 }
 

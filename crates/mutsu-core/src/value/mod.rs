@@ -896,7 +896,7 @@ pub fn current_time_secs_f64() -> f64 {
 
 pub use display::is_core_metamodel_name;
 pub use display::with_quanthash_render_guard;
-pub use display::{format_complex, wordcase_segments, wordcase_with};
+pub use display::{format_complex, format_num, wordcase_segments, wordcase_with};
 pub use display::{is_internal_anon_type_name, is_nameless_anon_type_name};
 pub use display::{my_package_stub_name, user_facing_type_name};
 pub use enum_display::{
@@ -1489,6 +1489,16 @@ impl ContainerCell {
         self.store_readonly_code(code);
     }
 
+    /// Decide a cell that nobody decided for writable. Only a check that found
+    /// a read-only mark on the variable's name asks for this, so it does not
+    /// turn on [`readonly_binding_cells_possible`].
+    // Cost: O(1).
+    pub fn decide_writable_if_undecided(&self) {
+        if self.binding_decision().is_none() {
+            self.store_readonly_code(DECIDED_WRITABLE);
+        }
+    }
+
     /// Store the readonly code (see `meta`).
     // Cost: O(1) expected.
     fn store_readonly_code(&self, code: u8) {
@@ -1798,6 +1808,24 @@ pub fn is_container_frozen(cell: &crate::gc::Gc<crate::value::ContainerCell>) ->
     cell.meta.bits() & cell_meta::FROZEN != 0
 }
 
+/// What a copy of the owner of `held` holds in its place: for a container, a
+/// new one of the same type with the same value. A frozen container and the
+/// weight of a quant hash are no `Scalar` of the owner's and stay shared.
+// Cost: O(1).
+pub fn container_for_copy(held: &Value) -> Value {
+    let ValueView::ContainerRef(cell) = held.view() else {
+        return held.clone();
+    };
+    if is_container_frozen(&cell) || quanthash_weight_ref(&cell).is_some() {
+        return held.clone();
+    }
+    let copy = crate::gc::Gc::new(ContainerCell::new(held.deref_container()));
+    if let Some(constraint) = cell.constraint_arc() {
+        copy.set_constraint((*constraint).clone());
+    }
+    Value::ContainerRef(copy)
+}
+
 /// Build a fresh read-only (frozen) `ContainerRef` holding `value`, optionally
 /// carrying an `of`-type constraint. Backs `Pair.freeze`.
 pub fn make_frozen_container(value: Value, constraint: Option<&str>) -> Value {
@@ -2022,6 +2050,9 @@ pub struct SubData {
     /// of the registration it stands for: its [`Self::id`] says nothing, and
     /// `===` goes by the declaration's name.
     pub is_rebuilt: bool,
+    /// The label of the loop that calls this block: `.map(&block, :label(L))`
+    /// takes the `next`, `last` and `redo` of `L` its block raises.
+    pub loop_label: Option<Symbol>,
     /// When true, this sub has an explicit empty signature `()` and should reject any arguments.
     pub empty_sig: bool,
     /// When true, this sub is a bare block `{ ... }` (not a pointy block or named sub).
@@ -4132,6 +4163,9 @@ pub enum PipeAdaptor {
     Distinct(Box<DistinctState>),
     /// `.pairup`: a `Pair` as it is, any other element with the next one.
     Pairup,
+    /// The source's elements, after which the reader gets this exception
+    /// (`7.polymod(3, 0)`).
+    Fails { exception: Value },
     /// `.produce(&op)`: running fold, emitting every intermediate value.
     Produce { op: Value, acc: Option<Value> },
     /// `.toggle(*@conditions, :$off)`: `tests` holds the conditions, read as

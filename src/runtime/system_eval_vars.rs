@@ -56,10 +56,7 @@ impl Interpreter {
             attrs.insert("placeholder".to_string(), Value::str(ph.clone()));
             attrs.insert(
                 "message".to_string(),
-                Value::str(format!(
-                    "Placeholder variable '{ph}' may not be used here because the \
-                     surrounding block does not take a signature."
-                )),
+                Value::str(crate::ast::stray_placeholders::signatureless_block_message(&ph)),
             );
             return Err(RuntimeError::typed("X::Placeholder::Block", attrs));
         }
@@ -145,6 +142,56 @@ impl Interpreter {
         Err(err)
     }
 
+    /// `failure`, which ended the parse of the unit `source`, or the variable
+    /// that `check` finds undeclared in the statements ahead of it: rakudo
+    /// judges a variable as it reads it (#25116).
+    // Cost: O(n + s), n = size of the statements, s = length of `source`.
+    pub(crate) fn undeclared_ahead_of_failure(
+        &self,
+        failure: RuntimeError,
+        source: &str,
+        check: impl Fn(&Self, &[Stmt]) -> Result<(), RuntimeError>,
+    ) -> RuntimeError {
+        let mut finished = crate::parser::unit_prefix::take();
+        let whole_unit = finished.whole_unit;
+        let open = finished.with_open_blocks(source);
+        let Err(undeclared) = check(self, &finished.into_checked_form()) else {
+            return open
+                .and_then(|open| check(self, &open.into_checked_form()).err())
+                .map(|undeclared| place_undeclared_variable(undeclared, Some(source)))
+                .unwrap_or(failure);
+        };
+        // rakudo finds an undeclared term that a signature literal binds when
+        // it runs, which the unit does not.
+        if undeclared.exception.is_none() {
+            return failure;
+        }
+        let undeclared = place_undeclared_variable(undeclared, Some(source));
+        let char_at = |err: &RuntimeError| {
+            err.parse_pos().or_else(|| {
+                let start = super::type_name_place::line_offset(source, err.line()?);
+                Some(source[..start].chars().count() + err.column()?.saturating_sub(1))
+            })
+        };
+        // rakudo reports most errors of the checks of a whole unit at its end,
+        // but a name declared twice and a stray `whenever` as it reads them. One
+        // at the start of the unit is about the whole of it.
+        let class = match failure.exception.as_deref().map(Value::view) {
+            Some(ValueView::Instance { class_name, .. }) => class_name.as_str(),
+            _ => "",
+        };
+        let at_once = !whole_unit
+            || matches!(class, "X::Redeclaration" | "X::Comp::WheneverOutOfScope");
+        let ahead = match (char_at(&failure), char_at(&undeclared)) {
+            (Some(failed), Some(used)) => {
+                failed < used && source.chars().take(failed).any(|c| !c.is_whitespace())
+            }
+            _ => whole_unit && failure.line() <= undeclared.line(),
+        };
+        let failed_first = at_once && ahead;
+        if failed_first { failure } else { undeclared }
+    }
+
     /// Reject a `:=` whose target is a lexical of the scope around the
     /// `EVAL` (`my $x; EVAL q[$x := 5]`), as rakudo does while compiling the
     /// `EVAL`: `X::Bind`, "Cannot use bind operator with this left-hand side".
@@ -193,6 +240,13 @@ fn undeclared_var_error(
 ) -> RuntimeError {
     if sigil == super::eval_var_scan::CALL_BEFORE_ASSIGNMENT {
         return crate::parser::infix_after_routine_error("=", line).into();
+    }
+    if sigil == super::eval_var_scan::UNBOUND_TERM {
+        let mut err = RuntimeError::new(format!(
+            "Lexical with name '{var_name}' does not exist in this frame"
+        ));
+        err.set_line(usize::try_from(line).ok().filter(|line| *line > 0));
+        return err;
     }
     // A placeholder whose plain name its block has used before it.
     if let Some(plain) = var_name.strip_prefix(['^', ':']) {
@@ -261,8 +315,28 @@ pub(crate) fn place_undeclared_variable(
         let (sigil, name) = symbol.split_at_checked(1)?;
         first_use(source, &[sigil, "::", name].concat())
     };
+    // `::?CLASS` reads `$?CLASS`; outside a class it is a symbol of its own.
+    if used.is_none()
+        && let Some(name) = symbol.strip_prefix("$?")
+        && let written = format!("::?{name}")
+        && let Some(at) = first_use(&source[from..], &written)
+    {
+        return no_such_symbol_error(&written, source, from + at);
+    }
     let Some(at) = used.or_else(|| first_use(source, &symbol)).or_else(qualified) else {
         return err;
+    };
+    place_error(&mut err, source, at);
+    err
+}
+
+/// Make `err` a compile-time error at the byte offset `at` of `source`: the
+/// line and the excerpt around `<HERE>`.
+// Cost: O(s), s = length of `source`.
+pub(crate) fn place_error(err: &mut RuntimeError, source: &str, at: usize) {
+    let Some(ValueView::Instance { attributes, .. }) = err.exception.as_deref().map(Value::view)
+    else {
+        return;
     };
     let line = 1 + source[..at].matches('\n').count();
     let at = super::undeclared_place::shown(source, at);
@@ -284,6 +358,20 @@ pub(crate) fn place_undeclared_variable(
         err.set_echo_position(shown, column);
     }
     err.set_parse_pos(pos);
+}
+
+/// The `X::NoSuchSymbol` of the term `symbol` (`::?CLASS`) at the byte offset
+/// `at` of `source`.
+// Cost: O(s), s = length of `source`.
+fn no_such_symbol_error(symbol: &str, source: &str, at: usize) -> RuntimeError {
+    let mut attrs = ValueMap::default();
+    attrs.insert("symbol".to_string(), Value::str(symbol.to_string()));
+    attrs.insert(
+        "message".to_string(),
+        Value::str(format!("No such symbol '{symbol}'")),
+    );
+    let mut err = RuntimeError::typed("X::NoSuchSymbol", attrs);
+    place_error(&mut err, source, at);
     err
 }
 

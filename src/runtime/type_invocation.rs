@@ -64,6 +64,15 @@ fn wrong_answer_hint(method: &str, answer: &Value) -> String {
     format!("method {method} returned {kind} {ty}")
 }
 
+/// The refusal to coerce the type object `source` into an Int, for the types
+/// whose `Int` needs a value.
+// Cost: O(1).
+pub(super) fn no_int_of_type_object(source: &str) -> Option<RuntimeError> {
+    matches!(source, "Str" | "Num" | "Rat" | "FatRat" | "Complex").then(|| {
+        RuntimeError::new(format!("Cannot create an Int from a '{source}' type object"))
+    })
+}
+
 /// The refusal to call the type `name` without an argument to coerce.
 // Cost: O(|name|).
 fn no_call_me(name: &str) -> RuntimeError {
@@ -273,11 +282,7 @@ impl Interpreter {
         let source = source.as_str();
         match name {
             "Hash" => Some(Ok(Value::hash(ValueMap::default()))),
-            "Int" if matches!(source, "Str" | "Num" | "Rat" | "FatRat" | "Complex") => {
-                Some(Err(RuntimeError::new(format!(
-                    "Cannot create an Int from a '{source}' type object"
-                ))))
-            }
+            "Int" => no_int_of_type_object(source).map(Err),
             "Uni" => Some(Err(RuntimeError::new(format!(
                 "Cannot unbox a type object ({source}) to int."
             )))),
@@ -321,9 +326,14 @@ impl Interpreter {
             return Ok(coercee);
         }
         // `subset P of Int:D` coerces as `Int` does.
-        let base = crate::type_smiley::strip_type_smiley(base);
-        let (method, coerced) = if self.type_matches_value(base, &coercee) {
-            (base.to_string(), coercee.clone())
+        let base = match crate::type_smiley::strip_type_smiley(base) {
+            // Itself a subset of `Int`.
+            "UInt" => "Int",
+            base => base,
+        };
+        let own_kind = self.type_matches_value(base, &coercee);
+        let (method, coerced) = if own_kind && base.contains('[') {
+            ("new".to_string(), coercee.clone())
         } else if base.contains('[') {
             // A parameterized refinee (`subset Names of Array[Name]`)
             // has no method of its own name to call: it coerces as
@@ -377,7 +387,7 @@ impl Interpreter {
             if !declared {
                 continue;
             }
-            match self.call_method_with_values(
+            match self.try_compiled_method_or_interpret(
                 Value::package(Symbol::intern(name)),
                 method,
                 vec![coercee.clone()],

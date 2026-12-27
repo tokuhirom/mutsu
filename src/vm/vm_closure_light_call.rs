@@ -321,6 +321,16 @@ impl Interpreter {
             return None;
         }
         let kinds = crate::vm::vm_call_helpers::stack_arg_kinds(code, arg_sources_idx);
+        // A body that only computes on machine integers needs no frame.
+        #[cfg(feature = "jit")]
+        if !kinds.named
+            && !matches!(cc.jit.leaf.int.get(), Some(None))
+            && let Some(value) =
+                self.try_int_leaf_closure(&data, &cc, shape, (&self.stack[start..end], kinds.slip))
+        {
+            self.stack.truncate(keep);
+            return Some(Ok(value));
+        }
         let param_syms = data.param_name_syms();
         let fill = param_syms.light_fill_params.as_ref();
         if kinds.named && (fill.is_none() || kinds.slip) {
@@ -1101,6 +1111,26 @@ impl Interpreter {
         self.check_light_return(data, cc, admitted.returns && !failed, result)
     }
 
+    /// The value that the block `cc` answers whatever its native return type
+    /// makes of it: `-> --> int { True }` checks the value and answers `True`,
+    /// where a routine unboxes it. `None` for a routine, or another type.
+    // Cost: O(1).
+    pub(super) fn kept_by_block(
+        cc: &CompiledCode,
+        spec: Option<&str>,
+        result: &Result<Value, RuntimeError>,
+    ) -> Option<Value> {
+        match result {
+            Ok(value)
+                if !cc.is_routine
+                    && spec.is_some_and(crate::runtime::box_native::is_native_return_type) =>
+            {
+                Some(value.clone())
+            }
+            _ => None,
+        }
+    }
+
     /// The return spec `closure_light_admits` let through, checked as the
     /// untyped entry's finalizer checks it, once the caller's state is back.
     // Cost: O(1) without a spec (`returns` false); else an env probe and the
@@ -1119,9 +1149,10 @@ impl Interpreter {
         match data.env.get_sym(crate::symbol::well_known::return_type()) {
             Some(spec) => match self.light_return_spec(spec) {
                 Some(spec) => {
+                    let kept = Self::kept_by_block(cc, Some(spec), &result);
                     let finished = self.finalize_return_with_known_spec(result, spec, false, None);
                     if !cc.is_routine {
-                        return finished;
+                        return finished.map(|value| kept.unwrap_or(value));
                     }
                     self.with_returning_frame(finished, || {
                         super::vm_return_check_frame::ReturningRoutine::of_closure(data, cc)

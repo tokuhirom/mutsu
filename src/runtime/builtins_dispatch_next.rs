@@ -127,7 +127,11 @@ impl Interpreter {
                 Ok(Value::TRUE)
             }
             // A method that overrides nothing has no candidate to drop.
-            None if !self.types.method_class_stack.is_empty() => Ok(Value::TRUE),
+            None if !self.types.method_class_stack.is_empty()
+                || self.in_empty_dispatcher() =>
+            {
+                Ok(Value::TRUE)
+            }
             None => Err(no_dispatcher_error("lastcall")),
         }
     }
@@ -424,22 +428,16 @@ impl Interpreter {
             // `Cool.Real` is `self.Numeric.Real`.
             let number = self.call_method_with_values(target.clone(), "Numeric", Vec::new())?;
             self.call_method_with_values(number, method, Vec::new())
-        } else if method == "Numeric" && self.types.value_is_exception_instance(target) {
-            // `Exception.Numeric` is the number its text reads as.
+        } else if method == "Numeric"
+            && matches!(target.view(), ValueView::Instance { .. })
+            && self.type_matches_value("X::AdHoc", target)
+        {
+            // `X::AdHoc.Numeric` is the number of what `die` was given; no
+            // other exception has one.
             let text = self.call_method_with_values(target.clone(), "Str", Vec::new())?;
             self.call_method_with_values(text, method, Vec::new())
         } else if matches!(method, "Numeric" | "Int" | "Real")
-            && matches!(
-                target.view(),
-                ValueView::Instance { .. }
-                    | ValueView::Pair(..)
-                    | ValueView::ValuePair(..)
-                    | ValueView::Sub(_)
-                    | ValueView::WeakSub(_)
-                    | ValueView::Routine { .. }
-                    | ValueView::Whatever
-                    | ValueView::HyperWhatever
-            )
+            && crate::runtime::types::value_is_defined(target)
         {
             let type_name = match target.view() {
                 ValueView::Instance { class_name, .. } => class_name.resolve().to_string(),
@@ -1274,7 +1272,7 @@ impl Interpreter {
                     };
                     // An exception's `callsame` from a user `gist`/`Str`
                     // reaches `Exception`'s, not `Mu`'s (#21255).
-                    let exception_text = if args.is_empty()
+                    let own_text = if args.is_empty()
                         && matches!(name.as_str(), "gist" | "Str" | "Stringy")
                     {
                         self.exception_default_render(&invocant, &name, false)
@@ -1284,8 +1282,12 @@ impl Interpreter {
                     // The deferral passed its Seqs on unread; the native base
                     // is the callee that reads them.
                     self.reify_native_method_seq_args(&invocant, Symbol::intern(&name), &args)?;
+                    // `Any`'s list methods read the `iterator` or `list` the
+                    // class declares.
+                    let own_answer =
+                        own_text.or_else(|| self.own_iteration_base(&invocant, &name, &args));
                     let bridge = match base {
-                        _ if exception_text.is_some() => exception_text,
+                        _ if own_answer.is_some() => own_answer,
                         NativeBase::GrammarParse => {
                             self.native_grammar_parse_base(&invocant, &name, &args)
                         }
@@ -2031,6 +2033,14 @@ impl Interpreter {
             }
             return Ok(Value::NIL);
         }
+        // A named method called as a function (`$m($obj)`) that no class declares
+        // under its name has nothing to defer to.
+        if self.in_empty_dispatcher() {
+            if tail_call {
+                return Err(RuntimeError::return_signal(Value::NIL));
+            }
+            return Ok(Value::NIL);
+        }
         // Not in any dispatch context
         Err(no_dispatcher_error(func_name))
     }
@@ -2222,7 +2232,7 @@ impl Interpreter {
         }
         if innermost != Some(DispatchFrameKind::Multi) {
             // A method that overrides nothing, as in `dispatch_next_candidate`.
-            if !self.types.method_class_stack.is_empty() {
+            if !self.types.method_class_stack.is_empty() || self.in_empty_dispatcher() {
                 return Ok(Value::NIL);
             }
             return Err(no_dispatcher_error("nextcallee"));
@@ -2476,9 +2486,8 @@ impl crate::runtime::type_state::TypeState {
     /// When a user BUILDALL/POPULATE/clone method (typically installed by a
     /// custom HOW's `add_method` — OO::Monitors) exhausts the user MRO via
     /// `callsame`/`nextsame`, provide the NATIVE Mu base behavior as the final
-    /// candidate: the already-built instance for BUILDALL/POPULATE (mutsu's
-    /// native build ran before the user hook — see `run_user_buildall_hook`),
-    /// and the native attribute-copying clone for `clone`.
+    /// candidate: the native build into the allocated object for
+    /// BUILDALL/POPULATE, and the native attribute-copying clone for `clone`.
     ///
     /// `new` is the same shape and by far the most common one: `Mu.new
     /// (*%attrinit)` is always the final candidate of a user `method new`'s

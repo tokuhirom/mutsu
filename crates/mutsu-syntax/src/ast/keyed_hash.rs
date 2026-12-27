@@ -25,15 +25,33 @@ pub fn join(value_type: Option<&str>, key_type: &str) -> String {
 
 /// The type constraint an `is Hash[V]` / `is Hash[V, K]` trait gives a `%`
 /// variable: `my %h is Hash[Int, Str]` declares what `my Int %h{Str}` does.
+/// A third argument, the default, is no part of it.
 /// `None` for any other trait.
 // Cost: O(n), n = length of the trait name.
 pub fn from_is_trait(trait_name: &str) -> Option<String> {
     let args = trait_name.strip_prefix("Hash[")?.strip_suffix(']')?;
     match split_top_level_commas(args)[..] {
         [value] if !value.trim().is_empty() => Some(value.trim().to_string()),
-        [value, key] => Some(join(Some(value.trim()), key.trim())),
+        [value, key] | [value, key, _] => Some(join(Some(value.trim()), key.trim())),
         _ => None,
     }
+}
+
+/// A parameterized type's name and its last list of arguments:
+/// `SetHash[Int][Str]` is `SetHash[Int]` with `Str`.
+// Cost: O(n), n = length of the name.
+pub fn split_last_arguments(type_name: &str) -> Option<(&str, &str)> {
+    let inner = type_name.strip_suffix(']')?;
+    let mut depth = 0usize;
+    for (at, c) in inner.char_indices().rev() {
+        match c {
+            ']' => depth += 1,
+            '[' if depth == 0 => return Some((&inner[..at], &inner[at + 1..])),
+            '[' => depth -= 1,
+            _ => {}
+        }
+    }
+    None
 }
 
 /// A parameterized type's name as `.^name` spells it, with nothing after the

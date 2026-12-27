@@ -3,6 +3,12 @@ use crate::meta_ns::MetaNs;
 use crate::symbol::Symbol;
 
 impl Interpreter {
+    /// Whether `value` is an immutable `Map`.
+    // Cost: O(1).
+    pub(crate) fn is_map(value: &Value) -> bool {
+        matches!(value.view(), ValueView::Hash(map) if map.declared_type.as_deref() == Some("Map"))
+    }
+
     /// Apply a native array mutator to the value wrapped by a native `Mixin`.
     /// The mixin stores its inner value behind an `Arc`, so dispatching through
     /// the name-keyed mutable-call path would lose the receiver when there is
@@ -500,13 +506,9 @@ impl Interpreter {
             // `Callable` type object of an unsupplied `&cb?`) is ever bound
             // as a callable, so the candidate's parameter list is read only
             // then (a CArray's `TValue` is a type: nothing to look up).
-            let any_callable_value = role_param_bindings.iter().any(|(_, value)| {
-                match value.view() {
-                    ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. } => true,
-                    ValueView::Package(pkg) => pkg == crate::sym!("Callable"),
-                    _ => false,
-                }
-            });
+            let any_callable_value = role_param_bindings
+                .iter()
+                .any(|(_, value)| super::types::binds_as_code_variable(value));
             let callable_role_params: rustc_hash::FxHashSet<String> = if !any_callable_value {
                 Default::default()
             } else {
@@ -547,12 +549,7 @@ impl Interpreter {
                 // leaves the bare name absent; role parameters are injected
                 // directly at dispatch time, so keep the same contract here.
                 let is_callable = callable_role_params.contains(name)
-                    && match value.view() {
-                        ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. } => true,
-                        // An unsupplied `&cb?` is the `Callable` type object.
-                        ValueView::Package(pkg) => pkg == crate::sym!("Callable"),
-                        _ => false,
-                    };
+                    && super::types::binds_as_code_variable(value);
                 saved_role_params.push((name.clone(), self.env.get(name).cloned()));
                 if is_callable {
                     self.env.remove(name);
@@ -844,10 +841,7 @@ impl Interpreter {
                 });
                 for (name, value) in &role_param_bindings {
                     let is_callable = callable_role_params.contains(name)
-                        && matches!(
-                            value.view(),
-                            ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. }
-                        );
+                        && super::types::binds_as_code_variable(value);
                     if is_callable && !name.starts_with('&') {
                         method_role_bindings.push((format!("&{name}"), value.clone()));
                     } else {
@@ -1062,7 +1056,6 @@ impl Interpreter {
                         dispatch_token,
                         arg_sources: None,
                         in_wrapper: false,
-                        lazy_tail: None,
                         exhausted_falls_through: base_remaining_empty,
                     });
             }
@@ -1231,6 +1224,29 @@ impl Interpreter {
                     .map(|name| Value::str(format!("({})", name.to_string_value()))),
             );
         }
+        // A `Map` names the role too (`Map+{R}.new((:a(1)))`).
+        if method == "raku"
+            && args.is_empty()
+            && Self::is_map(inner.as_ref())
+            && let Some(suffix) = crate::value::role_mixin_suffix(mixins)
+        {
+            let rendered = self.call_method_with_values(inner.as_ref().clone(), "raku", vec![]);
+            return Some(rendered.map(|text| {
+                let text = text.to_string_value();
+                match text.strip_prefix("Map") {
+                    Some(rest) => Value::str(format!("Map{suffix}{rest}")),
+                    None => Value::str(text),
+                }
+            }));
+        }
+        // So does a `Capture`, written with its attributes.
+        if method == "raku"
+            && args.is_empty()
+            && let Some(suffix) = crate::value::role_mixin_suffix(mixins)
+            && let Some(rendered) = self.mixed_capture_repr(inner.as_ref(), &suffix)
+        {
+            return Some(rendered);
+        }
         // What `.WHY` answers without documentation.
         if method == "gist"
             && args.is_empty()
@@ -1255,7 +1271,12 @@ impl Interpreter {
             && args.is_empty()
             && crate::value::types::allomorph_type_name(inner, mixins).is_none()
             && crate::builtins::method_table::gist_str::raku_of_str(inner.as_ref(), "").is_some()
-            && let Some(str_result) = self.dispatch_mixin_method_call(target, "Str", vec![])
+            && let Some(str_result) = self
+                .dispatch_mixin_method_call(target, "Str", vec![])
+                .or_else(|| {
+                    matches!(inner.view(), ValueView::Rat(..))
+                        .then(|| Ok(Value::str(inner.to_string_value())))
+                })
         {
             return Some(str_result.map(|text| {
                 let text = text.to_string_value();

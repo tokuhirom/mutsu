@@ -10,6 +10,7 @@
 //! - `arith`:        additive, multiplicative, power expression parsers
 
 mod arith;
+mod autoincrement_chain;
 mod hyper_concat;
 mod hyper_spelling;
 mod infix_term;
@@ -23,6 +24,7 @@ pub(super) use arith::{
 };
 pub(super) use hyper_concat::concat_expr;
 pub use hyper_concat::hyper_assignment_after;
+pub(super) use hyper_concat::loose_hyper_tail;
 pub(in crate::parser) use infix_term::parse_infix_term_op;
 pub(super) use infix_term::{InfixTermOp, infix_term_call};
 pub(super) use meta_bracket::{
@@ -31,8 +33,9 @@ pub(super) use meta_bracket::{
     parse_bracket_hyper_op, parse_bracket_infix_op, parse_meta_op,
 };
 pub use meta_bracket::{
-    cannot_meta_because, op_str_to_token_kind as infix_spelling_to_token,
-    parse_meta_op as parse_meta_op_spelling, strip_sequence_op,
+    cannot_meta_because, declared_infix_word_at, is_known_infix,
+    op_str_to_token_kind as infix_spelling_to_token, parse_meta_op as parse_meta_op_spelling,
+    strip_sequence_op,
 };
 pub(in crate::parser) use meta_bracket::{
     is_looser_than_assignment, parse_bracket_infix_op as bracket_infix_at,

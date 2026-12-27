@@ -45,7 +45,8 @@ impl Compiler {
         if item {
             self.code.emit(OpCode::Itemize);
         }
-        self.code.emit(OpCode::FlattenSlurpy);
+        let bare = self.is_bare_source(source);
+        self.code.emit(OpCode::FlattenSlurpy { bare });
         self.emit_rebind_args();
     }
 
@@ -466,6 +467,7 @@ impl Compiler {
         // binder BINDS the condition, so `if $x -> $t is rw { $t = 5 }` writes
         // `$x` (#20932). A copy would hand the binder a fresh container.
         if crate::rakuast::if_branch::is_if_bind_arg_tmp(&bare_name) {
+            self.note_hidden_arg(&bare_name, cond);
             let bind_decl = crate::ast::bind_decl::expand(Stmt::VarDecl {
                 marks: Default::default(),
                 anonymous: false,
@@ -558,17 +560,15 @@ impl Compiler {
         } else {
             source.clone()
         };
+        let mut decl = Self::plain_var_decl(name.clone(), source);
+        if let Stmt::VarDecl { marks, .. } = &mut decl {
+            marks.pointy_param = true;
+        }
         if name.starts_with('&') {
-            let mut decl = Self::plain_var_decl(name.clone(), source);
-            if let Stmt::VarDecl { marks, .. } = &mut decl {
-                marks.pointy_param = true;
-            }
             self.compile_stmt(&decl);
             return;
         }
-        self.compile_stmt(&crate::ast::var_marks::with_bound_mark(
-            Self::plain_var_decl(name.clone(), source),
-        ));
+        self.compile_stmt(&crate::ast::var_marks::with_bound_mark(decl));
     }
 
     /// A `my NAME = EXPR;` declaration with no traits/constraints.
@@ -1166,7 +1166,7 @@ impl Compiler {
     fn compile_resolved_branch_body(&mut self, stmts: &[Stmt], is_statement_modifier: bool) {
         if stmts.len() == 1 && matches!(stmts[0], Stmt::If { .. }) {
             self.compile_stmt(&stmts[0]);
-        } else if Self::has_block_leave_worthy_phasers(stmts) {
+        } else if Self::given_body_needs_phaser_scope(stmts) {
             // Mirrors the ordinary `Stmt::If` arm's own check (`stmt.rs`): a
             // branch with ENTER/LEAVE/KEEP/UNDO phasers is a real block
             // scope whose LEAVE must fire when the branch exits, even though
@@ -1174,7 +1174,7 @@ impl Compiler {
             // LEAVE ... }`, ADR-0006 §2.2) skips the jump/condition
             // evaluation around it. This doc comment used to just say
             // "mirrors" the ordinary arm without actually doing so for this
-            // one case. Deliberately `has_block_leave_worthy_phasers`, not
+            // one case. Deliberately `given_body_needs_phaser_scope`, not
             // `has_block_enter_leave_phasers` — see that function's doc.
             self.compile_phaser_branch(stmts, PhaserBlockResult::Discard);
         } else {
@@ -1650,18 +1650,16 @@ impl Compiler {
         // value (`my $x := 3`) needs the scope: it is readonly by name, for
         // whatever reads that name.
         let is_block = std::mem::take(&mut self.next_try_is_block) || traps;
-        let binds_value = !super::require_stubs::is_prefix_try_body(body)
-            && super::body_scans::marks_readonly(body);
         // A `my $*x` is found by name, by whatever the program calls next.
-        let declares_dynamic = !super::require_stubs::is_prefix_try_body(body)
-            && super::body_scans::declares_dynamic_local(body);
         // So does one that hides an enclosing variable: a loop around the
         // block would take it for a declaration of its own body (#23440).
         // The phaser scope around a region that hands its scope over does this.
+        // A statement-prefix `try STMT` opens no scope.
         let own_scope = (is_block
             && !hands_over_scope
-            && (binds_value
-                || declares_dynamic
+            && !super::require_stubs::is_prefix_try_body(body)
+            && (super::body_scans::marks_readonly(body)
+                || super::body_scans::declares_dynamic_local(body)
                 || Self::try_body_binds_lexical_types(body)
                 || self.body_hides_enclosing_variable(body)))
         .then(|| {

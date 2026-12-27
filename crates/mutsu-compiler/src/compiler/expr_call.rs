@@ -975,6 +975,21 @@ impl Compiler {
             ));
             return;
         }
+        // `($p, $q)».v = 5, 6`: the attributes are assigned one by one.
+        if let Some(crate::lvalue_call::LvalueCall::AssignCallable(call)) =
+            crate::lvalue_call::classify(name.as_str(), args)
+            && matches!(call.callable.peel_parens(), Expr::HyperMethodCall { .. })
+            && let Some(cells) =
+                self.core_list_cells(call.callable, super::list_item_cells::containers_source)
+        {
+            let mut args = args.to_vec();
+            args[0] = cells;
+            return self.compile_expr(&Expr::Call {
+                name: *name,
+                args,
+                listop: Default::default(),
+            });
+        }
         // (state $x) = expr  /  (state @x) = expr  /  (state %x) = expr
         // The parser emits __mutsu_assign_callable_lvalue(DoStmt(VarDecl{..}), [], rhs).
         // We compile this as: declare the state var, then unconditionally assign the RHS.
@@ -2025,9 +2040,13 @@ impl Compiler {
                 } else if vname.starts_with('@') || vname.starts_with('%') {
                     let name_idx = self.variable_name_constant(&vname);
                     self.code.emit(OpCode::UndefineAggregate(name_idx));
+                } else if vname == "_" {
+                    // A loop's topic is the element's own container, which
+                    // the block binds as an argument (#25198).
+                    self.compile_expr(&super::undefine_target::undefine_call(&args[0]));
                 } else {
-                    self.code.emit(OpCode::LoadNil);
-                    self.emit_assign_local_or_name(&vname);
+                    let undefined = super::undefine_target::undefine_variable(&args[0], &vname);
+                    self.compile_expr(&undefined);
                 }
             } else if matches!(&args[0], Expr::Index { target, .. } if matches!(**target, Expr::HashVar(_) | Expr::ArrayVar(_) | Expr::Var(_)))
             {
@@ -2041,7 +2060,11 @@ impl Compiler {
                 {
                     let assign_expr = Expr::IndexAssign {
                         target: target.clone(),
-                        index: index.clone(),
+                        index: Box::new(crate::rakuast::compound::settled_star(
+                            target,
+                            (**index).clone(),
+                            *is_positional,
+                        )),
                         value: Box::new(Expr::Literal(crate::ast::Literal::NIL)),
                         is_positional: *is_positional,
                         spelling: Default::default(),

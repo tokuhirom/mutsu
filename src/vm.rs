@@ -138,6 +138,7 @@ pub(crate) use vm_return_check_frame::{
     ReturningRoutine, frame_name, is_own_failed_check, last_line,
 };
 mod vm_begin_time_error;
+pub(crate) use vm_begin_time_error::begin_time_exception;
 mod vm_block_operator;
 mod vm_call_atomic;
 mod vm_call_autothread;
@@ -145,14 +146,14 @@ mod vm_call_dispatch;
 mod vm_call_dispatcher_builtin;
 mod vm_call_eligibility;
 mod vm_frame_needs;
-mod vm_named_param_keys;
+pub(crate) mod vm_named_param_keys;
 pub(crate) use vm_call_eligibility::LightBindTrust;
 pub(crate) use vm_call_eligibility::named_alias_inner;
 pub(crate) use vm_call_helpers::CallArgKinds;
 mod vm_activation_closure_capture;
 mod vm_call_exec_ops;
 mod vm_call_fast;
-mod vm_call_func_ops;
+pub(crate) mod vm_call_func_ops;
 mod vm_plain_call_front;
 pub(crate) use vm_call_func_ops::def_is_otf_compilable_multi_candidate;
 mod vm_call_helpers;
@@ -206,7 +207,7 @@ pub(crate) use vm_frame_lexical::{FrameLexicalClosureBodies, FrameLexicalTarget}
 pub(crate) use vm_helpers_lazy_adaptor::{
     is_infinite_operand, is_unbounded_operand, is_uniterable_list,
 };
-pub(crate) use vm_helpers_lazy_adaptor_build::rotor_stage;
+pub(crate) use vm_helpers_lazy_adaptor_build::{failing_stage, rotor_stage};
 pub(crate) use vm_hoist_capture_cells::HoistPendingCell;
 pub(crate) use vm_lexsub_aliases::{
     EscapedOurSubs, LexSubAliasOwners, LexSubAliasTable, LexSubLatestCells, foreign_owner,
@@ -220,7 +221,9 @@ pub(crate) use vm_mixin_type_new::MixinDefaultNewVerdict;
 pub(crate) use vm_routine_reference::RoutineReferences;
 pub(crate) use vm_upvalue_unit_memo::UnitReadMemo;
 pub(crate) use vm_var_assign_coerce::hash_initializer_has_nil;
-pub(crate) use vm_var_delete_ops::{delete_unnamed_array_slots, native_delete_refusal};
+pub(crate) use vm_var_delete_ops::{
+    delete_unnamed_array_slots, native_delete_refusal, refuse_list_removal,
+};
 mod vm_call_light_named_prologue;
 mod vm_call_light_nominal;
 mod vm_call_light_prologue;
@@ -353,7 +356,7 @@ mod vm_operator_values;
 mod vm_pair_new_lane;
 pub(crate) mod vm_phase_step_kernel;
 pub(crate) mod vm_phase_step_lean;
-mod vm_protocol_verdicts;
+pub(crate) mod vm_protocol_verdicts;
 mod vm_push_s_lexfree;
 mod vm_range_subscript;
 mod vm_receiver_classify;
@@ -429,6 +432,7 @@ mod vm_exec_dispatch;
 mod vm_exec_route;
 pub(crate) mod vm_flipflop_ops;
 mod vm_for_loop_alias;
+mod vm_for_loop_autothread;
 mod vm_for_loop_body;
 mod vm_for_loop_dispatch;
 mod vm_for_loop_growth;
@@ -475,7 +479,9 @@ mod vm_hoist_capture_cells;
 pub(crate) mod vm_hyper_func;
 mod vm_hyper_iterable_instance;
 mod vm_hyper_method_ops;
+mod vm_hyper_modified_call;
 mod vm_hyper_numeric;
+mod vm_hyper_object_lane;
 pub(crate) mod vm_hyper_ops;
 mod vm_hyper_own_class;
 pub(crate) mod vm_hyper_quanthash;
@@ -523,6 +529,8 @@ mod vm_jit_loop_driver;
 mod vm_jit_native_int_step;
 #[cfg(feature = "jit")]
 mod vm_jit_range_scan;
+#[cfg(feature = "jit")]
+mod vm_jit_range_tier;
 #[cfg(feature = "jit")]
 mod vm_jit_scalar_row_arm;
 #[cfg(feature = "jit")]
@@ -759,6 +767,8 @@ mod vm_native_floor_ceiling;
 mod vm_symbolic_name_miss;
 mod vm_unread_operands;
 pub(crate) use vm_native_floor_ceiling::try_native_floor_ceiling;
+mod vm_class_repr;
+pub(crate) mod vm_class_traits;
 mod vm_native_json;
 mod vm_native_map;
 mod vm_native_subst;
@@ -844,6 +854,8 @@ mod vm_index_capture;
 mod vm_index_from_end;
 mod vm_index_range_slice;
 mod vm_index_var_ref;
+#[cfg(feature = "jit")]
+mod vm_int_leaf;
 mod vm_iterbuf_raw_args;
 mod vm_keyless_subscript;
 #[cfg(feature = "jit")]
@@ -852,6 +864,7 @@ mod vm_list_assign_contents;
 mod vm_list_slice_entry;
 mod vm_method_value;
 mod vm_mixin_type_new;
+mod vm_mu_operands;
 pub(crate) mod vm_multidim_level_read;
 mod vm_multidim_user_at_pos;
 mod vm_named_root_guard;
@@ -951,6 +964,7 @@ mod vm_spec_leaf_call;
 #[cfg(feature = "jit")]
 mod vm_spec_leaf_closure;
 mod vm_spec_lexical_call;
+mod vm_spec_list_elem;
 mod vm_spec_loop_run;
 mod vm_spec_loop_source;
 mod vm_spec_map_decl;
@@ -970,6 +984,7 @@ mod vm_spec_ops;
 #[cfg(feature = "jit")]
 mod vm_spec_osr;
 mod vm_spec_own_array;
+mod vm_spec_quiet_run;
 mod vm_spec_reduce;
 mod vm_spec_run;
 mod vm_spec_slip_call;
@@ -977,6 +992,7 @@ mod vm_spec_stack;
 mod vm_spec_str_cmp;
 mod vm_spec_sub;
 mod vm_spec_sub_call;
+mod vm_spec_sub_default;
 mod vm_spec_sub_enter;
 mod vm_spec_sub_import;
 mod vm_spec_sub_named;
@@ -1016,7 +1032,7 @@ mod vm_type_subscript;
 mod vm_type_term;
 mod vm_typedecl_ops;
 mod vm_undefined_index;
-mod vm_value_binding;
+pub(crate) mod vm_value_binding;
 mod vm_value_helpers;
 mod vm_var_assign_bind_path;
 mod vm_var_assign_coerce;
@@ -1050,13 +1066,14 @@ mod vm_var_get_ops;
 pub(crate) mod vm_var_index_ops;
 mod vm_var_index_tracking;
 pub(crate) mod vm_var_multidim_helpers;
-mod vm_var_multidim_ops;
+pub(crate) mod vm_var_multidim_ops;
 mod vm_var_multidim_typecheck;
 pub(crate) use vm_closure_light_def_bind::LightDefParam;
 pub(crate) use vm_scalar_incdec::IncDec;
 pub(crate) use vm_scalar_param_bind::ScalarParamBind;
 mod vm_decl_hash_key_type;
 pub(crate) mod vm_item_arg_container;
+mod vm_typed_quanthash;
 mod vm_var_ops;
 mod vm_var_trait_ops;
 mod vm_var_type_ops;

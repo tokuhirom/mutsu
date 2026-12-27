@@ -118,6 +118,12 @@ impl FoldCtx {
             .any(|declared| declared == name)
     }
 
+    /// Whether the unit declares an operator, as far as it is compiled.
+    // Cost: O(1).
+    pub fn saw_operator_decl(&self) -> bool {
+        self.saw_operator_decl.load(Ordering::Relaxed)
+    }
+
     pub fn is_enabled(&self) -> bool {
         self.enabled.load(Ordering::Relaxed)
     }
@@ -156,6 +162,13 @@ impl FoldCtx {
 /// Name of a declaration that could install a user-defined operator.
 pub fn declares_operator(name: &str) -> bool {
     name.contains("infix:") || name.contains("prefix:") || name.contains("postfix:")
+}
+
+/// How the compiler's tables of constants spell `constant $name`; a sigilless
+/// `constant name` is there as `name`.
+// Cost: O(|name|).
+pub(super) fn scalar_constant_key(name: &str) -> String {
+    format!("${name}")
 }
 
 impl Compiler {
@@ -314,7 +327,9 @@ impl Compiler {
             // resolved in the BEGIN-time mode, whose result is a *name*, not a
             // value substituted into running code.
             Expr::BareWord(name) => self.lookup_const(name, begin_time).cloned(),
-            Expr::Var(name) if begin_time => self.compile_time_constant(name).cloned(),
+            Expr::Var(name) if begin_time => self
+                .compile_time_constant(&scalar_constant_key(name))
+                .cloned(),
             _ => None,
         }
     }

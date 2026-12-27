@@ -431,6 +431,16 @@ pub fn parse_sub_traits_upto(mut input: &str, limit: Option<usize>) -> PResult<'
             input = r_after;
             continue;
         }
+        if let Some((r_after, name, role)) = does_clause(r)? {
+            source_traits.push(RoutineTrait::Parent {
+                kind: crate::ast::routine_trait::ParentKind::Does,
+                name: name.to_string(),
+                args: None,
+            });
+            custom_traits.push(crate::ast::routine_trait::does_entry(name, role));
+            input = r_after;
+            continue;
+        }
         if let Some(r) = keyword("returns", r) {
             let (r, _) = ws(r)?;
             let type_start = r;
@@ -484,6 +494,20 @@ pub fn parse_sub_traits_upto(mut input: &str, limit: Option<usize>) -> PResult<'
     }
 }
 
+/// `does TYPE` at `input` as a routine or a parameter takes it: the type as
+/// written and the expression that names it. CORE has no candidate for either,
+/// so the program declares the `trait_mod:<does>` that takes it (#25008).
+// Cost: O(n), n = length of the trait.
+pub fn does_clause(input: &str) -> Result<Option<(&str, &str, crate::ast::Expr)>, PError> {
+    let Some(Ok((r, _))) = keyword("does", input).map(ws1) else {
+        return Ok(None);
+    };
+    let (rest, _) = parse_trait_type_name(r).map_err(|e| malformed_trait(e, r))?;
+    let written = &r[..r.len() - rest.len()];
+    let (_, role) = crate::parser::expr::structural_operand(written)?;
+    Ok(Some((rest, written, role)))
+}
+
 /// `will PHASE BLOCK` at `input`, with the block a plain or a pointy one.
 /// `None` when no `will` trait with its block starts there.
 // Cost: O(n), n = length of the trait.
@@ -496,7 +520,7 @@ fn routine_will_trait(input: &str) -> Result<Option<(&str, String, crate::ast::E
     };
     let (r, _) = ws(r)?;
     let (r, block) = if r.starts_with('{') {
-        crate::parser::primary::misc::block_or_hash_expr(r)?
+        crate::parser::stmt::will_complain::trait_block(r)?
     } else if r.starts_with("->") {
         crate::parser::primary::arrow_lambda_pub(r)?
     } else {
@@ -556,6 +580,15 @@ pub fn reject_invocant_in_sub(params: &[ParamDef]) -> Result<(), PError> {
 /// pointy block / lambda — `-> $a: { ... }`): only a method may declare an
 /// invocant. Rakudo uses the same wording regardless of which non-method
 /// context it was found in.
+/// The error for the `:` at `marker` behind a parameter of a block. Rakudo
+/// reads a signature there (`-> $x:(Int)`) before it complains.
+// Cost: O(n), n = length of that signature.
+pub fn invocant_not_allowed_at(marker: &str) -> PError {
+    let signature = crate::parser::primary::ident::predicates::balanced_paren_text(&marker[1..]);
+    let behind = 1 + signature.map_or(0, |text| text.len());
+    invocant_not_allowed_error().or_at(&marker[behind..])
+}
+
 pub fn invocant_not_allowed_error() -> PError {
     let text = "Can only use the : invocant marker in the signature for a method";
     let msg = format!("X::Syntax::Signature::InvocantNotAllowed: {}", text);
@@ -597,7 +630,7 @@ fn trait_spans(start: &str, end: &str) -> crate::ast::parsed::TraitSpans {
 /// The fatal `X::Experimental` Rakudo raises at compile time for an
 /// `is cached` trait outside `use experimental :cached` (#16273).
 // Cost: O(1).
-fn experimental_cached_error(input: &str) -> PError {
+pub fn experimental_cached_error(input: &str) -> PError {
     let message =
         "Use of the 'is cached' trait is experimental; please 'use experimental :cached;'";
     let mut attrs = crate::ast::compile_error::ErrAttrs::new();
