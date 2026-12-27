@@ -1,4 +1,4 @@
-# Generated from Rakudo v2026.11; model, method, declaring owner.
+# Generated from Rakudo v2026.12; model, method, declaring owner.
 # Existing model extensions: Call::BlockMethod.block; Regex::NamedCapture.hash (ADR-10723 section 6.92).
 RakuAST::ApplyDottyInfix	infix	RakuAST::ApplyDottyInfix
 RakuAST::ApplyDottyInfix	left	RakuAST::ApplyDottyInfix

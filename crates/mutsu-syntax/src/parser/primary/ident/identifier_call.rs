@@ -1,7 +1,7 @@
 use super::anon_regex::{anon_regex_term, named_regex_term};
 use crate::ast::{Expr, RoutineDeclarator, Stmt, make_anon_sub, spelled::Spelling};
 use crate::parser::expr::{
-    expression, expression_no_sequence, parse_fat_arrow_value, should_wrap_whatevercode, term_expr,
+    expression, expression_no_sequence, quoted_pair_value, should_wrap_whatevercode, term_expr,
 };
 use crate::parser::helpers::{
     consume_unspace, is_loop_label_name, is_raku_identifier_start, normalize_raku_identifier,
@@ -672,7 +672,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             let r2 = &r[2..];
             let (r2, _) = ws(r2)?;
             let value_start = r2;
-            let (r2, mut value) = parse_fat_arrow_value(r2)?;
+            let (r2, mut value) = quoted_pair_value(r2)?;
             // Wrap WhateverCode in the pair value (e.g. `foo => |*` should have
             // a WhateverCode as the value, not slip(Whatever)).
             if should_wrap_whatevercode(&value) {
@@ -708,6 +708,10 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         }
     }
 
+    // `do-1` subtracts from a routine `do`.
+    if super::lone_keyword::is_minuend(&name, rest) {
+        return Ok((rest, Expr::BareWord(name)));
+    }
     super::lone_keyword::refuse(&name, rest)?;
     // `try for 1`: what the statement after the prefix misses.
     if matches!(
@@ -2363,9 +2367,9 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
     if r.starts_with("=>") && !r.starts_with("==>") && !name.contains("::") {
         let r2 = &r[2..];
         let (r2, _) = ws(r2)?;
-        // Use parse_fat_arrow_value for right-associative chaining:
+        // Use quoted_pair_value for right-associative chaining:
         // a => b => c parses as a => (b => c)
-        let (r2, value) = parse_fat_arrow_value(r2)?;
+        let (r2, value) = quoted_pair_value(r2)?;
         return Ok((
             r2,
             Expr::Binary {
@@ -2763,6 +2767,9 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         // parentheses, but cannot gobble a following infix as a listop arg.
         && (!crate::parser::stmt::simple::is_user_declared_type(&name)
             || crate::parser::stmt::simple::is_user_declared_sub(&name))
+        && (!crate::core_type_names::contains(&name)
+            || crate::parser::stmt::simple::is_user_declared_sub(&name)
+            || crate::parser::stmt::simple::is_imported_function(&name))
         // Nor can an enum's value: `A max 3`. The values of a block's enum are
         // recorded for the whole unit, so one that shadows a core routine
         // (`enum <all>`) stays a listop head: outside the block, it is one.
@@ -3496,8 +3503,9 @@ fn starts_with_control_statement(s: &str) -> bool {
 }
 
 /// Whether `input` starts, with the infix word `name`, where only a term can
-/// go: behind an opening bracket, a separator or a symbolic operator, or at the
-/// start of the unit. rakudo reads a call there: `x 3`, `1 + eq 3`.
+/// go: behind an opening bracket, a separator, a symbolic operator or the name
+/// of a routine, or at the start of the unit. rakudo reads a call there:
+/// `x 3`, `1 + eq 3`, `say x 3`.
 // Cost: O(p), p = the length of the unit text before `input`.
 fn opens_term(name: &str, input: &str) -> bool {
     if name == "not" {
@@ -3506,10 +3514,12 @@ fn opens_term(name: &str, input: &str) -> bool {
     let Some((text, _)) = crate::parser::primary::unit_text_at(input) else {
         return false;
     };
-    let before = text
-        .get(..text.len() - input.len())
-        .unwrap_or_default()
-        .trim_end();
+    let before = text.get(..text.len() - input.len()).unwrap_or_default();
+    // The first argument of a routine: `say x 3`.
+    if super::listop_head::ends_before_arguments(before) {
+        return true;
+    }
+    let before = before.trim_end();
     before.is_empty() || before.ends_with([';', '{', '(', '[', ',', '=', '+'])
 }
 

@@ -33,7 +33,10 @@ impl Interpreter {
     /// the innermost active emitter while the callback runs, so an `emit` in a
     /// sub or method the body calls reaches that supply on every dispatch
     /// path, a react's replay of a static inner source included (#21449).
-    // Cost: O(1) plus the callback.
+    ///
+    /// Nobody takes what the callback of a value answers, so it is sunk; a
+    /// phaser sinks its last statement itself.
+    // Cost: O(1) plus the callback and the sink of its value.
     pub(crate) fn call_react_callback(
         &mut self,
         cb: &Value,
@@ -44,7 +47,14 @@ impl Interpreter {
         if let Some(ref e) = emitter {
             self.async_state.active_supply_emitters.push(e.clone());
         }
-        let result = self.call_react_callback_inner(cb, args);
+        let is_body = !args.is_empty();
+        let mut result = self.call_react_callback_inner(cb, args);
+        if is_body && let Ok(value) = &result {
+            let sunk = self.sink_callback_value(value);
+            if let Err(err) = sunk {
+                result = Err(err);
+            }
+        }
         if emitter.is_some() {
             self.async_state.active_supply_emitters.pop();
         }

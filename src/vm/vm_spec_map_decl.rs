@@ -13,7 +13,7 @@ use super::vm_method_frame_plan::{LocalInit, MethodFramePlan};
 use super::vm_spec_body::{MAX_SPEC_BAIL_STREAK, MAX_SPEC_LOCALS, SOp};
 use super::vm_spec_body_shape::local_index;
 use super::vm_spec_exec::{RunEnd, SpecRun, spec_upvalue};
-use super::vm_spec_loop_run::{loop_item, plain_array_source};
+use super::vm_spec_loop_source::{loop_item, plain_array_source};
 use super::vm_spec_ops::KeyFrom;
 use super::vm_spec_run::SpecStores;
 use super::vm_spec_stack::SpecStack;

@@ -431,7 +431,11 @@ impl Interpreter {
         // below, whose `_ => list_items.push(arg.clone())` catch-all pushed
         // the un-pulled `LazyList` as a single opaque item and matched the
         // predicate against the pipe itself instead of its elements.
-        if positional.len() == 2 && crate::runtime::comb_regex_lazy::routes_to_method_form(&positional[1]) {
+        // The elements of an Array are containers, which the matcher may write.
+        if positional.len() == 2
+            && (crate::runtime::comb_regex_lazy::routes_to_method_form(&positional[1])
+                || matches!(positional[1].view(), ValueView::Array(_, crate::value::ArrayKind::Array)))
+        {
             // The matcher, then the adverbs (`:k`, `:end`, ...), as the
             // method form takes them.
             let method_args: Vec<Value> = func

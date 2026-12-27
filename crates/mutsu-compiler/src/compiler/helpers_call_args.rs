@@ -134,6 +134,11 @@ impl Compiler {
                 let idx = self.code.add_constant(Value::str(attr));
                 self.code.emit(OpCode::AttrContainerRef(idx));
             }
+            // `$.w` is `$(self.w)`: the container of an `is rw` attribute.
+            Expr::Var(name) if Self::is_dot_twigil_scalar(name) => {
+                self.compile_expr(arg);
+                self.emit_wrap_var_ref(name);
+            }
             // `method table is rw { $!table //= compute() }`: the assignment
             // evaluates to the attribute's container, so run it for its effect
             // and hand back `$!table` itself.

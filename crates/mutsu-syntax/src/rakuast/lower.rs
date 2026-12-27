@@ -3208,6 +3208,8 @@ fn literal_assign(names: &NameScope, node: &RakuAstNode) -> Result<Option<Expr>,
             | RakuAstClass::StrLiteral
             | RakuAstClass::QuotedString
             | RakuAstClass::TermName
+            | RakuAstClass::TermWhatever
+            | RakuAstClass::TermHyperWhatever
     ) {
         return Ok(None);
     }
@@ -3215,7 +3217,10 @@ fn literal_assign(names: &NameScope, node: &RakuAstNode) -> Result<Option<Expr>,
         Expr::LiteralSrc(value, _) => Expr::Literal(value),
         other => other,
     };
-    if !matches!(literal, Expr::Literal(_)) {
+    if !matches!(
+        literal,
+        Expr::Literal(_) | Expr::Whatever | Expr::HyperWhatever
+    ) {
         return Ok(None);
     }
     let value = lower_expr(names, named_child(node, "right")?)?;

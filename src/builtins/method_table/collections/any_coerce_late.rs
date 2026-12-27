@@ -231,6 +231,14 @@ fn map(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
             Some(t),
         )));
     }
+    // A list is read as `Map.new` reads it.
+    if matches!(
+        t.view(),
+        ValueView::Array(..) | ValueView::Seq(_) | ValueView::Slip(_)
+    ) {
+        let list = std::slice::from_ref(t);
+        return Some(i.try_native_hash_construct(crate::sym!("Map"), &None, list));
+    }
     if let Some(items) = super::any_list_hash::list_runs_str(t) {
         return Some(
             i.build_hash_from_items_warning(items)

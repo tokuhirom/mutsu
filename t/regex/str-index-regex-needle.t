@@ -16,7 +16,7 @@ throws-like { "xabcx".rindex(rx/bc/, 3) }, X::Multi::NoMatch,
 
 my $msg = do { try "xabcx".index(/bc/); ~$! };
 like $msg, /'Cannot resolve caller index(Str:D: Regex:D)'/, 'the message names the call';
-like $msg, /'none of these signatures matches'/, 'the message lists the candidates';
+like $msg, /'none of these signatures match'/, 'the message lists the candidates';
 
 is "xabcx".index("bc"), 2, 'a plain needle still searches';
 is "xabcx".rindex(<b c>), 3, 'a list of needles still searches';

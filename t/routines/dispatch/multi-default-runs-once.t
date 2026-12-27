@@ -70,7 +70,7 @@ is (do { my @GOT; my $m = 0; class C31 { method m($x where { $m++; True } = 1) {
 is (do { my @GOT; my $m = 0; class C32 { has $.v = 7; multi method m($x where { True } = $!v + $m++) { $x } }; @GOT.push: (C32.new.m).gist; @GOT.push: ($m).gist; @GOT.join("|") }).raku,
     Q｢"7|1"｣;
 is (do { my @GOT; module M33 { our proto f(|) {*}; multi f(Int $c) { } }; try M33::f("a"); @GOT.push: ($!.message).gist; @GOT.join("|") }).raku,
-    Q｢"Cannot resolve caller f(Str:D); none of these signatures matches:\n    (Int \$c)"｣;
+    Q｢"Cannot resolve caller f(Str:D); none of these signatures match:\n    (Int \$c)"｣;
 is (do { my @GOT; subset S34 of Int where * >= 0; multi g34(S34 :$c = -1) { "neg" }; multi g34(:$d) { "other" }; @GOT.push: (g34()).gist; @GOT.join("|") }).raku,
     Q｢"other"｣;
 is (do { my @GOT; subset S35 of Int where * >= 0; multi g35(Int $a, S35 $b = $a + 1) { "a$b" }; multi g35(Int $a) { "b$a" }; @GOT.push: (g35(3)).gist; @GOT.push: (g35(-5)).gist; @GOT.join("|") }).raku,

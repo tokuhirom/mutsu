@@ -168,7 +168,7 @@ fn unbase(text: &str, radix: &num_bigint::BigInt) -> Value {
 // Cost: O(1).
 fn no_unbase_candidate(value: &Value) -> RuntimeError {
     let message = format!(
-        "Cannot resolve caller UNBASE(Int:D, {}:U); none of these signatures matches:\n    \
+        "Cannot resolve caller UNBASE(Int:D, {}:U); none of these signatures match:\n    \
          (Int:D $base, Any:D $num)\n    (Int:D $base, Str:D $str --> Numeric:D)",
         crate::value::types::what_type_name(value)
     );

@@ -40,7 +40,8 @@ pub fn parse_quotewords_items(
         }
         let (atom, next) = rest.split_at(atom_len);
         let atom_expr =
-            crate::parser::primary::quote_adverbs::process_content_with_flags(atom, flags)?;
+            crate::parser::primary::quote_adverbs::process_content_with_flags(atom, flags)
+                .map_err(|error| error.within(content, atom))?;
         items.push(WordItem::Atom {
             string: atom_expr,
             allomorphic: flags.val,

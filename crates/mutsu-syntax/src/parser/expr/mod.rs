@@ -470,6 +470,13 @@ pub fn wrap_finished_expr(expr: Expr) -> Expr {
 /// where `grep $_ == 1, 1, 2, 3` parses as `grep(($_ == 1), 1, 2, 3)` and
 /// `@a ==> grep {...} ==> @b` keeps the feed operators outside of grep's arguments.
 pub(in crate::parser) fn listop_arg_expr(input: &str) -> PResult<'_, Expr> {
+    let (rest, expr) = listop_arg_item(input)?;
+    precedence::item_infixes_after(input, rest, expr, &listop_arg_item)
+}
+
+/// [`listop_arg_expr`] without the declared infixes looser than an assignment.
+// Cost: O(n), n = length of the argument.
+fn listop_arg_item(input: &str) -> PResult<'_, Expr> {
     let (rest, expr) = precedence::ternary_mode(input, operators::ExprMode::ListopArg)
         .map_err(|err| precedence::at_expression(err, input))?;
     let (r, _) = ws(rest)?;
@@ -579,13 +586,13 @@ pub(in crate::parser) fn fat_arrow_pair<'a>(
     }
     let r = &r[2..];
     let (r, _) = ws(r)?;
-    let (r, value) = parse_fat_arrow_value(r)?;
     let consumed = consumed_span(input, rest).unwrap_or(input);
     // A leading-`::` pseudo-package form (`::V`) is a symbol lookup evaluated to
     // its value, not autoquoted (see the note in `expression`).
     let leading_colons = consumed.trim_start().starts_with("::");
     let is_bareword =
         !leading_colons && matches!(expr, Expr::BareWord(name) if fat_arrow_quotable(name));
+    let (r, value) = fat_arrow_value(r, is_bareword)?;
     let left = match expr {
         Expr::BareWord(name)
             if !consumed.trim_start().starts_with('(')
@@ -902,10 +909,21 @@ fn reassociated_fat_arrow_pair(left: Expr, value: Expr) -> Expr {
 }
 
 pub(in crate::parser) fn parse_fat_arrow_value(input: &str) -> PResult<'_, Expr> {
+    fat_arrow_value(input, false)
+}
+
+/// The value of a pair whose key is an identifier (`a => 1`).
+// Cost: O(n), n = length of the value.
+pub(in crate::parser) fn quoted_pair_value(input: &str) -> PResult<'_, Expr> {
+    fat_arrow_value(input, true)
+}
+
+fn fat_arrow_value(input: &str, quoted_key: bool) -> PResult<'_, Expr> {
     // `=>` is an item assignment: its value holds a conditional or another
     // assignment, but no list infix (`1 => 2 X 3` is `(1 => 2) X 3`) and no
     // word-logical (`1 => 2 and 3`).
     let (rest, value) = precedence::item_expr(input, operators::ExprMode::Full)?;
+    let (rest, value) = precedence::pair_value_infixes_after(input, rest, value, quoted_key)?;
     fat_arrow_tail(rest, value)
 }
 
@@ -917,7 +935,7 @@ fn fat_arrow_tail(rest: &str, key: Expr) -> PResult<'_, Expr> {
         return Ok((rest, key));
     }
     let (r, _) = ws(&r[2..])?;
-    let (r, right) = parse_fat_arrow_value(r)?;
+    let (r, right) = fat_arrow_value(r, matches!(key, Expr::BareWord(_)))?;
     if declares_pair_infix() && !matches!(key, Expr::BareWord(_)) {
         return Ok((
             r,

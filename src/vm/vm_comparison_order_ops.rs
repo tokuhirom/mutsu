@@ -595,7 +595,7 @@ impl Interpreter {
     /// The refusal of a string-ordering operator (`coll`, `unicmp`) whose
     /// candidates want two defined `Cool` operands or two `Pair`s.
     // Cost: O(m), m = the MRO of an operand's class.
-    fn refuse_unordered_strings(
+    pub(crate) fn refuse_unordered_strings(
         &mut self,
         op: &str,
         left: &Value,
