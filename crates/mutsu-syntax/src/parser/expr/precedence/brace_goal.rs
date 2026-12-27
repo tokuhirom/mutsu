@@ -18,6 +18,35 @@ thread_local! {
     /// Whether a declared `{` infix was ever looked at on this thread. Only
     /// then can the goal change what a text parses to.
     static CONSULTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+
+    /// Whether the expression being parsed ends at a comma, whatever is in it:
+    /// the initializer of a scalar and the value of `name => ...`.
+    static ENDS_AT_COMMA: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+
+    /// Whether [`ends_at_comma`] was ever asked on this thread.
+    static COMMA_CONSULTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether the expression being parsed ends at a comma, so that a declared
+/// prefix looser than the comma has one item as its operand.
+// Cost: O(1).
+pub fn ends_at_comma() -> bool {
+    COMMA_CONSULTED.with(|c| c.set(true));
+    ENDS_AT_COMMA.with(std::cell::Cell::get)
+}
+
+/// Run `parse` over an expression that ends at a comma (`ends`) or, in
+/// brackets, does not.
+// Cost: O(1) besides `parse`.
+pub fn with_comma_goal<T>(ends: bool, parse: impl FnOnce() -> T) -> T {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            ENDS_AT_COMMA.with(|g| g.set(self.0));
+        }
+    }
+    let _restore = Restore(ENDS_AT_COMMA.with(|g| g.replace(ends)));
+    parse()
 }
 
 /// Whether `op`, a declared infix symbol, ends the expression being parsed
@@ -42,15 +71,19 @@ pub fn block_is_the_statements() -> bool {
 }
 
 /// What keeps a memoized parse apart from one of the same text under another
-/// goal (`parser::memo`). An entry made before any `{` infix was
-/// consulted holds under every goal.
+/// goal (`parser::memo`): the `{` and the comma. An entry made before a goal
+/// was consulted holds with and without it.
 // Cost: O(1).
 pub fn splits_memo() -> u8 {
-    if !CONSULTED.with(std::cell::Cell::get) {
-        return 0;
+    let mut goals = 0;
+    if CONSULTED.with(std::cell::Cell::get) {
+        goals |= u8::from(ENDS_AT_BRACE.with(std::cell::Cell::get))
+            | u8::from(IN_HEADER.with(std::cell::Cell::get)) << 1;
     }
-    u8::from(ENDS_AT_BRACE.with(std::cell::Cell::get))
-        | u8::from(IN_HEADER.with(std::cell::Cell::get)) << 1
+    if COMMA_CONSULTED.with(std::cell::Cell::get) {
+        goals |= u8::from(ENDS_AT_COMMA.with(std::cell::Cell::get)) << 2;
+    }
+    goals
 }
 
 /// Whether `rest`, what follows a call's arguments, begins with a declared
@@ -79,7 +112,7 @@ fn with_goal<T>(ends: bool, header: bool, parse: impl FnOnce() -> T) -> T {
         ENDS_AT_BRACE.with(|g| g.replace(ends)),
         IN_HEADER.with(|g| g.replace(header)),
     );
-    parse()
+    with_comma_goal(false, parse)
 }
 
 /// Run `parse` as a call's arguments, which end at a `{`.

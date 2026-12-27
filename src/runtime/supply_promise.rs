@@ -924,9 +924,29 @@ impl Interpreter {
                     // every value the derived supply emits asynchronously
                     // after this point (see
                     // todo/deep/last-phaser-loses-outer-var-mutations-when-whenever-source-is-a-nested-supply.md).
-                    if let Some(early_done) =
-                        self.register_nested_on_demand_source(sub_val, &mut react_subs, 0)?
-                    {
+                    // A failure of the source, or of a phaser, is the block's:
+                    // hide the awaiter's `CATCH`.
+                    let hidden = std::mem::take(&mut self.control.catch_handlers);
+                    let nested =
+                        self.register_nested_on_demand_source(sub_val, &mut react_subs, 0);
+                    self.control.catch_handlers = hidden;
+                    let nested = match nested {
+                            Err(err) if err.control.is_none() => {
+                                self.async_state
+                                    .supply_stream_consumers
+                                    .truncate(stream_consumers_base);
+                                self.async_state
+                                    .pending_promise_whenever_arms
+                                    .truncate(promise_arms_base);
+                                self.async_state
+                                    .pending_react_subscriptions
+                                    .truncate(nested_subs_base);
+                                promise.break_with(quit_reason_of(&err), String::new(), String::new());
+                                return Ok(());
+                            }
+                            other => other?,
+                        };
+                    if let Some(early_done) = nested {
                         if early_done {
                             // No background drive will run: nothing will ever
                             // consume the stream consumer(s) this call (or
@@ -937,17 +957,6 @@ impl Interpreter {
                             self.async_state
                                 .pending_promise_whenever_arms
                                 .truncate(promise_arms_base);
-                            // A `QUIT` phaser that took the source's quit
-                            // ends the block without a `done` of its own.
-                            if !promise.is_resolved() {
-                                let result = crate::runtime::native_methods::supplier_last_emitted(
-                                    emitter_supplier_id,
-                                )
-                                .or(static_last_value)
-                                .or_else(|| plain_values.last().cloned())
-                                .unwrap_or(Value::NIL);
-                                promise.keep(result, String::new(), String::new());
-                            }
                             return Ok(());
                         }
                         continue;
@@ -979,14 +988,26 @@ impl Interpreter {
                             ),
                         ),
                     };
-                    self.drive_whenever_promise_over_values(
+                    if let Some(reason) = self.drive_whenever_promise_over_values(
                         values,
                         initial_quit,
                         &callback,
                         &last_cbs,
                         &quit_cbs,
                         &mut lv,
-                    )?;
+                    )? {
+                        self.async_state
+                            .supply_stream_consumers
+                            .truncate(stream_consumers_base);
+                        self.async_state
+                            .pending_promise_whenever_arms
+                            .truncate(promise_arms_base);
+                        self.async_state
+                            .pending_react_subscriptions
+                            .truncate(nested_subs_base);
+                        promise.break_with(reason, String::new(), String::new());
+                        return Ok(());
+                    }
                     static_last_value = Some(lv);
                     if promise.is_resolved() {
                         return Ok(());
@@ -1093,6 +1114,7 @@ impl Interpreter {
         // A refused thread (ADR-0123) breaks the promise with a catchable
         // X::AdHoc, not a panic.
         let reject_promise = promise.clone();
+        let drive_promise = promise.clone();
         self.cue_on_worker_or_reject(
             move |mut thread_interp| {
                 thread_interp.async_state.pending_react_subscriptions.extend(nested_subs);
@@ -1100,11 +1122,16 @@ impl Interpreter {
                 thread_interp.async_state.pending_promise_whenever_arms.extend(promise_arms);
                 // The drive loop keeps/breaks `promise` directly as it runs (see
                 // `drive_react_subscriptions_inner`'s `SupplyDrivePolicy::Promise`
-                // handling); its `Result` here only carries Rust-level plumbing
-                // errors that have nowhere else to go now that the caller has
-                // already returned, so there is nothing to propagate.
-                let _ = thread_interp
+                // handling). An error that leaves it, such as a LAST phaser's,
+                // quits the block; the caller has already returned.
+                let driven = thread_interp
                     .drive_react_subscriptions_prewired(react_subs, policy, waker, sink_regs);
+                if let Err(err) = driven
+                    && err.control.is_none()
+                    && !drive_promise.is_resolved()
+                {
+                    drive_promise.break_with(quit_reason_of(&err), String::new(), String::new());
+                }
             },
             move |err| {
                 let error_val = err
@@ -1154,11 +1181,11 @@ impl Interpreter {
     /// branch, which has already established the value list is static
     /// before reaching here). Lazy source elements are forced; a `done`/
     /// `last` from the body stops the drive; `next`/`redo` skip to the next
-    /// value; a `die` (or the caller's own `initial_quit`, e.g. an error
-    /// materializing `values` in the first place) runs the whenever's QUIT
-    /// phasers if any are registered, otherwise its reason is returned as
-    /// the second tuple element for the caller to deliver (quit callback or
-    /// hard error). LAST phasers run on normal completion, unless a body
+    /// value; a quit of the source (forcing an element, or the caller's own
+    /// `initial_quit`, e.g. an error materializing `values` in the first
+    /// place) runs the whenever's QUIT phasers. Unhandled, its reason is the
+    /// second tuple element, for the caller to deliver (quit callback or hard
+    /// error), and so is what the body or a phaser died of. LAST phasers run on normal completion, unless a body
     /// `done` completed the enclosing supply, which the third element reports
     /// so the caller subscribes none of the block's remaining sources. A `return` from
     /// the body is not a quit: it is the `Err`, unwinding to the routine that
@@ -1186,11 +1213,11 @@ impl Interpreter {
         // loop and the emitter's done count is the record that it ran.
         fn run_capture(
             this: &mut Interpreter,
-            cb: Value,
-            args: Vec<Value>,
+            cb: &Value,
+            run: impl FnOnce(&mut Interpreter) -> Result<(), RuntimeError>,
             captured: &mut Vec<Value>,
         ) -> Result<bool, RuntimeError> {
-            let (emitter, stamped) = Interpreter::whenever_tap_emitter(&cb);
+            let (emitter, stamped) = Interpreter::whenever_tap_emitter(cb);
             let emitter_sid = emitter
                 .as_ref()
                 .filter(|_| stamped)
@@ -1209,7 +1236,7 @@ impl Interpreter {
             // caught at the callback boundary.
             // The body's failure is the block's: hide the tapper's `CATCH`.
             let hidden = std::mem::take(&mut this.control.catch_handlers);
-            let res = this.run_block_handler(emitter_sid, |interp| interp.call_react_callback(&cb, args));
+            let res = this.run_block_handler(emitter_sid, run);
             this.control.catch_handlers = hidden;
             drop(_react_done_handler);
             let mut emitted = this
@@ -1223,15 +1250,13 @@ impl Interpreter {
                 (Some(sid), Some(before)) => supplier_done_call_count(sid) > before,
                 _ => false,
             };
-            res.map(|_| completed)
+            // A phaser that ran `done` ended the block, whatever became of the
+            // quit it was given.
+            match res {
+                Err(err) if completed && err.control.is_none() => Ok(true),
+                res => res.map(|_| completed),
+            }
         }
-
-        let err_to_value = |err: &RuntimeError| -> Value {
-            err.exception
-                .as_deref()
-                .cloned()
-                .unwrap_or_else(|| Value::str(err.message.to_string()))
-        };
 
         let mut captured: Vec<Value> = Vec::new();
         // A body `done` completed the enclosing supply: the rest of the source
@@ -1239,6 +1264,9 @@ impl Interpreter {
         // block closes its subscriptions, it does not see them finish).
         let mut supply_completed = false;
         let mut by_last = false;
+        // What the body died of. It quits the block, and the phasers of this
+        // `whenever` do not see it: they are for its source.
+        let mut died: Option<Value> = None;
         'replay: for v in values {
             let lazy = if let ValueView::LazyList(ll) = v.view() {
                 Some(ll.clone())
@@ -1249,14 +1277,20 @@ impl Interpreter {
                 Some(ll) => match self.force_lazy_list(&ll) {
                     Ok(items) => items,
                     Err(err) => {
-                        quit_reason = Some(err_to_value(&err));
+                        quit_reason = Some(quit_reason_of(&err));
                         break 'replay;
                     }
                 },
                 None => vec![v],
             };
             for item in items {
-                match run_capture(self, callback.clone(), vec![item], &mut captured) {
+                let ran = run_capture(
+                    self,
+                    callback,
+                    |vm| vm.call_react_callback(callback, vec![item]).map(|_| ()),
+                    &mut captured,
+                );
+                match ran {
                     Ok(true) => {
                         supply_completed = true;
                         break 'replay;
@@ -1275,7 +1309,7 @@ impl Interpreter {
                         if err.is_next() || err.is_redo() {
                             continue;
                         }
-                        quit_reason = Some(err_to_value(&err));
+                        died = Some(quit_reason_of(&err));
                         break 'replay;
                     }
                 }
@@ -1285,17 +1319,32 @@ impl Interpreter {
         if let Some(emitter_id) = Self::whenever_tap_emitter(callback).0.as_ref().and_then(emitter_supplier_id_of) {
             crate::runtime::native_methods::supplier_note_whenever_end(emitter_id, by_last);
         }
-        if let Some(reason) = quit_reason {
-            if quit_cbs.is_empty() {
-                return Ok((captured, Some(reason), false));
+        if died.is_none() && !supply_completed {
+            let quits = quit_reason.is_some();
+            died = quit_reason.clone().filter(|_| quit_cbs.is_empty());
+            for phaser in if quits { quit_cbs } else { last_cbs } {
+                let reason = quit_reason.clone();
+                let ran = run_capture(
+                    self,
+                    phaser,
+                    |vm| match reason {
+                        Some(reason) => vm.call_whenever_quit_phaser(phaser.clone(), reason),
+                        None => vm.call_react_callback(phaser, Vec::new()).map(|_| ()),
+                    },
+                    &mut captured,
+                );
+                match ran {
+                    Ok(completed) => supply_completed |= completed,
+                    Err(err) if err.control.is_none() => {
+                        died = Some(quit_reason_of(&err));
+                        break;
+                    }
+                    Err(_) => {}
+                }
             }
-            for q in quit_cbs {
-                let _ = run_capture(self, q.clone(), vec![reason.clone()], &mut captured);
-            }
-        } else if !supply_completed {
-            for l in last_cbs {
-                let _ = run_capture(self, l.clone(), Vec::new(), &mut captured);
-            }
+        }
+        if died.is_some() {
+            return Ok((captured, died, false));
         }
         Ok((captured, None, supply_completed))
     }
@@ -1309,8 +1358,9 @@ impl Interpreter {
     /// on-demand source instead of reading a static snapshot, fixing `await
     /// (supply { whenever <cold on-demand supply source> { ... } })`
     /// returning `Nil` — probe4). A lazy source element (e.g. `gather { ...
-    /// }`) is forced here; if forcing or the body dies, the QUIT phaser
-    /// callbacks run instead (with the exception bound to `$_`). Any value
+    /// }`) is forced here; if forcing dies, the QUIT phaser callbacks run
+    /// instead (with the exception bound to `$_`). `Some(reason)`: the source
+    /// quit unhandled, or the body or a phaser died. Any value
     /// emitted by the body or the phasers is captured into `last_value`,
     /// which becomes the awaited supply's result.
     pub(super) fn drive_whenever_promise_over_values(
@@ -1321,7 +1371,7 @@ impl Interpreter {
         last_cbs: &[Value],
         quit_cbs: &[Value],
         last_value: &mut Value,
-    ) -> Result<(), RuntimeError> {
+    ) -> Result<Option<Value>, RuntimeError> {
         // This construct handles `next`/`last`/`redo`, so a loop-control
         // statement raised anywhere in its dynamic extent has somewhere to go
         // (`runtime/loop_handler_depth.rs`). Without the guard the raise site
@@ -1332,8 +1382,7 @@ impl Interpreter {
         // Capture whatever the given callback `emit`s into `last_value`.
         fn run_capture(
             this: &mut Interpreter,
-            cb: Value,
-            args: Vec<Value>,
+            run: impl FnOnce(&mut Interpreter) -> Result<(), RuntimeError>,
             last_value: &mut Value,
         ) -> Result<(), RuntimeError> {
             this.async_state
@@ -1343,7 +1392,10 @@ impl Interpreter {
             // body's dynamic extent — see `runtime::react_done_handler_depth`.
             let _react_done_handler =
                 crate::runtime::react_done_handler_depth::ReactDoneHandlerGuard::new();
-            let res = this.call_sunk_supply_callback(cb, args);
+            // The body's failure is the block's: hide the awaiter's `CATCH`.
+            let hidden = std::mem::take(&mut this.control.catch_handlers);
+            let res = run(this);
+            this.control.catch_handlers = hidden;
             drop(_react_done_handler);
             let emitted = this
                 .async_state
@@ -1361,15 +1413,8 @@ impl Interpreter {
                     *last_value = item;
                 }
             }
-            res.map(|_| ())
+            res
         }
-
-        let err_to_value = |err: &RuntimeError| -> Value {
-            err.exception
-                .as_deref()
-                .cloned()
-                .unwrap_or_else(|| Value::str(err.message.to_string()))
-        };
 
         // Run the body for each source value; force lazy elements so a dying
         // gather surfaces as a quit.
@@ -1384,38 +1429,62 @@ impl Interpreter {
                 Some(ll) => match self.force_lazy_list(&ll) {
                     Ok(items) => items,
                     Err(err) => {
-                        quit_reason = Some(err_to_value(&err));
+                        quit_reason = Some(quit_reason_of(&err));
                         break 'replay;
                     }
                 },
                 None => vec![v],
             };
             for item in items {
-                if let Err(err) = run_capture(self, callback.clone(), vec![item], last_value) {
+                if let Err(err) = run_capture(
+                    self,
+                    |vm| vm.call_sunk_supply_callback(callback.clone(), vec![item]),
+                    last_value,
+                ) {
                     if err.is_react_done() || err.is_last() || err.is_supply_body_done() {
                         break 'replay;
                     }
                     if err.is_next() || err.is_redo() {
                         continue;
                     }
-                    // A `die` quits the supply: route to the QUIT phaser.
-                    quit_reason = Some(err_to_value(&err));
-                    break 'replay;
+                    // A `die` of the body quits the block: the phasers of
+                    // this `whenever` are for its source.
+                    return Ok(Some(quit_reason_of(&err)));
                 }
             }
         }
 
-        if let Some(reason) = quit_reason {
-            for q in quit_cbs {
-                let _ = run_capture(self, q.clone(), vec![reason.clone()], last_value);
-            }
-        } else {
-            for l in last_cbs {
-                let _ = run_capture(self, l.clone(), Vec::new(), last_value);
+        if quit_reason.is_some() && quit_cbs.is_empty() {
+            return Ok(quit_reason);
+        }
+        let phasers = if quit_reason.is_some() { quit_cbs } else { last_cbs };
+        for phaser in phasers {
+            let reason = quit_reason.clone();
+            let ran = run_capture(
+                self,
+                |vm| match reason {
+                    Some(reason) => vm.call_whenever_quit_phaser(phaser.clone(), reason),
+                    None => vm.call_sunk_supply_callback(phaser.clone(), Vec::new()),
+                },
+                last_value,
+            );
+            if let Err(err) = ran
+                && err.control.is_none()
+            {
+                return Ok(Some(quit_reason_of(&err)));
             }
         }
-        Ok(())
+        Ok(None)
     }
+}
+
+/// The exception a supply quits with when its code failed with `err`.
+// Cost: O(1).
+fn quit_reason_of(err: &RuntimeError) -> Value {
+    err.exception
+        .as_deref()
+        .cloned()
+        .unwrap_or_else(|| Value::str(err.message.to_string()))
 }
 
 /// `Some(supplier_id)` when `emitter` is a `Supplier` instance carrying a

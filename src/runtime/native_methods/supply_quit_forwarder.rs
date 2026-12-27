@@ -74,6 +74,7 @@ impl Interpreter {
         };
         let mut handled = false;
         let mut via_done = false;
+        let mut passed_on = reason.clone();
         for qcb in phasers {
             match self.run_whenever_quit_phaser(qcb, reason.clone()) {
                 QuitOutcome::HandledViaDone => {
@@ -81,7 +82,7 @@ impl Interpreter {
                     via_done = true;
                 }
                 QuitOutcome::Handled => handled = true,
-                QuitOutcome::Unhandled => {}
+                QuitOutcome::Unhandled(thrown) => passed_on = thrown,
             }
         }
         // A supply terminates exactly once. When a block has several chained
@@ -119,7 +120,7 @@ impl Interpreter {
             super::state::supplier_mark_block_closed(sid as u64);
             use crate::runtime::supply_quit_drive::QuitInProgress;
             let _quit = QuitInProgress::enter();
-            let result = self.call_method_with_values(emitter, "quit", vec![reason]);
+            let result = self.call_method_with_values(emitter, "quit", vec![passed_on]);
             QuitInProgress::leave_whenever(result.map(|_| ()))?;
         }
         Ok(())

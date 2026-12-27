@@ -156,6 +156,7 @@ impl Interpreter {
         let mut thrown = None;
         let mut handled = false;
         let mut via_done = false;
+        let mut passed_on = reason.clone();
         for phaser in take_supplier_whenever_quit_callbacks(supplier_id) {
             match self.run_whenever_quit_phaser(phaser, reason.clone()) {
                 QuitOutcome::HandledViaDone => {
@@ -163,7 +164,7 @@ impl Interpreter {
                     via_done = true;
                 }
                 QuitOutcome::Handled => handled = true,
-                QuitOutcome::Unhandled => {}
+                QuitOutcome::Unhandled(thrown) => passed_on = thrown,
             }
         }
         if handled {
@@ -184,7 +185,7 @@ impl Interpreter {
             for (i, callback) in own.into_iter().chain(of_block).enumerate() {
                 // A handler that throws -- the default one does -- ends the
                 // delivery; the stage is still torn down before it leaves.
-                let mut result = self.call_supply_quit_handler(callback, reason.clone());
+                let mut result = self.call_supply_quit_handler(callback, passed_on.clone());
                 if i >= own_count {
                     result = QuitInProgress::leave_whenever(result);
                 }

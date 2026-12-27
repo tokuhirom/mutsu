@@ -1218,7 +1218,7 @@ impl Interpreter {
                 if idx < 0 {
                     return Ok(absent_default.unwrap_or_else(|| Value::package(crate::symbol::wk::any())));
                 }
-                let shaped = kind == crate::value::ArrayKind::Shaped;
+                let shaped = kind.is_shaped();
                 let node = items.clone();
                 // SAFETY: as for the Hash arm above.
                 let data: &mut crate::value::ArrayData =
@@ -1453,7 +1453,7 @@ fn is_mutable_store_container(current: &Value) -> bool {
             kind,
             crate::value::ArrayKind::Array
                 | crate::value::ArrayKind::ItemArray
-                | crate::value::ArrayKind::Shaped
+                | crate::value::ArrayKind::Shaped | crate::value::ArrayKind::ItemShaped
         ),
         ValueView::Hash(h) => h.key_type.is_none(),
         _ => false,

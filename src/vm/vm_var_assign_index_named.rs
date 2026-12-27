@@ -365,7 +365,9 @@ impl Interpreter {
                 idx.view(),
                 ValueView::Array(
                     _,
-                    crate::value::ArrayKind::ItemList | crate::value::ArrayKind::ItemArray
+                    crate::value::ArrayKind::ItemList
+                        | crate::value::ArrayKind::ItemArray
+                        | crate::value::ArrayKind::ItemShaped
                 )
             )
         {
@@ -4070,6 +4072,51 @@ impl Interpreter {
         result
     }
 
+    /// Whether the element of the variable that `key` names is missing and
+    /// reads as the number, string or Bool of its `is default`.
+    // Cost: O(k), k = length of the key.
+    fn element_reads_scalar_default(
+        &mut self,
+        place: StorePlace,
+        var_sym: Symbol,
+        key: &Value,
+        is_positional: bool,
+    ) -> bool {
+        let Some(root) = self.place_env_get_sym(place, var_sym) else {
+            return false;
+        };
+        let root = root.deref_container();
+        let root = root.descalarize();
+        let default = match root.view() {
+            ValueView::Hash(map) if !is_positional && map.key_type.is_none() => {
+                let Some(default) = map.default.as_deref() else {
+                    return false;
+                };
+                let ValueView::Str(key) = key.view() else {
+                    return false;
+                };
+                if map.get(key.as_str()).is_some() {
+                    return false;
+                }
+                default.clone()
+            }
+            ValueView::Array(items, _) if is_positional => {
+                let Some(default) = items.default.as_deref() else {
+                    return false;
+                };
+                let Some(at) = key.as_int().and_then(|at| usize::try_from(at).ok()) else {
+                    return false;
+                };
+                if at < items.len() && !items.hole_at(at) {
+                    return false;
+                }
+                default.clone()
+            }
+            _ => return false,
+        };
+        default.is_numeric() || matches!(default.view(), ValueView::Str(_) | ValueView::Bool(_))
+    }
+
     /// Refuses a chained store through a key the variable's Map does not have
     /// (`%map<b><c> = 1`): the step reads `Nil`, and nothing vivifies in a Map.
     // Cost: O(k), k = length of the key.
@@ -4139,6 +4186,21 @@ impl Interpreter {
         } else {
             outer_idx
         };
+        // `my %h is default(7); %h<c>[0] = 1`: a value that is no list is its
+        // own element 0, so the store is one to the missing element.
+        if outer_positional
+            && outer_idx.as_int() == Some(0)
+            && self.element_reads_scalar_default(place, var_sym, &inner_idx, inner_positional)
+        {
+            self.stack.push(inner_idx);
+            return self.exec_index_assign_expr_named_op_inner(
+                code,
+                name_idx,
+                inner_positional,
+                target_slot,
+                false,
+            );
+        }
         // A finite integer Range as the outer positional subscript
         // (`@a[1][1..2] = <A B>`) is a slice over its elements, same as `(1,2)`.
         let outer_idx = if outer_positional {
@@ -5439,9 +5501,7 @@ impl Interpreter {
         }
         let addressed = pair_value.deref_container();
         match addressed.view() {
-            ValueView::Array(_, kind)
-                if kind.is_real_array() || kind == crate::value::ArrayKind::Shaped =>
-            {
+            ValueView::Array(_, kind) if kind.is_real_array() || kind.is_shaped() => {
                 Some(addressed)
             }
             ValueView::Hash(_) => Some(addressed),

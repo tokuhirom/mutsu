@@ -159,7 +159,7 @@ fn name_end(chars: &[char], from: usize) -> usize {
 
 /// Whether the text after a `:` declares (`:my $x = 1;`).
 // Cost: O(1).
-fn starts_declaration(rest: &[char]) -> bool {
+pub(super) fn starts_declaration(rest: &[char]) -> bool {
     ["my", "our", "state", "let", "temp", "constant"]
         .iter()
         .any(|word| {
@@ -171,7 +171,7 @@ fn starts_declaration(rest: &[char]) -> bool {
 
 /// Past a `#` comment: its line, or an embedded `` #`( ... ) ``.
 // Cost: O(n), n = the comment's length.
-fn skip_comment(chars: &[char], from: usize) -> usize {
+pub(super) fn skip_comment(chars: &[char], from: usize) -> usize {
     let close = match (chars.get(from + 1), chars.get(from + 2)) {
         (Some('`'), Some('(')) => Some(')'),
         (Some('`'), Some('[')) => Some(']'),
@@ -187,14 +187,14 @@ fn skip_comment(chars: &[char], from: usize) -> usize {
 
 /// Past the `}` that closes the code block whose text starts at `from`.
 // Cost: O(n), n = the block's length.
-fn skip_code(chars: &[char], from: usize) -> usize {
+pub(super) fn skip_code(chars: &[char], from: usize) -> usize {
     let rest = &chars[from.min(chars.len())..];
     from + crate::regex_code_nested::code_block_body_len(rest).unwrap_or(rest.len()) + 1
 }
 
 /// Past the quoted string whose text starts at `from`.
 // Cost: O(n), n = the string's length.
-fn skip_quoted(chars: &[char], from: usize, close: char) -> usize {
+pub(super) fn skip_quoted(chars: &[char], from: usize, close: char) -> usize {
     let mut i = from;
     while let Some(c) = chars.get(i) {
         match c {
@@ -210,7 +210,7 @@ fn skip_quoted(chars: &[char], from: usize, close: char) -> usize {
 /// Past the `close` that ends the code starting at `from`, over the quoted
 /// strings and brackets in it.
 // Cost: O(n), n = the code's length.
-fn skip_to(chars: &[char], from: usize, close: char) -> usize {
+pub(super) fn skip_to(chars: &[char], from: usize, close: char) -> usize {
     let mut i = from;
     while let Some(&c) = chars.get(i) {
         i = match c {
@@ -227,7 +227,7 @@ fn skip_to(chars: &[char], from: usize, close: char) -> usize {
 
 /// Past the `>` that closes the assertion whose text starts at `from`.
 // Cost: O(n), n = the assertion's length.
-fn skip_angle(chars: &[char], from: usize) -> usize {
+pub(super) fn skip_angle(chars: &[char], from: usize) -> usize {
     from + super::assertion_scan::scan_angle_assertion_consumed(&chars[from..]).max(1)
 }
 

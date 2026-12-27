@@ -126,7 +126,7 @@ pub(super) fn multidim_delete(target: &mut Value, indices: &[Value]) -> Value {
         }
         return target
             .with_array_mut(|items, kind| {
-                let is_shaped = *kind == ArrayKind::Shaped;
+                let is_shaped = kind.is_shaped();
                 let items = crate::value::gc_data_mut(items);
                 let is_leaf_dim = indices.len() == 1;
                 let len = items.len();
@@ -187,7 +187,7 @@ pub(super) fn multidim_delete(target: &mut Value, indices: &[Value]) -> Value {
     }
     target
         .with_array_mut(|items_gc, kind| {
-            let is_shaped = *kind == crate::value::ArrayKind::Shaped;
+            let is_shaped = kind.is_shaped();
             let i = match head.view() {
                 ValueView::Int(n) => {
                     if n < 0 {

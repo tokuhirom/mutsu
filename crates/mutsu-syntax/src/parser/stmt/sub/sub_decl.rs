@@ -251,7 +251,7 @@ pub fn register_parse_affecting_traits(
     if let Some((trait_name, ref_op)) = &traits.precedence_trait
         && let Some(ref_level) = super::super::simple::resolve_op_precedence(ref_op)
     {
-        let level = super::super::simple::relative_precedence(trait_name, ref_level);
+        let level = super::super::simple::declared_level(name, trait_name, ref_op, ref_level);
         super::super::simple::register_op_precedence(name, level);
     }
     declared_op_prec(name, traits)
@@ -437,6 +437,7 @@ fn sub_decl_body_parsed(
     crate::parser::stmt::decl::warn_repeated_routine(&traits.source_traits, name_start);
     super::super::will_complain::refuse_routine(&traits.custom_traits, "a sub", &name, at)?;
     super::refuse_on_non_operator(&traits, "sub", &name, at)?;
+    super::prec_traits::refuse_target_without_level(&traits, name_start)?;
     let declared_prec = register_parse_affecting_traits(&name, &traits);
     push_op_prec_trait(&name, multi, declared_prec, &mut traits);
     let (rest, _) = ws(rest)?;

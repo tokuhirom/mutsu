@@ -579,7 +579,9 @@ impl Interpreter {
             idx_val.view(),
             ValueView::Array(
                 _,
-                crate::value::ArrayKind::ItemList | crate::value::ArrayKind::ItemArray
+                crate::value::ArrayKind::ItemList
+                    | crate::value::ArrayKind::ItemArray
+                    | crate::value::ArrayKind::ItemShaped
             )
         ) && matches!(
             container.as_ref().map(Value::view),

@@ -696,6 +696,22 @@ impl Interpreter {
             self.absolutify_unit_name(&unit_name)
         };
         let saved_source_file = crate::parser::set_parser_source_file(Some(file_spelling));
+        // The snippet is of the revision of the unit it stands in as well, not
+        // of that of the module calling EVAL (`throws-like` of a 6.e program).
+        let saved_revision = context_arg
+            .as_ref()
+            .and(parent_unit)
+            .and_then(|unit| {
+                // The program's revision is recorded under its path.
+                let main = unit == crate::runtime::main_unit();
+                let file = if main { self.io.program_path_sym } else { Some(unit) };
+                crate::parser::unit_revisions::unit_language_revision(file?)
+            })
+            .map(|revision| {
+                let saved = crate::parser::current_language_version();
+                crate::parser::set_current_language_version(revision.as_str());
+                saved
+            });
         // A CALLER:: context carries the frame it selected, including its
         // lexical environment and slot-only locals. Keep the current env as
         // the parent so imports and runtime facilities remain available, but
@@ -847,6 +863,9 @@ impl Interpreter {
             self.refusal_as_compile_time(e);
         }
         crate::parser::set_parser_source_file(saved_source_file);
+        if let Some(saved) = saved_revision {
+            crate::parser::set_current_language_version(&saved);
+        }
         self.current_unit = saved_unit;
         match saved_env_file {
             Some(prev) => {

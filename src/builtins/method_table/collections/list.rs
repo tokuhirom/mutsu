@@ -535,7 +535,7 @@ pub(crate) fn reverse(target: &Value, _args: &[Value]) -> Option<Result<Value, R
     match target.view() {
         ValueView::Array(items, kind) => {
             // Multi-dimensional shaped arrays cannot be reversed.
-            if kind == crate::value::ArrayKind::Shaped
+            if kind.is_shaped()
                 && let Some(shape) = crate::runtime::utils::shaped_array_shape(target)
                 && shape.len() > 1
             {

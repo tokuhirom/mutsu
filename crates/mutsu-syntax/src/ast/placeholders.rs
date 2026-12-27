@@ -338,6 +338,11 @@ impl<'ast> Visit<'ast> for PlaceholderCollector {
                 push_unique(key, &mut self.out);
             }
         }
+        // A heredoc body written after its block has no placeholders: the
+        // scope walk refuses them.
+        if matches!(expr, Expr::HeredocInterpolation(_, 1.., Some(_))) {
+            return;
+        }
         match self.scope {
             Scope::Own => walk_expr_placeholder_scope(self, expr),
             Scope::Deep => walk_expr(self, expr),
