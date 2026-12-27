@@ -1103,6 +1103,7 @@ mod block_lexical_routines;
 mod block_lexical_types;
 mod block_lexsubs;
 mod block_operator_sets;
+mod body_constants;
 pub mod body_scans;
 mod call_arg_index_assign;
 pub mod compile_inputs;
@@ -1767,7 +1768,7 @@ pub struct Compiler {
     /// code declares in another chunk, as spelled. This chunk must not take an
     /// outer constant of the same name for one of them
     /// (`Compiler::type_body_constant`).
-    pub type_body_constants: std::sync::Arc<HashMap<String, package_runtime_body::BodyConstant>>,
+    pub type_body_constants: std::sync::Arc<HashMap<String, body_constants::BodyConstant>>,
     /// The `my` lexicals a class or package body declares at its top level,
     /// in `VarDecl` naming (`x`, `@a`). A class-body statement compiles in a
     /// chunk of its own, and the run-time part of a body the BEGIN prologue
