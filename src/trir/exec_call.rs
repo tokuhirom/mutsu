@@ -224,16 +224,22 @@ impl Interpreter {
                 call.name,
             ));
         }
+        // A linked routine without a chunk takes values only.
+        let untyped = match &lexical {
+            None => self.trir_untyped_link(chunk, site),
+            Some(_) => None,
+        };
         // Only a by-variable argument can be handed over as a container, so a
         // call whose arguments are all already-evaluated values needs no
         // signature lookup at all — which is most of them (`die "..."`).
-        let rw_mask = if !call.args.iter().any(|a| !matches!(a, TrArg::Value(_))) {
-            0
-        } else if let Some(target) = &lexical {
-            target.def.as_deref().map_or(0, rw_positional_mask)
-        } else {
-            self.trir_callee_rw_mask(call.name.as_str())
-        };
+        let rw_mask =
+            if untyped.is_some() || !call.args.iter().any(|a| !matches!(a, TrArg::Value(_))) {
+                0
+            } else if let Some(target) = &lexical {
+                target.def.as_deref().map_or(0, rw_positional_mask)
+            } else {
+                self.trir_callee_rw_mask(call.name.as_str())
+            };
         let mut args: Vec<Value> = vec![Value::NIL; call.args.len()];
         for (i, arg) in call.args.iter().enumerate().rev() {
             let wants_container = rw_mask >> i.min(63) & 1 == 1;
@@ -312,6 +318,12 @@ impl Interpreter {
             literal_native_args: call.native_args,
             ..crate::runtime::call_site::CallSite::none()
         };
+        if let Some(cf) = &untyped {
+            match self.call_trir_untyped_link(call.name, cf, args, &call_site) {
+                Ok(result) => return self.finish_trir_generic_call(result?, call.result),
+                Err(declined) => args = declined,
+            }
+        }
         // Only an `is rw` parameter was handed a container, so only then do
         // the arguments need keeping for the read-back below.
         let kept = (rw_mask != 0).then(|| args.clone());
@@ -387,11 +399,20 @@ impl Interpreter {
                 TrArg::Value(_) | TrArg::Outer(_) => {}
             }
         }
-        let result = result?;
+        self.finish_trir_generic_call(result?, call.result)
+    }
+
+    /// Take the `result` of a call made out of TRIR back onto the bank `kind`.
+    // Cost: O(1).
+    fn finish_trir_generic_call(
+        &mut self,
+        result: Value,
+        kind: TrKind,
+    ) -> Result<Option<()>, RuntimeError> {
         if crate::value::failure_class::any_new_failure() {
             self.stamp_new_failures();
         }
-        self.push_trir_result(result, call.result);
+        self.push_trir_result(result, kind);
         Ok(Some(()))
     }
 
