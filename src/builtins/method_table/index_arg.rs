@@ -154,10 +154,7 @@ pub(crate) fn no_position(target: &Value, index: &Value) -> Option<Value> {
         },
         _ => crate::value::what_type_name(aggregate),
     };
-    let message = format!(
-        "Cannot index {class} with {}",
-        index.to_string_value()
-    );
+    let message = format!("Cannot index {class} with {}", index.to_string_value());
     let attrs: std::collections::HashMap<String, Value> = [
         ("aggregate".to_string(), aggregate.clone()),
         ("index".to_string(), index.clone()),
@@ -167,7 +164,9 @@ pub(crate) fn no_position(target: &Value, index: &Value) -> Option<Value> {
     .collect();
     let exception = Value::make_instance(crate::sym!("X::Item"), attrs);
     let failure = [("exception".to_string(), exception)];
-    Some(crate::value::failure_class::new_failure(failure.into_iter().collect()))
+    Some(crate::value::failure_class::new_failure(
+        failure.into_iter().collect(),
+    ))
 }
 
 /// Whether `arg` is a `Failure`.

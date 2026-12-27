@@ -275,7 +275,11 @@ fn fail_type_check(
         Err(error)
             if op.growing_end().is_some()
                 && error.message.starts_with("Type check failed in ")
-                && !error.message.split(';').next().is_some_and(|what| what.contains(" element #")) =>
+                && !error
+                    .message
+                    .split(';')
+                    .next()
+                    .is_some_and(|what| what.contains(" element #")) =>
         {
             Ok(interp.fail_error_to_failure_value(&error))
         }

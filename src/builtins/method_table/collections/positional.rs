@@ -268,7 +268,10 @@ fn at_pos_interp(
     if !matches!(target.view(), ValueView::Array(..)) {
         return None;
     }
-    if let Some(failure) = args.first().and_then(|index| crate::builtins::method_table::index_arg::no_position(target, index)) {
+    if let Some(failure) = args
+        .first()
+        .and_then(|index| crate::builtins::method_table::index_arg::no_position(target, index))
+    {
         return Some(Ok(failure));
     }
     interp.builtin_at_pos(target, args)
