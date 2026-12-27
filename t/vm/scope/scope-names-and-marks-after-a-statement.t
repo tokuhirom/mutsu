@@ -3,7 +3,7 @@ use Test;
 # What a statement leaves behind for the ones after it: the read-only mark
 # of a binding, and the names of an ended block (#25131).
 
-plan 21;
+plan 22;
 
 class Bound {
     my $x;
@@ -81,4 +81,9 @@ is foo.value, 0, 'is that value';
     dies-ok { clears(1) }, 'undefine of a read-only parameter is refused';
     sub clears-own(Int $x is copy) { undefine $x; $x }
     is clears-own(1).raku, 'Int', 'undefine leaves the type object of the variable';
+}
+
+{
+    throws-like '{ my &gone = sub { 3 } }; { say gone }', X::Undeclared::Symbols,
+        'the word of the code variable of an ended block is undeclared';
 }
