@@ -517,6 +517,26 @@ impl Compiler {
                 self.compile_stmt(stmt);
                 self.emit_get_named_var(name);
             }
+            // `if (my &f = …)`: the statement form declares it where a call
+            // of `f` finds it.
+            Stmt::VarDecl {
+                name,
+                is_our: false,
+                is_dynamic: false,
+                type_constraint: None,
+                custom_traits,
+                has_initializer: true,
+                constant: None,
+                bind: None,
+                anonymous: false,
+                ..
+            } if custom_traits.is_empty()
+                && name.starts_with('&')
+                && !self.promoted_expr_decl_names.contains(name) =>
+            {
+                self.compile_stmt(stmt);
+                self.compile_expr(&Expr::CodeVar(name[1..].to_string()));
+            }
             Stmt::VarDecl {
                 name,
                 expr,

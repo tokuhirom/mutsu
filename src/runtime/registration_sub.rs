@@ -183,6 +183,43 @@ pub(crate) fn note_eval_outer_amp_write(code_var_key: &str) {
     });
 }
 
+thread_local! {
+    /// Per module being loaded, the `&name` keys its `use`r's scopes hold.
+    static MODULE_OUTER_AMP_NAMES: RefCell<Vec<HashSet<String>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// While it lives, a routine the loading unit declares is no redeclaration of
+/// a `my &name` around the `use` (`my &plan; sub f { use Test }`).
+pub(super) struct ModuleOuterAmpNames;
+
+impl ModuleOuterAmpNames {
+    // Cost: O(n), n = names in the env.
+    pub(super) fn enter(env: &crate::env::Env) -> Self {
+        let names = env.visible_user_keys_where(|key| key.starts_with('&'));
+        MODULE_OUTER_AMP_NAMES.with(|stack| stack.borrow_mut().push(names));
+        Self
+    }
+
+    /// Whether `code_var_key` is a name around the innermost loading `use`.
+    // Cost: O(|code_var_key|).
+    fn holds(code_var_key: &str) -> bool {
+        MODULE_OUTER_AMP_NAMES.with(|stack| {
+            stack
+                .borrow()
+                .last()
+                .is_some_and(|names| names.contains(code_var_key))
+        })
+    }
+}
+
+impl Drop for ModuleOuterAmpNames {
+    fn drop(&mut self) {
+        MODULE_OUTER_AMP_NAMES.with(|stack| {
+            stack.borrow_mut().pop();
+        });
+    }
+}
+
 /// Whether `code_var_key` (`&name`) existed before the innermost active EVAL.
 fn is_outer_amp_name(code_var_key: &str) -> bool {
     EVAL_OUTER_AMP_NAMES.with(|stack| {
@@ -912,7 +949,8 @@ impl Interpreter {
             self.env.get("__mutsu_in_eval").map(Value::view),
             Some(ValueView::Bool(true))
         );
-        let shadows_outer_eval_name = is_in_eval && is_outer_amp_name(&code_var_key);
+        let shadows_outer_eval_name = (is_in_eval && is_outer_amp_name(&code_var_key))
+            || ModuleOuterAmpNames::holds(&code_var_key);
         !shadows_outer_eval_name
     }
 
@@ -1719,7 +1757,8 @@ impl Interpreter {
             self.env.get("__mutsu_in_eval").map(Value::view),
             Some(ValueView::Bool(true))
         );
-        let shadows_outer_eval_name = is_in_eval && is_outer_amp_name(&code_var_key);
+        let shadows_outer_eval_name = (is_in_eval && is_outer_amp_name(&code_var_key))
+            || ModuleOuterAmpNames::holds(&code_var_key);
         // A replayed deferred registration (ADR-21203) runs long after its
         // unit's mainline, in whatever scope first looked the name up: an
         // `&name` visible there is the caller's lexical, never a declaration of

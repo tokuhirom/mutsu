@@ -625,6 +625,11 @@ impl VisitMut for Ctx {
             Expr::CodeVar(n) => {
                 self.note_placeholder('&', n);
                 self.reference_code(n);
+                self.reference_routine(n, true);
+            }
+            Expr::Call { name, .. } | Expr::UserRoutineCall { name, .. } => {
+                name.with_str(|n| self.reference_routine(n, false));
+                walk_expr_mut(self, expr);
             }
             Expr::AssignExpr {
                 name,
