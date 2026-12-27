@@ -119,7 +119,7 @@ roast/S02-names-vars/contextual.t	26	26	0	0	0	0	PASS	1
 roast/S02-names-vars/fmt.t	21	21	0	0	0	0	PASS	1
 roast/S02-names-vars/list_array_perl.t	25	25	0	0	0	0	PASS	1
 roast/S02-names-vars/names.t	0	0	0	0	1	1	SORRY	1
-roast/S02-names-vars/perl.t	114	97	0	0	0	255	ABORT	1
+roast/S02-names-vars/perl.t	114	113	1	0	0	1	FAIL	1
 roast/S02-names-vars/signature.t	15	15	0	0	0	0	PASS	1
 roast/S02-names-vars/variables-and-packages.t	39	39	0	0	0	0	PASS	1
 roast/S02-names-vars/varnames.t	29	27	2	0	0	2	FAIL	1
@@ -306,7 +306,7 @@ roast/S03-sequence/arity0.t	13	13	0	0	0	0	PASS	1
 roast/S03-sequence/basic.t	143	143	0	0	0	0	PASS	1
 roast/S03-sequence/exhaustive.t	124	124	0	0	0	0	PASS	1
 roast/S03-sequence/limit-arity-2-or-more.t	8	8	0	0	0	0	PASS	1
-roast/S03-sequence/misc.t	32	32	0	0	0	0	PASS	1
+roast/S03-sequence/misc.t	33	33	0	0	0	0	PASS	1
 roast/S03-sequence/nonnumeric.t	44	0	0	0	0	124	TIMEOUT	1
 roast/S03-smartmatch/00-sanity.t	2	2	0	0	0	0	PASS	1
 roast/S03-smartmatch/any-any.t	8	8	0	0	0	0	PASS	1
@@ -340,7 +340,7 @@ roast/S04-declarations/implicit-parameter.t	20	20	0	0	0	0	PASS	1
 roast/S04-declarations/multiple.t	8	8	0	0	0	0	PASS	1
 roast/S04-declarations/my-6e.t	109	109	0	0	0	0	PASS	1
 roast/S04-declarations/our.t	31	31	0	0	0	0	PASS	1
-roast/S04-declarations/smiley.t	67	66	1	1	0	1	FAIL	1
+roast/S04-declarations/smiley.t	67	67	0	0	0	0	PASS	1
 roast/S04-declarations/state.t	46	46	0	0	0	0	PASS	1
 roast/S04-declarations/will.t	19	0	0	0	1	255	SORRY	1
 roast/S04-exception-handlers/catch.t	33	33	0	0	0	0	PASS	1
@@ -445,7 +445,7 @@ roast/S05-match/capturing-contexts.t	64	63	1	0	0	1	FAIL	1
 roast/S05-match/make.t	9	9	0	0	0	0	PASS	1
 roast/S05-match/non-capturing.t	9	9	0	0	0	0	PASS	1
 roast/S05-match/positions.t	13	13	0	0	0	0	PASS	1
-roast/S05-match/raku.t	0	0	0	0	1	1	SORRY	1
+roast/S05-match/raku.t	13	6	0	0	0	255	ABORT	1
 roast/S05-metachars/closure.t	12	2	0	0	0	255	ABORT	1
 roast/S05-metachars/line-anchors.t	24	24	0	0	0	0	PASS	1
 roast/S05-metachars/newline.t	15	15	0	0	0	0	PASS	1
@@ -501,7 +501,7 @@ roast/S06-advanced/dispatching.t	8	3	0	0	0	1	ABORT	1
 roast/S06-advanced/lexical-subs.t	13	13	0	0	0	0	PASS	1
 roast/S06-advanced/recurse.t	13	13	0	0	0	0	PASS	1
 roast/S06-advanced/return-prioritization.t	11	11	0	0	0	0	PASS	1
-roast/S06-advanced/return.t	109	106	1	0	0	1	FAIL	1
+roast/S06-advanced/return.t	109	107	0	0	0	255	ABORT	1
 roast/S06-advanced/return_function.t	0	0	0	0	1	1	SORRY	0
 roast/S06-advanced/stub.t	13	8	0	0	1	255	SORRY	1
 roast/S06-advanced/wrap.t	90	87	3	0	0	3	FAIL	1
@@ -643,7 +643,7 @@ roast/S11-modules/rakulib.t	1	1	0	0	0	0	PASS	1
 roast/S11-modules/re-export.t	0	0	0	0	2	1	SORRY	0
 roast/S11-modules/require.t	58	58	0	0	0	0	PASS	1
 roast/S11-modules/runtime.t	1	1	0	0	0	0	PASS	1
-roast/S11-modules/versioning.t	9	6	0	0	0	124	TIMEOUT	1
+roast/S11-modules/versioning.t	9	7	0	0	0	124	TIMEOUT	1
 roast/S11-repository/cur-candidates.t	54	54	0	0	0	0	PASS	1
 roast/S11-repository/cur-current-distribution.t	3	3	0	0	0	0	PASS	1
 roast/S11-repository/curli-install.t	19	19	0	0	0	0	PASS	1
@@ -1047,7 +1047,7 @@ roast/S26-documentation/block-trailing.t	50	50	0	0	0	0	PASS	1
 roast/S26-documentation/module-comment.t	1	1	0	0	0	0	PASS	1
 roast/S26-documentation/multiline-leading.t	4	4	0	0	0	0	PASS	1
 roast/S26-documentation/multiline-trailing.t	2	2	0	0	0	0	PASS	1
-roast/S26-documentation/wacky.t	29	27	2	5	0	0	FAIL	1
+roast/S26-documentation/wacky.t	29	27	2	2	0	0	FAIL	1
 roast/S26-documentation/why-both.t	57	57	0	0	0	0	PASS	1
 roast/S26-documentation/why-leading.t	66	66	0	0	0	0	PASS	1
 roast/S26-documentation/why-trailing.t	54	54	0	0	0	0	PASS	1
@@ -1144,7 +1144,7 @@ roast/S32-io/io-spec-qnx.t	29	29	0	0	0	0	PASS	1
 roast/S32-io/io-spec-unix.t	133	133	0	0	0	0	PASS	1
 roast/S32-io/io-spec-win.t	213	213	0	0	0	0	PASS	1
 roast/S32-io/io-special.t	48	48	0	0	0	0	PASS	1
-roast/S32-io/lock.t	30	22	0	0	0	124	TIMEOUT	1
+roast/S32-io/lock.t	30	26	0	0	0	124	TIMEOUT	1
 roast/S32-io/mkdir_rmdir.t	6	6	0	0	0	0	PASS	1
 roast/S32-io/move.t	30	30	0	0	0	0	PASS	1
 roast/S32-io/native-descriptor.t	4	4	0	0	0	0	PASS	1
@@ -1202,8 +1202,8 @@ roast/S32-list/map_function_return_values.t	2	2	0	0	0	0	PASS	1
 roast/S32-list/minmax.t	169	169	0	0	0	0	PASS	1
 roast/S32-list/permutations.t	12	12	0	0	0	0	PASS	1
 roast/S32-list/pick.t	320	320	0	0	0	0	PASS	1
-roast/S32-list/produce.t	25	25	0	0	0	0	PASS	1
-roast/S32-list/reduce.t	24	24	0	0	0	0	PASS	1
+roast/S32-list/produce.t	24	24	0	0	0	0	PASS	1
+roast/S32-list/reduce.t	22	22	0	0	0	0	PASS	1
 roast/S32-list/repeated.t	38	38	0	0	0	0	PASS	1
 roast/S32-list/reverse.t	23	23	0	0	0	0	PASS	1
 roast/S32-list/roll.t	52	52	0	0	0	0	PASS	1
@@ -1284,15 +1284,15 @@ roast/S32-str/space-chars.t	30	30	0	0	0	0	PASS	1
 roast/S32-str/split-simple.t	30	30	0	0	0	0	PASS	1
 roast/S32-str/split.t	55	45	0	0	0	255	ABORT	1
 roast/S32-str/sprintf-a.t	586	586	0	0	0	0	PASS	1
-roast/S32-str/sprintf-b.t	2282	705	0	0	0	124	TIMEOUT	1
+roast/S32-str/sprintf-b.t	2282	789	0	0	0	124	TIMEOUT	1
 roast/S32-str/sprintf-c.t	1492	1492	0	0	0	0	PASS	1
-roast/S32-str/sprintf-d.t	4565	3961	0	0	0	124	TIMEOUT	1
-roast/S32-str/sprintf-e.t	1238	769	0	0	0	124	TIMEOUT	1
-roast/S32-str/sprintf-f.t	1238	628	0	0	0	124	TIMEOUT	1
+roast/S32-str/sprintf-d.t	4565	4448	0	0	0	124	TIMEOUT	1
+roast/S32-str/sprintf-e.t	1238	860	0	0	0	124	TIMEOUT	1
+roast/S32-str/sprintf-f.t	1238	703	0	0	0	124	TIMEOUT	1
 roast/S32-str/sprintf-o.t	2282	2282	0	0	0	0	PASS	1
 roast/S32-str/sprintf-s.t	1630	1630	0	0	0	0	PASS	1
 roast/S32-str/sprintf-u.t	978	978	0	0	0	0	PASS	1
-roast/S32-str/sprintf-x.t	2282	605	0	0	0	124	TIMEOUT	1
+roast/S32-str/sprintf-x.t	2282	876	0	0	0	124	TIMEOUT	1
 roast/S32-str/sprintf.t	173	173	0	0	0	0	PASS	1
 roast/S32-str/starts-with.t	127	127	0	0	0	0	PASS	1
 roast/S32-str/substr-eq.t	133	133	0	0	0	0	PASS	1
