@@ -186,7 +186,10 @@ impl Compiler {
                 self.emit_term_readonly_mark(name, slot);
             }
             TermMark::Bound => {
+                // A statement of a type's body hands its variables on to the
+                // body's other statements and its methods through the env.
                 if bound_expr
+                    && !self.body_statement_unit
                     && let Some(slot) = slot
                     && let Some(desc) = self.code.binding_descs.get_mut(slot as usize)
                 {

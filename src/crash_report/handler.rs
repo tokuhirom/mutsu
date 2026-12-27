@@ -3,7 +3,7 @@
 
 use std::ffi::c_int;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 /// The signals a crash report is written for. SIGABRT is included because a
 /// Rust double-panic and `std`'s stack-overflow reporter both land there.
@@ -45,6 +45,24 @@ pub(super) static STALL_SYMBOLIZE: AtomicBool = AtomicBool::new(false);
 
 static INSTALLED: AtomicBool = AtomicBool::new(false);
 static IN_HANDLER: AtomicBool = AtomicBool::new(false);
+
+/// The lowest address of the program's stack, give or take a frame
+/// ([`note_program_stack`]); 0 when unknown.
+static PROGRAM_STACK_END: AtomicUsize = AtomicUsize::new(0);
+
+pub(super) fn note_program_stack(size: usize) {
+    let here = 0u8;
+    let top = std::hint::black_box(&here) as *const u8 as usize;
+    PROGRAM_STACK_END.store(top.saturating_sub(size), Ordering::Relaxed);
+}
+
+/// Whether a fault at `addr` is the program's stack running out: it grows
+/// down into the inaccessible page below it.
+pub(super) fn is_stack_overflow(addr: usize) -> bool {
+    const NEAR: usize = 64 * 1024;
+    let end = PROGRAM_STACK_END.load(Ordering::Relaxed);
+    end != 0 && addr.abs_diff(end) <= NEAR
+}
 
 pub(super) fn install() {
     if std::env::var("MUTSU_CRASH_REPORT").as_deref() == Ok("0") {
@@ -267,6 +285,9 @@ pub(super) fn selftest_if_requested() {
         // the shape of #16811, where only the return address at `[sp]` (or
         // `lr`) can name the caller.
         Ok("jump") => crash_jump(),
+        Ok("overflow") => {
+            std::hint::black_box(crash_overflow(1));
+        }
         // The same two faults, but on a worker spawned exactly the way a
         // `start` block or a Supply tap is. That is the half the mechanism
         // silently lacked: the handler is process-wide, so it *ran* on such a
@@ -286,6 +307,16 @@ pub(super) fn selftest_if_requested() {
         }
         _ => {}
     }
+}
+
+/// Recurse past the end of the stack, past every guard of the interpreter.
+#[inline(never)]
+fn crash_overflow(depth: usize) -> usize {
+    let pad = [depth; 2048];
+    if depth == 0 {
+        return 0;
+    }
+    crash_overflow(std::hint::black_box(depth + 1)) + std::hint::black_box(&pad)[0]
 }
 
 /// Call into a heap buffer, which is mapped without execute permission, so

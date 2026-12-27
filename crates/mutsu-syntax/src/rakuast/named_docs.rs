@@ -43,7 +43,7 @@ fn documentable(class: C) -> bool {
 pub(super) fn attach(node: &mut RakuAstNode, docs: Vec<DocComment>) {
     let by_start: HashMap<usize, DocComment> = docs
         .into_iter()
-        .filter(|d| !d.is_anonymous)
+        .filter(|d| !d.is_anonymous || d.param.is_some())
         .map(|d| (d.start, d))
         .collect();
     if by_start.is_empty() {

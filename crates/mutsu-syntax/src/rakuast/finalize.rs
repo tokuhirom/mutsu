@@ -644,13 +644,16 @@ impl VisitMut for Finalize<'_> {
             mark_written_elements(param_defs, body);
         }
         // The traits a package was written with (`is T`, `does R`) are the
-        // package's own fields; only a routine keeps them in its body.
+        // package's own fields; only a routine keeps them in its body. A class
+        // keeps the place of each `also is`, where its registration runs it.
+        let is_class = matches!(stmt, Stmt::ClassDecl { .. });
         if let Stmt::ClassDecl { body, .. }
         | Stmt::RoleDecl { body, .. }
         | Stmt::Package { body, .. } = stmt
         {
             body.retain(|s| {
-                !matches!(s, Stmt::Ast(node) if matches!(node.as_ref(), ParsedStmt::RoutineTraits(_)))
+                !s.is_routine_traits()
+                    || is_class && crate::ast::routine_trait::type_also_at(s).is_some()
             });
         }
         crate::ast::bare_attributes::resolve(stmt);

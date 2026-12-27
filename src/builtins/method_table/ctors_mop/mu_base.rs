@@ -2,12 +2,11 @@
 //! the base answers `Mu` gives `defined`, `Bool`, `so`, `not`, `WHICH`, `WHERE`, `gist`, `Str`,
 //! `raku` (§9.56) and `perl` (§9.152), and the output methods `say`, `print`, `put` and `note` (§9.57).
 //!
-//! Rakudo declares both on `Mu`, so a user `BUILDALL`/`POPULATE` (typically
-//! installed by a custom HOW's `add_method`, as OO::Monitors does) that defers
-//! with `callsame`/`nextsame` ends at them. mutsu builds the instance natively
-//! before the user hook runs (`run_user_buildall_hook`), so the base candidate
-//! answers the already-built instance; a `BUILDALL` receiver nothing built yet
-//! is built from its `%attrinit`. The rows are reached as the base of a
+//! Rakudo declares both on `Mu`, so a user `BUILDALL`/`POPULATE` (OO::Monitors
+//! installs one through its HOW's `add_method`) that defers with
+//! `callsame`/`nextsame` ends at them. `bless` allocates the object and calls
+//! the class's own `POPULATE` (`build_through_user_populate`); the base
+//! candidate is the native build, into that object. The rows are reached as the base of a
 //! deferral by [`crate::builtins::method_table::invoke_base`], the receiver first.
 //!
 //! `clone` is the native attribute-copying clone of an instance with the call's
@@ -54,17 +53,19 @@ fn type_object_name(target: &Value) -> String {
     }
 }
 
-macro_rules! row {
-    ($name:literal) => {
-        MethodRow {
-            owner: "Mu",
-            name: $name,
-            arity: 1,
-            handler: Handler::Interp(|_interp, target, _args, _named| Some(Ok(target.clone()))),
-            flags: RowFlags::OWNER_ONLY.or(RowFlags::DEFERRAL_BASE),
-            named: &[],
-        }
-    };
+/// The native build of `target` from its `%attrinit`, answering the object.
+// Cost: as `buildall_from_attrinit`.
+fn build_base(
+    interp: &mut Interpreter,
+    target: &Value,
+    attrinit: Option<&Value>,
+) -> Result<Value, crate::value::RuntimeError> {
+    if interp.is_prebuilt(target) {
+        return Ok(target.clone());
+    }
+    attrinit
+        .and_then(|init| super::ctor_late::buildall_from_attrinit(interp, target, init))
+        .unwrap_or_else(|| Ok(target.clone()))
 }
 
 pub(super) static ROWS: &[MethodRow] = &[
@@ -180,23 +181,27 @@ pub(super) static ROWS: &[MethodRow] = &[
     // Cost: as `Interpreter::mu_create`.
     base_row!("CREATE", |interp, target, _args, _named| interp
         .mu_create(target)),
-    // `Mu.BUILDALL(@autovivs, %attrinit)` as the base of a user `BUILDALL`'s
-    // `callsame`. Inside `bless` mutsu built the instance before the user hook
-    // ran, so the base hands it back; any other receiver (a hand-written
-    // `.CREATE` + `.BUILDALL`, #20621) is built from `%attrinit` here.
-    // Cost: O(d) for a hooked instance, d = hooks in flight; otherwise as
+    // `Mu.BUILDALL(@autovivs, %attrinit)` and `Mu.POPULATE(%attrinit)` as the
+    // base of a user method's `callsame`: the native build into the receiver,
+    // which `bless` only allocated -- or built already, for the payload of a
+    // built-in ancestor (`Interpreter::is_prebuilt`).
+    // Cost: O(d) for a prebuilt object, d = such builds in flight; otherwise as
     // `buildall_from_attrinit`.
-    base_row!("BUILDALL", |interp, target, args, _named| {
-        if interp.in_user_buildall_hook(target) {
-            return Some(Ok(target.clone()));
-        }
-        match args.get(2) {
-            Some(init) => super::ctor_late::buildall_from_attrinit(interp, target, init)
-                .or_else(|| Some(Ok(target.clone()))),
-            None => Some(Ok(target.clone())),
-        }
-    }),
-    row!("POPULATE"),
+    base_row!("BUILDALL", |interp, target, args, _named| Some(build_base(
+        interp,
+        target,
+        args.get(2)
+    ))),
+    // (Its arity counts the receiver, which a base gets as an argument, and so
+    // tells it from the row of a plain call.)
+    MethodRow {
+        arity: 2,
+        ..base_row!("POPULATE", |interp, target, args, _named| Some(build_base(
+            interp,
+            target,
+            args.get(1)
+        )))
+    },
     MethodRow {
         owner: "Mu",
         name: "clone",

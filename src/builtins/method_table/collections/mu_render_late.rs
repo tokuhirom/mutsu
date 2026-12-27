@@ -154,11 +154,12 @@ fn isa(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer {
     if let Some(isa) = i.types.mixin_isa(t, args.first()?) {
         return Some(Ok(isa));
     }
-    // An enum type is its base type's subtype.
+    // An enum type is its base type's subtype; a value asks for its own type
+    // (`Order.isa(0)`).
     if let ValueView::Package(name) = t.view()
-        && let ValueView::Package(asked) = args.first()?.view()
+        && !asked.is_str_value()
         && let Some(mro) = i.enum_base_type_mro(name.as_str())
-        && mro.contains(&asked.as_str())
+        && mro.contains(&crate::value::what_type_name(asked).as_str())
     {
         return Some(Ok(Value::TRUE));
     }
