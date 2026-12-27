@@ -122,6 +122,18 @@ pub(super) static ROWS: &[MethodRow] = &[
             .or(RowFlags::OBJECT_ARGS),
         named: &[],
     },
+    // `$obj.POPULATE(%attrinit)`, what `Mu.bless` calls on the allocated object.
+    MethodRow {
+        owner: "Mu",
+        name: "POPULATE",
+        arity: 1,
+        handler: Handler::Interp(populate),
+        flags: RowFlags::OWNER_ONLY
+            .or(RowFlags::TYPE_OBJECT_OK)
+            .or(RowFlags::ANY_ARGS)
+            .or(RowFlags::OBJECT_ARGS),
+        named: &[],
+    },
 ];
 
 /// Whether `method` names one of the rows above: the constructors
@@ -225,21 +237,14 @@ fn buildall(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Ans
     buildall_from_attrinit(i, t, &args[1])
 }
 
-/// The build `Mu.BUILDALL` performs: bless the receiver's class from the
-/// `%attrinit` hash `init` (without a user `BUILDALL`, which is the caller or
-/// absent) and commit the built attributes into the receiver. Shared by the
-/// plain call above and the deferral base a user `BUILDALL`'s `callsame` ends
-/// at (`mu_base.rs`). A receiver that is no instance, or an `init` that is no
+/// The build `Mu.POPULATE` and `Mu.BUILDALL` perform: fill the receiver from
+/// the `%attrinit` hash `init`. Shared by the plain calls and the deferral base
+/// a user method's `callsame` ends at (`mu_base.rs`). A receiver that is no instance, or an `init` that is no
 /// hash, declines.
 // Cost: O(a) plus the class's construction (BUILD/TWEAK chain), a = the
 // entries of `init`.
 pub(crate) fn buildall_from_attrinit(i: &mut Interpreter, t: &Value, init: &Value) -> Answer {
-    let ValueView::Instance {
-        class_name,
-        attributes,
-        ..
-    } = t.view()
-    else {
+    let ValueView::Instance { class_name, .. } = t.view() else {
         return None;
     };
     let ValueView::Hash(init) = init.view() else {
@@ -249,18 +254,17 @@ pub(crate) fn buildall_from_attrinit(i: &mut Interpreter, t: &Value, init: &Valu
         .iter()
         .map(|(k, v)| Value::pair(k.to_string(), v.clone()))
         .collect();
-    let built = match i.dispatch_bless_without_user_buildall(&Value::package(class_name), named) {
-        Ok(built) => built,
-        Err(err) => return Some(Err(err)),
-    };
-    if let ValueView::Instance {
-        attributes: built_attrs,
-        ..
-    } = built.view()
-    {
-        attributes.commit_attrs(built_attrs.to_map());
+    Some(i.populate_object(class_name, t, named))
+}
+
+/// `Mu.POPULATE(%attrinit)` called by name: the build `bless` performs, into
+/// the receiver. A type object answers itself.
+// Cost: as `buildall_from_attrinit`.
+fn populate(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer {
+    if matches!(t.view(), ValueView::Package(_)) {
+        return Some(Ok(t.clone()));
     }
-    Some(Ok(t.clone()))
+    buildall_from_attrinit(i, t, &args[0])
 }
 
 // Cost: O(a) plus the class's construction (BUILD/TWEAK chain).

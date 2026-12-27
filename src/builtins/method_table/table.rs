@@ -585,6 +585,20 @@ pub(crate) fn some_row_binds_named(method: Symbol, key: &str) -> bool {
     })
 }
 
+/// Whether a row `owner` declares for `method` binds the named argument `key`;
+/// with no `key`, whether there is such a row.
+// Cost: O(log p + r * n), p = builtin owners, r = this owner's rows, n = names
+// a row declares.
+pub(crate) fn owner_binds_named(owner: &str, method: &str, key: Option<&str>) -> bool {
+    super::table_const::rows_of_owner(owner).iter().any(|&id| {
+        let row = ALL[usize::from(id)];
+        row.name() == method
+            && key.is_none_or(|key| {
+                row.flags.contains(RowFlags::ANY_NAMED) || row.named().any(|name| name == key)
+            })
+    })
+}
+
 /// Whether some row is named `method`, at any arity and of any owner.
 // Cost: O(1), a memo read.
 pub(crate) fn names_any_row(method: Symbol) -> bool {

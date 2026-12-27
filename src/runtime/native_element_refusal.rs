@@ -97,6 +97,10 @@ impl Interpreter {
             if let Some(refusal) = super::box_native::unbox_type_object_error(item, what) {
                 return Err(refusal);
             }
+            if let Some(held) = self.types.native_value_in_object(ty, item) {
+                *given = held;
+                continue;
+            }
             if !self.declared_type_accepts(ty, item)? {
                 return Err(cannot_unbox_to(ty, item));
             }

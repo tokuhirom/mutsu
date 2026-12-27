@@ -1,7 +1,7 @@
 //! Runs a long-lived `mutsu` from 2 MiB pages (ADR-24071).
 //!
 //! Programs that spread their time over many modules wait on address
-//! translation for code. The process's first thread copies the first [`TEXT_BYTES`] of the
+//! translation for code. A helper thread copies the first [`TEXT_BYTES`] of the
 //! executable's code into anonymous memory backed by huge pages, and moves the
 //! copy over the original addresses with one `mremap`. It does so
 //! [`START_DELAY`] after start, so a short program does not pay for it.
@@ -10,8 +10,6 @@
 //! library is not ours to replace. `MUTSU_HUGE_TEXT=off` turns it off.
 
 use std::path::{Component, Path};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 const HUGE_PAGE: usize = 2 << 20;
@@ -28,58 +26,39 @@ const START_DELAY: Duration = Duration::from_millis(300);
 /// the old mapping is gone (ADR-24071 D4).
 const MIN_AVAILABLE: u64 = 2 << 30;
 
-/// Wakes the thread that waits in [`wait_and_move`] when the program is over,
-/// also when it is over because of a panic.
-pub(crate) struct ProgramEnd {
-    waiter: std::thread::Thread,
-    over: Arc<AtomicBool>,
-}
+/// The helper thread starts only in a program that is still busy after this,
+/// and sleeps for the rest of [`START_DELAY`]: creating it costs a short
+/// program a few percent of its time (#19197).
+const THREAD_DELAY: Duration = Duration::from_millis(30);
 
-impl ProgramEnd {
-    /// For a program whose end the calling thread will wait for.
-    pub(crate) fn new() -> Self {
-        Self {
-            waiter: std::thread::current(),
-            over: Arc::default(),
-        }
-    }
-
-    pub(crate) fn flag(&self) -> Arc<AtomicBool> {
-        self.over.clone()
-    }
-}
-
-impl Drop for ProgramEnd {
-    fn drop(&mut self) {
-        self.over.store(true, Ordering::Release);
-        self.waiter.unpark();
-    }
-}
-
-/// Wait for [`START_DELAY`] and move the code, unless the program is `over`
-/// before that or the move is turned off. For the process's first thread, which
-/// has nothing to do while the interpreter runs on another one: a thread of its
-/// own cost every short program its creation (#19197).
-// Cost: O(1) for a program that ends within `START_DELAY`.
-pub(crate) fn wait_and_move(over: &AtomicBool) {
+/// Have the code moved once the program has run for [`START_DELAY`], unless
+/// the move is turned off. A program that is idle from the start, and so never
+/// takes a slow step, keeps its file pages.
+// Cost: O(1).
+pub(crate) fn arrange() {
     let off =
         std::env::var("MUTSU_HUGE_TEXT").is_ok_and(|v| v == "0" || v.eq_ignore_ascii_case("off"));
-    if off {
-        return;
+    if !off {
+        mutsu::long_run::when_long_running(THREAD_DELAY, start_helper);
     }
-    let start = Instant::now();
-    while let Some(left) = START_DELAY.checked_sub(start.elapsed()) {
-        if over.load(Ordering::Acquire) {
-            return;
-        }
-        std::thread::park_timeout(left);
-    }
-    let _blocked = BlockedSignals::new();
-    if system_allows()
-        && let Some((start, len)) = text_range()
-    {
-        move_to_huge_pages(start, len);
-    }
+}
+
+fn start_helper(program_start: Instant) {
+    // Without the thread the program runs on from its file pages.
+    let _ = std::thread::Builder::new()
+        .name("huge-text".to_string())
+        .stack_size(256 * 1024)
+        .spawn(move || {
+            // The program's signals are for its other threads, and one here
+            // could interrupt `mremap` between the unmap and the move.
+            block_signals();
+            std::thread::sleep(START_DELAY.saturating_sub(program_start.elapsed()));
+            if system_allows()
+                && let Some((start, len)) = text_range()
+            {
+                move_to_huge_pages(start, len);
+            }
+        });
 }
 
 /// Whether the machine is one where the move helps and cannot fail half-way.
@@ -160,36 +139,15 @@ fn available_memory(read: impl Fn(&Path) -> Option<String>) -> Option<u64> {
     Some(available)
 }
 
-/// This thread's signals, blocked until the value is dropped: one could
-/// interrupt `mremap` between the unmap and the move.
-struct BlockedSignals {
-    before: libc::sigset_t,
-}
-
-impl BlockedSignals {
-    // Cost: O(1).
-    fn new() -> Self {
-        // SAFETY: `all` is initialized by `sigfillset` before it is read, and
-        // `before` by `pthread_sigmask`, which cannot fail with a valid `how`.
-        // The mask changes for this thread only.
-        unsafe {
-            let mut all = std::mem::MaybeUninit::<libc::sigset_t>::uninit();
-            let mut before = std::mem::MaybeUninit::<libc::sigset_t>::zeroed();
-            libc::sigfillset(all.as_mut_ptr());
-            libc::pthread_sigmask(libc::SIG_BLOCK, all.as_ptr(), before.as_mut_ptr());
-            Self {
-                before: before.assume_init(),
-            }
-        }
-    }
-}
-
-impl Drop for BlockedSignals {
-    fn drop(&mut self) {
-        // SAFETY: `before` is the mask `new` read.
-        unsafe {
-            libc::pthread_sigmask(libc::SIG_SETMASK, &self.before, std::ptr::null_mut());
-        }
+/// Block every signal for the calling thread.
+// Cost: O(1).
+fn block_signals() {
+    // SAFETY: `all` is initialized by `sigfillset` before it is read, and the
+    // mask changes for this thread only.
+    unsafe {
+        let mut all = std::mem::MaybeUninit::<libc::sigset_t>::uninit();
+        libc::sigfillset(all.as_mut_ptr());
+        libc::pthread_sigmask(libc::SIG_BLOCK, all.as_ptr(), std::ptr::null_mut());
     }
 }
 
@@ -291,7 +249,7 @@ fn move_to_huge_pages(start: usize, len: usize) {
     // the address-space lock from the unmap to the move: a thread that fetches
     // code in between faults, waits for the lock and finds the new page. The
     // failures that could leave the range unmapped are excluded by
-    // `system_allows`, `BlockedSignals` and the check above, but for the kernel
+    // `system_allows`, `block_signals` and the check above, but for the kernel
     // running out of memory for its own records (ADR-24071 D4).
     unsafe {
         libc::mremap(

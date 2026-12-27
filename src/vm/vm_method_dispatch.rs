@@ -1959,6 +1959,12 @@ impl Interpreter {
                             Err(e) => native_err = Some(e),
                         }
                     }
+                    if let Some(held) = self
+                        .types
+                        .native_value_in_object(&resolved_constraint, &val)
+                    {
+                        val = held;
+                    }
                     if self
                         .types
                         .native_int_binding_type(&resolved_constraint)

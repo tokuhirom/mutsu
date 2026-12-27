@@ -73,11 +73,11 @@ pub(crate) struct TypeState {
     /// (an explicit `$!x = Any` counts, exactly like rakudo's null check).
     /// Interior mutability: the write path takes `&self`.
     pub(crate) build_attr_writes: std::cell::RefCell<Vec<BuildWriteFrame>>,
-    /// Attribute cells of the instances whose user `BUILDALL`/`POPULATE` runs
-    /// after the native build (`run_user_buildall_hook`): `Mu.BUILDALL`
-    /// reached by its `callsame` hands such an instance back unchanged, and
-    /// builds any other receiver from its `%attrinit`.
-    pub(crate) buildall_hook_cells: Vec<usize>,
+    /// Attribute cells of the instances built before their user `POPULATE`
+    /// runs (`build_through_user_populate`): `Mu.POPULATE` hands such an
+    /// instance back unchanged, and builds any other receiver from its
+    /// `%attrinit`.
+    pub(crate) prebuilt_cells: Vec<usize>,
     /// The class whose body is currently being registered, set only while
     /// executing `BEGIN`/`EVAL` code inside a class body (see
     /// `register_class_decl`). Lets a `has`-attribute declaration that reaches
@@ -424,7 +424,7 @@ impl TypeState {
             deferred_trait_class_rollback: None,
             last_registered_role_key: None,
             build_attr_writes: std::cell::RefCell::new(Vec::new()),
-            buildall_hook_cells: Vec::new(),
+            prebuilt_cells: Vec::new(),
             defining_class: None,
             open_class_changes: HashMap::new(),
             type_metadata: Default::default(),
@@ -512,7 +512,7 @@ impl TypeState {
             deferred_trait_class_rollback: None,
             last_registered_role_key: None,
             build_attr_writes: std::cell::RefCell::new(Vec::new()),
-            buildall_hook_cells: Vec::new(),
+            prebuilt_cells: Vec::new(),
             defining_class: None,
             open_class_changes: HashMap::new(),
             type_metadata: self.type_metadata.clone(),

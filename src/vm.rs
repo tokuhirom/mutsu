@@ -767,6 +767,7 @@ mod vm_native_floor_ceiling;
 mod vm_symbolic_name_miss;
 mod vm_unread_operands;
 pub(crate) use vm_native_floor_ceiling::try_native_floor_ceiling;
+pub(crate) mod vm_class_traits;
 mod vm_native_json;
 mod vm_native_map;
 mod vm_native_subst;
