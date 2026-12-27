@@ -175,6 +175,50 @@ impl Interpreter {
         self.run_block_end_phasers(sid, &lasts, block.on_close, closes_first)
     }
 
+    /// The body of the block `sid`, whose reader is the streaming consumer at
+    /// `stream_idx`, or a `whenever` replayed in it died with `quit` before the
+    /// block was wired: close the block, then hand its quit to the reader's
+    /// `QUIT` phasers. `Ok(true)` when nothing is left of it, which includes a
+    /// reader that is gone after a `last`.
+    // Cost: O(c + q) plus the phasers, c = streaming consumers and close
+    // callbacks, q = `quit_cbs`.
+    pub(super) fn quit_block_start(
+        &mut self,
+        sid: u64,
+        stream_idx: usize,
+        quit_cbs: &[Value],
+        quit: &mut RuntimeError,
+        on_close: Vec<Value>,
+    ) -> Result<bool, RuntimeError> {
+        let (reader_ended, reader_died) = self
+            .async_state
+            .supply_stream_consumers
+            .get(stream_idx)
+            .map_or((false, false), |c| (c.ended || c.done, c.died));
+        // The reader ran `done`, which ended the block it is written in.
+        let block_done = self
+            .async_state
+            .supply_stream_consumers
+            .get(stream_idx)
+            .and_then(|c| Self::whenever_tap_emitter(&c.consumer_cb).0)
+            .as_ref()
+            .and_then(emitter_supplier_id_of)
+            .is_some_and(crate::runtime::whenever_end::block_is_over);
+        self.async_state
+            .supply_stream_consumers
+            .truncate(stream_idx);
+        if reader_died && !quit.from_downstream_tap() {
+            // A stage between the two made a quit of its own of it.
+            quit.set_from_downstream_tap();
+        }
+        self.release_pending_whenevers(sid);
+        self.close_block(sid, on_close)?;
+        if (reader_ended || block_done) && !quit.from_downstream_tap() {
+            return Ok(true);
+        }
+        self.deliver_supply_body_quit(quit_cbs, quit)
+    }
+
     /// Run what ends a supply block that did not quit: the `LAST` phasers of
     /// its reader and the block's `CLOSE` phasers, which come first when
     /// `closes_first`. `Ok(true)` when a phaser ended the react.
@@ -228,6 +272,20 @@ impl Interpreter {
             }
         }
         Ok(false)
+    }
+
+    /// The block `sid` has ended: the `whenever`s its bodies ran into and the
+    /// loop has not adopted yet open nothing.
+    // Cost: O(p), p = markers waiting to be adopted.
+    fn release_pending_whenevers(&mut self, sid: u64) {
+        let pending = std::mem::take(&mut self.async_state.pending_react_subscriptions);
+        let (own, others): (Vec<Value>, Vec<Value>) = pending
+            .into_iter()
+            .partition(|marker| marker_block(marker) == Some(sid));
+        self.async_state.pending_react_subscriptions = others;
+        if let Some(waker) = self.async_state.current_react_waker.as_ref() {
+            crate::runtime::react_setup::release_pending_subscriptions(&own, waker);
+        }
     }
 
     /// Does a `whenever` of the block `sid` wait to be adopted by the loop?

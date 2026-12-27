@@ -94,6 +94,31 @@ pub fn wrap_smartmatch_rhs(right: Expr) -> Expr {
     }
 }
 
+/// `left [~~] right`, which curries as `left ~~ right` does: a bare `*` on
+/// either side makes the match a `WhateverCode`, and a larger expression of
+/// `*` is a `WhateverCode` of its own (#24986).
+// Cost: O(n), n = the size of the operands (the Whatever scan).
+pub(super) fn bracketed_smartmatch(left: Expr, right: Expr) -> Expr {
+    let right = wrap_smartmatch_rhs(right);
+    let left = if crate::parser::expr::should_wrap_whatevercode(&left) {
+        Expr::curry(left)
+    } else {
+        left
+    };
+    let curries = matches!(left, Expr::Whatever) || matches!(right, Expr::Whatever);
+    let matched = Expr::Binary {
+        left: Box::new(left),
+        op: TokenKind::SmartMatch,
+        right: Box::new(right),
+        form: Default::default(),
+    };
+    if curries {
+        Expr::curry(matched)
+    } else {
+        matched
+    }
+}
+
 /// Extract a comparison operator from the start of the input, returning the op and its length.
 pub(in crate::parser::expr) fn parse_comparison_op(r: &str) -> Option<(ComparisonOp, usize)> {
     parse_comparison_op_plain(r)

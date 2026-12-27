@@ -125,6 +125,7 @@ pub fn first_code_difference(a: &CompiledCode, b: &CompiledCode) -> Option<Strin
         lexically_in_routine,
         method_fatal_pragma,
         caller_topic_dynamic,
+        blocks_own_match_var,
         succeed_passes_through,
         reads_topic,
         mentions_native_scalar_type_name,
