@@ -975,6 +975,7 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
     // parsing the body so `when Name { ... }` is recognized as a type matcher
     // instead of a bareword call that gobbles the block.
     super::super::simple::register_user_type(&name);
+    super::super::simple::note_type_traits(&custom_traits, parents.iter());
     let (rest, mut body) = {
         let _pkg = super::super::simple::push_package_path(
             &name,
@@ -1205,6 +1206,9 @@ fn also_trait<'a>(statement: &'a str, rest: &'a str) -> PResult<'a, Stmt> {
         (rest, Vec::new())
     };
     let (rest, _) = ws(rest)?;
+    if word == "is" && !matches!(trait_name.as_str(), "rw" | "hidden") {
+        crate::parser::stmt::simple::note_type_traits(&[], std::iter::once(&trait_name));
+    }
     let mut right = vec![Expr::BareWord(trait_name)];
     right.extend(args);
     Ok((

@@ -11,14 +11,33 @@
 //! row shape.
 
 use super::*;
+use crate::runtime::native_types::is_native_array_element_type;
 use crate::value::shaped_array::{encode_jagged_shape, jagged_array_shape};
+
+/// The native element type of a jagged array with these type arguments; its
+/// rows are native arrays (`my int @a[2;*]`).
+// Cost: O(1).
+fn native_element(type_args: &Option<Vec<String>>) -> Option<&str> {
+    let of = type_args.as_ref()?.first()?;
+    is_native_array_element_type(of).then_some(of.as_str())
+}
+
+/// The class of the rows of such an array.
+// Cost: O(1).
+fn row_class(type_args: &Option<Vec<String>>) -> &'static str {
+    if native_element(type_args).is_some() {
+        "array"
+    } else {
+        "Array"
+    }
+}
 
 impl Interpreter {
 
     /// A new jagged array of `shape`, its rows filled from `data`'s items
     /// (each row's own list), with elements of type `of` when given.
     // Cost: O(r + E), r = rows, E = elements supplied.
-    pub(super) fn construct_jagged_array(
+    pub(crate) fn construct_jagged_array(
         &mut self,
         shape: &[Option<usize>],
         data: Option<Value>,
@@ -62,6 +81,20 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         if let [None] = rest {
             let items = data.map(|d| row_items(&d)).unwrap_or_default();
+            if native_element(type_args).is_some() {
+                let class = crate::sym!("array");
+                let row = [Value::real_array(items)];
+                return self.try_native_array_construct(class, "array", type_args, &row);
+            }
+            if let Some(of) = type_args.as_ref().and_then(|t| t.first()) {
+                for item in &items {
+                    if !item.is_nil() && !self.declared_type_matches(of, item) {
+                        return Err(crate::runtime::utils::type_check_assignment_typed_error(
+                            "", of, item,
+                        ));
+                    }
+                }
+            }
             return Ok(self.tag_jagged_type(Value::real_array(items), type_args));
         }
         let dims: Vec<Value> = rest
@@ -77,7 +110,12 @@ impl Interpreter {
         if let Some(data) = data {
             args.push(Value::pair("data".to_string(), data));
         }
-        self.try_native_array_construct(crate::sym!("Array"), "Array", type_args, &args)
+        let base = row_class(type_args);
+        let class = match type_args.as_ref().and_then(|t| t.first()) {
+            Some(of) => Symbol::intern(&format!("{base}[{of}]")),
+            None => Symbol::intern(base),
+        };
+        self.try_native_array_construct(class, base, type_args, &args)
     }
 
     /// Tags an array (a jagged array or one of its rows) with the element
@@ -92,6 +130,9 @@ impl Interpreter {
         };
         let mut data = (**items).clone();
         data.value_type = Some(of.clone());
+        if native_element(type_args).is_some() {
+            data.declared_type = Some(format!("array[{of}]"));
+        }
         Value::array_with_kind(crate::gc::Gc::new(data), kind)
     }
 
@@ -247,9 +288,12 @@ impl Interpreter {
             && !value.is_nil()
             && !self.declared_type_matches(of, value)
         {
+            if let Some(refusal) = self.native_element_refusal(of, value, Some(i)) {
+                return Err(refusal);
+            }
             return Err(crate::runtime::utils::type_check_assignment_typed_error("", of, value));
         }
-        let hole = Value::package(Symbol::intern(crate::runtime::types::strip_type_smiley(of).0));
+        let hole = hole_of(of);
         row.with_array_mut(|items, kind| {
             if kind.is_shaped() {
                 return;
@@ -260,6 +304,66 @@ impl Interpreter {
             }
         });
         Ok(())
+    }
+}
+
+impl Interpreter {
+    /// `value` as a multi-index store into the native jagged array `array`
+    /// keeps it: unboxed and in the width of the element type, each value of a
+    /// `slice` store of its own. Any other array takes it as it is.
+    // Cost: O(1); O(n) for a slice, n = its values.
+    pub(crate) fn jagged_native_value(
+        &mut self,
+        array: &Value,
+        value: Value,
+        slice: bool,
+    ) -> Result<Value, RuntimeError> {
+        let Some(of) = array.with_deref(jagged_native_element) else {
+            return Ok(value);
+        };
+        let Some(items) = value.as_list_items().filter(|_| slice) else {
+            return self.types.native_store_value(&of, &value).unwrap_or(Ok(value));
+        };
+        let items = self.slice_values_as_native(&of, items.to_vec())?;
+        let items: Result<Vec<Value>, RuntimeError> = items
+            .into_iter()
+            .map(|v| self.types.native_store_value(&of, &v).unwrap_or(Ok(v)))
+            .collect();
+        Ok(Value::array(items?))
+    }
+}
+
+/// The element type of `value` when it is a native jagged array.
+// Cost: O(d), d = dimensions.
+fn jagged_native_element(value: &Value) -> Option<String> {
+    let ValueView::Array(items, _) = value.view() else {
+        return None;
+    };
+    let of = items.value_type.as_ref()?;
+    (is_native_array_element_type(of) && jagged_array_shape(value).is_some()).then(|| of.clone())
+}
+
+/// What an element that a row of the typed jagged array `value` does not have
+/// yet reads as: 0 for `my int @a[2;*]; @a[1;0]`, `Int` for a `my Int`.
+// Cost: O(d), d = dimensions.
+pub(crate) fn jagged_hole(value: &Value) -> Option<Value> {
+    let of = value.with_deref(|array| {
+        jagged_array_shape(array)?;
+        match array.view() {
+            ValueView::Array(items, _) => items.value_type.clone(),
+            _ => None,
+        }
+    })?;
+    Some(hole_of(&of))
+}
+
+/// What a slot of an array of `of` that nothing was stored in reads as.
+// Cost: O(1).
+fn hole_of(of: &str) -> Value {
+    if is_native_array_element_type(of) {
+        Interpreter::native_fill_for_constraint(Some(of))
+    } else {
+        Value::package(Symbol::intern(crate::runtime::types::strip_type_smiley(of).0))
     }
 }
 

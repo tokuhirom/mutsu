@@ -143,6 +143,9 @@ pub(super) fn held_pair(item: &Value) -> std::borrow::Cow<'_, Value> {
 pub(crate) fn coerce_to_set(val: &Value, originals: &mut ValueMap) -> HashSet<String> {
     fn insert_set_elem(elems: &mut HashSet<String>, originals: &mut ValueMap, value: &Value) {
         let pair_selected = |weight: &Value| weight.truthy() || weight.is_nil();
+        // A hash a variable holds (`($p, $q)`) is one item.
+        let held_hash = value.is_container_ref()
+            && matches!(value.deref_container().view(), ValueView::Hash(_));
         let value = held_pair(value);
         let value = strip_quanthash_mixin_elem(&value);
         match value.view() {
@@ -151,7 +154,7 @@ pub(crate) fn coerce_to_set(val: &Value, originals: &mut ValueMap) -> HashSet<St
             // An itemized Hash (`%(...)`, `$%h`, a row of `[ %(...), ... ]`) is
             // one opaque element keyed by its `.WHICH`; only a bare Hash
             // flattens to its pairs.
-            ValueView::Hash(_) if value.hash_is_itemized() => {
+            ValueView::Hash(_) if held_hash || value.hash_is_itemized() => {
                 let (key, elem) = quanthash_elem_entry(value);
                 record_quanthash_original(originals, &key, &elem);
                 elems.insert(key);

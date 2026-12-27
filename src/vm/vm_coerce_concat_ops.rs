@@ -82,6 +82,7 @@ impl Interpreter {
     /// a slurpy parameter reads on demand.
     // Cost: O(e), e = elements slipped, plus producing those of a lazy list.
     pub(super) fn exec_make_argument_slip_op(&mut self) -> Result<(), RuntimeError> {
+        self.fetch_proxy_on_stack(0)?;
         if let Some(operand) = self.stack.last().cloned() {
             self.reify_ending_lazy_array(&operand.into_deref().into_descalarized())?;
         }
@@ -98,6 +99,7 @@ impl Interpreter {
     /// `MakeListSlip`: a slip whose pairs are items, not named arguments.
     // Cost: O(e + d), e = elements slipped, d = depth.
     pub(super) fn exec_make_list_slip_op(&mut self, depth: usize) -> Result<(), RuntimeError> {
+        self.fetch_proxy_on_stack(depth)?;
         let at = self.stack.len() - 1 - depth;
         let operand = self.stack[at].clone().into_deref().into_descalarized();
         let keeps_keys = matches!(operand.view(), ValueView::Hash(map) if map.has_typed_keys());
@@ -324,7 +326,22 @@ impl Interpreter {
         Ok(val)
     }
 
+    /// Replaces the operand `depth` places below the top of the stack, when it
+    /// is a `Proxy`, by what it FETCHes: a list operator works on that value.
+    // Cost: O(1), plus the FETCH.
+    pub(super) fn fetch_proxy_on_stack(&mut self, depth: usize) -> Result<(), RuntimeError> {
+        let Some(at) = self.stack.len().checked_sub(depth + 1) else {
+            return Ok(());
+        };
+        if self.stack[at].is_proxy_value() {
+            let proxy = self.stack[at].clone();
+            self.stack[at] = self.auto_fetch_proxy(&proxy)?;
+        }
+        Ok(())
+    }
+
     pub(super) fn exec_make_slip_op(&mut self) -> Result<(), RuntimeError> {
+        self.fetch_proxy_on_stack(0)?;
         let val = self.stack.pop().unwrap();
         // Slipping (`|EXPR`) always flattens through containers/itemization, e.g.
         // `|$_` where the topic is an itemized Seq element must expand the Seq's

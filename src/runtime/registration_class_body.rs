@@ -193,6 +193,7 @@ impl Interpreter {
         is_hoisted_shell: super::registration_class::HoistedShell,
         body_run: ClassBodyRun,
         traits_ran_in_shell: bool,
+        also: &mut crate::vm::vm_class_traits::AlsoTraits<'_>,
     ) -> Result<ClassDef, RuntimeError> {
         let per_entry = body_run != ClassBodyRun::Registers;
         // Read before the body changes the package and scope.
@@ -375,6 +376,15 @@ impl Interpreter {
                         ) {
                             unpublished = true;
                             continue;
+                        }
+                    }
+                    crate::opcode::ClassBodyOp::AlsoIs {
+                        name: written,
+                        has_argument,
+                    } => {
+                        self.run_also_trait(name, written.as_str(), *has_argument, also)?;
+                        if let Some(updated) = self.types.registry().classes.get(name).cloned() {
+                            cx.class_def = updated.into_value();
                         }
                     }
                     // our &baz ::= &bar  — alias a method under a new name

@@ -214,8 +214,8 @@ pub(crate) fn listify(target: &Value, want_array: bool) -> Option<Result<Value, 
         .contains_key(crate::sym!("on_demand_callback"))
         || (attributes
             .as_map()
-            .contains_key(crate::sym!("parent_supply_id"))
-            && !attributes.as_map().contains_key(crate::sym!("proc_output")))
+            .contains_key(crate::sym!("parent_supply_id")))
+        || attributes.as_map().contains_key(crate::sym!("proc_output"))
     {
         return None;
     }
@@ -231,7 +231,7 @@ pub(crate) fn listify(target: &Value, want_array: bool) -> Option<Result<Value, 
     {
         return None;
     }
-    if !want_array && attrs.contains_key("supply_id") && !attrs.contains_key("proc_output") {
+    if !want_array && attrs.contains_key("supply_id") {
         return None;
     }
     let items = match attributes

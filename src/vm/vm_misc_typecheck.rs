@@ -181,7 +181,9 @@ impl Interpreter {
         {
             let items = self.force_lazy_list_vm(&list)?;
             value = Value::real_array(items);
-            *self.stack.last_mut().unwrap() = value.clone();
+            if let Some(top) = self.stack.last_mut() {
+                *top = value.clone();
+            }
         }
         // A parallel sequence RHS (`.hyper`/`.race`) or a `Slip` bound to a typed
         // array is reified to a real array here so the eager-array element check
@@ -231,7 +233,9 @@ impl Interpreter {
             };
             if let Some(items) = reified {
                 value = Value::real_array(items);
-                *self.stack.last_mut().unwrap() = value.clone();
+                if let Some(top) = self.stack.last_mut() {
+                    *top = value.clone();
+                }
             }
         }
         // A Buf/Blob assigned to a NATIVE typed array spreads element-wise:
@@ -258,7 +262,9 @@ impl Interpreter {
             };
             if let Some(list) = spread {
                 value = list;
-                *self.stack.last_mut().unwrap() = value.clone();
+                if let Some(top) = self.stack.last_mut() {
+                    *top = value.clone();
+                }
             }
         }
         // Lazy values cannot be stored in native typed arrays
@@ -319,7 +325,17 @@ impl Interpreter {
                     ),
                     _ => Value::seq(fetched),
                 };
-                *self.stack.last_mut().unwrap() = value.clone();
+                if let Some(top) = self.stack.last_mut() {
+                    *top = value.clone();
+                }
+            }
+        }
+        if var_name.is_some_and(|name| name.starts_with('@'))
+            && let Some(unboxed) = self.native_elements_unboxed(constraint, &value)
+        {
+            value = unboxed;
+            if let Some(top) = self.stack.last_mut() {
+                *top = value.clone();
             }
         }
         // `my List @a = $(1, 2)`: a list in an item container is one element.

@@ -4349,6 +4349,7 @@ pub mod react_close;
 pub mod repr_name;
 pub mod role_our_scope;
 pub mod routine_trait;
+pub mod scope_labels;
 pub mod shaped_decl;
 pub mod sigilless_decl;
 pub mod signature_bind;

@@ -123,6 +123,12 @@ impl Interpreter {
             assoc_walk_level(target)
         };
         let mut result = self.multi_dim_index_read(&target, &dims)?;
+        if (result.is_nil()
+            || matches!(result.view(), ValueView::Package(name) if name == crate::sym!("Any")))
+            && let Some(hole) = crate::runtime::methods_jagged_array::jagged_hole(&target)
+        {
+            result = hole;
+        }
         // Under 6.d and earlier an ASSOCIATIVE multi-dim subscript is a slice
         // even when every dimension is a single key: raku hands back a `List`
         // (`%h{1;2}` is `(5,)`, so `%h{1;2} + 3` is `4`, not `8`). 6.e drops
@@ -1461,6 +1467,8 @@ impl Interpreter {
             {
                 Ok(())
             } else {
+                let assign_value =
+                    slf.jagged_native_value(container, assign_value, is_slice_assignment)?;
                 slf.prepare_jagged_write(container, &resolved_dims, Some(&assign_value))?;
                 slf.multi_dim_assign(
                     container,

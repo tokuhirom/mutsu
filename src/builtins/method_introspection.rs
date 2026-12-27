@@ -24,6 +24,7 @@
 use super::method_snapshot_index_gen::OWNERS;
 use crate::builtins::method_table::{owner_has_row, owner_row_names};
 use crate::packed_strs::{PackedStrs, keys, packed_strs};
+use crate::symbol_set::FewAsks;
 use rustc_hash::FxHashSet;
 use std::sync::OnceLock;
 
@@ -56,7 +57,7 @@ struct OwnerFacts {
 }
 
 /// Which list of an owner a question reads.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Declared,
     Methods,
@@ -155,19 +156,64 @@ impl Snapshot {
     // owner is O(l), l = bytes of that owner's lines.
     fn get(&self, owner: &str) -> Option<&OwnerFacts> {
         let at = OWNER_NAMES.binary_search(owner).ok()?;
-        Some(OWNER_FACTS[at].get_or_init(|| {
-            let start = if at == 0 {
-                0
-            } else {
-                RANGE_ENDS[at - 1] as usize
-            };
-            let lines: Vec<&'static str> = RANGES[start..RANGE_ENDS[at] as usize]
-                .iter()
-                .map(|&(start, end)| &SNAPSHOT[start as usize..end as usize])
-                .collect();
-            parse_owner(&lines)
-        }))
+        Some(OWNER_FACTS[at].get_or_init(|| parse_owner(owner_lines(at))))
     }
+
+    /// Whether `name` is in the `kind` list of `owner` for the program's
+    /// revision, or `None` when the snapshot does not list the owner.
+    // Cost: O(log n) to find the owner, n = owners in the snapshot, plus O(1);
+    // for the first few asks of a program O(l), l = bytes of the owner's
+    // lines, which spares it the lists.
+    fn has(&self, owner: &str, kind: Kind, name: &str) -> Option<bool> {
+        static ASKS: FewAsks = FewAsks::new();
+        let at = OWNER_NAMES.binary_search(owner).ok()?;
+        if let Some(facts) = OWNER_FACTS[at].get() {
+            return Some(facts.has(kind, name));
+        }
+        if !ASKS.still_few() {
+            return self.get(owner).map(|facts| facts.has(kind, name));
+        }
+        let listed = |wanted: usize| {
+            owner_lines(at)
+                .filter_map(parse_line)
+                .any(|(of, revision, mut names)| {
+                    of == kind && revision == wanted && names.any(|listed| listed == name)
+                })
+        };
+        Some(listed(0) || (listed(1) && revision_e()))
+    }
+}
+
+/// The lines of the owner at `at` of [`OWNERS`].
+// Cost: O(n) to iterate, n = its lines.
+fn owner_lines(at: usize) -> impl Iterator<Item = &'static str> {
+    let start = if at == 0 {
+        0
+    } else {
+        RANGE_ENDS[at - 1] as usize
+    };
+    RANGES[start..RANGE_ENDS[at] as usize]
+        .iter()
+        .map(|&(start, end)| &SNAPSHOT[start as usize..end as usize])
+}
+
+/// A line's list, the revision it is for (0 the base, 1 what 6.e adds) and its
+/// names.
+// Cost: O(1), and O(l) to iterate, l = bytes of the line.
+fn parse_line(line: &'static str) -> Option<(Kind, usize, impl Iterator<Item = &'static str>)> {
+    let mut fields = line.split('\t');
+    let (kind, _owner) = (fields.next()?, fields.next()?);
+    let (kind, revision) = match kind.strip_suffix(".e") {
+        Some(base) => (base, 1),
+        None => (kind, 0),
+    };
+    let kind = match kind {
+        "declared" => Kind::Declared,
+        "methods" => Kind::Methods,
+        "only" => Kind::Only,
+        _ => return None,
+    };
+    Some((kind, revision, fields.filter(|name| !name.is_empty())))
 }
 
 /// The snapshot. Nothing is built: see [`Snapshot`].
@@ -178,24 +224,15 @@ fn facts() -> &'static Snapshot {
 
 /// Parse one owner's lines into its lists.
 // Cost: O(l), l = bytes of the lines.
-fn parse_owner(lines: &[&'static str]) -> OwnerFacts {
+fn parse_owner(lines: impl Iterator<Item = &'static str>) -> OwnerFacts {
     let mut entry = OwnerFacts::default();
-    for line in lines {
-        let mut fields = line.split('\t');
-        let (Some(kind), Some(_owner)) = (fields.next(), fields.next()) else {
-            continue;
+    for (kind, revision, names) in lines.filter_map(parse_line) {
+        let lists = match kind {
+            Kind::Declared => &mut entry.declared,
+            Kind::Methods => &mut entry.methods,
+            Kind::Only => &mut entry.only,
         };
-        let (kind, revision) = match kind.strip_suffix(".e") {
-            Some(base) => (base, 1),
-            None => (kind, 0),
-        };
-        let list = match kind {
-            "declared" => &mut entry.declared[revision],
-            "methods" => &mut entry.methods[revision],
-            "only" => &mut entry.only[revision],
-            _ => continue,
-        };
-        list.extend(fields.filter(|name| !name.is_empty()));
+        lists[revision].extend(names);
     }
     entry
 }
@@ -230,9 +267,7 @@ fn row_reaches(owner: &str, name: &str, roles: bool) -> bool {
 pub(crate) fn native_method_declared(owner: &str, name: &str) -> bool {
     owner_has_row(owner, name)
         && (crate::builtins::method_table::rakuast_reflection::model_extension(owner, name)
-            || facts()
-                .get(owner)
-                .is_none_or(|facts| facts.has(Kind::Declared, name)))
+            || facts().has(owner, Kind::Declared, name).unwrap_or(true))
 }
 
 /// Whether `owner` has the method `name` at all: declared there
@@ -241,29 +276,23 @@ pub(crate) fn native_method_declared(owner: &str, name: &str) -> bool {
 // Cost: as `row_reaches`.
 pub(crate) fn native_method_row_exists(owner: &str, name: &str) -> bool {
     native_method_declared(owner, name)
-        || match facts().get(owner) {
-            Some(facts) => facts.has(Kind::Methods, name) && row_reaches(owner, name, true),
-            None => false,
-        }
+        || (facts().has(owner, Kind::Methods, name) == Some(true) && row_reaches(owner, name, true))
 }
 
 /// Whether Rakudo's `owner` has `name` in its own method table, whether or not
 /// a row of `owner` implements it (`Mu.Str`): the levels a `.WALK` finds.
 // Cost: O(1), one set probe, or as [`native_method_row_exists`].
 pub(crate) fn native_method_level(owner: &str, name: &str) -> bool {
-    facts()
-        .get(owner)
-        .is_some_and(|facts| facts.has(Kind::Declared, name))
-        || native_method_row_exists(owner, name)
+    facts().has(owner, Kind::Declared, name) == Some(true) || native_method_row_exists(owner, name)
 }
 
 /// #10234: whether Rakudo declares `name` on `owner` as an `only` method,
 /// which an `augment` of `owner` may not redeclare. Rakudo's fact alone.
 // Cost: O(1), three set probes.
 pub(crate) fn native_method_declared_only(owner: &str, name: &str) -> bool {
-    facts()
-        .get(owner)
-        .is_some_and(|facts| facts.has(Kind::Declared, name) && facts.has(Kind::Only, name))
+    [Kind::Declared, Kind::Only]
+        .into_iter()
+        .all(|kind| facts().has(owner, kind, name) == Some(true))
 }
 
 /// #10234: the compile-time error Rakudo raises when `augment class owner`
@@ -289,10 +318,9 @@ pub(crate) fn augment_core_method_conflict(
             )
         })
     } else {
-        let declared = match facts().get(owner) {
-            Some(facts) => facts.has(Kind::Declared, name),
-            None => owner_has_row(owner, name),
-        };
+        let declared = facts()
+            .has(owner, Kind::Declared, name)
+            .unwrap_or_else(|| owner_has_row(owner, name));
         declared.then(|| {
             format!(
                 "Package '{owner}' already has a method '{name}' (did you mean to declare a multi method?)"
@@ -368,8 +396,8 @@ pub(crate) fn introspectable_names_for_owner(owner: &str) -> Vec<&'static str> {
 /// building the list.
 // Cost: as `row_reaches`.
 pub(crate) fn introspectable_name_listed(owner: &str, name: &str) -> bool {
-    match facts().get(owner) {
-        Some(facts) => facts.has(Kind::Methods, name) && row_reaches(owner, name, false),
+    match facts().has(owner, Kind::Methods, name) {
+        Some(listed) => listed && row_reaches(owner, name, false),
         None => owner_has_row(owner, name),
     }
 }
@@ -393,6 +421,19 @@ mod tests {
         assert!(facts().get("Int").unwrap().has(Kind::Methods, "FatRat"));
         assert!(facts().get("Str").unwrap().has(Kind::Only, "Int"));
         assert!(!facts().get("Str").unwrap().has(Kind::Only, "uc"));
+    }
+
+    #[test]
+    fn the_lines_and_the_lists_agree() {
+        for owner in ["Rat", "Str", "Any"] {
+            for kind in [Kind::Declared, Kind::Methods, Kind::Only] {
+                for name in ["numerator", "Int", "uc", "FatRat", ""] {
+                    let read = facts().has(owner, kind, name);
+                    assert_eq!(read, Some(facts().get(owner).unwrap().has(kind, name)));
+                }
+            }
+        }
+        assert_eq!(facts().has("NoSuchOwner", Kind::Methods, "x"), None);
     }
 
     #[test]

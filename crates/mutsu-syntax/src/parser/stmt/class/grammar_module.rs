@@ -346,6 +346,7 @@ fn grammar_decl_inner(input: &str, is_lexical: bool) -> PResult<'_, Stmt> {
     parents.extend(does_parents.iter().cloned());
     super::package_syntax::require_definition(name_start, r, "grammar")?;
     super::package_syntax::require_block(r, "grammar")?;
+    super::super::simple::note_type_traits(&custom_traits, parents.iter());
     let (rest, mut body) = {
         let _pkg = super::super::simple::push_package_path(
             &name,
@@ -454,6 +455,7 @@ pub fn module_decl(input: &str) -> PResult<'_, Stmt> {
     let (rest, mut package_traits) = super::package_decl::parse_package_is_traits(rest)?;
     super::package_syntax::require_definition(header, rest, "module")?;
     super::package_syntax::require_block(rest, "module")?;
+    super::super::simple::note_type_traits(&package_traits.custom, std::iter::empty());
     // A module is a type name: a same-named `sub` declared later does not
     // turn a bare `name` term into a call (`module foo {}; sub foo {}; foo.HOW`).
     // The body can name it too.

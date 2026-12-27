@@ -111,9 +111,16 @@ impl Interpreter {
                 // A `Nil` resets the element; only a `:D` one, or a native
                 // one (which the store itself refuses), has no reset value.
                 if let (Some(ty), Some(value)) = (&ty, value)
-                    && (!value.is_nil() || ty.ends_with(":D"))
+                    && (!value.is_nil()
+                        || ty.ends_with(":D")
+                        || crate::runtime::native_types::is_native_array_element_type(ty))
                     && !self.declared_type_accepts(ty, value)?
                 {
+                    let index = crate::vm::vm_var_multidim_helpers::index_to_usize(&key)
+                        .filter(|_| positional);
+                    if let Some(refusal) = self.native_element_refusal(ty, value, index) {
+                        return Err(refusal);
+                    }
                     return Err(self.typecheck_assignment_failure(ty, value, None));
                 }
                 continue;
@@ -123,6 +130,9 @@ impl Interpreter {
                 Some(e) if !matches!(e.view(), ValueView::Nil | ValueView::Package(..)) => {
                     self.multi_dim_store_type_check(&e, &path, rest, value, is_positional)?;
                 }
+                // The store makes the row itself (`prepare_jagged_write`), and
+                // checks the value it puts in.
+                _ if crate::value::shaped_array::jagged_array_shape(&level).is_some() => {}
                 _ => {
                     // The level autovivifies here; the fresh container is
                     // untyped, so nothing below it is checked.

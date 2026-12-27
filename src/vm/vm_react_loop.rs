@@ -270,7 +270,13 @@ impl Interpreter {
                     ValueView::Instance { attributes, .. }
                         if attributes
                             .as_map()
-                            .contains_key(crate::runtime::Interpreter::LIVE_RECIPE_KEY) =>
+                            .contains_key(crate::runtime::Interpreter::LIVE_RECIPE_KEY)
+                            && crate::runtime::Interpreter::wrap_proc_derived_stages(
+                                &attributes.as_map(),
+                                Value::NIL,
+                                Vec::new(),
+                            )
+                            .is_none() =>
                     {
                         bridged = self.instantiate_live_recipe(&items[0], true)?;
                         &bridged
@@ -322,13 +328,8 @@ impl Interpreter {
                         let supply_attrs =
                             stage_base.unwrap_or_else(|| (*attributes.as_map()).clone());
                         let supply_id = self.resolve_supply_channel_id(&supply_attrs);
-                        let is_lines = matches!(
-                            attributes
-                                .as_map()
-                                .get(crate::sym!("is_lines"))
-                                .map(Value::view),
-                            Some(ValueView::Bool(true))
-                        );
+                        let is_lines = supply_attrs.get("is_lines").is_some_and(Value::truthy);
+                        let line_chomp = supply_attrs.get("line_chomp").is_none_or(Value::truthy);
                         // A `.head(N)` under `map`/`grep` stages limits the
                         // stream they read.
                         let head_limit = crate::vm::vm_react_supply_helpers::extract_head_limit(
@@ -362,6 +363,7 @@ impl Interpreter {
                                 last_callbacks,
                                 quit_callbacks,
                                 is_lines,
+                                line_chomp,
                                 head_limit,
                                 ..ReactSubscription::new(sub_callback)
                             });

@@ -777,6 +777,10 @@ impl Interpreter {
             && !name.starts_with('%')
             && let Some(constraint) = declared_constraint.or(attr_constraint)
         {
+            let val = self
+                .types
+                .native_value_in_object(&constraint, &val)
+                .unwrap_or(val);
             let checked = if val.is_nil() {
                 if constraint == "Mu" {
                     val

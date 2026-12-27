@@ -77,7 +77,7 @@ autotests = false
 # Empty: an embedder opts in to what it needs. The `mutsu` binary's features
 # are chosen by `crates/mutsu-cli` (native, jit, jemalloc).
 default = []
-native = ["rustyline", "libloading", "libffi", "stacker", "mutsu-syntax/native"]
+native = ["rustyline", "libloading", "libffi", "stacker", "psm", "mutsu-syntax/native"]
 # The JS clock bridge of a wasm32 build (`thread_compat::js_epoch_secs`). The
 # `wasm_bindgen` entry points themselves live in `crates/mutsu-wasm`.
 wasm = ["wasm-bindgen", "mutsu-core/wasm"]
@@ -143,6 +143,11 @@ rustyline = { version = "19", optional = true }
 # rust-lang's own crate (rustc uses it); pulls in `psm` (a build script and a
 # little assembly per target) and `cfg-if` (native only).
 stacker = { version = "0.1", optional = true }
+# KEEP (b): the stack switch `stacker` itself is built on, for the stack the
+# program runs on (`src/program_stack.rs`): `stacker::grow` first looks up the
+# bounds of the stack it leaves, which reads and parses `/proc/self/maps` at
+# every start (#19197). Already in the graph (native only).
+psm = { version = "0.1.32", optional = true }
 # KEEP (a): WHATWG legacy encodings for `encode`/`decode` (the tables are the
 # bulk of it).
 encoding_rs = "0.8"
