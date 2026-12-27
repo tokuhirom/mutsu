@@ -381,6 +381,9 @@ pub fn refuse_meta_of_fixed_infix(r: &str) -> Result<(), PError> {
             r.len(),
         ));
     }
+    if meta == "negate" && crate::parser::expr::any_user_infix() {
+        refuse_negated_declared(r)?;
+    }
     if meta == "negate"
         && let Some((op, dba)) = not_iffy_operator(inner)
     {
@@ -393,6 +396,46 @@ pub fn refuse_meta_of_fixed_infix(r: &str) -> Result<(), PError> {
         ));
     }
     Ok(())
+}
+
+/// Refuse the `!` at the start of `input` before a declared infix, when an
+/// operator of its level answers no Bool. `!op` can be an operator itself.
+// Cost: O(s + k), s = enclosing parser scopes, k = entries of its `prec` hash.
+pub fn refuse_negated_declared(input: &str) -> Result<(), PError> {
+    use crate::parser::stmt::simple::is_user_defined_infix;
+    if super::parse_custom_infix_word(input).is_some_and(|(name, _)| is_user_defined_infix(&name)) {
+        return Ok(());
+    }
+    match input.strip_prefix('!').and_then(not_iffy_declared) {
+        Some((op, dba)) => Err(cannot_meta_because(
+            "negate",
+            &op,
+            &dba,
+            "not iffy enough",
+            input.len(),
+        )),
+        None => Ok(()),
+    }
+}
+
+/// The declared infix `input` starts with, and the name of its precedence
+/// level, when an operator of that level answers no Bool.
+// Cost: O(s + k), s = enclosing parser scopes, k = entries of its `prec` hash.
+fn not_iffy_declared(input: &str) -> Option<(String, String)> {
+    use crate::op_prec::{OpPrec, for_name};
+    use crate::parser::stmt::simple::{is_user_defined_infix, lookup_op_prec};
+    let (op, _) = super::parse_custom_infix_word(input)?;
+    if !is_user_defined_infix(&op) {
+        return None;
+    }
+    let name = ["infix:<", &op, ">"].concat();
+    let prec = lookup_op_prec(&name).or_else(|| for_name(&name).map(OpPrec::from_entries))?;
+    let entry = |key: &str| prec.entries().find(|(k, _)| *k == key).map(|(_, v)| v);
+    if entry("iffy").is_some() {
+        return None;
+    }
+    let dba = entry("dba")?.to_string();
+    Some((op, dba))
 }
 
 /// The infix operator `input` starts with, and what Rakudo calls its
