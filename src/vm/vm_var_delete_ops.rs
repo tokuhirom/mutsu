@@ -738,7 +738,11 @@ impl Interpreter {
                     .map(|m| m.value_type.clone())
                     .filter(|t| !t.is_empty())
             })
-            .unwrap_or_else(|| "Any".to_string());
+            // The hole of a coercion type is its target's type object.
+            .map_or_else(
+                || "Any".to_string(),
+                |t| self.nominal_type_object_name_for_constraint(&t),
+            );
         // For object hashes, convert index to WHICH-based key format
         let is_obj_hash_del = loan_env!(self, var_hash_key_constraint(&var_name)).is_some();
         let idx = if is_obj_hash_del
@@ -1248,7 +1252,9 @@ pub(crate) fn delete_unnamed_array_slots(
             if crate::runtime::native_types::is_native_array_element_type(&elem_type) {
                 return Err(native_array_delete_error(&elem_type));
             }
-            let hole = Value::package(crate::symbol::Symbol::intern(&elem_type));
+            let nominal = crate::type_smiley::split_coercion(&elem_type)
+                .map_or(elem_type.as_str(), |(target, _)| target);
+            let hole = Value::package(crate::symbol::Symbol::intern(nominal));
             let len = data.len();
             for i in leaves.iter().filter_map(|i| usize::try_from(*i).ok()) {
                 if i < len {

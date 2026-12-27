@@ -4,8 +4,33 @@
 use crate::value::{RuntimeError, Value, ValueView};
 use crate::vm::vm_undefined_operands::is_undefined_operand;
 
-/// How two values are ordered: `cmp`, or the `:by` of the call.
-type Order<'o> = dyn FnMut(&Value, &Value) -> Result<i32, RuntimeError> + 'o;
+/// How values are ordered: `cmp`, or the `:by` of the call.
+pub(crate) trait MinmaxOrder {
+    /// What `value` is compared by.
+    // Cost: that of the `:by` call; O(1) without one.
+    fn key(&mut self, value: &Value) -> Result<Value, RuntimeError> {
+        Ok(value.clone())
+    }
+
+    /// The order of two keys.
+    // Cost: that of the comparison.
+    fn compare(&mut self, left: &Value, right: &Value) -> Result<i32, RuntimeError>;
+}
+
+/// A comparison of the values themselves.
+impl<F: FnMut(&Value, &Value) -> Result<i32, RuntimeError>> MinmaxOrder for F {
+    fn compare(&mut self, left: &Value, right: &Value) -> Result<i32, RuntimeError> {
+        self(left, right)
+    }
+}
+
+/// The range of the values folded so far, with the keys of its ends: a key is
+/// asked for once for each value.
+struct Fold {
+    bounds: Bounds,
+    lo_key: Value,
+    hi_key: Value,
+}
 
 /// The range that covers the values folded so far.
 struct Bounds {
@@ -92,14 +117,14 @@ fn no_bounds() -> Bounds {
     }
 }
 
-/// Widen `bounds` by `value`: a Range by its endpoints, a list by the range
+/// Widen `so_far` by `value`: a Range by its endpoints, a list by the range
 /// of its elements, any other value by itself. An undefined value takes no
 /// part.
 // Cost: O(e) comparisons, e = elements of `value`, nested lists included.
 fn widen(
-    bounds: &mut Option<Bounds>,
+    so_far: &mut Option<Fold>,
     value: &Value,
-    order: &mut Order<'_>,
+    order: &mut dyn MinmaxOrder,
 ) -> Result<(), RuntimeError> {
     let value = value.deref_container();
     let value = value.descalarize();
@@ -123,35 +148,50 @@ fn widen(
         if is_undefined_operand(value) {
             return Ok(());
         }
-        let Some(so_far) = bounds else {
-            *bounds = Some(Bounds {
-                lo: value.clone(),
-                hi: value.clone(),
-                excludes_lo: false,
-                excludes_hi: false,
+        let key = order.key(value)?;
+        let Some(so_far) = so_far else {
+            *so_far = Some(Fold {
+                bounds: Bounds {
+                    lo: value.clone(),
+                    hi: value.clone(),
+                    excludes_lo: false,
+                    excludes_hi: false,
+                },
+                lo_key: key.clone(),
+                hi_key: key,
             });
             return Ok(());
         };
         // One value moves one end, as in rakudo: `my $y; $y minmax= 4` folds 4
         // into `Inf..-Inf` and answers `4..-Inf`.
-        if order(value, &so_far.lo)? < 0 {
-            so_far.lo = value.clone();
-        } else if order(value, &so_far.hi)? > 0 {
-            so_far.hi = value.clone();
+        if order.compare(&key, &so_far.lo_key)? < 0 {
+            so_far.bounds.lo = value.clone();
+            so_far.lo_key = key;
+        } else if order.compare(&key, &so_far.hi_key)? > 0 {
+            so_far.bounds.hi = value.clone();
+            so_far.hi_key = key;
         }
         return Ok(());
     };
-    let Some(so_far) = bounds else {
-        *bounds = Some(range);
+    let lo_key = order.key(&range.lo)?;
+    let hi_key = order.key(&range.hi)?;
+    let Some(so_far) = so_far else {
+        *so_far = Some(Fold {
+            bounds: range,
+            lo_key,
+            hi_key,
+        });
         return Ok(());
     };
-    if order(&range.lo, &so_far.lo)? < 0 {
-        so_far.lo = range.lo;
-        so_far.excludes_lo = range.excludes_lo;
+    if order.compare(&lo_key, &so_far.lo_key)? < 0 {
+        so_far.bounds.lo = range.lo;
+        so_far.bounds.excludes_lo = range.excludes_lo;
+        so_far.lo_key = lo_key;
     }
-    if order(&range.hi, &so_far.hi)? > 0 {
-        so_far.hi = range.hi;
-        so_far.excludes_hi = range.excludes_hi;
+    if order.compare(&hi_key, &so_far.hi_key)? > 0 {
+        so_far.bounds.hi = range.hi;
+        so_far.bounds.excludes_hi = range.excludes_hi;
+        so_far.hi_key = hi_key;
     }
     Ok(())
 }
@@ -159,13 +199,13 @@ fn widen(
 // Cost: O(e) comparisons, e = elements, nested lists included.
 fn bounds_of<'a>(
     values: impl Iterator<Item = &'a Value>,
-    order: &mut Order<'_>,
+    order: &mut dyn MinmaxOrder,
 ) -> Result<Option<Bounds>, RuntimeError> {
-    let mut bounds = None;
+    let mut so_far = None;
     for value in values {
-        widen(&mut bounds, value, order)?;
+        widen(&mut so_far, value, order)?;
     }
-    Ok(bounds)
+    Ok(so_far.map(|fold: Fold| fold.bounds))
 }
 
 /// The Range `minmax` answers for `values`; `Inf..-Inf` for none.
@@ -180,7 +220,7 @@ pub(crate) fn minmax_of<'a>(
 // Cost: O(e) calls of `by`, e = elements, nested lists included.
 pub(crate) fn minmax_by<'a>(
     values: impl Iterator<Item = &'a Value>,
-    by: &mut Order<'_>,
+    by: &mut dyn MinmaxOrder,
 ) -> Result<Value, RuntimeError> {
     let Bounds {
         lo,

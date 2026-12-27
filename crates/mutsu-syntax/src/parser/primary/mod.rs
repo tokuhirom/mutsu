@@ -361,6 +361,8 @@ pub(super) fn set_original_source(source: &str) {
     fragment_attempts::adopt_lent_attempts();
     LEAKED_REGIONS.with(|r| r.borrow_mut().clear());
     source_regions::swap_heredoc_bodies(Vec::new());
+    crate::parser::heredoc_readers::clear();
+    crate::parser::heredoc_hoist::clear();
     trivia_runs::clear();
 }
 
@@ -1126,13 +1128,14 @@ fn primary_term<'a>(input: &'a str, fresh: &mut bool) -> PResult<'a, Expr> {
         // `my @a = 1, , 2`) is rakudo's `X::Syntax::InfixInTermPosition` too,
         // not a generic "Confused". Nor does one begin with an `=`, so the
         // longest infix spelled there is the one to name.
-        for op in [
-            "===", "=:=", "=~=", "==>", "==", "=>", "=", ",", "..^", "..",
-        ] {
-            if let Some(after) = input.strip_prefix(op) {
-                best_error.offer(PError::infix_in_term_position(op, after), input_len);
-                break;
-            }
+        let operator = input
+            .starts_with("=>")
+            .then_some("=>")
+            .or_else(|| ident::infix_after_listop::infix_only(input))
+            .or_else(|| input.starts_with(',').then_some(","));
+        if let Some(op) = operator {
+            let after = &input[op.len()..];
+            best_error.offer(PError::infix_in_term_position(op, after), input_len);
         }
         // A slang's own `term` / `value` / `number` productions compete ahead of
         // the built-in ones (ADR-15762 §2.1).
@@ -1306,6 +1309,8 @@ pub(in crate::parser) fn suspend_unit_state(unit: &mut crate::parser::unit_state
     unit.take(&ORIGINAL_SOURCE, SourceOrigin::empty());
     unit.take(&LEAKED_REGIONS, Vec::new());
     source_regions::suspend_unit_state(unit);
+    crate::parser::heredoc_readers::suspend_unit_state(unit);
+    crate::parser::heredoc_hoist::suspend_unit_state(unit);
     unit.take_cell(&PENDING_SPAN_BASE, None);
     unit.take_cell(&PENDING_LINE_BASE, None);
     trivia_runs::suspend_unit_state(unit);

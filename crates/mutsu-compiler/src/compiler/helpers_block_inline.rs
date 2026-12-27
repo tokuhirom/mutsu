@@ -312,7 +312,8 @@ impl Compiler {
     // Cost: O(n), n = size of the block body.
     pub(super) fn compile_real_phaser_block_scope(&mut self, stmts: &[Stmt]) {
         let state_reset = self.emit_nested_block_state_reset(stmts);
-        let saved = self.push_dynamic_scope_lexical();
+        let mut saved = self.push_dynamic_scope_lexical();
+        self.open_own_match_var(&mut saved, stmts);
         self.compile_unhoisted_phaser_block(stmts, PhaserBlockResult::Push);
         self.pop_dynamic_scope_lexical(saved);
         self.patch_nested_block_state_reset(state_reset);

@@ -77,6 +77,8 @@ impl ReverseLevel {
                     PREC_CHAINING => Some(Self::Chaining),
                     PREC_AND_AND => Some(Self::TightAnd),
                     PREC_OR_OR => Some(Self::TightOr),
+                    // `reversed_infix` refuses it.
+                    crate::parser::stmt::simple::PREC_MISSING => Some(Self::Additive),
                     _ => None,
                 };
             }
@@ -307,6 +309,7 @@ pub fn reversed_infix<'a>(
     let Some(op) = reversed_op_at(r, level) else {
         return Ok(None);
     };
+    crate::parser::expr::precedence::refuse_missing_level(&op.op, &r[op.len..])?;
     let list = is_list_associative(&op.op);
     if list {
         reject_mixed_list_ops(left, built_here, &op.spelling())?;

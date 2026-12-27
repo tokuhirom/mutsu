@@ -117,6 +117,7 @@ pub fn loose_hyper_tail<'a>(
         else {
             break;
         };
+        crate::parser::expr::precedence::refuse_missing_level(&op, &r[len..])?;
         let (r, _) = ws(&r[len..])?;
         let (r, right) = parse_hyper_source(r, &op, assigns, operand).map_err(|err| {
             enrich_expected_error(err, "expected expression after hyper operator", r.len())

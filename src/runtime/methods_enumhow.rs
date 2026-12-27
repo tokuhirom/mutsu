@@ -262,7 +262,10 @@ impl crate::runtime::type_state::TypeState {
     /// answers by its first value, which fixes the kind for the whole enum.
     // Cost: O(1) (one registry lookup).
     pub(crate) fn enum_does_marker_role(&self, value: &Value, role: &str) -> bool {
-        if role != "NumericEnumeration" && role != "StringyEnumeration" {
+        if !matches!(
+            role,
+            "NumericEnumeration" | "StringyEnumeration" | "NumericStringyEnumeration"
+        ) {
             return false;
         }
         match value.view() {
