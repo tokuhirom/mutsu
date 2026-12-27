@@ -32,27 +32,20 @@ impl Compiler {
         }
         // An `ENTER` written as a term assigns its block's value to a slot
         // (`prefix_phaser_decls::enter_ahead`).
-        let own = match body.as_mut_slice() {
+        let (own, is_term) = match body.as_mut_slice() {
             [
                 Stmt::Assign {
                     expr:
                         Expr::DoBlock {
                             body,
-                            origin: origin @ DoBlockOrigin::SourceBlock,
+                            origin: DoBlockOrigin::SourceBlock,
                             ..
                         },
                     op: AssignOp::Bind,
                     ..
                 },
-            ] => {
-                // The phaser is the scope, whose exit keeps the variables;
-                // that of a `do` block reverts them.
-                if Self::stmts_declare_state(body) {
-                    *origin = DoBlockOrigin::Desugar;
-                }
-                body
-            }
-            _ => &mut body,
+            ] => (body, true),
+            _ => (&mut body, false),
         };
         if Self::stmts_declare_state(own) {
             let mut marker = MarkSites {
@@ -63,7 +56,30 @@ impl Compiler {
                 marker.visit_stmt_mut(stmt);
             }
         }
+        // An `ENTER` runs before the statements around it: a variable of its
+        // block that shares its name with one of theirs is gone when it ends,
+        // as that of a `do` block is.
+        if !per_loop && !is_term && Self::declares_own_variable(&body) {
+            return vec![Stmt::Expr(Expr::DoBlock {
+                body,
+                label: None,
+                origin: DoBlockOrigin::SourceBlock,
+            })];
+        }
         body
+    }
+
+    /// Whether a block with the statements `body` declares a `my` or `state`
+    /// variable at its own level.
+    // Cost: O(s), s = statements of `body`.
+    fn declares_own_variable(body: &[Stmt]) -> bool {
+        body.iter().any(|stmt| match stmt {
+            Stmt::VarDecl { is_our, .. } => !is_our,
+            Stmt::SyntheticBlock(inner)
+            | Stmt::GroupDecl(inner)
+            | Stmt::DestructureGroup(inner) => Self::declares_own_variable(inner),
+            _ => false,
+        })
     }
 
     /// Start the `state` variables of a phaser's block afresh each time it
@@ -73,6 +89,28 @@ impl Compiler {
         (!bare)
             .then(|| self.emit_nested_block_state_reset(body))
             .flatten()
+    }
+
+    /// The slot of the variable `name` declared here. That of a marked `state`
+    /// variable is its own: a phaser that runs again finds the variable in it,
+    /// where a variable of the same name around it must not have been.
+    // Cost: O(d), d = enclosing scopes.
+    pub(super) fn declare_marked_local(&mut self, name: &str, marks: &VarMarks) -> u32 {
+        if marks.state_site.is_none()
+            || self
+                .local_scopes
+                .iter()
+                .any(|scope| scope.contains_key(name))
+        {
+            return self.declare_local(name);
+        }
+        let sibling = self.local_map.remove(name);
+        let slot = self.declare_local(name);
+        if let Some(scope) = self.local_scopes.last_mut().map(std::rc::Rc::make_mut) {
+            // `u32::MAX`: the name has no slot after this scope.
+            scope.insert(name.to_string(), Some(sibling.unwrap_or(u32::MAX)));
+        }
+        slot
     }
 
     /// The key of the `state` variable `name` declared at op `offset`.

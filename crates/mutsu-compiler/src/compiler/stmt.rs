@@ -1693,7 +1693,7 @@ impl Compiler {
                 let early_slot = (init_sees_self
                     || (marks.init_sees_self && name.starts_with('&'))
                     || preapply_container_default)
-                    .then(|| self.declare_local(name));
+                    .then(|| self.declare_marked_local(name, marks));
                 let declaring_scope =
                     (self.enclosing_scopes.len() + self.local_scopes.len()).saturating_sub(1);
                 self.decl_in_flight = (early_slot.is_none() && !*is_our && !*is_state)
@@ -2063,7 +2063,7 @@ impl Compiler {
                 self.decl_in_flight = None;
                 let slot = match early_slot {
                     Some(slot) => slot,
-                    None => self.declare_local(name),
+                    None => self.declare_marked_local(name, marks),
                 };
                 self.record_scalar_decl_readonly(name, readonly_scalar_bind);
                 self.record_scalar_decl_writable(name, is_plain_my && !is_scalar_colon_bind);

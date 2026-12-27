@@ -684,7 +684,7 @@ impl Compiler {
                     // itemized like a plain `my $x = EXPR` — see the
                     // `is_constant_decl` comment above.
                     self.keep_my_and_our_slots_apart(name, false);
-                    Some(self.declare_local(name))
+                    Some(self.declare_marked_local(name, marks))
                 } else {
                     None
                 };
