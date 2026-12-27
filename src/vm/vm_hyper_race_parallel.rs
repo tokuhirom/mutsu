@@ -337,8 +337,8 @@ impl Interpreter {
                                 });
                             }
                         }
-                        Err(e) if e.is_next() || e.is_last() => {
-                            let last = e.is_last();
+                        Err(e) if e.is_own_next() || e.is_own_last() => {
+                            let last = e.is_own_last();
                             if is_map_flag && let Some(value) = e.return_value {
                                 results.push(value);
                             }

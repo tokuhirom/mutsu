@@ -705,6 +705,9 @@ pub(super) fn declared_type_names(stmts: &[Stmt]) -> std::collections::HashSet<S
 #[derive(Default)]
 struct TypeAliasScan {
     out: Vec<(String, String)>,
+    /// Class and role bodies around the statement: their subsets are for them
+    /// alone (`Compiler::enter_type_body_native_names`).
+    type_bodies: usize,
 }
 
 impl<'ast> Visit<'ast> for TypeAliasScan {
@@ -712,7 +715,9 @@ impl<'ast> Visit<'ast> for TypeAliasScan {
         // A user subset spelled like a native type (`subset int8 of Int ...`)
         // shadows it: recorded as a self-alias, which
         // `native_default_expr_for_constraint` reads as "not native here".
-        if let Stmt::SubsetDecl { name, .. } = stmt {
+        if let Stmt::SubsetDecl { name, .. } = stmt
+            && self.type_bodies == 0
+        {
             let n = name.resolve();
             if crate::native_types::is_native_int_type(&n)
                 || matches!(n.as_str(), "num" | "num32" | "num64" | "str")
@@ -751,7 +756,10 @@ impl<'ast> Visit<'ast> for TypeAliasScan {
                 | Stmt::PackageRuntimeBody { .. }
                 | Stmt::AugmentClass { .. }
         ) {
+            let type_body = !matches!(stmt, Stmt::Package { .. } | Stmt::PackageRuntimeBody { .. });
+            self.type_bodies += usize::from(type_body);
             walk_stmt(self, stmt);
+            self.type_bodies -= usize::from(type_body);
         } else {
             crate::ast::scope_scan::walk_stmt_own_scope(self, stmt);
         }

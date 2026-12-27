@@ -109,6 +109,7 @@ pub(crate) fn which(attributes: &AttrMap, class: &str) -> Value {
 /// `Date.raku`: the constructor call that rebuilds the date.
 // Cost: O(a), a = attributes of the instance.
 pub(crate) fn raku(attributes: &AttrMap, class: &str) -> Value {
+    let class = crate::value::user_facing_type_name(class);
     let (year, month, day) = date_attrs(attributes);
     Value::str(format!("{class}.new({year},{month},{day})"))
 }

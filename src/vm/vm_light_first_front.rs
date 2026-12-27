@@ -89,10 +89,10 @@ impl Interpreter {
             let when_matched = self.topic_state.when_matched();
             match self.call_light_item(block, &argument)? {
                 Ok(pred) => break pred,
-                Err(e) if e.is_redo() => continue,
-                Err(e) if e.is_next() => return Some(Ok(false)),
+                Err(e) if e.is_own_redo() => continue,
+                Err(e) if e.is_own_next() => return Some(Ok(false)),
                 // `last` answers the element it was reached on.
-                Err(e) if e.is_last() => return Some(Ok(true)),
+                Err(e) if e.is_own_last() => return Some(Ok(true)),
                 Err(e) if e.is_succeed() => {
                     self.topic_state.set_when_matched(when_matched);
                     break e.return_value.unwrap_or(Value::NIL);

@@ -1391,7 +1391,9 @@ impl Interpreter {
                     // enclosing block boundary (sub, method, or pointy block)
                     // that lexically contains the `when`; any other body lets
                     // the signal reach the caller's `given` (see
-                    // `CompiledCode::succeed_passes_through`).
+                    // `CompiledCode::succeed_passes_through`). The clause is
+                    // this block's: a `given` around the call goes on.
+                    self.topic_state.set_when_matched(false);
                     let ret_val = e.return_value.unwrap_or(Value::NIL);
                     explicit_return = Some(ret_val.clone());
                     self.stack.truncate(saved_stack_depth);
