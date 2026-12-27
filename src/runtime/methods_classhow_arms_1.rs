@@ -427,7 +427,9 @@ impl Interpreter {
                 // `dispatch_caret_name`'s equivalent fallback uses.
                 _ => {
                     let owner = self.dispatch_owner_name(&args[0]);
-                    self.types.builtin_display_name(owner)
+                    // A value of a lexical enum: its type's name as written.
+                    let shown = self.types.builtin_display_name(owner);
+                    crate::value::user_facing_type_name(&shown).into_owned()
                 }
             };
             Ok(Value::str(name))
