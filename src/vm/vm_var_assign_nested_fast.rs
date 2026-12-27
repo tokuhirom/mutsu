@@ -295,6 +295,7 @@ impl Interpreter {
                     match items.items().get(j).map(Value::view) {
                         Some(
                             ValueView::ContainerRef(_)
+                            | ValueView::HashEntryRef { .. }
                             | ValueView::Scalar(_)
                             | ValueView::Proxy { .. }
                             | ValueView::VarRef { .. },

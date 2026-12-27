@@ -5,6 +5,7 @@ use crate::symbol::Symbol;
 use crate::value::ValueMap;
 use crate::value::types::is_stash_class_name;
 use crate::vm::vm_storage_backed_instance::slice_keys;
+use crate::vm::vm_var_deferred_token::element_wants_container;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -3380,7 +3381,7 @@ impl Interpreter {
                                             // Phase 2: the element is a `:=`-bound
                                             // shared cell — write through it so the
                                             // alias observes the new value.
-                                            cell.store(native_store_val.clone());
+                                            Value::store_through_cell(&cell, &native_store_val);
                                         }
                                     } else {
                                         // The value already took the `Nil`
@@ -4212,6 +4213,16 @@ impl Interpreter {
             )
         {
             return result;
+        }
+        let bare_root = self
+            .place_env_get_sym(place, var_sym)
+            .filter(|root| element_wants_container(root, &inner_idx, inner_positional))
+            .cloned();
+        if let Some(root) = bare_root {
+            self.settle_deferred_element(&root, &inner_idx, inner_positional)?;
+            if !is_bind_value {
+                self.vivify_element_cell(&root, &inner_idx, inner_positional, outer_positional)?;
+            }
         }
 
         // A slice indexed again (`$n[0..1][0] = v`, `@a[1, 3][1] = v`,
