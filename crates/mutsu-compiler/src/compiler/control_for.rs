@@ -397,8 +397,13 @@ impl Compiler {
         // `collect` is exactly "this caller wants the body's trailing value", which is
         // what decides whether the phaser lowering must preserve it across appended
         // NEXT/LEAVE bodies.
-        let (pre_stmts, loop_body, post_stmts) =
-            self.expand_loop_phasers(body, label.as_deref(), collect, last_params, owns_topic);
+        let (pre_stmts, loop_body, post_stmts) = self.expand_loop_phasers(
+            body,
+            label.as_deref(),
+            collect,
+            last_params,
+            super::helpers_phasers::PhasedLoop::For { owns_topic },
+        );
         for s in &pre_stmts {
             self.compile_stmt_of_sunk_block(s);
         }

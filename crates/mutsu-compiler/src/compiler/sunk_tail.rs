@@ -10,7 +10,8 @@
 
 use super::Compiler;
 use crate::ast::{
-    DoBlockOrigin, Expr, Literal, Stmt, TailSkip, last_value_stmt, last_value_stmt_index,
+    DoBlockOrigin, Expr, Literal, PhaserKind, Stmt, TailSkip, last_value_stmt,
+    last_value_stmt_index,
 };
 use crate::token_kind::TokenKind;
 
@@ -19,6 +20,9 @@ use crate::token_kind::TokenKind;
 // Cost: O(n), n = size of `body` when it changes, else its clauses.
 // ast-walkers: allow -- a rewrite of the statements that answer the block's value
 pub fn sunk_body(body: &[Stmt]) -> Option<Vec<Stmt>> {
+    if phasers_read_value(body) {
+        return None;
+    }
     let clauses: Vec<Option<Stmt>> = body.iter().map(sunk_clause).collect();
     let sinks_tail = last_value_stmt(body, TailSkip::Markers).is_some_and(value_may_sink);
     if !sinks_tail && clauses.iter().all(Option::is_none) {
@@ -42,6 +46,21 @@ pub fn sunk_body(body: &[Stmt]) -> Option<Vec<Stmt>> {
         sunk.push(Stmt::Expr(Expr::Literal(Literal::NIL)));
     }
     Some(sunk)
+}
+
+/// Whether a `KEEP`, `UNDO` or `POST` of `body` asks for its value: the block
+/// keeps it, and rakudo then drops it unsunk.
+// Cost: O(n), n = top-level statements of `body`.
+fn phasers_read_value(body: &[Stmt]) -> bool {
+    body.iter().any(|stmt| {
+        matches!(
+            stmt,
+            Stmt::Phaser {
+                kind: PhaserKind::Keep | PhaserKind::Undo | PhaserKind::Post,
+                ..
+            }
+        )
+    })
 }
 
 /// The `given` `stmt`, whose value is dropped, with its block sunk; `None` for
