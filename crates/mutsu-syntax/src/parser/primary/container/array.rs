@@ -312,6 +312,13 @@ pub fn fail_goal_error(dba: &str, goal: &str, starter: i64, pos: Option<&str>) -
 
 /// Parse a hash constructor literal: %(key => value, :name, ...)
 pub fn percent_hash_literal(input: &str) -> PResult<'_, Expr> {
+    if input
+        .strip_prefix('%')
+        .and_then(super::sigil_context::match_contextualizer)
+        .is_some()
+    {
+        return super::sigil_context::hash_context_paren_expr(input);
+    }
     // The parentheses hold a `semilist`, whose statements are numbered for `use trace`.
     let semilist = input
         .strip_prefix("%(")

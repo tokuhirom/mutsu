@@ -50,8 +50,8 @@ pub(in crate::parser) use paren::{
 };
 pub use sigil_context::{context_statements, context_statements_expr};
 pub(super) use sigil_context::{
-    hash_context_paren_expr, item_parens, itemized_brace_expr, itemized_bracket_expr,
-    itemized_paren_expr, list_context_paren_expr, stacked_contextualizer,
+    hash_context_paren_expr, item_of_the_match, item_parens, itemized_brace_expr,
+    itemized_bracket_expr, itemized_paren_expr, list_context_paren_expr, stacked_contextualizer,
 };
 
 // pub re-exports — visible throughout the crate
