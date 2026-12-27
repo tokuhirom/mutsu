@@ -176,6 +176,7 @@ pub(super) fn lift_in_stmt<'a>(
         begin_scope: 0,
         lifting_declaration: false,
         lifting_constant: false,
+        line: None,
     };
     walker.walk_stmt(stmt, None);
 }
@@ -197,6 +198,9 @@ struct Walker<'a> {
     /// The initializer of a `constant` is being lifted: it may read a variable
     /// of the `EVAL`'s caller, by name.
     lifting_constant: bool,
+    /// The line marker ahead of the current statement, which a lifted BEGIN
+    /// keeps: an error it raises names that line.
+    line: Option<Stmt>,
 }
 
 #[derive(Default)]
@@ -565,7 +569,10 @@ impl Walker<'_> {
             // so it runs once the package is declared: it follows the
             // declaration in the prologue (#10328).
             let in_package = self.innermost_package_frame().is_some();
-            let body = self.run_in_packages(inner);
+            let mut body = self.run_in_packages(inner);
+            if !self.lifting_declaration {
+                body.splice(0..0, self.line.clone());
+            }
             let effects = if in_package {
                 &mut self.lifted.package_effects
             } else {

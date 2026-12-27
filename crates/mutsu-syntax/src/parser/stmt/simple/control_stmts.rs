@@ -705,7 +705,8 @@ fn unmodified_phaser(input: &str, as_term: bool) -> PResult<'_, (bool, Stmt)> {
     let mut ran_left = None;
     if kind == PhaserKind::Begin {
         let at = crate::parser::primary::unit_offset_of(brace);
-        match super::begin_at_parse::run_unit_begin_at(&body, bare, at) {
+        let run = || super::begin_at_parse::run_unit_begin_at(&body, bare, at);
+        match super::begin_at_parse::at_line_of(input, run) {
             super::begin_at_parse::UnitBegin::Ran(replay) if replay.is_empty() => {
                 return Ok((rest, (bare, Stmt::Block(Vec::new()))));
             }

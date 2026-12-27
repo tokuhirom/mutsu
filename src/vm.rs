@@ -138,6 +138,7 @@ pub(crate) use vm_return_check_frame::{
     ReturningRoutine, frame_name, is_own_failed_check, last_line,
 };
 mod vm_begin_time_error;
+pub(crate) use vm_begin_time_error::begin_time_exception;
 mod vm_block_operator;
 mod vm_call_atomic;
 mod vm_call_autothread;

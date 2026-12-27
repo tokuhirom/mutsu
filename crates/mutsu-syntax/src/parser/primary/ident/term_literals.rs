@@ -842,7 +842,8 @@ pub(in crate::parser) fn begin_value<'a>(
 ) -> PResult<'a, Expr> {
     use crate::parser::stmt::simple::UnitBeginValue;
     crate::parser::heredoc_timing::check_begin(input, rest, &body)?;
-    match crate::parser::stmt::simple::run_unit_begin_value(&body, bare) {
+    let run = || crate::parser::stmt::simple::run_unit_begin_value(&body, bare);
+    match crate::parser::stmt::simple::at_line_of(input, run) {
         UnitBeginValue::Ran(value) => Ok((rest, value)),
         UnitBeginValue::Failed(message) => Err(PError::fatal_at(message, input)),
         UnitBeginValue::Kept => Ok((rest, phaser(body))),

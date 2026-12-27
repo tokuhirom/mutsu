@@ -149,6 +149,7 @@ impl Walker<'_> {
     // every other variant goes on through `walk_stmt_mut`.
     pub(super) fn walk_stmt(&mut self, stmt: &mut Stmt, loc: Option<(usize, bool)>) {
         match stmt {
+            Stmt::SetLine(..) => self.line = Some(stmt.clone()),
             Stmt::Phaser {
                 kind: PhaserKind::Begin,
                 body,
