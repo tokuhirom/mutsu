@@ -48,8 +48,7 @@ pub(crate) struct SpecLoop {
     pub(super) next: u16,
     /// What the loop runs over.
     pub(super) source: LoopSource,
-    /// The loop whose body this one is in. Only a `while` or `loop` is in
-    /// another one: `LoopRun` holds one array and one set of items.
+    /// The loop whose body this one is in.
     pub(super) outer: Option<u8>,
 }
 
@@ -62,6 +61,8 @@ pub(crate) enum LoopSource {
     Span { inclusive: bool },
     /// `%h.keys`: the Hash's keys.
     Keys,
+    /// `%h.keys.sort`: the Hash's keys, sorted.
+    SortedKeys,
     /// `@l.reverse`: a plain List's or Array's values, last first.
     Reversed,
     /// `@l`: a plain List or Array read in place, one element when its
@@ -156,7 +157,20 @@ pub(super) fn for_loop_shape(body: &CompiledCode, at: usize) -> Option<LoopShape
                 Some(OpCode::TagContainerRef(..)) => source == LoopSource::Kv,
                 _ => false,
             };
-            (source, at + 1 + usize::from(tagged))
+            match body.ops.get(at + 1) {
+                Some(OpCode::CallMethod {
+                    name_idx,
+                    arity: 0,
+                    modifier_idx: None,
+                    quoted: false,
+                    arg_sources_idx: None,
+                }) if source == LoopSource::Keys
+                    && body.const_sym(*name_idx) == crate::sym!("sort") =>
+                {
+                    (LoopSource::SortedKeys, at + 2)
+                }
+                _ => (source, at + 1 + usize::from(tagged)),
+            }
         }
     };
     let Some(OpCode::ForLoop(spec)) = body.ops.get(loop_at) else {
@@ -301,6 +315,8 @@ pub(super) fn while_test(
                 | SOp::AttrStore(_)
                 | SOp::AccessorElemStore { .. }
                 | SOp::HashStore(_)
+                | SOp::OwnPush { .. }
+                | SOp::OwnElemStore(_)
                 | SOp::CArrayStore(_)
                 | SOp::Make { .. }
                 | SOp::Accessor(..)
@@ -348,4 +364,49 @@ pub(super) fn loop_param_local_ok(locals: &[LocalInit], slot: u32) -> bool {
         locals.get(slot as usize),
         Some(LocalInit::Declared | LocalInit::Nil | LocalInit::Outer)
     )
+}
+
+/// The scalars and loop parameters a body declares, by the loop whose body is
+/// their scope. A variable of the same name in a later loop has the same slot,
+/// and takes it over once the loop that had it is finished.
+#[derive(Default)]
+pub(super) struct LoopScopes {
+    declared: Vec<u32>,
+    /// Per loop started, how many variables were in scope then.
+    starts: Vec<usize>,
+    /// The slots of finished loops.
+    free: Vec<u32>,
+}
+
+impl LoopScopes {
+    /// The next loop starts.
+    // Cost: O(1).
+    pub(super) fn start(&mut self) {
+        self.starts.push(self.declared.len());
+    }
+
+    /// The variable of `slot` is declared here.
+    // Cost: O(n), n = the free slots.
+    pub(super) fn declare(&mut self, slot: u32) {
+        self.declared.push(slot);
+        self.free.retain(|s| *s != slot);
+    }
+
+    /// Whether the variable that had `slot` is out of scope.
+    // Cost: O(n), n = the free slots.
+    pub(super) fn is_free(&self, slot: u32) -> bool {
+        self.free.contains(&slot)
+    }
+
+    /// Loop `l`, the innermost open one, ends: its variables go out of scope,
+    /// its parameters no longer there to be readonly (`readonly`).
+    // Cost: O(n * m), n = the loop's variables, m = the readonly ones.
+    pub(super) fn end(&mut self, l: usize, readonly: &mut Vec<u32>) {
+        let Some(start) = self.starts.get(l) else {
+            return;
+        };
+        let own = self.declared.split_off(*start);
+        readonly.retain(|slot| !own.contains(slot));
+        self.free.extend(own);
+    }
 }

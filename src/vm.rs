@@ -937,6 +937,7 @@ mod vm_spec_leaf_call;
 mod vm_spec_leaf_closure;
 mod vm_spec_lexical_call;
 mod vm_spec_loop_run;
+mod vm_spec_loop_source;
 mod vm_spec_map_decl;
 #[cfg(feature = "jit")]
 mod vm_spec_native;
@@ -953,6 +954,7 @@ mod vm_spec_native_words;
 mod vm_spec_ops;
 #[cfg(feature = "jit")]
 mod vm_spec_osr;
+mod vm_spec_own_array;
 mod vm_spec_reduce;
 mod vm_spec_run;
 mod vm_spec_slip_call;

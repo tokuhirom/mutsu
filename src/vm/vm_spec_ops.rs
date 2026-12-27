@@ -575,6 +575,16 @@ pub(super) enum SOp {
     SlipRefill(u8),
     /// `a ~ b` of plain strings and numbers, or a `.WHICH`.
     Concat,
+    /// The operand of `OP=` on top of the stack, or while it is undefined the
+    /// operator's identity: 1 (`true`) or 0.
+    MetaSeed(bool),
+    /// `@x.push(v)` into the body's own `my @x` `k`; `keep` leaves the Array.
+    OwnPush { k: u8, keep: bool },
+    /// `@x[$i] = v` (index, value) into the body's own `my @x` `k`.
+    OwnElemStore(u8),
+    /// `v xx $n` of a plain scalar and an `Int` count: a Seq, or a List when
+    /// all its use is to be `stored` into an Array.
+    ListRepeat { stored: bool },
     /// `e>>.name` for a pure method of plain scalars, by its name constant
     /// (`vm_spec_hyper`).
     HyperScalar(u32),
