@@ -173,6 +173,23 @@ fn list_reader(method: Symbol) -> Option<&'static str> {
     }
 }
 
+/// Whether `value` is a plain number or a list, which a `Str:D` parameter does
+/// not take. An allomorph and a mixin may be a `Str`.
+// Cost: O(1).
+pub(crate) fn is_number_or_list(value: &Value) -> bool {
+    let value = value.deref_container();
+    let value = value.descalarize();
+    is_list(value)
+        || matches!(
+            value.view(),
+            ValueView::Int(_)
+                | ValueView::BigInt(_)
+                | ValueView::Num(_)
+                | ValueView::Rat(..)
+                | ValueView::Bool(_)
+        )
+}
+
 /// Whether `value` is a collection, whose number is that of its elements.
 // Cost: O(1).
 pub(crate) fn is_list(value: &Value) -> bool {

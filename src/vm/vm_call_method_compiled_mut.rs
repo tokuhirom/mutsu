@@ -282,7 +282,7 @@ impl Interpreter {
             && class_name == crate::sym!("Seq")
         {
             self.dispatch.method_dispatch_pure = true;
-            return Ok(self.try_native_seq_construct(&args));
+            return self.native_seq_new(&args);
         }
         // Native IO::Socket::INET construction (mut path twin of the above).
         if let Some(class_name) = new_on_package
