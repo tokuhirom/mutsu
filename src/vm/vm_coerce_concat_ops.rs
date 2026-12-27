@@ -778,14 +778,29 @@ impl Interpreter {
         // does (`find_method_intercept`).
         let left = match self.user_find_method_stringify(&left, "Str") {
             Some(r) => r?,
-            None => self.coerce_stringy_operand(left)?,
+            None => self.concat_operand(left)?,
         };
         let right = match self.user_find_method_stringify(&right, "Str") {
             Some(r) => r?,
-            None => self.coerce_stringy_operand(right)?,
+            None => self.concat_operand(right)?,
         };
         self.reconcile_caller_after_internal_dispatch(caller_code);
         Self::concat_values(left, right)
+    }
+
+    /// An operand of infix `~` as its text: [`Self::coerce_stringy_operand`],
+    /// but an object that is a number (`class V is Int`) is read through its
+    /// `Str`, past any `Stringy` it declares, as rakudo's `Real` candidates do.
+    // Cost: as `coerce_stringy_operand`.
+    pub(crate) fn concat_operand(&mut self, operand: Value) -> Result<Value, RuntimeError> {
+        if let Some(class) = operand.plain_instance_class()
+            && self.has_user_method(class.as_str(), "Stringy")
+            && crate::value::numeric_payload::numeric_subclass_payload(&operand).is_some()
+        {
+            let text = self.try_compiled_method_or_interpret(operand, "Str", Vec::new())?;
+            return self.coerce_stringy_operand(text);
+        }
+        self.coerce_stringy_operand(operand)
     }
 
     /// Whether a string context (`~`, interpolation, `eq`) may probe `.Stringy`

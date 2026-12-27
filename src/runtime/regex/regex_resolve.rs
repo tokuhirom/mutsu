@@ -145,7 +145,7 @@ impl Interpreter {
         pattern: &str,
         text: &str,
     ) -> (Option<usize>, bool) {
-        let Some(parsed) = self.parse_regex(pattern) else {
+        let Some(parsed) = self.with_object_texts(|me| me.parse_regex(pattern)) else {
             return (None, true);
         };
         let target = MatchTarget::new(text);

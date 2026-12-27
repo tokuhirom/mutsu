@@ -338,8 +338,7 @@ fn decode_bytes_unnormalized(bytes: &[u8], encoding_name: &str) -> Result<String
             // substituting a replacement character.
             if let Some(b) = bytes.iter().find(|b| **b > 0x7F) {
                 return Err(RuntimeError::new(format!(
-                    "Will not decode invalid ASCII (code point ({}) > 127 found)",
-                    b
+                    "Will not decode invalid ASCII (code point ({b}) > 127 found)"
                 )));
             }
             Ok(bytes.iter().map(|b| *b as char).collect())

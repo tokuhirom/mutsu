@@ -183,7 +183,7 @@ pub fn maybe_curry_xz_metaop(expr: Expr) -> Expr {
 /// (`is equiv<Z>`, `is equiv(&infix:<...>)`, or looser; #9405).
 fn is_list_infix_func(name: &str) -> bool {
     match crate::parser::lookup_custom_infix_precedence(name) {
-        Some(level) => level <= crate::parser::PREC_SEQUENCE,
+        Some(level) => level < crate::parser::PREC_COMMA,
         // A declaration without a precedence trait keeps the core level.
         None => matches!(name, "minmax" | "X" | "Z"),
     }

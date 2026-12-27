@@ -446,7 +446,7 @@ impl Interpreter {
         let mut attrs = std::collections::HashMap::new();
         attrs.insert("name".to_string(), Value::str(name.to_string()));
         attrs.insert("is_dispatcher".to_string(), Value::FALSE);
-        attrs.insert("multi".to_string(), Value::FALSE);
+        attrs.insert("multi".to_string(), Value::int(0));
         // A native method has a body, not a `...` stub.
         attrs.insert("yada".to_string(), Value::FALSE);
         attrs.insert("rw".to_string(), Value::FALSE);
@@ -647,7 +647,9 @@ impl Interpreter {
             attrs.insert("__mutsu_private_method".to_string(), Value::TRUE);
         }
         attrs.insert("is_dispatcher".to_string(), Value::truth(is_dispatcher));
-        attrs.insert("multi".to_string(), Value::truth(is_multi_candidate));
+        // A method that is no candidate answers `0`, as in Rakudo.
+        let multi = if is_multi_candidate { Value::TRUE } else { Value::int(0) };
+        attrs.insert("multi".to_string(), multi);
         // `Routine.yada`: the body is a bare `...` (`method m { ... }`).
         attrs.insert(
             "yada".to_string(),

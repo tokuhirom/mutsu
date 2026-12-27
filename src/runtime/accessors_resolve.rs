@@ -685,8 +685,7 @@ impl Interpreter {
         }
         // `&X::f` of a lexical package `X`: the routine under its storage name.
         if crate::qualified::is_qualified_str(name)
-            && let Some(own) = self.lexical_package_key(name)
-            && own.as_str() != name
+            && let Some(own) = self.lexical_routine_key(name)
         {
             let found = self.resolve_code_var_scoped(own.as_str(), consult_env_amp);
             if !found.is_nil() {

@@ -16,12 +16,15 @@
 use super::meta_bracket::{BracketInfix, parse_bracket_infix_op, parse_meta_op};
 use crate::ast::Expr;
 use crate::parser::expr::operators::enrich_expected_error;
-use crate::parser::expr::precedence::non_list_associative_error;
+use crate::parser::expr::precedence::{
+    infix_adverbs, non_associative_pair_error, non_list_associative_error, parse_custom_infix_word,
+};
 use crate::parser::helpers::ws;
 use crate::parser::parse_result::{PError, PResult};
 use crate::parser::stmt::assign::{parse_bracket_meta_assign_op, parse_meta_compound_assign_op};
 use crate::parser::stmt::simple::{
-    PREC_ADDITIVE, PREC_CONCAT, PREC_MULTIPLICATIVE, PREC_POWER, PREC_REPLICATION,
+    PREC_ADDITIVE, PREC_AND_AND, PREC_CHAINING, PREC_CONCAT, PREC_JUNCTIVE_AND, PREC_JUNCTIVE_OR,
+    PREC_MULTIPLICATIVE, PREC_OR_OR, PREC_POWER, PREC_REPLICATION, PREC_STRUCTURAL,
     is_user_defined_infix, lookup_custom_infix_precedence,
 };
 
@@ -62,6 +65,12 @@ impl ReverseLevel {
                     PREC_ADDITIVE => Some(Self::Additive),
                     PREC_REPLICATION => Some(Self::Replication),
                     PREC_CONCAT => Some(Self::Concatenation),
+                    PREC_JUNCTIVE_AND => Some(Self::JunctiveAnd),
+                    PREC_JUNCTIVE_OR => Some(Self::JunctiveOr),
+                    PREC_STRUCTURAL => Some(Self::Structural),
+                    PREC_CHAINING => Some(Self::Chaining),
+                    PREC_AND_AND => Some(Self::TightAnd),
+                    PREC_OR_OR => Some(Self::TightOr),
                     _ => None,
                 };
             }
@@ -180,7 +189,7 @@ impl Shifted {
 
 /// The right operand of a binary application.
 // Cost: O(1).
-fn right_operand(expr: &mut Expr) -> Option<&mut Expr> {
+pub(super) fn right_operand(expr: &mut Expr) -> Option<&mut Expr> {
     // `a !|| b`.
     let applied = match expr {
         Expr::Unary {
@@ -247,6 +256,73 @@ pub fn reversed_infix<'a>(
         reversed(op, written, right)
     };
     Ok(Some(rest))
+}
+
+/// Read the infix at `r` that is declared at `level` with an `is assoc` that
+/// says how it follows the other operators of its level, and its right operand.
+/// The operator that comes next decides: one that is `right` takes the nearest
+/// operand (`1 - 2 op 3` is `1 - (2 op 3)`), as in [`reversed_infix`]; one that
+/// is `non` or `list` follows no other. `None` for an infix that groups to the
+/// left, and when nothing of the level is before it.
+// Cost: O(n), n = length of the operator and operand read.
+pub fn declared_after<'a>(
+    r: &'a str,
+    left: &mut Expr,
+    built_here: bool,
+    shifted: &mut Shifted,
+    level: ReverseLevel,
+    operand: &dyn for<'b> Fn(&'b str) -> PResult<'b, Expr>,
+) -> Result<Option<&'a str>, PError> {
+    if !crate::parser::expr::any_user_infix() {
+        return Ok(None);
+    }
+    let Some((name, len)) = parse_custom_infix_word(r) else {
+        return Ok(None);
+    };
+    let Some(assoc) = crate::parser::stmt::simple::lookup_user_infix_assoc(&name) else {
+        return Ok(None);
+    };
+    if ReverseLevel::of(&name) != Some(level) {
+        return Ok(None);
+    }
+    let before = applied_operator(left)
+        .filter(|before| built_here && ReverseLevel::of(before) == Some(level));
+    match (assoc.as_str(), before) {
+        ("right", before) => {
+            let (after, _) = ws(&r[len..])?;
+            let (rest, right) = operand(after).map_err(|err| {
+                let expected = "expected expression after infix operator";
+                enrich_expected_error(err, expected, after.len())
+            })?;
+            let (rest, adverbs) = infix_adverbs(rest)?;
+            let written = std::mem::replace(left, Expr::Literal(crate::ast::Literal::NIL));
+            let nearest = match before {
+                Some(_) => shifted.shift(written),
+                None => written,
+            };
+            *left = Expr::InfixFunc {
+                name,
+                left: Box::new(nearest),
+                right: std::iter::once(right).chain(adverbs).collect(),
+                modifier: None,
+            };
+            Ok(Some(rest))
+        }
+        ("non", Some(before)) => Err(non_associative_pair_error(&before, &name)),
+        ("list", Some(before)) if before != name => Err(non_list_associative_error(&before, &name)),
+        _ => Ok(None),
+    }
+}
+
+/// The spelling of the infix that `expr` applies.
+// Cost: O(k), k = length of the operator.
+fn applied_operator(expr: &Expr) -> Option<String> {
+    match expr {
+        Expr::Binary { op, .. } => Some(crate::op_names::token_kind_to_op_name(op)),
+        Expr::MetaOp { meta, op, .. } => Some(format!("{meta}{op}")),
+        Expr::InfixFunc { name, right, .. } if right.len() == 1 => Some(name.clone()),
+        _ => None,
+    }
 }
 
 /// Whether the infix `op`, reversed or not, is list-associative.

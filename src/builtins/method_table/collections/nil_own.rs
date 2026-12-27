@@ -213,7 +213,7 @@ fn bind(_: &mut Interpreter, target: &Value, _: &[Value], _: Named<'_>) -> Answe
     let exception = Value::make_instance(crate::sym!("X::Bind"), attrs);
     let mut failure = std::collections::HashMap::new();
     failure.insert("exception".to_string(), exception);
-    Some(Ok(Value::make_instance(crate::sym!("Failure"), failure)))
+    Some(Ok(crate::value::failure_class::new_failure(failure)))
 }
 
 /// `BIND-KEY`: [`bind`], except that a key and a value bind `Any`'s

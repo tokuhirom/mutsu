@@ -43,6 +43,22 @@ fn mapped_hash_value(src: &HashData, mapped: Value) -> Value {
     }
 }
 
+/// The elements of a `Slip` as a List: `slip(1, 2).deepmap(&f)` maps each of
+/// them, and `None` for any other value.
+// Cost: O(n), n = elements.
+fn slip_as_list(target: &Value) -> Option<Value> {
+    match target.view() {
+        ValueView::Slip(items) => Some(Value::array(items.to_vec())),
+        _ => None,
+    }
+}
+
+/// A mapped List as the `Slip` its source was.
+// Cost: O(n), n = elements.
+fn list_as_slip(mapped: Value) -> Value {
+    Value::slip(crate::runtime::value_to_list(&mapped))
+}
+
 /// A `Range` is `Iterable`, so the `*map` family descends into it exactly as it
 /// descends into a `List`: `(1..4).deepmap(*+1)` is `(2 4 6 8)`, and a nested
 /// one itemizes like a List sublist — `(1, (2..3)).deepmap(*+1)` is
@@ -436,6 +452,9 @@ impl Interpreter {
         if let Some(mapped) = self.map_quanthash_weights(block, target, WeightMap::Duck) {
             return mapped;
         }
+        if let Some(list) = slip_as_list(target) {
+            return self.duckmap_iterate(block, &list).map(list_as_slip);
+        }
         let list = capture_list(target);
         self.duckmap_iterate(block, list.as_ref().unwrap_or(target))
     }
@@ -470,7 +489,7 @@ impl Interpreter {
         if let Some(mapped) = self.map_quanthash_weights(block, target, WeightMap::Node) {
             return mapped;
         }
-        let list = capture_list(target);
+        let list = slip_as_list(target).or_else(|| capture_list(target));
         self.nodemap_iterate(block, list.as_ref().unwrap_or(target))
     }
 
@@ -599,6 +618,11 @@ impl Interpreter {
         self.check_single_parameter(".deepmap", block)?;
         if let Some(mapped) = self.map_quanthash_weights(block, target, WeightMap::Deep) {
             return mapped;
+        }
+        if let Some(list) = slip_as_list(target) {
+            return self
+                .deepmap_iterate_inner(block, &list, false)
+                .map(list_as_slip);
         }
         let list = capture_list(target);
         let target = list.as_ref().unwrap_or(target);

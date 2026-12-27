@@ -511,7 +511,10 @@ impl Interpreter {
             || self.module.world.exported_vars.read().contains_key(package)
     }
 
-    pub(crate) fn stash_lookup_symbol(stash: &Value, key: &str) -> Option<Value> {
+    /// What `stash` binds the term `key` to: not the `$key` it may hold, which
+    /// the bare word `key` does not name (#24732).
+    // Cost: O(1) expected.
+    pub(crate) fn stash_lookup_term(stash: &Value, key: &str) -> Option<Value> {
         let ValueView::Instance {
             class_name,
             attributes,
@@ -527,20 +530,17 @@ impl Interpreter {
         let ValueView::Hash(symbols) = map.get("symbols")?.view() else {
             return None;
         };
-        if let Some(value) = symbols.get(key) {
-            return Some(value.clone());
+        symbols.get(key).cloned()
+    }
+
+    pub(crate) fn stash_lookup_symbol(stash: &Value, key: &str) -> Option<Value> {
+        if let Some(value) = Self::stash_lookup_term(stash, key) {
+            return Some(value);
         }
-        if !key.starts_with('$')
-            && !key.starts_with('@')
-            && !key.starts_with('%')
-            && !key.starts_with('&')
-        {
-            let scalar = format!("${key}");
-            if let Some(value) = symbols.get(&scalar) {
-                return Some(value.clone());
-            }
+        if key.starts_with(['$', '@', '%', '&']) {
+            return None;
         }
-        None
+        Self::stash_lookup_term(stash, &format!("${key}"))
     }
 
     pub(crate) fn no_such_symbol_failure(name: &str) -> Value {
@@ -556,7 +556,7 @@ impl Interpreter {
         let mut failure_attrs = HashMap::new();
         failure_attrs.insert("exception".to_string(), exception);
         failure_attrs.insert("handled".to_string(), Value::FALSE);
-        Value::make_instance(crate::sym!("Failure"), failure_attrs)
+        crate::value::failure_class::new_failure(failure_attrs)
     }
 
     /// A Failure of `X::Symbol::NotDynamic` for `symbol` (spelled with its
@@ -578,7 +578,7 @@ impl Interpreter {
         let mut failure_attrs = HashMap::new();
         failure_attrs.insert("exception".to_string(), exception);
         failure_attrs.insert("handled".to_string(), Value::FALSE);
-        Value::make_instance(crate::sym!("Failure"), failure_attrs)
+        crate::value::failure_class::new_failure(failure_attrs)
     }
 }
 

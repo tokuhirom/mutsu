@@ -93,6 +93,43 @@ impl Interpreter {
         }
     }
 
+    /// Record on the Failures the op of `code` at `ip` made that they were made
+    /// there, as Rakudo's `Failure.new` does: an error that one raises later
+    /// names this place, not only the one that used the value.
+    // Cost: O(1) when the op made none; else as `stamp_new_failures`.
+    #[inline(always)]
+    pub(super) fn stamp_failures_of_op(&mut self, code: &crate::opcode::CompiledCode, ip: usize) {
+        if crate::value::failure_class::any_new_failure() {
+            self.sync_source_line(code, ip);
+            self.stamp_new_failures();
+        }
+    }
+
+    /// Record on the Failures core routines made since the last call that they
+    /// were made at the current line of the running frame.
+    // Cost: O(n) amortized, n = new Failures (see `capture_backtrace`);
+    // rendering is deferred.
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn stamp_new_failures(&mut self) {
+        let origin = Value::make_instance_lazy(
+            crate::sym!("Backtrace"),
+            std::collections::HashMap::new(),
+            Arc::new(LazyBacktraceAttrs {
+                capture: self.capture_backtrace(),
+                leading: Vec::new(),
+            }),
+        );
+        for failure in crate::value::failure_class::take_new_failures() {
+            if let ValueView::Instance { attributes, .. } = failure.view() {
+                attributes.insert_if_absent(
+                    Self::FAILURE_ORIGIN_BACKTRACE_ATTR.to_string(),
+                    origin.clone(),
+                );
+            }
+        }
+    }
+
     /// Note the live frames for the `proceed`, `succeed` or `done` about to be
     /// raised, if a CONTROL handler may be given it (#24279).
     // Cost: O(1) with no CONTROL handler, else as `capture_backtrace`.

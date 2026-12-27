@@ -41,8 +41,9 @@ mod ternary;
 
 // ---- Re-exports preserving each public function's original visibility ----
 pub(super) use custom_infix::{
-    declared_membership_glyph, is_declared_custom_infix_word, parse_custom_infix_word,
-    redeclared_core_infix, try_custom_infix_word, undeclared_spelling,
+    declared_membership_glyph, infix_adverbs, is_declared_custom_infix_word,
+    parse_custom_infix_word, redeclared_core_infix, try_custom_infix_word, undeclared_spelling,
+    with_declared_between,
 };
 pub(in crate::parser) use list_infix::{
     declared_sequence_call, declared_sequence_op, excludes_an_end, sequence_operands,
@@ -86,7 +87,9 @@ pub use list_infix::{attach_trailing_adverbs, sequence_only_expr};
 pub use list_infix_loop::{parse_list_infix_loop, parse_list_infix_loop_with_operand};
 pub use list_infix_top::{item_expr, list_infix_after, list_infix_top};
 pub use logic::{assign_not_expr_mode, word_logical_after_pair, word_logical_tail};
-pub use logic2::{is_loose_not_or_so_prefix, junctive_expr, not_expr_mode, or_or_expr_mode};
+pub use logic2::{
+    and_and_expr_mode, conditional_operand, is_loose_not_or_so_prefix, junctive_expr, not_expr_mode,
+};
 pub use structural::{reject_structural_after, structural_comparison_expr_mode, structural_expr};
 pub use ternary::comparison_nonassoc_key;
 
