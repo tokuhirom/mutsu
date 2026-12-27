@@ -1773,7 +1773,7 @@ impl Compiler {
                     let idx = self.code.add_constant(Value::str(qualified));
                     self.code.emit(OpCode::GetOurVar(idx));
                 } else if bind_vardecl
-                    && !Self::array_bind_takes_item_value(name, expr)
+                    && !Self::aggregate_bind_takes_item_value(name, expr)
                     && (!name.starts_with('@') && !name.starts_with('%')
                         || Self::is_simple_var_expr(expr)
                         // `my @slice := @array[1,2]` (an `@`-sigil bind to an
@@ -2772,6 +2772,10 @@ impl Compiler {
                         self.raw_list_elem_terminal = saved_raw;
                         self.scalar_bind_autovivify = false;
                         self.bind_terminal = false;
+                    } else if Self::aggregate_bind_takes_item_value(effective_name, expr) {
+                        // `@a := $x` binds the array `$x` holds, so a later
+                        // assignment to `$x` leaves `@a` alone.
+                        self.compile_expr(expr);
                     } else if let Expr::BareWord(word) = expr
                         && !self.bareword_denotes_variable(word)
                     {
