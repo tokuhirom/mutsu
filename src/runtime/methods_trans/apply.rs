@@ -26,7 +26,6 @@ impl Interpreter {
         let mut i = 0;
         let mut byte_pos = 0;
         let mut last_replacement: Option<String> = None;
-        // Per rule, the match whose `<(` lies after the place it was tried at.
 
         while i < chars.len() {
             let (grapheme_end_byte, grapheme_len) = grapheme_at(text, byte_pos);
