@@ -83,4 +83,55 @@ impl Interpreter {
         }
         resolved
     }
+
+    /// The variables a role's parameter list binds beside the names the
+    /// candidate lists: those of
+    /// [`crate::runtime::type_state::TypeState::role_capture_variable_bindings`], and what the
+    /// sub-signature of a parameter unpacks (`role R[@a ($x, $y)]`).
+    // Cost: O(c + p + u), c = the base role's candidates, p = the parameters of
+    // the matched one, u = the cost of unpacking (none without a sub-signature).
+    pub(super) fn role_parameter_variables(
+        &mut self,
+        base_role_name: &str,
+        role_id: u64,
+        param_names: &[String],
+        values: &[Value],
+    ) -> Result<Vec<(String, Value)>, RuntimeError> {
+        let mut out =
+            self.types
+                .role_capture_variable_bindings(base_role_name, role_id, param_names, values);
+        let unpacking: Vec<(Vec<crate::ast::ParamDef>, Value)> = self
+            .types
+            .registry()
+            .role_candidates
+            .get(base_role_name)
+            .into_iter()
+            .flatten()
+            .find(|c| c.role_def.role_id == role_id && c.type_params.len() == param_names.len())
+            .into_iter()
+            .flat_map(|candidate| candidate.type_param_defs.iter().zip(values))
+            .filter(|(pd, _)| !crate::runtime::types::is_named_rename_sub_signature(pd))
+            .filter_map(|(pd, value)| Some((pd.sub_signature.clone()?, value.clone())))
+            .collect();
+        if unpacking.is_empty() {
+            return Ok(out);
+        }
+        let saved_env = self.env.clone();
+        let readonly_mark = self.lexicals.enter_readonly_frame();
+        let bound = unpacking.iter().try_for_each(|(parts, value)| {
+            crate::runtime::types::bind_sub_signature_from_value(self, parts, value)
+        });
+        for (parts, _) in unpacking {
+            let mut names = std::collections::HashSet::new();
+            crate::compile_shared::collect_sub_signature_names(&Some(parts), &mut names);
+            for name in names {
+                if let Some(value) = self.env.get(&name).cloned() {
+                    out.push((name, value));
+                }
+            }
+        }
+        self.lexicals.exit_readonly_frame(readonly_mark);
+        self.env = saved_env;
+        bound.map(|()| out)
+    }
 }

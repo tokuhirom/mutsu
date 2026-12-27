@@ -5495,7 +5495,7 @@ impl Interpreter {
                 // join the chain of frames a park saves.
                 self.arm_task_root_call(code);
                 let r = self.exec_call_on_value_op(
-                    code,
+                    (code, *ip),
                     *arity,
                     *arg_sources_idx,
                     *bare_args,
@@ -8007,11 +8007,12 @@ impl Interpreter {
                 end,
                 label,
                 body_handles,
+                leave_first,
             } => {
                 self.exec_loop_exit_guard_op(
                     code,
                     (*body_end, *exit_start, *end),
-                    (label, *body_handles),
+                    (label, *body_handles, *leave_first),
                     ip,
                     compiled_fns,
                 )?;
@@ -8036,6 +8037,7 @@ impl Interpreter {
                 end,
                 is_bare_block,
                 decont_result,
+                routine_body,
             } => {
                 self.sync_source_line(code, *ip);
                 self.exec_block_scope_op(
@@ -8049,8 +8051,11 @@ impl Interpreter {
                         *post_start,
                         *end,
                     ],
-                    *is_bare_block,
-                    *decont_result,
+                    crate::vm::vm_misc_scope::BlockScopeKind {
+                        is_bare_block: *is_bare_block,
+                        decont_result: *decont_result,
+                        routine_body: *routine_body,
+                    },
                     ip,
                     compiled_fns,
                 )?;

@@ -3451,6 +3451,7 @@ fn lower_named_call(names: &NameScope, node: &RakuAstNode) -> Result<Expr, Parse
     // (its argument is evaluated once, in boolean context), not a sub call.
     if matches!(name.as_str(), "not" | "so")
         && args.len() == 1
+        && !matches!(&args[0], Expr::Unary { op, .. } if *op == crate::token_kind::TokenKind::Pipe)
         && !super::declared_routines::is_declared(names, &name)
         && !super::declared_routines::is_user_call(node)
     {
@@ -3637,7 +3638,7 @@ fn lower_var_decl_plain(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, P
         None => None,
     };
     let super::decl_traits::LoweredTraits {
-        traits: custom_traits,
+        traits: mut custom_traits,
         dynamic: dynamic_trait,
         dynamic_pos,
         of_type,
@@ -3663,7 +3664,15 @@ fn lower_var_decl_plain(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, P
         sigil.chars().next().unwrap_or('$'),
         &custom_traits,
         &mut type_constraint,
+        false,
     );
+    if !marks.type_quant_hash(
+        sigil.chars().next().unwrap_or('$'),
+        &mut custom_traits,
+        &mut type_constraint,
+    ) {
+        return Err(unsupported(node));
+    }
     let anonymous = node.class == RakuAstClass::VarDeclarationAnonymous;
     let desigil = if anonymous {
         // The parser's names for a bare declared `$` / `@` / `%`.

@@ -484,6 +484,7 @@ impl Interpreter {
             return_fast_type: None,
             return_smiley: None,
             return_definite_const: None,
+            block_phasers: None,
             package: pkg,
             compiled_fns: (!own_compiled_fns.is_empty())
                 .then(|| std::sync::Arc::new(own_compiled_fns)),

@@ -137,7 +137,10 @@ impl Interpreter {
             ..Default::default()
         };
         self.dispatch.call_site_bare_args = bare_slurpy;
-        let result = self.vm_call_on_value_at(callable, call_args, None, site)?;
+        self.dispatch.called_on_receiver += 1;
+        let result = self.vm_call_on_value_at(callable, call_args, None, site);
+        self.dispatch.called_on_receiver -= 1;
+        let result = result?;
         match modifier_idx.map(|idx| crate::vm::vm_value_helpers::const_str(code, idx)) {
             Some("+") | Some("*") => self.stack.push(Value::array(vec![result])),
             _ => self.stack.push(result),

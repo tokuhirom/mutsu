@@ -2065,7 +2065,28 @@ impl Interpreter {
         Ok(())
     }
 
+    /// The `CallOnValue` at `ip` of `code`. Written `$x.$code`, it runs in a
+    /// dispatcher with nothing to defer to.
+    // Cost: O(a) plus the callee's body, a = arguments.
     pub(super) fn exec_call_on_value_op(
+        &mut self,
+        (code, ip): (&CompiledCode, usize),
+        arity: u32,
+        arg_sources_idx: Option<u32>,
+        bare_args: bool,
+        compiled_fns: &CompiledFns,
+    ) -> Result<(), RuntimeError> {
+        let on_receiver = usize::from(code.is_receiver_call(ip));
+        self.dispatch.called_on_receiver += on_receiver;
+        let result =
+            self.call_value_on_stack(code, arity, arg_sources_idx, bare_args, compiled_fns);
+        self.dispatch.called_on_receiver -= on_receiver;
+        result
+    }
+
+    /// Calls the code value below its `arity` arguments on the stack.
+    // Cost: O(a) plus the callee's body, a = arguments.
+    fn call_value_on_stack(
         &mut self,
         code: &CompiledCode,
         arity: u32,

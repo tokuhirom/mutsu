@@ -405,7 +405,7 @@ impl Interpreter {
                 && class_attrs.iter().find(|attr| attr.name == d.name && attr.sigil == d.sigil)
                     .is_some_and(|attr| self.attribute_binds_in_mro(class_key, attr))
             {
-                self.check_attr_store_type(class_key, &d.name, d.sigil, val.deref_container())?;
+                self.check_bound_attr_value(class_key, &d.name, d.sigil, &val)?;
                 cell.with_map_mut(|attrs| crate::runtime::constructor_binding::bind_constructor_attribute(attrs, key, &d.name, val));
                 continue;
             }

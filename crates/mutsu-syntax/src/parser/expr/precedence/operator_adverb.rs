@@ -224,6 +224,16 @@ fn infix_spelling(op: &TokenKind) -> Option<&str> {
     })
 }
 
+/// `1 [&&] 2 :foo`: the adverb at `rest` behind the bracketed infix
+/// `operator`, which may take none.
+// Cost: O(1).
+pub(super) fn reject_adverb_of(operator: &str, rest: &str) -> Result<(), PError> {
+    if !refuses_adverbs(operator) {
+        return Ok(());
+    }
+    super::chain_cmp::reject_chaining_adverb(rest, operator)
+}
+
 /// Whether the infix is compiled to something else than a call: the
 /// short-circuiting and the chaining operators, and `xx`.
 // Cost: O(1), a fixed list.

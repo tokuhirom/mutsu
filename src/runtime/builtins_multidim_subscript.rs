@@ -23,6 +23,10 @@ pub(crate) enum PositionalMissing<'a> {
 impl PositionalMissing<'_> {
     fn value_for(&self, index: i64) -> Value {
         match self {
+            // No default fills a place before the first one.
+            Self::Default(_) if index < 0 => {
+                RuntimeError::out_of_range_failure("Index", Value::int(index), "0..^Inf")
+            }
             Self::Default(v) => (*v).clone(),
             Self::ScalarOutOfRange => {
                 RuntimeError::out_of_range_failure("Index", Value::int(index), "0..0")
@@ -311,8 +315,8 @@ impl Interpreter {
             args[0] = Value::array(items.to_vec());
             return self.builtin_subscript_adverb(&args);
         }
-        // An element that holds a Hash or an Array may arrive in its container
-        // (`$h<a><b>:p` with an `is Hash` `$h`).
+        // An element may arrive in its container (`$h<a><b>:p` with an `is Hash`
+        // `$h`), as a sigilless variable of an outer scope does.
         if args.get(3).is_none_or(|name| name.is_nil())
             && matches!(
                 args[0].view(),
@@ -320,7 +324,7 @@ impl Interpreter {
             )
         {
             let held = args[0].deref_container().descalarize().clone();
-            if matches!(held.view(), ValueView::Array(..) | ValueView::Hash(_)) {
+            if !held.is_container_ref() && !held.is_proxy_value() {
                 let mut args = args.to_vec();
                 args[0] = held;
                 return self.builtin_subscript_adverb(&args);
@@ -407,6 +411,8 @@ impl Interpreter {
         // reports a missing index as an X::OutOfRange over `0..0` rather than as
         // a container default.
         let mut target_is_coerced_scalar = false;
+        // A missing element of a buffer reads as 0.
+        let mut target_is_coerced_buf = false;
         let mut is_hash_behind_instance = false;
         let target = {
             let t = args[0].clone();
@@ -436,6 +442,7 @@ impl Interpreter {
                 && subscript_is_positional == Some(true)
             {
                 target_is_coerced_list = true;
+                target_is_coerced_buf = true;
                 Value::real_array(items)
             } else if let ValueView::Uni(codes) = t.view()
                 && subscript_is_positional == Some(true)
@@ -674,10 +681,6 @@ impl Interpreter {
             }
         }
 
-        if delete_after && Self::is_buf_value(args[0].deref_container().descalarize()) {
-            self.refuse_positional_delete(&args[0], None)?;
-        }
-
         let (kind, keep_missing) = match mode.as_str() {
             "kv" => ("kv", false),
             "not-kv" | "kv0" => ("kv", true),
@@ -768,6 +771,8 @@ impl Interpreter {
                         .keys()
                         .map(|k| map.typed_key(k))
                         .collect::<Vec<_>>(),
+                    ValueView::Pair(key, _) => vec![Value::str(key.to_string())],
+                    ValueView::ValuePair(key, _) => vec![key.clone()],
                     _ => Vec::new(),
                 },
             };
@@ -841,7 +846,12 @@ impl Interpreter {
                     .as_ref()
                     .and_then(|name| self.var_default(name).cloned())
             });
-            let type_constraint_default = self
+            let type_constraint_default = data_snap
+                .value_type
+                .as_deref()
+                .and_then(crate::native_values::native_element_default)
+                .or_else(|| target_is_coerced_buf.then(|| Value::int(0)));
+            let type_constraint_default = type_constraint_default.or_else(|| self
                 .types.container_type_metadata(&target)
                 .map(|info| info.value_type)
                 .filter(|t| !t.is_empty())
@@ -850,7 +860,7 @@ impl Interpreter {
                         .as_ref()
                         .and_then(|name| self.var_type_constraint(name))
                 })
-                .map(|t| Value::package(Symbol::intern(&t)));
+                .map(|t| Value::package(Symbol::intern(&t))));
             // A `List` has no container element type, so a missing element reads
             // back as `Nil` — both for one coerced to an array view here
             // (`("a".."z")[30]:!v`) and for a plain one (`(1,2)[5]:!v`). Only a
@@ -875,6 +885,20 @@ impl Interpreter {
                 PositionalMissing::Default(&missing_default)
             };
 
+            // The places a `:delete` empties. One that names no element removes
+            // nothing, which no list refuses.
+            let mut leaves: Vec<i64> = Vec::new();
+            if delete_after {
+                Self::collect_slice_leaf_indices(&indices, &mut leaves);
+            }
+            let delete_after = delete_after
+                && (keep_missing
+                    || leaves
+                        .iter()
+                        .any(|i| usize::try_from(*i).is_ok_and(|i| i < data_snap.len())));
+            if delete_after {
+                self.refuse_positional_delete(&args[0], None)?;
+            }
             if delete_after
                 && let Some(refusal) = crate::vm::native_delete_refusal(&target, !is_multi)
                     .or_else(|| crate::vm::vm_shaped_bounds::slot_refusal(&target, false, 1))
@@ -894,8 +918,6 @@ impl Interpreter {
                 let hole_type = self
                     .var_type_constraint(var_name)
                     .unwrap_or_else(|| "Any".to_string());
-                let mut leaves: Vec<i64> = Vec::new();
-                Self::collect_slice_leaf_indices(&indices, &mut leaves);
                 // Descend a shared `ContainerRef` cell, exactly as the
                 // associative `:delete` companion below does: `@a` boxed into a
                 // cell (a `:=` rebind, an rw capture, or having been passed to
@@ -933,8 +955,6 @@ impl Interpreter {
             // `%h<x>[1]`, a sigilless `a[1]`) names no variable: delete from
             // the array itself, which its container shares.
             if delete_after && named.is_none() {
-                let mut leaves: Vec<i64> = Vec::new();
-                Self::collect_slice_leaf_indices(&indices, &mut leaves);
                 let source = if target_is_real_array { &target } else { &args[0] };
                 crate::vm::delete_unnamed_array_slots(source, &leaves)?;
             }
@@ -1041,6 +1061,12 @@ impl Interpreter {
                             .map(|t| Value::package(Symbol::intern(&t)))
                     })
                     .unwrap_or_else(|| Value::package(crate::symbol::wk::any()));
+                let missing_default = match quanthash_source.as_ref().map(Value::view) {
+                    Some(ValueView::Set(..)) => Value::FALSE,
+                    Some(_) => Value::int(0),
+                    None if target.is_immutable_map() => Value::NIL,
+                    None => missing_default,
+                };
                 // Object hashes (`my %h{Int}`) store `.WHICH`-encoded keys, so
                 // the subscript value must be encoded the same way to find the
                 // entry; the *displayed* key is the original typed subscript.
@@ -1105,6 +1131,8 @@ impl Interpreter {
                     // result must not retain a write path to a bound entry.
                     if delete_after {
                         value = value.into_deref();
+                    } else if quanthash_source.is_some() {
+                        value = value.deref_container().descalarize().clone();
                     }
                     rows.push((key, value, exists));
                 }
@@ -1112,6 +1140,12 @@ impl Interpreter {
             _ => return Ok(Value::NIL),
         }
 
+        // A subscript that names no key it holds removes nothing, which no
+        // immutable value refuses.
+        let delete_after = delete_after && (keep_missing || rows.iter().any(|row| row.2));
+        if delete_after {
+            crate::runtime::refuse_map_removal(target.descalarize())?;
+        }
         // Hash `:delete` companion (arrays handled in the positional path above).
         // A blessed Associative instance deletes through its DELETE-KEY protocol
         // (its storage is not the snapshot Hash built above).
@@ -1398,11 +1432,11 @@ fn format_adverb_rows(
         }
         match kind {
             "kv" => {
-                out.push(key);
+                push_slice_key(&mut out, key);
                 out.push(value);
             }
             "p" => out.push(Value::value_pair(key, value)),
-            "k" => out.push(key),
+            "k" => push_slice_key(&mut out, key),
             "v" => out.push(value),
             _ => {}
         }
@@ -1456,6 +1490,18 @@ fn leaf_position(idx: &Value) -> i64 {
         ValueView::Enum { value, .. } => value.as_index_i64().unwrap_or(-1),
         ValueView::Mixin(inner, _) => inner.as_int().unwrap_or(-1),
         _ => idx.to_string_value().parse::<i64>().unwrap_or(-1),
+    }
+}
+
+/// Adds `key` to the answer of a slice's `:k` or `:kv`. A list that is one of
+/// the keys adds its elements.
+// Cost: O(e), e = elements of `key`.
+pub(crate) fn push_slice_key(out: &mut Vec<Value>, key: Value) {
+    match key.view() {
+        ValueView::Array(elements, kind) if !kind.is_itemized() => {
+            out.extend(elements.iter().cloned());
+        }
+        _ => out.push(key),
     }
 }
 

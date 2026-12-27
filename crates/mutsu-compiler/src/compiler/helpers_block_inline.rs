@@ -788,6 +788,20 @@ impl Compiler {
                                 self.code.emit(OpCode::MarkVarDeclContext);
                                 let slot = self.declare_local(name);
                                 self.code.emit(OpCode::SetLocal(slot));
+                            } else if !*is_our
+                                && !*is_state
+                                && !name.starts_with(['@', '%', '&', '*'])
+                                && self.enclosing_scope_may_declare(name)
+                            {
+                                // The name is a variable of a scope around this
+                                // code: a store by name could reach that one.
+                                self.code.emit(OpCode::MarkVarDeclContext);
+                                let slot = self.declare_marked_local(name, marks);
+                                self.code.emit(OpCode::SetLocalDecl {
+                                    slot,
+                                    explicit_init: *has_initializer,
+                                    typechecked: type_constraint.is_some(),
+                                });
                             } else if !*is_our && !self.local_map.contains_key(name.as_str()) {
                                 // A slot-less `my` stores env-only under its
                                 // BARE name, exactly like an expression-position

@@ -45,7 +45,7 @@ mod match1_late;
 mod match3_late;
 mod mu_late;
 mod mu_render_late;
-mod nil_own;
+pub(crate) mod nil_own;
 pub(crate) mod pair;
 pub(crate) mod positional;
 pub(crate) mod quanthash;

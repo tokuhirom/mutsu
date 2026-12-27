@@ -473,12 +473,12 @@ impl Interpreter {
                     .or_insert_with(|| v.clone());
             }
         }
-        let capture_variables = self.types.role_capture_variable_bindings(
+        let capture_variables = self.role_parameter_variables(
             base_role_name,
             role.role_id,
             &role_param_names,
             &role_arg_values,
-        );
+        )?;
         for (p, v) in &capture_variables {
             cx.out
                 .class_role_param_bindings
@@ -685,6 +685,16 @@ impl Interpreter {
             .map(|((_, attr), ty)| (attr.clone(), substitute_type_param_tokens(ty, &type_subs)))
             .collect();
         for (attr, ty) in role_is_types {
+            // `has Str %.h is SetHash` is a `SetHash[Str]` here too.
+            let of = self
+                .types.registry()
+                .role_attribute_types
+                .get(&(base_role_name.to_string(), attr.clone()))
+                .map(|of| substitute_type_param_tokens(of, &type_subs));
+            let ty = match of {
+                Some(of) => self.typed_attr_container(&ty, &of)?,
+                None => ty,
+            };
             self.types.registry_mut()
                 .class_attribute_is_types
                 .entry((cx.name.to_string(), attr))

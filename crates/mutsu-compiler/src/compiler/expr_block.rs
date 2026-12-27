@@ -369,7 +369,7 @@ impl Compiler {
                     && !Self::branch_declares_block_local(body)
                     && !Self::has_let_deep(body)
                     && !Self::has_catch_or_control(body)
-                    && !Self::has_block_leave_worthy_phasers(body);
+                    && !Self::given_body_needs_phaser_scope(body);
                 let given_idx = if inline_given {
                     self.code.emit(OpCode::GivenEnter {
                         slot: topic_slot.unwrap(),
@@ -397,6 +397,9 @@ impl Compiler {
                 self.with_value_let_frame(body, |c| {
                     if is_statement_modifier {
                         c.compile_modifier_body_value(body)
+                    } else if Self::given_body_needs_phaser_scope(body) {
+                        // A block scope of its own, as the statement `Given`.
+                        c.compile_phaser_branch(body, PhaserBlockResult::Push)
                     } else {
                         c.compile_block_inline(body)
                     }
@@ -620,6 +623,7 @@ impl Compiler {
                 // reduce accumulator is exactly such a constant).
                 let is_constant_decl = constant.is_some();
                 let shadows_outer = self.enclosing_local_names.contains(name)
+                    || self.enclosing_scope_may_declare(name)
                     || self.local_scopes.len() >= 2
                         && self.local_scopes[..self.local_scopes.len() - 1]
                             .iter()

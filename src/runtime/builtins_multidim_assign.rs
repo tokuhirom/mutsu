@@ -357,6 +357,21 @@ impl Interpreter {
         {
             return stored;
         }
+        // An `is Array` / `is Hash` object checks its elements by the type its
+        // storage has (`has Int @.a is M; ... $o.a[0] = "x"`).
+        let storage = crate::vm::vm_storage_backed_instance::backing_container(
+            current.deref_container().descalarize(),
+        );
+        let element_type = match storage.as_ref().map(Value::view) {
+            Some(ValueView::Array(items, _)) => items.value_type.clone(),
+            Some(ValueView::Hash(hash)) => hash.value_type.clone(),
+            _ => None,
+        };
+        let value = if is_bind {
+            value
+        } else {
+            self.checked_computed_element(element_type.as_deref(), None, value)?
+        };
         // A hash-entry location (vivified when empty) is stored into in place
         // (#11355); see `rw_location_container`.
         let (current, in_place) =
