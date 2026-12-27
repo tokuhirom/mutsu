@@ -8,7 +8,7 @@
 //! left to the interpreter.
 
 use super::vm_jit::JitEntryFn;
-use super::vm_jit_engine::{Engine, Tier, tier_for, with_tier};
+use super::vm_jit_engine::{Engine, Tier, with_tier};
 use super::vm_jit_helpers as helpers;
 use super::vm_jit_support::{is_division, noarg_shim, step_supported};
 use super::vm_jit_tier_b::{IntArith, IntDivMod, NqpIntOp, NumCmp, TierB};
@@ -63,9 +63,10 @@ pub(super) fn compile_range(
     start: usize,
     end: usize,
     arms: &SiteArms,
+    tier: Tier,
 ) -> Option<JitEntryFn> {
     let targets = super::vm_jit_range_scan::scan_range(code, start, end)?;
-    let addr = build(code, start, end, &targets, arms, None)?;
+    let addr = build_tier(code, start, end, &targets, arms, None, tier)?;
     // SAFETY: `addr` is finalized code for the three-parameter signature
     // `build_in` declares without a driver, which matches `JitEntryFn`; the
     // module (and thus the code memory) lives for the process lifetime.
@@ -83,11 +84,13 @@ pub(super) fn compile_range_driver(
     start: usize,
     end: usize,
     arms: &SiteArms,
+    tier: Tier,
 ) -> Option<super::vm_jit_loop_driver::JitLoopFn> {
     let mut targets = super::vm_jit_range_scan::scan_range(code, start, end)?;
     // Every iteration after the first enters the body at its first op.
     targets.insert(start);
-    let addr = build(code, start, end, &targets, arms, Some(Driver::IntRange))?;
+    let driver = Some(Driver::IntRange);
+    let addr = build_tier(code, start, end, &targets, arms, driver, tier)?;
     // SAFETY: `addr` is finalized code for the four-parameter signature
     // `build_in` declares with a driver, which matches `JitLoopFn`; the
     // module (and thus the code memory) lives for the process lifetime.
@@ -190,29 +193,10 @@ fn make_sigs(module: &JITModule, b: &mut FunctionBuilder, ptr: Type) -> Sigs {
     }
 }
 
-/// `driver`: `Some` compiles the range as a loop driver body
+/// Compile the range in `tier` (chosen by `vm_jit_range_tier` for a loop's
+/// range). `driver`: `Some` compiles it as a loop driver body
 /// ([`compile_range_driver`]), with the loop state as a fourth parameter.
-pub(super) fn build(
-    code: &CompiledCode,
-    start: usize,
-    end: usize,
-    targets: &std::collections::HashSet<usize>,
-    arms: &SiteArms,
-    driver: Option<Driver>,
-) -> Option<*const u8> {
-    // Around a statement that a shim runs (`vm_jit_compound_step`) the code is
-    // mostly calls of shims, which the speed tier's optimizer cannot improve;
-    // the statement's own body compiles in its own right once it is hot.
-    let tier = if super::vm_jit_heat::runs_statements(code, start, end) {
-        super::vm_jit_engine::Tier::Fast
-    } else {
-        tier_for(end - start)
-    };
-    build_tier(code, start, end, targets, arms, driver, tier)
-}
-
-/// [`build`] in an explicit tier.
-fn build_tier(
+pub(super) fn build_tier(
     code: &CompiledCode,
     start: usize,
     end: usize,

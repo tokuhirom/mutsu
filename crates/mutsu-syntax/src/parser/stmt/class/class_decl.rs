@@ -853,6 +853,9 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
         // Check if this is `::Ident` (forward stub) or `::(expr)` (indirect name)
         if after_colons.starts_with('(') {
             let (rest, (name, expr)) = parse_indirect_decl_name(input)?;
+            if name == crate::parser::INDIRECT_DECL_NAME {
+                crate::parser::stmt::sub::refuse_unknown_name(input, rest)?;
+            }
             (rest, name, Some(expr))
         } else {
             // `class ::F { ... }` — forward declaration stub, name is just the identifier

@@ -259,6 +259,8 @@ pub(in crate::parser::stmt) fn constant_decl(input: &str) -> PResult<'_, Stmt> {
                 }
                 _ => {}
             }
+        } else {
+            super::super::simple::note_computed_constant();
         }
         if let Some(keys) = tag_keys {
             super::super::simple::register_export_tag_constant(&name, keys);
@@ -393,11 +395,21 @@ pub(in crate::parser::stmt) fn subset_decl(input: &str) -> PResult<'_, Stmt> {
     subset_decl_scoped(input, false)
 }
 
+/// Refuses a subset of the native type `base`, whose name starts at `at`.
+// Cost: as `names_native_type`.
+fn refuse_native_base(base: &str, at: &str) -> Result<(), PError> {
+    use super::refused_variable::{names_native_type, not_implemented};
+    if names_native_type(base) {
+        return Err(not_implemented("Subsets of native types", at));
+    }
+    Ok(())
+}
+
 pub(super) fn subset_decl_scoped(input: &str, is_my: bool) -> PResult<'_, Stmt> {
     let rest = keyword("subset", input).ok_or_else(|| PError::expected("subset declaration"))?;
     let (rest, _) = ws1(rest)?;
     let name_start = rest;
-    let (rest, name) = qualified_ident(rest)?;
+    let (rest, name) = crate::parser::stmt::sub::declared_or_known_name(rest)?;
     crate::parser::stmt::class::refuse_pseudo_package(&name, "subset name")?;
     let mut spans = crate::ast::parsed::TypeDeclSpans {
         name: crate::parser::primary::source_span(name_start, rest),
@@ -432,6 +444,7 @@ pub(super) fn subset_decl_scoped(input: &str, is_my: bool) -> PResult<'_, Stmt> 
             let type_start = r;
             let (r, b) = parse_type_constraint_expr(r).ok_or_else(|| PError::expected("type"))?;
             crate::parser::stmt::sub_param::check_invalid_type_smiley(&b, type_start)?;
+            refuse_native_base(&b, type_start)?;
             let type_end = &type_start[type_start[..type_start.len() - r.len()].trim_end().len()..];
             spans.of = crate::ast::parsed::TraitSpans {
                 whole: crate::parser::primary::source_span(of_start, type_end),
@@ -629,6 +642,7 @@ fn inline_subset_term_scoped(input: &str, anon: bool) -> PResult<'_, Expr> {
         let type_start = r;
         let (r, b) = parse_type_constraint_expr(r).ok_or_else(|| PError::expected("type"))?;
         crate::parser::stmt::sub_param::check_invalid_type_smiley(&b, type_start)?;
+        refuse_native_base(&b, type_start)?;
         let type_end = &type_start[type_start[..type_start.len() - r.len()].trim_end().len()..];
         spans.of = crate::ast::parsed::TraitSpans {
             whole: crate::parser::primary::source_span(of_start, type_end),
@@ -703,7 +717,9 @@ fn constant_value_at_parse(
     // `use`s: what the declined run noted goes.
     let seen = take_unit_effects_seen();
     restore_unit_effects_seen(seen);
-    match crate::parser::stmt::simple::run_unit_begin_value(&[Stmt::Expr(expr.clone())], true) {
+    let run =
+        || crate::parser::stmt::simple::run_unit_begin_value(&[Stmt::Expr(expr.clone())], true);
+    match crate::parser::stmt::simple::at_line_of(input, run) {
         UnitBeginValue::Ran(value) => Ok(value),
         UnitBeginValue::Failed(message) => Err(PError::fatal_at(message, input)),
         UnitBeginValue::Kept => {

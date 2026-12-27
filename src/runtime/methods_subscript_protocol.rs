@@ -258,6 +258,12 @@ impl crate::runtime::Interpreter {
         {
             return None;
         }
+        // `Any.flat` and `Any.list` take no argument.
+        if matches!(method, "flat" | "list") && args.iter().any(|arg| !arg.is_string_pair_value()) {
+            return Some(Err(crate::runtime::methods_signature_errors::builtin_method_no_match(
+                target, method, args,
+            )));
+        }
         let list = Value::array(vec![target.clone()]);
         if method == "list" {
             return Some(Ok(list));
@@ -269,7 +275,7 @@ impl crate::runtime::Interpreter {
 /// The type a subscript refusal names `target` by: a `List` is named `List`,
 /// not `Array`, and a typed container with its parameter.
 // Cost: O(1) plus the length of the type's name.
-fn refused_class_name(target: &Value) -> String {
+pub(crate) fn refused_class_name(target: &Value) -> String {
     if let Some(name) = crate::runtime::utils::message_container_name(target) {
         return name;
     }

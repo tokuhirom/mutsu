@@ -299,6 +299,9 @@ impl Interpreter {
         // A plain gather argument is read the way Rakudo's routine reads it:
         // streamed, consumed or cached (ADR-11678 §8).
         if Self::has_builtin_seq_read(&args) {
+            if let Some(result) = self.unread_routine_as_method(name, &args) {
+                return result;
+            }
             args = self.builtin_gather_args(name, &args)?.into_owned();
         }
         if let Some(leaves) = Self::shaped_routine_args(name, &args) {
@@ -1133,8 +1136,8 @@ impl Interpreter {
             "postcircumfix:<{ }>" => self.builtin_postcircumfix_subscript(&args, false),
             "postcircumfix:<[; ]>" => self.builtin_postcircumfix_multidim(&args),
             // Boolean coercion functions
-            "not" => Ok(Value::truth(!args.first().unwrap_or(&Value::NIL).truthy())),
-            "so" => Ok(Value::truth(args.first().unwrap_or(&Value::NIL).truthy())),
+            "not" => self.truth_of_only_argument(&args).map(|t| Value::truth(!t)),
+            "so" => self.truth_of_only_argument(&args).map(Value::truth),
             // Fallback
             // CREATE: allocate bare instance (used as a method found via find_method)
             "CREATE" => {

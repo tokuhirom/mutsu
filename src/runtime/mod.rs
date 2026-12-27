@@ -831,6 +831,7 @@ include!("modules_registration.rs");
 include!("modules_state_run.rs");
 include!("modules_supply_system.rs");
 include!("modules_utilities.rs");
+pub(crate) use self::builtins_multidim_subscript::push_slice_key;
 pub(crate) use self::call_site::CallSite;
 pub(crate) use self::callframe_stack::{LightCallerFrame, LightFrameStub};
 pub(crate) use self::locals::Locals;

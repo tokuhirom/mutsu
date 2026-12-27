@@ -1,5 +1,6 @@
 use super::*;
 use crate::value::ArrayKind;
+use crate::vm::vm_multidim_level_read::{is_list_of_one, list_as_level};
 
 /// Navigate a multi-dimensional array to get a value.
 pub(super) fn multidim_index(target: &Value, indices: &[Value]) -> Value {
@@ -281,15 +282,58 @@ pub(super) fn make_key_tuple(indices: &[Value]) -> Value {
 /// captured by the leaf value being `Value::NIL`) -- see ADR-0049 §1.6/§4
 /// slice 5: this is the third of the "three divergent hole predicates"
 /// folded onto `hole_at`.
+///
+/// A code object or a range without an end among the dimensions of a
+/// positional subscript is resolved at each level, against its length.
+// Cost: O(E * d), E = selected leaves, d = dimensions; plus the code objects.
 pub(super) fn multidim_collect_leaves(
+    interp: &mut Interpreter,
     target: &Value,
     indices: &[Value],
-    prefix: &[Value],
-    out: &mut Vec<(Vec<Value>, Value, bool)>,
-) {
-    let is_positional =
-        target.with_deref(|v| matches!(v.descalarize().view(), ValueView::Array(..)));
-    LeafWalk { is_positional }.collect(target, indices, prefix, false, out)
+) -> Result<Vec<Leaf>, RuntimeError> {
+    let mut walk = LeafWalk { is_positional: is_positional_target(target), leaves: Vec::new() };
+    walk.collect(interp, target, indices, &[], false)?;
+    Ok(walk.leaves)
+}
+
+/// A leaf of a multi-dimensional subscript: its path, its value, and whether
+/// it is a hole of its array.
+pub(super) type Leaf = (Vec<Value>, Value, bool);
+
+/// Whether a multi-dimensional subscript of `target` is a positional one.
+// Cost: O(1), or O(n) for a list that is no array, n = its elements.
+pub(super) fn is_positional_target(target: &Value) -> bool {
+    target.with_deref(|v| {
+        let v = v.descalarize();
+        matches!(v.view(), ValueView::Array(..)) || list_as_level(v).is_some()
+    })
+}
+
+/// Whether the dimension `dim` selects by the length of the level it indexes:
+/// `*-1`, a block, `0..*`, or a list with one of them.
+// Cost: O(n), n = the elements of a list.
+pub(super) fn is_resolved_per_level(dim: &Value) -> bool {
+    match dim.view() {
+        ValueView::Sub(..) => true,
+        ValueView::Array(items, ..) => {
+            items.iter().any(|item| matches!(item.view(), ValueView::Sub(..)))
+        }
+        _ => crate::runtime::utils::subscript_range_end_unbounded(dim),
+    }
+}
+
+/// Delete what `indices` select, `leaves` being the leaves they collected.
+// Cost: O(E * d), E = selected leaves, d = dimensions.
+pub(super) fn multidim_delete_leaves(target: &mut Value, indices: &[Value], leaves: &[Leaf]) {
+    if indices.iter().any(is_resolved_per_level) {
+        for (path, value, _) in leaves {
+            if !value.is_nil() {
+                multidim_delete(target, path);
+            }
+        }
+    } else {
+        multidim_delete(target, indices);
+    }
 }
 
 /// The walk of [`multidim_collect_leaves`]. `is_positional` is whether the
@@ -297,31 +341,59 @@ pub(super) fn multidim_collect_leaves(
 /// missing element there, and nothing in a hash.
 struct LeafWalk {
     is_positional: bool,
+    leaves: Vec<Leaf>,
 }
 
 
 impl LeafWalk {
-// Cost: O(E * d), E = selected leaves, d = dimensions.
+/// What the code object `dim` answers for the level `target`.
+// Cost: that of the call.
+fn resolved(
+    interp: &mut Interpreter,
+    dim: &Value,
+    target: &Value,
+) -> Result<Value, RuntimeError> {
+    let length = Value::int(level_length(target) as i64);
+    interp.call_sub_value(dim.clone(), vec![length])
+}
+
+// Cost: O(E * d), E = selected leaves, d = dimensions; plus the code objects.
 fn collect(
-    &self,
+    &mut self,
+    interp: &mut Interpreter,
     target: &Value,
     indices: &[Value],
     prefix: &[Value],
     is_hole: bool,
-    out: &mut Vec<(Vec<Value>, Value, bool)>,
-) {
+) -> Result<(), RuntimeError> {
     if let ValueView::ContainerRef(_) | ValueView::Scalar(_) = target.view() {
-        return target.with_deref(|inner| {
-            let inner = inner.descalarize();
-            self.collect(inner, indices, prefix, is_hole, out)
-        });
+        let inner = target.deref_container().into_descalarized();
+        return self.collect(interp, &inner, indices, prefix, is_hole);
     }
     if indices.is_empty() {
-        out.push((prefix.to_vec(), target.clone(), is_hole));
-        return;
+        self.leaves.push((prefix.to_vec(), target.clone(), is_hole));
+        return Ok(());
+    }
+    if self.is_positional && let Some(level) = list_as_level(target) {
+        return self.collect(interp, &level, indices, prefix, false);
     }
     let head = &indices[0];
     let rest = &indices[1..];
+
+    if self.is_positional && !matches!(head.view(), ValueView::Array(..)) && is_resolved_per_level(head) {
+        let selected = if matches!(head.view(), ValueView::Sub(..)) {
+            let answer = Self::resolved(interp, head, target)?;
+            crate::vm::vm_var_multidim_ops::normalize_multidim_dim(&answer)
+        } else {
+            Value::array(
+                crate::runtime::utils::expand_unbounded_range_dim(head, level_length(target))
+                    .unwrap_or_default(),
+            )
+        };
+        let mut dims = vec![selected];
+        dims.extend_from_slice(rest);
+        return self.collect(interp, target, &dims, prefix, is_hole);
+    }
 
     if matches!(head.view(), ValueView::Whatever) {
         match target.view() {
@@ -329,7 +401,7 @@ fn collect(
                 for (i, item) in items.iter().enumerate() {
                     let mut p = prefix.to_vec();
                     p.push(Value::int(i as i64));
-                    self.collect(item, rest, &p, items.hole_at(i), out);
+                    self.collect(interp, item, rest, &p, items.hole_at(i))?;
                 }
             }
             // Hash level: `*` walks every entry, recording the (typed) key.
@@ -337,38 +409,51 @@ fn collect(
                 for (k, v) in map.iter() {
                     let mut p = prefix.to_vec();
                     p.push(map.typed_key(k));
-                    self.collect(v, rest, &p, false, out);
+                    self.collect(interp, v, rest, &p, false)?;
                 }
             }
             _ if self.is_positional
                 && (is_hole
                     || target.is_nil()
-                    || matches!(target.view(), ValueView::Hash(..))
-                    || crate::vm::vm_multidim_level_read::is_core_scalar(target)) =>
+                    || is_list_of_one(target)) =>
             {
                 let mut p = prefix.to_vec();
                 p.push(Value::int(0));
                 let item = if is_hole { &Value::NIL } else { target };
-                self.collect(item, rest, &p, false, out);
+                self.collect(interp, item, rest, &p, false)?;
             }
             _ => {}
         }
-        return;
+        return Ok(());
     }
     if let ValueView::Array(idx_items, ..) = head.view() {
         for idx in idx_items.iter() {
+            let idx = if self.is_positional && matches!(idx.view(), ValueView::Sub(..)) {
+                Self::resolved(interp, idx, target)?
+            } else {
+                idx.clone()
+            };
             let mut p = prefix.to_vec();
             p.push(idx.clone());
-            let (child, child_is_hole) = multidim_index_step(target, idx, self.is_positional);
-            self.collect(&child, rest, &p, child_is_hole, out);
+            let (child, child_is_hole) = multidim_index_step(target, &idx, self.is_positional);
+            self.collect(interp, &child, rest, &p, child_is_hole)?;
         }
-        return;
+        return Ok(());
     }
     let mut p = prefix.to_vec();
     p.push(head.clone());
     let (child, child_is_hole) = multidim_index_step(target, head, self.is_positional);
-    self.collect(&child, rest, &p, child_is_hole, out);
+    self.collect(interp, &child, rest, &p, child_is_hole)
 }
+}
+
+/// The number of elements a positional dimension finds in `target`.
+// Cost: O(1).
+fn level_length(target: &Value) -> usize {
+    match target.view() {
+        ValueView::Array(items, ..) => items.len(),
+        _ => usize::from(is_list_of_one(target)),
+    }
 }
 
 /// One level of `multidim_index`'s single-index navigation (the tail of that
@@ -385,10 +470,10 @@ fn collect(
 /// walk finds nothing in an array.
 // Cost: O(1).
 fn multidim_index_step(target: &Value, head: &Value, is_positional: bool) -> (Value, bool) {
-    if is_positional
-        && (matches!(target.view(), ValueView::Hash(..))
-            || crate::vm::vm_multidim_level_read::is_core_scalar(target))
-    {
+    if is_positional && let Some(level) = list_as_level(target) {
+        return multidim_index_step(&level, head, is_positional);
+    }
+    if is_positional && is_list_of_one(target) {
         let first = crate::vm::vm_var_multidim_helpers::index_to_usize(head) == Some(0);
         return (if first { target.clone() } else { Value::NIL }, false);
     }
@@ -440,10 +525,9 @@ fn multidim_index_step(target: &Value, head: &Value, is_positional: bool) -> (Va
 /// callers gate on `!has_multi_indices(indices)`, same as `multidim_index`'s
 /// own single-coordinate callers. This is the single-value counterpart of
 /// `multidim_collect_leaves`'s per-leaf `is_hole` (ADR-0049 §1.6/§4 slice 5).
-// Cost: O(d), d = dimensions.
+// Cost: O(d), d = dimensions; plus the elements of a level that is no array.
 pub(super) fn multidim_index_with_hole(target: &Value, indices: &[Value]) -> (Value, bool) {
-    let is_positional =
-        target.with_deref(|v| matches!(v.descalarize().view(), ValueView::Array(..)));
+    let is_positional = is_positional_target(target);
     let mut current = (target.clone(), false);
     for index in indices {
         current = current
@@ -524,9 +608,11 @@ pub(super) fn negated_adverb_value_in_slice(target: &Value, value: Value) -> Val
     negated_adverb_value(target, value)
 }
 
-/// Check if any index in the list is a Whatever or an Array (multi-index).
+/// Check if any index in the list is a Whatever or an Array (multi-index), or
+/// is resolved per level.
+// Cost: O(d + n), d = dimensions, n = the elements of a list among them.
 pub(super) fn has_multi_indices(indices: &[Value]) -> bool {
     indices.iter().any(|v| {
-        matches!(v.view(), ValueView::Whatever) || matches!(v.view(), ValueView::Array(..))
+        matches!(v.view(), ValueView::Whatever | ValueView::Array(..)) || is_resolved_per_level(v)
     })
 }

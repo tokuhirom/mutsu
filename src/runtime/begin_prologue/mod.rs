@@ -214,6 +214,12 @@ fn take_unit_prologue_as(stmts: &mut Vec<Stmt>, is_eval: bool, module: bool) -> 
         // statement's line marker, which `partition_stmt` carries along.
         let at = rest.len() - usize::from(matches!(rest.last(), Some(Stmt::SetLine(..))));
         rest.splice(at..at, phasers);
+        // Their errors name the statement's line.
+        if !stmt_effects.is_empty()
+            && let Some(line @ Stmt::SetLine(..)) = rest.last()
+        {
+            prologue.push(line.clone());
+        }
         prologue.extend(stmt_effects);
         partition_stmt(stmt, &mut prologue, &mut rest);
         // After the statement's own declaration part: a class whose methods

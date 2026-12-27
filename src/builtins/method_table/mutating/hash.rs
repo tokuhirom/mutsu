@@ -128,16 +128,19 @@ fn push_or_append(
     is_push: bool,
     args: &[Value],
 ) -> Result<Value, RuntimeError> {
-    // `push`/`append` are `Hash` methods; a `Map` (and an `is Map` subclass's
-    // backing store) does not have them in Rakudo.
+    // `push`/`append` are `Hash` methods; a `Map` has only `Any`'s, whose one
+    // candidate takes an undefined invocant.
     if matches!(
         place.value().deref_container().descalarize().view(),
         ValueView::Hash(h) if h.declared_type.as_deref() == Some("Map")
     ) {
-        return Err(RuntimeError::meta_method_not_found(
-            if is_push { "push" } else { "append" },
-            "Map",
-        ));
+        return Err(
+            crate::runtime::methods_signature_errors::builtin_method_no_match(
+                place.value(),
+                if is_push { "push" } else { "append" },
+                args,
+            ),
+        );
     }
     // The pairs come from iterating the arguments, which consumes a Seq.
     let owned: Vec<Value>;

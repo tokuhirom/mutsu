@@ -7,7 +7,8 @@ use crate::ast::{Expr, Literal, Stmt};
 use crate::parser::helpers::ws;
 use crate::parser::parse_result::{PError, PResult};
 use crate::parser::stmt::simple::{
-    UnitBeginValue, restore_unit_effects_seen, run_unit_begin_value, take_unit_effects_seen,
+    UnitBeginValue, at_line_of, restore_unit_effects_seen, run_unit_begin_value,
+    take_unit_effects_seen,
 };
 
 /// The value of the trait's argument `expr`, evaluated now as a `BEGIN` there
@@ -27,7 +28,9 @@ pub(super) fn value_at_parse(input: &str, rest: &str, expr: Expr) -> Result<Expr
     // An argument the loader declines is no prologue effect of the unit.
     let seen = take_unit_effects_seen();
     restore_unit_effects_seen(seen);
-    match run_unit_begin_value(&[Stmt::Expr(argument)], true) {
+    match at_line_of(input, || {
+        run_unit_begin_value(&[Stmt::Expr(argument)], true)
+    }) {
         UnitBeginValue::Ran(value) => Ok(value),
         UnitBeginValue::Failed(message) => Err(PError::fatal_at(message, input)),
         UnitBeginValue::Kept => {

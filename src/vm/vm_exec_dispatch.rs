@@ -3409,6 +3409,16 @@ impl Interpreter {
                 *ip += 1;
             }
             // Cost: O(1).
+            OpCode::ItemContainer(source) => {
+                self.exec_item_container_op(code, *source);
+                *ip += 1;
+            }
+            // Cost: O(1).
+            OpCode::ItemizeContainer => {
+                self.exec_itemize_container_op(code);
+                *ip += 1;
+            }
+            // Cost: O(1).
             OpCode::ItemizeArg => {
                 let binds = self.item_arg_container().take();
                 let held = self.stack.last().filter(|v| v.is_container_ref());
@@ -3725,8 +3735,8 @@ impl Interpreter {
                     ])
                 ) || matches!(
                     code.ops.get(next),
-                    // `my \y := $_` (#24488).
-                    Some(OpCode::MarkSigillessBindSource)
+                    // `my \y := $_`, `my \y := $($_)` (#24488).
+                    Some(OpCode::MarkSigillessBindSource | OpCode::ItemizeContainer)
                 );
                 self.exec_wrap_var_ref_op_fetching(
                     code,
@@ -7570,6 +7580,9 @@ impl Interpreter {
                     return Ok(());
                 }
                 self.sync_source_line(code, *ip);
+                if *is_begin && let Some(error) = self.early_value_error(code, *ip) {
+                    return Err(error);
+                }
                 let saved_error = self.env_mut().begin_phaser_error_var();
                 self.control.check_phaser_error_values.push(saved_error);
                 let saved_program = self.enter_compile_time_program();
@@ -9037,20 +9050,11 @@ impl Interpreter {
                     self.stack.push(raw);
                 }
                 // The topic of `given 5` is the value itself, no variable.
-                if let Some((name, inner, _)) =
-                    self.stack.last().and_then(|bound| bound.as_varref())
-                    && name == crate::sym!("_")
-                    && !inner.is_container_ref()
-                    // A slot of its own holds the container when there is one.
-                    && (self.name_is_readonly_binding("_")
-                        || self
-                            .stack
-                            .last()
-                            .and_then(Value::varref_slot)
-                            .and_then(|slot| code.locals_sym.get(slot as usize))
-                            .is_some_and(|sym| crate::symbol::wk::is_topic_slot_sym(*sym)))
+                if let Some(value) = self
+                    .stack
+                    .last()
+                    .and_then(|bound| self.topic_value_of_varref(code, bound))
                 {
-                    let value = inner.clone();
                     self.stack.pop();
                     self.stack.push(value);
                 }
@@ -9095,12 +9099,14 @@ impl Interpreter {
                     };
                     // An immutable `Map` is a value too: `my \m = Map.new(...);
                     // m = 3` dies in rakudo.
-                    // So is the read-only Scalar of `$[1, 2]`.
+                    // So is the read-only Scalar of `$[1, 2]` or `$%h`.
+                    let is_item =
+                        crate::vm::vm_value_binding::bind_source_is_itemized_aggregate(source);
                     source.is_container_ref()
-                        || (matches!(source.view(), ValueView::Hash(..))
-                            && !source.is_immutable_map())
-                        || matches!(source.view(), ValueView::Array(_, kind)
-                            if !(kind.is_itemized() && kind.is_real_array()))
+                        || !is_item
+                            && (matches!(source.view(), ValueView::Hash(..))
+                                && !source.is_immutable_map()
+                                || matches!(source.view(), ValueView::Array(..)))
                         || matches!(
                             source.view(),
                             ValueView::Proxy { .. }

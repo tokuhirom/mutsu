@@ -1251,6 +1251,11 @@ impl Interpreter {
         for name in pad_vars.iter() {
             self.lexicals.unmark_readonly(name);
         }
+        // Its first statement carries no line of its own.
+        let outer_line = self.cur_source_line;
+        if let Some(line) = unit.line {
+            self.cur_source_line = line;
+        }
         let result = crate::runtime::begin_fragment_imports::with_begin_fragment_run(|| {
             // A module may compile inside a running frame (a run-time
             // `require`, `$*REPO.need`), which the run must leave as it was.
@@ -1260,6 +1265,7 @@ impl Interpreter {
                 self.run_top(&code, &compiled_fns)
             }
         });
+        self.cur_source_line = outer_line;
         drop(readonly_frame);
         for (name, key, previous) in scope_our_saved {
             let left = match previous {

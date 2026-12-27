@@ -136,7 +136,8 @@ fn call_native(
 
 /// Call count at which a chunk that first compiled in the fast tier is
 /// compiled again in the speed tier; tunable with
-/// `MUTSU_JIT_UPGRADE_THRESHOLD`.
+/// `MUTSU_JIT_UPGRADE_THRESHOLD`. A loop's range moves up at a tenth of it
+/// (`vm_jit_range_tier`).
 ///
 /// A small chunk would compile straight into the speed tier, where Cranelift's
 /// optimizer costs ~4.5M instructions even for a 9-op body. A routine called a
@@ -145,7 +146,7 @@ fn call_native(
 /// tier first and moves up only once it has proven hot.
 // Cost: O(1) (one `OnceLock` read after the first call).
 #[cfg(feature = "jit")]
-fn jit_upgrade_threshold() -> u32 {
+pub(super) fn jit_upgrade_threshold() -> u32 {
     static THRESHOLD: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
     *THRESHOLD.get_or_init(|| {
         std::env::var("MUTSU_JIT_UPGRADE_THRESHOLD")
@@ -157,6 +158,8 @@ fn jit_upgrade_threshold() -> u32 {
 
 #[cfg(feature = "jit")]
 use super::vm_jit_call_count::{JIT_CALLS_SETTLED, count_call};
+#[cfg(feature = "jit")]
+use super::vm_jit_range_tier::RangeEntry;
 
 /// Try to run a function body natively. Returns `None` when the body must run
 /// on the interpreter (JIT off / still cold / bailout chunk); `Some(result)`
@@ -317,38 +320,28 @@ pub(crate) fn try_enter_range(
                 }
             }
         };
-        let entry = st.entry.load(Ordering::Acquire);
-        if entry == 0 {
-            let calls = st.calls.fetch_add(1, Ordering::Relaxed) + 1;
-            if super::vm_jit_heat::still_cold(code, start, end, calls) {
+        let compile = |tier| {
+            code.jit.spec.note_hot_loop();
+            let arms = interp.jit_site_arms(code, start, end);
+            super::vm_jit_compile::compile_range(code, start, end, &arms, tier)
+                .map(|f| f as usize as u64)
+        };
+        match super::vm_jit_range_tier::enter(code, (start, end), &st, 0, compile) {
+            RangeEntry::Cold => return None,
+            RangeEntry::Never => {
+                publish_range_entry(code, cache_key, JIT_ENTRY_BAILOUT);
                 return None;
             }
-            code.jit.spec.note_hot_loop();
-            match super::vm_jit_compile::compile_range(
-                code,
-                start,
-                end,
-                &interp.jit_site_arms(code, start, end),
-            ) {
-                Some(f) => {
-                    st.entry.store(f as usize as u64, Ordering::Release);
-                    crate::vm::vm_stats::record_jit_compile();
-                    publish_range_entry(code, cache_key, f as usize as u64);
-                    f
+            RangeEntry::Ready { addr, left } => {
+                // Code that may still move up is not published: its
+                // iterations are counted here.
+                if left.is_none() {
+                    publish_range_entry(code, cache_key, addr);
                 }
-                None => {
-                    st.entry.store(JIT_ENTRY_BAILOUT, Ordering::Release);
-                    publish_range_entry(code, cache_key, JIT_ENTRY_BAILOUT);
-                    return None;
-                }
+                // SAFETY: as in `try_enter`: the address is a finalized range
+                // body in a leaked JIT module.
+                unsafe { std::mem::transmute::<usize, JitEntryFn>(addr as usize) }
             }
-        } else if entry == JIT_ENTRY_BAILOUT {
-            publish_range_entry(code, cache_key, JIT_ENTRY_BAILOUT);
-            return None;
-        } else {
-            publish_range_entry(code, cache_key, entry);
-            // Same soundness argument as `try_enter`: 0 -> fn-pointer only.
-            unsafe { std::mem::transmute::<usize, JitEntryFn>(entry as usize) }
         }
     };
     Some(super::vm_jit_loop_driver::enter_settled_range(

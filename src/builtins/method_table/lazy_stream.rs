@@ -220,10 +220,13 @@ fn tree(_: &mut Interpreter, target: &Value, args: &[Value]) -> Option<Value> {
     )))
 }
 
-/// `pairup` of an endless range; a lazy list has its pull.
+/// `pairup` of an endless range or of a `Seq.new($iterator)` nothing has
+/// pulled; a lazy list has its pull.
 // Cost: O(1).
 fn pairup(_: &mut Interpreter, target: &Value, args: &[Value]) -> Option<Value> {
-    (args.is_empty() && target.is_range()).then(|| Interpreter::pairup_stage(target))
+    let unread =
+        matches!(target.view(), ValueView::Seq(ref body) if body.unpulled_iterator().is_some());
+    (args.is_empty() && (target.is_range() || unread)).then(|| Interpreter::pairup_stage(target))
 }
 
 /// `.Supply`: its tap reads the receiver. An endless range keeps its eager

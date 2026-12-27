@@ -227,13 +227,16 @@ pub fn unless_stmt(input: &str) -> PResult<'_, Stmt> {
     Ok((rest, stmt))
 }
 
-/// A `<->` pointy block's parameter is `is rw` unless it says `is copy` or
-/// `is rw` itself (`with $x <-> $y { $y = 7 }` writes `$x`, #20643). Shared
-/// by every control statement whose block takes one topic parameter.
+/// A `<->` pointy block's parameter is `is rw`, also where it says `is copy`
+/// (`with $x <-> $y { $y = 7 }` writes `$x`, #20643). Shared by every control
+/// statement whose block takes one topic parameter.
 // Cost: O(t), t = traits of the parameter.
 pub fn rw_block_param(mut pd: ParamDef, rw_block: bool) -> ParamDef {
-    if rw_block && !pd.traits.iter().any(|t| t == "rw" || t == "copy") {
-        pd.traits.push("rw".to_string());
+    if rw_block {
+        pd.traits.retain(|t| t != "copy");
+        if !pd.traits.iter().any(|t| t == "rw") {
+            pd.traits.push("rw".to_string());
+        }
     }
     pd
 }

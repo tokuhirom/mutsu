@@ -201,6 +201,12 @@ impl VisitMut for Replacer<'_> {
                     }
                 }
             }
+            Expr::Binary {
+                left, op, right, ..
+            } if super::build::is_repeated_value(op, left) => self.visit_expr_mut(right),
+            Expr::Binary {
+                left, op, right, ..
+            } if super::build::is_endless_repetition(op, right) => self.visit_expr_mut(left),
             // Every operand of these operators curries.
             Expr::Binary { .. }
             | Expr::HyperOp { .. }

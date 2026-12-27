@@ -184,6 +184,17 @@ impl Interpreter {
             let inner = value.clone();
             return self.call_method_with_values_unviewed(inner, method, args);
         }
+        // `Str.DateTime` is `DateTime.new(self)`, which counts seconds for the
+        // number an allomorph is (`<42>.DateTime`).
+        if method == "DateTime"
+            && args.is_empty()
+            && crate::value::types::is_plain_allomorph(&target)
+            && let ValueView::Mixin(number, _) = target.view()
+        {
+            let class = Value::package(crate::sym!("DateTime"));
+            let number: Value = (**number).clone();
+            return self.call_method_with_values_unviewed(class, "new", vec![number]);
+        }
         // A count that is no `Real` (`.head("2")`, `.head(1i)`, `.head($object)`).
         if !args.is_empty()
             && let method_sym = Symbol::intern(method)

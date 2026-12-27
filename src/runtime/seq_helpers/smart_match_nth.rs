@@ -74,7 +74,7 @@ impl Interpreter {
         let candidates = if adverbs.exhaustive {
             self.regex_match_all_with_captures_from(&pattern, text, start.from)
         } else if adverbs.overlap {
-            self.regex_match_overlapping_from(&pattern, text, start.from)
+            self.regex_match_overlapping_from(&pattern, text, start.from, crate::runtime::regex::MatchWalk::OverlapFrom)
         } else {
             let all = self.regex_match_non_overlapping_from(&pattern, text, start.from);
             self.select_non_overlapping_matches(all)

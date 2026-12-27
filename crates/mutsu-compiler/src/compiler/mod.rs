@@ -2416,6 +2416,10 @@ pub struct Compiler {
     /// (`class A {...}`) followed by its real definition is NOT a redeclaration,
     /// and a same-named class in an inner block shadows rather than redeclares.
     class_names_current_scope: std::collections::HashSet<String>,
+    /// The package-scoped types each class body declares, by the class's
+    /// qualified name, with whether a role: an `augment` may not declare one
+    /// again (#25020).
+    augmentable_types: std::collections::HashMap<String, Vec<(Symbol, bool)>>,
     /// The kind each type name of the current lexical block was declared as,
     /// by enclosing package and name (`type_redeclaration.rs`).
     type_names_current_scope:
@@ -3080,6 +3084,7 @@ impl Compiler {
             assigned_my_vars: std::collections::HashSet::new(),
             class_names_current_scope: std::collections::HashSet::new(),
             type_names_current_scope: std::collections::HashMap::new(),
+            augmentable_types: std::collections::HashMap::new(),
             lexical_class_names_current_scope: std::collections::HashSet::new(),
             qualified_class_names_current_scope: std::collections::HashSet::new(),
             outer_constant_names: std::collections::HashSet::new(),

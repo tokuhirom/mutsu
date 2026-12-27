@@ -100,6 +100,20 @@ pub fn class_literal(input: &str) -> PResult<'_, Expr> {
     {
         return Ok((after, pseudo_package("?ROLE")));
     }
+    // No other `::?NAME` exists.
+    if let Some(name) = rest.strip_prefix('?')
+        && let Ok((after, name)) = crate::parser::stmt::ident_pub(name)
+        && !after.starts_with("::")
+        && !matches!(name.as_str(), "PACKAGE" | "MODULE" | "CLASS" | "ROLE")
+    {
+        let symbol = format!("::?{name}");
+        return Err(crate::parser::stmt::decl::refusal(
+            "X::NoSuchSymbol",
+            &format!("No such symbol '{symbol}'"),
+            &[("symbol", &symbol)],
+            input,
+        ));
+    }
     // Handle ::($expr) — indirect name lookup, optionally followed by static
     // segments (`::($n)::Bar`) and/or a trailing `::` (`::($n)::`, also before
     // a subscript: `::($n)::<$v>` subscripts the package, as in Rakudo). A
@@ -842,7 +856,8 @@ pub(in crate::parser) fn begin_value<'a>(
 ) -> PResult<'a, Expr> {
     use crate::parser::stmt::simple::UnitBeginValue;
     crate::parser::heredoc_timing::check_begin(input, rest, &body)?;
-    match crate::parser::stmt::simple::run_unit_begin_value(&body, bare) {
+    let run = || crate::parser::stmt::simple::run_unit_begin_value(&body, bare);
+    match crate::parser::stmt::simple::at_line_of(input, run) {
         UnitBeginValue::Ran(value) => Ok((rest, value)),
         UnitBeginValue::Failed(message) => Err(PError::fatal_at(message, input)),
         UnitBeginValue::Kept => Ok((rest, phaser(body))),

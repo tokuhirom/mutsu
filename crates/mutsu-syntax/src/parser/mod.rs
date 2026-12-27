@@ -26,7 +26,7 @@ pub use stmt::simple::{
 // literal (see `Interpreter::apply_single_mixin`).
 pub use primary::consumed_len;
 pub use primary::ident::fold_line_in_code_blocks;
-pub use primary::ident::infix_after_listop::error_behind_unknown_name;
+pub use primary::ident::infix_after_listop::{error_behind_unknown_name, unknown_infix_word};
 pub use primary::ident::slipped_control_stmt;
 pub use primary::ident::{TEST_CALLSITE_LINE_KEY, callsite_line_arg, stamp_call_site_markers};
 pub use primary::ident::{
@@ -1543,7 +1543,7 @@ fn with_parse_hint(mut err: ParseFailure) -> ParseFailure {
 }
 
 /// The message of a second term with no operator between.
-const TWO_TERMS: &str = "Confused. Two terms in a row";
+pub(in crate::parser) const TWO_TERMS: &str = "Confused. Two terms in a row";
 
 /// What rakudo says of a non-ASCII symbol or number that follows a term at
 /// byte `at` of `source`, where a word or an ASCII term is "Two terms in a

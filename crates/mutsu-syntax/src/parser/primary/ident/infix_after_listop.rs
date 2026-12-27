@@ -21,6 +21,27 @@ const MAY_START_A_TERM: [&str; 13] = [
     "+=", "-=", "~=", "!=", "^=", "|=", "?=", "⚛=", "??", "~~", "^^", "&&", "!~~",
 ];
 
+/// The operators whose assignment form writes to what the name in front of it
+/// answers (`f+=3`), a longer one before its own beginning.
+const ASSIGNING: [&str; 26] = [
+    "**", "||", "&&", "^^", "//", "%%", "+|", "+&", "+^", "+<", "+>", "~|", "~&", "~^", "~<", "~>",
+    "?|", "?&", "?^", "+", "-", "*", "/", "%", "~", "",
+];
+
+/// Whether `text`, glued to the name of a routine, assigns to the result of a
+/// call without arguments (`f=3`, `f+=3`, `f++`).
+// Cost: O(1).
+pub(in crate::parser) fn assigns_to_result(text: &str) -> bool {
+    if text.starts_with("++") || text.starts_with("--") {
+        return true;
+    }
+    ASSIGNING
+        .iter()
+        .filter_map(|op| text.strip_prefix(op))
+        .filter_map(|after| after.strip_prefix('='))
+        .any(|after| !after.starts_with(['=', '>', ':', '~']))
+}
+
 /// The infix at the start of `text` that no term starts with. The `=>` of a
 /// pair and the `...` of a stub are none.
 // Cost: O(1).
@@ -43,6 +64,18 @@ fn infix_ahead(text: &str) -> Option<&'static str> {
         .or(spaced_dot.then_some("."))
 }
 
+/// The error for a prefix glued to an `=` at the start of `text`. rakudo reads
+/// `||= 3` as the prefix `|` twice.
+// Cost: O(1).
+fn refused_prefix(text: &str) -> Option<PError> {
+    let text = if text.starts_with("||=") {
+        &text[1..]
+    } else {
+        text
+    };
+    crate::parser::dangling_prefix::before_assignment(text)
+}
+
 /// The error for the operator `at` bytes into `source`, which follows a name
 /// that turned out to be declared nowhere and white space. `None` when an
 /// argument can start there.
@@ -51,9 +84,45 @@ pub fn error_behind_unknown_name(source: &str, at: usize) -> Option<ParseFailure
     let text = source.get(at..)?;
     let error = match infix_ahead(text) {
         Some(op) => PError::fatal_infix_in_term_position(op, &text[op.len()..]),
-        None => crate::parser::dangling_prefix::before_assignment(text)?,
+        None => match refused_prefix(text) {
+            Some(error) => error,
+            None => return second_term_behind_unknown_name(source, at),
+        },
     };
     Some(crate::parser::render_parse_error(source, error))
+}
+
+/// Where the argument that starts at byte `at` of `source`, behind an undeclared
+/// name, ends when a second term follows it (`f * 3`, which rakudo reads as
+/// `f(*)` and a `3`); the error of an argument that cannot be read.
+// Cost: a parse of the argument, plus O(s), s = length of `source`, for an error.
+fn second_term_behind_unknown_name(source: &str, at: usize) -> Option<ParseFailure> {
+    const TERMS: [&str; 6] = ["*", "&&", "&", "<", "~~", "??"];
+    let text = &source[at..];
+    let word_ahead = text.starts_with("<->") || text.starts_with("<<");
+    if word_ahead || !TERMS.iter().any(|start| text.starts_with(start)) {
+        return None;
+    }
+    let rest = match parse_listop_arg(text) {
+        Ok((rest, _)) => rest,
+        Err(error) if error.is_fatal() => {
+            return Some(crate::parser::render_parse_error(source, error));
+        }
+        Err(_) => return None,
+    };
+    let next = rest.trim_start_matches([' ', '\t']);
+    let word = next
+        .find(|c: char| !c.is_alphanumeric() && c != '-' && c != '_')
+        .map_or(next, |end| &next[..end]);
+    let starts_term = if word.is_empty() {
+        next.starts_with(['$', '@', '"', '\''])
+    } else {
+        !super::predicates::is_infix_word_op(word)
+            && !super::predicates::is_stmt_modifier_ahead(next)
+    };
+    let error = PError::fatal_at(crate::parser::TWO_TERMS.to_string(), rest);
+    (starts_term && rest.len() < text.len())
+        .then(|| crate::parser::render_parse_error(source, error))
 }
 
 /// Refuses `text`, which stands behind the name of a routine and white space,
@@ -65,6 +134,11 @@ pub(super) fn refuse(text: &str) -> Result<(), PError> {
     if let Some(op) = infix_ahead(text) {
         return Err(PError::fatal_infix_in_term_position(op, &text[op.len()..]));
     }
+    if text.starts_with("||=")
+        && let Some(error) = refused_prefix(text)
+    {
+        return Err(error);
+    }
     let may_start_a_term = MAY_START_A_TERM.iter().any(|op| text.starts_with(op))
         || text.starts_with('<') && !text.starts_with("<->")
         || text.starts_with('/');
@@ -72,4 +146,22 @@ pub(super) fn refuse(text: &str) -> Result<(), PError> {
         parse_listop_arg(text)?;
     }
     Ok(())
+}
+
+/// The word operator at the start of `text`, which stands behind the name of
+/// an undeclared routine: rakudo reads it as the name of a further routine
+/// (`f eq 3`). `None` for one the core has a routine of (`f min 3`).
+// Cost: O(w + log n), w = length of the word, n = the core's routines.
+pub fn unknown_infix_word(text: &str) -> Option<&str> {
+    let end = text
+        .find(|c: char| !c.is_alphanumeric() && c != '-' && c != '_')
+        .unwrap_or(text.len());
+    let (word, after) = text.split_at(end);
+    let taken = after.starts_with(['(', ':', '<', '>', '.']) || after.starts_with("=>");
+    let paired = after.trim_start().starts_with("=>");
+    (!taken
+        && !paired
+        && super::predicates::is_infix_word_op(word)
+        && !crate::core_routine_names::is_core_routine(word))
+    .then_some(word)
 }

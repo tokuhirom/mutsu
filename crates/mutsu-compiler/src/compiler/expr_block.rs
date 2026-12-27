@@ -25,9 +25,13 @@ impl Compiler {
     // smiley; the correct approach resolves `::?CLASS` at run time.
     // Cost: O(n), n = the length of `tc`.
     pub(super) fn captured_decl_type(&self, tc: &str) -> String {
+        let class = self.static_class.as_deref().unwrap_or("Mu");
+        // `my Int(::?CLASS) $x` coerces from the class.
+        if !tc.starts_with("::") {
+            return tc.replace("(::?CLASS", &format!("({class}"));
+        }
         match tc.strip_prefix("::?CLASS") {
             Some(smiley) if smiley.is_empty() || smiley.starts_with(':') => {
-                let class = self.static_class.as_deref().unwrap_or("Mu");
                 format!("{class}{smiley}")
             }
             _ => "NQPMu".to_string(),
@@ -579,7 +583,7 @@ impl Compiler {
                 let type_constraint = named_coercion.as_ref().unwrap_or(type_constraint);
                 let captured_type = type_constraint
                     .as_deref()
-                    .filter(|tc| tc.starts_with("::"))
+                    .filter(|tc| tc.starts_with("::") || tc.contains("(::?CLASS"))
                     .map(|tc| Some(self.captured_decl_type(tc)));
                 let type_constraint = captured_type.as_ref().unwrap_or(type_constraint);
                 // Record this inline declaration (`(my $x = ...)`, `(state $a)`)

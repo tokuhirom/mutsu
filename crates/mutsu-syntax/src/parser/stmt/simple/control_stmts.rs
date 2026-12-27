@@ -26,12 +26,9 @@ fn try_invocant_colon_stmt<'a>(name: &str, arg: &Expr, rest: &'a str) -> PResult
 
 /// Parse `return` statement.
 pub fn return_stmt(input: &str) -> PResult<'_, Stmt> {
-    // The glued form is a routine call when a lexical routine shadows the
-    // keyword (`sub return($x) { ... }; return(3)`). Leave it to expression
-    // parsing; the spaced `return (...)` remains the return statement.
-    if is_user_declared_sub("return")
-        && keyword("return", input).is_some_and(|rest| rest.starts_with('('))
-    {
+    // A routine call when a lexical routine shadows the keyword (`sub
+    // return($x) { ... }; return 3`). Leave it to expression parsing.
+    if is_user_declared_sub("return") && keyword("return", input).is_some() {
         return Err(PError::expected("return statement"));
     }
     // If "return" is a declared term symbol (e.g. sigilless variable \return),
@@ -399,6 +396,14 @@ fn unwrap_single_trailing_comma(expr: crate::ast::Expr) -> crate::ast::Expr {
 
 /// Parse `take` or `take-rw` statement.
 pub fn take_stmt(input: &str) -> PResult<'_, Stmt> {
+    // `my sub take($x) { … }; take 1` calls the sub.
+    for name in ["take-rw", "take"] {
+        if keyword(name, input).is_some()
+            && (is_user_declared_sub(name) || is_imported_function(name))
+        {
+            return Err(PError::expected("take shadowed by user sub"));
+        }
+    }
     // Try `take-rw` first (longer match wins)
     if let Some(rest) = keyword("take-rw", input)
         && let Ok((rest, _)) = ws1(rest)
@@ -706,7 +711,8 @@ fn unmodified_phaser(input: &str, as_term: bool) -> PResult<'_, (bool, Stmt)> {
     let mut ran_left = None;
     if kind == PhaserKind::Begin {
         let at = crate::parser::primary::unit_offset_of(brace);
-        match super::begin_at_parse::run_unit_begin_at(&body, bare, at) {
+        let run = || super::begin_at_parse::run_unit_begin_at(&body, bare, at);
+        match super::begin_at_parse::at_line_of(input, run) {
             super::begin_at_parse::UnitBegin::Ran(replay) if replay.is_empty() => {
                 return Ok((rest, (bare, Stmt::Block(Vec::new()))));
             }
