@@ -3,7 +3,7 @@ use Test;
 # An adverb belongs to the subscript, the call or the operator in front of it.
 # Any other term takes none.
 
-plan 40;
+plan 41;
 
 my @refused =
     'say $_ :foo',                     '$_',
@@ -58,3 +58,4 @@ is-deeply (:a :b), (:a, :b), '... and in a list';
 enum Colour «:Red[1, 0] :Green[0, 1]»;
 is-deeply Green.value, [0, 1], 'the pairs of an enum';
 is ({ 1 if $^a ~~ Int:D })(3), 1, 'the smiley of a type is no adverb';
+lives-ok { EVAL "my \$h = \{ a => 1 }\n :foo; 1" }, 'a brace at the end of a line ends the statement';

@@ -25,6 +25,10 @@ pub(super) fn refuse_behind_term(input: &str, rest: &str, expr: &Expr) -> Result
     if pair.len() == rest.len() && term.ends_with(|c: char| c.is_alphanumeric() || c == '_') {
         return Ok(());
     }
+    // A closing brace at the end of its line ends the statement.
+    if term.ends_with('}') && rest[..rest.len() - pair.len()].contains('\n') {
+        return Ok(());
+    }
     refuse(term, pair)
 }
 
