@@ -1870,15 +1870,22 @@ impl Interpreter {
                     ValueView::Nil => Ok(Value::NIL),
                     // `Array`/`Hash` answer with their container descriptor's
                     // name: the variable they were declared as, else "element".
-                    ValueView::Hash(data) if super::methods_signature_errors::invocant_type_name(&target) != "Map" => Ok(Value::str(
+                    ValueView::Hash(data) if !target.is_immutable_map() => Ok(Value::str(
                         data.descriptor_name.as_deref().unwrap_or("element").to_string(),
                     )),
-                    ValueView::Array(data, _)
-                        if super::methods_subscript_protocol::refused_class_name(&target)
-                            .starts_with("Array") =>
+                    // A shaped array has one descriptor for all its elements.
+                    ValueView::Array(data, kind)
+                        if kind.is_real_array()
+                            && !crate::builtins::method_table::native_array_result::is_native_array(
+                                &target,
+                            ) =>
                     {
+                        let declared = data.descriptor_name.as_deref();
                         Ok(Value::str(
-                            data.descriptor_name.as_deref().unwrap_or("element").to_string(),
+                            declared
+                                .filter(|_| kind != crate::value::ArrayKind::Shaped)
+                                .unwrap_or("element")
+                                .to_string(),
                         ))
                     }
                     // `Code`'s `name` reads an attribute, which a `Code` type
@@ -2132,6 +2139,13 @@ impl Interpreter {
                             &target, method, &args,
                         )
                     {
+                        return Err(err);
+                    }
+                    if let Some(err) = super::type_object_refusal::core_arity_refusal(
+                        &super::methods_signature_errors::builtin_receiver_type_name(&target),
+                        method,
+                        &args,
+                    ) {
                         return Err(err);
                     }
                     let got = args.iter().filter(|arg| !arg.is_string_pair_value()).count();

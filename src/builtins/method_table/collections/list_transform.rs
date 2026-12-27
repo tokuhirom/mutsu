@@ -95,8 +95,10 @@ fn flat_levels(
     args: &[Value],
     named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
-    // A `Capture` has `Any.flat` only, which takes no level.
-    if matches!(target.view(), ValueView::Capture { .. }) {
+    // A `Capture` or a buffer has `Any.flat` only, which takes no level.
+    if matches!(target.view(), ValueView::Capture { .. })
+        || crate::runtime::Interpreter::is_buf_value(target)
+    {
         return Some(Err(
             crate::runtime::methods_signature_errors::builtin_method_no_match(target, "flat", args),
         ));
