@@ -374,6 +374,12 @@ impl Interpreter {
                                 }
                             }
                         }
+                        // A native parameter takes the native value an object boxes.
+                        if let Some(tc) = cf.param_defs[i].type_constraint.as_deref()
+                            && let Some(held) = self.types.native_value_in_object(tc, &val)
+                        {
+                            val = held;
+                        }
                         // The declared constraint, or the `Any` an untyped
                         // routine parameter or an `Any $x` requires (#10878).
                         let failed = match cf.param_defs[i].type_constraint.as_deref() {
@@ -676,6 +682,10 @@ impl Interpreter {
                 );
                 break 'bind;
             }
+            let v = match cf.param_defs[i].type_constraint.as_deref() {
+                Some(tc) => self.types.native_value_in_object(tc, &v).unwrap_or(v),
+                None => v,
+            };
             // A fast-typed named parameter (`Bool :$flag`) checks what it was given.
             // A coercing one was given a value of the target type.
             if npb.typed

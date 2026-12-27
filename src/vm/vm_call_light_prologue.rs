@@ -238,6 +238,31 @@ impl Interpreter {
         )
     }
 
+    /// Replaces the argument at `slot` of the stack, which failed the check of
+    /// parameter `param_idx`, by the native value it boxes. `false` when the
+    /// parameter is not native or the argument boxes no value of its kind.
+    // Cost: see `TypeState::native_value_in_object`.
+    #[cold]
+    #[inline(never)]
+    pub(super) fn unbox_light_argument(
+        &mut self,
+        cf: &CompiledFunction,
+        slot: usize,
+        param_idx: usize,
+    ) -> bool {
+        let Some(tc) = cf.param_defs[param_idx].type_constraint.as_deref() else {
+            return false;
+        };
+        let val = arg_binding_value(&self.stack[slot])
+            .into_owned()
+            .into_descalarized();
+        let Some(held) = self.types.native_value_in_object(tc, &val) else {
+            return false;
+        };
+        self.stack[slot] = held;
+        true
+    }
+
     /// The error for the parameter whose argument failed the light call's
     /// check against `tc`.
     // Cost: O(a), a = arguments.

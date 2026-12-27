@@ -584,7 +584,15 @@ impl Interpreter {
             // A plain type constraint (e.g. `Array`) must type-check elements
             // strictly without coercing scalars into containers.
             let is_coercion = coercion_target(constraint).is_some();
-            let coerced = if self.declared_type_matches(&target_type, item) {
+            let unboxed = if native_constraint {
+                self.types
+                    .native_value_in_object(&target_type, &item.deref_container())
+            } else {
+                None
+            };
+            let coerced = if let Some(held) = unboxed {
+                held
+            } else if self.declared_type_matches(&target_type, item) {
                 item.clone()
             } else if target_type == "Array" {
                 match item.view() {

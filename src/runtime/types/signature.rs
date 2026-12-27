@@ -1265,6 +1265,15 @@ pub(in crate::runtime) fn bind_sub_signature_from_value(
         {
             candidate = candidate.deref_container();
         }
+        // A native part takes the native value an object boxes.
+        if let Some(constraint) = &sub_pd.type_constraint
+            && !sub_pd.name.starts_with(['@', '%', '&'])
+            && let Some(held) = interpreter
+                .types
+                .native_value_in_object(constraint, &candidate.deref_container())
+        {
+            candidate = held;
+        }
         // Sigil-based type check for a non-slurpy positional sub-param: a `@`
         // parameter requires a Positional, a `%` parameter an Associative. In a
         // destructure like `@a ($first, @rest)`, `@rest` is NOT slurpy, so it

@@ -323,6 +323,12 @@ impl Interpreter {
             }
         }
         if var_name.is_some_and(|name| name.starts_with('@'))
+            && let Some(unboxed) = self.native_elements_unboxed(constraint, &value)
+        {
+            value = unboxed;
+            *self.stack.last_mut().unwrap() = value.clone();
+        }
+        if var_name.is_some_and(|name| name.starts_with('@'))
             && matches!(value.view(), ValueView::Array(..) | ValueView::Seq(_))
         {
             if !self.array_elements_match_constraint(constraint, &value) {

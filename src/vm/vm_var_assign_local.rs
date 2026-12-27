@@ -379,6 +379,10 @@ impl Interpreter {
             && !name.starts_with('%')
             && !name.starts_with('@')
         {
+            // A native variable takes the native value an object boxes.
+            if let Some(held) = self.types.native_value_in_object(&constraint, &val) {
+                val = held;
+            }
             if val.is_nil() {
                 // Assigning Nil to a typed variable resets it to the type object
                 let nominal = loan_env!(self, nominal_type_object_name_for_constraint(&constraint));
