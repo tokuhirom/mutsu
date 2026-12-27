@@ -42,6 +42,12 @@ impl Interpreter {
             let mut seen = SeenNodes::default();
             return self.reify_nested_map_grep_for_read_inner(value, false, &mut seen);
         }
+        // `.raku` of a hyper or race sequence names its configuration only.
+        if matches!(method, "raku" | "perl")
+            && matches!(value.view(), ValueView::HyperSeq(_) | ValueView::RaceSeq(_))
+        {
+            return Ok(());
+        }
         if matches!(method, "gist" | "Str") {
             return self.reify_nested_for_text(value);
         }

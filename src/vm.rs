@@ -448,7 +448,7 @@ pub(crate) use vm_light_mapper::LightMapper;
 mod vm_accessor_element_store;
 mod vm_bind_own_topic;
 mod vm_for_value_sequence;
-mod vm_gather_seq;
+pub(crate) mod vm_gather_seq;
 mod vm_gist_prefix;
 mod vm_given_topic_alias;
 mod vm_given_topic_slot;

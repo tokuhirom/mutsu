@@ -229,7 +229,7 @@ impl Interpreter {
         // Seq must have its first element read first, or it coerces to False
         // (`ok find(...)` of File::Find's lazy result).
         if base_target == "Bool" {
-            let _ = self.reify_map_grep_prefix(&value, 1);
+            let _ = self.pull_for_truth(&value);
         }
         // A coercion type only converts a value that is not already of its
         // target type (Rakudo: `sub f(List() $l)` binds an itemized `$[1, 2]`
