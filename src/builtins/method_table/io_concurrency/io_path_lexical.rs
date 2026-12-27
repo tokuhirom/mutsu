@@ -365,7 +365,7 @@ fn extension_row(
     use crate::runtime::refused_argument::{has_no_text, is_number_or_list};
     if args
         .first()
-        .is_some_and(|new| is_number_or_list(new) || has_no_text(&new.deref_container()))
+        .is_some_and(|new| new.is_nil() || is_number_or_list(new) || has_no_text(&new.deref_container()))
     {
         return Some(Err(
             crate::runtime::methods_signature_errors::builtin_method_no_match(

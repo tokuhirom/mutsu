@@ -268,6 +268,9 @@ fn at_pos_interp(
     if !matches!(target.view(), ValueView::Array(..)) {
         return None;
     }
+    if let Some(failure) = args.first().and_then(|index| crate::builtins::method_table::index_arg::no_position(target, index)) {
+        return Some(Ok(failure));
+    }
     interp.builtin_at_pos(target, args)
 }
 
@@ -291,6 +294,9 @@ pub(crate) fn at_pos(target: &Value, args: &[Value]) -> Option<Result<Value, Run
     {
         return super::any_subscript::at_pos(target, args);
     }
+    if let Some(failure) = crate::builtins::method_table::index_arg::no_position(target, &args[0]) {
+        return Some(Ok(failure));
+    }
     match at_pos_index(&args[0]) {
         Ok(idx) => at_pos_of(target, idx),
         Err(answer) => answer,
@@ -303,6 +309,9 @@ pub(crate) fn at_pos(target: &Value, args: &[Value]) -> Option<Result<Value, Run
 // Cost: O(1) for a list; O(e) for a range other than an unbounded one,
 // e = elements (counted by materializing).
 pub(crate) fn exists_pos(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+    if let Some(failure) = crate::builtins::method_table::index_arg::no_position(target, &args[0]) {
+        return Some(Ok(failure));
+    }
     let idx = match args[0].view() {
         ValueView::Int(i) => i,
         ValueView::Num(f) => f as i64,

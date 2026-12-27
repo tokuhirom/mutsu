@@ -267,6 +267,13 @@ pub(super) static ROWS: &[MethodRow] = &[
         TWIN.or(RowFlags::MRO_EARLY),
         |interp, target, args| {
             match args.as_slice() {
+                // `Nil` reads as 0, with a warning.
+                [count] if count.is_nil() => {
+                    Some(match interp.call_reader(count, "Int") {
+                        Ok(count) => super::list::head(&target, &[count])?,
+                        Err(error) => Err(error),
+                    })
+                }
                 // `Any.head(&callable)` is `self.list.head(&callable)` too: an
                 // instance counts from the end of its own list, not of itself
                 // (`class C { multi method head(Int $n) }; C.new.head(*-1)`).
