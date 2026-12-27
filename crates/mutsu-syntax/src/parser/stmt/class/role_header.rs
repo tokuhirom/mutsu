@@ -6,6 +6,8 @@ pub(super) struct Header {
     pub parent_roles: Vec<(String, Option<Vec<Expr>>, bool)>,
     pub is_hidden_role: bool,
     pub role_is_rw: bool,
+    /// The name an `is repr` gives.
+    pub repr: Option<String>,
     pub is_export: bool,
     pub export_tags: Vec<String>,
     pub custom_traits: Vec<(String, Option<Expr>)>,
@@ -23,6 +25,7 @@ pub(super) fn parse<'a>(declared: &str, mut rest: &'a str) -> PResult<'a, Header
     let mut parent_roles: Vec<(String, Option<Vec<Expr>>, bool)> = Vec::new();
     let mut is_hidden_role = false;
     let mut role_is_rw = false;
+    let mut repr = None;
     let mut is_export = false;
     let mut export_tags: Vec<String> = Vec::new();
     let mut custom_traits: Vec<(String, Option<Expr>)> = Vec::new();
@@ -110,15 +113,9 @@ pub(super) fn parse<'a>(declared: &str, mut rest: &'a str) -> PResult<'a, Header
                 let (r, _) = ws(r)?;
                 rest = r;
             } else if matches!(trait_name.as_str(), "repr" | "DEPRECATED") {
-                // These two are skipped (RoleDecl has no
-                // dedicated `repr` field, unlike ClassDecl — this only makes
-                // `is repr<...>`/`is repr(...)` parse, matching the
-                // pre-existing paren-only behaviour of silently discarding
-                // the value rather than newly wiring it into trait_mod:<is>
-                // dispatch, which would misfire on unrelated user-defined
-                // trait_mod:<is> candidates that don't accept a `:$repr`).
+                // Neither is dispatched to a user's `trait_mod:<is>`.
                 if trait_name == "repr" {
-                    super::class_decl::repr_name(r)?;
+                    repr = super::class_decl::repr_name(r)?.1;
                 }
                 let r = if r.starts_with('<') {
                     parse_trait_angle_arg(r)?.0
@@ -246,6 +243,7 @@ pub(super) fn parse<'a>(declared: &str, mut rest: &'a str) -> PResult<'a, Header
             parent_roles,
             is_hidden_role,
             role_is_rw,
+            repr,
             is_export,
             export_tags,
             custom_traits,

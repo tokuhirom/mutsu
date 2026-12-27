@@ -863,7 +863,8 @@ impl Interpreter {
 
     /// Before the parameters of such a call are bound: make its invocant the
     /// `self` that a parameter's default or `where` clause names
-    /// (`method ($x = self) { }`, #25027).
+    /// (`method ($x = self) { }`, #25027), and whose attribute a parameter
+    /// like `$!x` writes.
     // Cost: O(p), p = parameters; O(1) amortized more when one has such code.
     pub(crate) fn preset_function_invocant(
         &mut self,
@@ -872,7 +873,10 @@ impl Interpreter {
         args: &[Value],
     ) {
         let names_code = |pd: &crate::ast::ParamDef| {
-            pd.default.is_some() || pd.where_constraint.is_some() || pd.sub_signature.is_some()
+            pd.default.is_some()
+                || pd.where_constraint.is_some()
+                || pd.sub_signature.is_some()
+                || crate::value::attr_twigil_base(&pd.name).is_some()
         };
         if param_defs.iter().any(names_code)
             && let Some(invocant) = function_invocant_arg(param_defs, params, args)

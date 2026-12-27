@@ -1873,6 +1873,23 @@ impl Registry {
         None
     }
 
+    /// Record the representation the role declaration `role_id` of `name`
+    /// names with `is repr`.
+    // Cost: O(c), c = candidates of the role.
+    pub(crate) fn set_role_repr(&mut self, name: &str, role_id: u64, repr: &str) {
+        if let Some(role) = self.roles.get_mut(name).filter(|r| r.role_id == role_id) {
+            role.repr = Some(repr.to_string());
+        }
+        let Some(candidates) = self.role_candidates.get_mut(name) else {
+            return;
+        };
+        for candidate in candidates.iter_mut() {
+            if candidate.role_def.role_id == role_id {
+                candidate.role_def.repr = Some(repr.to_string());
+            }
+        }
+    }
+
     /// The MRO of an unregistered role name that has class parents (`role R is
     /// P`): the role itself followed by each parent's MRO, duplicates dropped.
     // Cost: O(p * m), p = class parents of the role, m = their MRO length.

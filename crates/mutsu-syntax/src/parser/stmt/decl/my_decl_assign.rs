@@ -220,6 +220,10 @@ pub(super) fn my_decl_assign_or_default<'a>(
 
     // Binding := or ::=
     if let Some(stripped) = rest.strip_prefix("::=").or_else(|| rest.strip_prefix(":=")) {
+        // A shape builds the array, which a bind would replace.
+        if s.shape_dims.is_some() {
+            return Err(PError::no_bind_target(declared));
+        }
         return handle_binding(stripped, s);
     }
 

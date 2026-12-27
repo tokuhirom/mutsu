@@ -2020,6 +2020,17 @@ impl Compiler {
             );
             return;
         }
+        // `Array[Int]()` is `Array[Int](Any)`.
+        if args.iter().all(Self::is_callsite_line_marker)
+            && matches!(target, Expr::Index { .. })
+            && self.names_a_type(target)
+        {
+            self.compile_expr_call(
+                &Symbol::intern("__mutsu_coercion_type"),
+                &[target.clone(), Expr::BareWord("Any".to_string())],
+            );
+            return;
+        }
         // @($x) -- array contextualizer: coerce single arg to Array
         if let Expr::ArrayVar(name) = target
             && (name == "__ANON_ARRAY__" || name.starts_with("__ANON_ARRAY_"))

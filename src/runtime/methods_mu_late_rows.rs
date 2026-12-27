@@ -113,6 +113,10 @@ impl Interpreter {
             let inner = Value::clone(inner);
             return self.mu_repr_late(&inner);
         }
+        // A curried role cannot be instantiated until it is punned.
+        if matches!(target.view(), ValueView::ParametricRole { .. }) {
+            return Value::str_from("Uninstantiable");
+        }
         // A NativeCall handle (a `nativecast`ed CStruct/CUnion/CArray, a
         // native array): only the class registry tells it from an ordinary
         // instance (`try_native_handle_repr_where`).
@@ -149,8 +153,10 @@ impl Interpreter {
             // punned, so it reports `Uninstantiable`, as a role's
             // `ParametricRoleGroupHOW`/`CurriedRoleHOW` does in rakudo.
             // Upstream NativeCall's `validnctype` relies on it to accept a
-            // `Blob` parameter.
-            if self.types.is_role_type_name(&crate::runtime::types::optional_type_object_name(&name)) {
+            // `Blob` parameter. The pun of a parameterized role is a class of
+            // the curried role's spelling.
+            let is_pun = name.contains('[') && self.types.registry().classes.contains_key(&name);
+            if !is_pun && self.types.is_role_type_name(&crate::runtime::types::optional_type_object_name(&name)) {
                 return Value::str_from("Uninstantiable");
             }
         }

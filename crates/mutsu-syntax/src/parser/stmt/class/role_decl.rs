@@ -388,6 +388,7 @@ fn role_decl_parts<'a>(input: &'a str, kw: &str, as_term: bool) -> PResult<'a, S
             parent_roles,
             mut is_hidden_role,
             mut role_is_rw,
+            repr: role_repr,
             is_export,
             export_tags,
             mut custom_traits,
@@ -518,6 +519,7 @@ fn role_decl_parts<'a>(input: &'a str, kw: &str, as_term: bool) -> PResult<'a, S
         decl_id: crate::ast::next_class_decl_id(),
         marks: crate::ast::PackageMarks {
             declarator,
+            role_repr,
             ..Default::default()
         },
     };
