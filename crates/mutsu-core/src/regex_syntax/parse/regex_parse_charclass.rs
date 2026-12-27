@@ -1110,17 +1110,17 @@ impl RegexParser<'_> {
                     let is_whole_rule = matches!(class_name, "ws" | "ident" | "wb" | "ww");
                     let is_known_builtin =
                         is_whole_rule || Self::is_builtin_char_class_name(class_name);
-                    // Check if the name resolves as a grammar token in the current package
-                    let is_grammar_token =
-                        !is_known_builtin && self.grammar_defines_token_or_proto(class_name);
                     // A grammar's own token of a built-in's name replaces the
-                    // built-in, so a negation of it must resolve at match time.
+                    // built-in: the part is a call like that of any other name.
                     let overrides_builtin =
                         is_known_builtin && self.grammar_overrides_builtin(class_name);
+                    // Check if the name resolves as a grammar token in the current package
+                    let is_grammar_token = overrides_builtin
+                        || !is_known_builtin && self.grammar_defines_token_or_proto(class_name);
                     // Any other name is a method of the cursor, looked up when the
                     // match calls it: an unknown one dies there, every time, and
                     // not when an earlier part of the class matched.
-                    let is_called = !is_known_builtin;
+                    let is_called = !is_known_builtin || overrides_builtin;
                     // A *positive* user-defined grammar token may match a
                     // MULTI-character sequence (e.g. `token name-sep { '::' }`),
                     // which a single-char char class cannot express. Try the
@@ -1158,7 +1158,7 @@ impl RegexParser<'_> {
                                 if adding {
                                     positive_items.push(item);
                                 } else {
-                                    if is_called || overrides_builtin {
+                                    if is_called {
                                         negative_has_grammar_token = true;
                                     }
                                     negative_items.push(item);
@@ -1209,7 +1209,6 @@ impl RegexParser<'_> {
             && !positive_items.is_empty()
             && subrule_branches.is_empty()
             && inline_branches.is_empty()
-            && !negative_has_grammar_token
         {
             return Some(Self::union_with_negated_lead(
                 lead_negative_items,
