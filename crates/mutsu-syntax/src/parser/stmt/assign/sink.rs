@@ -148,17 +148,32 @@ pub(in crate::parser) fn with_assigned_list(rest: &str, assign: Expr) -> PResult
     Ok((r, with_list_source(assign, source)))
 }
 
-/// `expr` with the comma list at `rest` in its source, if it assigns to what a
-/// block answers (`do { $x } = 5, 6`).
+/// `source`, the source of a compound assignment to a scalar (`$x += @a[0] = 1, 2`),
+/// with the comma list at `rest` if it assigns through a postfix: rakudo takes
+/// the assignment behind `$x += @a` for an item assignment, for the scalar in
+/// front of it, until a postfix follows.
 // Cost: O(n), n = length of the list.
-pub(in crate::parser::stmt) fn with_answered_list(rest: &str, expr: Expr) -> PResult<'_, Expr> {
-    let answered = matches!(&expr, Expr::Ast(node) if matches!(node.as_ref(),
-        crate::ast::parsed::ParsedExpr::Assign(assign)
-            if crate::rakuast::is_block_answer(&assign.target)));
-    if answered && starts_assigned_list(ws(rest)?.0) {
-        return with_assigned_list(rest, expr);
+pub(in crate::parser) fn with_subscript_list(rest: &str, source: Expr) -> PResult<'_, Expr> {
+    use crate::ast::parsed::ParsedExpr::Assign;
+    let assigned = match &source {
+        Expr::Ast(node) => match node.as_ref() {
+            Assign(assign)
+                if matches!(
+                    assign.target.peel_spelled(),
+                    Expr::Index { .. } | Expr::MethodCall { .. }
+                ) =>
+            {
+                assign.source.clone()
+            }
+            _ => return Ok((rest, source)),
+        },
+        _ => return Ok((rest, source)),
+    };
+    let (r, list) = with_comma_list(rest, assigned)?;
+    if r.len() == rest.len() {
+        return Ok((rest, source));
     }
-    Ok((rest, expr))
+    Ok((r, with_list_source(source, list)))
 }
 
 /// The list assignment `assign` with the sequence its source seeds at `rest`

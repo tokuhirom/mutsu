@@ -1,4 +1,5 @@
 use super::super::super::expr::expression;
+use super::super::super::expr::precedence::brace_goal::with_comma_goal;
 use super::super::super::helpers::{ws, ws1};
 use super::super::super::parse_result::{PError, PResult, opt_char, parse_char, take_while1};
 use super::super::assign::{parse_assign_expr_or_comma, parse_compound_assign_op};
@@ -1054,7 +1055,7 @@ fn attribute<'a>(
     } else if rest.starts_with('=') && !rest.starts_with("==") {
         let rest = &rest[1..];
         let (rest, _) = ws(rest)?;
-        let (rest, expr) = expression(rest)?;
+        let (rest, expr) = with_comma_goal(sigil == b'$', || expression(rest))?;
         let expr = if sigil == b'$' {
             crate::parser::stmt::assign::item_initializer(expr)
         } else {

@@ -141,7 +141,6 @@ pub fn expr_stmt(input: &str) -> PResult<'_, Stmt> {
         }
     };
 
-    let (rest, expr) = crate::parser::stmt::assign::with_answered_list(rest, expr)?;
     // When the whole statement expression is a bare numeric literal whose source
     // format diverges from its canonical value (`0xFF`, `6.02e23`, `∞`), record
     // the original text so a sink-context "Useless use" warning preserves it.

@@ -136,7 +136,7 @@ pub fn is_callable_lvalue_target(target: &Expr) -> bool {
 }
 
 /// Whether `target` is a block behind a prefix (`do { }`, `try { }`,
-/// `BEGIN { }`): what it answers takes a list assignment.
+/// `BEGIN { }`), whose answer is assigned to.
 // Cost: O(1).
 pub fn is_block_answer(target: &Expr) -> bool {
     match target.peel_spelled() {
@@ -164,6 +164,7 @@ pub fn is_written_value(target: &Expr) -> bool {
             stmt.as_ref(),
             Stmt::SubDecl { .. } | Stmt::ClassDecl { .. } | Stmt::RoleDecl { .. }
         ),
+        Expr::Ast(node) => matches!(node.as_ref(), ParsedExpr::Supply(_)),
         Expr::Call { name, args, .. } => {
             *name == crate::sym!("start")
                 && matches!(args.as_slice(), [Expr::AnonSub { is_block: true, .. }])

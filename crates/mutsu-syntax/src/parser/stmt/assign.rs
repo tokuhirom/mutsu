@@ -181,8 +181,10 @@ pub use reversed_meta::{
     plain_assign_at, reversed_plain_list_assign,
 };
 pub use set_compound::parse_set_compound_assign_op;
+pub(in crate::parser::stmt) use sink::with_block_argument;
 use sink::with_comma_list;
-pub(in crate::parser) use sink::{list_assign_source, with_assigned_list, with_assigned_sequence};
+pub(in crate::parser) use sink::{
+    list_assign_source, with_assigned_list, with_assigned_sequence, with_subscript_list,
+};
 pub use sink::{parse_assign_expr_or_comma, parse_assign_expr_or_comma_no_word_logical};
-pub(in crate::parser::stmt) use sink::{with_answered_list, with_block_argument};
 pub use try_assign::{parse_colon_args, parse_colon_args_with};
