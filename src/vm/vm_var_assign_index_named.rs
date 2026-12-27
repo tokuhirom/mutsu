@@ -4155,6 +4155,7 @@ impl Interpreter {
         let Some(root) = self.place_env_get_sym(place, var_sym) else {
             return false;
         };
+        let _structure = crate::vm::vm_var_deferred_token::chain_read_guard(root);
         let root = root.deref_container();
         let root = root.descalarize();
         let default = match root.view() {
@@ -4396,6 +4397,8 @@ impl Interpreter {
                 .map(|key| {
                     root.as_ref()
                         .and_then(|root| {
+                            let _structure =
+                                crate::vm::vm_var_deferred_token::chain_read_guard(root);
                             Self::existing_element_container(root, key, inner_positional)
                         })
                         .map(|elem| elem.deref_container())
@@ -4704,6 +4707,7 @@ impl Interpreter {
                 )
                 .unwrap_or(root)
             });
+            let structure = self.chained_root_guard(place, &var_name);
             let inner_container: Option<Value> = match root.as_ref().map(Value::view) {
                 Some(ValueView::Hash(map)) => map.get(&inner_key).cloned(),
                 Some(ValueView::Array(arr, ..)) => inner_key
@@ -4712,6 +4716,7 @@ impl Interpreter {
                     .and_then(|i| arr.items().get(i).cloned()),
                 _ => None,
             };
+            drop(structure);
             self.resolve_whatever_index_for_target(outer_idx, inner_container.as_ref())
         } else {
             outer_idx
@@ -5011,6 +5016,7 @@ impl Interpreter {
         let element = if is_bind_value {
             None
         } else {
+            let _structure = self.chained_root_guard(place, &var_name);
             self.place_env_get_sym(place, var_sym).and_then(|root| {
                 crate::vm::vm_var_assign_bind_path::subscript_peek_step(
                     root,
@@ -6062,15 +6068,10 @@ impl Interpreter {
         place: StorePlace,
         var_name: &str,
     ) -> Option<crate::value::container_lock::ContainerStructGuard> {
-        use crate::value::container_lock::ContainerStructGuard;
         if !crate::value::container_lock::multi_mutator_threads_live() {
             return None;
         }
-        let root = self.place_env_get(place, var_name)?;
-        match root.descalarize().view() {
-            ValueView::ContainerRef(cell) => ContainerStructGuard::acquire_for_celled(&cell),
-            _ => ContainerStructGuard::acquire_for(None, root),
-        }
+        crate::vm::vm_var_deferred_token::chain_read_guard(self.place_env_get(place, var_name)?)
     }
 
     /// The `Proxy` a chained subscript store would land ON, if any -- for a
@@ -6335,6 +6336,7 @@ impl Interpreter {
                     );
                 }
                 let key = indices_val[level].to_string_value();
+                let _structure = self.chained_root_guard(place, &var_name);
                 cur = cur.as_ref().and_then(|c| {
                     crate::vm::vm_var_assign_bind_path::subscript_peek_step(
                         c,

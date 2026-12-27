@@ -112,7 +112,7 @@ macro_rules! shared_rows {
 
 pub(super) static STR_ROWS: &[MethodRow] = shared_rows!("Str", RowFlags::DEFINITE_MULTI);
 pub(super) static STR_MATCH_ROWS: &[MethodRow] = &[row!("Str", "match", 1, ARGS_NAMED, match_)];
-pub(super) static COOL_ROWS: &[MethodRow] = shared_rows!("Cool", RowFlags::NONE);
+pub(super) static COOL_ROWS: &[MethodRow] = shared_rows!("Cool", RowFlags::TYPE_OBJECT_OK);
 /// A `Cool` type object formats as its (empty, warning) string, as Rakudo's
 /// `Cool.sprintf` does (`Int.sprintf("%s")` is a directive-count error, not a
 /// missing method).
@@ -183,6 +183,18 @@ fn split(
     args: &[Value],
     named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
+    // `Cool.split` is `self.Str.split`, and a type object's `Str` is empty.
+    if let ValueView::Package(name) = target.view() {
+        // Every candidate of `Str` itself takes a defined string.
+        if name == crate::sym!("Str") {
+            return None;
+        }
+        let type_name = crate::value::user_facing_type_name(name.as_str());
+        if let Err(err) = interp.warn_type_object_string_context(&type_name, false) {
+            return Some(Err(err));
+        }
+        return Some(interp.dispatch_split_row(Value::str(String::new()), joined(args, named)));
+    }
     Some(interp.dispatch_split_row(target.clone(), joined(args, named)))
 }
 
@@ -241,6 +253,14 @@ fn io(
     interp.dispatch_io_coerce(target, &joined(args, named))
 }
 
+/// The error of formatting with the type object `Str`: it needs no conversion
+/// to a string, and has none to read.
+// Cost: O(1).
+fn undefined_format(target: &Value) -> Option<RuntimeError> {
+    matches!(target.view(), ValueView::Package(name) if name == crate::sym!("Str"))
+        .then(|| RuntimeError::new("Cannot unbox a type object (Str) to a str."))
+}
+
 /// `Cool.sprintf`.
 // Cost: O(n), n = chars of the formatted text.
 fn sprintf(
@@ -249,6 +269,9 @@ fn sprintf(
     args: &[Value],
     _named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
+    if let Some(err) = undefined_format(target) {
+        return Some(Err(err));
+    }
     interp.dispatch_sprintf_row(target, args)
 }
 
@@ -260,5 +283,8 @@ fn printf(
     args: &[Value],
     _named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
+    if let Some(err) = undefined_format(target) {
+        return Some(Err(err));
+    }
     interp.dispatch_printf_row(target, args)
 }

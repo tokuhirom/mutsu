@@ -263,12 +263,16 @@ impl Interpreter {
             ValueView::Array(items, _) if items.len() == 1 => items[0].clone(),
             _ => self.stack[base + 2].clone(),
         };
-        let element = crate::vm::vm_var_assign_bind_path::subscript_peek_step(
-            &root,
-            &inner.to_string_value(),
-            inner_positional,
-        )?
-        .deref_container();
+        let inner = inner.to_string_value();
+        let element = {
+            let _structure = crate::vm::vm_var_deferred_token::chain_read_guard(&root);
+            crate::vm::vm_var_assign_bind_path::subscript_peek_step(
+                &root,
+                &inner,
+                inner_positional,
+            )?
+        };
+        let element = element.deref_container();
         let object = element.descalarize();
         let home = self.modified_element_home(object, outer_positional)?;
         self.stack.pop();

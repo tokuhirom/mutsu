@@ -150,6 +150,11 @@ fn join(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer 
             args.len() + 1
         ))));
     }
+    if let Some(err) =
+        crate::runtime::type_object_refusal::undefined_list_call(t, crate::sym!("join"))
+    {
+        return Some(Err(err));
+    }
     i.dispatch_join_method(t.clone(), args.to_vec())
 }
 
