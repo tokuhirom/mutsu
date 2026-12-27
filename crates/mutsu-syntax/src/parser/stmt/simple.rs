@@ -147,6 +147,7 @@ pub use module_exports::exported_types::{
 pub use module_exports::exported_vars::{
     ExportedVar, exports_unlisted_vars, scanned_exported_vars, scanned_exported_vars_complete,
 };
+pub(in crate::parser) use module_exports::installed_names::installed_by;
 pub use module_exports::module_declared_types;
 pub use module_exports::{CanonicalScans, TEST_EXPORTS, canonical_export_scans};
 pub(in crate::parser) use module_exports::{
