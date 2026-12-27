@@ -9110,8 +9110,9 @@ pub struct CompiledCode {
     pub visible_natives: Vec<(Symbol, Symbol, bool)>,
     /// The declarator documentation (`#|`/`#=`) of the anonymous sub or
     /// block this chunk is the body of; `.WHY` on the closure reads it
-    /// (ADR-0136).
-    pub declarator_doc: Option<std::sync::Arc<crate::decl_doc::DeclDoc>>,
+    /// (ADR-0136). A `constant` compiles its value during the parse, ahead of
+    /// the end of the unit that fills the slot.
+    pub declarator_doc: crate::decl_doc::DocSlot,
     /// This body writes the implicit topic BY NAME (`$_ = ...`, `$_++`, ...).
     ///
     /// Read by `call_compiled_closure_with_topic`, which only aliases a bare
@@ -11328,7 +11329,7 @@ impl CompiledCode {
             immutable_topic: false,
             topic_site_decided: false,
             visible_natives: Vec::new(),
-            declarator_doc: None,
+            declarator_doc: Default::default(),
             writes_topic: false,
             declared_in_routine: false,
             declared_in_role: false,

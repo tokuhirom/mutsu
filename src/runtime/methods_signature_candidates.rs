@@ -639,7 +639,8 @@ impl Interpreter {
                 Some(format!("&{}", name))
             }
         } else {
-            None
+            // The line tells them apart (`note_owner_line`).
+            Some("&<anon>".to_string())
         };
         let signature = make_signature_value_with_owner(info, owner_key, Some(self));
         // The line tells the parameters of same-named subs apart
