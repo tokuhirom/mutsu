@@ -105,6 +105,16 @@ pub fn values_identical(left: &Value, right: &Value) -> bool {
         {
             values_identical(left, inner)
         }
+        // Two pairs are the same when their keys and their values are.
+        (ValueView::Pair(ak, av), ValueView::Pair(bk, bv)) => ak == bk && values_identical(av, bv),
+        (ValueView::ValuePair(ak, av), ValueView::ValuePair(bk, bv)) => {
+            values_identical(ak, bk) && values_identical(av, bv)
+        }
+        (ValueView::Pair(k, a), ValueView::ValuePair(key, b))
+        | (ValueView::ValuePair(key, b), ValueView::Pair(k, a)) => {
+            matches!(key.descalarize().deref_container().view(), ValueView::Str(text) if text.as_str() == k.as_str())
+                && values_identical(a, b)
+        }
         // The same name is the same type object.
         (ValueView::Package(a), ValueView::Package(b)) => a == b,
         // A `but`-mixed type object (`Box.^pun but Marker`) is the composed

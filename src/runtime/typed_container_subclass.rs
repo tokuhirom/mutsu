@@ -95,7 +95,14 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         match self.parameterized_container_parent(class_key, "Hash") {
             Some(typed) => self.dispatch_new(Value::package(typed), args),
-            None => Ok(self.associative_base_storage(class_key, args)),
+            None => {
+                let base = if self.types.class_mro(class_key).contains(&crate::sym!("Hash")) {
+                    crate::sym!("Hash")
+                } else {
+                    crate::sym!("Map")
+                };
+                self.dispatch_new(Value::package(base), args)
+            }
         }
     }
 

@@ -114,12 +114,24 @@ fn promised(target: &Value, name: &str) -> Answer {
     })))
 }
 
+/// Whether a child has run, or a status was given: an un-run `Proc.new` holds
+/// the attribute's default, which is no number.
+// Cost: O(1).
+fn has_status(attrs: &AttrMap) -> bool {
+    attrs
+        .get("exitcode")
+        .is_some_and(|code| matches!(code.view(), ValueView::Int(_)))
+}
+
 /// A stream or status a live proc's reaping decides, else the attribute.
 // Cost: O(o), o = output collected when a live child is reaped.
 fn stream(target: &Value, which: ProcStream, name: &str) -> Answer {
     let attrs = attrs(target)?;
     Some(Ok(Interpreter::proc_live_stream(&attrs, which)
         .unwrap_or_else(|| {
+            if matches!(which, ProcStream::Exitcode) && !has_status(&attrs) {
+                return Value::int(1);
+            }
             attrs.get(name).cloned().unwrap_or_else(|| match which {
                 ProcStream::Exitcode | ProcStream::Signal => Value::NIL,
                 // A stream that was not asked for.
@@ -143,22 +155,25 @@ fn signal(target: &Value, _: &[Value]) -> Answer {
     }))
 }
 
-/// `Proc.command`, a `List`.
+/// `Proc.command`, a `List` (an empty `Array` when none was given).
 // Cost: O(w), w = words of the command.
 fn command(target: &Value, _: &[Value]) -> Answer {
-    let cmd = attrs(target)?
-        .get("command")
-        .cloned()
-        .unwrap_or_else(|| Value::array(Vec::new()));
+    let Some(cmd) = attrs(target)?.get("command").cloned() else {
+        return Some(Ok(Value::real_array(Vec::new())));
+    };
     Some(Ok(match cmd.view() {
+        ValueView::Array(items, _) if items.is_empty() => Value::real_array(Vec::new()),
         ValueView::Array(items, _) => Value::array_with_kind(items.clone(), ArrayKind::List),
         _ => cmd,
     }))
 }
 
-/// `Proc.Numeric`: the exit code, -1 when no child has run.
+/// `Proc.Numeric`: the exit code, 1 when no child has run.
 // Cost: O(a), a = attributes, plus the wait for a live child.
 fn numeric(target: &Value, _: &[Value]) -> Answer {
+    if !has_status(&attrs(target)?) {
+        return Some(Ok(Value::int(1)));
+    }
     let (exitcode, _) = crate::value::proc_status::exit_status(&attrs(target)?);
     Some(Ok(Value::int(exitcode)))
 }
