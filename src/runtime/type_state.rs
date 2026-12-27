@@ -18,9 +18,8 @@ pub(crate) struct PendingLexicalClass {
     pub(crate) outer: Option<String>,
 }
 
-/// The scope marks of a package-qualified name
-/// ([`TypeState::take_package_item_scope`]).
-pub(crate) struct PackageItemScope {
+/// The scope marks of a routine ([`TypeState::take_routine_scope`]).
+pub(crate) struct RoutineScope {
     pub(super) is_my: bool,
     pub(super) is_our: bool,
 }
@@ -293,12 +292,15 @@ pub(crate) struct TypeState {
     pub(crate) enum_shell_values: std::sync::Arc<HashMap<u64, super::registration_sub::EnumShell>>,
     /// Per-scope stack of bare enum names introduced, for cleanup on scope exit.
     pub(crate) enum_scope_names: Vec<Vec<(String, u64)>>,
-    /// Fully-qualified names of `my`-scoped classes/subs inside packages.
+    /// Fully-qualified names of `my`-scoped types inside packages.
     /// These should NOT appear in the parent package's stash.
     pub(crate) my_scoped_package_items: std::sync::Arc<HashSet<String>>,
-    /// Names published by an explicit `our` declaration; wins over
-    /// `my_scoped_package_items` (see `mark_our_scoped_package_item`).
-    pub(crate) our_scoped_package_items: std::sync::Arc<HashSet<String>>,
+    /// The same for subs, which a type of the package may share its name with
+    /// (`module M { sub O { }; class O { } }`).
+    pub(crate) my_scoped_routines: std::sync::Arc<HashSet<String>>,
+    /// Routines published by an explicit `our` declaration; wins over
+    /// `my_scoped_routines` (see `mark_our_scoped_routine`).
+    pub(crate) our_scoped_routines: std::sync::Arc<HashSet<String>>,
     /// Stack of lexically-scoped class names per block scope depth.
     /// When a block scope exits, classes registered in that scope get suppressed.
     pub(crate) lexical_class_scopes: Vec<Vec<String>>,
@@ -457,7 +459,8 @@ impl TypeState {
             enum_shell_values: Default::default(),
             enum_scope_names: vec![Vec::new()],
             my_scoped_package_items: Default::default(),
-            our_scoped_package_items: Default::default(),
+            my_scoped_routines: Default::default(),
+            our_scoped_routines: Default::default(),
             lexical_class_scopes: Vec::new(),
             lexical_class_pending: HashMap::new(),
             lexical_class_pending_scopes: Vec::new(),
@@ -569,7 +572,8 @@ impl TypeState {
             enum_shell_values: self.enum_shell_values.clone(),
             enum_scope_names: self.enum_scope_names.clone(),
             my_scoped_package_items: self.my_scoped_package_items.clone(),
-            our_scoped_package_items: self.our_scoped_package_items.clone(),
+            my_scoped_routines: self.my_scoped_routines.clone(),
+            our_scoped_routines: self.our_scoped_routines.clone(),
             lexical_class_scopes: self.lexical_class_scopes.clone(),
             lexical_class_pending: self.lexical_class_pending.clone(),
             lexical_class_pending_scopes: self.lexical_class_pending_scopes.clone(),

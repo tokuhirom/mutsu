@@ -348,13 +348,23 @@ impl UndeclaredVars<'_> {
         // the caller, `my $Out = []` in a saved REPL context, #17087).
         if (self.env_declares(name) || self.unit_lexical_declares(name))
             && (bare_holds_variable
-                || (!self.interp.types.registry().classes.contains_key(name)
-                    && !self.interp.has_function(name)))
+                || (!self.names_a_type(name) && !self.interp.has_function(name)))
         {
             return None;
         }
         let suggestions = self.variable_suggestions(&sigiled);
         Some(("$", name.to_string(), suggestions))
+    }
+
+    /// Whether `name` is the registered name of a type or package.
+    // Cost: O(1) expected.
+    fn names_a_type(&self, name: &str) -> bool {
+        let registry = self.interp.types.registry();
+        registry.classes.contains_key(name)
+            || registry.roles.contains_key(name)
+            || registry.subsets.contains_key(name)
+            || registry.enum_types.contains_key(name)
+            || registry.package_kinds.contains_key(name)
     }
 
     fn undeclared_container(&self, sigil: &'static str, name: &str) -> Option<Undeclared> {
@@ -480,10 +490,13 @@ impl UndeclaredVars<'_> {
         } else {
             Expr::Var(name.trim_start_matches('$').to_string())
         };
-        // `foo .= new` assigns to a type of the unit.
+        // `foo .= new` assigns to a type of the unit, `v = 4` to a term.
         if target_is_sigilless
-            && let Some(forward) = &self.forward
-            && forward.type_names.contains(name)
+            && (self.spellings.is_term(name)
+                || self
+                    .forward
+                    .as_ref()
+                    .is_some_and(|forward| forward.type_names.contains(name)))
         {
             return;
         }

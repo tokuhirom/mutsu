@@ -168,6 +168,8 @@ impl Compiler {
             // compile that closure exactly as before. No new OpCode, no new
             // runtime path.
             Expr::WhateverCurry(body, source) => {
+                let declared = self.declare_thunk_variables(body, false);
+                let body = declared.as_ref().unwrap_or(body);
                 let closure = crate::whatever_curry::build_closure(body);
                 // Only a closure built directly from this scope owns the text
                 // (a `CallOn` wrapper compiles its arguments first).

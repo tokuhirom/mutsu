@@ -248,6 +248,8 @@ impl Compiler {
             return;
         }
         if matches!(op, TokenKind::Ident(name) if name == "xx") {
+            let declared = self.declare_thunk_variables(left, true);
+            let left = declared.as_ref().unwrap_or(left);
             // Raku's list repeat re-evaluates the lhs on each repetition (xx
             // thunks its left side). For a small LITERAL count, unroll the
             // re-evaluation inline in the CURRENT frame: the thunk path below

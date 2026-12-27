@@ -123,7 +123,7 @@ impl Interpreter {
         // A sigil-less `our constant` is mirrored in the env under the same
         // spelling as a scalar; it is a term, not `$name` (#11877).
         if Symbol::lookup(key_s).is_some_and(|sym| self.lexicals.our_table().is_term_key(sym)) {
-            return Some(EnvStashMember::Value(rest.to_string()));
+            return Some(EnvStashMember::Value(term_stash_name(rest)));
         }
         // An enum's key is a term too: `M::ea` of `module M { enum E <ea> }`
         // is stored like a scalar but published as `ea` (#13448).
@@ -164,7 +164,7 @@ impl Interpreter {
                 return (!head.is_empty() && !crate::runtime::accessors_stash::env_tail_has_sigil(head))
                     .then(|| EnvStashMember::SubPackage(head.to_string()));
             }
-            return (!rest.is_empty()).then(|| EnvStashMember::Value(rest.to_string()));
+            return (!rest.is_empty()).then(|| EnvStashMember::Value(term_stash_name(rest)));
         }
         if let Some(stash_key) = crate::runtime::accessors_stash::sigil_leading_stash_member(key, package_name) {
             return Some(EnvStashMember::Value(stash_key));
@@ -289,7 +289,7 @@ impl Interpreter {
             return None;
         }
         // Skip my-scoped subs (they should not appear in the package stash)
-        if self.types.is_my_scoped_package_item(
+        if self.types.is_my_scoped_routine(
             crate::qualified::qualified(package, Symbol::intern(base)).as_str(),
         ) {
             return None;
@@ -581,6 +581,15 @@ impl Interpreter {
         }
         Some((Self::make_stash_instance(package, symbols), found))
     }
+}
+
+/// The stash name of the constant whose store key ends in `rest`: `x` for the
+/// `\x` of one that has an `our $x` beside it.
+// Cost: O(|rest|).
+fn term_stash_name(rest: &str) -> String {
+    rest.strip_prefix(crate::term_names::TERM_PREFIX)
+        .unwrap_or(rest)
+        .to_string()
 }
 
 /// Whether a stash member tail `key` (the key past the listed package)

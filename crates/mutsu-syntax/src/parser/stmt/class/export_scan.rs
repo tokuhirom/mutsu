@@ -13,7 +13,7 @@ use crate::ast_visit::{Visit, walk_stmt, walk_stmts};
 use crate::parser::stmt::simple::InlineModuleExportSpec;
 use std::collections::HashSet;
 
-/// The exported `sub`s, methods, `token`s and `rule`s of a package body, so `import`
+/// The exported `sub`s, methods, `token`s, `rule`s and constants of a package body, so `import`
 /// can register them at parse time: an operator among them (`method
 /// infix:<as> is export`) is a new symbol to the parser.
 // Cost: O(n), n = size of the AST of `stmts`.
@@ -60,6 +60,16 @@ impl<'ast> Visit<'ast> for ExportedSubs {
                 is_export: true,
                 ..
             } => self.0.push((name.to_string(), None, None)),
+            // A constant, under its term key: a term of the importer, ahead of
+            // a core term of its name (`e`).
+            Stmt::VarDecl {
+                name,
+                constant,
+                is_export: true,
+                ..
+            } if crate::term_names::is_term_constant_decl(name, *constant) => {
+                self.0.push((crate::term_names::term_key(name), None, None));
+            }
             _ => {}
         }
         walk_stmt(self, stmt);

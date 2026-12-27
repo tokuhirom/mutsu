@@ -56,6 +56,12 @@ impl ScalarSpellings {
         self.others.insert(declared_var_name(name).to_string());
     }
 
+    /// Whether the unit declares a term `x`.
+    // Cost: O(1) expected.
+    pub(super) fn is_term(&self, name: &str) -> bool {
+        self.without_sigil.contains(name)
+    }
+
     /// Whether the unit declares a term `x` and nothing that may be a `$x`.
     // Cost: O(1) expected.
     pub(super) fn is_only_term(&self, name: &str) -> bool {
