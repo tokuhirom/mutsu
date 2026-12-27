@@ -773,9 +773,25 @@ impl Interpreter {
         // (unlike arithmetic/comparison which uses right-first for tighter
         // junctions). When both operands are junctions and the right is
         // tighter, we thread left first and swap the junction kinds.
-        if matches!(left.view(), ValueView::Junction { .. })
-            || matches!(right.view(), ValueView::Junction { .. })
-        {
+        let threads = |operand: &Value| matches!(operand.view(), ValueView::Junction { .. });
+        if threads(&left) || threads(&right) {
+            // An undefined value beside a junction is text ahead of the
+            // threading, so it warns once (#25063).
+            if !self.user_infix_override("infix:<~>") {
+                let undefined = |operand: &Value| {
+                    crate::vm::vm_undefined_operands::is_undefined_operand(
+                        &operand.deref_container(),
+                    )
+                };
+                if undefined(&left) {
+                    let text = self.concat_operand(left)?;
+                    return self.eval_concat_with_junctions(text, right);
+                }
+                if undefined(&right) {
+                    let text = self.concat_operand(right)?;
+                    return self.eval_concat_with_junctions(left, text);
+                }
+            }
             return self.eval_concat_with_junctions(left, right);
         }
         // A user `infix:<~>` candidate sees the operands before they are

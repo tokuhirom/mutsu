@@ -246,12 +246,7 @@ impl Interpreter {
                     // smiley (`Str:D`), which the constraint map drops.
                     let reported =
                         self.attribute_reported_constraint(class_name, attr_name, &constraint);
-                    let err = self.type_check_assignment_failure(
-                        &scalar_attr_display(*sigil, attr_name),
-                        &reported,
-                        value,
-                    );
-                    return Err(self.with_attribute_complaint(class_name, attr_name, err));
+                    return Err(self.refused_attribute_value(class_name, attr, &reported, value));
                 }
             }
             let Some(pred) = where_constraint else {
@@ -296,15 +291,31 @@ impl Interpreter {
             if !self.check_attribute_where_constraint(pred, value, scope)? {
                 // Rakudo throws a typed X::TypeCheck::Assignment, naming the
                 // anonymous `where` refinement as the expected type.
-                let err = self.type_check_assignment_failure(
-                    &scalar_attr_display(*sigil, attr_name),
-                    "<anon>",
-                    value,
-                );
-                return Err(self.with_attribute_complaint(class_name, attr_name, err));
+                return Err(self.refused_attribute_value(class_name, attr, "<anon>", value));
             }
         }
         Ok(())
+    }
+
+    /// The error of building the scalar attribute `attr` with a `value` that
+    /// is not `expected`: of a binding for one that is `is built(:bind)`.
+    // Cost: O(m * a), m = MRO classes, a = attributes per class.
+    fn refused_attribute_value(
+        &mut self,
+        class: &str,
+        attr: &ClassAttributeDef,
+        expected: &str,
+        value: &Value,
+    ) -> RuntimeError {
+        if self.attribute_binds_in_mro(class, attr) {
+            return self.type_check_binding_failure(expected, value);
+        }
+        let err = self.type_check_assignment_failure(
+            &scalar_attr_display(attr.sigil, &attr.name),
+            expected,
+            value,
+        );
+        self.with_attribute_complaint(class, &attr.name, err)
     }
 
     /// Enforce type smiley constraints (`:U`, `:D`) on attribute values during `.new`.

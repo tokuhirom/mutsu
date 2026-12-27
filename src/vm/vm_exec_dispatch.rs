@@ -1905,7 +1905,19 @@ impl Interpreter {
                             self.typed_scalar_nil_seed_value(&name, &constraint)
                         };
                     } else {
-                        if !val.is_nil() && !self.declared_type_accepts(&constraint, &val)? {
+                        // A bind to a variable of a coercion type converts nothing.
+                        let binds = if is_bind_ctx || is_rebind {
+                            self.coercion_type_binds(&constraint, &val.deref_container())?
+                        } else {
+                            None
+                        };
+                        let accepts = match binds {
+                            Some(binds) => binds,
+                            None => {
+                                val.is_nil() || self.declared_type_accepts(&constraint, &val)?
+                            }
+                        };
+                        if !accepts {
                             if is_bind_ctx || is_rebind {
                                 return Err(self.type_check_binding_failure(&constraint, &val));
                             }
@@ -1915,7 +1927,7 @@ impl Interpreter {
                                 &val,
                             ));
                         }
-                        if !val.is_nil() {
+                        if !val.is_nil() && binds.is_none() {
                             val =
                                 loan_env!(self, try_coerce_value_for_constraint(&constraint, val))?;
                         }
@@ -5481,7 +5493,7 @@ impl Interpreter {
                 // join the chain of frames a park saves.
                 self.arm_task_root_call(code);
                 let r = self.exec_call_on_value_op(
-                    code,
+                    (code, *ip),
                     *arity,
                     *arg_sources_idx,
                     *bare_args,

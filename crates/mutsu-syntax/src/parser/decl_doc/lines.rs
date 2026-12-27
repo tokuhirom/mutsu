@@ -11,7 +11,7 @@
 //!
 //! Routines and grammar rules are exempt (rakudo keeps them as the declarand
 //! until the next statement, blank lines or not), and so are parameters and
-//! anonymous code, whose `#=` placement [`super::attach_param`] and
+//! anonymous routines, whose `#=` placement [`super::attach_param`] and
 //! [`super::attach`] already settle.
 
 use super::{SiteIdent, source_offset, with_table, ws};
@@ -44,9 +44,12 @@ impl SiteLines {
     pub(super) fn of(start: &str, end: &str, ident: &SiteIdent, extends_to_eof: bool) -> Self {
         let bound = matches!(
             ident,
-            SiteIdent::Package { .. } | SiteIdent::Attr { .. } | SiteIdent::Variable
+            SiteIdent::Package { .. }
+                | SiteIdent::Attr { .. }
+                | SiteIdent::Variable { .. }
+                | SiteIdent::Anon { block: true, .. }
         );
-        let Some(from) = source_offset(start).filter(|_| bound) else {
+        let Some(from) = source_offset(start) else {
             return Self::UNBOUND;
         };
         let start_line = current_line_number(start);
@@ -70,6 +73,12 @@ impl SiteLines {
             end_line,
             body_end: from + text.len(),
         }
+    }
+
+    /// The source offset just past the declaration's own text.
+    // Cost: O(1).
+    pub(super) fn text_end(&self) -> usize {
+        self.body_end
     }
 
     /// Whether offset `at`, after the declaration's start, is in its own text.

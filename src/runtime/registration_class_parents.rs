@@ -329,8 +329,8 @@ impl Interpreter {
                 // body's own `use P` brings in the class
                 // (`apply_deferred_body_parents` raises this same error if
                 // it does not).
-                if self.module.is_declared_package_name(base_parent)
-                    || self.module.is_declared_package_name(resolved_parent_name.as_str())
+                if self.names_uninheritable(base_parent)
+                    || self.names_uninheritable(resolved_parent_name.as_str())
                 {
                     return Err(inheritance_unsupported_error(
                         resolved_parent_name.as_str(),
@@ -456,6 +456,16 @@ pub(crate) fn inheritance_unsupported_error(parent: &str, child: &str) -> Runtim
     );
     attrs.insert("message".to_string(), Value::str(msg));
     RuntimeError::typed("X::Inheritance::Unsupported", attrs)
+}
+
+impl Interpreter {
+    /// Whether `name` is a package, a module or a subset: a type that exists
+    /// and that no class can inherit from.
+    // Cost: O(1).
+    pub(super) fn names_uninheritable(&self, name: &str) -> bool {
+        self.module.is_declared_package_name(name)
+            || self.types.registry().subsets.contains_key(name)
+    }
 }
 
 impl crate::runtime::module_state::ModuleState {

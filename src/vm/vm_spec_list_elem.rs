@@ -265,7 +265,13 @@ impl Interpreter {
         let empty_fns = CompiledFns::default();
         let fns = run.fns.unwrap_or(&empty_fns);
         let done = self
-            .exec_call_on_value_op(run.body, arity, arg_sources_idx, bare_args, fns)
+            .exec_call_on_value_op(
+                (run.body, usize::from(at)),
+                arity,
+                arg_sources_idx,
+                bare_args,
+                fns,
+            )
             .map(|()| self.stack.pop().unwrap_or(Value::NIL));
         self.stack.truncate(base);
         self.spec_sub_done(done, stack)

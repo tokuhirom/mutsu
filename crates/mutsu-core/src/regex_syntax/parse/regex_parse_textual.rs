@@ -352,7 +352,20 @@ impl RegexParser<'_> {
             Value::str("Prohibited regex interpolation".to_string()),
         );
         let ex = Value::make_instance(crate::sym!("X::SecurityPolicy::Eval"), attrs);
-        RuntimeError::from_exception_value(ex)
+        let message = match ex.view() {
+            ValueView::Instance { attributes, .. } => {
+                crate::value::exception_message::format_exception_message(
+                    "X::SecurityPolicy::Eval",
+                    &attributes.as_map(),
+                )
+            }
+            _ => None,
+        };
+        let mut err = RuntimeError::from_exception_value(ex);
+        if let Some(message) = message {
+            err.message = message.into();
+        }
+        err
     }
 }
 

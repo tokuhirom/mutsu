@@ -45,6 +45,33 @@ impl Interpreter {
             .unwrap_or(false)
     }
 
+    /// Refuse `value` for the attribute `attr` of `class`, which binds what
+    /// its constructor is given, when the declared type does not accept it.
+    // Cost: O(1) expected for a nominal type; else that type's match.
+    pub(crate) fn check_bound_attr_value(
+        &mut self,
+        class: &str,
+        attr: &str,
+        sigil: char,
+        value: &Value,
+    ) -> Result<(), RuntimeError> {
+        let held = value.deref_container();
+        let Err(refused) = self.check_attr_store_type(class, attr, sigil, held.clone()) else {
+            return Ok(());
+        };
+        let Some(declared) = self
+            .get_attr_type_constraint(class, attr)
+            .filter(|declared| crate::runtime::box_native::native_unbox_target(declared).is_none())
+        else {
+            return Err(refused);
+        };
+        let constraint = self.attribute_reported_constraint(class, attr, &declared);
+        // What the type takes, its `where` clause refused.
+        if self.declared_type_accepts(&constraint, &held)? {
+            return Err(refused);
+        }
+        Err(self.type_check_binding_failure(&constraint, &held))
+    }
 
     // Cost: the default's evaluation plus its attribute type check.
     pub(super) fn bound_constructor_default(
@@ -62,7 +89,7 @@ impl Interpreter {
             owner.as_str(), class, default, instance, attrs,
             super::attr_build_defaults::AttrDeclScope::of(attr),
         )?;
-        self.check_attr_store_type(class.as_str(), &attr.name, '$', value.deref_container())?;
+        self.check_bound_attr_value(class.as_str(), &attr.name, '$', &value)?;
         Ok(value)
     }
 }

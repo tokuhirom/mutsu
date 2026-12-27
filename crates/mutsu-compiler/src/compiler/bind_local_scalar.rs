@@ -54,7 +54,7 @@ impl super::Compiler {
     /// a native `int` / `num` / `str`, [`native_source`]).
     // Cost: O(1) plus the names' length.
     pub(super) fn fuse_bind_local_scalar(&mut self, target: &str) {
-        if !enabled() {
+        if !enabled() || self.rebindable_typed_params.contains(target) {
             return;
         }
         if self.fuse_bind_local_value(target) || self.fuse_bind_local_aggregate(target) {

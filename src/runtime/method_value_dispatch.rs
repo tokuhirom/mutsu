@@ -83,19 +83,22 @@ impl Interpreter {
         }
     }
 
-    /// Whether the routine that is running is a method called by its code
-    /// object, one with a name.
+    /// Whether a call `$x.$code` is running, or the innermost routine is a
+    /// method called by its code object, one with a name: a dispatcher with
+    /// nothing to defer to.
     // Cost: O(b), b = blocks running inside the routine.
-    pub(crate) fn running_routine_is_method_value(&self) -> bool {
+    pub(crate) fn in_empty_dispatcher(&self) -> bool {
         use mutsu_core::routine_frame::FrameDisplay;
-        self.routine_stack
-            .iter()
-            .rev()
-            .find(|frame| !frame.is_block && !frame.is_inlined_block)
-            .is_some_and(|frame| {
-                matches!(frame.display, FrameDisplay::Method | FrameDisplay::Submethod)
-                    && frame.name != crate::symbol::wk::anon_routine()
-                    && !frame.name.is_empty()
-            })
+        self.dispatch.called_on_receiver > 0
+            || self
+                .routine_stack
+                .iter()
+                .rev()
+                .find(|frame| !frame.is_block && !frame.is_inlined_block)
+                .is_some_and(|frame| {
+                    matches!(frame.display, FrameDisplay::Method | FrameDisplay::Submethod)
+                        && frame.name != crate::symbol::wk::anon_routine()
+                        && !frame.name.is_empty()
+                })
     }
 }

@@ -98,6 +98,10 @@ impl RegexParseHost for Interpreter {
         Interpreter::interpolate_assertion_undefined_error(value, "Any")
     }
 
+    fn regex_source_refusal(&self, text: &str) -> RuntimeError {
+        Interpreter::regex_source_refusal(self, text)
+    }
+
     fn check_undeclared_vars_in_pattern(
         &self,
         pattern: &str,

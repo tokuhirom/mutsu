@@ -700,7 +700,7 @@ impl Interpreter {
     /// in the resolved pattern content (one level of reinterpretation).
     ///
     /// `is_text`: the pattern is a string's text, which declares nothing
-    /// itself, so its arrays and hashes are checked too.
+    /// itself, so its arrays and hashes are checked too, and its syntax is.
     // Cost: O(n) plus one env lookup per variable, n = length of the pattern.
     pub(super) fn check_undeclared_vars_in_pattern(
         &self,
@@ -730,10 +730,15 @@ impl Interpreter {
                 let mut attrs = crate::value::ValueMap::default();
                 attrs.insert("symbol".to_string(), Value::str(symbol));
                 attrs.insert("message".to_string(), Value::str(msg));
-                return Some(RuntimeError::typed("X::Undeclared", attrs));
+                let err = RuntimeError::typed("X::Undeclared", attrs);
+                return Some(if is_text {
+                    self.place_in_regex_source(err, pattern)
+                } else {
+                    err
+                });
             }
         }
-        None
+        if is_text { self.malformed_regex_source(pattern) } else { None }
     }
 
 

@@ -561,6 +561,7 @@ impl<'ast> Visit<'ast> for Count<'_> {
     fn visit_expr(&mut self, expr: &'ast Expr) {
         let mentions = match expr {
             Expr::Var(var) => var == self.name,
+            Expr::AssignExpr { name, .. } => name == self.name,
             Expr::ArrayVar(var) => self.names("@", var),
             Expr::HashVar(var) => self.names("%", var),
             Expr::PseudoStash(_) => true,
