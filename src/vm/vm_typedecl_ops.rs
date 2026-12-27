@@ -696,7 +696,7 @@ impl Interpreter {
                     } else {
                         self.lexical_env_remap_name(p)
                     };
-                    (mapped, pre_args)
+                    (mapped, pre_args, core_default)
                 })
                 // Qualify a bare parent that names a sibling class in the current
                 // package but collides with a built-in namespace (`class X::Decode
@@ -704,7 +704,11 @@ impl Interpreter {
                 // `X::` exception namespace). Must run here, where `current_package`
                 // is the enclosing module — the child class name reaches
                 // `register_class_decl` without its module prefix.
-                .map(|(p, pre_args)| {
+                .map(|(p, pre_args, core_default)| {
+                    // No declaration or import of the name replaces it.
+                    if core_default {
+                        return (p, pre_args);
+                    }
                     let p =
                         self.qualify_class_header_parent_name(&qualified_name, &p, does_parents);
                     let p = enum_roles
@@ -1446,7 +1450,9 @@ impl Interpreter {
                 // in-place pass keeps (it re-registers the class and composes it
                 // again), so a HOW accumulating state in `compose` would see the
                 // class composed twice (#15022).
-                if declare_how_has_compose && !is_hoisted_shell {
+                // A stub (`model Child { ... }`) only announces the name: rakudo
+                // composes the type once, at its definition (#24730).
+                if declare_how_has_compose && !is_hoisted_shell && !*is_stub {
                     self.types
                         .registry_mut()
                         .pending_class_compose

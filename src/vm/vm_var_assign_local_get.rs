@@ -914,10 +914,11 @@ impl Interpreter {
     /// does not know. A later readonly mark of the same binding (`constant`, a
     /// trait, an immutable `:=`) re-decides it
     /// ([`Self::record_readonly_on_own_binding`]). A cell that already carries
-    /// a decision (an immutable `:=` binding cell) keeps it.
+    /// a decision (an immutable `:=` binding cell) keeps it. The cell of a
+    /// sigilless term is no container of its own: it stays undecided.
     // Cost: O(1).
     pub(crate) fn decide_declared_binding_writable(&self, code: &CompiledCode, idx: usize) {
-        if code.locals[idx].starts_with(['&', '@', '%']) {
+        if code.locals[idx].starts_with(['&', '@', '%', '\\']) {
             return;
         }
         if let Some(ValueView::ContainerRef(cell)) = self.locals.get(idx).map(Value::view)

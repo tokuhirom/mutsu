@@ -515,7 +515,7 @@ pub fn reduction_op(input: &str) -> PResult<'_, Expr> {
     // an operand across a line break, so consuming one would change which
     // construct a following line belongs to.
     let r_term = r.trim_start_matches([' ', '\t']);
-    if r_term.is_empty()
+    if r_term.trim_end().is_empty()
         || r_term.starts_with(';')
         || r_term.starts_with('}')
         || r_term.starts_with(')')

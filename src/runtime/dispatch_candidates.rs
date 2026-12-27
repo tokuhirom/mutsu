@@ -51,15 +51,8 @@ impl Interpreter {
         args: &[Value],
         defs: &[Arc<FunctionDef>],
     ) -> RuntimeError {
-        let arg_types = args
-            .iter()
-            .filter(|v| !v.is_string_pair_value())
-            .map(super::value_type_name)
-            .collect::<Vec<_>>()
-            .join(", ");
         // rakudo lists one `(signature) from FILE line N` per tied candidate.
-        let main_file = self.env().get("?FILE").map(|v| v.to_string_value());
-        let candidate_lines: String = defs
+        let listed: String = defs
             .iter()
             .map(|def| {
                 let sig = crate::value::signature::signature_gist(
@@ -70,38 +63,15 @@ impl Interpreter {
                     ),
                     Some(self),
                 );
-                let file = def
-                    .source_file
-                    .clone()
-                    .or_else(|| main_file.clone())
-                    .unwrap_or_else(|| "<unknown file>".to_string());
-                let line = def
-                    .source_line
-                    .or_else(|| {
-                        def.routine_body()
-                            .and_then(|body| body.get().code.source_line)
-                    })
-                    .map_or("<unknown>".to_string(), |l| l.to_string());
-                format!(
-                    "\n  {} from {} line {}",
-                    sig,
-                    file,
-                    line
-                )
+                let line = def.source_line.or_else(|| {
+                    def.routine_body()
+                        .and_then(|body| body.get().code.source_line)
+                });
+                self.ambiguous_candidate_line(&sig, def.source_file.as_deref(), line)
             })
             .collect();
-        let message = format!(
-            "Ambiguous call to '{}({})'; these signatures all match:{}",
-            name, arg_types, candidate_lines
-        );
-        let mut err = RuntimeError::new(message.clone());
-        let mut attrs = std::collections::HashMap::new();
-        attrs.insert("message".to_string(), Value::str(message));
-        err.exception = Some(Box::new(Value::make_instance(
-            crate::sym!("X::Multi::Ambiguous"),
-            attrs,
-        )));
-        err
+        let arguments = super::method_ambiguity::ambiguous_arguments(args);
+        super::method_ambiguity::ambiguous_call_error(&format!("{name}({arguments})"), &listed)
     }
 
     /// The [`MultiRank`] a multi candidate is ranked by for `args`: the
@@ -205,7 +175,7 @@ impl Interpreter {
         answer
     }
 
-    /// The two conformances no class hierarchy records: rakudo answers `True`
+    /// The conformances no class hierarchy records: rakudo answers `True`
     /// to `~~ Cool` for every role's type object, so `R $a` is narrower than
     /// `Cool $a` (#23098), and an enum type does `Enumeration`.
     // Cost: O(1) unless `sup` is one of the two names, then a registry probe.
@@ -215,7 +185,15 @@ impl Interpreter {
         } else if sup == crate::sym!("Enumeration") {
             sub.with_str(|sub| self.resolve_enum_type_key(sub).is_some())
         } else {
-            false
+            // A role mixed into a value makes a subclass of the type it had
+            // (`Int+{A}+{B}` of `Int+{A}`), which no registry records.
+            sub.with_str(|sub| {
+                sub.ends_with('}')
+                    && sup.with_str(|sup| {
+                        sub.strip_prefix(sup)
+                            .is_some_and(|layers| layers.starts_with("+{"))
+                    })
+            })
         }
     }
 

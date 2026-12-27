@@ -13,6 +13,12 @@ pub(super) fn offset(failure: &ParseFailure, written: &str) -> Option<usize> {
     if written.len() > LONGEST {
         return None;
     }
+    if failure
+        .message
+        .starts_with("Illegal reversed character range")
+    {
+        return reversed_range(written);
+    }
     let exception = failure.exception.as_deref()?;
     let class = exception.class_name();
     if class == "X::Syntax::Regex::UnrecognizedModifier" {
@@ -36,7 +42,11 @@ pub(super) fn offset(failure: &ParseFailure, written: &str) -> Option<usize> {
     };
     // The shortest text that every longer one fails like. The separator that a
     // regex may open with is not an empty branch yet.
-    let opened = written.trim_start().trim_start_matches(['|', '&']);
+    let written_branch = written.trim_start();
+    let opened = ["|||", "||", "|", "&&", "&"]
+        .iter()
+        .find_map(|opener| written_branch.strip_prefix(opener))
+        .unwrap_or(written_branch);
     let first = written.len() - opened.len();
     let ends = written.char_indices().map(|(at, _)| at).rev();
     let ends = ends.take_while(|at| *at >= first);
@@ -52,11 +62,67 @@ pub(super) fn offset(failure: &ParseFailure, written: &str) -> Option<usize> {
     let back = after_backslash || read.ends_with([')', ']']);
     let last = read.chars().next_back().filter(|_| back);
     let at = read.len() - last.map_or(0, char::len_utf8);
+    // The group read last holds the place, if it fails on its own.
+    if class == "X::Syntax::Regex::NullRegex"
+        && let Some(start) = group_start(&written[..at], last)
+        && let Some(within) = offset(failure, &written[start..at])
+    {
+        return Some(start + within);
+    }
+    // The engine misses the branch between the two characters of a `||`: rakudo
+    // reads the operator, the blanks and the `|` a branch may open with.
+    let bar = |at: usize| written[at..].starts_with(['|', '&']);
+    let half = read.ends_with(['|', '&']) && !read.ends_with("||");
+    if class == "X::Syntax::Regex::NullRegex" && half && bar(at) {
+        let after = &written[at + 1..];
+        let next = written.len() - after.trim_start().len();
+        return Some(next + usize::from(written[next..].starts_with('|')));
+    }
     // An empty branch is missed after the blanks.
     let blanks = if class == "X::Syntax::Regex::NullRegex" {
         written[at..].len() - written[at..].trim_start().len()
     } else {
         0
     };
-    Some(at + blanks)
+    // `|| || a`: the second operator starts with that `|`.
+    let two = read.ends_with("||") && !read.ends_with("|||");
+    let opener = two && written[at + blanks..].starts_with('|');
+    Some(at + blanks + usize::from(blanks > 0 && opener))
+}
+
+/// Where the body of the group that `closer` ends starts; `read` is the text up
+/// to that closer.
+// Cost: O(n), n = length of `read`.
+fn group_start(read: &str, closer: Option<char>) -> Option<usize> {
+    let closer = closer?;
+    let opener = match closer {
+        ')' => '(',
+        ']' => '[',
+        _ => return None,
+    };
+    let mut depth = 0usize;
+    for (at, c) in read.char_indices().rev() {
+        if c == closer {
+            depth += 1;
+        } else if c == opener {
+            if depth == 0 {
+                return Some(at + 1);
+            }
+            depth -= 1;
+        }
+    }
+    None
+}
+
+/// Where the first range in `written` starts whose ends are the wrong way
+/// round (`z..a`). `None` when an end of it is written as an escape.
+// Cost: O(n), n = length of `written`.
+fn reversed_range(written: &str) -> Option<usize> {
+    written.match_indices("..").find_map(|(at, dots)| {
+        let from = written[..at].trim_end();
+        let first = from.chars().next_back()?;
+        let last = written[at + dots.len()..].trim_start().chars().next()?;
+        let start = from.len() - first.len_utf8();
+        (last < first && last != '\\' && !from[..start].ends_with('\\')).then_some(start)
+    })
 }

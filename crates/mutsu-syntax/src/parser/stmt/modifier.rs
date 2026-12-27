@@ -418,6 +418,11 @@ fn parse_statement_modifier_inner(input: &str, stmt: Stmt) -> PResult<'_, Stmt> 
         }
 
         let kw = leading_modifier_keyword(rest);
+        if let Some(kw) = kw
+            && let Some(after) = keyword(kw, rest)
+        {
+            crate::parser::primary::ident::lone_keyword::refuse_glued(kw, after)?;
+        }
         let Some((r, modifier)) = parse_single_modifier(rest, &mut written)? else {
             break;
         };

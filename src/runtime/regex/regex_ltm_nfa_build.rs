@@ -21,6 +21,7 @@
 
 use super::super::*;
 use super::regex_helpers::named_lookup_is_ws;
+use crate::core_ext::RegexPatternRegexEngineCachesExt;
 use super::regex_ltm_litend::{open_after_token, open_at_pattern_start, token_keeps_open};
 use super::regex_ltm_nfa::{LeafKind, LtmNfa, NfaNode, NfaRoot, SubKind};
 use super::regex_ltm_nfa_deps::{record_body_stable, record_candidates, record_method_overload};
@@ -199,12 +200,38 @@ impl<'a> NfaBuilder<'a> {
         if self.sub_depth >= MAX_SUB_DEPTH {
             return self.fate();
         }
-        let nfa = NfaBuilder::new(self.interp, self.sub_depth + 1).build(pattern, pkg, ic);
-        self.push(NfaNode::Sub {
-            nfa: Arc::new(nfa),
-            kind,
-            next,
-        })
+        let nfa = match kind {
+            SubKind::StripMarks => self.stripped_region_nfa(pattern, pkg, ic),
+            SubKind::Scoped(_) => self.region_nfa(pattern, pkg, ic),
+        };
+        self.push(NfaNode::Sub { nfa, kind, next })
+    }
+
+    fn region_nfa(&mut self, pattern: &RegexPattern, pkg: Symbol, ic: bool) -> Arc<LtmNfa> {
+        Arc::new(NfaBuilder::new(self.interp, self.sub_depth + 1).build(pattern, pkg, ic))
+    }
+
+    /// The NFA of a `:m` region, kept on its mark-stripped `pattern` when that
+    /// calls no rule: every new composition of a grammar builds its protos'
+    /// NFAs again, and the regions of their `:m` candidates are the same.
+    // Cost: O(1) for a kept NFA; else as `build`.
+    fn stripped_region_nfa(
+        &mut self,
+        pattern: &RegexPattern,
+        pkg: Symbol,
+        ic: bool,
+    ) -> Arc<LtmNfa> {
+        if super::regex_prefilter_memo::mentions_subrule(pattern) {
+            return self.region_nfa(pattern, pkg, ic);
+        }
+        let slot = &pattern.engine().stripped_region_nfa;
+        if let Some((_, _, nfa)) = slot.get().filter(|(p, i, _)| (*p, *i) == (pkg, ic)) {
+            return Arc::clone(nfa);
+        }
+        let nfa = self.region_nfa(pattern, pkg, ic);
+        // A slot another package filled first stays its own.
+        let _ = slot.set((pkg, ic, Arc::clone(&nfa)));
+        nfa
     }
 
     fn build_token(

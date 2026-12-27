@@ -398,6 +398,8 @@ pub(crate) fn normalize_rw_accessor_assignment(
     let current = current.map(Value::into_descalarized);
     if force_hash_context && !preserve_hash_entries {
         let value = value.into_descalarized();
+        // `$o.h = 1..4` is `$o.h = (1, 2, 3, 4)`.
+        let value = crate::runtime::utils::finite_range_list(&value).unwrap_or(value);
         let source = value.clone();
         let result = match value.view() {
             ValueView::Hash(_) => value,

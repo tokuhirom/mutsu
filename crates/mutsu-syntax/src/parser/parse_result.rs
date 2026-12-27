@@ -481,9 +481,14 @@ impl PError {
 
     /// The error of parsing `part` on its own, placed in `whole`, the longer
     /// text `part` is a slice of: what follows `part` there is unconsumed too.
+    /// A `part` that is no slice of it (the text of a heredoc) gives no place.
+    // Cost: O(1).
     pub fn within(mut self, whole: &str, part: &str) -> Self {
         let whole_end = whole.as_ptr() as usize + whole.len();
         let part_end = part.as_ptr() as usize + part.len();
+        if part.as_ptr() < whole.as_ptr() || part_end > whole_end {
+            self.remaining_len = None;
+        }
         if let Some(remaining) = &mut self.remaining_len {
             *remaining += whole_end.saturating_sub(part_end);
         }

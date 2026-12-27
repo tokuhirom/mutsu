@@ -83,11 +83,14 @@ impl Interpreter {
         if !name.starts_with('\\') || !boxed.is_container_ref() {
             return boxed;
         }
+        // A term the declaration found bound to a value has no container to
+        // share, though it was read from a variable (a parameter).
         let source = self
             .local_bind_pairs
             .iter()
             .find(|&&(_, target)| target == slot)
-            .map(|&(source, _)| source);
+            .map(|&(source, _)| source)
+            .filter(|_| !self.term_marked_as_value(name));
         let (Some(code), Some(source)) = (code, source) else {
             // A Proxy stores what it is assigned.
             if let ValueView::ContainerRef(cell) = boxed.view()
@@ -118,7 +121,15 @@ impl Interpreter {
     // Cost: O(1), one env probe while the slot holds what the reset left.
     fn term_awaits_its_value(&self, name: &str, value: &Value) -> bool {
         matches!(value.view(), ValueView::Package(p) if p == crate::symbol::wk::any())
-            && !self
+            && !self.term_marked_as_value(name)
+    }
+
+    /// Whether the declaration of the running frame's term `name` found it
+    /// bound to a value.
+    // Cost: O(1), one env probe.
+    fn term_marked_as_value(&self, name: &str) -> bool {
+        self.lexicals.readonly_kind(name) == Some(crate::ast::ReadonlyKind::ImmutableValue)
+            || self
                 .env()
                 .get_sym(crate::runtime::sigilless_readonly_key(name))
                 .is_some_and(Value::truthy)
@@ -393,11 +404,22 @@ pub(super) enum FreeVarBinding {
 
 /// Say on `cell`, which holds what a sigilless term is bound to, that it is no
 /// container of the program, unless it holds one. A Proxy stores what it is
-/// assigned.
+/// assigned, and so does the place of a missing hash element.
 // Cost: O(1).
 pub(super) fn mark_term_value_cell(cell: &crate::value::ContainerCell) {
     let held = cell.load();
-    if !held.is_proxy_value() && !held.is_container_ref() {
+    if !held.is_proxy_value() && !held.is_container_ref() && !held.is_hash_entry_ref_value() {
         cell.set_binding_decision(Some(crate::ast::ReadonlyKind::ImmutableValue));
     }
+}
+
+/// Whether `binding`, what a sigilless term is bound to, is only the cell that
+/// carries an object to the routines capturing the term, and no container of
+/// the program: an object that takes a store itself (`class A is Array`) has
+/// no mark that says so ([`mark_term_value_cell`]).
+// Cost: O(1).
+pub(super) fn boxes_bare_object(binding: &Value) -> bool {
+    matches!(binding.view(), ValueView::ContainerRef(cell)
+        if matches!(cell.load().view(), ValueView::Instance { .. }))
+        && binding_chain_decision(binding.clone()).is_none()
 }

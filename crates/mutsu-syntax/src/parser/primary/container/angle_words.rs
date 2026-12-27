@@ -132,7 +132,7 @@ fn parse_quote_word_list<'a>(
             if open == "<" {
                 "quote words"
             } else {
-                "shell-quote words"
+                crate::parser::unclosed::SHELL_WORDS
             },
             input,
         );

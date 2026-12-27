@@ -12,10 +12,14 @@ impl Interpreter {
             // `SubData` shares these behind an `Arc` (see `SubData::params`);
             // this accessor hands back an owned, caller-mutable pair.
             ValueView::Sub(data) => (data.params.to_vec(), data.param_defs.to_vec()),
-            ValueView::Routine { name, is_regex: true, .. }
+            ValueView::Routine { package, name, is_regex: true, .. }
                 if let Some(declared) = self
-                    .resolve_token_defs(name.as_str())
-                    .and_then(|defs| defs.first().map(|def| def.param_defs.clone())) =>
+                    .types
+                    .regex_routine_defs(package, name)
+                    .or_else(|| self.resolve_token_defs(name.as_str()))
+                    .and_then(|defs| defs.first().map(|def| def.param_defs.clone()))
+                    // A `proto token` declares no parameters of its own here.
+                    .or_else(|| Some(Vec::new().into())) =>
             {
                 let defs = crate::runtime::methods_regex_routine::regex_routine_param_defs(&declared);
                 (defs.iter().map(|def| def.name.clone()).collect(), defs)
@@ -614,6 +618,16 @@ impl Interpreter {
         }
         self.our_var_store_key(key, None)
             .is_some_and(|real| self.lexicals.our_table().contains_key(real.as_deref().unwrap_or(key)))
+    }
+
+    /// Whether the package store holds the term `name`: not an `our $name`,
+    /// whose key is spelled the same (#24732). The check before a unit runs
+    /// leaves out the unit's own variables (`unit_variables`), whose entries it
+    /// may find made but not marked.
+    // Cost: as `has_our_var`.
+    pub(crate) fn has_our_term(&self, name: &str) -> bool {
+        self.has_our_var(name)
+            && !Symbol::lookup(name).is_some_and(|sym| self.lexicals.our_table().is_scalar_key(sym))
     }
 
     /// The store spelling [`Self::get_our_var`] reads `key` under: `Some(None)`

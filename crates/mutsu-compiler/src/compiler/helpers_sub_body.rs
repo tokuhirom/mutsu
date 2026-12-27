@@ -1246,7 +1246,12 @@ impl Compiler {
             self.compile_expr_do_stmt(stmt);
             return;
         }
-        self.rw_tail_branch = is_tail && self.rw_tail && matches!(stmt, Stmt::Given { .. });
+        if !is_tail {
+            self.rw_tail_branch = false;
+            self.compile_stmt_sunk(stmt);
+            return;
+        }
+        self.rw_tail_branch = self.rw_tail && matches!(stmt, Stmt::Given { .. });
         self.compile_stmt(stmt);
         self.rw_tail_branch = false;
     }
@@ -1258,7 +1263,7 @@ impl Compiler {
     ) {
         if sink_last_expr {
             for stmt in body {
-                sub_compiler.compile_stmt(stmt);
+                sub_compiler.compile_stmt_sunk(stmt);
                 // A statement `given` nets one stack value; every statement is
                 // sunk here, so pop it to keep the stack clean for the Nil below.
                 if Compiler::stmt_nets_a_stack_value(stmt) {

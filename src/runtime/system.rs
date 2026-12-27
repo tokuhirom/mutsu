@@ -451,12 +451,19 @@ impl Interpreter {
         // `$*CU` while it compiles: it skips the retention.
         let unit_parse = crate::unit_source_text::UnitParseGuard::enter(may_read_compunit);
         let outside_classes = src.contains('!') && !self.in_class_package();
+        let takes_no_methods = ["method", "token", "rule", "regex"]
+            .iter()
+            .any(|word| src.contains(word))
+            && (self.frame_invocant().is_some() || !self.in_class_package());
         let experimental = crate::runtime::experimental_pragma::traits_enabled(self.executing_source_file_sym());
         let (parse_result, already_run_begins) = self.parse_with_loader(|| {
             crate::parse_dispatch::parse_retaining_unit_syntax(src, || {
                 crate::parser::set_eval_experimental(experimental);
                 if outside_classes {
                     crate::parser::set_eval_outside_classes();
+                }
+                if takes_no_methods {
+                    crate::parser::set_eval_takes_no_methods();
                 }
                 crate::parser::parse_program_with_operators_and_user_subs(
                     src,
@@ -503,8 +510,13 @@ impl Interpreter {
                 ) {
                     Ok(lowered) => lowered,
                     Err(refusal) => {
-                        self.validate_eval_source(&stmts)?;
-                        return Err(refusal.into());
+                        self.validate_eval_source(&stmts).map_err(|err| {
+                            super::type_name_place::place_type_name(err, Some(src))
+                        })?;
+                        return Err(super::type_name_place::place_type_name(
+                            refusal.into(),
+                            Some(src),
+                        ));
                     }
                 };
                 self.declare_unit_data(src, &mut stmts);
@@ -517,7 +529,7 @@ impl Interpreter {
                 let (partial_stmts, _) =
                     crate::parser::parse_program_partial_with_operators(src, op_names, op_assoc);
                 self.execute_begin_phasers(&partial_stmts, already_run_begins);
-                Err(parse_err)
+                Err(super::type_name_place::place_type_name(parse_err, Some(src)))
             }
         }
     }
@@ -807,7 +819,7 @@ impl Interpreter {
             // An undeclared bareword is an undeclared routine to rakudo (#20060).
             let name = value.to_string_value();
             outcome = Err(crate::runtime::undeclared_routines::undeclared_routines_report(vec![
-                self.types.undeclared_term_entry(&name, 1),
+                self.types.undeclared_term_entry(&name, 1, &Default::default()),
             ]));
         }
         if outcome.is_ok()

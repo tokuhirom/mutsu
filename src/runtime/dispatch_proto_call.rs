@@ -231,7 +231,6 @@ impl Interpreter {
                         ctx.invocant,
                         resolved_owner,
                         &method_def,
-                        boundary_owner,
                     )
                     .map(|(v, _)| v),
                 None => self

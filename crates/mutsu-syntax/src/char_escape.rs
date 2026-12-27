@@ -209,6 +209,26 @@ pub fn has_number(letter: char, next: Option<char>) -> bool {
     next.is_some_and(|c| c == '[' || c.is_digit(radix))
 }
 
+/// The bytes that `body`, a bracketed list of numerals that is none, holds up to
+/// the end of its last numeral (`[41,zz]`: 3).
+// Cost: O(n), n = length of the list.
+pub fn list_length(body: &str, radix: u32) -> usize {
+    let mut end = usize::from(body.starts_with('['));
+    let mut next = end;
+    loop {
+        let entry = body[next..].trim_start();
+        let length = number_length(entry, radix);
+        if length == 0 {
+            return end;
+        }
+        end = body.len() - entry.len() + length;
+        let Some(after) = body[end..].trim_start().strip_prefix(',') else {
+            return end;
+        };
+        next = body.len() - after.len();
+    }
+}
+
 /// The bytes of the numeral `text` starts with: digits, with a single `_`
 /// between two of them.
 // Cost: O(n), n = length of the numeral.

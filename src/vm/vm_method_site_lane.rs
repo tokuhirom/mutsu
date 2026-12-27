@@ -203,8 +203,7 @@ impl Interpreter {
                 if !method_table::shape_has_row(receiver, code.const_sym(name_idx)) {
                     return None;
                 }
-                let resolved =
-                    self.resolve_method_site_lane(code, name_idx, target_name_idx, receiver, arity);
+                let resolved = self.resolve_method_site_lane(code, name_idx, receiver, arity);
                 let row = match resolved {
                     Resolved::Row(row) => Some(row),
                     Resolved::Miss => None,
@@ -316,19 +315,9 @@ impl Interpreter {
         &mut self,
         code: &CompiledCode,
         name_idx: u32,
-        target_name_idx: Option<u32>,
         receiver: Receiver,
         arity: usize,
     ) -> Resolved {
-        // A property of this site's receiver, not of the method: the memo,
-        // which every site naming the method shares, must not remember it.
-        if target_name_idx.is_some_and(|t| {
-            crate::vm::vm_var_assign_computed_attr::is_array_hash_attr_twigil(
-                crate::vm::vm_value_helpers::const_str(code, t),
-            )
-        }) {
-            return Resolved::Skip;
-        }
         let method = crate::vm::vm_value_helpers::const_str(code, name_idx);
         if crate::vm::vm_call_method_mut_ops::scalar_early_lane_skips(method)
             || crate::vm::vm_call_method_mut_prenative::dispatch_branches_before_native_probe(

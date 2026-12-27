@@ -21,6 +21,7 @@ pub mod rule_ws;
 mod rule_ws_quantified;
 pub mod token_body;
 pub mod token_heredoc;
+mod unit_scope;
 
 // Shared attribute / body validation helpers used across submodules.
 pub use attr_checks::{
@@ -36,8 +37,8 @@ pub use duplicate_names::{BodySource, reject_duplicate_attributes, reject_duplic
 // Shared token / braced-body helpers used across submodules.
 pub use rule_ws::inject_implicit_rule_ws;
 pub use token_body::{
-    consume_raw_braced_body, inject_separator_ws, normalize_token_pattern,
-    parse_raw_braced_regex_body, parse_token_like_name, sym_adverb_inner,
+    consume_raw_braced_body, inject_separator_ws, names_sym, normalize_token_pattern,
+    parse_raw_braced_regex_body, parse_token_like_name, quoted_sym_adverb, sym_adverb_inner,
 };
 
 // Shared declarator helpers used across submodules.
@@ -59,9 +60,10 @@ pub(super) use grammar_module::{
 };
 pub(in crate::parser) use package_decl::package_decl;
 pub(super) use package_decl::{module_stmt, package_decl_my, package_stmt, unit_module_stmt};
-pub(super) use package_syntax::{require_block, unit_scope_too_late};
+pub(super) use package_syntax::require_block;
 pub(super) use proto_decl::{
     proto_decl, proto_decl_scoped, proto_method_after_keyword, proto_sub_after_keyword,
 };
 pub(super) use role_decl::role_decl;
 pub use role_decl::{parse_optional_role_type_params, role_decl_term, role_type_param_names};
+pub(super) use unit_scope::{unit_sub_too_late, unit_takes_block};

@@ -141,7 +141,8 @@ pub(in crate::parser) use control_stmts::is_known_call;
 pub(in crate::parser) use l10n::{l10n_vocabulary_snapshot, restore_l10n_vocabulary};
 pub(in crate::parser) use lib_paths::{parser_lib_paths, register_preload_module_exports};
 pub use module_exports::exported_types::{
-    scanned_exported_types, scanned_hook_reexport_type_keys, scanned_hook_type_keys,
+    scanned_exported_types, scanned_hook_native_named_types, scanned_hook_reexport_type_keys,
+    scanned_hook_type_keys,
 };
 pub use module_exports::exported_vars::{
     ExportedVar, exports_unlisted_vars, scanned_exported_vars, scanned_exported_vars_complete,
@@ -168,8 +169,8 @@ pub(in crate::parser) use pragma_preseed::{
 };
 pub(in crate::parser) use pragma_preseed::{
     enter_unnamed_package_body, in_package_body, in_unit_module_body, in_unnamed_package_body,
-    note_anonymous_package, note_package_declared, note_unit_package, note_unit_role,
-    package_declared, statement_package, take_package_body_next,
+    note_anonymous_package, note_package_declared, note_unit_declared, note_unit_package,
+    note_unit_role, package_declared, statement_package, take_package_body_next,
 };
 pub use pragma_preseed::{
     is_extended_user_sub_base, is_user_declared_sub, parse_scope_declares,
@@ -325,7 +326,8 @@ pub(in crate::parser) struct LexicalScope {
     /// not an undeclared name — which is all the `when`-matcher gobbled-block
     /// check needs to know. Deliberately kept out of `term_symbols`: that table
     /// steers real parse decisions (`match_user_declared_term_symbol`), and this
-    /// set only feeds a diagnostic.
+    /// set only feeds a diagnostic. So does a term of the unit's own that is
+    /// spelled like a keyword (`my \loop = 3`).
     imported_value_terms: HashSet<String>,
     /// The subset of `imported_value_terms` that holds a type object.
     imported_type_constants: HashSet<String>,

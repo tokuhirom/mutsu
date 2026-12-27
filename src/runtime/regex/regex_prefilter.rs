@@ -267,14 +267,14 @@ pub(crate) fn regex_scan_positions<'c>(
 ) -> ScanPositions<'c> {
     if pattern.anchor_start {
         return if from == 0 {
-            ScanPositions::Range(0..=0)
+            ScanPositions::Range(0..=0, chars)
         } else {
             ScanPositions::empty()
         };
     }
     if !prefilter_enabled() {
         crate::vm::vm_stats::record_regex_prefilter_declined();
-        return ScanPositions::Range(from..=chars.len());
+        return ScanPositions::Range(from..=chars.len(), chars);
     }
     // Only a pattern that names a rule needs the package-keyed derivation;
     // every other one keeps the single pattern-keyed slot, so the common case
@@ -397,7 +397,7 @@ pub(crate) fn regex_scan_positions<'c>(
     // Even a pattern with no usable first-set can carry a length bound (`/. . ./`
     // derives one), and trimming the tail of the range costs nothing.
     let range = match chars.len().checked_sub(prefilter.min_len) {
-        Some(last) => ScanPositions::Range(from..=last),
+        Some(last) => ScanPositions::Range(from..=last, chars),
         None => return ScanPositions::empty(),
     };
     with_chain(range, chars, prefilter)

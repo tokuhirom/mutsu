@@ -70,7 +70,7 @@ pub(crate) fn native_sprintf(args: &[Value], z_mode: bool) -> Option<Result<Valu
     {
         return None;
     }
-    if let Err(e) = runtime::sprintf::validate_sprintf_directives(&fmt, actual_args.len()) {
+    if let Err(e) = runtime::sprintf::validate_sprintf_call(&fmt, actual_args) {
         return Some(Err(e));
     }
     if let Err(e) = runtime::sprintf::validate_sprintf_arg_types(&fmt, actual_args) {

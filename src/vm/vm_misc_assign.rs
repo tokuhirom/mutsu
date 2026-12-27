@@ -1235,7 +1235,12 @@ impl Interpreter {
                 .is_some_and(|named| named.same_binding(&bound));
             if bound.is_container_ref() && !named_here {
                 self.stack.pop();
-                self.stack.push(Self::bound_container(bound));
+                let argument = if super::vm_check_read_only_binding::boxes_bare_object(&bound) {
+                    bound.deref_container()
+                } else {
+                    Self::bound_container(bound)
+                };
+                self.stack.push(argument);
                 return;
             }
         }

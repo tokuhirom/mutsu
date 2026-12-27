@@ -121,6 +121,7 @@ pub(crate) fn odd_number_error(count: usize, last: Option<&Value>) -> RuntimeErr
 // Cost: O(n), n = element count of a list value; O(1) otherwise.
 pub(crate) fn hash_coercion_odd_error(value: &Value) -> Option<RuntimeError> {
     let value = value.clone().into_descalarized();
+    let value = crate::runtime::utils::finite_range_list(&value).unwrap_or(value);
     match value.view() {
         ValueView::Array(items, ..) => list_odd_error(items.as_ref()),
         ValueView::Seq(items) => list_odd_error(&items),
@@ -186,9 +187,27 @@ pub(crate) fn unwrap_contained_pair(v: &Value) -> Value {
         {
             inner.clone()
         }
-        ValueView::ContainerRef(_) => v.deref_container(),
-        _ => v.clone(),
+        ValueView::ContainerRef(_) => {
+            let held = v.deref_container();
+            subclass_pair(&held).unwrap_or(held)
+        }
+        _ => subclass_pair(v).unwrap_or_else(|| v.clone()),
     }
+}
+
+/// The `Pair` an object of a class derived from `Pair` is.
+// Cost: O(1).
+pub(crate) fn subclass_pair(v: &Value) -> Option<Value> {
+    if v.is_lazy_match_value() {
+        return None;
+    }
+    let ValueView::Instance { attributes, .. } = v.view() else {
+        return None;
+    };
+    attributes
+        .as_map()
+        .get(crate::symbol::wk::pair_payload())
+        .cloned()
 }
 
 /// [`unwrap_contained_pair`] of an item the caller owns, which is handed back
@@ -198,7 +217,7 @@ pub(crate) fn into_contained_pair(v: Value) -> Value {
     if matches!(v.view(), ValueView::Scalar(_) | ValueView::ContainerRef(_)) {
         unwrap_contained_pair(&v)
     } else {
-        v
+        subclass_pair(&v).unwrap_or(v)
     }
 }
 

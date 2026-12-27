@@ -66,7 +66,7 @@ impl Interpreter {
             }
             return Ok(value);
         }
-        // A plain `Date` numifies to its day count, its native `Numeric` row:
+        // A `Date`, and one of a class derived from it, numifies to its day count, its native `Numeric` row:
         // answer it here rather than after two role checks and a dynamic
         // `.Numeric` call (`$start == $date` was ~18x slower than rakudo).
         if let ValueView::Instance {
@@ -74,8 +74,9 @@ impl Interpreter {
             attributes,
             ..
         } = value.view()
-            && class_name == crate::sym!("Date")
-            && !self.has_user_method("Date", "Numeric")
+            && (class_name == crate::sym!("Date")
+                || crate::value::temporal_core::is_date(&attributes.as_map()))
+            && !self.has_user_method(class_name.as_str(), "Numeric")
         {
             let (year, month, day) =
                 crate::value::temporal_core::date_attrs(&attributes.to_map());
@@ -122,6 +123,15 @@ impl Interpreter {
         if let Some(payload) = crate::builtins::native_base::numeric_subclass_payload(&value) {
             return Ok(payload);
         }
+        // A list or a hash that counts its elements by a method of its own.
+        if let ValueView::Instance { class_name, .. } = value.view()
+            && (value.instance_has_hash_storage() || value.is_iterable_instance())
+            && !self.has_user_method(class_name.as_str(), "Numeric")
+            && let Some(number) =
+                self.number_by_own_elems(&value, class_name.as_str(), "Numeric", &[])
+        {
+            return number;
+        }
         // Coerce when the type is known Real/Numeric OR the class defines a
         // user `Numeric` method (e.g. `class Blue { method Numeric { 3 } }`).
         let known_numeric =
@@ -136,7 +146,8 @@ impl Interpreter {
             // temporal infix candidates (`DateTime - DateTime`, in particular)
             // that must see the original operands. `num_eq_values` invokes its
             // Numeric method only in its DateTime-specific equality fallback.
-            if matches!(value.view(), ValueView::Instance { class_name, .. } if class_name.as_str() == "DateTime")
+            if matches!(value.view(), ValueView::Instance { attributes, .. }
+                if crate::value::temporal_core::is_datetime(&attributes.as_map()))
             {
                 return Ok(value);
             }

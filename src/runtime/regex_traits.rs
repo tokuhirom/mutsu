@@ -8,7 +8,6 @@ use std::hash::{Hash, Hasher};
 /// A declaration whose traits are to run.
 pub(crate) struct TraitedRegex<'a> {
     pub(crate) name: &'a str,
-    pub(crate) param_defs: &'a [ParamDef],
     pub(crate) body: &'a [Stmt],
     pub(crate) source_line: Option<i64>,
     pub(crate) traits: &'a [(String, Option<Expr>)],
@@ -37,15 +36,7 @@ impl Interpreter {
         let regex = if crate::qualified::is_global_package(self.current_package_sym()) {
             self.resolve_code_var(decl.name)
         } else {
-            let file = self.current_source_file();
-            self.make_native_method_object_ex_loc(
-                decl.name,
-                &package,
-                true,
-                decl.source_line,
-                file,
-                Some(decl.param_defs),
-            )
+            self.rule_object(&package, decl.name)
         };
         let cell = self.declaration_cell_of(&regex);
         if let Some(first) = self.dispatch.traited_regexes_run.get(&declaration) {

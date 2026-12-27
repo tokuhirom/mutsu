@@ -12,7 +12,7 @@
 //! `f64` and answers a `Num`.
 
 use super::complex_math::complex_trig;
-use super::numify::numify;
+use super::numify::{numify, thrown};
 use super::{Handler, MethodRow, RowFlags};
 use crate::value::{RuntimeError, Value, ValueView};
 
@@ -195,7 +195,7 @@ fn apply_real_value(
             let (re, im) = complex(re, im);
             Value::complex(re, im)
         }
-        Operand::Failure(failure) => failure,
+        Operand::Failure(failure) => return Err(thrown(failure)),
     })
 }
 
@@ -252,7 +252,7 @@ fn inverse_hyperbolic_reciprocal(method: &str, target: &Value) -> Result<Value, 
             let (result_re, result_im) = complex_trig(method, re, im);
             Value::complex(result_re, result_im)
         }
-        Operand::Failure(failure) => failure,
+        Operand::Failure(failure) => return Err(thrown(failure)),
     })
 }
 
@@ -316,7 +316,7 @@ pub(crate) fn sqrt(target: &Value, _args: &[Value]) -> Result<Value, RuntimeErro
     Ok(match numify(target) {
         Ok(number) => crate::builtins::arith::sqrt_numeric(&number)
             .unwrap_or_else(|| crate::builtins::math_prim::sqrt(number.to_f64())),
-        Err(failure) => failure,
+        Err(failure) => return Err(thrown(failure)),
     })
 }
 
@@ -341,7 +341,7 @@ fn no_such_method(method: &str, target: &Value) -> RuntimeError {
 fn atan2(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
     match real_of(target) {
         Ok(y) => Ok(Value::num(y.atan2(1.0))),
-        Err(Some(failure)) => Ok(failure),
+        Err(Some(failure)) => Err(thrown(failure)),
         Err(None) => Err(no_such_method("atan2", target)),
     }
 }
@@ -350,13 +350,13 @@ fn atan2(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
 fn atan2_1(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     let y = match real_of(target) {
         Ok(y) => y,
-        Err(Some(failure)) => return Some(Ok(failure)),
+        Err(Some(failure)) => return Some(Err(thrown(failure))),
         Err(None) => return Some(Err(no_such_method("atan2", target))),
     };
     // A `Complex` argument is not a `Real`: the call fails to bind.
     let x = match real_of(&args[0]) {
         Ok(x) => x,
-        Err(Some(failure)) => return Some(Ok(failure)),
+        Err(Some(failure)) => return Some(Err(thrown(failure))),
         Err(None) => return None,
     };
     Some(Ok(Value::num(y.atan2(x))))
@@ -376,7 +376,7 @@ fn parts_of(value: &Value) -> Result<(f64, f64), Value> {
 pub(crate) fn log_1(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     let ((xr, xi), (br, bi)) = match (parts_of(target), parts_of(&args[0])) {
         (Ok(x), Ok(b)) => (x, b),
-        (Err(failure), _) | (_, Err(failure)) => return Some(Ok(failure)),
+        (Err(failure), _) | (_, Err(failure)) => return Some(Err(thrown(failure))),
     };
     let is_complex = |v: &Value| matches!(operand(v), Operand::Complex(..));
     let (complex_x, complex_base) = (is_complex(target), is_complex(&args[0]));
@@ -407,7 +407,7 @@ pub(crate) fn log_1(target: &Value, args: &[Value]) -> Option<Result<Value, Runt
 // magnitude, n = chars parsed from a Str receiver or argument.
 fn exp_1(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     if let (Err(failure), _) | (_, Err(failure)) = (parts_of(target), parts_of(&args[0])) {
-        return Some(Ok(failure));
+        return Some(Err(thrown(failure)));
     }
     Some(Ok(crate::builtins::arith::arith_pow(
         args[0].clone(),
@@ -424,7 +424,7 @@ fn cis(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
             let scale = (-im).exp();
             Value::complex(scale * re.cos(), scale * re.sin())
         }
-        Operand::Failure(failure) => failure,
+        Operand::Failure(failure) => return Err(thrown(failure)),
     })
 }
 
@@ -447,7 +447,7 @@ fn polar(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
 pub(crate) fn unpolar(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     let mag = match real_of(target) {
         Ok(mag) => mag,
-        Err(Some(failure)) => return Some(Ok(failure)),
+        Err(Some(failure)) => return Some(Err(thrown(failure))),
         Err(None) => return Some(Err(no_such_method("unpolar", target))),
     };
     if let ValueView::Package(name) = args[0].view()
@@ -458,7 +458,7 @@ pub(crate) fn unpolar(target: &Value, args: &[Value]) -> Option<Result<Value, Ru
     // A `Complex` angle is not a `Real`: the call fails to bind.
     let angle = match real_of(&args[0]) {
         Ok(angle) => angle,
-        Err(Some(failure)) => return Some(Ok(failure)),
+        Err(Some(failure)) => return Some(Err(thrown(failure))),
         Err(None) => return None,
     };
     Some(Ok(Value::complex(mag * angle.cos(), mag * angle.sin())))
@@ -469,7 +469,7 @@ pub(crate) fn unpolar(target: &Value, args: &[Value]) -> Option<Result<Value, Ru
 fn roots(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     let number = match numify(target) {
         Ok(number) => number,
-        Err(failure) => return Some(Ok(failure)),
+        Err(failure) => return Some(Err(thrown(failure))),
     };
     Some(crate::builtins::methods_narg::compute_roots(
         &number, &args[0],
