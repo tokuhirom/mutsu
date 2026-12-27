@@ -2516,6 +2516,11 @@ fn lower_parameter(
         // `sub f(Int)`: a parameter of a bare type.
         form = ParamTarget::TypeOnly;
         crate::ast::TYPE_ONLY_PARAM.to_string()
+    } else if named_child(parameter, "sub-signature").is_err() && is_single_argument(parameter) {
+        // The bare `+`.
+        sigilless = true;
+        form = ParamTarget::Anonymous('@');
+        crate::ast::ANON_ARRAY_PARAM.to_string()
     } else if parameter.fields.iter().any(|f| {
         f.name == Some("slurpy")
             && matches!(&f.value, RakuAstFieldValue::Node(v)
@@ -2668,7 +2673,8 @@ fn lower_parameter(
             // `+a` and `|c` are the parser's sigilless slurpies, told apart
             // by `onearg`.
             Some(RakuAstClass::ParameterSlurpySingleArgument) if def.sigilless => {
-                def.slurpy = true;
+                // The parser marks the bare `+` as it marks `+@a`.
+                def.slurpy = has_target;
                 def.onearg = true;
             }
             // `+@a` / `+$a` / `+%a`: the parser marks only `onearg`.
@@ -2801,6 +2807,25 @@ fn lower_parameter(
 
 /// The name the parser gives an anonymous capture parameter (`|`).
 pub(super) const ANONYMOUS_CAPTURE: &str = "_capture";
+
+/// Whether the sigilless slurpy `pd` has a name of its own (`+a`, `|c`), unlike
+/// a bare `+` or `|`.
+// Cost: O(1).
+pub(super) fn names_term(pd: &ParamDef) -> bool {
+    pd.name != ANONYMOUS_CAPTURE
+        && !matches!(pd.target, ParamTarget::Parens | ParamTarget::Anonymous(_))
+}
+
+/// Whether the node `parameter` has the marker of a single-argument slurpy.
+// Cost: O(f), f = fields.
+fn is_single_argument(parameter: &RakuAstNode) -> bool {
+    parameter.fields.iter().any(|field| {
+        field.name == Some("slurpy")
+            && matches!(&field.value, RakuAstFieldValue::Node(marker)
+                if super::slurpy_marker_class(marker)
+                    == Some(RakuAstClass::ParameterSlurpySingleArgument))
+    })
+}
 
 /// A default positional (required, non-slurpy, untyped) `ParamDef` for `name`.
 pub(super) fn positional_param(name: &str) -> ParamDef {

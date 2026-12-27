@@ -77,8 +77,8 @@ fn destructuring_decl(
             // (`my (**@a) = 1`, `my (:$a!) = 1`, `my (Pair $p (:$key)) = 1`,
             // #22962): read it with the routine signature parser.
             Err(err) if !err.is_fatal() => {
-                let (rest, (group, written)) =
-                    general_group(input).map_err(|_| malformed_member(input).unwrap_or(err))?;
+                let (rest, (group, written)) = general_group(input)
+                    .map_err(|_| malformed_member(input, scope).unwrap_or(err))?;
                 crate::parser::stmt::sub::register_body_type_captures(&written);
                 for param in written.iter().filter(|param| param.named) {
                     refuse_optional_rw(param)?;
@@ -826,15 +826,27 @@ fn written_group<'a>(
     Ok((rest, (vars, group_shape, has_nested_group)))
 }
 
-/// The error for a list no reader takes because of what follows a separator
-/// in it (`my ($a, -> $x)`).
+/// The error for a list no reader takes because of something in it
+/// (`my ($a, -> $x)`). One that starts with no parameter at all is no list of
+/// the declarator `scope` (`my (-> $x)`).
 // Cost: O(n), n = length of the list.
-fn malformed_member(list: &str) -> Option<PError> {
+fn malformed_member(list: &str, scope: &str) -> Option<PError> {
+    use crate::parser::parse_result::MISSING_BLOCK;
     let (inner, _) = ws(list.strip_prefix('(')?).ok()?;
-    crate::parser::stmt::sub::signature_mistake(inner).filter(|mistake| {
+    let Some(mistake) = crate::parser::stmt::sub::signature_mistake(inner) else {
+        // `my ($x -)`: the parameters end before the list does.
+        let (rest, _) = crate::parser::stmt::parse_param_list_pub(inner).ok()?;
+        return (!rest.is_empty() && !rest.starts_with(')') && !rest.starts_with("-->"))
+            .then(|| PError::malformed("parameter", rest));
+    };
+    let no_parameter = mistake
+        .messages
+        .iter()
+        .any(|message| message.contains(MISSING_BLOCK));
+    Some(if no_parameter {
+        PError::malformed(scope, list)
+    } else {
         mistake
-            .remaining_len
-            .is_some_and(|len| len + 1 < inner.len())
     })
 }
 
@@ -927,11 +939,12 @@ fn general_var(param: &ParamDef) -> DestructureVar {
         is_slurpy: takes_rest && param.slurpy && !param.double_slurpy && !param.onearg,
         is_optional: param.optional_marker,
         is_named: param.named && name.is_some(),
-        name: name.unwrap_or_else(|| "__ANON_STATE#".to_string()),
         default: None,
         per_var_type_constraint: param.type_constraint.clone(),
         where_constraint: param.where_constraint.as_deref().cloned(),
-        sigilless: param.sigilless,
+        // A bare `+` declares nothing.
+        sigilless: param.sigilless && name.is_some(),
+        name: name.unwrap_or_else(|| "__ANON_STATE#".to_string()),
         literal_value: param.literal_value.clone().map(Expr::Literal),
         param_trait: None,
         container_default: None,
@@ -948,7 +961,7 @@ fn general_var_name(param: &crate::ast::ParamDef) -> Option<String> {
     // An anonymous parameter (`[$a, $b]` is named `@`) declares nothing.
     let bare = name.trim_start_matches(['$', '@', '%', '&']);
     if bare.is_empty()
-        || name.starts_with("__")
+        || bare.starts_with("__")
         || !bare.starts_with(crate::parser::helpers::is_raku_identifier_start)
     {
         return None;
