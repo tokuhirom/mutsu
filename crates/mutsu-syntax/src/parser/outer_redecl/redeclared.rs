@@ -419,7 +419,11 @@ impl Ctx {
             if self.found.is_none() && earlier.is_some_and(|earlier| earlier != now) {
                 let at = Some(place + symbol.len() as u32);
                 let line = self.line_of(at);
-                self.found = Some(ScopeDiagnostic::RedeclaredSymbol(symbol.to_string(), line, at));
+                self.found = Some(ScopeDiagnostic::RedeclaredSymbol(
+                    symbol.to_string(),
+                    line,
+                    at,
+                ));
             }
         }
     }
