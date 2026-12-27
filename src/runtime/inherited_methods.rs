@@ -21,7 +21,35 @@ impl Interpreter {
             return Some(Ok(Value::FALSE));
         }
         if !crate::runtime::types::value_is_defined(target) {
-            return None;
+            // `Cool.Version` is `Version.new(self.Str)`.
+            if method != "Version" || !args.is_empty() {
+                return None;
+            }
+            let ValueView::Package(name) = target.view() else {
+                return None;
+            };
+            let owners = self.classhow_mro_unhidden_names(target);
+            if !owners.iter().any(|owner| owner == "Cool") {
+                return None;
+            }
+            return Some(
+                self.warn_type_object_string_context(&name.resolve(), false)
+                    .map(|_| Value::version(Vec::new(), false, false)),
+            );
+        }
+        // Constructors ask nothing of the invocant but its type.
+        let constructs = match target.view() {
+            ValueView::Capture { .. } => method == "new",
+            ValueView::Instance { class_name, .. } => matches!(
+                (class_name.as_str(), method),
+                ("Instant", "from-posix") | ("X::AdHoc", "from-slurpy")
+            ),
+            _ => false,
+        };
+        if constructs {
+            let type_name = crate::value::what_type_name(target);
+            let type_object = Value::package(crate::symbol::Symbol::intern(&type_name));
+            return Some(self.call_method_with_values(type_object, method, args.to_vec()));
         }
         if args.is_empty() {
             match (method, target.view()) {
@@ -43,6 +71,16 @@ impl Interpreter {
                     .and_then(|int| match Self::unhandled_failure_error(&int) {
                         Ok(()) => Ok(make_order(crate::runtime::to_int(&int).cmp(&0))),
                         Err(err) => Err(err),
+                    }),
+            );
+        }
+        if method == "path" && args.is_empty() && owners.iter().any(|owner| owner == "Cool") {
+            self.check_deprecation_for_method("path", "Cool", "IO");
+            return Some(
+                self.call_method_with_values(target.clone(), "Str", Vec::new())
+                    .and_then(|text| match text.to_string_value() {
+                        path if path.is_empty() => Err(super::io_env::empty_path_error()),
+                        path => Ok(self.make_io_path_instance(&path)),
                     }),
             );
         }
@@ -86,6 +124,7 @@ impl Interpreter {
         let is_numeric_method = matches!(
             method,
             "Int" | "UInt" | "Num" | "Rat" | "FatRat" | "Complex" | "Real" | "Numeric" | "chr"
+                | "roots" | "unpolar"
         ) || undefined_numeric::is_numeric_family(method);
         if !is_numeric_method {
             return None;

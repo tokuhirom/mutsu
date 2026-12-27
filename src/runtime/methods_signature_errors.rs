@@ -319,6 +319,14 @@ pub(crate) fn builtin_type_no_match(
     method_name: &str,
     args: &[Value],
 ) -> RuntimeError {
+    // The proto counts the arguments before any candidate is asked.
+    if let Some(refusal) = super::type_object_refusal::core_arity_refusal(
+        catalog_type_name(declared_class_name(type_name)),
+        method_name,
+        args,
+    ) {
+        return refusal;
+    }
     let call = crate::runtime::dispatch_proto_call::multi_call_profile(method_name, args);
     let profile = call
         .strip_prefix(method_name)
@@ -338,6 +346,14 @@ pub(crate) fn builtin_method_no_match(
     method_name: &str,
     args: &[Value],
 ) -> RuntimeError {
+    // The proto counts the arguments before any candidate is asked.
+    if let Some(refusal) = super::type_object_refusal::core_arity_refusal(
+        catalog_type_name(declared_class_name(&builtin_receiver_type_name(target))),
+        method_name,
+        args,
+    ) {
+        return refusal;
+    }
     let call = crate::runtime::dispatch_proto_call::multi_call_profile(method_name, args);
     let profile = call
         .strip_prefix(method_name)

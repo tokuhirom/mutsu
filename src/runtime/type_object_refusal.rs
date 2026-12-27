@@ -83,6 +83,103 @@ impl Interpreter {
     }
 }
 
+impl Interpreter {
+    /// The error of `method` called on `target` with `args` that a built-in
+    /// ancestor declares and that no signature of it takes: the number of the
+    /// arguments, the invocant's definedness, or the arguments' types. `None`
+    /// when no ancestor declares the method, and when a candidate would have
+    /// taken the call (then a row is missing here, which is no fault of the
+    /// caller's).
+    // Cost: O(m) hash probes, m = classes in the invocant's MRO, plus
+    // O(c * (s + a * t)), c = candidates, s = length of a signature, a =
+    // arguments, t = one type check; only on the way to an error.
+    pub(super) fn unbound_method_call(
+        &mut self,
+        target: &Value,
+        method: &str,
+        args: &[Value],
+    ) -> Option<RuntimeError> {
+        let owners = self.classhow_mro_unhidden_names(target);
+        let facts = owners
+            .iter()
+            .find_map(|owner| builtin_method_sigs::method_facts(owner, method))?;
+        if let Some(refusal) = arity_refusal(facts.signature, args) {
+            return Some(refusal);
+        }
+        let concrete = types::value_is_defined(target);
+        if facts.only {
+            let invocant = facts.signature.trim_start_matches('(').split(":D").next()?;
+            let wants_instance = facts.signature.split("$::").next()?.contains(":D");
+            return (wants_instance && !concrete && !is_accessor(facts.package, method)).then(|| {
+                let type_name = methods_signature_errors::builtin_receiver_type_name(target);
+                RuntimeError::parameter_invalid_concreteness(
+                    invocant, &type_name, method, "self", true, true,
+                )
+            });
+        }
+        let signatures = builtin_method_sigs::candidate_signatures(facts.package, method)?;
+        let bound = signatures
+            .iter()
+            .any(|signature| self.core_signature_binds(signature, target, args));
+        (!bound).then(|| methods_signature_errors::builtin_method_no_match(target, method, args))
+    }
+
+    /// Whether a call on `target` with `args` could bind the core `signature`;
+    /// a parameter whose type cannot be checked here takes everything.
+    // Cost: O(s + a * t), s = length of the signature (it is parsed), a =
+    // arguments, t = one type check.
+    fn core_signature_binds(&mut self, signature: &str, target: &Value, args: &[Value]) -> bool {
+        if arity_refusal(signature, args).is_some() {
+            return false;
+        }
+        let Some((params, _)) = builtin_method_sigs::signature_params(signature) else {
+            return true;
+        };
+        let (invocants, params): (Vec<_>, Vec<_>) =
+            params.into_iter().partition(|param| param.is_invocant);
+        let positional = params.iter().filter(|param| !param.named && !param.slurpy);
+        let given = args.iter().filter(|arg| !arg.is_string_pair_value());
+        std::iter::once(target)
+            .chain(given)
+            .zip(invocants.iter().chain(positional))
+            .all(|(value, param)| self.core_param_takes(param, value))
+    }
+
+    // Cost: O(n) for the type's name, plus one type check.
+    fn core_param_takes(&mut self, param: &crate::ast::ParamDef, value: &Value) -> bool {
+        if param.name.starts_with('&') && !self.type_matches_value("Callable", value) {
+            return false;
+        }
+        let Some(constraint) = param.type_constraint.as_deref() else {
+            return true;
+        };
+        let (name, defined) = match constraint.rsplit_once(':') {
+            Some((name, "D")) => (name, Some(true)),
+            Some((name, "U")) => (name, Some(false)),
+            _ => (constraint, None),
+        };
+        if defined.is_some_and(|wanted| wanted != types::value_is_defined(value)) {
+            return false;
+        }
+        // A coercion takes what its method makes of the value.
+        name.contains('(') || self.type_matches_value(name, value)
+    }
+}
+
+/// The error of a call of `method` on the core type `type_name` whose `args`
+/// are too many or too few for the method, or for the proto of a multi: they
+/// are counted before anything is said of the invocant.
+// Cost: O(a) hash probes, a = the ancestry length of `type_name`; then that of
+// `arity_refusal`.
+pub(crate) fn core_arity_refusal(
+    type_name: &str,
+    method: &str,
+    args: &[Value],
+) -> Option<RuntimeError> {
+    let facts = builtin_method_sigs::inherited_method_facts(type_name, method)?;
+    arity_refusal(facts.signature, args)
+}
+
 /// The error of a call that passes `args` to a method with `signature` when
 /// their number does not fit: it comes before the check of the invocant.
 // Cost: O(s + a), s = length of the signature (it is parsed), a = arguments.

@@ -138,8 +138,9 @@ impl Interpreter {
     /// native array retypes (see [`Self::retype_answer`]).
     // Cost: O(1), a name scan.
     fn retype_receiver(&self, code: &CompiledCode, name_idx: u32, arity: u32) -> Option<Value> {
-        if !crate::builtins::method_table::native_array_result::retypes(
+        if !crate::builtins::method_table::native_array_result::retypes_call(
             crate::vm::vm_value_helpers::const_str(code, name_idx),
+            arity as usize,
         ) {
             return None;
         }

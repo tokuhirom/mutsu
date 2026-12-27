@@ -625,7 +625,17 @@ impl Interpreter {
             {
                 payload
             } else if let Ok(v) = self.call_method_with_values(target.clone(), "Numeric", vec![]) {
-                v
+                // A `Duration` or an `Instant` is its own `.Numeric`: only its
+                // `Num` gets out of this dispatch.
+                if matches!(v.view(), ValueView::Instance { .. }) {
+                    match self.call_method_with_values(target, "Num", vec![]) {
+                        Ok(num) if !matches!(num.view(), ValueView::Instance { .. }) => num,
+                        Ok(_) => return None,
+                        Err(e) => return Some(Err(e)),
+                    }
+                } else {
+                    v
+                }
             } else if let Ok(v) = self.call_method_with_values(target, "Bridge", vec![]) {
                 v
             } else {

@@ -123,6 +123,15 @@ pub(crate) fn uniname(target: &Value, _args: &[Value]) -> Option<Result<Value, R
     }
     Some(match codepoint(target) {
         Some(cp) => crate::builtins::unicode::uniname_from_int(cp).map(Value::str),
+        // Past the last codepoint, whatever its size.
+        None if let ValueView::BigInt(n) = target.view() => {
+            let cp = if n.sign() == num_bigint::Sign::Minus {
+                -1
+            } else {
+                i64::MAX
+            };
+            crate::builtins::unicode::uniname_from_int(cp).map(Value::str)
+        }
         None => Ok(first_char(target).map_or(Value::NIL, |ch| {
             Value::str(crate::builtins::unicode::unicode_char_name(ch))
         })),

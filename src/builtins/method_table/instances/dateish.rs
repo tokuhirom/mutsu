@@ -10,7 +10,7 @@ use super::temporal::{sep_arg, with_attrs};
 use super::{Handler, MethodRow, RowFlags};
 use crate::builtins::methods_0arg::temporal;
 use crate::value::temporal_core::date_attrs;
-use crate::value::{AttrMap, RuntimeError, Value};
+use crate::value::{AttrMap, RuntimeError, Value, ValueView};
 
 macro_rules! calendar_rows {
     ($owner:literal) => {
@@ -21,6 +21,10 @@ macro_rules! calendar_rows {
             super::narrow_row!($owner, "daycount", 0, daycount_row),
             super::narrow_row!($owner, "days-in-month", 0, days_in_month_row),
             super::narrow_row!($owner, "days-in-year", 0, days_in_year_row),
+            MethodRow {
+                flags: RowFlags::TYPE_OBJECT_OK,
+                ..super::narrow_row!($owner, "days-in-year", 1, days_in_given_year_row)
+            },
             super::narrow_row!($owner, "is-leap-year", 0, is_leap_year_row),
             super::narrow_row!($owner, "week", 0, week_row),
             super::narrow_row!($owner, "week-number", 0, week_number_row),
@@ -91,12 +95,25 @@ pub(crate) fn days_in_month(attributes: &AttrMap) -> Value {
 /// `Dateish.days-in-year`.
 // Cost: O(a), a = attributes of the instance.
 pub(crate) fn days_in_year(attributes: &AttrMap) -> Value {
-    let (year, ..) = civil(attributes);
+    days_in(civil(attributes).0)
+}
+
+// Cost: O(1).
+fn days_in(year: i64) -> Value {
     Value::int(if temporal::is_leap_year(year) {
         366
     } else {
         365
     })
+}
+
+/// `Dateish.days-in-year($year)`, which asks nothing of the invocant.
+// Cost: O(1).
+fn days_in_given_year_row(_: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+    match args.first()?.deref_container().view() {
+        ValueView::Int(year) => Some(Ok(days_in(year))),
+        _ => None,
+    }
 }
 
 /// `Dateish.is-leap-year`.

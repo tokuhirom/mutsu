@@ -135,6 +135,13 @@ pub(crate) fn method_facts(type_name: &str, method: &str) -> Option<MethodFacts>
     methods_of(type_name)?.get(method)?.object
 }
 
+/// [`method_facts`] of the first type in `type_name`'s ancestry that declares
+/// `method`.
+// Cost: O(a) hash probes, a = the ancestry length of `type_name`.
+pub(crate) fn inherited_method_facts(type_name: &str, method: &str) -> Option<MethodFacts> {
+    find(type_name, method, |entry| entry.object.is_some())?.object
+}
+
 /// Whether `type_name` itself (no ancestor) declares `method` as a multi:
 /// `declares_multi_locally("Mu", "print")`.
 // Cost: O(1), two hash probes.
