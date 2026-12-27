@@ -57,6 +57,41 @@ pub(super) fn sub_index_arg(body: &CompiledCode, at: usize) -> Option<(SOp, SOp)
 }
 
 impl Interpreter {
+    /// The built-in routine the call at body op `at` of constant `name_idx`
+    /// is known to reach (`site_is_plain_builtin`), on the `n` arguments on
+    /// `stack`. `None` before it ran, with the stack as it was, for arguments
+    /// that are no plain values.
+    // Cost: O(n) beyond the routine.
+    pub(super) fn spec_call_builtin(
+        &mut self,
+        run: &SpecRun<'_>,
+        (at, name_idx): (u16, u32),
+        (stack, n): (&mut SpecStack, usize),
+        stores: &mut SpecStores,
+        effected: &mut bool,
+    ) -> Option<Step> {
+        use super::vm_plain_builtin_call::plain_builtin_takes;
+        let name = run.body.const_sym(name_idx);
+        if name == crate::sym!("defined") && n == 1 {
+            let answer = self.plain_defined(&stack.peek(0)?.deref_container())?;
+            stack.set_top(Value::truth(answer))?;
+            return Some(Step::Next);
+        }
+        if !plain_builtin_takes(name, stack.top(n)?) {
+            return None;
+        }
+        // The routine may do something (`srand`), so the body must not run
+        // again from its start.
+        if !*effected && !self.commit_spec_stores(run.body, run.receiver, stores) {
+            return None;
+        }
+        *effected = true;
+        self.sync_source_line(run.body, usize::from(at));
+        let done = crate::builtins::native_function(name, stack.top(n)?)?;
+        stack.pop_n(n)?;
+        self.spec_sub_done(done, stack)
+    }
+
     /// Run the compiled body of `cf`, called as `name`, on the `n` arguments
     /// on top of `stack`, and take them off. `None`: the call was not made,
     /// and nothing changed; the light call makes it.
