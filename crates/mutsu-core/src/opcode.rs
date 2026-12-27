@@ -6253,6 +6253,10 @@ pub enum OpCode {
     /// Stack: `[value] → []`. `name_idx` is the constant-pool index of the
     /// package's store key.
     PublishHidingConstant { name_idx: u32 },
+    /// Make the package symbol `name_idx` of a constant that aliases a
+    /// variable (`constant C = my $x = 5`) the container the constant's `slot`
+    /// was just bound to. Stack: `[] → []`.
+    BindPackageConstant { name_idx: u32, slot: u32 },
     /// Before an untyped `our @a = EXPR` or `our %h = EXPR` duplicates its
     /// initializer for the local slot and the package store. A `Seq` is taken
     /// over (consumed) into one that both stores can read. For `@`, a raw lazy

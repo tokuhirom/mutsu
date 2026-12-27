@@ -156,6 +156,7 @@ impl OpCode {
             | OpCode::RegisterVarExport { .. }
             | OpCode::PublishExportStashVar { .. }
             | OpCode::PublishHidingConstant { .. }
+            | OpCode::BindPackageConstant { .. }
             | OpCode::ShareLazyArrayInit { .. }
             | OpCode::SetCallerVar { .. }
             | OpCode::CallerVarCell { .. }

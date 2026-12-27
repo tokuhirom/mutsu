@@ -1111,6 +1111,7 @@ pub use mutsu_syntax::compile_session;
 mod assign_targets;
 #[doc(hidden)]
 pub mod const_fold;
+pub mod constant_container;
 mod container_identity;
 pub mod control_block;
 mod control_block_placeholder;

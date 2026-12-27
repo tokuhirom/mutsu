@@ -463,6 +463,11 @@ pub(crate) fn validate_sprintf_arg_types(fmt: &str, args: &[Value]) -> Result<()
             )));
             return Err(err);
         }
+        if spec == 's'
+            && let Some(arg) = args.get(effective_index)
+        {
+            super::utils::check_str_coercion_zero_denominator(arg)?;
+        }
         // A `Str` that is no number cannot feed a numeric directive: Rakudo
         // numifies it and, on failure, throws `BadType` with the directive's
         // base spelling (`%X` and `%i` report `%x` and `%d`).

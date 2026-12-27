@@ -51,4 +51,13 @@ module P {
 BEGIN is-deeply P::g(), [1], 'at BEGIN time';
 is-deeply P::g(), [1], 'and at run time';
 
+# One that aliases a variable is declared as a binding.
+module Q {
+    constant H = my $x = 5;
+    our sub h { H }
+    { constant H = my $y = 6; is H, 6, 'an aliasing constant in its block' }
+}
+is Q::h(), 5, 'a sub reads the aliasing one of its scope';
+is Q::H, 6, 'the package has the last one';
+
 done-testing;

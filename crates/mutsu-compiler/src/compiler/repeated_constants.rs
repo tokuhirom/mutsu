@@ -177,6 +177,13 @@ impl Compiler {
             marks.in_package_too = false;
         }
         self.compile_stmt_inner(&own);
+        self.publish_repeated_constant(name, sigil);
+    }
+
+    /// Store the constant `name`, just compiled as one of its scope, in the
+    /// package.
+    // Cost: O(|name|).
+    pub(super) fn publish_repeated_constant(&mut self, name: &str, sigil: Option<ConstantSigil>) {
         let storage = crate::term_names::decl_storage_name(name, sigil);
         if let Some(&slot) = self.local_map.get(&storage) {
             let key = self.qualify_our_storage_name(name, &storage);

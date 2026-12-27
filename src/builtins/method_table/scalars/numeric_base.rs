@@ -15,7 +15,7 @@
 use super::{Handler, MethodRow, RowFlags};
 use crate::builtins::methods_narg::allomorph::out_of_range_failure;
 use crate::builtins::methods_narg::base::{
-    BaseDigits, num_to_base, rat_base_repeating, rat_to_base, rat_to_base_wide,
+    BaseDigits, num_to_base, rat_base_repeating, rat_to_base, rational_to_base,
 };
 use crate::value::{ArrayKind, RuntimeError, Value, ValueView};
 
@@ -369,22 +369,13 @@ pub(crate) fn base_of(
             }
             return Some(Ok(Value::str(text)));
         }
-        ValueView::Rat(n, d) | ValueView::FatRat(n, d) => (n, d),
-        // Components past a machine word: exact digits through 128-bit
-        // arithmetic while both stay below 2**100 (past that, no answer here).
-        ValueView::BigRat(n, d) => {
-            use num_traits::ToPrimitive;
-            let limit = num_bigint::BigInt::from(1u8) << 100usize;
-            if n.magnitude() >= limit.magnitude() || d.magnitude() >= limit.magnitude() {
-                return None;
-            }
-            let (n, d) = (n.to_i128()?, d.to_i128()?);
+        ValueView::Rat(..) | ValueView::FatRat(..) | ValueView::BigRat(..) => {
             let radix = match radix_arg(radix) {
                 Ok(radix) => radix,
                 Err(failure) => return Some(Ok(failure)),
             };
-            let text = rat_to_base_wide(n, d, radix, mode.unwrap_or(BaseDigits::Auto));
-            return Some(Ok(Value::str(text)));
+            let text = rational_to_base(target, radix, mode.unwrap_or(BaseDigits::Auto))?;
+            return Some(text.map(Value::str));
         }
         ValueView::Num(f) if !f.is_finite() => {
             return Some(Err(RuntimeError::new(format!(
@@ -446,6 +437,13 @@ pub(crate) fn base_repeating_of(
         Ok(radix) => radix,
         Err(failure) => return Some(Ok(failure)),
     };
+    if num_traits::Zero::is_zero(&d) {
+        // Rakudo's `$!numerator.abs % $!denominator`.
+        return Some(Err(RuntimeError::numeric_divide_by_zero_full(
+            Some(Value::from_bigint(num_traits::Signed::abs(&n))),
+            Some("%"),
+        )));
+    }
     let (non_repeating, repeating) = rat_base_repeating(&n, &d, radix);
     Some(Ok(Value::array_with_kind(
         crate::gc::Gc::new(crate::value::ArrayData::new(vec![
