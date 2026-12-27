@@ -3748,6 +3748,11 @@ impl Interpreter {
                 *ip += 1;
             }
             // Cost: O(a + m), a = the class's attributes, m = its MRO length.
+            OpCode::ForAccessorItem(name_idx) => {
+                self.exec_for_accessor_item_op(code, *name_idx)?;
+                *ip += 1;
+            }
+            // Cost: O(a + m), a = the class's attributes, m = its MRO length.
             OpCode::AssignedAccessorContainer(name_idx) => {
                 self.exec_assigned_accessor_container_op(code, *name_idx);
                 *ip += 1;

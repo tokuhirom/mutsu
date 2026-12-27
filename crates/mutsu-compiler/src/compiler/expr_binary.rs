@@ -573,7 +573,7 @@ impl Compiler {
                         }))
                     }
                     Expr::Var(name) => Some(Box::new(crate::opcode::SmartMatchLhs::Var {
-                        name: name.clone(),
+                        name: self.slot_spelling(name).into_owned(),
                         slot: self.local_map.get(name.as_str()).copied(),
                         implicit_topic: false,
                         boxed_native: self.boxed_native_scalars.contains(name.as_str()),
