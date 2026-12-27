@@ -107,7 +107,11 @@ fn read(target: &Value, name: &str, args: &[Value]) -> Option<Result<Value, Runt
     let ValueView::RakuAst(node) = native.view() else {
         return None;
     };
-    crate::value::node_accessor_value(node, name).map(Ok)
+    let answer = crate::value::node_accessor_value(node, name)?;
+    if name == "resolution" && answer.is_nil() {
+        return Some(super::rakuast_lookup_values::resolution_of(&native));
+    }
+    Some(Ok(answer))
 }
 
 // Cost: O(d + f) plus evaluating the node, d = payload wrappers, f = fields of an `Import`.

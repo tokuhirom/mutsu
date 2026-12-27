@@ -89,14 +89,22 @@ impl Interpreter {
                 tree,
                 &|routine| self.unit_routine_imported(routine),
                 &|name| self.has_type_direct(name) || self.lexical_member_type(name).is_some(),
-                &|name| {
-                    self.scope_declares(name)
-                        || self.term_beside_lexical_package(Symbol::intern(name)).is_some()
-                        || (!name.starts_with(['$', '@', '%', '&'])
-                            && caller_terms
-                                .get_or_init(|| self.eval_caller_enum_value_names())
-                                .iter()
-                                .any(|term| term == name))
+                crate::rakuast::Outer {
+                    declares: &|name| {
+                        self.scope_declares(name)
+                            || self.term_beside_lexical_package(Symbol::intern(name)).is_some()
+                            || (!name.starts_with(['$', '@', '%', '&'])
+                                && caller_terms
+                                    .get_or_init(|| self.eval_caller_enum_value_names())
+                                    .iter()
+                                    .any(|term| term == name))
+                    },
+                    is_role: &|name| {
+                        self.types.is_role(name)
+                            || self
+                                .lexical_member_type(name)
+                                .is_some_and(|key| self.types.is_role(key.as_str()))
+                    },
                 },
             )
             .to_value()

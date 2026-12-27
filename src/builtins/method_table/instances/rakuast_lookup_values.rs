@@ -142,7 +142,7 @@ fn default_argument(item: &Value) -> Option<Value> {
 /// The resolution `target`'s lookup node carries, or the "not resolved" error
 /// rakudo raises for it, in which a type goes by its name.
 // Cost: O(f), f = fields of the node.
-fn resolution_of(target: &Value) -> Result<Value, RuntimeError> {
+pub(super) fn resolution_of(target: &Value) -> Result<Value, RuntimeError> {
     let ValueView::RakuAst(node) = target.view() else {
         return Err(RuntimeError::new("This element has not been resolved."));
     };

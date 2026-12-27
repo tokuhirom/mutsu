@@ -26,6 +26,15 @@ pub(super) fn is_marker(field: &RakuAstField) -> bool {
     field.name == Some(FIELD)
 }
 
+/// The hidden marker of a `Type(EXPR)` spelling.
+// Cost: O(1).
+pub(super) fn marker() -> RakuAstField {
+    RakuAstField {
+        name: Some(FIELD),
+        value: RakuAstFieldValue::Node(Item::TRUE),
+    }
+}
+
 /// `Num(EXPR)` -> the call on the type term; `None` when `name` is not a type
 /// name. `args` is absent for `Int()`.
 // Cost: O(k + n), k = length of `name`, n = size of the arguments.
@@ -66,10 +75,7 @@ pub(super) fn view_node(
             .fields
             .push(node_field(Some("args"), arg_list(names, args)?));
     }
-    call_term.fields.push(RakuAstField {
-        name: Some(FIELD),
-        value: RakuAstFieldValue::Node(Item::TRUE),
-    });
+    call_term.fields.push(marker());
     Ok(Some(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::ApplyPostfix,

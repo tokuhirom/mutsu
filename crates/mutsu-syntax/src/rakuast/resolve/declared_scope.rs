@@ -74,6 +74,21 @@ pub(super) fn value_of(name: &str, declaration: &Item) -> Option<Item> {
     declared_by(ENUM_VALUE, name, declaration)
 }
 
+/// The declaration of `name` as a member of the enum `declaration` makes in
+/// `scope`.
+// Cost: O(k), k = length of the names.
+fn enum_member(name: &str, declaration: &Item, scope: &str) -> Option<Item> {
+    Item::make_instance(
+        Symbol::intern(ENUM_VALUE),
+        vec![
+            ("lexical-name".to_string(), Item::str_from(name)),
+            (DECLARED_BY.to_string(), declaration.clone()),
+            ("name".to_string(), Item::str_from(name)),
+            ("scope".to_string(), Item::str_from(scope)),
+        ],
+    )
+}
+
 /// [`value_of`] for the type the `enum` or `subset` `held` declares in
 /// `package`: a subset is called by its full name, an enum is not.
 // Cost: O(k), k = length of the names.
@@ -148,9 +163,11 @@ pub(super) fn declare_enum_or_subset(child: &Item, held: &RakuAstNode, scopes: &
         };
         if let Some(name) = &name {
             let qualified = format!("{name}::{member}");
-            scopes.declare(qualified, resolved_constant(value.clone()));
+            scopes.declare(qualified, resolved_constant(value));
         }
-        scopes.declare(member, value);
+        if let Some(declaration) = enum_member(&member, child, &scope) {
+            scopes.declare(member, declaration);
+        }
     }
 }
 
