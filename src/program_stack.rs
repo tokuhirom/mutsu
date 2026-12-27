@@ -13,17 +13,17 @@ pub use crate::native_stack::LOGICAL_STACK_BYTES;
 /// worker may reach as well (ADR-17392), and with the deep-recursion guard
 /// (ADR-0100) armed for it. An inaccessible page lies below the stack.
 ///
-/// A build without the `native` feature, or not for Unix, does not switch
-/// stacks and runs `program` on a thread that has one of that size.
+/// A build without the `native` feature, not for Unix, or for Miri (where `psm`
+/// has no switch) runs `program` on a thread that has a stack of that size.
 // Cost: O(1) plus `program`; maps one stack, whose pages are taken on use.
 pub fn run(program: impl FnOnce() + Send + 'static) {
-    #[cfg(all(feature = "native", unix))]
+    #[cfg(all(feature = "native", unix, not(miri)))]
     switched::run(|| {
         crate::crash_report::note_program_stack(LOGICAL_STACK_BYTES);
         crate::arm_stack_guard(LOGICAL_STACK_BYTES);
         program();
     });
-    #[cfg(not(all(feature = "native", unix)))]
+    #[cfg(not(all(feature = "native", unix, not(miri))))]
     {
         let thread = std::thread::Builder::new()
             .name("mutsu-main".to_string())
@@ -45,7 +45,7 @@ pub fn run(program: impl FnOnce() + Send + 'static) {
     }
 }
 
-#[cfg(all(feature = "native", unix))]
+#[cfg(all(feature = "native", unix, not(miri)))]
 mod switched {
     use super::LOGICAL_STACK_BYTES;
     use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
