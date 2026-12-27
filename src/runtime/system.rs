@@ -514,13 +514,20 @@ impl Interpreter {
                 ) {
                     Ok(lowered) => lowered,
                     Err(refusal) => {
-                        self.validate_eval_source(&stmts).map_err(|err| {
-                            super::type_name_place::place_type_name(err, Some(src))
-                        })?;
-                        return Err(super::type_name_place::place_type_name(
-                            refusal.into(),
-                            Some(src),
-                        ));
+                        let place =
+                            |err| super::type_name_place::place_type_name(err, Some(src));
+                        let refusal = place(refusal.into());
+                        // An undeclared variable and the refusal are reported
+                        // in source order.
+                        if self.check_eval_undeclared_vars(&stmts).is_err() {
+                            return Err(self.undeclared_ahead_of_failure(
+                                refusal,
+                                src,
+                                |interp, stmts| interp.check_eval_undeclared_vars(stmts),
+                            ));
+                        }
+                        self.validate_eval_source(&stmts).map_err(place)?;
+                        return Err(refusal);
                     }
                 };
                 self.declare_unit_data(src, &mut stmts);
@@ -531,12 +538,15 @@ impl Interpreter {
                 // Do a partial parse to find any BEGIN phasers and execute them
                 // before returning the parse error.
                 let warnings = crate::parser::take_parse_warnings();
+                let parse_err = super::type_name_place::place_type_name(parse_err, Some(src));
+                let err = self.undeclared_ahead_of_failure(parse_err, src, |interp, stmts| {
+                    interp.check_eval_undeclared_vars(stmts)
+                });
                 let (partial_stmts, _) =
                     crate::parser::parse_program_partial_with_operators(src, op_names, caller_operators);
                 // The second parse finds what the first one found.
                 crate::parser::take_parse_warnings();
                 self.execute_begin_phasers(&partial_stmts, already_run_begins);
-                let err = super::type_name_place::place_type_name(parse_err, Some(src));
                 Err(super::unit_worries::join(err, warnings))
             }
         }

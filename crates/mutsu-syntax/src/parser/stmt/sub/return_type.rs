@@ -84,6 +84,9 @@ fn move_smiley_after_parametrization(annotation: String) -> String {
 /// Parse a return type annotation (--> Type) and return both remainder and type name.
 pub fn parse_return_type_annotation(input: &str) -> PResult<'_, String> {
     let (rest, _) = ws(input)?;
+    if rest.starts_with([')', '{']) {
+        return Err(PError::malformed("return value", rest));
+    }
     if let Some((annotation, behind)) = crate::parser::heredoc_timing::pull_return_type(rest)? {
         let (_, annotation) = parse_return_type_annotation(annotation)?;
         return Ok((behind, annotation));
@@ -291,7 +294,8 @@ pub fn parse_routine_params(input: &str) -> PResult<'_, (Vec<ParamDef>, Option<S
     if start.starts_with('{') || crate::parser::primary::at_end_of_source(start) {
         return Err(no_block(start));
     }
-    let (rest, signature) = parse_param_list_with_return(input)?;
+    let (rest, signature) =
+        parse_param_list_with_return(input).map_err(|error| not_a_parameter(start, error))?;
     let (at, _) = ws(rest)?;
     if at.starts_with('{') {
         return Err(no_block(at));
@@ -300,6 +304,43 @@ pub fn parse_routine_params(input: &str) -> PResult<'_, (Vec<ParamDef>, Option<S
         return Ok((rest, signature));
     }
     Err(PError::malformed("parameter", at))
+}
+
+/// The error for the parameters at `start` of a routine that `error` found no
+/// parameter in: with none at all, rakudo looks for the block behind the name
+/// (`sub f(-> $x) { }`), and names a malformed one behind a `,` or a `;`.
+// Cost: O(n), n = length of the parameters ahead of the error.
+fn not_a_parameter(start: &str, error: PError) -> PError {
+    let before = error
+        .remaining_len
+        .filter(|_| !error.is_fatal() && error.typed_convention_message().is_none())
+        .and_then(|remaining| start.len().checked_sub(remaining))
+        .and_then(|at| start.get(..at));
+    let Some(before) = before else {
+        return error;
+    };
+    let text = before.trim_end();
+    if text.ends_with("-->") {
+        return PError::malformed("return value", &start[before.len()..]);
+    }
+    if text.ends_with([',', ';']) {
+        return PError::malformed("parameter", &start[text.len() - 1..]);
+    }
+    if !matches!(text, "" | "-") {
+        return error;
+    }
+    // The minus of `->` or `-$x` reads as the sign of a number.
+    let at = start.strip_prefix('-').unwrap_or(start);
+    PError::fatal_at(crate::parser::parse_result::MISSING_BLOCK.to_string(), at)
+}
+
+/// The parameter at `input`; an error that names no place is about it.
+// Cost: that of the parameter.
+fn parameter_at(input: &str) -> PResult<'_, ParamDef> {
+    parse_single_param(input).map_err(|mut error| {
+        error.remaining_len.get_or_insert(input.len());
+        error
+    })
 }
 
 pub fn parse_param_list_with_return_inner(
@@ -347,12 +388,12 @@ pub fn parse_param_list_with_return_inner(
             let (r, rt) = parse_final_return_type_annotation(stripped)?;
             return Ok((r, (params, Some(rt))));
         }
-        let (r, mut p) = parse_single_param(rest)?;
+        let (r, mut p) = parameter_at(rest)?;
         p.multi_invocant = multi_invocant;
         params.push(p);
         rest = r;
     } else {
-        let (r, mut p) = parse_single_param(rest)?;
+        let (r, mut p) = parameter_at(rest)?;
         p.multi_invocant = multi_invocant;
         params.push(p);
         rest = r;
@@ -369,7 +410,7 @@ pub fn parse_param_list_with_return_inner(
                 let (r, rt) = parse_final_return_type_annotation(stripped)?;
                 return Ok((r, (params, Some(rt))));
             }
-            let (r, mut p) = parse_single_param(r)?;
+            let (r, mut p) = parameter_at(r)?;
             p.multi_invocant = multi_invocant;
             params.push(p);
             rest = r;
@@ -406,7 +447,7 @@ pub fn parse_param_list_with_return_inner(
                 return Ok((r, (params, return_type)));
             }
             mark_params_as_invocant(&mut params);
-            let (r, p) = parse_single_param(r)?;
+            let (r, p) = parameter_at(r)?;
             params.push(p);
             rest = r;
             continue;
@@ -420,7 +461,7 @@ pub fn parse_param_list_with_return_inner(
                 let (r, rt) = parse_final_return_type_annotation(stripped)?;
                 return Ok((r, (params, Some(rt))));
             }
-            let (r, mut p) = parse_single_param(r)?;
+            let (r, mut p) = parameter_at(r)?;
             p.multi_invocant = multi_invocant;
             params.push(p);
             rest = r;
@@ -455,7 +496,7 @@ pub fn parse_param_list_with_return_inner(
             return_type = Some(rt);
             return Ok((r, (params, return_type)));
         }
-        let (r, mut p) = parse_single_param(r)?;
+        let (r, mut p) = parameter_at(r)?;
         p.multi_invocant = multi_invocant;
         params.push(p);
         rest = r;

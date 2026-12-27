@@ -62,6 +62,7 @@ mod placeholder;
 mod rebind;
 mod redeclared;
 mod redeclared_type;
+mod scope_place;
 mod visit;
 
 pub(in crate::parser) use equivalent_multis::EquivalentMulti;
@@ -98,6 +99,17 @@ struct Scope {
     /// The terms it declares for their package (`our \x`), which a type may
     /// share the name of.
     package_terms: HashSet<String>,
+    /// The constants it declares.
+    constant_terms: HashSet<String>,
+    /// The packages that are no types it declares, and the outermost ones of
+    /// the qualified names (`x` of `class x::y`).
+    packages: HashSet<String>,
+    /// Where the statement that holds the scope starts, and the first of its
+    /// own.
+    within: Option<u32>,
+    first_statement: Option<u32>,
+    /// Whether it goes on behind a `unit module A;`.
+    after_unit_package: bool,
     /// The packages it declares with `my`.
     own_packages: HashSet<String>,
     /// The numeric types, with their smileys, of the scalars it declares.
@@ -129,6 +141,11 @@ impl Scope {
     fn new(id: u64) -> Self {
         Scope {
             package_terms: HashSet::new(),
+            constant_terms: HashSet::new(),
+            packages: HashSet::new(),
+            within: None,
+            first_statement: None,
+            after_unit_package: false,
             id,
             declared: HashSet::new(),
             decl_lines: std::collections::HashMap::new(),

@@ -420,7 +420,8 @@ fn stmt_list_inner(
     if let Some(wrapped) = crate::parser::stmt::simple::statementlist_wrapper(input, suppressed) {
         return wrapped;
     }
-    let mut stmts = Vec::new();
+    let mut stmts =
+        crate::parser::unit_prefix::ParsedStatements::new(allow_mainline_capture && emit_setline);
     // The lexicals a slang's `statement` action merged into this scope
     // (ADR-21813 §2.3): compile-time lexicals of the whole block, so they
     // open the list (see `with_merged`).
@@ -472,7 +473,7 @@ fn stmt_list_inner(
                 trace::end_of_list(r);
             }
             refuse_second_handler(input, &stmts)?;
-            return Ok((r, with_merged(merged_lexicals, stmts)));
+            return Ok((r, with_merged(merged_lexicals, stmts.finish())));
         }
         // No statement starts with another bracket's closer.
         if r.starts_with([')', ']']) {
@@ -503,7 +504,7 @@ fn stmt_list_inner(
                 body.extend(tail_stmts);
             }
             stmts.push(main_sub);
-            return Ok((tail_rest, with_merged(merged_lexicals, stmts)));
+            return Ok((tail_rest, with_merged(merged_lexicals, stmts.finish())));
         }
         if allow_mainline_capture
             && let Some(after_multi) = keyword("multi", r)
@@ -688,7 +689,7 @@ fn stmt_list_inner(
                 }
                 None => decl,
             });
-            return Ok((tail_rest, with_merged(merged_lexicals, stmts)));
+            return Ok((tail_rest, with_merged(merged_lexicals, stmts.finish())));
         }
         // Emit source line info for deprecation tracking and error reporting.
         let line = crate::parser::primary::current_line_number(r);

@@ -145,6 +145,47 @@ impl Interpreter {
         Err(err)
     }
 
+    /// `failure`, which ended the parse of the unit `source`, or the variable
+    /// that `check` finds undeclared in the statements ahead of it: rakudo
+    /// judges a variable as it reads it (#25116).
+    // Cost: O(n + s), n = size of the statements, s = length of `source`.
+    pub(crate) fn undeclared_ahead_of_failure(
+        &self,
+        failure: RuntimeError,
+        source: &str,
+        check: impl Fn(&Self, &[Stmt]) -> Result<(), RuntimeError>,
+    ) -> RuntimeError {
+        let finished = crate::parser::unit_prefix::take();
+        let whole_unit = finished.whole_unit;
+        let Err(undeclared) = check(self, &finished.into_checked_form()) else {
+            return failure;
+        };
+        let undeclared = place_undeclared_variable(undeclared, Some(source));
+        let char_at = |err: &RuntimeError| {
+            err.parse_pos().or_else(|| {
+                let start = super::type_name_place::line_offset(source, err.line()?);
+                Some(source[..start].chars().count() + err.column()?.saturating_sub(1))
+            })
+        };
+        // rakudo reports most errors of the checks of a whole unit at its end,
+        // but a name declared twice and a stray `whenever` as it reads them. One
+        // at the start of the unit is about the whole of it.
+        let class = match failure.exception.as_deref().map(Value::view) {
+            Some(ValueView::Instance { class_name, .. }) => class_name.as_str(),
+            _ => "",
+        };
+        let at_once = !whole_unit
+            || matches!(class, "X::Redeclaration" | "X::Comp::WheneverOutOfScope");
+        let ahead = match (char_at(&failure), char_at(&undeclared)) {
+            (Some(failed), Some(used)) => {
+                failed < used && source.chars().take(failed).any(|c| !c.is_whitespace())
+            }
+            _ => whole_unit && failure.line() <= undeclared.line(),
+        };
+        let failed_first = at_once && ahead;
+        if failed_first { failure } else { undeclared }
+    }
+
     /// Reject a `:=` whose target is a lexical of the scope around the
     /// `EVAL` (`my $x; EVAL q[$x := 5]`), as rakudo does while compiling the
     /// `EVAL`: `X::Bind`, "Cannot use bind operator with this left-hand side".
