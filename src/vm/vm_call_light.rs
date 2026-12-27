@@ -1826,6 +1826,11 @@ impl Interpreter {
             ),
             _ => light_return_type_check(check_val, rt),
         };
+        // An object of a class that is an `Int` unboxes too.
+        let passed = passed
+            || (matches!(check_val.view(), ValueView::Instance { .. })
+                && crate::native_types::is_native_array_element_type(rt)
+                && self.type_matches_value(rt, check_val));
         if !passed {
             // The SAME typed `X::TypeCheck::Return` the general return-value
             // path raises. A bare `RuntimeError` here was invisible to
@@ -1929,17 +1934,46 @@ pub(crate) fn light_arg_any_needs_lookup(val: &Value) -> bool {
         || val.is_vm_array()
 }
 
+/// Whether `val` is a value a routine of the native return type `kind` may
+/// answer: one of the boxed type the native one unboxes, and no type object
+/// (#24992). `None` when `kind` is no native type.
+// Cost: O(1), or one `isa` walk for an allomorph or a mixin.
+#[inline]
+pub(crate) fn native_return_admits(
+    val: &Value,
+    kind: crate::opcode::FastParamType,
+) -> Option<bool> {
+    use crate::opcode::FastParamType as T;
+    let boxed = match kind {
+        T::NativeInt | T::NativeIntSized => "Int",
+        T::NativeStr => "Str",
+        T::NativeNum => "Num",
+        _ => return None,
+    };
+    Some(match val.view() {
+        ValueView::Package(_) => false,
+        ValueView::Int(_) | ValueView::BigInt(_) | ValueView::Bool(_) => boxed == "Int",
+        ValueView::Str(_) => boxed == "Str",
+        ValueView::Num(_) => boxed == "Num",
+        ValueView::Instance { class_name, .. }
+            if crate::value::failure_class::is_failure_class(class_name) =>
+        {
+            true
+        }
+        _ => val.isa_check(boxed),
+    })
+}
+
 /// Return type check that handles type objects, Nil, and Failure passthrough.
 fn light_return_type_check(val: &Value, type_name: &str) -> bool {
     // Nil and Failure always pass return type checks
     if val.is_nil() {
         return true;
     }
-    // See the tagged form's identical native-return bypass just above.
-    if matches!(type_name, "int" | "str" | "num")
-        || crate::runtime::native_types::is_native_int_type(type_name)
+    if let Some(admitted) =
+        crate::opcode::FastParamType::of(type_name).and_then(|kind| native_return_admits(val, kind))
     {
-        return true;
+        return admitted;
     }
     if let ValueView::Instance { class_name, .. } = val.view()
         && crate::value::failure_class::is_failure_class(class_name)
@@ -1979,17 +2013,8 @@ pub(super) fn light_return_type_check_tagged(
     // refused with "expected Bool but got Bool (False)" (EEL's
     // `nullable`).
     let val = val.descalarize();
-    // A native `returns int`/`returns str`/`returns num` is not actually
-    // enforced by the general binder today (a `sub f() returns int {
-    // True }` returns the unconverted `Bool`, not an `Int`), so admitting
-    // these onto the light/positional-light return check must match that
-    // same no-op enforcement rather than inventing a stricter check the
-    // slow path never applied (#8686 Phase 0) -- unconditionally accept.
-    if matches!(
-        kind,
-        T::NativeInt | T::NativeIntSized | T::NativeStr | T::NativeNum
-    ) {
-        return true;
+    if let Some(admitted) = native_return_admits(val, kind) {
+        return admitted;
     }
     match val.view() {
         // A `Failure` passes any return type; any other instance satisfies

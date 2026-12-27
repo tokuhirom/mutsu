@@ -73,7 +73,6 @@ const RAKUDO_ONLY_TYPES: &[&str] = &[
     "JSONException",
     "MethodDispatcher",
     "MultiDispatcher",
-    "NumericStringyEnumeration",
     "Pod",
     "REPL",
     "Rakudo",

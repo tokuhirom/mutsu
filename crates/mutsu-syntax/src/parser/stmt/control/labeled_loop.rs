@@ -23,17 +23,11 @@ pub fn labeled_loop_stmt(input: &str) -> PResult<'_, Stmt> {
     }
     let (rest, _) = ws(rest)?;
 
-    // Record the label before its body is parsed, so a `next`/`last`/`redo
-    // <label>` inside the body recognises it. Only the loop/block forms below
-    // register — a label on any other statement cannot be the target of a
-    // loop control.
-    if rest.starts_with('{')
-        || ["for", "while", "until", "loop", "repeat", "do"]
-            .iter()
-            .any(|kw| keyword(kw, rest).is_some())
-    {
-        crate::parser::stmt::simple::register_loop_label(&label, input);
-    }
+    // Record the label before its statement is parsed, so a `next`/`last`/`redo
+    // <label>` inside the body recognises it. The label of any statement is a
+    // `Label` term from here on (`FOO.line`), and naming one that is no loop in
+    // a loop control is refused at run time.
+    crate::parser::stmt::simple::register_loop_label(&label, input);
 
     // Check which loop keyword follows
     // `LABEL: for ...` is the ordinary `for` statement with the label stamped

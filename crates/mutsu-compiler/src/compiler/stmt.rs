@@ -225,10 +225,10 @@ impl Compiler {
     }
 
     fn compile_assignment_rhs_for_target(&mut self, name: &str, expr: &Expr) {
-        // A native `str` read into a native int: a fresh int, nothing shared.
-        if self.native_str_to_int_coercion(name, expr) {
+        // A native value of another kind: a fresh value, nothing shared.
+        if let Some(coerce) = self.native_store_coercion(name, expr) {
             self.compile_expr(expr);
-            self.emit_native_str_to_int();
+            self.emit_native_coercion(coerce);
             return;
         }
         if self.try_emit_array_share(name, expr) {

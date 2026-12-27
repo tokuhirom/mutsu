@@ -179,6 +179,9 @@ role GLOBAL::NumericEnumeration {
 role GLOBAL::StringyEnumeration {
     multi method Str(::?CLASS:D:) { self.value }
 }
+role GLOBAL::NumericStringyEnumeration {
+    multi method Str(::?CLASS:D:) { self.key }
+}
 "#;
 
 /// `trait_mod:<does>` — CORE.setting's callable form of the `does` mixin

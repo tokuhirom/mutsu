@@ -659,7 +659,14 @@ impl Compiler {
 
         // Whether the Pair's value is the container `right` names. Not when the
         // reader of the Pair copies the value (`copied_pairs`).
-        let takes_container = matches!(op, TokenKind::FatArrow) && !self.copied_pairs;
+        // An operator call passes a native variable by its value (`7 => $int`);
+        // an identifier key makes a Pair term, which refers to it.
+        let passes_native = !mint_named_pair
+            && !Self::is_literal_angle_key(left)
+            && self.stored_native_kind(right).is_some();
+        let takes_container = matches!(op, TokenKind::FatArrow)
+            && !self.copied_pairs
+            && (!passes_native || matches!(right, Expr::Grouped(_)));
         // `key => ($x)` is `key => $x`.
         let right = if takes_container {
             Self::ungrouped_variable(right)

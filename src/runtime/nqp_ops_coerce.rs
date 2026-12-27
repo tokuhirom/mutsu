@@ -183,8 +183,14 @@ impl Interpreter {
                     match crate::value::str_numeric::parse_raku_str_to_numeric(text) {
                         Some(n) => Value::num(n.to_f64()),
                         None => {
+                            let digits = text.trim_start().trim_start_matches(['+', '-', '.']);
+                            let wrong = if digits.starts_with(|c: char| c.is_ascii_digit()) {
+                                "trailing characters"
+                            } else {
+                                "expecting a number"
+                            };
                             return Some(Err(RuntimeError::new(format!(
-                                "Can't convert '{text}' to num: expecting a number"
+                                "Can't convert '{text}' to num: {wrong}"
                             ))));
                         }
                     }

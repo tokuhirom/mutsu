@@ -614,6 +614,12 @@ impl Interpreter {
             .map(|((_, attr), arg)| (attr.clone(), arg.clone()))
             .collect();
         for (attr, arg) in role_default_exprs {
+            // A type parameter (`is default(T)`) is known from here on, and
+            // no longer in scope when the default is wanted.
+            let arg = match self.default_naming_a_type(&arg, &role_param_names, &role_arg_values) {
+                Some(value) => crate::opcode::DeclTraitArg::Literal(value),
+                None => arg,
+            };
             let mut registry = self.types.registry_mut();
             // A class shelled ahead of the program took the expression from
             // the role's shell. The role's declaration has since computed the

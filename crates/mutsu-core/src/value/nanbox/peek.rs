@@ -1211,7 +1211,13 @@ impl NanBox {
                     crate::value::EnumValue::Int(_) => DispatchShape::EnumNumeric,
                     crate::value::EnumValue::Str(_) => DispatchShape::EnumStringy,
                     // Any number answers a numeric enum's methods.
-                    value if value.marker_role() == Some("NumericEnumeration") => {
+                    // Allomorphs share its one method, `Str`.
+                    value
+                        if matches!(
+                            value.marker_role(),
+                            Some("NumericEnumeration" | "NumericStringyEnumeration")
+                        ) =>
+                    {
                         DispatchShape::EnumNumeric
                     }
                     crate::value::EnumValue::Generic(_) => DispatchShape::EnumGeneric,

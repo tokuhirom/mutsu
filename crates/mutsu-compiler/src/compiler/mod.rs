@@ -1216,7 +1216,7 @@ mod mixin_rhs;
 mod module_unit_sets;
 mod module_variable;
 mod native_args;
-mod native_str_coercion;
+mod native_store_coercion;
 mod native_views;
 mod nqp_atomic_forms;
 mod nqp_cond_forms;
@@ -5655,7 +5655,7 @@ impl Compiler {
 
     /// The native type of the argument `arg` when it is a native value.
     // Cost: O(n), n = operands of the expression.
-    fn native_arg_type<'a>(&'a self, arg: &'a Expr) -> Option<&'a str> {
+    pub(super) fn native_arg_type<'a>(&'a self, arg: &'a Expr) -> Option<&'a str> {
         self.declared_native_arg_type(arg)
             .or_else(|| self.native_arithmetic_arg_type(arg))
     }

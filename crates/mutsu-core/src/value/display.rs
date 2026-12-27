@@ -838,10 +838,9 @@ impl Value {
             // `Str enum` is the VALUE, not the key (`our Str enum S «:A<a>»;
             // ~S::A` is "a"). `.gist` keeps answering the key and has its own
             // path, so only string context changes here.
-            ValueView::Enum { key, value, .. } => match value {
-                crate::value::EnumValue::Str(s) => s.to_string(),
-                _ => key.resolve(),
-            },
+            ValueView::Enum { key, value, .. } => {
+                value.stringy_text().unwrap_or_else(|| key.resolve())
+            }
             ValueView::Package(s) => {
                 let resolved = s.resolve();
                 if let Some(renamed) = super::type_rename_display(&resolved) {
