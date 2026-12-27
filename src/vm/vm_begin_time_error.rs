@@ -28,7 +28,7 @@ impl Interpreter {
         }
         if let Some(early) = &self.control.early_routine_use {
             let callee = undeclared_callee(&inner);
-            let early_error = early.error();
+            let early_error = early.error(None);
             if callee.as_deref() == Some(early.name.as_str())
                 || early.as_value && inner.message == early_error.message
             {

@@ -308,6 +308,7 @@ mod trait_order;
 mod type_arg_decl;
 mod type_args;
 mod type_build;
+pub use type_build::string_literal_value;
 pub mod type_call;
 mod type_capture_indirect;
 mod type_ctor;

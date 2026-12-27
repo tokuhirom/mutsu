@@ -88,6 +88,9 @@ pub(crate) struct AsyncState {
     /// infinite synchronous body (`supply { loop { emit(...) } }`) can be
     /// terminated by the consumer's `done` on emit-to-dead-consumer.
     pub(crate) supply_stream_consumers: Vec<crate::runtime::react_whenever::StreamConsumer>,
+    /// The supply block whose `whenever` died of a value streamed to it, for
+    /// the error that is on its way out (`RuntimeError::from_downstream_tap`).
+    pub(crate) failed_consumer_block: Option<u64>,
     /// Nesting depth of the running `react` drive loop. `> 0` while the event
     /// loop is polling subscriptions and dispatching `whenever`/`LAST`/`QUIT`
     /// callbacks. Used so a `whenever` that taps an on-demand supply from inside

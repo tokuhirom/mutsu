@@ -94,40 +94,6 @@ impl Interpreter {
                 Some(v) => Value::truth(v.truthy()),
                 None => Value::truth(attributes.contains_key("supplier_id")),
             }),
-            "encode" => {
-                let source_values = match attributes.get("values").map(Value::view) {
-                    Some(ValueView::Array(items, ..)) => items.to_vec(),
-                    _ => Vec::new(),
-                };
-                let emitted = self.step_fold("encode", args, source_values)?;
-
-                let mut new_attrs = HashMap::new();
-                new_attrs.insert("values".to_string(), Value::array(emitted));
-                new_attrs.insert("taps".to_string(), Value::array(Vec::new()));
-                new_attrs.insert(
-                    "live".to_string(),
-                    attributes.get("live").cloned().unwrap_or(Value::FALSE),
-                );
-                Ok(Value::make_instance(crate::sym!("Supply"), new_attrs))
-            }
-            "decode" => {
-                let source_values = match attributes.get("values").map(Value::view) {
-                    Some(ValueView::Array(items, ..)) => items.to_vec(),
-                    _ => Vec::new(),
-                };
-                // The partial-grapheme carry is the per-tap state
-                // machine's, folded over the chunks (#18579).
-                let emitted = self.step_fold("decode", args, source_values)?;
-
-                let mut new_attrs = HashMap::new();
-                new_attrs.insert("values".to_string(), Value::array(emitted));
-                new_attrs.insert("taps".to_string(), Value::array(Vec::new()));
-                new_attrs.insert(
-                    "live".to_string(),
-                    attributes.get("live").cloned().unwrap_or(Value::FALSE),
-                );
-                Ok(Value::make_instance(crate::sym!("Supply"), new_attrs))
-            }
             "native-descriptor" => {
                 // A Proc::Async output stream hands out the read end of a pipe
                 // its reader forwards the stream's bytes into; the promise is
@@ -381,47 +347,13 @@ impl Interpreter {
                 ) {
                     return Ok(live);
                 }
-                // A `.share`d source must stay one shared run: copying its
-                // block below would run it again per tap of the `do` supply.
-                if attributes.contains_key("shared_on_demand") {
-                    let attrs_map: ValueMap = attributes.into();
-                    return Ok(Self::make_on_demand_derived_supply(
-                        Value::make_instance(crate::sym!("Supply"), attrs_map),
-                        crate::runtime::native_methods::TransformMode::Do,
-                        callback,
-                    ));
-                }
-                let live = attributes.get("live").cloned().unwrap_or(Value::FALSE);
-                let mut new_attrs = HashMap::new();
-                if let Some(on_demand_cb) = attributes.get("on_demand_callback").cloned() {
-                    // An on-demand (`supply { ... }`) source has no materialized
-                    // `values` to copy — copying only `values` (empty) here and
-                    // dropping the callback made the derived Supply a permanent
-                    // dead end: nothing ever tapped it. Keep it on-demand instead;
-                    // the tap dispatch's on-demand branch re-runs the body and
-                    // fires the accumulated `do_callbacks` (below) per emitted
-                    // value generically, so this needs no other special-casing.
-                    new_attrs.insert("on_demand_callback".to_string(), on_demand_cb);
-                } else {
-                    let values = attributes
-                        .get("values")
-                        .cloned()
-                        .unwrap_or(Value::array(Vec::new()));
-                    new_attrs.insert("values".to_string(), values);
-                }
-                new_attrs.insert("taps".to_string(), Value::array(Vec::new()));
-                new_attrs.insert("live".to_string(), live);
-                // Accumulate do_callbacks chain
-                let mut do_cbs = if let Some(ValueView::Array(existing, ..)) =
-                    attributes.get("do_callbacks").map(Value::view)
-                {
-                    existing.to_vec()
-                } else {
-                    Vec::new()
-                };
-                do_cbs.push(callback);
-                new_attrs.insert("do_callbacks".to_string(), Value::array(do_cbs));
-                Ok(Value::make_instance(crate::sym!("Supply"), new_attrs))
+                // Any other source is tapped by each tap of the stage, so a
+                // callback that dies quits that tap.
+                Ok(Self::make_on_demand_derived_supply(
+                    Self::supply_from_attrs(attributes),
+                    crate::runtime::native_methods::TransformMode::Do,
+                    callback,
+                ))
             }
             "Promise" => {
                 let promise = self.new_bound_promise(crate::sym!("Promise"), None);
@@ -950,17 +882,12 @@ impl Interpreter {
                     batch_elems = Some(1);
                 }
 
-                // Over a live source the stage is a per-tap recipe
-                // (ADR-18443).
-                if Self::stage_is_live_recipe(attributes) {
-                    return Ok(Self::make_on_demand_buffer_supply(
-                        Self::supply_from_attrs(attributes),
-                        "batch",
-                        crate::runtime::native_methods::batch_stage_params(
-                            batch_elems,
-                            batch_seconds,
-                        ),
-                    ));
+                // Over a live or on-demand source the stage is a per-tap
+                // recipe (ADR-18443).
+                let params =
+                    crate::runtime::native_methods::batch_stage_params(batch_elems, batch_seconds);
+                if let Some(stage) = Self::stage_per_tap(attributes, "batch", params) {
+                    return Ok(stage);
                 }
                 // For supplier-backed (live) supplies, set up a batch tap chain
                 if let Some(ValueView::Int(source_supplier_id)) =
@@ -1025,12 +952,8 @@ impl Interpreter {
                 // source keeps the existing marker-forwarding path below.
                 // Over a live source the stage is a per-tap recipe
                 // (ADR-18443).
-                if Self::stage_is_live_recipe(attributes) {
-                    return Ok(Self::make_on_demand_buffer_supply(
-                        Self::supply_from_attrs(attributes),
-                        "words",
-                        Value::NIL,
-                    ));
+                if let Some(stage) = Self::stage_per_tap(attributes, "words", Value::NIL) {
+                    return Ok(stage);
                 }
                 if let Some(source_sid) =
                     crate::runtime::native_methods::supplier_id_from_attrs(attributes)

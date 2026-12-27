@@ -360,11 +360,11 @@ fn channel_closed(_: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> 
     Some(Ok(Value::promise(channel(t)?.closed_promise())))
 }
 
-/// `Channel.elems`: a channel has no element count (Rakudo's message).
+/// `Channel.elems`: a channel has no element count (Rakudo's `Failure`).
 // Cost: O(1).
 pub(crate) fn channel_elems(t: &Value, _: &[Value]) -> Answer {
     channel(t)?;
-    Some(Err(RuntimeError::new(
+    Some(Ok(RuntimeError::adhoc_failure(
         "Cannot determine number of elements on a Channel",
     )))
 }

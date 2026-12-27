@@ -587,6 +587,8 @@ pub(super) fn parse_prefix_unary_op(input: &str) -> Option<(PrefixUnaryOp, usize
             || matches!(c, '‘' | '‚' | '’' | '“' | '„' | '”' | '｢')
             || c == '/'
             || c == '*'
+            // A capture: `+\(1, 2)`.
+            || c == '\\'
             // A radix literal or a pair: `-:16<ff>`, `+:x` (#23182).
             || c == ':'
             || c == '\u{221E}'

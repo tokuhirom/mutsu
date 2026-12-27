@@ -19,6 +19,16 @@ use crate::value::{RuntimeError, Value, ValueView};
 /// membership (`my SetHash $s; $s<a> = True`).
 const MUTABLE_QUANT_HASHES: [&str; 3] = ["SetHash", "BagHash", "MixHash"];
 
+/// The container an element store made in a `$` variable.
+pub(super) struct Vivified {
+    /// The new container.
+    made: Value,
+    /// The type object the variable held.
+    before: Value,
+    /// The container of the variable, when the name is bound to another's.
+    cell: Option<Value>,
+}
+
 /// The method a type serves its own element stores with.
 // Cost: O(1).
 fn store_protocol(positional: bool) -> &'static str {
@@ -84,10 +94,10 @@ impl Interpreter {
         name_idx: u32,
         target_slot: Option<u32>,
         positional: bool,
-    ) -> Result<(), RuntimeError> {
+    ) -> Result<Option<Vivified>, RuntimeError> {
         let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         if name.starts_with(['@', '%']) {
-            return Ok(());
+            return Ok(None);
         }
         let index = self.stack.last().cloned();
         self.vivify_typed_scalar(code, name_idx, target_slot, positional, index.as_ref())
@@ -107,13 +117,14 @@ impl Interpreter {
         target_slot: Option<u32>,
         positional: bool,
         index: Option<&Value>,
-    ) -> Result<(), RuntimeError> {
+    ) -> Result<Option<Vivified>, RuntimeError> {
         let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         if name.starts_with(['@', '%', '&']) {
-            return Ok(());
+            return Ok(None);
         }
         let Some(type_name) = self.scalar_type_object_name(code, name_idx, target_slot) else {
-            return self.vivify_proxy_root(code, name_idx, target_slot, positional);
+            self.vivify_proxy_root(code, name_idx, target_slot, positional)?;
+            return Ok(None);
         };
         self.vivify_typed_scalar_cold(code, name_idx, target_slot, positional, index, &type_name)
     }
@@ -157,14 +168,14 @@ impl Interpreter {
         positional: bool,
         index: Option<&Value>,
         type_name: &str,
-    ) -> Result<(), RuntimeError> {
+    ) -> Result<Option<Vivified>, RuntimeError> {
         let name = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
         // Only an `Any` has elements to vivify.
         if type_name == "Mu" {
             return Err(mu_subscript_refusal(positional, index));
         }
         if self.subscript_store_is_its_own(type_name, positional) {
-            return Ok(());
+            return Ok(None);
         }
         if positional && let Some(index) = index {
             self.check_vivifying_index(index)?;
@@ -206,7 +217,13 @@ impl Interpreter {
                 && matches!(held.view(), ValueView::ContainerRef(cell)
                     if crate::value::lookup_cell_constraint_unless_trivial(&cell).is_some())
             {
-                return self.vivify_typed_cell(held, positional, None);
+                let before = held.deref_container();
+                self.vivify_typed_cell(held, positional, None)?;
+                return Ok(Some(Vivified {
+                    made: held.deref_container(),
+                    before,
+                    cell: Some(held.clone()),
+                }));
             }
             // A missing element (`$_[0] = 1 for $s<a b>`): the container is
             // made in the element, not in the variable bound to it.
@@ -223,20 +240,90 @@ impl Interpreter {
                 let element = Value::container_ref(cell);
                 self.set_env_with_main_alias(&name, element.clone());
                 self.write_local_slot_or_name(code, target_slot, &name, element);
-                return Ok(());
+                return Ok(None);
             }
         }
         let (container, own) = self.vivified_container(type_name, positional)?;
         if !typed && !own {
-            return Ok(());
+            return Ok(None);
         }
-        self.stack.push(container);
+        self.assign_scalar_by_name(code, name_idx, target_slot, container.clone())?;
+        Ok(Some(Vivified {
+            made: container,
+            before: Value::package(crate::symbol::Symbol::intern(type_name)),
+            cell: None,
+        }))
+    }
+
+    /// `$s = value` for the `$` variable or attribute named by `name_idx`.
+    // Cost: that of the assignment.
+    fn assign_scalar_by_name(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        target_slot: Option<u32>,
+        value: Value,
+    ) -> Result<(), RuntimeError> {
+        self.stack.push(value);
         match target_slot {
             Some(slot) => self.exec_assign_expr_local_op_inner(code, slot)?,
             None => self.exec_assign_expr_op(code, name_idx, false)?,
         }
         self.stack.pop();
         Ok(())
+    }
+
+    /// The `result` of an element store that made the container `vivified`:
+    /// rakudo assigns the container to the variable once the element is stored,
+    /// so a refused store (`my Array[Int] $a; $a[0] = "x"`) leaves the variable
+    /// undefined.
+    // Cost: O(1) for a store that succeeded or made no container; else one
+    // assignment.
+    pub(super) fn settle_vivified<T>(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        target_slot: Option<u32>,
+        vivified: Option<Vivified>,
+        result: Result<T, RuntimeError>,
+    ) -> Result<T, RuntimeError> {
+        let (Err(_), Some(vivified)) = (&result, vivified) else {
+            return result;
+        };
+        // An element stored before the refused one stays.
+        if !self.is_empty_container(&vivified.made) {
+            return result;
+        }
+        match &vivified.cell {
+            Some(cell) => {
+                if let ValueView::ContainerRef(cell) = cell.view() {
+                    Value::store_through_cell(&cell, &vivified.before);
+                }
+            }
+            None => {
+                let depth = self.stack.len();
+                let undone =
+                    self.assign_scalar_by_name(code, name_idx, target_slot, vivified.before);
+                self.stack.truncate(depth);
+                undone?;
+            }
+        }
+        result
+    }
+
+    /// Whether the Array or Hash `made`, or an object of a class that is one,
+    /// has no elements.
+    // Cost: O(p), p = the class's ancestors.
+    fn is_empty_container(&mut self, made: &Value) -> bool {
+        let storage = made.descalarize();
+        let storage = self
+            .hyper_container_elements(storage)
+            .unwrap_or_else(|| storage.clone());
+        match storage.view() {
+            ValueView::Array(items, _) => items.items().is_empty(),
+            ValueView::Hash(entries) => entries.map.is_empty(),
+            _ => false,
+        }
     }
 
     /// The receiver of `$s.push(1)` where `$s` holds the type object `target`:
@@ -324,6 +411,33 @@ impl Interpreter {
             self.vivify_typed_cell(&Value::container_ref(cell.clone()), positional, None)?;
         }
         Ok(token.hash_entry_terminal())
+    }
+
+    /// Gives the attribute behind `$obj.x` its type object `before` back after
+    /// a refused `$obj.x[0] = 1` that made a container for it, as
+    /// [`Self::settle_vivified`] does for a variable.
+    // Cost: one accessor call and one accessor assignment.
+    pub(crate) fn undo_accessor_vivification(
+        &mut self,
+        target: Value,
+        method: &str,
+        method_args: Vec<Value>,
+        before: Value,
+    ) -> Result<(), RuntimeError> {
+        let made = self
+            .try_compiled_method_or_interpret(target.clone(), method, method_args.clone())?
+            .into_deref();
+        if self.is_empty_container(&made) {
+            self.assign_method_lvalue_with_values(
+                None,
+                target,
+                method,
+                method_args,
+                before,
+                false,
+            )?;
+        }
+        Ok(())
     }
 
     /// The same for `$obj.x[0] = 1`, where the accessor of a scalar attribute

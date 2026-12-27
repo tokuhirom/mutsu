@@ -381,7 +381,22 @@ impl<'ast> Visit<'ast> for UnknownTraits<'_> {
         }
         match stmt {
             Stmt::SetLine(n, _) => self.line = *n,
-            Stmt::SubDecl { custom_traits, .. } => self.check_routine(custom_traits.iter().map(|(name, _)| name), "sub"),
+            Stmt::SubDecl { custom_traits, .. } => {
+                use crate::ast::method_sub_form::declarator_of_mark;
+                let declaring = match custom_traits
+                    .iter()
+                    .find_map(|(name, _)| declarator_of_mark(name))
+                {
+                    Some(crate::ast::RoutineDeclarator::Submethod) => "submethod",
+                    Some(_) => "method",
+                    None => "sub",
+                };
+                let written = custom_traits
+                    .iter()
+                    .map(|(name, _)| name)
+                    .filter(|name| declarator_of_mark(name).is_none());
+                self.check_routine(written, declaring);
+            }
             Stmt::TokenDecl { custom_traits, .. } | Stmt::RuleDecl { custom_traits, .. } => {
                 self.check_routine(custom_traits.iter().map(|(name, _)| name), "regex");
             }

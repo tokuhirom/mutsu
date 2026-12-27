@@ -182,16 +182,24 @@ impl Interpreter {
         // inserted. Every decline below happens before anything is written.
         let (old, new) = match data.map.get_mut(key) {
             Some(entry) => {
-                // A container, a bind token, a Proxy, a big Int, a Bool, a Num
-                // or a Str that steps by `.succ`: the generic op's.
-                let Some(old) = entry.as_int() else {
+                // An entry some Seq or loop shares is stepped in its cell.
+                let cell = super::vm_element_cell::lean_element_cell(entry);
+                // A typed cell, a bind token, a Proxy, a big Int, a Bool, a
+                // Num or a Str that steps by `.succ`: the generic op's.
+                let Some(old) = (match &cell {
+                    Some(cell) => cell.load().as_int(),
+                    None => entry.as_int(),
+                }) else {
                     return false;
                 };
                 let Some(new) = step(old) else {
                     return false;
                 };
                 // A plain `Int` is stored as is (`itemize_for_hash_element`).
-                *entry = Value::int(new);
+                match cell {
+                    Some(cell) => Value::store_through_cell(&cell, &Value::int(new)),
+                    None => *entry = Value::int(new),
+                }
                 (old, new)
             }
             None => {

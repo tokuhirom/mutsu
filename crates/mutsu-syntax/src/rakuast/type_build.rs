@@ -77,7 +77,7 @@ pub(super) fn plain_string_literal(t: &str) -> Option<&str> {
 /// ([`plain_string_literal`]), or any other `'…'` / `"…"` the parser reads as
 /// one constant string (escapes such as `'[\\'` or `"\{\n"`, no interpolation).
 // Cost: O(n), n = constraint spelling length.
-pub(super) fn string_literal_value(t: &str) -> Option<String> {
+pub fn string_literal_value(t: &str) -> Option<String> {
     if let Some(text) = plain_string_literal(t) {
         return Some(text.to_string());
     }

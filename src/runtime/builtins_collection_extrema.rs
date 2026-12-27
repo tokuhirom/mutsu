@@ -27,6 +27,11 @@ impl Interpreter {
             }
             ValueView::Routine { .. } => {
                 let (params, param_defs) = self.callable_signature(callable);
+                // A metaoperator (`&infix:<Rcmp>`) compares, though its
+                // signature is `|args`.
+                if param_defs.iter().any(crate::value::signature::is_capture_param) {
+                    return 2;
+                }
                 if !param_defs.is_empty() {
                     let positional_count = param_defs
                         .iter()
