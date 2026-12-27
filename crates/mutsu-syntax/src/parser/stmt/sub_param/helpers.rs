@@ -188,12 +188,7 @@ pub fn refuse_after_sub_signature(rest: &str) -> Result<(), PError> {
     if !trait_follows && !after.starts_with(['!', '?']) {
         return Ok(());
     }
-    Err(PError::raw_with_what(
-        "X::Syntax::Malformed: Malformed parameter".to_string(),
-        Some(rest.len()),
-        "X::Syntax::Malformed",
-        "parameter",
-    ))
+    Err(PError::malformed("parameter", rest))
 }
 
 /// A parameter's trait names and the arguments of the traits that take one.
