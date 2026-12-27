@@ -3,7 +3,7 @@ use Test;
 
 # A `CATCH` around the pull of a `gather` resumes the body where it died.
 
-plan 20;
+plan 23;
 
 {
     CATCH { default { .resume } }
@@ -68,3 +68,24 @@ is-deeply shadowed(), ([7], 7), 'the body sees what the handler stored';
 my $c = 3;
 throws-like { my @a = gather { die "x$c"; take $c } }, X::AdHoc, message => "x3",
     'throws-like around a gather';
+
+# The routine that has the handler calls the code that reads the gather: the
+# handler still sees the routine's own variables.
+{
+    my @log;
+    sub handled(&code) {
+        my $seen = 5;
+        CATCH { default { @log.push($seen); $seen++; .resume } }
+        code();
+        @log.push("end $seen");
+    }
+    my @a;
+    handled { my $seen = 1; @a = gather { die "o"; take $seen; die "p" } };
+    is-deeply @a, [1], 'resumed by the caller of the reader';
+    is-deeply @log, [5, 6, "end 7"], 'the handler reads and writes its own variables';
+
+    my $count = 0;
+    sub counted(&code) { CATCH { default { $count++; .resume } }; code() }
+    counted { @a = gather { die "o"; take $count; die "p"; take $count } };
+    is-deeply @a, [1, 2], 'the body sees what the handler wrote';
+}

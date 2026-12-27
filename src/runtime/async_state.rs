@@ -31,8 +31,10 @@ pub(crate) struct GatherPuller {
     pub(crate) upvalues: Option<Vec<Option<Value>>>,
     /// Its base on the shared slot stack.
     pub(crate) base: usize,
-    /// How many call frames there were.
+    /// How many call frames there were, at which level of nested runs: each
+    /// level counts its own.
     pub(crate) depth: usize,
+    pub(crate) level: usize,
     /// How many CATCH handlers were active when the pull began.
     pub(crate) catch_handlers: usize,
 }
