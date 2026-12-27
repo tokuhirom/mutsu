@@ -128,14 +128,91 @@ pub(crate) fn place_type_name(mut err: RuntimeError, source: Option<&str>) -> Ru
             let Some(infix) = text("infix") else {
                 return err;
             };
+            // `f .= new` is kept as an assignment.
+            if infix == "="
+                && let Some(end) = infix_after_name(&source[from..], ".=")
+                && infix_after_name(&source[from..], "=").is_none_or(|at| end < at)
+                && let Some(failure) =
+                    crate::parser::error_behind_unknown_name(source, from + end - ".=".len())
+            {
+                return failure.into();
+            }
             if let Some(at) = infix_after_name(&source[from..], &infix) {
                 place(&mut err, &exception, source, from + at);
+            }
+        }
+        Some("X::Bind::Rebind") => {
+            let Some(name) = text("target") else {
+                return err;
+            };
+            let bound = operators_behind_name(source, from, &name)
+                .into_iter()
+                .find(|&at| source[at..].starts_with(":="));
+            if let Some(bound) = bound {
+                let name_end = source[..bound].trim_end().len();
+                place(&mut err, &exception, source, name_end - name.len());
             }
         }
         Some("X::Comp::Group") => return place_declaration_type(err, &exception, source, from),
         _ => {}
     }
     err
+}
+
+/// `err`, a list of undeclared routines, as rakudo reports it when an operator
+/// follows one of the names (`f == 3`, `say f = 3`): its parser takes the name
+/// for a call and looks for an argument where the operator stands, so it stops
+/// there and lists nothing. Any other error is returned as it is.
+// Cost: O(u * s), u = the undeclared names, s = length of `source`.
+pub(crate) fn infix_behind_undeclared(err: RuntimeError, source: &str) -> RuntimeError {
+    let Some(exception) = err.exception.as_deref() else {
+        return err;
+    };
+    if class_of(exception).as_deref() != Some("X::Undeclared::Symbols") {
+        return err;
+    }
+    let Some(routines) = attribute(exception, "unk_routines") else {
+        return err;
+    };
+    let ValueView::Hash(routines) = routines.view() else {
+        return err;
+    };
+    let operators_behind = |(name, lines): (&String, &Value)| {
+        let line = match lines.view() {
+            ValueView::Array(lines, ..) => lines.first().and_then(Value::as_int).unwrap_or(0),
+            _ => lines.as_int().unwrap_or(0),
+        };
+        let from = usize::try_from(line).map_or(0, |line| line_offset(source, line));
+        operators_behind_name(source, from, name)
+    };
+    let first = routines.iter().flat_map(operators_behind).filter_map(|at| {
+        Some((at, crate::parser::error_behind_unknown_name(source, at)?))
+    });
+    first.min_by_key(|(at, _)| *at).map_or(err, |(_, failure)| failure.into())
+}
+
+/// Where the text behind the bare `name` and white space starts, for every
+/// use of `name` in `source` from byte `from` on. `constant name = 3` declares
+/// it, and a comment does not use it.
+// Cost: O(s + n * l), s = length of `source`, n = the places of `name`, l =
+// length of a line.
+fn operators_behind_name(source: &str, from: usize, name: &str) -> Vec<usize> {
+    let part_of_name = |c: char| c.is_alphanumeric() || "_-'$@%&.!:^*?\\".contains(c);
+    let is_use = |before: &str| {
+        let line = before.rsplit('\n').next().unwrap_or(before);
+        let statement = line.rsplit([';', '{', '}']).next().unwrap_or(line);
+        let declared = statement.split_whitespace().any(|word| word == "constant");
+        !declared && !line.contains("# ") && !before.ends_with(part_of_name)
+    };
+    source[from..]
+        .match_indices(name)
+        .filter(|(at, _)| is_use(&source[..from + at]))
+        .filter_map(|(at, _)| {
+            let after = &source[from + at + name.len()..];
+            let operator = after.trim_start();
+            (operator.len() < after.len()).then_some(source.len() - operator.len())
+        })
+        .collect()
 }
 
 /// The end of the first `infix` in `source` that follows a bare name (`say = 5`).

@@ -1126,13 +1126,14 @@ fn primary_term<'a>(input: &'a str, fresh: &mut bool) -> PResult<'a, Expr> {
         // `my @a = 1, , 2`) is rakudo's `X::Syntax::InfixInTermPosition` too,
         // not a generic "Confused". Nor does one begin with an `=`, so the
         // longest infix spelled there is the one to name.
-        for op in [
-            "===", "=:=", "=~=", "==>", "==", "=>", "=", ",", "..^", "..",
-        ] {
-            if let Some(after) = input.strip_prefix(op) {
-                best_error.offer(PError::infix_in_term_position(op, after), input_len);
-                break;
-            }
+        let operator = input
+            .starts_with("=>")
+            .then_some("=>")
+            .or_else(|| ident::infix_after_listop::infix_only(input))
+            .or_else(|| input.starts_with(',').then_some(","));
+        if let Some(op) = operator {
+            let after = &input[op.len()..];
+            best_error.offer(PError::infix_in_term_position(op, after), input_len);
         }
         // A slang's own `term` / `value` / `number` productions compete ahead of
         // the built-in ones (ADR-15762 §2.1).

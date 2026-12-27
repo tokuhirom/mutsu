@@ -961,7 +961,11 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
     }
 
     // Handle literal value parameters: multi sub foo(0), foo(-١), foo(Inf), foo("x")
-    if let Some((after_lit, v)) = super::helpers::parse_literal_param_value(rest) {
+    // `\c where { c == 2 }` declares a term its `where` reads. As an expression it
+    // would be read ahead of the declaration, and the outcome remembered.
+    if !rest.starts_with('\\')
+        && let Some((after_lit, v)) = super::helpers::parse_literal_param_value(rest)
+    {
         crate::parser::heredoc_timing::check_literal_parameter(rest, after_lit)?;
         // A literal written before a parameter is that parameter's value
         // constraint (`'multi' :$multiness!`, `42 $n`): rakudo makes it a
