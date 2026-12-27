@@ -222,6 +222,8 @@ impl Compiler {
     /// is native when the branch it takes is: one native branch is enough to
     /// call it so (a `multi sub` takes the value for a boxed one).
     // Cost: O(n), n = AST nodes of the argument.
+    // ast-walkers: allow -- follows the value of the argument into its
+    // branches only, not into the subexpressions.
     fn method_arg_type<'a>(&'a self, arg: &'a Expr) -> Option<&'a str> {
         match arg.peel_parens() {
             Expr::Ternary {
