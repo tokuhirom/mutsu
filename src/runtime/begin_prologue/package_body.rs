@@ -26,8 +26,10 @@ pub(super) fn split_unit_bodies(stmts: &mut Vec<Stmt>) {
     let mut split = Vec::with_capacity(stmts.len());
     for stmt in std::mem::take(stmts) {
         let can_split = match &stmt {
+            // A value-form `BEGIN` of the body runs with the declaration, which
+            // the prologue pass arranges on the whole body.
             Stmt::ClassDecl { body, .. } => !body.iter().any(|member| {
-                matches!(
+                super::nested::has_begin_value(member) || matches!(
                     member,
                     Stmt::VarDecl { .. }
                         | Stmt::ClassDecl { .. }

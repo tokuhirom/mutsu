@@ -7761,6 +7761,13 @@ pub enum ClassBodyOp {
         name: Symbol,
         args: Option<Vec<DeclTraitArg>>,
     },
+    /// The place of an `also is NAME`, which may be a trait of the user's.
+    AlsoIs {
+        name: Symbol,
+        /// It has an argument, so it is one of the declaration's
+        /// `custom_traits`: the header's come first, then those of the body.
+        has_argument: bool,
+    },
     /// A `sub` declaration. Runs like `Other` (via `chunk`), plus carries
     /// the fact that a successful registration also needs the
     /// `class_subs` tail-probe `run_class_body` performs after executing it.
@@ -7977,6 +7984,22 @@ impl<'a> crate::ast_visit::Visit<'a> for NestedHasDecls<'a, '_> {
 }
 
 fn classify_class_body_stmt(stmt: &Stmt, decl_line: Option<i64>) -> ClassBodyOp {
+    use crate::ast::routine_trait::{RoutineTrait, type_also_at};
+    match type_also_at(stmt) {
+        Some(RoutineTrait::Is { name, .. }) => {
+            return ClassBodyOp::AlsoIs {
+                name: Symbol::intern(name),
+                has_argument: true,
+            };
+        }
+        Some(RoutineTrait::Parent { name, .. }) => {
+            return ClassBodyOp::AlsoIs {
+                name: Symbol::intern(name),
+                has_argument: false,
+            };
+        }
+        _ => {}
+    }
     match stmt {
         Stmt::Phaser {
             kind: crate::ast::PhaserKind::Leave,
