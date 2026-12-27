@@ -19,11 +19,11 @@ pub fn parse_for_params(input: &str) -> PResult<'_, ForParams> {
         && ws(r).is_ok_and(|(r, _)| r.starts_with('{'))
     {
         validate_for_params(params, input)?;
-        return written;
+        return written.map(|(rest, params)| (rest, without_copy(params, input)));
     }
-    if let Some(general) = general_for_params(input) {
-        validate_for_params(&general.1, input)?;
-        return Ok(general);
+    if let Some((rest, general)) = general_for_params(input) {
+        validate_for_params(&general, input)?;
+        return Ok((rest, without_copy(general, input)));
     }
     // `for 1 -> $x 5 { }`, `for 1 -> $x`: no block follows. A reader that has
     // no parameters stops at the block.
@@ -37,6 +37,19 @@ pub fn parse_for_params(input: &str) -> PResult<'_, ForParams> {
             input, err,
         )),
     }
+}
+
+/// `params` as the block `input` starts with uses them: a parameter of a `<->`
+/// block writes to the element, also where it says `is copy` (#25020).
+// Cost: O(p), p = parameters.
+fn without_copy(mut params: ForParams, input: &str) -> ForParams {
+    if input.starts_with("<->") {
+        let (_, def, _, defs, _, _) = &mut params;
+        for def in def.iter_mut().chain(defs) {
+            def.traits.retain(|t| t != "copy");
+        }
+    }
+    params
 }
 
 /// [`crate::parser::stmt::sub::validate_pointy_params`] for what [`parse_for_params`] read.
@@ -564,6 +577,7 @@ fn parse_for_pointy_param(input: &str) -> PResult<'_, ParamDef> {
         let names = p.traits.iter().map(String::as_str);
         crate::parser::stmt::decl::warn_repeated_traits(names, input);
     }
+    crate::parser::decl_doc::attach_param(input, rest, &p);
     // Where the parameter was written (the parameter parser records it for
     // every other pointy block): `Signature` / `Parameter` ranges in `.AST`.
     if !p.spans.param.is_some() {

@@ -56,6 +56,15 @@ pub fn make_anon_method(
     ))
 }
 
+/// `literal` with the name its declarator wrote (`anon method m { }`).
+// Cost: O(n), n = length of the name.
+pub fn named_routine_literal(mut literal: Expr, name: Option<&str>) -> Expr {
+    if let (Expr::AnonSubParams { custom_traits, .. }, Some(name)) = (&mut literal, name) {
+        custom_traits.set_routine_name(crate::symbol::Symbol::intern(name));
+    }
+    literal
+}
+
 /// Whether `receiver` is the synthetic `self` a method literal carries for an
 /// invocant without a name. At most the declared type and default were folded
 /// into it (`method (Foo:D: $a)`).

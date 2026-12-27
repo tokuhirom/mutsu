@@ -221,7 +221,9 @@ pub(crate) use vm_mixin_type_new::MixinDefaultNewVerdict;
 pub(crate) use vm_routine_reference::RoutineReferences;
 pub(crate) use vm_upvalue_unit_memo::UnitReadMemo;
 pub(crate) use vm_var_assign_coerce::hash_initializer_has_nil;
-pub(crate) use vm_var_delete_ops::{delete_unnamed_array_slots, native_delete_refusal};
+pub(crate) use vm_var_delete_ops::{
+    delete_unnamed_array_slots, native_delete_refusal, refuse_list_removal,
+};
 mod vm_call_light_named_prologue;
 mod vm_call_light_nominal;
 mod vm_call_light_prologue;
@@ -525,6 +527,8 @@ mod vm_jit_loop_driver;
 mod vm_jit_native_int_step;
 #[cfg(feature = "jit")]
 mod vm_jit_range_scan;
+#[cfg(feature = "jit")]
+mod vm_jit_range_tier;
 #[cfg(feature = "jit")]
 mod vm_jit_scalar_row_arm;
 #[cfg(feature = "jit")]
@@ -982,6 +986,7 @@ mod vm_spec_stack;
 mod vm_spec_str_cmp;
 mod vm_spec_sub;
 mod vm_spec_sub_call;
+mod vm_spec_sub_default;
 mod vm_spec_sub_enter;
 mod vm_spec_sub_import;
 mod vm_spec_sub_named;
@@ -1055,7 +1060,7 @@ mod vm_var_get_ops;
 pub(crate) mod vm_var_index_ops;
 mod vm_var_index_tracking;
 pub(crate) mod vm_var_multidim_helpers;
-mod vm_var_multidim_ops;
+pub(crate) mod vm_var_multidim_ops;
 mod vm_var_multidim_typecheck;
 pub(crate) use vm_closure_light_def_bind::LightDefParam;
 pub(crate) use vm_scalar_incdec::IncDec;

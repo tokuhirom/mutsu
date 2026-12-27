@@ -1521,6 +1521,12 @@ impl Compiler {
         // closure's `&?BLOCK` (a loop inside `start { }` or a block) nor a
         // `CATCH` region in the body changes what it names (#20449). Nested
         // closures compile with their own compiler and keep their own.
+        let own_names = if is_statement_modifier && !Self::loop_body_is_sole_block(&loop_body) {
+            super::body_scans::own_level_names(&loop_body)
+        } else {
+            Default::default()
+        };
+        let around_names = std::mem::replace(&mut self.modified_statement_names, own_names);
         let block_magic_shadowed =
             block_callable_local.map(|slot| self.local_map.insert("&?BLOCK".to_string(), slot));
         if collect {
@@ -1553,6 +1559,7 @@ impl Compiler {
             self.compile_scope_restored_loop_body(&loop_body, body, is_statement_modifier);
             self.for_modifier_call = false;
         }
+        self.modified_statement_names = around_names;
         match block_magic_shadowed {
             Some(Some(previous)) => {
                 self.local_map.insert("&?BLOCK".to_string(), previous);

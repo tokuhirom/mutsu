@@ -1,9 +1,10 @@
 use super::super::super::expr::expression;
 use super::super::super::helpers::{skip_balanced_parens, ws, ws1};
 use super::super::super::parse_result::{PError, PResult, parse_char, take_while1};
-use super::super::{keyword, qualified_ident};
+use super::super::keyword;
 use super::enum_decl_traits::{parse_enum_trait_clauses, skip_trailing_enum_does_clause};
 use super::take_while_opt;
+use crate::ast::parsed::{ParsedExpr, WordItem};
 use crate::ast::{EnumVariantForm, Expr, Stmt};
 use crate::symbol::Symbol;
 
@@ -115,8 +116,10 @@ pub fn enum_decl(input: &str) -> PResult<'_, Stmt> {
         return parse_anon_enum_body(rest);
     }
     if let Some(r) = rest.strip_prefix("::") {
+        // `enum ::("Foo") <a b>` has a name, `enum :: (a => 1)` has none.
+        let named = r.starts_with('(');
         let (r, _) = ws(r)?;
-        if r.starts_with(['<', '(', '\u{ab}'])
+        if !named && r.starts_with(['<', '(', '\u{ab}'])
             || keyword("is", r).is_some()
             || keyword("does", r).is_some()
         {
@@ -141,8 +144,8 @@ fn parse_anon_enum_body(input: &str) -> PResult<'_, Stmt> {
         &mut spans.order,
     )?;
     let (rest, variants, variant_form) = if input.starts_with("<<") || input.starts_with('\u{ab}') {
-        let (rest, variants) = parse_double_angle_enum_variants(input)?;
-        (rest, variants, quote_words_form(input, rest))
+        let (rest, (variants, form)) = quote_words_body(input)?;
+        (rest, variants, form)
     } else if input.starts_with('<') {
         let (r, _) = parse_char(input, '<')?;
         let body_start = r;
@@ -202,6 +205,58 @@ fn parse_anon_enum_body(input: &str) -> PResult<'_, Stmt> {
             decl_id: crate::ast::next_class_decl_id(),
         },
     ))
+}
+
+/// The names an enum declares, with the values written for them.
+type Variants = Vec<(String, Option<Expr>)>;
+
+/// The `<< ... >>` or `« ... »` body of an enum: its variants and their form.
+///
+/// Such a body is an ordinary quote-words term, so a quoted word (`"b c"`) is
+/// one value and an interpolated one (`b$c`) is computed. The words the reader
+/// below takes literally are the plain ones only.
+// Cost: O(n), n = length of the body.
+fn quote_words_body(input: &str) -> PResult<'_, (Variants, EnumVariantForm)> {
+    let plain = parse_double_angle_enum_variants(input);
+    let is_plain = |(name, value): &(String, Option<Expr>)| {
+        value.is_some() || !name.contains(['"', '\'', '$', '@', '%', '&', '{', '\\'])
+    };
+    match plain {
+        Ok((rest, variants)) if variants.iter().all(is_plain) => {
+            return Ok((rest, (variants, quote_words_form(input, rest))));
+        }
+        _ => {}
+    }
+    let (rest, body) = crate::parser::primary::primary(input)?;
+    let variant = |word: &Expr| match word.peel_spelled() {
+        // A colonpair atom is itemized in the list.
+        Expr::MethodCall { target, args, .. } if args.is_empty() => {
+            enum_variant_from_expr(target.peel_spelled().clone())
+        }
+        word => enum_variant_from_expr(word.clone()),
+    };
+    let variants = match body.peel_spelled() {
+        Expr::Ast(node) => match node.as_ref() {
+            ParsedExpr::WordList(words) => words
+                .items
+                .iter()
+                .map(|item| match item {
+                    WordItem::Expr(word) => variant(word),
+                    WordItem::Atom { .. } => None,
+                })
+                .collect::<Option<Vec<_>>>(),
+            _ => None,
+        },
+        word => variant(word).map(|only| vec![only]),
+    };
+    match variants {
+        Some(variants) => Ok((rest, (variants, quote_words_form(input, rest)))),
+        None => {
+            register_dynamic_enum_values(&body);
+            let computed = vec![("__DYNAMIC__".to_string(), Some(body))];
+            Ok((rest, (computed, EnumVariantForm::Computed)))
+        }
+    }
 }
 
 /// Parse `<< ... >>` or `\u{ab} ... \u{bb}` enum variant list.
@@ -424,12 +479,37 @@ pub(in crate::parser::stmt) fn parse_enum_decl_body(input: &str, is_my: bool) ->
     parse_enum_decl_body_with_type(input, None, is_my)
 }
 
+/// Refuses `enum $foo <a b>`, given the declaration from its name on.
+// Cost: O(n), n = length of the name and the list.
+pub(super) fn refuse_variable_name(input: &str) -> Result<(), PError> {
+    let Some(name) = input.strip_prefix(['$', '@', '%', '&']) else {
+        return Ok(());
+    };
+    let Ok((rest, _)) = crate::parser::stmt::ident_pub(name) else {
+        return Ok(());
+    };
+    let after_list = |rest: &'_ str, close: char| rest.find(close).map(|end| end + 1);
+    let (body, _) = ws(rest)?;
+    let end = match body.chars().next() {
+        Some('<') => after_list(body, '>'),
+        Some('(') => after_list(body, ')'),
+        _ => None,
+    };
+    Err(super::refused_variable::refusal(
+        "X::Comp::NYI",
+        "Variable case of enums not yet implemented. Sorry.",
+        &[("feature", "Variable case of enums")],
+        end.map_or(rest, |end| &body[end..]),
+    ))
+}
+
 pub(super) fn parse_enum_decl_body_with_type(
     input: &str,
     base_type: Option<String>,
     is_my: bool,
 ) -> PResult<'_, Stmt> {
-    let (rest, name_str) = qualified_ident(input)?;
+    refuse_variable_name(input)?;
+    let (rest, name_str) = crate::parser::stmt::sub::declared_or_known_name(input)?;
     crate::parser::stmt::class::refuse_pseudo_package(&name_str, "enum name")?;
     let name = Symbol::intern(&name_str);
     let mut spans = Box::new(crate::ast::parsed::TypeDeclSpans {
@@ -468,8 +548,8 @@ pub(super) fn parse_enum_decl_body_with_type(
 
     // Enum variants in << >>, « », <> or ()
     let (rest, variants, variant_form) = if rest.starts_with("<<") || rest.starts_with('\u{ab}') {
-        let (after, variants) = parse_double_angle_enum_variants(rest)?;
-        (after, variants, quote_words_form(rest, after))
+        let (after, (variants, form)) = quote_words_body(rest)?;
+        (after, variants, form)
     } else if rest.starts_with('<') {
         let (r, _) = parse_char(rest, '<')?;
         let body_start = r;

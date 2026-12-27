@@ -927,15 +927,20 @@ pub(super) fn push_value_as_regex_pattern(value: &Value, out: &mut String) {
 /// Check if a value is a Hash and throw X::Syntax::Reserved if so.
 fn check_hash_in_regex(value: &Value) -> Result<(), RuntimeError> {
     if matches!(value.view(), ValueView::Hash(_)) {
-        let msg = "The use of hashes in regexes is reserved";
+        return Err(reserved_in_regex("The use of hashes in regexes is reserved"));
+    }
+    Ok(())
+}
+
+/// `X::Syntax::Reserved` with the message `msg`.
+// Cost: O(1).
+pub(super) fn reserved_in_regex(msg: &str) -> RuntimeError {
         let mut attrs = std::collections::HashMap::new();
         attrs.insert("message".to_string(), Value::str(msg.to_string()));
         let ex = Value::make_instance(crate::sym!("X::Syntax::Reserved"), attrs);
-        let mut err = RuntimeError::new(msg);
+        let mut err = RuntimeError::new(msg.to_string());
         err.exception = Some(Box::new(ex));
-        return Err(err);
-    }
-    Ok(())
+        err
 }
 
 pub(in crate::runtime) fn escape_regex_scalar_literal(input: &str) -> String {

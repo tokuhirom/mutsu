@@ -10,7 +10,8 @@ use crate::parser::helpers::{
 use crate::parser::parse_result::{PError, PResult, merge_expected_messages, parse_char};
 use crate::parser::primary::current_line_number;
 use crate::parser::primary::ident::anon_sub::{
-    make_anon_method, parse_anon_method_with_params, parse_anon_sub_with_params,
+    make_anon_method, named_routine_literal, parse_anon_method_with_params,
+    parse_anon_sub_with_params,
 };
 use crate::parser::primary::ident::bare_core_routine::{bare_routine_error, names_core_routine};
 use crate::parser::primary::ident::listop::{
@@ -29,8 +30,7 @@ use crate::parser::primary::ident::statement_terminator::restore_statement_termi
 use crate::parser::primary::ident::supply::supply_block;
 use crate::parser::primary::misc::{
     anon_class_expr, anon_class_expr_scoped, anon_grammar_expr, anon_role_expr,
-    anon_role_expr_scoped, mark_anon_package_decl, parse_block_body, parse_block_body_routine,
-    parse_tracked_block_body,
+    anon_role_expr_scoped, mark_anon_package_decl, parse_block_body_routine, parse_prefix_block,
 };
 use crate::parser::stmt::keyword;
 
@@ -951,7 +951,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         "try" if !rest.starts_with('(') => {
             let (r, _) = ws(rest)?;
             if r.starts_with('{') {
-                let (r, body) = parse_tracked_block_body(r)?;
+                let (r, body) = parse_prefix_block(r)?;
                 return Ok((r, Expr::Try { body, catch: None }));
             }
             // `try` accepts a statement. Keep `react` in statement position so
@@ -1040,7 +1040,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             let (r, _) = ws(rest)?;
             if r.starts_with('{') {
                 let opens = opens_statement(input);
-                let (r, body) = parse_block_body(r)?;
+                let (r, body) = parse_prefix_block(r)?;
                 let (r_ws, _) = ws(r)?;
                 // A `}` that ends its line ends the statement, so a loop
                 // keyword on a later line opens a new one; only the same-line
@@ -1411,15 +1411,13 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 // so strip it and let the nameless form below handle it
                 // (#8294).
                 let r = strip_null_decl_name_marker(r);
-                // `anon method NAME ...`: raku keeps the name on the routine,
-                // which a method literal has nowhere to carry, so it is read
-                // and dropped rather than left to fail the parse.
-                let r_after_name = crate::parser::parse_result::take_while1(r, |c: char| {
-                    c.is_alphanumeric() || c == '_' || c == '-'
-                })
-                .map(|(r, _name)| r)
-                .and_then(|r| ws(r).map(|(r, _)| r))
-                .unwrap_or(r);
+                // `anon method NAME ...`: the routine keeps the name, and no
+                // class gets a method.
+                let (r_after_name, name) =
+                    match crate::parser::primary::var::parse_ident_with_hyphens(r) {
+                        Ok((rest, name)) => (ws(rest)?.0, Some(name)),
+                        Err(_) => (r, None),
+                    };
                 if r_after_name.starts_with('(') {
                     let (r, params_body) = parse_anon_method_with_params(r_after_name, declarator)
                         .map_err(|err| PError {
@@ -1430,11 +1428,12 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                             remaining_len: err.remaining_len.or(Some(r_after_name.len())),
                             exception: err.exception,
                         })?;
-                    return Ok((r, params_body));
+                    return Ok((r, named_routine_literal(params_body, name)));
                 }
                 if r_after_name.starts_with('{') {
                     let (r, body) = parse_block_body_routine(r_after_name)?;
-                    return Ok((r, make_anon_method(body, declarator)));
+                    let literal = make_anon_method(body, declarator);
+                    return Ok((r, named_routine_literal(literal, name)));
                 }
             }
             // anon [Type] sub { ... } — anonymous sub with return type
@@ -1662,7 +1661,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         "gather" if !rest.starts_with('(') => {
             let (r, _) = ws(rest)?;
             if r.starts_with('{') {
-                let (r, body) = parse_block_body(r)?;
+                let (r, body) = parse_prefix_block(r)?;
                 return Ok((r, Expr::Gather(body)));
             }
             // A modified statement that does not end the enclosing statement:
@@ -1839,7 +1838,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         "start" if !rest.starts_with('(') => {
             let (r, _) = ws(rest)?;
             if r.starts_with('{') {
-                let (r, body) = parse_block_body(r)?;
+                let (r, body) = parse_prefix_block(r)?;
                 // A `start` block takes no signature, so a placeholder used
                 // directly in it can never be captured: rakudo rejects the
                 // program at compile time, in a routine body as much as in
@@ -2409,7 +2408,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             && !crate::parser::stmt::simple::is_user_declared_sub(&name)
             && !crate::parser::stmt::simple::is_imported_function(&name))
         && (name == "BEGIN" || !crate::parser::primary::misc::braces_are_hash_composer(r))
-        && let Ok((r2, block_body)) = parse_block_body(r)
+        && let Ok((r2, block_body)) = parse_prefix_block(r)
     {
         if name == "BEGIN" {
             return super::term_literals::begin_value(input, r2, block_body, false, |body| {
@@ -2537,7 +2536,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
     // `supply { ... }` expression: lower to `Supply.on-demand(-> $emitter { ... })`.
     if name == "supply"
         && r.starts_with('{')
-        && let Ok((r2, block_body)) = parse_block_body(r)
+        && let Ok((r2, block_body)) = parse_prefix_block(r)
     {
         return Ok((r2, supply_block(block_body)));
     }

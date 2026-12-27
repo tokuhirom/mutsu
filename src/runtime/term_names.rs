@@ -104,7 +104,10 @@ impl Interpreter {
             // `package_lexicals` once the block has exited.
             .or_else(|| self.package_chain_var_fallback(key_sym))
             // An `our`-scoped constant of a block that has since exited.
-            .or_else(|| self.get_our_var(key))
+            .or_else(|| {
+                let own = !self.lexicals.our_table().is_repeated_term(key_sym);
+                own.then(|| self.get_our_var(key)).flatten()
+            })
     }
 
     /// Whether any store [`Self::term_key_stores_lookup`] asks may hold the

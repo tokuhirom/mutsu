@@ -12,7 +12,7 @@ plan 9;
 enum A «:one(1) two three four»;
 is-deeply A.enums, Map.new((one => 1, two => 2, three => 3, four => 4)),
     'colonpair(paren) value then auto-incrementing bare words';
-is two.value, 2, 'bare word after a valued colonpair auto-increments';
+is A::two.value, 2, 'bare word after a valued colonpair auto-increments';
 
 enum B «:one(1)»;
 is-deeply B.enums, Map.new((:one(1))), 'single parenthesized colonpair';

@@ -77,6 +77,43 @@ pub(super) fn multidim_hash_values(owner: Option<&Value>, map: &ValueMap) -> Vec
     map.values().cloned().collect()
 }
 
+/// The elements of a list that is no array (a `Seq`, a `Slip`, a range, a
+/// buffer), as an array a further dimension can index. `None` for any other
+/// value, an array included.
+// Cost: O(n), n = the elements.
+pub(crate) fn list_as_level(value: &Value) -> Option<Value> {
+    if value.is_range() {
+        return Some(Value::array(crate::runtime::utils::value_to_list(value)));
+    }
+    match value.view() {
+        ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => {
+            Some(Value::array(items.to_vec()))
+        }
+        ValueView::Slip(items) => Some(Value::array(items.to_vec())),
+        ValueView::Instance { .. } => {
+            crate::runtime::Interpreter::buf_as_byte_items(value).map(Value::array)
+        }
+        _ => None,
+    }
+}
+
+/// Whether `value` is a list of one below a positional subscript: a defined
+/// value that is neither an array nor a list (`list_as_level`).
+// Cost: O(1), or that of `list_as_level` for an instance.
+pub(crate) fn is_list_of_one(value: &Value) -> bool {
+    is_core_scalar(value)
+        || matches!(
+            value.view(),
+            ValueView::Hash(..)
+                | ValueView::Pair(..)
+                | ValueView::ValuePair(..)
+                | ValueView::Set(..)
+                | ValueView::Bag(..)
+                | ValueView::Mix(..)
+        )
+        || (matches!(value.view(), ValueView::Instance { .. }) && list_as_level(value).is_none())
+}
+
 /// Whether `value` is a defined value of a core type that is no container.
 // Cost: O(1).
 pub(crate) fn is_core_scalar(value: &Value) -> bool {

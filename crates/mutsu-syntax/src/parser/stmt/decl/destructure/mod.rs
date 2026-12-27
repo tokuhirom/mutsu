@@ -5,7 +5,7 @@ use super::super::parse_statement_modifier;
 use super::super::{ident, keyword};
 use super::helpers::register_term_symbol_from_decl_name;
 use super::parse_decl_type_constraint;
-use super::refused_variable::{conflicting_type, refuse_listed_twigil};
+use super::refused_variable::{conflicting_type, refuse_listed_twigil, refuse_native_hash};
 use crate::ast::parsed::ParsedStmt;
 use crate::ast::{Expr, ParamDef, ParamTarget, Stmt};
 use crate::parser::stmt::sub::param_validate::refuse_optional_rw;
@@ -697,6 +697,12 @@ fn written_group<'a>(
                 err
             })?;
             refuse_listed_twigil(r, scope)?;
+            refuse_native_hash(
+                r,
+                per_var_type_constraint
+                    .as_deref()
+                    .or(type_constraint.as_deref()),
+            )?;
             let (r2, n) = match crate::parser::stmt::unnameable_variable(r) {
                 Some((after, name)) => (after, name.to_string()),
                 None => crate::parser::stmt::lexical_var_name(r)?,

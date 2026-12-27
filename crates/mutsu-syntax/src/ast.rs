@@ -4857,6 +4857,8 @@ pub struct AnonSubTraits(Option<Box<AnonSubExtras>>);
 pub struct AnonSubExtras {
     traits: Vec<AnonSubTrait>,
     doc: crate::decl_doc::DocSlot,
+    /// The name of an `anon method NAME`.
+    routine_name: Option<Symbol>,
 }
 
 /// One custom routine trait: its name and optional argument.
@@ -4872,6 +4874,19 @@ impl AnonSubTraits {
         self.0
             .as_deref_mut()
             .map_or(&mut [], |extras| &mut extras.traits)
+    }
+
+    /// The name a routine literal carries without installing it
+    /// (`anon method m { }`).
+    // Cost: O(1).
+    pub fn routine_name(&self) -> Option<Symbol> {
+        self.0.as_deref().and_then(|extras| extras.routine_name)
+    }
+
+    /// Record the name of an `anon method NAME`.
+    // Cost: O(1).
+    pub fn set_routine_name(&mut self, name: Symbol) {
+        self.0.get_or_insert_with(Box::default).routine_name = Some(name);
     }
 
     /// The declarator documentation the parser attached to this sub.
@@ -4890,7 +4905,7 @@ impl From<Vec<AnonSubTrait>> for AnonSubTraits {
         Self((!v.is_empty()).then(|| {
             Box::new(AnonSubExtras {
                 traits: v,
-                doc: Default::default(),
+                ..Default::default()
             })
         }))
     }

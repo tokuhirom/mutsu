@@ -356,6 +356,7 @@ impl Interpreter {
             // which one it runs in: nothing is known then.
             if let [scope] = self.eval_scope_names() {
                 compiler.seed_eval_nearest_code_vars(&scope.code_vars);
+                compiler.seed_outside_eval_names(&scope.names);
                 // A `\x` of the calling code is a variable, which a routine of
                 // the unit closes over.
                 let sigilless: Vec<String> = scope
