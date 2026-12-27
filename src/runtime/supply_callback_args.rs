@@ -16,7 +16,8 @@ use super::*;
 impl Interpreter {
     /// Call `func` with `args` — values emitted by a supply — bound
     /// positionally: a `Pair` among them is passed as a positional pair value
-    /// rather than siphoned off as a named argument.
+    /// rather than siphoned off as a named argument. The answer is the value of
+    /// the variable the callback ended with, not its container.
     // Cost: O(n), n = args.len() (plus the callee's own cost).
     pub(in crate::runtime) fn call_supply_callback(
         &mut self,
@@ -35,9 +36,12 @@ impl Interpreter {
                 .as_ref()
                 .is_some_and(|cc| !cc.is_supply_block_body && cc.supply_emitter_sym.is_none())
         {
-            return self.vm_call_on_value(func, emitted_args_positional(args), None);
+            return self
+                .vm_call_on_value(func, emitted_args_positional(args), None)
+                .map(|answer| answer.deref_container());
         }
         self.call_sub_value(func, emitted_args_positional(args))
+            .map(|answer| answer.deref_container())
     }
 
     /// [`Self::call_supply_callback`] for a tap: nobody takes the value of

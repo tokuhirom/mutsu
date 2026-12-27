@@ -289,131 +289,6 @@ impl Interpreter {
                 new_attrs.insert("live".to_string(), Value::FALSE);
                 Ok(Value::make_instance(crate::sym!("Supply"), new_attrs))
             }
-            "split" => {
-                let needle = crate::runtime::call_helpers::positional_value_required(&args, 0, "split requires a needle")?;
-                let limit = crate::runtime::call_helpers::positional_value(&args, 1);
-                let skip_empty = crate::runtime::call_helpers::named_bool(&args, "skip-empty");
-
-                let max_parts = match limit.map(Value::view) {
-                    None => None,
-                    Some(ValueView::Int(i)) => {
-                        if i <= 0 {
-                            return Ok(Value::make_instance(crate::sym!("Supply"), {
-                                let mut attrs = HashMap::new();
-                                attrs.insert("values".to_string(), Value::array(Vec::new()));
-                                attrs.insert("taps".to_string(), Value::array(Vec::new()));
-                                attrs.insert("live".to_string(), Value::FALSE);
-                                attrs
-                            }));
-                        }
-                        Some(i as usize)
-                    }
-                    Some(ValueView::Num(f)) if f.is_infinite() && f.is_sign_positive() => None,
-                    Some(ValueView::Num(f)) => {
-                        if f <= 0.0 {
-                            return Ok(Value::make_instance(crate::sym!("Supply"), {
-                                let mut attrs = HashMap::new();
-                                attrs.insert("values".to_string(), Value::array(Vec::new()));
-                                attrs.insert("taps".to_string(), Value::array(Vec::new()));
-                                attrs.insert("live".to_string(), Value::FALSE);
-                                attrs
-                            }));
-                        }
-                        Some(f as usize)
-                    }
-                    Some(ValueView::Str(s)) => {
-                        let t = s.trim();
-                        if t.eq_ignore_ascii_case("inf") {
-                            None
-                        } else if t.eq_ignore_ascii_case("-inf") {
-                            return Ok(Value::make_instance(crate::sym!("Supply"), {
-                                let mut attrs = HashMap::new();
-                                attrs.insert("values".to_string(), Value::array(Vec::new()));
-                                attrs.insert("taps".to_string(), Value::array(Vec::new()));
-                                attrs.insert("live".to_string(), Value::FALSE);
-                                attrs
-                            }));
-                        } else {
-                            match t.parse::<i64>() {
-                                Ok(n) if n > 0 => Some(n as usize),
-                                _ => {
-                                    return Ok(Value::make_instance(crate::sym!("Supply"), {
-                                        let mut attrs = HashMap::new();
-                                        attrs
-                                            .insert("values".to_string(), Value::array(Vec::new()));
-                                        attrs.insert("taps".to_string(), Value::array(Vec::new()));
-                                        attrs.insert("live".to_string(), Value::FALSE);
-                                        attrs
-                                    }));
-                                }
-                            }
-                        }
-                    }
-                    Some(_) => {
-                        let n = limit.unwrap().to_f64();
-                        if n <= 0.0 {
-                            return Ok(Value::make_instance(crate::sym!("Supply"), {
-                                let mut attrs = HashMap::new();
-                                attrs.insert("values".to_string(), Value::array(Vec::new()));
-                                attrs.insert("taps".to_string(), Value::array(Vec::new()));
-                                attrs.insert("live".to_string(), Value::FALSE);
-                                attrs
-                            }));
-                        }
-                        Some(n as usize)
-                    }
-                };
-
-                let source = match attributes.get("values").map(Value::view) {
-                    Some(ValueView::Array(items, ..)) => items
-                        .iter()
-                        .map(|v| v.to_string_value())
-                        .collect::<Vec<_>>()
-                        .join(""),
-                    _ => String::new(),
-                };
-
-                let mut parts: Vec<Value> = match needle.view() {
-                    ValueView::Regex(pat) => {
-                        let matches = self.regex_find_all(&pat, &source);
-                        if matches.is_empty() {
-                            vec![Value::str(source)]
-                        } else {
-                            let chars: Vec<char> = source.chars().collect();
-                            let mut out = Vec::new();
-                            let mut last_end = 0usize;
-                            for (start, end) in matches {
-                                let piece: String = chars[last_end..start].iter().collect();
-                                out.push(Value::str(piece));
-                                last_end = end;
-                            }
-                            let tail: String = chars[last_end..].iter().collect();
-                            out.push(Value::str(tail));
-                            out
-                        }
-                    }
-                    _ => {
-                        let sep = needle.to_string_value();
-                        source
-                            .split(&sep)
-                            .map(|s| Value::str(s.to_string()))
-                            .collect()
-                    }
-                };
-
-                if skip_empty {
-                    parts.retain(|v| !v.to_string_value().is_empty());
-                }
-                if let Some(limit) = max_parts {
-                    parts.truncate(limit);
-                }
-
-                let mut new_attrs = HashMap::new();
-                new_attrs.insert("values".to_string(), Value::array(parts));
-                new_attrs.insert("taps".to_string(), Value::array(Vec::new()));
-                new_attrs.insert("live".to_string(), Value::FALSE);
-                Ok(Value::make_instance(crate::sym!("Supply"), new_attrs))
-            }
             "reverse" => {
                 let values = match attributes.get("values").map(Value::view) {
                     Some(ValueView::Array(items, ..)) => {
@@ -1139,30 +1014,10 @@ impl Interpreter {
                 rotated.extend_from_slice(&source_values[..n]);
                 Ok(self.make_supply_from_values(rotated, attributes))
             }
-            "comb" => {
+            "comb" | "split" => {
                 let source_values = self.supply_get_values(attributes)?;
-                // Concatenate all source string values, then comb the whole thing.
-                // Supply.comb treats the stream as one logical string.
-                let joined: String = source_values
-                    .iter()
-                    .map(|v| v.to_string_value())
-                    .collect::<Vec<_>>()
-                    .join("");
-                let target = Value::str(joined);
-                // Supply.comb ignores the :match named option (always returns strings),
-                // matching Rakudo's behavior.
-                let positional_args: Vec<Value> = args
-                    .iter()
-                    .filter(|a| !matches!(a.view(), ValueView::Pair(k, _) if k == "match"))
-                    .cloned()
-                    .collect();
-                let result = self.call_method_with_values(target, "comb", positional_args)?;
-                let combed: Vec<Value> = match result.view() {
-                    ValueView::Array(items, ..) => items.iter().cloned().collect(),
-                    ValueView::Seq(items) => items.iter().cloned().collect(),
-                    _ => vec![result.clone()],
-                };
-                Ok(self.make_supply_from_values(combed, attributes))
+                let pieces = self.step_fold(method, args, source_values)?;
+                Ok(self.make_supply_from_values(pieces, attributes))
             }
             "words" => {
                 // Live (Supplier-backed) source: real pipeline stage, same
@@ -1440,9 +1295,7 @@ impl Interpreter {
                                                             .map(|v| v.clone().unwrap())
                                                             .collect();
                                                         if zip_tx
-                                                            .send(SupplyEvent::Emit(Value::array(
-                                                                tuple,
-                                                            )))
+                                                            .send(SupplyEvent::Emit(Value::array(tuple).item()))
                                                             .is_err()
                                                         {
                                                             return;
@@ -1564,7 +1417,7 @@ impl Interpreter {
                                 .into_iter()
                                 .map(|tuple| self.call_supply_callback(with.clone(), tuple))
                                 .collect::<Result<Vec<_>, _>>()?,
-                            None => tuples.into_iter().map(Value::array).collect(),
+                            None => tuples.into_iter().map(|t| Value::array(t).item()).collect(),
                         };
                         return Ok(self.make_supply_from_values(emitted, attributes));
                     }
@@ -1582,7 +1435,7 @@ impl Interpreter {
                             let combined = self.call_supply_callback(wf.clone(), tuple)?;
                             zipped.push(combined);
                         } else {
-                            zipped.push(Value::array(tuple));
+                            zipped.push(Value::array(tuple).item());
                         }
                     }
                     Ok(self.make_supply_from_values(zipped, attributes))
@@ -1672,7 +1525,7 @@ impl Interpreter {
                     None => self.supply_get_values(attributes)?,
                 };
                 for v in source_values {
-                    ch.send(v);
+                    ch.send(v.deitemize_element());
                 }
                 if let Some(supplier_id) = supplier_id_from_attrs(attributes) {
                     let (_, done, quit_reason) = supplier_status(supplier_id);
