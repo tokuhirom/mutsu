@@ -810,7 +810,7 @@ impl Compiler {
                 .placeholder_name_for(&source_name)
                 .unwrap_or(source_name);
             let source_slot = self.local_map.get(source_name.as_str()).copied();
-            let source_idx = self.code.add_constant(Value::str(source_name));
+            let source_idx = self.variable_name_constant(&source_name);
             if Self::for_iterable_is_reversed(iterable) {
                 self.code
                     .emit(OpCode::TagContainerRefReversed(source_idx, source_slot));
@@ -825,7 +825,7 @@ impl Compiler {
             && let Expr::Var(name) = iterable.peel_parens()
             && !self.rebound_scalars.keeps_binding(name)
         {
-            let name_idx = self.code.add_constant(Value::str(name.clone()));
+            let name_idx = self.variable_name_constant(name);
             let slot = self.local_map.get(name).copied();
             // The tag of `for @$l`: the elements belong to what `$l` holds.
             let tag_idx = self.code.add_constant(Value::str(format!("${name}")));
@@ -1485,7 +1485,7 @@ impl Compiler {
             // what it held mid-iteration.
             if let Some(name) = Self::collected_tail_container_name(&loop_body, param, params) {
                 let source_slot = self.local_map.get(name.as_str()).copied();
-                let name_idx = self.code.add_constant(Value::str(name));
+                let name_idx = self.variable_name_constant(&name);
                 self.code
                     .emit(OpCode::TagContainerRef(name_idx, source_slot));
             }

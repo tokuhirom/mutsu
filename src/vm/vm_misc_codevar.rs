@@ -543,7 +543,12 @@ impl Interpreter {
                 && Self::is_pseudo_package_name(first)
             {
                 let mut current = self.build_pseudo_stash(Some(code), first);
-                let mut found = true;
+                // The store holds an `our $x` under its bare name too, which
+                // `OUR::("x")` does not name (#24904).
+                let mut found = !matches!(
+                    crate::qualified::segments(Symbol::intern(&name)),
+                    [_, word] if self.names_our_scalar_only(first, word.as_str())
+                );
                 for part in parts {
                     let next = match current.view() {
                         // Unlike ordinary stash indexing, a symbolic name is
