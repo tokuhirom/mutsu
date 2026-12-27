@@ -860,16 +860,13 @@ impl Compiler {
                     self.emit_sink_pop_call(*name);
                 } else if let Expr::LvalueCall { form, .. } = expr {
                     self.emit_sink_pop_call(Symbol::intern(form.name()));
-                } else if let Expr::CallOn { target, .. } = expr {
-                    // `$c(args);` and `.(args);` call a code object: a Proxy
-                    // it answers is not FETCHed, and the value runs its user
-                    // `sink` (#17500). `$c(args);` sinks the value of a
-                    // variable the block hands back too (#24885); `.(args);`
-                    // and `$c() for LIST` do not.
-                    let reads_variable = !std::mem::take(&mut self.for_modifier_call)
-                        && !matches!(target.as_ref(), Expr::Var(name) if name == "_");
-                    self.code
-                        .emit(OpCode::SinkPopKeepProxy(true, true, reads_variable));
+                } else if matches!(expr, Expr::CallOn { target, .. }
+                    if matches!(target.as_ref(), Expr::Var(name) if name == "_"))
+                {
+                    // `.(args);` calls the topic: its Proxy result is not
+                    // FETCHed, and a fresh value it answers runs its user
+                    // `sink` (#17500).
+                    self.code.emit(OpCode::SinkPopKeepProxy(true, true));
                 } else if matches!(expr, Expr::MethodCall { .. }) {
                     // A sunk method call's Proxy is not FETCHed: a plain
                     // method already FETCHed what it returned, and an
@@ -878,7 +875,6 @@ impl Compiler {
                     self.code.emit(OpCode::SinkPopKeepProxy(
                         Self::stmt_value_may_user_sink(expr),
                         !Self::stmt_value_is_bare_container_read(expr),
-                        false,
                     ));
                 } else {
                     self.code.emit(OpCode::SinkPop(

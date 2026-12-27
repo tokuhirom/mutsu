@@ -9,9 +9,9 @@
 //! (`RoutineBodyFacts::result_is_decontainerized` and the traits), asked only
 //! once the value has a user `sink` to run.
 
-use crate::opcode::{CompiledCode, OpCode};
+use crate::opcode::CompiledCode;
 use crate::runtime::Interpreter;
-use crate::value::{Value, ValueView};
+use crate::value::ValueView;
 
 impl Interpreter {
     /// Whether the value on the stack top, the result of a statement call to
@@ -213,75 +213,6 @@ impl Interpreter {
         data.compiled_routine.is_none()
             && crate::runtime::utils::value_type_name(&callable) == "Block"
             && crate::ast::result_decont::block_result_is_container(&data.body)
-    }
-
-    /// The code object the call at `ip` is about to run, when the statement
-    /// drops what it answers.
-    // Cost: O(1).
-    #[inline]
-    pub(super) fn callee_of_sunk_call(
-        &self,
-        code: &CompiledCode,
-        ip: usize,
-        arity: u32,
-    ) -> Option<Value> {
-        if !matches!(
-            code.ops.get(ip + 1),
-            Some(OpCode::SinkPopKeepProxy(_, _, true))
-        ) {
-            return None;
-        }
-        let at = self.stack.len().checked_sub(arity as usize + 1)?;
-        self.stack.get(at).cloned()
-    }
-
-    /// [`Self::read_sunk_block_answer`] for `&name()` as a statement.
-    // Cost: O(1) unless the answer is a container; then one lookup of the code
-    // variable by name, plus `read_sunk_block_answer`.
-    pub(super) fn read_sunk_code_var_answer(
-        &mut self,
-        code: &CompiledCode,
-        ip: usize,
-        name_idx: u32,
-    ) {
-        if matches!(
-            code.ops.get(ip + 1),
-            Some(OpCode::SinkPopKeepProxy(_, _, true))
-        ) && self.stack.last().is_some_and(Value::is_container_ref)
-        {
-            let name = code.constants[name_idx as usize].to_string_value();
-            if let Some(callee) = self.code_variable_named(code, name_idx, &name) {
-                self.read_sunk_block_answer(&callee);
-            }
-        }
-    }
-
-    /// `$c()` as a statement sinks the value of a variable the block hands
-    /// back (#24885). An `is rw` / `is raw` routine and one that uses
-    /// `return-rw` answer the container itself, which is not sunk, and neither
-    /// is a readonly parameter a routine answers.
-    // Cost: O(1) unless the answer is a container; then O(n), n = size of the
-    // callee's body.
-    pub(super) fn read_sunk_block_answer(&mut self, callee: &Value) {
-        let Some(answer) = self.stack.last_mut() else {
-            return;
-        };
-        if !matches!(answer.view(), ValueView::ContainerRef(_)) {
-            return;
-        }
-        let callee = callee.deref_container();
-        if let ValueView::Sub(data) = callee.view()
-            && !data.is_rw
-            && !data.is_raw
-            && !crate::opcode::body_uses_return_rw(&data.body)
-            && (crate::runtime::utils::value_type_name(&callee) == "Block"
-                || crate::ast::result_decont::result_is_decontainerized(
-                    &data.param_defs,
-                    &data.body,
-                ))
-        {
-            *answer = answer.deref_container().deitemize_element();
-        }
     }
 }
 

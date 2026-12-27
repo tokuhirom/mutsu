@@ -5458,7 +5458,6 @@ impl Interpreter {
                 // (which the `CallFunc` arm above already handles).
                 // ADR-19820 §5: a closure called from a parkable frame may
                 // join the chain of frames a park saves.
-                let sunk_callee = self.callee_of_sunk_call(code, *ip, *arity);
                 self.arm_task_root_call(code);
                 let r = self.exec_call_on_value_op(
                     code,
@@ -5470,9 +5469,6 @@ impl Interpreter {
                 self.async_state.disarm_task_root_call();
                 if let Err(e) = r {
                     return Err(self.closure_call_failed(code, *ip, e));
-                }
-                if let Some(callee) = sunk_callee {
-                    self.read_sunk_block_answer(&callee);
                 }
                 *ip += 1;
             }
@@ -5510,7 +5506,6 @@ impl Interpreter {
                 if let Err(e) = r {
                     return Err(self.closure_call_failed(code, *ip, e));
                 }
-                self.read_sunk_code_var_answer(code, *ip, *name_idx);
                 *ip += 1;
             }
             // Cost: O(c) probe, c = enclosing `use`-blocks; on a hit O(a) plus the callee's

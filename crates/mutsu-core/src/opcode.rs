@@ -3453,12 +3453,11 @@ pub enum OpCode {
     /// resolved only once a value with a user `sink` is in hand. Otherwise as
     /// `SinkPop(false, true)`.
     SinkPopCall(u32),
-    /// [`OpCode::SinkPop`] for a statement that calls a code object
-    /// (`$c(args);`, `.(args);`, `.(Type) for @blocks`): a Proxy the call hands
-    /// back is not FETCHed (#17500), while a user `sink` method still runs. The
-    /// third field is true where the call that pushed the value replaces a
-    /// variable's container the block handed back by its value (#24885).
-    SinkPopKeepProxy(bool, bool, bool),
+    /// [`OpCode::SinkPop`] for a statement that calls the topic
+    /// (`.(args);`, `.(Type) for @blocks`): a Proxy the call hands back is
+    /// not FETCHed, as rakudo's method-form call on `$_` leaves it alone
+    /// (#17500), while a user `sink` method still runs.
+    SinkPopKeepProxy(bool, bool),
     /// Pop the value of an assignment used as a statement (`%h{$k} = ...;`,
     /// `@a[$i] = ...;`). Rakudo treats assignment statements as wanted, not
     /// sunk: an assigned unhandled Failure is stored, never thrown — except

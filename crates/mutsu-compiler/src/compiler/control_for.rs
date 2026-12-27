@@ -1490,10 +1490,7 @@ impl Compiler {
                     .emit(OpCode::TagContainerRef(name_idx, source_slot));
             }
         } else {
-            self.for_modifier_call = is_statement_modifier
-                && matches!(&loop_body[..], [Stmt::Expr(Expr::CallOn { .. })]);
             self.compile_scope_restored_loop_body(&loop_body, body, is_statement_modifier);
-            self.for_modifier_call = false;
         }
         match block_magic_shadowed {
             Some(Some(previous)) => {

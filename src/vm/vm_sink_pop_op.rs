@@ -34,7 +34,7 @@ impl Interpreter {
         // value that sinks to nothing.
         let (user_sink, may_explode_failure, sink_call) = match &code.ops[*ip] {
             OpCode::SinkPop(user_sink, may_explode_failure)
-            | OpCode::SinkPopKeepProxy(user_sink, may_explode_failure, _) => {
+            | OpCode::SinkPopKeepProxy(user_sink, may_explode_failure) => {
                 (*user_sink, *may_explode_failure, None)
             }
             OpCode::SinkPopCall(name_idx) => (
