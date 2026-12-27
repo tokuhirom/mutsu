@@ -430,7 +430,11 @@ impl Interpreter {
                 // runs it, where `to_str_context` would read the empty seed.
                 || v.seq_body_of().is_some_and(|body| body.awaits_vm_reify())
             {
-                let s = match self.joined_object_str(v) {
+                let text = match self.joined_object_str(&v) {
+                    Some(text) => text,
+                    None => self.call_method_with_values(v, "Str", vec![]),
+                };
+                let s = match text {
                     Ok(s) => s,
                     Err(e) => return Some(Err(e)),
                 };

@@ -40,20 +40,24 @@ impl Interpreter {
             })
     }
 
-    /// `object.Str` for an element of a list being joined.
+    /// `object.Str` for an element of a list being joined. `None`, with
+    /// nothing run, when the general method call must answer.
     // Cost: O(1) lookups, plus the call.
-    pub(crate) fn joined_object_str(&mut self, object: Value) -> Result<Value, RuntimeError> {
+    pub(crate) fn joined_object_str(
+        &mut self,
+        object: &Value,
+    ) -> Option<Result<Value, RuntimeError>> {
         let str_sym = crate::sym!("Str");
-        if let Some(result) = self.try_internal_method_plan_call(str_sym, &object) {
-            return result;
+        if let Some(result) = self.try_internal_method_plan_call(str_sym, object) {
+            return Some(result);
         }
-        if let ValueView::Instance { class_name, .. } = object.view()
-            && !self.types.find_method_on(class_name)
-            && !self.has_user_method(class_name.as_str(), "Str")
-            && let Some(result) = self.try_native_method(&object, str_sym, &[])
+        let ValueView::Instance { class_name, .. } = object.view() else {
+            return None;
+        };
+        if self.types.find_method_on(class_name) || self.has_user_method(class_name.as_str(), "Str")
         {
-            return result;
+            return None;
         }
-        self.call_method_with_values(object, "Str", vec![])
+        self.try_native_method(object, str_sym, &[])
     }
 }
