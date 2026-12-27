@@ -679,6 +679,15 @@ impl Interpreter {
             _ if let Some((left, right)) = storage_operands(left, right) => {
                 self.smart_match_inner(&left, &right, err)
             }
+            _ if right.is_range() && crate::vm::vm_range_accepts::is_placed_by_cmp(left, right) => {
+                match self.range_accepts_by_cmp(left, right) {
+                    Ok(inside) => inside,
+                    Err(e) => {
+                        err.get_or_insert(e);
+                        false
+                    }
+                }
+            }
             // An instance of a user subclass of a built-in type with a native
             // payload (`class Q is Range`, `class I is Int`) accepts through the
             // payload's `ACCEPTS`, which it inherits (#14015).
@@ -1708,8 +1717,6 @@ impl Interpreter {
             // `when $seen-connector` over type-object topics.
             (ValueView::Package(_), ValueView::Bool(b)) => b,
             // When LHS is a type object (Package), only match same type or type hierarchy
-            // `cmp` orders a type object too: it is inside `-Inf .. Inf`.
-            (ValueView::Package(_), _) if right.is_range() => Self::value_in_range(left, right),
             (ValueView::Package(_), _) => false,
             // When RHS is NaN, check if LHS is also NaN
             (_, ValueView::Num(b)) if b.is_nan() => Self::value_is_nan(left),
