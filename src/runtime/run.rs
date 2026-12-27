@@ -908,7 +908,7 @@ impl Interpreter {
                 post_declared?;
                 premature_term?;
                 if let Some(early) = early_routine {
-                    return Err(early.error());
+                    return Err(early.error(Some(&preprocessed)));
                 }
                 static_refuted?;
                 unresolved_packages?;
