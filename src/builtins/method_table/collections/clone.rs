@@ -98,12 +98,15 @@ pub(crate) fn container_clone(target: &Value) -> Option<Value> {
             // The clone gets containers of its own: a slot promoted to a
             // shared cell (a `for ... is rw` alias, a `:=` bind) must
             // not keep aliasing the source (`my @c = @a.clone; @c[0] = 9`
-            // leaves `@a` alone, as in rakudo).
-            data.rewrite_items_raw(|_, item| {
-                if item.is_container_ref() {
-                    *item = item.deref_container();
-                }
-            });
+            // leaves `@a` alone, as in rakudo). A `List` keeps the containers
+            // it was built of.
+            if !kind.is_immutable_list() {
+                data.rewrite_items_raw(|_, item| {
+                    if item.is_container_ref() {
+                        *item = item.deref_container();
+                    }
+                });
+            }
             if kind.is_shaped() || data.shape.is_some() {
                 fn clone_rows(v: &Value) -> Value {
                     match v.view() {
@@ -139,10 +142,25 @@ pub(crate) fn container_clone(target: &Value) -> Option<Value> {
         ValueView::Hash(map) => {
             let mut data = (**map).clone();
             data.composition = map.composition.copy_for_clone();
+            // Containers of its own, as for an array: an element that
+            // `$_++ for %h.values` or a `:=` promoted to a cell stays the
+            // source's. An immutable `Map` keeps what it holds.
+            if !data.bare_values && data.declared_type.as_deref() != Some("Map") {
+                data.storage_cells = false;
+                for value in data.map.values_mut() {
+                    if value.is_container_ref() {
+                        *value = value.deref_container();
+                    }
+                }
+            }
             Value::hash_with_data(Value::hash_arc(data))
         }
-        ValueView::Pair(key, value) => Value::pair(key.clone(), value.clone()),
-        ValueView::ValuePair(key, value) => Value::value_pair(key.clone(), value.clone()),
+        ValueView::Pair(key, value) => {
+            Value::pair(key.clone(), crate::value::container_for_copy(value))
+        }
+        ValueView::ValuePair(key, value) => {
+            Value::value_pair(key.clone(), crate::value::container_for_copy(value))
+        }
         ValueView::Set(data, mutable) => {
             Value::set_parts(crate::gc::Gc::new((**data).clone()), mutable)
         }
