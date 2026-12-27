@@ -564,7 +564,6 @@ pub fn restore_slang_state(
     stmt::simple::set_slang_modes(modes);
     stmt::simple::set_l10n_vocabulary(vocabulary);
 }
-pub(in crate::parser) use stmt::simple::installed_by;
 /// Re-exported crate-wide for the same twin: an imported `constant` may be a
 /// type alias, which only the runtime can tell (#11706).
 pub use stmt::simple::is_imported_value_term;
@@ -579,6 +578,7 @@ pub use stmt::simple::is_user_declared_enum_value;
 pub use stmt::simple::is_user_declared_type;
 pub use stmt::simple::module_declared_types;
 pub use stmt::simple::{DeclaredNameKind, declared_name_kind, term_keywords_shadowable};
+pub(in crate::parser) use stmt::simple::{InstalledName, exported_under, installed_by, of_package};
 
 /// Snapshot parse-time type facts that affect compiling a module's cached AST.
 /// The parser normally leaves these in its thread-local scope; precompilation

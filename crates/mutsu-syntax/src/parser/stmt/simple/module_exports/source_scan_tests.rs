@@ -129,6 +129,14 @@ fn scanners_agree_with_the_regexes_on_edge_spellings() {
 }
 
 #[test]
+fn a_longer_name_is_no_export_hook() {
+    for code in ["sub EXPORT-ALL { }", "my sub EXPORT'x { }"] {
+        assert!(!declares_export_sub(code), "{code:?}");
+    }
+    assert!(declares_export_sub("sub EXPORT-2 { }"));
+}
+
+#[test]
 fn an_export_hook_may_follow_another_statement_on_its_line() {
     for code in [
         "class C { }; sub EXPORT(|) { { a => 1 } }",
@@ -141,6 +149,7 @@ fn an_export_hook_may_follow_another_statement_on_its_line() {
         "class C { has $.a; sub EXPORT { } }",
         "    has $.a; sub EXPORT { }",
         "my $a; sub EXPORTS { }",
+        "my $a; sub EXPORT-ALL { }",
         "my $a; EXPORT();",
     ] {
         assert!(!declares_export_sub_mid_line(code), "{code:?}");
