@@ -103,6 +103,14 @@ impl Interpreter {
         {
             return None;
         }
+        // The one handler `reverse` runs for a list (`builtin_reverse`).
+        if name == crate::sym!("reverse") {
+            let args = std::slice::from_ref(target);
+            return target
+                .is_array_view_value()
+                .then(|| crate::builtins::native_function(name, args))??
+                .ok();
+        }
         let receiver = Receiver::of(target).filter(|r| !r.type_object)?;
         let row = method_table::resolve(receiver, name, 0)?;
         let entry = method_table::row(row);

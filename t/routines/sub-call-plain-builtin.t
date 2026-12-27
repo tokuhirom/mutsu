@@ -3,7 +3,7 @@
 # later or only in some scope, a wrap, and the arguments it is not made for.
 use Test;
 
-plan 24;
+plan 26;
 
 sub each-kind(*@v) { @v.map({ defined $_ }).join(' ') }
 for ^3 {
@@ -78,3 +78,8 @@ sub count-defined(@v) { my $n = 0; for @v -> $v { $n++ if defined $v }; $n }
 my $count = 0;
 $count += count-defined([1, Int, 'a', Any, Plain.new, Plain]) for ^300;
 is $count, 900, 'defined of the items of a loop';
+
+sub joined($sep, $a, $b) { join($sep, $a, $b) }
+joined('-', 1, 'a') for ^300;
+is joined('-', 1, 'a') ~ joined(0, 1.5, True), '1-a1.50True', 'join of plain values';
+is joined('-', [1, 2], (3, 4)), '1 2-3 4', 'and of lists';
