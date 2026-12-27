@@ -9,17 +9,6 @@ use super::regex_parse::*;
 use super::regex_parser::RegexParser;
 
 impl RegexParser<'_> {
-    pub fn regex_alternation_separator(out: &str) -> Option<&'static str> {
-        let trimmed = out.trim_end_matches(char::is_whitespace);
-        if trimmed.ends_with("||") {
-            Some("||")
-        } else if trimmed.ends_with('|') {
-            Some("|")
-        } else {
-            None
-        }
-    }
-
     pub fn push_regex_interpolated_alternation(out: &mut String, alts: &[String]) {
         // An empty list is an alternation with no branches: it never
         // matches (an empty `[]` group would be a null regex). Grouped so a
@@ -32,8 +21,11 @@ impl RegexParser<'_> {
             out.push_str(&alts[0]);
             return;
         }
-        if let Some(separator) = Self::regex_alternation_separator(out) {
-            out.push_str(&alts.join(separator));
+        // `|| @a d`: the elements are tried in order, and `d` follows each.
+        if out.trim_end_matches(char::is_whitespace).ends_with("||") {
+            out.push('[');
+            out.push_str(&alts.join("||"));
+            out.push(']');
             return;
         }
         let mut ordered = alts.to_vec();
@@ -49,8 +41,8 @@ impl RegexParser<'_> {
     /// interpolation terminates the LTM declarative prefix unconditionally).
     ///
     /// Must NOT simply push the opening mark before calling
-    /// `push_regex_interpolated_alternation`: that function's own
-    /// `regex_alternation_separator` peeks at the END of the text already in
+    /// `push_regex_interpolated_alternation`: that function
+    /// peeks at the END of the text already in
     /// `out` to detect a preceding `||@list` / `|@list` sequential-alternation
     /// marker, and a mark character sitting there instead of the real `||`/`|`
     /// would hide it (regressed `roast/S05-metasyntax/sequential-alternation.t`

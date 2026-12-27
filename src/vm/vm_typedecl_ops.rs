@@ -1500,6 +1500,13 @@ impl Interpreter {
                     self.rollback_deferred_trait_class_decl(deferred_trait_rollback);
                     return Err(self.types.unknown_parent_error(&storage_name, unknown));
                 }
+                if !traits_ran_in_shell
+                    && hoisted_shell != crate::runtime::HoistedShell::Forward
+                    && let Err(err) = self.apply_type_does_traits(&storage_name, &deferred_traits)
+                {
+                    self.rollback_deferred_trait_class_decl(deferred_trait_rollback);
+                    return Err(err);
+                }
                 if has_trait_mod && (!custom_traits.is_empty() || !deferred_traits.is_empty()) {
                     let type_obj = Value::package(Symbol::intern(&storage_name));
                     // Dispatch explicitly parsed custom traits (with args)
@@ -1546,7 +1553,10 @@ impl Interpreter {
                         } else {
                             &deferred_traits
                         };
-                    for trait_name in deferred_traits {
+                    for trait_name in deferred_traits
+                        .iter()
+                        .filter(|entry| crate::ast::routine_trait::does_type(entry).is_none())
+                    {
                         let spelling =
                             parent_spelling(parent_spellings, trait_name).unwrap_or(trait_name);
                         let args = parent_arg_chunks
@@ -1588,7 +1598,7 @@ impl Interpreter {
                             self.try_lexical_trait_mod("trait_mod:<is>", &call_args)
                         {
                             result?;
-                        } else if self.typed_is_trait_candidate_matches(&call_args) {
+                        } else if self.typed_trait_candidate_matches("trait_mod:<is>", &call_args) {
                             self.at_trait_time(|vm| {
                                 vm.vm_call_function("trait_mod:<is>", call_args)
                             })?;
@@ -1833,32 +1843,6 @@ impl Interpreter {
                 .compound_declared_types
                 .remove(&name);
         }
-    }
-
-    /// Whether a *typed* user `trait_mod:<is>` candidate matches `call_args`
-    /// (`[class_type, parent_type]`): a candidate whose SECOND positional
-    /// parameter carries a non-universal type constraint that the parent
-    /// satisfies. Used to route `is KnownParent` through the trait (Raku's
-    /// `is X` desugaring) only when a user overrode it for that parent type —
-    /// an unconstrained `(Mu, Mu)`-style candidate (which would match every
-    /// parent) is deliberately NOT counted, so ordinary inheritance is
-    /// untouched. See `advent2011-day14` AOP.
-    fn typed_is_trait_candidate_matches(&mut self, call_args: &[Value]) -> bool {
-        // A probe: a candidate whose `where` dies is not an override.
-        let matches = self
-            .resolve_all_matching_candidates("trait_mod:<is>", call_args)
-            .unwrap_or_default();
-        matches.iter().any(|def| {
-            def.param_defs
-                .iter()
-                .filter(|p| !p.named && !p.is_invocant)
-                .nth(1)
-                .and_then(|p| p.type_constraint.as_deref())
-                .is_some_and(|tc| {
-                    let base = tc.trim_end_matches(":U").trim_end_matches(":D");
-                    !matches!(base, "Mu" | "Any" | "Cool" | "")
-                })
-        })
     }
 
     pub(super) fn exec_augment_class_op(
@@ -2390,6 +2374,9 @@ impl Interpreter {
             {
                 return Err(self.types.unknown_parent_error(&qualified_name, unknown));
             }
+            if traits_run_here {
+                self.apply_type_does_traits(&qualified_name, &role_deferred)?;
+            }
             if has_trait_mod && (!custom_traits.is_empty() || !role_deferred.is_empty()) {
                 let type_obj = Value::package(Symbol::intern(&qualified_name));
                 for (trait_name, trait_arg) in custom_traits {
@@ -2419,7 +2406,10 @@ impl Interpreter {
                 // args); fall back to the unknown-parent diagnosis if no
                 // candidate actually matches this shape (see the matching
                 // comment on the class-registration site above).
-                for trait_name in &role_deferred {
+                for trait_name in role_deferred
+                    .iter()
+                    .filter(|entry| crate::ast::routine_trait::does_type(entry).is_none())
+                {
                     let args = parent_ops
                         .iter()
                         .find(|op| same_trait_spelling(op.name.as_str(), trait_name))

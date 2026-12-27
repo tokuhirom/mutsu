@@ -1124,6 +1124,10 @@ impl Interpreter {
                 data.env.get_sym(crate::sym!("__mutsu_compose_left")).cloned(),
                 data.env.get_sym(crate::sym!("__mutsu_compose_right")).cloned(),
             ) {
+                // `Variable.willdo(&left)`.
+                if let Some(held) = self.willdo_operand(&right) {
+                    return self.call_sub_value(left, vec![held]);
+                }
                 let right_result = self.call_sub_value(right, call_args)?;
                 // ADR-0058: `composed_result_to_args` spreads a `Seq` result
                 // into the left callable's arguments by reading its elements

@@ -195,6 +195,8 @@ impl Interpreter {
         // arguments keeps composing at the stub.
         let (parents, does_parents, parent_pre_args) =
             self.types.carry_stub_class_does(name, is_stub_body, parents, does_parents, parent_pre_args);
+        let (parents, does_parents, parent_pre_args, handled_does) =
+            self.split_handled_does(name, parents, does_parents, parent_pre_args);
         let parent_pre_args = parent_pre_args.as_ref();
         // A declared class (not an `augment`) that shadows a built-in type's
         // name and names no parent class is an ordinary class: it inherits
@@ -289,6 +291,8 @@ impl Interpreter {
             deferred_body_parents,
         } =
             self.validate_class_parents(name, parents, does_parents, hidden_parents, body_parents)?;
+        deferred_custom_traits.extend(handled_does);
+        deferred_custom_traits.extend(self.handled_body_does(name, body_plan));
         // A deferred `also is` parent takes no part in the header phase (issue
         // #8099): it is re-resolved after the body has run. Drop it -- together
         // with its position-aligned bracket-argument chunks, so the two stay in

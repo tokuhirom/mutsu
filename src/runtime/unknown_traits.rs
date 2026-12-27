@@ -579,6 +579,20 @@ impl Interpreter {
         handlers
     }
 
+    /// Whether a `trait_mod:<does>` is registered or imported now.
+    // Cost: O(f), f = registered routines.
+    pub(super) fn reaches_does_handler(&self) -> bool {
+        let family = crate::sym!("trait_mod:<does>");
+        self.imported_trait_dispatcher(family.as_str()).is_some()
+            || self.lexical_trait_dispatcher(family).is_some()
+            || self
+                .types
+                .routines()
+                .functions
+                .iter_materialized()
+                .any(|(key, _)| dispatch_resolve::function_key_base_sym(*key) == family)
+    }
+
     /// The `is` traits a declaration in the code of an `EVAL` may name, or
     /// `None` when they are not all known.
     // Cost: O(n + f), n = size of the unit's AST, f = registered routines.

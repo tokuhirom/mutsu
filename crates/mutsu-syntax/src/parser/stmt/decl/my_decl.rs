@@ -367,11 +367,11 @@ fn my_decl_hoisting<'a>(
     // Signature-literal destructuring bind: `my :($a, $b) := expr`. The `:(...)`
     // is a Signature literal; for positional targets it binds exactly like
     // `my ($a, $b) := expr`, so strip the leading `:` and reuse the
-    // destructuring parser. (Raku rejects the `=` assignment form for signature
-    // binding, but every real use is `:=`.)
+    // destructuring parser.
     if let Some(after_colon) = rest.strip_prefix(':')
         && after_colon.starts_with('(')
     {
+        super::signature_literal::require_binding(rest, after_colon)?;
         return parse_destructuring_decl(
             after_colon,
             is_state,

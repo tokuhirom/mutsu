@@ -593,6 +593,8 @@ pub(super) struct TypeArgs<'a> {
     /// The `is` traits a handler of the unit takes, which name no parent.
     /// `None` when what `is Foo` means on a class is not known.
     class_traits: Option<HashSet<String>>,
+    /// The unit declares a `trait_mod:<does>` above, which may take a class.
+    takes_does: bool,
     /// The classes and roles the walk is in, innermost last.
     enclosing: Vec<Symbol>,
     /// The classes a role met so far `hides`: it names each after `does` as
@@ -678,6 +680,7 @@ impl<'a> TypeArgs<'a> {
             plain_classes: HashSet::new(),
             plain_aliases: std::collections::HashMap::new(),
             class_traits: None,
+            takes_does: false,
             enclosing: Vec::new(),
             hidden_by_roles: HashSet::new(),
             captures: Captures::default(),
@@ -991,11 +994,23 @@ impl<'a> TypeArgs<'a> {
                 && !self.captures.contains(base)
                 && self.interp.types.names_a_class(base)
         };
-        if is_class {
+        if is_class && !self.takes_does && !self.interp.reaches_does_handler() {
             self.report(UndeclaredType::NotComposable {
                 composer: base.to_string(),
                 target: crate::value::user_facing_type_name(target.as_str()).into_owned(),
             });
+        }
+    }
+
+    /// Judges the role of `my $x does Foo`, whose steps
+    /// `ast::var_does::expand` makes.
+    // Cost: O(1), besides `check_role`.
+    fn check_variable_role(&mut self, steps: &[Stmt]) {
+        if let [Stmt::VarDecl { .. }, Stmt::Expr(Expr::Binary { op, right, .. }), ..] = steps
+            && matches!(op, crate::token_kind::TokenKind::Ident(word) if word == "does")
+            && let Expr::BareWord(role) = right.as_ref()
+        {
+            self.check_role(crate::sym!("a variable"), role);
         }
     }
 
@@ -1206,6 +1221,9 @@ impl<'a> TypeArgs<'a> {
                     }
                 }
             }
+            Stmt::SubDecl { name, .. } if *name == crate::sym!("trait_mod:<does>") => {
+                self.takes_does = true;
+            }
             Stmt::TrustsDecl { name } => {
                 self.check_declared(name.as_str(), UndeclaredType::Return);
             }
@@ -1226,8 +1244,12 @@ impl<'a> TypeArgs<'a> {
                 is_embedded,
                 is_our,
                 is_my,
+                unknown_traits,
                 ..
             } => {
+                for (_, role, _) in unknown_traits.iter().filter(|(kind, ..)| kind == "does") {
+                    self.check_role(crate::sym!("an attribute"), role);
+                }
                 if let Some(tc) = type_constraint {
                     let declarator = match (is_embedded, is_our, is_my) {
                         (true, _, _) => "HAS",
@@ -1276,6 +1298,7 @@ impl<'ast> Visit<'ast> for TypeArgs<'_> {
         }
         // A desugared group declares in the scope it stands in.
         if let crate::ast::sequence!(stmts) = stmt {
+            self.check_variable_role(stmts);
             walk_stmts(self, stmts);
             return;
         }
