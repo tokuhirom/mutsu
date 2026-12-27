@@ -380,6 +380,9 @@ impl Interpreter {
             }
         }
         let result = result?;
+        if crate::value::failure_class::any_new_failure() {
+            self.stamp_new_failures();
+        }
         self.push_trir_result(result, call.result);
         Ok(Some(()))
     }

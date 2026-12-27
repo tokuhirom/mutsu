@@ -865,6 +865,7 @@ impl SpecBody {
                     continue;
                 }
                 OpCode::DerefContainer => SOp::Decont,
+                OpCode::DerefResult => SOp::DecontResult,
                 OpCode::Add => SOp::Arith(b'+'),
                 OpCode::Sub => SOp::Arith(b'-'),
                 OpCode::Mul => SOp::Arith(b'*'),

@@ -209,10 +209,7 @@ fn cool_failure(target: &Value, _args: &[Value]) -> Option<Result<Value, Runtime
     let mut failure_attrs = std::collections::HashMap::new();
     failure_attrs.insert("exception".to_string(), exception);
     failure_attrs.insert("handled".to_string(), Value::FALSE);
-    Some(Ok(Value::make_instance(
-        crate::sym!("Failure"),
-        failure_attrs,
-    )))
+    Some(Ok(crate::value::failure_class::new_failure(failure_attrs)))
 }
 
 /// `Cool.Complex`.
@@ -462,7 +459,7 @@ pub(crate) fn uint_of_int(int: Value) -> Value {
     let mut failure_attrs = std::collections::HashMap::new();
     failure_attrs.insert("exception".to_string(), ex);
     failure_attrs.insert("handled".to_string(), Value::FALSE);
-    Value::make_instance(crate::sym!("Failure"), failure_attrs)
+    crate::value::failure_class::new_failure(failure_attrs)
 }
 
 /// An `Int()` parameter of a `Str` method (`.chop($n)`, `.indent($steps)`): the

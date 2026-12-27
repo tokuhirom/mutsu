@@ -3358,7 +3358,11 @@ impl Interpreter {
                 *ip += 1;
             }
             // Cost: O(1).
-            OpCode::DerefContainer => {
+            OpCode::DerefResult if self.stack.last().is_some_and(Value::is_parameter_scalar) => {
+                *ip += 1;
+            }
+            // Cost: O(1).
+            OpCode::DerefContainer | OpCode::DerefResult => {
                 let val = self.stack.pop().unwrap_or(Value::NIL);
                 // An element of a `Buf` (`.value++ for $buf.pairs`) is held by
                 // a reference in place of a cell.
@@ -6983,7 +6987,7 @@ impl Interpreter {
                 let user_throw = *user_throw;
                 let list_arg = *list_arg;
                 self.sync_source_line(code, *ip);
-                let val = self.stack.pop().unwrap_or(Value::NIL);
+                let val = self.stack.pop().unwrap_or(Value::NIL).into_deref();
                 // Store the resume point (instruction after Die) for .resume support
                 self.resume_ip = Some((crate::vm::vm_run_loop::resume_code_fp(code), *ip + 1));
                 // `die |@parts` with no parts is a bare `die`: `$!`, or `Died`
@@ -7051,7 +7055,7 @@ impl Interpreter {
             // Cost: O(s), s = routine-stack depth (Failure origin capture).
             OpCode::Fail(lexically_in_routine) => {
                 self.sync_source_line(code, *ip);
-                let val = self.stack.pop().unwrap_or(Value::NIL);
+                let val = self.stack.pop().unwrap_or(Value::NIL).into_deref();
                 // When fail() receives a Failure:D, extract the inner exception
                 // and re-arm it (Raku behavior: fail(Failure:D) re-arms)
                 let val = if let ValueView::Instance {

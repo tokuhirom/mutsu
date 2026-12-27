@@ -403,7 +403,7 @@ impl Interpreter {
         &mut self,
         src: &str,
         op_names: &[String],
-        op_assoc: &HashMap<String, String>,
+        caller_operators: &crate::parser::CallerOperators,
     ) -> Result<Value, RuntimeError> {
         // A source that spells no name looks none up while it parses: it
         // needs none of the caller's routine, term or type names (#22586).
@@ -468,7 +468,7 @@ impl Interpreter {
                 crate::parser::parse_program_with_operators_and_user_subs(
                     src,
                     op_names,
-                    op_assoc,
+                    caller_operators,
                     &user_sub_names,
                     &user_type_names,
                     &user_value_term_names,
@@ -528,7 +528,7 @@ impl Interpreter {
                 // before returning the parse error.
                 let warnings = crate::parser::take_parse_warnings();
                 let (partial_stmts, _) =
-                    crate::parser::parse_program_partial_with_operators(src, op_names, op_assoc);
+                    crate::parser::parse_program_partial_with_operators(src, op_names, caller_operators);
                 // The second parse finds what the first one found.
                 crate::parser::take_parse_warnings();
                 self.execute_begin_phasers(&partial_stmts, already_run_begins);

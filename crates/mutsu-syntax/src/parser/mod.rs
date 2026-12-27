@@ -19,7 +19,7 @@ pub use expr::{
 };
 pub use stmt::assign::normalize_comma_list_items;
 pub use stmt::simple::{
-    PREC_SEQUENCE, lookup_custom_infix_precedence, source_has_no_precompilation, unit_sub_source,
+    PREC_COMMA, lookup_custom_infix_precedence, source_has_no_precompilation, unit_sub_source,
 };
 // `but`-mixing a plain value composes an anonymous role at RUNTIME, and it must
 // draw its `<anon|N>` id from the same counter the parser uses for a `role { }`
@@ -511,13 +511,13 @@ pub fn name_colonpair_exprs(source: &str) -> Option<Vec<crate::ast::Expr>> {
     Some(pairs)
 }
 
+pub use stmt::simple::RECOGNIZED_PRODUCTION_OVERRIDES;
+pub use stmt::simple::{COMP_LANG_CLASS, LANG_ACTIVATIONS_ATTR, SlangUseSpec, set_slang_preseed};
 /// Slang activation surface for the runtime (ADR-0026): the runtime's
 /// `$*LANG.define_slang` maps overridden grammar-rule names onto these
 /// parser modes.
 #[doc(hidden)]
-pub use stmt::simple::CallerTypes;
-pub use stmt::simple::RECOGNIZED_PRODUCTION_OVERRIDES;
-pub use stmt::simple::{COMP_LANG_CLASS, LANG_ACTIVATIONS_ATTR, SlangUseSpec, set_slang_preseed};
+pub use stmt::simple::{CallerOperators, CallerTypes};
 pub use stmt::simple::{apply_slang_overrides, set_l10n_preseed, slang_modes};
 
 pub use stmt::simple::{
@@ -2253,7 +2253,7 @@ fn settle_soft_sorries(source: &str, has_check: bool) -> Option<PError> {
 pub fn parse_program_with_operators_and_user_subs(
     input: &str,
     operator_names: &[String],
-    operator_assoc: &std::collections::HashMap<String, String>,
+    caller_operators: &CallerOperators,
     user_sub_names: &[String],
     user_type_names: &std::sync::Arc<stmt::simple::CallerTypes>,
     user_value_term_names: &[String],
@@ -2261,7 +2261,7 @@ pub fn parse_program_with_operators_and_user_subs(
     // Set pre-seed operators before calling parse_program.
     // parse_program will call reset_user_subs, then we re-register after.
     stmt::set_eval_operator_preseed(operator_names.to_vec());
-    stmt::set_eval_operator_assoc_preseed(operator_assoc.clone());
+    stmt::set_eval_caller_operators(caller_operators.clone());
     stmt::set_eval_user_sub_preseed(user_sub_names.to_vec());
     stmt::set_eval_user_type_preseed(Some(std::sync::Arc::clone(user_type_names)));
     stmt::set_eval_user_value_term_preseed(user_value_term_names.to_vec());
@@ -2278,7 +2278,7 @@ pub fn parse_program_with_operators_and_user_subs(
     set_eval_value_tail();
     let result = parse_program_unfinalized(input);
     stmt::set_eval_operator_preseed(Vec::new());
-    stmt::set_eval_operator_assoc_preseed(std::collections::HashMap::new());
+    stmt::set_eval_caller_operators(CallerOperators::default());
     stmt::set_eval_user_sub_preseed(Vec::new());
     stmt::set_eval_user_type_preseed(None);
     stmt::set_eval_user_value_term_preseed(Vec::new());
@@ -2326,17 +2326,17 @@ pub fn parse_regex_code_with_user_subs(
 pub fn parse_program_partial_with_operators(
     input: &str,
     operator_names: &[String],
-    operator_assoc: &std::collections::HashMap<String, String>,
+    caller_operators: &CallerOperators,
 ) -> (Vec<Stmt>, Option<String>) {
     stmt::set_eval_operator_preseed(operator_names.to_vec());
-    stmt::set_eval_operator_assoc_preseed(operator_assoc.clone());
+    stmt::set_eval_caller_operators(caller_operators.clone());
     stmt::set_eval_user_sub_preseed(Vec::new());
     // Same revision inheritance as `parse_program_with_operators_and_user_subs`:
     // this scans EVAL'd code, so it compiles under the caller's language version.
     stmt::set_eval_language_version_preseed(Some(stmt::simple::current_language_version()));
     let result = parse_program_partial(input);
     stmt::set_eval_operator_preseed(Vec::new());
-    stmt::set_eval_operator_assoc_preseed(std::collections::HashMap::new());
+    stmt::set_eval_caller_operators(CallerOperators::default());
     stmt::set_eval_user_sub_preseed(Vec::new());
     stmt::set_eval_language_version_preseed(None);
     result

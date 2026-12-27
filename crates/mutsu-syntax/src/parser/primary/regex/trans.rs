@@ -31,9 +31,10 @@ pub(super) fn process_trans_escapes(raw: &str) -> Result<String, PError> {
 }
 
 /// `tr/a-b/x-y/`: a character, a `-` and another one are Perl's range. A `-`
-/// that comes last, or after an escape or a range, is itself.
+/// that comes last, or after an escape or a range, is itself. `source` is the
+/// text from `raw` on.
 // Cost: O(n), n = length of the half.
-pub(super) fn refuse_hyphen_range(raw: &str) -> Result<(), PError> {
+pub(super) fn refuse_hyphen_range(raw: &str, source: &str) -> Result<(), PError> {
     let mut rest = raw;
     while let Some(c) = rest.chars().next() {
         rest = &rest[c.len_utf8()..];
@@ -41,10 +42,13 @@ pub(super) fn refuse_hyphen_range(raw: &str) -> Result<(), PError> {
         if c == '\\' || range_end.len() < rest.len() {
             let skipped = range_end.chars().next().map_or(0, char::len_utf8);
             rest = &range_end[skipped..];
-        } else if rest.starts_with('-') && rest.len() > 1 {
-            return Err(PError::obsolete(
+        } else if let Some(range_end) = rest.strip_prefix('-')
+            && let Some(last) = range_end.chars().next()
+        {
+            return Err(PError::obsolete_at(
                 "- as character range",
                 ".. (or \\- if you mean a literal hyphen)",
+                &source[raw.len() - range_end.len() + last.len_utf8()..],
             ));
         }
     }

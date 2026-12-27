@@ -123,8 +123,7 @@ impl Compiler {
     /// an outer one's.
     // Cost: O(1).
     fn next_incdec_temp(what: &str) -> String {
-        static NEXT_TEMP: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let id = NEXT_TEMP.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let id = super::compile_session::mint();
         format!("__mutsu_incdec_{what}_{id}")
     }
 

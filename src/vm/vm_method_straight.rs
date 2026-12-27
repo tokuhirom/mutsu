@@ -307,7 +307,7 @@ impl Interpreter {
             match op {
                 OpCode::GetLocal(slot) => *read.get_mut(*slot as usize)? = true,
                 OpCode::NqpOp { id, .. } if !crate::vm::vm_call_nqp::nqp_op_binds_lexical(*id) => {}
-                OpCode::DerefContainer => {}
+                OpCode::DerefContainer | OpCode::DerefResult => {}
                 _ => return None,
             }
         }

@@ -384,7 +384,7 @@ pub fn call_arg_expr(input: &str) -> PResult<'_, Expr> {
 /// ternary inside the argument (matching Raku) rather than wrapping the whole
 /// call as `(f $cond) ?? $a !! $b`.
 pub fn call_arg_ternary_expr(input: &str) -> PResult<'_, Expr> {
-    let (rest, cond) = or_or_expr_mode(input, ExprMode::NoSequenceNoFeed)?;
+    let (rest, cond) = conditional_operand(input, ExprMode::NoSequenceNoFeed)?;
     let (r, _) = ws(rest)?;
     let Ok((r, _)) = ternary_question(r) else {
         return Ok((rest, cond));
