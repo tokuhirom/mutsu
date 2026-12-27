@@ -55,6 +55,21 @@ fn sigiled(name: &str) -> String {
     }
 }
 
+/// The candidates a unit's own names give, in a stable order: its variables,
+/// spelled with their sigils, then its routines as `&name`.
+// Cost: O(e log e), e = `extra`.
+fn unit_candidates(extra: &HashSet<String>) -> Vec<String> {
+    let (mut own, routines): (Vec<String>, Vec<String>) = extra
+        .iter()
+        .cloned()
+        .partition(|name| name.starts_with(['$', '@', '%', '&']));
+    own.sort();
+    let mut routines: Vec<String> = routines.iter().map(|n| format!("&{n}")).collect();
+    routines.sort();
+    own.extend(routines);
+    own
+}
+
 /// rakudo's `suggest-routines` over the scopes `walk` yields, innermost first:
 /// the name is looked for as `&name`, the phasers are offered first, and the
 /// suggestions lose their `&` unless the name had one.
@@ -129,8 +144,7 @@ impl Interpreter {
     /// from (ADR-0065 S2).
     // Cost: O(min(e + b, 1000) * l * m), e = `extra`, b = setting names.
     pub(crate) fn static_routine_suggestions(name: &str, extra: &HashSet<String>) -> Vec<String> {
-        let mut own: Vec<String> = extra.iter().map(|n| format!("&{n}")).collect();
-        own.sort();
+        let own = unit_candidates(extra);
         suggest_routines(name, own.iter().map(String::as_str))
     }
 
@@ -163,8 +177,7 @@ impl crate::runtime::type_state::TypeState {
         name: &str,
         extra: &HashSet<String>,
     ) -> Vec<String> {
-        let mut own: Vec<String> = extra.iter().map(|n| format!("&{n}")).collect();
-        own.sort();
+        let own = unit_candidates(extra);
         let mut registered: Vec<String> = self
             .routines()
             .functions

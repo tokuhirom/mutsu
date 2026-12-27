@@ -1109,6 +1109,25 @@ impl Interpreter {
                 let version = Self::version_from_value(arg.clone());
                 return Ok(self.box_payload(*class_name, "__mutsu_version_value", version));
             }
+            // `Duration.new($tai)` makes a plain `Duration` in every subclass,
+            // and an `Instant` is not made by `new` at all (#24805).
+            if cn_resolved != "Duration"
+                && args.iter().filter(|arg| !matches!(arg.view(), ValueView::Pair(..))).count() == 1
+                && self.types.class_mro(class_key).contains(&crate::sym!("Duration"))
+                && (skip_user_new || !self.has_user_method(class_key, "new"))
+            {
+                let tai: Vec<Value> = args
+                    .into_iter()
+                    .filter(|arg| !matches!(arg.view(), ValueView::Pair(..)))
+                    .collect();
+                return crate::runtime::methods_object_native_ctors_temporal::build_native_duration_value(&tai);
+            }
+            if cn_resolved != "Instant"
+                && self.types.class_mro(class_key).contains(&crate::sym!("Instant"))
+                && (skip_user_new || !self.has_user_method(class_key, "new"))
+            {
+                return Err(super::native_ctor::arguments::cannot_new(*class_name));
+            }
             // A user subclass of Pair (`class ValuePair is Pair`, also reached
             // through `self.Pair::new(...)` from its own `new`) is a tagged
             // Instance carrying the built Pair under `__mutsu_pair_value`, the

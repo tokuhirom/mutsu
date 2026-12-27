@@ -481,12 +481,15 @@ impl crate::runtime::type_state::TypeState {
 
     pub(crate) fn uninstantiable_error(&self, class_name: &str) -> Option<RuntimeError> {
         let reg = self.registry();
-        // A `package` or a `module` that is no class too.
+        // A `package` or a `module` that is no class too. `module DateTime::Math`
+        // records a package `DateTime`, but the name still means the core type
+        // (#24795).
         let is_plain_package = matches!(
             reg.package_kinds.get(class_name),
             Some(crate::ast::PackageKind::Package | crate::ast::PackageKind::Module)
         ) && !reg.classes.contains_key(class_name)
-            && !reg.roles.contains_key(class_name);
+            && !reg.roles.contains_key(class_name)
+            && !crate::core_type_names::contains(class_name);
         (is_plain_package
             || !reg.uninstantiable_classes.is_empty()
                 && reg.uninstantiable_classes.contains(class_name))

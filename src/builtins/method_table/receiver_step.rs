@@ -734,6 +734,32 @@ pub(crate) fn mixin_step(target: &Value, method_sym: Symbol) -> Option<MixinStep
             crate::value::types::allomorph_wordcase_result(inner, wordcased),
         )));
     }
+    // The value as an item, or as a list of one, keeps what is mixed in
+    // (`Interpreter::mixed_scalar_as_item`).
+    if crate::value::types::allomorph_type_name(inner, mixins).is_none()
+        && crate::sym_in!(
+            method_sym,
+            "self"
+                | "item"
+                | "head"
+                | "tail"
+                | "min"
+                | "max"
+                | "pick"
+                | "roll"
+                | "tree"
+                | "WHICH"
+                | "Slip"
+                | "cache"
+                | "reverse"
+                | "sort"
+                | "unique"
+                | "values"
+        )
+        && (inner.is_builtin_scalar() || matches!(inner.view(), ValueView::Enum { .. }))
+    {
+        return Some(MixinStep::Decline);
+    }
     // A role mixed into a value whose `gist` is its `Str` may declare `Str`:
     // the interpreter's mixin dispatch asks the mixin's `Str` (§9.237).
     if has_role()

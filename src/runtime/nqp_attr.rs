@@ -113,11 +113,30 @@ impl NqpAttrCSiteNqpAttrExt for NqpAttrCSite {
 }
 
 
+/// Whether `obj` is itself an Array, List, Hash or Map: no variable reference
+/// to one, no subclass instance and no value with a role mixed in.
+// Cost: O(1).
+fn is_plain_collection(obj: &Value) -> bool {
+    matches!(obj.view(), ValueView::Array(..) | ValueView::Hash(_))
+}
+
 /// `nqp::getattr` (and the typed reads, which convert the result) with a
 /// pre-resolved name. Same answer as the generic op for every receiver.
 // Cost: O(1) for a plain instance, one hash probe of an interned id (two when the
 // operand's twigil form is also probed); other receivers cost what the generic op does.
 pub(crate) fn nqp_getattr_named(obj: &Value, name: NqpAttrName) -> Option<Value> {
+    // The storage (`$!reified`, `$!storage`) or the descriptor of a plain list
+    // or hash.
+    if name.container_storage && is_plain_collection(obj) {
+        if crate::sym_in!(name.read_key, "reified" | "storage") {
+            return obj.raw_storage_view();
+        }
+        if name.read_key == crate::sym!("descriptor")
+            && let Some(descriptor) = crate::runtime::nqp_descriptor::nqp_container_descriptor(obj)
+        {
+            return Some(descriptor);
+        }
+    }
     // A `Capture` subclass's `@!list` / `%!hash` (`capture_storage`).
     if crate::sym_in!(name.read_key, "hash" | "list")
         && let Some(storage) = crate::runtime::capture_storage::capture_storage_read(obj, name.read_key.as_str())
@@ -167,6 +186,13 @@ pub(crate) fn nqp_bindattr_named(
     name: NqpAttrName,
     val: Value,
 ) -> Result<(), RuntimeError> {
+    if name.container_storage
+        && is_plain_collection(obj)
+        && let Some(key) = name.write_key
+        && crate::runtime::nqp_ops_list::nqp_bind_container_storage(key.as_str(), obj, &val)
+    {
+        return Ok(());
+    }
     if let Some(key) = name.write_key
         && crate::sym_in!(key, "hash" | "list")
         && crate::runtime::capture_storage::capture_storage_bind(obj, key.as_str(), &val)

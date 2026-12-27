@@ -111,10 +111,18 @@ pub fn reject_structural_after(
     Err(non_associative_pair_error(op, &next))
 }
 
+/// The operand of a structural infix: a junction, and the infixes declared
+/// between the two.
+// Cost: O(n), n = length of the expression.
+fn structural_operand(input: &str) -> PResult<'_, Expr> {
+    use crate::parser::stmt::simple::{PREC_JUNCTIVE_OR, PREC_STRUCTURAL};
+    with_declared_between(input, PREC_STRUCTURAL, PREC_JUNCTIVE_OR, &junctive_expr)
+}
+
 /// A structural expression: at most one application of a structural infix.
 // Cost: O(n), n = length of the expression.
 pub fn structural_expr(input: &str) -> PResult<'_, Expr> {
-    let (mut rest, mut left) = junctive_expr(input)?;
+    let (mut rest, mut left) = structural_operand(input)?;
     let r = loop {
         let (r, _) = ws(rest)?;
         // No operator of this level, which is tighter than item assignment,
@@ -128,10 +136,20 @@ pub fn structural_expr(input: &str) -> PResult<'_, Expr> {
             r,
             &mut left,
             &["but", "does", "..", "..^", "^..", "^..^"],
-            &junctive_expr,
+            &structural_operand,
         )? {
             Some(after) => rest = after,
-            None => break r,
+            // An infix declared `is equiv(&infix:<..>)`.
+            None => match try_custom_infix_word(
+                r,
+                &mut left,
+                crate::parser::stmt::simple::PREC_STRUCTURAL - 1,
+                crate::parser::stmt::simple::PREC_STRUCTURAL,
+                &structural_operand,
+            )? {
+                Some(after) => rest = after,
+                None => break r,
+            },
         }
     };
     if let Some(op) = reversed_spelling_at(r, ReverseLevel::Structural) {
@@ -144,7 +162,7 @@ pub fn structural_expr(input: &str) -> PResult<'_, Expr> {
             false,
             &mut Shifted::default(),
             ReverseLevel::Structural,
-            &junctive_expr,
+            &structural_operand,
         )? {
             Some(rest) => Ok((rest, left)),
             None => Ok((rest, left)),
@@ -170,7 +188,7 @@ pub fn structural_expr(input: &str) -> PResult<'_, Expr> {
         ));
     }
     let (after, _) = ws(after)?;
-    let (rest, right) = junctive_expr(after).map_err(|err| {
+    let (rest, right) = structural_operand(after).map_err(|err| {
         let expected = if is_range {
             format!("expected range RHS after '{}'", infix.name)
         } else if mixes_in {
@@ -209,6 +227,9 @@ pub fn structural_comparison_expr_mode(input: &str, mode: ExprMode) -> PResult<'
         ExprMode::NoSequenceNoFeed => sequence_only_expr(input),
         // The list-infix operators (`Z`/`X`/meta/`...`/feed) are looser than
         // the comma; the `list_infix_top` layer reads them.
-        ExprMode::Full | ExprMode::NoSequence | ExprMode::ListopArg => structural_expr(input),
+        ExprMode::Full | ExprMode::NoSequence | ExprMode::ListopArg => {
+            use crate::parser::stmt::simple::{PREC_CHAINING, PREC_STRUCTURAL};
+            with_declared_between(input, PREC_CHAINING, PREC_STRUCTURAL, &structural_expr)
+        }
     }
 }

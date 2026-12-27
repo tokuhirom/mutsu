@@ -1040,16 +1040,28 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
+          # Only what the job reads. The whole history with every file took
+          # 2 to 15 minutes, up to the job's limit. The depth is what the walk
+          # over main's merges needs (MERGES_BACK in scripts/footprint.py,
+          # from HEAD^1).
+          fetch-depth: 42
+          filter: blob:none
+          sparse-checkout: |
+            /scripts/footprint.py
+            /benchmarks/footprint/
+            /modules/
+          sparse-checkout-cone-mode: false
 
       - name: Does the change touch code?
         id: scope
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT: ${{ github.event_name }}
         run: |
-          if [ -z "$BASE" ]; then
+          if [ "$EVENT" != pull_request ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"   # main (hourly) or a release: always measure
-          elif git diff --name-only "$BASE"...HEAD \
+          # HEAD is the PR's merge ref: against its first parent, main's side,
+          # it differs by the PR's own changes.
+          elif git diff --name-only HEAD^1 HEAD \
               | grep -qE -e '^(src/|crates/|Cargo\.|benchmarks/footprint/)' -e '^scripts/footprint.py$'; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
@@ -1065,7 +1077,17 @@ jobs:
 
       - name: Install valgrind
         if: steps.scope.outputs.run == 'true'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq valgrind
+        # A slow mirror once held this for 10 minutes: give up on an attempt
+        # after two and start over.
+        run: |
+          for attempt in 1 2 3; do
+            if sudo timeout 120 apt-get update -qq \
+                && sudo timeout 120 apt-get install -y -qq valgrind; then
+              exit 0
+            fi
+            echo "::warning::installing valgrind failed (attempt $attempt)"
+          done
+          exit 1
 
       # The latest measurement of main: a PR is compared with it (and with the
       # committed baseline, whichever is larger), so unrelated layout drift

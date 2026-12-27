@@ -484,9 +484,14 @@ impl TierB {
     ///
     /// Fast-path conditions mirror the interpreter's Int/Int arm exactly: two
     /// small-Int operands with a non-zero divisor. Everything else — a zero
-    /// divisor (which must raise `X::Numeric::DivideByZero`), `BigInt`, `Num`
+    /// divisor (which answers a Failure), `BigInt`, `Num`
     /// (which the arm coerces via `to_int`), junctions — falls to the shim.
-    pub(super) fn emit_int_divmod(&self, b: &mut FunctionBuilder, op: IntDivMod, slow_fn: usize) {
+    pub(super) fn emit_int_divmod(
+        &self,
+        b: &mut FunctionBuilder,
+        op: IntDivMod,
+        shim: &super::vm_jit_tier_b_stack::StepFallback,
+    ) {
         let ptr = self.stack_ptr(b);
         let len = self.stack_len(b);
         let a_addr = self.slot_addr(b, ptr, len, 2);
@@ -550,9 +555,7 @@ impl TierB {
         b.ins().jump(done, &[]);
 
         // -- Slow path: the Tier A shim reruns the full interpreter arm --
-        b.switch_to_block(slow_blk);
-        self.call_status(b, slow_fn);
-        b.ins().jump(done, &[]);
+        self.emit_step_fallback(b, slow_blk, done, shim);
 
         b.switch_to_block(done);
     }

@@ -195,6 +195,10 @@ impl Interpreter {
         if let Some(result) = self.try_method_site_ic(code, ip) {
             return result;
         }
+        // `.list` of a plain Array or List is that value (`vm_list_self_lane`).
+        if self.try_list_self_site_front(code, ip) {
+            return Ok(());
+        }
         // A built-in method with a row in the method table, on an inline
         // receiver of a shape the table covers (`vm_call_method_site_lane`).
         if let Some(answer) = self.try_call_method_site_lane(code, ip) {

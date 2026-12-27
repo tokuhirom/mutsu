@@ -25,19 +25,30 @@ pub struct NumeralError {
 /// The number `text` stands for; blanks around it do not count, and a text of
 /// blanks only is `0`. A vulgar fraction (`½`) is a number when it is the whole
 /// text.
-// Cost: O(n) for a number of up to 18 digits, else O(n^2) in its digits.
+// Cost: O(n) for a number of up to 38 digits or one with an exponent, else
+// O(n^2) in its digits.
 pub fn parse_numeral(text: &str) -> Result<Literal, NumeralError> {
     let body = text.trim_end();
     let start = body.len() - body.trim_start().len();
     if start == body.len() {
         return Ok(Literal::int(0));
     }
-    if let Some(number) = short_decimal(&body[start..]) {
+    if let Some(number) = crate::numeral_plain::plain_decimal(&body[start..]) {
         return Ok(number);
     }
     if let Some((n, d)) = crate::ucd::numeric::vulgar_fraction_word(text) {
         return Ok(Literal::rat(n, d));
     }
+    read_any(body, start).map_err(|(pos, reason)| NumeralError {
+        pos: text[..pos].chars().count(),
+        reason,
+    })
+}
+
+/// The number at byte `start` of `body` in any spelling the reader knows; else
+/// the byte it stopped at, and why.
+// Cost: O(n^2), n = digits.
+pub(crate) fn read_any(body: &str, start: usize) -> Result<Literal, (usize, Cow<'static, str>)> {
     let mut reader = Reader {
         text: body,
         pos: start,
@@ -45,10 +56,7 @@ pub fn parse_numeral(text: &str) -> Result<Literal, NumeralError> {
     reader
         .number()
         .map(Number::into_literal)
-        .map_err(|reason| NumeralError {
-            pos: text[..reader.pos].chars().count(),
-            reason,
-        })
+        .map_err(|reason| (reader.pos, reason))
 }
 
 /// `text` with the decimal digits of every script written as ASCII ones.
@@ -121,39 +129,6 @@ pub fn read_digits(text: &str, pos: usize, radix: u32) -> Option<Digits> {
         end,
         text: digits,
     })
-}
-
-/// A plain `-12` or `3.25` of at most 18 digits: nearly every text that is a
-/// number at all.
-fn short_decimal(text: &str) -> Option<Literal> {
-    let bytes = text.as_bytes();
-    let (negative, bytes) = match bytes.first()? {
-        b'-' => (true, &bytes[1..]),
-        b'+' => (false, &bytes[1..]),
-        _ => (false, bytes),
-    };
-    if bytes.is_empty() || bytes.len() > 18 {
-        return None;
-    }
-    let (mut value, mut scale, mut fraction) = (0i64, 1i64, false);
-    for byte in bytes {
-        match byte {
-            b'0'..=b'9' => {
-                value = value * 10 + i64::from(byte - b'0');
-                if fraction {
-                    scale *= 10;
-                }
-            }
-            b'.' if !fraction => fraction = true,
-            _ => return None,
-        }
-    }
-    let value = if negative { -value } else { value };
-    match (fraction, scale) {
-        (false, _) => Some(Literal::int(value)),
-        (true, 1) => None,
-        (true, _) => Some(Literal::rat(value, scale)),
-    }
 }
 
 /// The kinds of number the reader computes with.

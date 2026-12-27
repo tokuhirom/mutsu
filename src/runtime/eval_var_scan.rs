@@ -30,6 +30,7 @@ mod suggest;
 mod type_vars;
 mod regex_vars;
 mod refs;
+mod spelling;
 use refs::later_param_in_where;
 pub(super) use forward::first_var_used_before_unit_declares;
 use forward::ForwardUses;
@@ -57,6 +58,7 @@ pub(super) fn first_undeclared_var(
         placeholders: PlaceholderScopes::of(stmts),
         package_exports: super::eval_package_exports::package_exported_vars(stmts),
         scopes: vec![HashSet::new()],
+        spellings: Default::default(),
         declared_types: Vec::new(),
         strict: true,
         judged_stmt: true,
@@ -83,6 +85,7 @@ pub(super) fn first_outer_bind(interp: &Interpreter, stmts: &[Stmt]) -> Option<S
         placeholders: PlaceholderScopes::default(),
         package_exports: super::eval_package_exports::package_exported_vars(stmts),
         scopes: vec![HashSet::new()],
+        spellings: Default::default(),
         declared_types: Vec::new(),
         strict: true,
         judged_stmt: true,
@@ -165,6 +168,8 @@ struct UndeclaredVars<'a> {
     package_exports: std::collections::HashMap<String, Vec<String>>,
     /// Lexical scopes, innermost last, of names in `declared_var_name` form.
     scopes: Vec<HashSet<String>>,
+    /// Which scalars are declared with their `$`.
+    spellings: spelling::ScalarSpellings,
     /// The classes the snippet has declared so far: they are registered only
     /// when it runs, but a suggestion may name them.
     declared_types: Vec<String>,
@@ -436,9 +441,6 @@ impl UndeclaredVars<'_> {
             return;
         }
         // A sigil-less target naming an in-scope constant is the term, not an
-        // undeclared `$name` (#9962); the store itself reports the immutable
-        // value.
-        // A sigil-less target naming an in-scope constant is the term, not an
         // undeclared `$name` (#9962), and so is a type-like one (`Nil = 5`);
         // the store itself reports the immutable value.
         if !self.judged_stmt
@@ -446,6 +448,16 @@ impl UndeclaredVars<'_> {
                 && (self.interp.term_binding(name).is_some()
                     || name.starts_with(|c: char| c.is_uppercase()))
         {
+            return;
+        }
+        // `my $f; f = 3` forgets the `$`, and so does `my $f; EVAL 'f = 3'`.
+        let outer_scalar = || {
+            !self.is_declared(name)
+                && self.env_declares(name)
+                && !self.interp.env_holds_term(name, &HashSet::new())
+        };
+        if target_is_sigilless && (self.spellings.is_only_sigiled(name) || outer_scalar()) {
+            self.found = Some((CALL_BEFORE_ASSIGNMENT, name.to_string(), Vec::new()));
             return;
         }
         // A code variable or code attribute (`&f = ...`, `&!cb = ...`) is not
@@ -544,9 +556,14 @@ impl<'ast> Visit<'ast> for UndeclaredVars<'_> {
                     }
                 }
             }
+            Stmt::EnumDecl { variants, .. } => {
+                self.spellings.note_enum(variants);
+                walk_stmt(self, stmt);
+            }
             // Only uses after it see the new name (`$foo ~ my $foo` is
             // undeclared); its own initializer already does (`my $x = $x`).
             Stmt::VarDecl { name, .. } => {
+                self.spellings.note_declaration(stmt);
                 self.declare(name);
                 self.judging(false, |v| walk_stmt(v, stmt));
             }
@@ -824,6 +841,11 @@ impl<'ast> Visit<'ast> for UndeclaredVars<'_> {
             // is judged as the expression it is part of.
             _ => self.judging(false, |v| walk_expr(v, expr)),
         }
+    }
+
+    fn visit_param(&mut self, param: &'ast ParamDef) {
+        self.spellings.note_param(param);
+        crate::ast_visit::walk_param(self, param);
     }
 
     // A regex's `:my $x` declarations are in scope after the regex too, as in

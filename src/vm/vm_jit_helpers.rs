@@ -437,14 +437,40 @@ macro_rules! fallible_noarg_shims {
     )+};
 }
 
+/// `OpCode::Mod` / `IntDiv` / `IntMod`: by zero they answer a Failure, which
+/// records the op's own line, so the shim knows which op it runs.
+// Cost: as the op's interpreter arm.
+pub(super) unsafe extern "C" fn division(
+    interp: *mut Interpreter,
+    code: *const CompiledCode,
+    op_idx: u32,
+    _fns: *const CompiledFns,
+) -> u32 {
+    // SAFETY: the JIT passes the live interpreter it was entered from and the
+    // chunk it compiled, both alive for the whole native run.
+    let (interp, code) = unsafe { (&mut *interp, &*code) };
+    let ip = op_idx as usize;
+    panic_boundary(|| {
+        let r = match &code.ops[ip] {
+            OpCode::Mod => interp.exec_mod_op(),
+            OpCode::IntDiv => interp.exec_int_div_op(),
+            _ => interp.exec_int_mod_op(),
+        };
+        match r {
+            Ok(()) => {
+                interp.stamp_failures_of_op(code, ip);
+                JIT_STATUS_OK
+            }
+            Err(e) => park_err(interp, e),
+        }
+    })
+}
+
 fallible_noarg_shims! {
     add => exec_add_op,
     sub => exec_sub_op,
     mul => exec_mul_op,
     div => exec_div_op,
-    modulo => exec_mod_op,
-    int_div => exec_int_div_op,
-    int_mod => exec_int_mod_op,
     pow => exec_pow_op,
     negate => exec_negate_op,
     num_lt => exec_num_lt_op,
@@ -663,7 +689,10 @@ fn call_op_status(
     r: Result<(), RuntimeError>,
 ) -> u32 {
     let r = match r {
-        Ok(()) => Ok(()),
+        Ok(()) => {
+            interp.stamp_failures_of_op(code, op_idx as usize);
+            Ok(())
+        }
         r => {
             interp.current_code = code as *const CompiledCode as usize;
             let mut ip = op_idx as usize;

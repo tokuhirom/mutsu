@@ -534,6 +534,7 @@ impl Interpreter {
         let owner = super::multi_type_walk::WalkOwner {
             package: def.lexical_package,
             class: Some(class),
+            captured: def.captured_env.as_ref(),
         };
         self.params_type_distance_profile(args, &crate::runtime::resolution_method_rank::method_rank_params(def), owner)
     }

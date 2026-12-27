@@ -80,7 +80,15 @@ fn object_arg(method: Symbol, at: usize) -> Option<ObjectArg> {
     }
     if crate::sym_in!(
         method,
-        "starts-with" | "ends-with" | "subst" | "subst-mutate" | "match"
+        "starts-with"
+            | "ends-with"
+            | "subst"
+            | "subst-mutate"
+            | "match"
+            | "samecase"
+            | "samemark"
+            | "samespace"
+            | "chomp"
     ) {
         return Some(Needle { any: false });
     }
@@ -197,6 +205,14 @@ impl Interpreter {
                         || crate::value::failure_class::is_failure_value(arg) =>
                 {
                     continue;
+                }
+                // `.comb` takes an `Int` for a count.
+                ObjectArg::Matcher
+                    if method == crate::sym!("comb")
+                        && crate::value::numeric_payload::numeric_subclass_payload(arg)
+                            .is_some_and(|number| self.type_matches_value("Int", &number)) =>
+                {
+                    self.number_of_object(arg, &["Int"])?
                 }
                 ObjectArg::Needle { any: true } => self.text_of_object(arg)?,
                 ObjectArg::Needle { any: false } | ObjectArg::Matcher
