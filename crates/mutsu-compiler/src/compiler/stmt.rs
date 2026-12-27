@@ -3139,16 +3139,7 @@ impl Compiler {
                     self.compile_stmt(&rewritten);
                     return;
                 }
-                // `-> |c` / `-> $a, |c`: the capture is declared in the body
-                // (#22777), the loop binds the positionals.
-                if let Some(desugared) = crate::rakuast::for_capture::desugar(stmt) {
-                    self.unsunk_tail = self.stmt_unsunk;
-                    self.compile_stmt(&desugared);
-                    return;
-                }
-                // Everything below is position-independent and lives in
-                // `control_for.rs`, shared with the expression form.
-                self.compile_for_construct(crate::compiler::control_for::ForParts {
+                let parts = crate::compiler::control_for::ForParts {
                     iterable,
                     param,
                     param_def: param_def.as_ref(),
@@ -3162,7 +3153,26 @@ impl Compiler {
                     is_statement_modifier: *is_statement_modifier,
                     uses_block_magic: *uses_block_magic,
                     collect: false,
-                });
+                };
+                // `-> |c` / `-> $a, |c`: the capture is declared in the body
+                // (#22777), the loop binds the positionals.
+                if let Some(mut desugared) = crate::rakuast::for_capture::desugar(stmt) {
+                    self.unsunk_tail = self.stmt_unsunk;
+                    if self.loop_may_call_own_map(&parts) {
+                        self.compile_for_or_own_map(parts, |c, parts| {
+                            if let Stmt::For { iterable, .. } = &mut desugared {
+                                *iterable = parts.iterable.clone();
+                            }
+                            c.compile_stmt(&desugared);
+                        });
+                    } else {
+                        self.compile_stmt(&desugared);
+                    }
+                    return;
+                }
+                // Everything below is position-independent and lives in
+                // `control_for.rs`, shared with the expression form.
+                self.compile_for_construct(parts);
             }
             // ADR-0048 Phase 2: `loop {}` (headerless and C-style) does not
             // take a signature in raku. `repeat: true` (`repeat {}
