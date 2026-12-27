@@ -1159,7 +1159,6 @@ pub mod frame_lexical_routines;
 mod gather_body;
 mod given_topic_slot;
 mod given_when_ladder;
-
 mod helpers;
 mod helpers_ast_utils;
 mod helpers_block_inline;
@@ -1272,7 +1271,7 @@ mod stmt_synthetic;
 mod subscript_target;
 mod subset_decl;
 mod subst_thunk;
-mod sunk_clause_regex;
+pub mod sunk_tail;
 mod take_stmt;
 mod temp_method;
 mod term_constants;
@@ -1898,6 +1897,15 @@ pub struct Compiler {
     /// throws, a failed `shell` dies and a user `sink` method runs. Unset for
     /// an `EVAL`, a REPL line and a routine body, whose tail is their value.
     pub unit_tail_sinks: bool,
+    /// The next statement compiled ends a block that answers a value, or the
+    /// body of a loop that does: what it drops is not sunk (#24815).
+    /// `compile_stmt` takes the flag for its own statement.
+    pub(super) unsunk_tail: bool,
+    /// The block body this unit is compiled from ends in a loop, which a `Nil`
+    /// the runtime appended follows: the block's answer.
+    pub block_ends_in_loop: bool,
+    /// [`Self::unsunk_tail`] of the statement being compiled.
+    pub(super) stmt_unsunk: bool,
     /// Whether the unit is one statement of a class or role body. The body goes
     /// on after it, so a tail block or branch keeps a scope of its own: inlined
     /// as a unit's tail is, its `my $q` would write the body's `$q` (#23622).
@@ -2899,6 +2907,9 @@ impl Compiler {
             unit_tail_on_stack: false,
             parse_time_begin_unit: false,
             unit_tail_sinks: false,
+            unsunk_tail: false,
+            block_ends_in_loop: false,
+            stmt_unsunk: false,
             body_statement_unit: false,
             in_closure_body: false,
             topic_is_outer: false,
@@ -7165,7 +7176,12 @@ impl Compiler {
             .iter()
             .any(|s| matches!(s, Stmt::Catch(_) | Stmt::Control(_)));
         if has_catch {
-            self.compile_implicit_try(stmts);
+            // The handler covers the sinking of the program's last statement.
+            if self.unit_tail_sinks {
+                self.compile_implicit_try_sunk(stmts);
+            } else {
+                self.compile_implicit_try(stmts);
+            }
             self.emit_unit_tail_result();
         } else if (self.is_routine && Self::has_block_enter_leave_phasers(stmts))
             || (self.in_eval_unit && Self::has_exit_phasers(stmts))
@@ -7180,7 +7196,7 @@ impl Compiler {
                 .filter(|_| self.in_eval_unit)
                 .map_or(0, |end| end + 1);
             for stmt in &stmts[..split] {
-                self.compile_stmt_sunk(stmt);
+                self.compile_stmt_of_sunk_block(stmt);
             }
             // An EVAL'd unit returns its tail value on the VM stack
             // (`unit_tail_on_stack`), not through the topic: routing it through
@@ -7215,8 +7231,14 @@ impl Compiler {
                     stmt
                 };
                 let sunk_tail = self.unit_tail_sinks
-                    && (matches!(stmt, Stmt::Expr(_) | Stmt::Call { .. } | Stmt::Block(_))
-                        || sunk_clause_regex::evaluates_to_regex(stmt));
+                    && matches!(
+                        stmt,
+                        Stmt::Expr(_)
+                            | Stmt::Call { .. }
+                            | Stmt::Block(_)
+                            | Stmt::If { .. }
+                            | Stmt::Given { .. }
+                    );
                 let is_last = is_last && !sunk_tail;
                 // `also is TRAIT;` of a unit package applies a trait; it has no value.
                 let declares_trait =
@@ -7408,15 +7430,13 @@ impl Compiler {
                         _ => {}
                     }
                 }
-                self.compile_routine_stmt(stmt, is_last);
                 // `given`/`when`/`default` leave their block value on the stack
                 // even in statement (sink) position — the tail-statement arms
-                // above rely on that leaked value being the block result. A
-                // *non-last* one must have it popped, or it would shadow the
-                // block's real tail value (the stack top wins over the topic).
-                if !is_last && Self::stmt_nets_a_stack_value(stmt) {
-                    self.code.emit(OpCode::Pop);
-                }
+                // above rely on that leaked value being the block result. That
+                // of a *non-last* one is popped, or it would shadow the block's
+                // real tail value (the stack top wins over the topic).
+                self.unsunk_tail = self.block_ends_in_loop && i + 2 == stmts.len();
+                self.compile_routine_stmt(stmt, is_last);
             }
         }
         self.record_unit_hidden_lexicals();
@@ -7638,7 +7658,7 @@ impl Compiler {
             // (earlier) non-phaser body statements provide the value; compile them
             // all in sink context and materialize the captured ENTER value.
             for s in body_stmts.iter() {
-                self.compile_stmt_sunk(s);
+                self.compile_stmt_before_value(s);
             }
             self.code.emit(OpCode::LoadEnterResult);
             // `Discard` behaves like `Push` here (the value stays on the VM
@@ -7718,13 +7738,10 @@ impl Compiler {
                         }
                     }
                 } else {
-                    self.compile_stmt_sunk(s);
                     // ADR-0052: a non-tail `given`/`when`/`default` statement
                     // nets one stack value; drop it so it cannot shadow the
                     // block's real tail value.
-                    if Self::stmt_nets_a_stack_value(s) {
-                        self.code.emit(OpCode::Pop);
-                    }
+                    self.compile_stmt_discarding_value(s);
                 }
             }
             // A phaser-only block (no value-producing statement) still needs a

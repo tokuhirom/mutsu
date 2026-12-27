@@ -1782,7 +1782,9 @@ impl Interpreter {
                         .insert("?FILE".to_string(), Value::str(phaser.unit.resolve()));
                     prev
                 });
-                let body_result = self.run_block(body);
+                // A phaser is sunk as a statement is.
+                let sunk = crate::compiler::sunk_tail::sunk_body(body);
+                let body_result = self.run_block(sunk.as_deref().unwrap_or(body));
                 if let Some(prev) = saved_file {
                     match prev {
                         Some(f) => {
