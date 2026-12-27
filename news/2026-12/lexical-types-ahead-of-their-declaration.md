@@ -12,3 +12,5 @@ Also from the same comparison with rakudo's own tests:
 - What the argument of `is default(...)` or `is required(...)` dies of is
   reported as it is and at the name of the attribute, no longer as "An exception
   X::AdHoc+{X::Comp} occurred while evaluating a BEGIN".
+- `class Name is RakuAST::Name` inherits from the core type also where `Name`
+  already means the class or another type.
