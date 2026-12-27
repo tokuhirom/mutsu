@@ -2900,14 +2900,14 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 let arg = super::circumfix::positional_operand(arg);
                 return Ok((r2, make_listop_expr(call_name, input, vec![arg])));
             }
-        } else if is_user_sub
-            && let Ok((r2, expr)) = make_call_expr_from_listop_args(r, input, call_name.clone())
-        {
-            return Ok((r2, expr));
-        } else if is_imported_sub
-            && let Ok((r2, expr)) = make_call_expr_from_listop_args(r, input, call_name.clone())
-        {
-            return Ok((r2, expr));
+        } else if is_user_sub || is_imported_sub {
+            match make_call_expr_from_listop_args(r, input, call_name.clone()) {
+                Ok(call) => return Ok(call),
+                Err(err) if crate::parser::expr::precedence::term_adverb::is_refusal(&err) => {
+                    return Err(err);
+                }
+                Err(_) => {}
+            }
         }
         if hyphen_forward_call
             && let Ok((r2, expr)) = make_call_expr_from_listop_args(r, input, name.clone())
