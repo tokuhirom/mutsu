@@ -10,6 +10,7 @@ use crate::runtime::types::arity_message::{too_few_positionals, too_many_positio
 use crate::value::ValueView;
 
 /// `PF_UNIX`, `PF_LOCAL`.
+#[cfg(unix)]
 const UNIX_FAMILY: i64 = 3;
 
 /// How long a connect may take.

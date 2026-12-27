@@ -28,7 +28,7 @@ impl IoHandleState {
         let stream = self
             .socket
             .as_mut()
-            .ok_or_else(|| super::socket_inet::socket_not_available())?;
+            .ok_or_else(super::socket_inet::socket_not_available)?;
         let mut chunk = vec![0u8; limit];
         if !wait && let Err(e) = stream.set_nonblocking(true) {
             return Ok(Err(e));

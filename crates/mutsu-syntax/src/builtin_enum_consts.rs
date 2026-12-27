@@ -315,7 +315,7 @@ mod tests {
         }
         assert_eq!(
             keys().count(),
-            7 + 2 * ENUMS.iter().map(|e| e.variants.len()).sum::<usize>()
+            ENUMS.len() + 2 * ENUMS.iter().map(|e| e.variants.len()).sum::<usize>()
         );
     }
 }
