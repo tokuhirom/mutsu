@@ -55,7 +55,8 @@ impl UnitPasses {
 
     /// Run the passes on each of the unit's top-level statements, in order.
     // Cost: O(n·d), n = size of the unit, d = its lexical scope depth.
-    pub(super) fn commit_all(&mut self, stmts: &mut [Stmt]) {
+    pub(super) fn commit_all(&mut self, stmts: &mut Vec<Stmt>) {
+        super::heredoc_hoist::hoist(stmts);
         // An `EVAL` unit's value statement is known up front: its mainline
         // sink walk would only build warnings to drop (#22586).
         let tail = self
@@ -75,7 +76,6 @@ impl UnitPasses {
         // ADR-0033 Phase 2: classify every `*` leaf as a value or a priming
         // argument; the CORE type fold (ADR-0115) rides the same walk.
         crate::whatever_curry::mark::mark_program(std::slice::from_mut(stmt));
-        super::heredoc_hoist::hoist(stmt);
         // `use trace` hooks hold their statement's source offset until the
         // unit's statement attempts before them are known.
         super::stmt::trace::number_statements_so_far(stmt);

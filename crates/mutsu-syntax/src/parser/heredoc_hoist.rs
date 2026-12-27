@@ -89,21 +89,12 @@ pub(in crate::parser) fn note_body(closes: u32, body: Option<&Expr>) {
     }
 }
 
-/// Moves the declarations in the heredoc bodies of the top-level statement
-/// `stmt` to the scopes the bodies are written in.
-// Cost: O(1) in a unit without such a body, else O(n), n = size of `stmt`.
-pub(in crate::parser) fn hoist(stmt: &mut Stmt) {
-    if !DECLARES.with(|declares| *declares.borrow()) {
-        return;
-    }
-    let mut hoist = Hoist {
-        scopes: vec![Vec::new()],
-    };
-    hoist.visit_stmt_mut(stmt);
-    let mut group = hoist.scopes.pop().unwrap_or_default();
-    if !group.is_empty() {
-        group.push(std::mem::replace(stmt, Stmt::SyntheticBlock(Vec::new())));
-        *stmt = Stmt::SyntheticBlock(group);
+/// Moves the declarations in the heredoc bodies of the unit `stmts` to the
+/// scopes the bodies are written in.
+// Cost: O(1) in a unit without such a body, else O(n), n = size of the unit.
+pub(in crate::parser) fn hoist(stmts: &mut Vec<Stmt>) {
+    if DECLARES.with(|declares| *declares.borrow()) {
+        Hoist { scopes: Vec::new() }.visit_stmts_mut(stmts);
     }
 }
 
@@ -123,6 +114,7 @@ impl VisitMut for Hoist {
         }
     }
 
+    // ast-walkers: allow -- a `VisitMut` method, whose children `walk_expr_mut` visits
     fn visit_expr_mut(&mut self, expr: &mut Expr) {
         walk_expr_mut(self, expr);
         if let Expr::HeredocInterpolation(_, closes @ 1.., Some(body)) = expr {
@@ -144,6 +136,7 @@ struct TakeDeclarations<'a>(&'a mut Vec<Stmt>);
 impl VisitMut for TakeDeclarations<'_> {
     fn visit_stmts_mut(&mut self, _block: &mut Vec<Stmt>) {}
 
+    // ast-walkers: allow -- a `VisitMut` method, whose children `walk_expr_mut` visits
     fn visit_expr_mut(&mut self, expr: &mut Expr) {
         if let Expr::DoStmt(stmt) = expr
             && is_my(stmt)

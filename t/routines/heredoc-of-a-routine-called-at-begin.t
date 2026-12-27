@@ -4,7 +4,7 @@ use Test;
 # cannot be called at BEGIN time from the same line (#24997). Every answer is
 # the one of raku 2026.11.
 
-plan 35;
+plan 36;
 
 sub premature($code, $what) {
     throws-like $code ~ "\n b\n END\n", X::Comp, message => /'Premature heredoc consumption'/, $what;
@@ -70,4 +70,9 @@ runs "sub f \{ q:to/END/ }; BEGIN &f.arity; f()\n b\n END\n", "b\n", 'a sub that
         a $v.fmt(my $fmt := "<%d>")
         END
     is $got ~ $fmt, "a <5>\n<%d>", 'a bound one';
+}
+{
+    use MONKEY-SEE-NO-EVAL;
+    my $code = "my \$v = 5; my \$got = do \{ qq:to/END/ };\n a \$v.fmt(my \$f := '<%d>')\n END\n\$got";
+    is (EVAL $code.AST), "a <5>\n", 'a bound one, through the .AST of the program';
 }

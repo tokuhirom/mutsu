@@ -173,6 +173,8 @@ impl<'ast> Visit<'ast> for RunCode {
         }
     }
 
+    // ast-walkers: allow -- a `Visit` method: of a conditional only the operands that
+    // run, else `walk_expr`
     fn visit_expr(&mut self, expr: &'ast Expr) {
         if self.found {
             return;
@@ -241,6 +243,8 @@ impl<'ast> Visit<'ast> for RunCode {
         }
     }
 
+    // ast-walkers: allow -- a `Visit` method: of a conditional only the branch that
+    // runs, else `walk_stmt`
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
         match stmt {
             Stmt::SubDecl { name, body, .. } => {
