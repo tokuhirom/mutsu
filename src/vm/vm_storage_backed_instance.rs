@@ -457,6 +457,7 @@ pub(super) fn peek_row(root: &Value, keys: &[String], positional: &[bool]) -> Op
     let mut row = root.deref_container();
     for (key, &positional) in keys.iter().zip(positional) {
         let container = storage_backed_step_target(row.descalarize(), positional).unwrap_or(row);
+        let _structure = crate::vm::vm_var_deferred_token::chain_read_guard(root);
         row = crate::vm::vm_var_assign_bind_path::subscript_peek_step(&container, key, positional)?;
     }
     Some(row)

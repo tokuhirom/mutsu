@@ -27,10 +27,11 @@ use crate::symbol::Symbol;
 use crate::value::{DispatchShape, Value, ValueView};
 
 /// The names `Allomorph` declares to read the numeric part, although `Str`
-/// declares them too: the numeric coercions, truth and the increments.
-const ALLOMORPH_NUMERIC: [&str; 12] = [
+/// declares them too: the numeric coercions, truth, the increments and the
+/// moment of a number of seconds.
+const ALLOMORPH_NUMERIC: [&str; 13] = [
     "Bool", "Numeric", "Real", "Int", "Num", "Rat", "FatRat", "Complex", "Bridge", "succ", "pred",
-    "narrow",
+    "narrow", "DateTime",
 ];
 
 /// The names an allomorph answers about itself, which neither part can and

@@ -22,6 +22,9 @@ impl Interpreter {
         if let SeqMode::Objects(side) = g.mode {
             return self.run_object_steps(g, side, result, max_gen);
         }
+        if let SeqMode::Junction = g.mode {
+            return self.run_junction_steps(g, result, max_gen);
+        }
         let mut outcome = SeqGenOutcome::default();
         // Set at the start of each step and cleared at its end: a step that
         // leaves the loop early ended the sequence.
@@ -258,7 +261,7 @@ impl Interpreter {
                     return Err(super::sequence::sequence_deduction_error(seeds));
                 }
                 // `run_object_steps` runs these.
-                SeqMode::Objects(_) => break,
+                SeqMode::Objects(_) | SeqMode::Junction => break,
                 SeqMode::Geometric(ratio) => {
                     let last = result.last().unwrap();
                     Self::seq_mul(last, *ratio)
@@ -475,6 +478,7 @@ impl Interpreter {
                                     }
                                     SeqMode::Closure
                                     | SeqMode::Objects(_)
+                                    | SeqMode::Junction
                                     | SeqMode::ExactStep(_)
                                     | SeqMode::ExactRatio(_)
                                     | SeqMode::Undeducible(_) => {}

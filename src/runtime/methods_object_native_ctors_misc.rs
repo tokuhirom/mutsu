@@ -41,6 +41,34 @@ impl Interpreter {
     /// `dispatch_new_and_constructors` arm calls the same helper, so the native
     /// path is byte-identical (the VM and interpreter are one struct, so `self.env`
     /// — and thus `$!` — is identical at the call site).
+    /// `Seq.new(|args)`: its one candidate with an argument takes a defined
+    /// `Iterator`, and `*%_` the named arguments.
+    // Cost: O(a), a = arguments, plus one type check.
+    pub(crate) fn native_seq_new(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
+        let positional: Vec<Value> = args
+            .iter()
+            .filter(|arg| !arg.is_string_pair_value())
+            .cloned()
+            .collect();
+        // A class of the program may iterate by duck typing.
+        let iterates = match positional.as_slice() {
+            [] => true,
+            [iterator] => match iterator.deref_container().view() {
+                ValueView::Instance { .. } | ValueView::Mixin(..) => true,
+                ValueView::Package(_) | ValueView::Nil => false,
+                _ => self.type_matches_value("Iterator", iterator),
+            },
+            _ => false,
+        };
+        if !iterates {
+            let seq = Value::package(crate::sym!("Seq"));
+            return Err(super::methods_signature_errors::builtin_method_no_match(
+                &seq, "new", args,
+            ));
+        }
+        Ok(self.try_native_seq_construct(&positional))
+    }
+
     /// VM-native construction for `Seq.new($iterator?)`. Construction reads and
     /// writes only VM-owned state: a `PredictiveIterator` argument is stashed in
     /// the `predictive_seq_iters` carrier table, any other iterator

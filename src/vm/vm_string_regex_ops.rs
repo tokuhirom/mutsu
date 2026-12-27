@@ -84,25 +84,21 @@ pub(crate) fn apply_subst_case_transforms(
     sigspace: bool,
     samespace: bool,
 ) -> String {
-    // In Raku, `:sigspace` (and therefore `:samespace`, which implies `:sigspace`,
-    // and the `ss///` operator) also implies `:samemark`: the matched text's
-    // combining marks are copied onto the replacement. `:samecase` is NOT implied
-    // by sigspace, so only fold samemark in here.
-    let samemark = samemark || sigspace;
     // `:samecase` and `:samemark` are independent transforms and can be combined
     // (e.g. `s:ii:mm///`). Apply case first, then transfer marks onto the
     // case-adjusted text. Using `else if` here would silently drop samemark
     // whenever samecase was also requested.
+    let per_word = sigspace || samespace;
     let mut repl = replacement.to_string();
     if samecase {
-        repl = if sigspace {
+        repl = if per_word {
             samecase_per_word(&repl, matched)
         } else {
             crate::builtins::samecase_string(&repl, matched)
         };
     }
     if samemark {
-        repl = if matched.contains(char::is_whitespace) && repl.contains(char::is_whitespace) {
+        repl = if per_word {
             samemark_per_word(&repl, matched)
         } else {
             crate::builtins::samemark_string(&repl, matched)

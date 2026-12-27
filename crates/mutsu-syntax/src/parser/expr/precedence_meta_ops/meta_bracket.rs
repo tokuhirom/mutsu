@@ -138,7 +138,7 @@ pub fn bracketed_infix(op: String, left: Expr, right: Expr) -> Expr {
 
 /// Find the index of the closing `]` that matches the opening `[` at position 0.
 /// Returns the index of the matching `]`, or None if not found.
-fn find_matching_bracket(input: &str) -> Option<usize> {
+pub(super) fn find_matching_bracket(input: &str) -> Option<usize> {
     let mut depth = 0;
     for (i, c) in input.char_indices() {
         match c {
