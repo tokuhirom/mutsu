@@ -598,7 +598,7 @@ impl Interpreter {
             if raw_list_elem
                 && terminal
                 && !is_positional
-                && let Some(cells) = hash_slice_cells(&resolved, &index)
+                && let Some(cells) = self.hash_slice_cells(&resolved, &index)
             {
                 self.stack.push(Value::array(cells).with_bound_slice_flag());
                 return Ok(());
@@ -679,7 +679,32 @@ impl Interpreter {
             ValueView::ContainerRef(cell) => cell.load(),
             _ => target.clone(),
         };
-        let index = self.resolve_whatever_container_index(index, &resolved);
+        // `my $r := @a[1..*-1][0]`: the step after the slice picks one of the
+        // elements the closure's range selects.
+        let index = if !terminal
+            && is_positional
+            && matches!(index.view(), ValueView::Sub(_))
+            && matches!(resolved.view(), ValueView::Array(..))
+        {
+            self.resolve_whatever_index_for_target(index, Some(&resolved))
+        } else {
+            self.resolve_whatever_container_index(index, &resolved)
+        };
+        // A slice before another subscript is the List of its elements'
+        // containers, one of which that subscript picks.
+        if !terminal
+            && is_positional
+            && matches!(resolved.view(), ValueView::Array(_, kind) if !kind.is_immutable_list())
+            && super::vm_subscript_invocant_ref::selects_a_slice(&index)
+        {
+            self.stack.push(resolved.clone());
+            self.stack.push(index.clone());
+            if let Some(slice) = self.take_subscript_slice_cells(true, false) {
+                self.stack.push(slice);
+                return Ok(());
+            }
+            self.stack.truncate(self.stack.len() - 2);
+        }
 
         match resolved.view() {
             ValueView::Hash(ref map) => {
@@ -4883,43 +4908,6 @@ fn stash_symbols(target: &Value) -> Option<Value> {
         return None;
     }
     attributes.as_map().get("symbols").cloned()
-}
-
-/// The containers a slice of a plain mutable hash by a flat list of keys
-/// selects, the deferred token of each missing one included, or those of all
-/// its values for `*`. `None` for any other receiver or subscript.
-// Cost: O(k), k = keys (all of them for `*`).
-fn hash_slice_cells(hash: &Value, index: &Value) -> Option<Vec<Value>> {
-    let ValueView::Hash(map) = hash.view() else {
-        return None;
-    };
-    if hash.is_immutable_map() {
-        return None;
-    }
-    if matches!(index.view(), ValueView::Whatever) {
-        return hash.hash_element_cells(|_, cell| cell);
-    }
-    if map.key_type.is_some() {
-        return None;
-    }
-    let ValueView::Array(keys, _) = index.view() else {
-        return None;
-    };
-    keys.iter()
-        .map(|key| {
-            let key = key.deref_container();
-            if !matches!(key.view(), ValueView::Str(_) | ValueView::Int(_)) {
-                return None;
-            }
-            let slot = hash.hash_slot_ref(&Value::hash_key_encode(&key), true)?;
-            // The container of a missing entry, as an array's slice holds one.
-            Some(if matches!(slot.view(), ValueView::HashEntryRef { .. }) {
-                slot.into_container_ref()
-            } else {
-                slot
-            })
-        })
-        .collect()
 }
 
 /// Whether `index` is a Range from a negative position, which a slice refuses.

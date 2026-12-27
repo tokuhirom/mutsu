@@ -184,6 +184,7 @@ pub(super) fn trait_node(
             }
         }
         RoutineTrait::Also(item) => trait_node(names, item)?,
+        RoutineTrait::AlsoStatement(_) => return Err(unsupported("an also statement as a trait")),
         RoutineTrait::Unsupported(name) => return Err(unsupported(name)),
     })
 }

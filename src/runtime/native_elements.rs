@@ -151,6 +151,16 @@ impl Interpreter {
     }
 }
 
+/// `items` as the elements of an array of the native type `native`; `None` when
+/// it takes one of them only as an object.
+// Cost: O(n), n = items.
+pub(crate) fn as_native_elements(native: &str, items: &[Value]) -> Option<Vec<Value>> {
+    items
+        .iter()
+        .map(|item| native_element(native, item.clone()).ok())
+        .collect()
+}
+
 /// `v` as an element of native type `native`: the plain number or string in it,
 /// wrapped to the element's width, or Rakudo's refusal to unbox it.
 // Cost: O(1); O(d) for a BigInt, d = its digits; for an object that of

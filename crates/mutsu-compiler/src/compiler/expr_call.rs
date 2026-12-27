@@ -2041,7 +2041,11 @@ impl Compiler {
                 {
                     let assign_expr = Expr::IndexAssign {
                         target: target.clone(),
-                        index: index.clone(),
+                        index: Box::new(crate::rakuast::compound::settled_star(
+                            target,
+                            (**index).clone(),
+                            *is_positional,
+                        )),
                         value: Box::new(Expr::Literal(crate::ast::Literal::NIL)),
                         is_positional: *is_positional,
                         spelling: Default::default(),

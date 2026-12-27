@@ -105,7 +105,7 @@ fn decay_nil_values<'v>(
 /// Raise the resumable `Trailing item in Hash.push` / `.append` warning;
 /// `type_name` is the hash's type as rakudo names it (`Hash[Int]`).
 // Cost: O(1) plus a CONTROL handler's work.
-fn warn_trailing_item(
+pub(crate) fn warn_trailing_item(
     interp: &mut Interpreter,
     type_name: &str,
     is_push: bool,

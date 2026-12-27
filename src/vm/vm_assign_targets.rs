@@ -198,7 +198,17 @@ impl Interpreter {
                     self.store_into_aggregate_lvalue(cell, item)?
                 }
                 ValueView::Hash(_) => self.store_into_aggregate_lvalue(cell, item)?,
-                ValueView::Array(..) | ValueView::Junction { .. } => {
+                // `@a[0, (1, 2)] Z= 5, 6`: a list assignment, which gives the
+                // elements it has no value for their default.
+                ValueView::Array(listed, _) => {
+                    let mut values = crate::runtime::value_to_list_for_receiver(&item);
+                    if values.len() < listed.len() {
+                        values.resize(listed.len(), Value::NIL);
+                    }
+                    self.store_through_targets(cell, &Value::array(values), ThroughStore::Meta)?;
+                    continue;
+                }
+                ValueView::Junction { .. } => {
                     self.store_through_targets(cell, &item, ThroughStore::Meta)?;
                     continue;
                 }

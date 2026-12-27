@@ -227,9 +227,9 @@ pub(in crate::parser) use user_ops::{
     is_declared_symbol_name, is_user_declared_postfix_sub, is_user_declared_prefix_sub,
     is_user_defined_infix, match_user_declared_circumfix_op, match_user_declared_infix_symbol_op,
     match_user_declared_postcircumfix_op, match_user_declared_postfix_op,
-    match_user_declared_prefix_op, match_user_declared_term_symbol,
-    register_user_callable_term_symbol, register_user_sigiled_value_term,
-    register_user_term_symbol, scope_own_routine_names,
+    match_user_declared_prefix_op, match_user_declared_term_symbol, names_a_run_time_term,
+    note_run_time_term, register_sigilless_variable, register_user_callable_term_symbol,
+    register_user_sigiled_value_term, register_user_term_symbol, scope_own_routine_names,
 };
 pub use user_ops::{is_statement_prefix_word, is_user_declared_value_term};
 
@@ -270,6 +270,9 @@ pub(in crate::parser) struct LexicalScope {
     /// candidate a variable trait's family joins).
     foreign_trait_mods: bool,
     term_symbols: HashMap<String, TermBinding>,
+    /// Those of `term_symbols` that hold a container or a value known only at
+    /// run time: a sigilless variable or parameter, a constant of a `$x`.
+    run_time_terms: HashSet<String>,
     /// Compile-time constants (name → string value) for resolving `<<$x>>` in operator names.
     compile_time_constants: HashMap<String, String>,
     /// Term constants whose initializer is an operator's code reference
