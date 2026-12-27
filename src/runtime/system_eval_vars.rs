@@ -261,8 +261,28 @@ pub(crate) fn place_undeclared_variable(
         let (sigil, name) = symbol.split_at_checked(1)?;
         first_use(source, &[sigil, "::", name].concat())
     };
+    // `::?CLASS` reads `$?CLASS`; outside a class it is a symbol of its own.
+    if used.is_none()
+        && let Some(name) = symbol.strip_prefix("$?")
+        && let written = format!("::?{name}")
+        && let Some(at) = first_use(&source[from..], &written)
+    {
+        return no_such_symbol_error(&written, source, from + at);
+    }
     let Some(at) = used.or_else(|| first_use(source, &symbol)).or_else(qualified) else {
         return err;
+    };
+    place_error(&mut err, source, at);
+    err
+}
+
+/// Make `err` a compile-time error at the byte offset `at` of `source`: the
+/// line and the excerpt around `<HERE>`.
+// Cost: O(s), s = length of `source`.
+pub(crate) fn place_error(err: &mut RuntimeError, source: &str, at: usize) {
+    let Some(ValueView::Instance { attributes, .. }) = err.exception.as_deref().map(Value::view)
+    else {
+        return;
     };
     let line = 1 + source[..at].matches('\n').count();
     let at = super::undeclared_place::shown(source, at);
@@ -284,6 +304,20 @@ pub(crate) fn place_undeclared_variable(
         err.set_echo_position(shown, column);
     }
     err.set_parse_pos(pos);
+}
+
+/// The `X::NoSuchSymbol` of the term `symbol` (`::?CLASS`) at the byte offset
+/// `at` of `source`.
+// Cost: O(s), s = length of `source`.
+fn no_such_symbol_error(symbol: &str, source: &str, at: usize) -> RuntimeError {
+    let mut attrs = ValueMap::default();
+    attrs.insert("symbol".to_string(), Value::str(symbol.to_string()));
+    attrs.insert(
+        "message".to_string(),
+        Value::str(format!("No such symbol '{symbol}'")),
+    );
+    let mut err = RuntimeError::typed("X::NoSuchSymbol", attrs);
+    place_error(&mut err, source, at);
     err
 }
 

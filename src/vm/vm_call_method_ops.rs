@@ -736,6 +736,13 @@ impl Interpreter {
             self.stack.push(element);
             return Ok(());
         }
+        if want_ref
+            && matches!(modifier, None | Some("?"))
+            && let Some(element) = self.element_container_call(&target, method_sym, &args)
+        {
+            self.stack.push(element?);
+            return Ok(());
+        }
         crate::vm::vm_render_guards::metarole_render_failure(method, &target)?;
         if super::vm_render_guards::renders_itemized_raku(method, &target)
             && let Some(rendered) = self.raku_repr_with_dispatch(&target)?
@@ -1387,7 +1394,14 @@ impl Interpreter {
                             "callmethod",
                             "mut-row",
                         );
-                        self.stack.push(result?);
+                        let mut result = result?;
+                        if want_ref
+                            && undefined_element
+                            && let Some(cell) = &receiver_cell
+                        {
+                            result = self.vivified_element(cell, method, &args, result)?;
+                        }
+                        self.stack.push(result);
                         return Ok(());
                     }
                 }

@@ -160,7 +160,9 @@ impl Compiler {
                 args,
                 modifier: None,
                 ..
-            } if args.is_empty() && self.return_rw_container_name(arg).is_none() => {
+            } if (args.is_empty() || Self::is_element_method_call(arg))
+                && self.return_rw_container_name(arg).is_none() =>
+            {
                 self.compile_expr(arg);
                 self.mark_trailing_method_call_as_accessor_ref();
             }
@@ -1306,6 +1308,13 @@ impl Compiler {
         if !Self::may_hand_out_container(arg) {
             return;
         }
+        // The marker runs with the arguments of the call it precedes above the
+        // callee (`f(@a.ASSIGN-POS(0, 6))`).
+        let stack_offset = stack_offset
+            + match arg.peel_parens() {
+                Expr::MethodCall { args, .. } => args.len() as u32,
+                _ => 0,
+            };
         // No named argument has this shape, so it follows a `|slip`.
         let positional = positional.unwrap_or(crate::opcode::RWARG_POSITIONAL_UNKNOWN);
         self.insert_accessor_ref_marker(OpCode::MarkRwArgRefContextCallee(Box::new(
@@ -1658,7 +1667,8 @@ impl Compiler {
     }
 
     /// The shape half of [`Self::may_hand_out_container`]: an argument-less
-    /// method call or an attribute.
+    /// method call, an attribute, or a call that stores an element and answers
+    /// its container (`@a.ASSIGN-POS(0, 6)`).
     // Cost: O(1), nested parentheses aside.
     pub(super) fn is_accessor_shaped_arg(arg: &Expr) -> bool {
         matches!(
@@ -1669,7 +1679,29 @@ impl Compiler {
                 quoted: false,
                 ..
             } if args.is_empty()
+                || args.len() == 2 && Self::is_element_method_call(arg)
         ) || matches!(arg.peel_parens(), Expr::Var(name) if crate::value::attr_twigil_base(name).is_some())
+    }
+
+    /// Whether `expr` calls one of the methods that answer the container of an
+    /// element: `@a.AT-POS(0)`, `%h.ASSIGN-KEY("a", 6)`.
+    // Cost: O(1), nested parentheses aside.
+    pub(super) fn is_element_method_call(expr: &Expr) -> bool {
+        let Expr::MethodCall {
+            name,
+            args,
+            modifier: None,
+            quoted: false,
+            ..
+        } = expr.peel_parens()
+        else {
+            return false;
+        };
+        match args.len() {
+            1 => name.with_str(|n| matches!(n, "AT-POS" | "AT-KEY")),
+            2 => name.with_str(|n| matches!(n, "ASSIGN-POS" | "ASSIGN-KEY")),
+            _ => false,
+        }
     }
 
     /// Turn the trailing `X.values` call, a by-name `CallMethodMut` that hands

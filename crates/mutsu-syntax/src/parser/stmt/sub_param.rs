@@ -40,6 +40,7 @@ pub(super) use method_decl::{
     method_decl_body_my, submethod_decl,
 };
 pub(super) use param_inner::parse_single_param;
+pub(in crate::parser) use param_inner::refuse_native_hash_param;
 pub(super) use param_inner::reserved_shape;
 pub use param_inner::{param_spans, refuse_non_scalar_rw, reject_shape_in_parens};
 pub(in crate::parser) use type_constraint::check_invalid_type_smiley;

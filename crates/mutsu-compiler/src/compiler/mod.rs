@@ -1651,6 +1651,11 @@ pub struct Compiler {
     type_shells_after: usize,
     /// Track type constraints for local variables (for compile-time literal checks).
     local_types: HashMap<String, String>,
+    /// The typed parameters of this chunk whose name can be bound again
+    /// (`Int $x is copy`): `$x := V` checks `V`, so it is no fused bind
+    /// (`bind_local_scalar`). Not in `local_types`, whose other readers judge
+    /// declared variables.
+    rebindable_typed_params: HashSet<String>,
     /// Names declared by a plain `my <native> $x` scalar declaration, which a
     /// direct read boxes (`SmartMatchLhs::Var::boxed_native`). A parameter of
     /// the same name removes the entry.
@@ -2927,6 +2932,7 @@ impl Compiler {
             slot_constants: Vec::new(),
             type_shells_after: 0,
             local_types: HashMap::new(),
+            rebindable_typed_params: HashSet::new(),
             boxed_native_scalars: HashSet::new(),
             with_value_temps: HashSet::new(),
             atomic_spelling: None,
@@ -5015,7 +5021,9 @@ impl Compiler {
         for (name, prev) in frame {
             if let Some(outer_slot) = prev {
                 if outer_slot == u32::MAX {
-                    self.local_map.remove(&name);
+                    if let Some(slot) = self.local_map.remove(&name) {
+                        self.code.hiding_block_slots.insert(slot);
+                    }
                     if name.starts_with('&') {
                         self.closed_code_vars.insert(name);
                     }
@@ -5268,6 +5276,11 @@ impl Compiler {
     /// `is raw` parameter uses the caller's container and its constraint.
     pub(super) fn note_param_declaration(&mut self, pd: &crate::ast::ParamDef) {
         let name = pd.storage_name();
+        if (pd.type_constraint.is_some() || pd.type_capture.is_some())
+            && pd.traits.iter().any(|t| t == "copy" || t == "rw")
+        {
+            self.rebindable_typed_params.insert(name.to_string());
+        }
         if pd.sigilless || pd.traits.iter().any(|t| t == "rw" || t == "raw") {
             // The caller's container constrains a store through it, and the
             // binder carries that constraint into this frame. The slot is still

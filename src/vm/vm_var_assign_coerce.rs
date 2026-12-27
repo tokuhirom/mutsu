@@ -112,7 +112,11 @@ impl Interpreter {
         if crate::runtime::Interpreter::type_matches(&constraint, &rhs_value_type) {
             return Ok(());
         }
-        Err(self.hash_bind_failure(name, &format!("Associative[{constraint}]"), value))
+        let expected = format!("Associative[{constraint}]");
+        if self.object_does_associative(&expected, value) {
+            return Ok(());
+        }
+        Err(self.hash_bind_failure(name, &expected, value))
     }
 
     /// Type-check a `:=` bind to the object-hash variable `name`
@@ -144,7 +148,22 @@ impl Interpreter {
             value_type
         };
         let expected = format!("Associative[{value_type},{key_type}]");
+        if self.object_does_associative(&expected, value) {
+            return Ok(());
+        }
         Err(self.hash_bind_failure(name, &expected, value))
+    }
+
+    /// Whether `value` is an object of a class that does the role `expected`
+    /// (`class W does Associative[Any, Int]`), and so binds to a hash variable
+    /// that asks for it. A Hash is judged by the types it was declared with.
+    // Cost: one type match for an object, else O(1).
+    fn object_does_associative(&mut self, expected: &str, value: &Value) -> bool {
+        let held = value.deref_container();
+        matches!(
+            held.view(),
+            ValueView::Instance { .. } | ValueView::Mixin(..)
+        ) && self.type_matches_value(expected, &held)
     }
 
     /// The `X::TypeCheck::Binding` of the hash variable `name`, which takes an

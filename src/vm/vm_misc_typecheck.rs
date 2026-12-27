@@ -159,20 +159,9 @@ impl Interpreter {
                 }
                 return Ok(());
             }
-            // A bind converts nothing: the variable of a coercion type is bound
-            // to a value of its source type as it is.
-            if let Some(coercion) = self.types.coercion_of(base_constraint)
-                && let Some((target, source)) = crate::type_smiley::split_coercion(&coercion)
-            {
-                let held = bound.deref_container();
-                let source = if source.is_empty() { "Any" } else { source };
-                // A subset of a coercion type (`subset C of Int() where ...`)
-                // has a clause of its own.
-                let is_subset = coercion != base_constraint;
-                if !self.type_matches_value_checked(target, &held)?
-                    && !self.type_matches_value_checked(source, &held)?
-                    || is_subset && !self.type_matches_value_checked(base_constraint, &held)?
-                {
+            let held = bound.deref_container();
+            if let Some(accepts) = self.coercion_type_binds(base_constraint, &held)? {
+                if !accepts {
                     return Err(self.type_check_binding_failure(constraint, &held));
                 }
                 return Ok(());
@@ -790,6 +779,32 @@ impl Interpreter {
             *top = int;
         }
         true
+    }
+
+    /// Whether a variable declared with the coercion type `constraint` binds to
+    /// `held`: a bind converts nothing, so it takes a value of the target or of
+    /// the source type as it is. `None` for a type that is no coercion type.
+    // Cost: two type matches, three for a subset of a coercion type.
+    pub(super) fn coercion_type_binds(
+        &mut self,
+        constraint: &str,
+        held: &Value,
+    ) -> Result<Option<bool>, RuntimeError> {
+        let Some(coercion) = self.types.coercion_of(constraint) else {
+            return Ok(None);
+        };
+        let Some((target, source)) = crate::type_smiley::split_coercion(&coercion) else {
+            return Ok(None);
+        };
+        let source = if source.is_empty() { "Any" } else { source };
+        // A subset of a coercion type (`subset C of Int() where ...`) has a
+        // clause of its own.
+        let is_subset = coercion != constraint;
+        Ok(Some(
+            (self.type_matches_value_checked(target, held)?
+                || self.type_matches_value_checked(source, held)?)
+                && (!is_subset || self.type_matches_value_checked(constraint, held)?),
+        ))
     }
 
     /// `my Str $x := @a[$i]` (#17874): a scalar bound to a value (or a

@@ -10,11 +10,12 @@ use super::Survey;
 
 /// The static value of a call argument, when it is one a refutation can be
 /// judged on: a literal (`Int`, `Num`, `Rat`, `Str`, `Bool`, `Nil`), a core
-/// type object, a plain class of the unit, or a variable `typed_vars` gives one
+/// type object, a type of the unit whose header says what it is a kind of, or a
+/// variable `typed_vars` gives one
 /// of these types, which stands for its type object (every value it can hold is
 /// of that type).
 /// `None` for anything else.
-// Cost: O(1).
+// Cost: O(1); O(a) for a type of the unit, a = its ancestors.
 pub(super) fn static_arg(
     arg: &Expr,
     typed_vars: &HashMap<&str, &str>,
@@ -23,7 +24,7 @@ pub(super) fn static_arg(
     let type_object = |name: &str| {
         core_type_object(name).or_else(|| {
             survey
-                .is_plain_class(name)
+                .is_judged_type(name)
                 .then(|| Value::package(crate::symbol::Symbol::intern(name)))
         })
     };
@@ -51,11 +52,13 @@ pub(super) fn static_arg(
     }
 }
 
-/// Whether `decl` declares a class that is a kind of `Any` and nothing else.
-// Cost: O(1).
-pub(super) fn is_plain_class(decl: &Stmt) -> bool {
-    matches!(
-        decl,
+/// What the type `decl` declares is written to be a kind of, when that is all
+/// in its header: the parents and roles of a class, `Int` for an enum of plain
+/// words, nothing for a role or a module. `None` when a trait, a `repr` or the
+/// body has a say.
+// Cost: O(p + b), p = parents, b = statements of a role's body.
+pub(super) fn written_kinds(decl: &Stmt) -> Option<Vec<&str>> {
+    let (name, kinds) = match decl {
         Stmt::ClassDecl {
             name,
             name_expr: None,
@@ -66,22 +69,111 @@ pub(super) fn is_plain_class(decl: &Stmt) -> bool {
             repr: None,
             custom_traits,
             is_native: false,
-            is_grammar: false,
+            is_grammar,
             ..
-        } if parents.is_empty()
-            && hidden_parents.is_empty()
-            && does_parents.is_empty()
-            && body_parents.is_empty()
+        } if hidden_parents.is_empty() && body_parents.is_empty() && custom_traits.is_empty() => {
+            let grammar = (*is_grammar && parents.is_empty()).then_some("Grammar");
+            let written = parents.iter().chain(does_parents).map(String::as_str);
+            (name, written.chain(grammar).collect())
+        }
+        Stmt::RoleDecl {
+            name,
+            type_params,
+            body,
+            custom_traits,
+            ..
+        } if type_params.is_empty()
             && custom_traits.is_empty()
-            && !crate::known_types::is_known_type_constraint(name.as_str())
-    )
+            && !body.iter().any(|stmt| matches!(stmt, Stmt::DoesDecl { .. })) =>
+        {
+            (name, Vec::new())
+        }
+        Stmt::EnumDecl {
+            name,
+            variants,
+            base_type: None,
+            roles,
+            custom_traits,
+            ..
+        } if roles.is_empty()
+            && custom_traits.is_empty()
+            && variants.iter().all(|(_, value)| value.is_none()) =>
+        {
+            (name, vec!["Int"])
+        }
+        Stmt::Package {
+            name,
+            custom_traits,
+            ..
+        } if custom_traits.is_empty() => (name, Vec::new()),
+        _ => return None,
+    };
+    (!name.is_empty() && !crate::known_types::is_known_type_constraint(name.as_str()))
+        .then_some(kinds)
 }
 
+/// How many written parents deep a type of the unit is followed.
+const KIND_DEPTH: usize = 16;
+
 impl Survey<'_> {
-    /// Whether `name` is a class [`is_plain_class`] holds for, declared once.
-    // Cost: O(1).
-    pub(super) fn is_plain_class(&self, name: &str) -> bool {
-        self.plain_classes.get(name) == Some(&true) && self.decls.get(name) == Some(&1)
+    /// Whether the unit's type `name` is judged ([`Self::kinds_of`]).
+    // Cost: as `kinds_of`.
+    fn is_judged_type(&self, name: &str) -> bool {
+        self.kinds_of(name, KIND_DEPTH).is_some()
+    }
+
+    /// The type objects the unit's type `name`, declared once, is a kind of:
+    /// itself and what it inherits. A parameter that takes none of them does
+    /// not take the type. `None` when that is not all written down.
+    // Cost: O(a), a = its ancestors.
+    fn kinds_of(&self, name: &str, depth: usize) -> Option<Vec<Value>> {
+        let written = self.unit_types.get(name)?.as_ref()?;
+        if depth == 0 || self.decls.get(name) != Some(&1) {
+            return None;
+        }
+        let mut kinds = vec![Value::package(crate::symbol::Symbol::intern(name))];
+        for parent in written {
+            if self.type_decls.contains(*parent) {
+                kinds.extend(self.kinds_of(parent, depth - 1)?);
+            } else {
+                kinds.push(core_type_object(parent)?);
+            }
+        }
+        Some(kinds)
+    }
+
+    /// The argument lists `args` stands for, one for each combination of what
+    /// its types are kinds of; a call is refuted when every one is. `None` for
+    /// a type object that the unit declares and that is not judged, and for
+    /// more than a few combinations.
+    // Cost: O(c * a), c = combinations, a = arguments.
+    pub(super) fn argument_lists(&self, args: &[Value]) -> Option<Vec<Vec<Value>>> {
+        const MOST: usize = 32;
+        let mut lists: Vec<Vec<Value>> = vec![Vec::with_capacity(args.len())];
+        for arg in args {
+            let kinds = match arg.view() {
+                crate::value::ValueView::Package(name)
+                    if self.decls.contains_key(name.as_str()) =>
+                {
+                    self.kinds_of(name.as_str(), KIND_DEPTH)?
+                }
+                _ => vec![arg.clone()],
+            };
+            if lists.len() * kinds.len() > MOST {
+                return None;
+            }
+            lists = lists
+                .iter()
+                .flat_map(|list| {
+                    kinds.iter().map(move |kind| {
+                        let mut list = list.clone();
+                        list.push(kind.clone());
+                        list
+                    })
+                })
+                .collect();
+        }
+        Some(lists)
     }
 }
 

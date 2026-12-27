@@ -65,7 +65,10 @@ pub trait RegexParseHost {
     /// The error a `<$var>` assertion over an undefined `value` dies with
     /// (no `INTERPOLATE_ASSERTION` candidate); `None` for a defined one.
     fn interpolate_assertion_undefined_error(&self, value: &Value) -> Option<RuntimeError>;
-    /// The error for an undeclared variable `pattern` names, if any.
+    /// The refusal of the string `text` as regex source: it holds code.
+    fn regex_source_refusal(&self, text: &str) -> RuntimeError;
+    /// The error for an undeclared variable `pattern` names, if any, or for
+    /// the syntax of a pattern that is a string's text.
     fn check_undeclared_vars_in_pattern(
         &self,
         pattern: &str,
