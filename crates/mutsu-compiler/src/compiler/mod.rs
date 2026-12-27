@@ -1152,6 +1152,7 @@ mod expr_postfix;
 mod expr_routine_literal;
 mod expr_unary;
 mod for_multi_slot;
+mod for_own_map;
 mod for_param_source;
 pub mod for_topic_alias;
 mod for_topic_mirror;
@@ -2054,6 +2055,9 @@ pub struct Compiler {
     /// Index.  Set only during scalar `:=` bind VarDecl compilation so that
     /// `my $b := %h<foo><baz>` creates a HashEntryRef.
     scalar_bind_autovivify: bool,
+    /// The last subscript read compiled: its `Index` op, and the op that reads
+    /// the variable it subscripts.
+    subscript_read: Option<(usize, usize)>,
     /// Set while a block-scoped `use` declares an imported variable
     /// (`bind_block_imported_vars`): where its bind source comes from.
     imported_var_source: Option<block_imported_vars::ImportedVarSource>,
@@ -2337,6 +2341,9 @@ pub struct Compiler {
     /// them ([`late_writes`]), scanned once per unit and shared with every
     /// nested compiler.
     unit_writes: std::sync::Arc<late_writes::UnitWrites>,
+    /// How many loop bodies compiled as a block for an own `.map` enclose this
+    /// code (`for_own_map`).
+    own_map_depth: u8,
     /// The operands [`Self::expect_late_writes`] noted, by address, until they
     /// are compiled.
     late_cells: Vec<*const Expr>,
@@ -3023,6 +3030,7 @@ impl Compiler {
             raw_list_elem_terminal: false,
             do_stmt_yields_value: false,
             scalar_bind_autovivify: false,
+            subscript_read: None,
             imported_var_source: None,
             bind_terminal: false,
             call_result_methods: Default::default(),
@@ -3072,6 +3080,7 @@ impl Compiler {
             with_temp_holds_element: false,
             rebound_scalars: Default::default(),
             unit_writes: Default::default(),
+            own_map_depth: 0,
             late_cells: Vec::new(),
             late_hoists: Vec::new(),
             declared_ahead: Vec::new(),
@@ -4294,6 +4303,7 @@ impl Compiler {
         sub.keep_caller_scope_names();
         sub.rebound_scalars = std::sync::Arc::clone(&self.rebound_scalars);
         sub.unit_writes = std::sync::Arc::clone(&self.unit_writes);
+        sub.own_map_depth = self.own_map_depth;
         // Hand down every sigilless binding visible here (this frame's own plus
         // the ones it inherited) so a nested closure recognizes a bare reference
         // to an enclosing `\thing` / `my \x` as a lexical capture, not a bareword.

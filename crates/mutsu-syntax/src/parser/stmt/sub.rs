@@ -75,8 +75,8 @@ pub use sub_decl::{INDIRECT_DECL_NAME, op_prec_trait};
 // Trait parsing (traits.rs, also_traits.rs).
 pub use also_traits::{anon_routine_with_also, hoist_nested_also};
 pub use traits::{SubTraits, does_clause};
+pub(super) use traits::{experimental_cached_error, parse_sub_traits, parse_sub_traits_upto};
 pub use traits::{invocant_not_allowed_error, reject_attr_params_in_sub, reject_invocant_in_sub};
-pub(super) use traits::{parse_sub_traits, parse_sub_traits_upto};
 
 // Parameter list parsing (param_list.rs, return_type.rs).
 pub(in crate::parser) use param_list::after_param_comma;

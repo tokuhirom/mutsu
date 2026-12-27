@@ -899,8 +899,7 @@ fn attribute<'a>(
             // `:lazy`.
             let (r_ws, _) = ws(r)?;
             if r_ws.starts_with('{') {
-                let (after_block, trait_arg) =
-                    crate::parser::primary::misc::block_or_hash_expr(r_ws)?;
+                let (after_block, trait_arg) = super::super::will_complain::trait_block(r_ws)?;
                 unknown_traits.push(("will".to_string(), trait_name.to_string(), Some(trait_arg)));
                 let (r2, _) = ws(after_block)?;
                 rest = r2;

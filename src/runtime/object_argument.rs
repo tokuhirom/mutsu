@@ -318,7 +318,7 @@ impl Interpreter {
 
     /// Call the coercion method `reader` of `value` from inside a built-in.
     // Cost: that of the method.
-    pub(super) fn call_reader(&mut self, value: &Value, reader: &str) -> Result<Value, RuntimeError> {
+    pub(crate) fn call_reader(&mut self, value: &Value, reader: &str) -> Result<Value, RuntimeError> {
         let caller_code = self.current_code;
         // The arguments of the built-in are not the method's.
         let sources = self.dispatch.take_pending_call_arg_sources();
