@@ -266,6 +266,16 @@ fn unit_declares_routine(name: &str) -> bool {
     })
 }
 
+/// Whether the text of the buffer being parsed contains one of `words`.
+// Cost: O(n * w), n = its length, w = `words`.
+pub(in crate::parser) fn source_mentions(words: &[&str]) -> bool {
+    ORIGINAL_SOURCE.with(|s| {
+        let origin = s.borrow();
+        let text = origin.text.as_deref();
+        text.is_some_and(|text| words.iter().any(|word| text.contains(word)))
+    })
+}
+
 /// The text of the buffer being parsed and the character offset of `input`
 /// in it, when `input` is the rest of that buffer from some place on (a slang
 /// host matches there with the whole buffer as its `.orig`, as rakudo's

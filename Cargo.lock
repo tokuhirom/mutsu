@@ -750,6 +750,7 @@ dependencies = [
  "num-bigint",
  "num-integer",
  "num-traits",
+ "psm",
  "regex",
  "rustc-hash",
  "rustyline",

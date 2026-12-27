@@ -18,6 +18,7 @@ enum PipeKey {
 }
 
 /// What the pipe's `run`/`shell` call said about reading it.
+#[derive(Clone)]
 pub(super) struct PipeReader {
     key: PipeKey,
     bin: bool,
@@ -314,6 +315,18 @@ impl Interpreter {
         {
             return Some(Err(RuntimeError::io_closed(method)));
         }
+        // `.lines(:!chomp)` says it for this call.
+        let own_chomp;
+        let pipe = match crate::runtime::call_helpers::named_value(args, "chomp") {
+            Some(chomp) if method == "lines" => {
+                own_chomp = PipeReader {
+                    chomp: chomp.truthy(),
+                    ..pipe.clone()
+                };
+                &own_chomp
+            }
+            _ => pipe,
+        };
         Some(match method {
             "slurp" | "slurp-rest" | "Str" => {
                 if pipe.bin || crate::runtime::call_helpers::named_bool(args, "bin") {

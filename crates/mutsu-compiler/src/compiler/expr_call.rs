@@ -975,6 +975,21 @@ impl Compiler {
             ));
             return;
         }
+        // `($p, $q)».v = 5, 6`: the attributes are assigned one by one.
+        if let Some(crate::lvalue_call::LvalueCall::AssignCallable(call)) =
+            crate::lvalue_call::classify(name.as_str(), args)
+            && matches!(call.callable.peel_parens(), Expr::HyperMethodCall { .. })
+            && let Some(cells) =
+                self.core_list_cells(call.callable, super::list_item_cells::containers_source)
+        {
+            let mut args = args.to_vec();
+            args[0] = cells;
+            return self.compile_expr(&Expr::Call {
+                name: *name,
+                args,
+                listop: Default::default(),
+            });
+        }
         // (state $x) = expr  /  (state @x) = expr  /  (state %x) = expr
         // The parser emits __mutsu_assign_callable_lvalue(DoStmt(VarDecl{..}), [], rhs).
         // We compile this as: declare the state var, then unconditionally assign the RHS.

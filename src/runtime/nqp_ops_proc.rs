@@ -22,7 +22,7 @@
 //! (`runtime::proc_spawn`); only what is done with a chunk differs.
 
 use crate::runtime::nqp_proc_gate::StreamGate;
-use crate::runtime::proc_spawn::{ProcSpawn, ProcStdin, pump_pipe};
+use crate::runtime::proc_spawn::{ProcOutput, ProcSpawn, ProcStdin, pump_pipe};
 use crate::runtime::{Interpreter, RuntimeError};
 use crate::symbol::Symbol;
 use crate::value::{NqpElemKind, SharedChannel, Value, ValueView};
@@ -315,6 +315,7 @@ impl Interpreter {
         let spawn = ProcSpawn {
             program: program.clone(),
             args: argv,
+            arg0: None,
             cwd: Some(cwd),
             env: Some(env),
             stdin: if callbacks.contains_key("write") {
@@ -322,8 +323,8 @@ impl Interpreter {
             } else {
                 ProcStdin::Null
             },
-            pipe_stdout: out_cb.is_some(),
-            pipe_stderr: err_cb.is_some(),
+            stdout: ProcOutput::piped_if(out_cb.is_some()),
+            stderr: ProcOutput::piped_if(err_cb.is_some()),
         };
         let id = NEXT_TASK.fetch_add(1, Ordering::Relaxed);
         let mut attrs = HashMap::new();

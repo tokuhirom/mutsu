@@ -899,6 +899,8 @@ impl Interpreter {
                     }
                 }
             };
+            // A native parameter takes the native value an object boxes.
+            let ok = ok || self.unbox_light_argument(cf, args_base + param_idx, param_idx);
             if ok && is_native_int {
                 // The check above admitted only `Int`/`BigInt`/`Bool` for a
                 // `NativeInt` param, so this reuses the exact same

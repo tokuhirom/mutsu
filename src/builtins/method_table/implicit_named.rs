@@ -53,12 +53,41 @@ pub(crate) fn strip_undeclared_nameds_sym(method: Symbol, args: &[Value]) -> Opt
     if !super::names_any_row(method) {
         return None;
     }
+    strip_unbound(args, |key| super::some_row_binds_named(method, key))
+}
+
+/// [`strip_undeclared_nameds_sym`] for a receiver whose own classes, `owners`,
+/// have rows for `method`: what a row of another class binds (`Any.reverse`
+/// takes a capture) does not count. `None` when they have no such row.
+// Cost: as `strip_undeclared_nameds_sym`, plus O(log p) per owner, p = owners.
+pub(crate) fn strip_nameds_undeclared_by(
+    owners: &[&str],
+    method: Symbol,
+    args: &[Value],
+) -> Option<Vec<Value>> {
+    let declared = owners
+        .iter()
+        .any(|owner| super::owner_binds_named(owner, method.as_str(), None));
+    if !declared {
+        return strip_undeclared_nameds_sym(method, args);
+    }
+    strip_unbound(args, |key| {
+        owners
+            .iter()
+            .any(|owner| super::owner_binds_named(owner, method.as_str(), Some(key)))
+    })
+}
+
+/// `args` without the named arguments whose name `binds` refuses, or `None`
+/// when it refuses none.
+// Cost: O(a) calls of `binds`, a = arguments.
+fn strip_unbound(args: &[Value], binds: impl Fn(&str) -> bool) -> Option<Vec<Value>> {
     let bound = |a: &Value| {
         if !a.is_string_pair_value() {
             return true;
         }
         match a.view() {
-            ValueView::Pair(key, _) => super::some_row_binds_named(method, key.as_str()),
+            ValueView::Pair(key, _) => binds(key.as_str()),
             _ => true,
         }
     };
