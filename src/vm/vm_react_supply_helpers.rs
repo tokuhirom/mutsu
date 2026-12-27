@@ -89,7 +89,7 @@ impl Interpreter {
             return Ok(None);
         };
         let callback = items[1].clone();
-        let last_callbacks = items
+        let mut last_callbacks = items
             .get(2)
             .and_then(crate::runtime::react_whenever::value_array_items)
             .unwrap_or_default();
@@ -125,7 +125,7 @@ impl Interpreter {
             .get(stream_idx)
             .map(|c| c.done)
             .unwrap_or(false);
-        if let Err(e) = res
+        if let Err(mut e) = res
             && !e.is_react_done()
         {
             self.async_state
@@ -139,8 +139,8 @@ impl Interpreter {
                 .get(3)
                 .and_then(crate::runtime::react_whenever::value_array_items)
                 .unwrap_or_default();
-            if self.deliver_supply_body_quit(&quit_cbs, &e)? {
-                return Ok(Some(true));
+            if self.deliver_supply_body_quit(&quit_cbs, &mut e)? {
+                return Ok(Some(false));
             }
             // Unhandled, it quits the stage that subscribed to this one; the
             // top-level caller dies the react with it.
@@ -156,6 +156,7 @@ impl Interpreter {
         // outer loop truncates it), so values arriving later on this stage's own
         // upstream still flow through it.
         let react_subs_before = react_subs.len();
+        let pending_before = self.async_state.pending_react_subscriptions.len();
         for v in emitted {
             if crate::runtime::Interpreter::is_supply_subscription_registration(&v) {
                 if let Some(mut rsub) = self.value_to_react_subscription(&v) {
@@ -196,7 +197,7 @@ impl Interpreter {
                     match outcome {
                         Ok(true) => return Ok(Some(true)),
                         Ok(false) => {}
-                        Err(quit) => {
+                        Err(mut quit) => {
                             react_subs.truncate(react_subs_before);
                             self.async_state
                                 .supply_stream_consumers
@@ -205,8 +206,8 @@ impl Interpreter {
                                 .get(3)
                                 .and_then(crate::runtime::react_whenever::value_array_items)
                                 .unwrap_or_default();
-                            if self.deliver_supply_body_quit(&quit_cbs, &quit)? {
-                                return Ok(Some(true));
+                            if self.deliver_supply_body_quit(&quit_cbs, &mut quit)? {
+                                return Ok(Some(false));
                             }
                             return Err(quit);
                         }
@@ -250,6 +251,19 @@ impl Interpreter {
                 return Ok(Some(false));
             }
             crate::runtime::native_methods::supplier_done(emitter_supplier_id);
+            // The source is over, and with it this `whenever`: a LAST phaser
+            // that dies quits the block it is in, so it runs while that block
+            // can still hear of it.
+            if self.async_state.pending_react_subscriptions.len() == pending_before {
+                for phaser in std::mem::take(&mut last_callbacks) {
+                    match self.call_react_callback(&phaser, Vec::new()) {
+                        Err(e) if e.is_react_done() => return Ok(Some(true)),
+                        other => {
+                            other?;
+                        }
+                    }
+                }
+            }
         }
         if !close_cbs.is_empty() || !last_callbacks.is_empty() {
             react_subs.push(ReactSubscription {
