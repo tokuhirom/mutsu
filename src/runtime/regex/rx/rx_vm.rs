@@ -565,7 +565,7 @@ impl Interpreter {
                                 let rule = declared.and_then(|_| running_rule!());
                                 let caps = levels.top().caps();
                                 let target = self.with_rule_variables(declared, (rule, pkg), caps, |interp| {
-                                    interp.var_interp_target(
+                                    interp.with_object_texts(|interp| interp.var_interp_target(
                                         name,
                                         matches!(atom, RegexAtom::VarAssertion(_)),
                                         caps,
@@ -576,7 +576,7 @@ impl Interpreter {
                                             program.markless
                                                 || matches!(atom, RegexAtom::VarInterpMarkless(_)),
                                         ),
-                                    )
+                                    ))
                                 });
                                 match target {
                                 VarInterpTarget::End(end) => {

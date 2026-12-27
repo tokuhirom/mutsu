@@ -35,7 +35,7 @@ impl Interpreter {
         ignore_case: bool,
     ) -> VarInterpTarget {
         let val = self
-            .interpolated_regex_value(val.unwrap_or(Value::NIL));
+            .asserted_regex_value(val.unwrap_or(Value::NIL));
         let is_regex = matches!(
             val.view(),
             ValueView::Regex(_) | ValueView::RegexWithAdverbs(_)

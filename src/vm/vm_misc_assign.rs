@@ -1244,6 +1244,9 @@ impl Interpreter {
                 return;
             }
         }
+        // The `$_` of a WhateverCode (`5 => *`) is its own parameter, which the
+        // caller's topic source does not describe (#24798).
+        let captures_topic = captures_topic && !code.is_whatever_code;
         // The same topic read by name from a nested block (`for (1, 2) { try
         // r($_) }`: the `try` block reaches the loop's `$_` through the env,
         // so it is no slot of this code), #20827.

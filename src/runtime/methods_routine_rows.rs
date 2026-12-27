@@ -142,10 +142,11 @@ impl Interpreter {
     // Cost: O(1).
     pub(crate) fn routine_multi(&mut self, target: &Value) -> Option<Value> {
         match target.view() {
-            ValueView::Routine { .. } => Some(Value::FALSE),
-            ValueView::Sub(data) => Some(Value::truth(
-                data.env.get("__mutsu_is_multi_candidate").is_some(),
-            )),
+            // A routine that is no candidate answers `0`, as in Rakudo.
+            ValueView::Sub(data) if data.env.get("__mutsu_is_multi_candidate").is_some() => {
+                Some(Value::TRUE)
+            }
+            ValueView::Routine { .. } | ValueView::Sub(_) => Some(Value::int(0)),
             _ => None,
         }
     }

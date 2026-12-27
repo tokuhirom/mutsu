@@ -276,10 +276,10 @@ impl super::super::Interpreter {
     /// scalars are read at match time ([`Self::with_match_time_scalars`]).
     // Cost: `with_match_time_scalars`, plus the (cached) parse.
     pub(crate) fn parse_regex_for_match(
-        &self,
+        &mut self,
         pattern: &str,
     ) -> Option<std::sync::Arc<crate::runtime::regex_types::RegexPattern>> {
-        self.parse_regex(&self.with_match_time_scalars(pattern, Vec::new()))
+        self.with_object_texts(|me| me.parse_regex(&me.with_match_time_scalars(pattern, Vec::new())))
     }
 }
 

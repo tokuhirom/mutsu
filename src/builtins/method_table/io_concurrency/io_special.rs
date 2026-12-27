@@ -83,7 +83,12 @@ pub(crate) fn raku_row(target: &Value, _args: &[Value]) -> Option<Result<Value, 
 // Cost: O(w), w = chars of the name.
 fn which_row(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     let what = what_of(target)?;
-    Some(Ok(Value::str(format!("IO::Special|{what}"))))
+    let mut attrs = std::collections::HashMap::new();
+    attrs.insert(
+        "WHICH".to_string(),
+        Value::str(format!("IO::Special|{what}")),
+    );
+    Some(Ok(Value::make_instance(crate::sym!("ValueObjAt"), attrs)))
 }
 
 /// `e`: a standard stream exists.

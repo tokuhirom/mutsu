@@ -89,7 +89,7 @@ impl Interpreter {
     /// the pattern takes its plain path (see the module docs).
     // Cost: O(n + k), n = the pattern's length (one hash), k = the plain
     // scalars it names (one env probe each); a miss adds the parse.
-    fn memoized_string_plan(&self, pattern: &str) -> StringPlan {
+    fn memoized_string_plan(&mut self, pattern: &str) -> StringPlan {
         // A qq atom's fallback parse is not cached (`parse_regex` skips its
         // caches there too).
         if crate::runtime::regex_qq_array_interp::in_regex_qq_fallback_parse() {
@@ -141,7 +141,7 @@ impl Interpreter {
         // declarative prefix, its match-time scalars declared, then parsed.
         let (_, remaining) = crate::runtime::regex::regex_match_public::parse_regex_declarative_prefix(pattern);
         let marked = self.with_match_time_scalars(&remaining, Vec::new());
-        let Some(parsed) = self.parse_regex(&marked) else {
+        let Some(parsed) = self.with_object_texts(|me| me.parse_regex(&marked)) else {
             return StringPlan::Unparsable;
         };
         if parse_cached_by_text(package, tok_gen, &marked, &parsed) {

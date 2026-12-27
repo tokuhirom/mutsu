@@ -72,6 +72,7 @@ pub(super) fn scan<'a>(names: &'a NameScope, root: &RakuAstNode) -> UnitGuard<'a
             terms: found.terms,
             packages: found.packages,
             routines: found.routines,
+            core_named: HashSet::new(),
         },
     )
 }
@@ -89,11 +90,16 @@ pub(super) fn scan_stmts<'a>(names: &'a NameScope, stmts: &[Stmt]) -> UnitGuard<
 /// top-level statement adds the rest as it is reached ([`declare_statement`]).
 // Cost: O(n), n = nodes in the unit.
 pub(super) fn scan_routines<'a>(names: &'a NameScope, stmts: &[Stmt]) -> UnitGuard<'a> {
-    let routines = facts_of(stmts).routines;
+    let UnitFacts {
+        routines,
+        core_named,
+        ..
+    } = facts_of(stmts);
     UnitGuard::enter(
         names,
         UnitFacts {
             routines,
+            core_named,
             ..UnitFacts::default()
         },
     )
@@ -116,6 +122,7 @@ fn facts_of(stmts: &[Stmt]) -> UnitFacts {
         shadowed,
         packages,
         routines,
+        core_named,
     } = facts;
     let mut all_shadowed = terms.clone();
     all_shadowed.extend(shadowed);
@@ -124,6 +131,7 @@ fn facts_of(stmts: &[Stmt]) -> UnitFacts {
         terms,
         packages,
         routines,
+        core_named,
     }
 }
 
@@ -136,10 +144,14 @@ struct Facts {
     shadowed: HashSet<String>,
     packages: HashSet<String>,
     routines: HashSet<String>,
+    core_named: HashSet<String>,
 }
 
 impl<'ast> Visit<'ast> for Facts {
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        if let Some(name) = crate::ast::core_named_type::lexical_core_name(stmt) {
+            self.core_named.insert(name.to_string());
+        }
         match stmt {
             Stmt::Ast(node) => match node.as_ref() {
                 ParsedStmt::SigillessDecl(source) => {

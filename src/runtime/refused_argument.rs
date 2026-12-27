@@ -66,12 +66,13 @@ fn takes(method: Symbol) -> Option<Takes> {
     if crate::sym_in!(
         method,
         "max" | "min" | "minmax" | "reduce" | "produce" | "duckmap" | "deepmap" | "nodemap" | "flatmap"
+            | "sort"
     ) {
         Some(Code)
     } else if crate::sym_in!(
         method,
         "contains" | "starts-with" | "ends-with" | "index" | "rindex" | "indices" | "fmt" | "chomp"
-            | "samecase" | "samemark" | "samespace" | "comb"
+            | "samecase" | "samemark" | "samespace" | "comb" | "parse-base"
     ) {
         Some(Text)
     } else if crate::sym_in!(method, "uniprop" | "uniprops" | "unimatch") {
@@ -204,6 +205,118 @@ pub(super) fn has_no_text(value: &Value) -> bool {
     }
 }
 
+/// Whether the built-in method `method` has no candidate for a `Regex` nor for
+/// an object that is no `Cool`: it searches for neither, and
+/// [`super::object_argument`] does not read the object.
+// Cost: O(1).
+fn takes_cool_only(method: Symbol) -> bool {
+    crate::sym_in!(
+        method,
+        "fmt" | "chomp" | "samecase" | "samemark" | "samespace" | "parse-base" | "log" | "atan2" | "roots" | "base"
+    )
+}
+
+/// Whether the first argument of the built-in method `method` is a number, so
+/// that a `Regex`, which has none, is refused.
+// Cost: O(1).
+fn reads_number(method: Symbol) -> bool {
+    matches!(
+        takes(method),
+        Some(
+            Takes::Numbers(_)
+                | Takes::Coerced(_)
+                | Takes::Operand
+                | Takes::Angle
+                | Takes::Scale
+                | Takes::Radix
+                | Takes::Parameter(..)
+        )
+    )
+}
+
+/// Whether the built-in method `method` has no way to read `value`, a `Regex`
+/// or an object, which [`has_no_text`] leaves out.
+// Cost: O(1).
+fn may_be_unreadable(method: Symbol, value: &Value) -> bool {
+    match value.view() {
+        ValueView::Instance { .. } => {
+            takes_cool_only(method) || crate::sym_in!(method, "roll" | "round")
+        }
+        _ => {
+            (takes_cool_only(method) || reads_number(method))
+                && Interpreter::is_regex_like_value(value)
+        }
+    }
+}
+
+/// Whether `value` is code, a class of its own aside.
+// Cost: O(1).
+fn is_code(value: &Value) -> bool {
+    matches!(
+        value.view(),
+        ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. }
+    )
+}
+
+/// The error of calling a regex as a routine on `args`, which hold no cursor:
+/// `/x/("a")`, `(1, 2).toggle(/x/)`.
+// Cost: O(a) plus the message's length, a = arguments.
+pub(crate) fn regex_called_directly(args: &[Value]) -> RuntimeError {
+    regex_with_parameters_called_directly(args, 0, Some(0))
+}
+
+/// [`regex_called_directly`] for a regex that declares parameters, of which
+/// `required` must be given and `most` can be (`None`: any number). The cursor
+/// comes before them.
+// Cost: O(a) plus the message's length, a = arguments.
+pub(crate) fn regex_with_parameters_called_directly(
+    args: &[Value],
+    required: usize,
+    most: Option<usize>,
+) -> RuntimeError {
+    use crate::runtime::types::arity_message::{too_few_positionals, too_many_positionals};
+    let given = args.iter().filter(|arg| !arg.is_string_pair_value());
+    let mut given = given.collect::<Vec<_>>().into_iter();
+    let count = given.len();
+    let (required, most) = (required + 1, most.map(|most| most + 1));
+    if let Some(most) = most
+        && count > most
+    {
+        return RuntimeError::new(too_many_positionals(required, most, count));
+    }
+    let first = given.next();
+    let Some(first) = first.filter(|_| count >= required) else {
+        return RuntimeError::new(too_few_positionals(required, most, count));
+    };
+    let first = first.deref_container();
+    let (invocant, typename) = match first.view() {
+        ValueView::Str(text) => (format!("string '{}'", *text), "Str".to_string()),
+        _ => {
+            let name = crate::value::what_type_name(&first);
+            (format!("invocant of type '{name}'"), name)
+        }
+    };
+    let message = super::did_you_mean::naive_word_wrap(
+        &format!(
+            "No such method '!cursor_start' for {invocant}. Did you try to call a token / rule / regex directly?"
+        ),
+        72,
+    );
+    let attrs = [
+        ("method", Value::str_from("!cursor_start")),
+        ("typename", Value::str(typename)),
+        ("private", Value::FALSE),
+        ("message", Value::str(message)),
+    ];
+    RuntimeError::typed(
+        "X::Method::NotFound",
+        attrs
+            .into_iter()
+            .map(|(name, value)| (name.to_string(), value))
+            .collect(),
+    )
+}
+
 /// Whether the `Whatever` or the code `value` is one the built-in method
 /// `method` reads: `$text.indent(*)`, `$text.substr(*-2)`.
 // Cost: O(1).
@@ -296,6 +409,8 @@ mod name_bits {
     pub(super) const FINITE: u16 = 1 << 6;
     /// [`super::undefined_argument::reads_type_objects`] holds.
     pub(super) const UNDEFINED: u16 = 1 << 7;
+    /// [`super::may_be_unreadable`] may hold.
+    pub(super) const PICKY: u16 = 1 << 8;
 }
 
 // Cost: O(1) after the first call for a name.
@@ -329,6 +444,12 @@ fn name_bits_of(method: Symbol) -> u16 {
             (matches!(takes, Some(Takes::Scale)), name_bits::SCALE),
             (most_positionals(method).is_some(), name_bits::COUNTED),
             (has_no_int(method, f64::NAN), name_bits::FINITE),
+            (
+                takes_cool_only(method)
+                    || reads_number(method)
+                    || crate::sym_in!(method, "roll" | "round"),
+                name_bits::PICKY,
+            ),
             (
                 undefined_argument::reads_type_objects(method),
                 name_bits::UNDEFINED,
@@ -378,6 +499,9 @@ pub(super) fn may_refuse(method: Symbol, args: &[Value]) -> bool {
     {
         return true;
     }
+    if bits & name_bits::PICKY != 0 && may_be_unreadable(method, &first) {
+        return true;
+    }
     if bits & name_bits::SECOND != 0
         && args.len() > 1
         && let Some(second) = positional(args, 1)
@@ -393,9 +517,8 @@ pub(super) fn may_refuse(method: Symbol, args: &[Value]) -> bool {
             || bits & name_bits::SCALE != 0 && crate::runtime::utils::has_no_number(&first);
     }
     match takes(method) {
-        Some(Takes::Code | Takes::Test | Takes::Lookup | Takes::TimeUnits) => {
-            !may_be_callable(&first)
-        }
+        Some(Takes::Code | Takes::Test) => !is_code(&first),
+        Some(Takes::Lookup | Takes::TimeUnits) => !may_be_callable(&first),
         Some(Takes::Numbers(_)) => args.iter().any(|arg| !matches!(arg.view(), ValueView::Int(_))),
         Some(Takes::Modulus) => args.iter().any(|arg| !matches!(arg.view(), ValueView::Int(_))),
         Some(Takes::Integer) => !matches!(first.view(), ValueView::Int(_)),
@@ -425,10 +548,11 @@ impl Interpreter {
         if crate::sym_in!(method, "roll")
             && is_quant_hash(target)
             && may_be_callable(&first)
+            && !Interpreter::is_regex_like_value(&first)
         {
             return None;
         }
-        let unreadable = has_no_text(&first) && !reads_as_such(method, &first);
+        let mut unreadable = has_no_text(&first) && !reads_as_such(method, &first);
         let target = target.deref_container();
         let target = target.descalarize();
         if matches!(target.view(), ValueView::Nil | ValueView::Junction { .. }) {
@@ -451,15 +575,18 @@ impl Interpreter {
             });
         }
         let takes = takes(method)?;
+        let is_regex = Interpreter::is_regex_like_value(&first);
+        if may_be_unreadable(method, &first) {
+            unreadable = is_regex
+                || !["Cool", "Numeric", "Format"]
+                    .into_iter()
+                    .any(|kind| self.type_matches_value(kind, &first));
+        }
         if takes == Takes::Closures {
             return self.tree_refusal(target, args);
         }
-        // A type object answers in its own way.
-        if matches!(
-            target.view(),
-            ValueView::Package(_)
-        ) {
-            return None;
+        if let ValueView::Package(name) = target.view() {
+            return self.sampling_type_refusal(name, method, &first);
         }
         // `Set` is no `Cool`, and a class of the program answers for itself.
         if !builtin_type_declares(target, method.as_str()) {
@@ -499,7 +626,35 @@ impl Interpreter {
             return Some(no_candidate());
         }
         let no_coercion = |reader: &str| builtin_method_no_match(&first, reader, &[]);
+        // A regex is code, which these methods call: with the number of
+        // elements, or with the first of them.
+        if is_regex {
+            if crate::sym_in!(method, "head" | "tail" | "skip" | "pick" | "substr")
+                || crate::sym_in!(method, "roll")
+                    && (is_quant_hash(target) || matches!(target.view(), ValueView::Hash(_)))
+            {
+                return Some(regex_called_directly(&[Value::int(0)]));
+            }
+            if crate::sym_in!(method, "min" | "max" | "minmax" | "classify" | "categorize") {
+                return crate::runtime::utils::value_to_list_for_receiver(target)
+                    .into_iter()
+                    .next()
+                    .map(|element| regex_called_directly(&[element]));
+            }
+        }
+        // `Range.roll` has a candidate for a `Cool` only.
+        if unreadable && crate::sym_in!(method, "roll") {
+            if target.is_range() {
+                return Some(no_candidate());
+            }
+            // Any other calls `Numeric` of an object.
+            unreadable = !matches!(first.view(), ValueView::Instance { .. });
+        }
         match takes {
+            // A `Seq` sorts its list.
+            Takes::Code if crate::sym_in!(method, "sort") => (!self
+                .type_matches_value("Callable", &first))
+            .then(|| super::methods_collection_ops::sort::sort_no_match(target, args)),
             Takes::Code => (!self.type_matches_value("Callable", &first)).then(no_candidate),
             Takes::Integer => (!self.type_matches_value("Int", &first)).then(no_candidate),
             Takes::TimeUnits if !self.type_matches_value("Dateish", target) => None,
@@ -567,11 +722,18 @@ impl Interpreter {
                         past_end.set(usize::try_from(index).is_ok_and(|index| index >= elems));
                         None
                     }
-                    ValueView::Whatever | ValueView::ValuePair(..) if lengths => None,
+                    ValueView::ValuePair(count, gap) if lengths => {
+                        [(count, reader), (gap, "Int")].into_iter().find_map(|(part, reader)| {
+                            let part = part.deref_container();
+                            (is_code(&part) || Interpreter::is_regex_like_value(&part))
+                                .then(|| builtin_method_no_match(&part, reader, &[]))
+                        })
+                    }
+                    ValueView::Whatever if lengths => None,
                     ValueView::Str(_) if !lengths => {
                         crate::runtime::utils::check_str_numeric(&number).err()
                     }
-                    _ => has_no_text(&number)
+                    _ => (has_no_text(&number) || Interpreter::is_regex_like_value(&number))
                         .then(|| builtin_method_no_match(&number, reader, &[])),
                 })
             }
@@ -582,25 +744,44 @@ impl Interpreter {
                     .then(|| self.typecheck_binding_parameter_failure(name, "Int", &number))
             }),
             Takes::Test => {
-                let plain = matches!(
-                    first.view(),
-                    ValueView::Int(_)
-                        | ValueView::BigInt(_)
-                        | ValueView::Num(_)
-                        | ValueView::Rat(..)
-                        | ValueView::Str(_)
-                        | ValueView::Bool(_)
+                if matches!(first.view(), ValueView::Whatever) {
+                    return None;
+                }
+                let undefined = matches!(first.view(), ValueView::Package(_) | ValueView::Nil);
+                let is_test = !undefined
+                    && ["Callable", "Associative", "Iterable"]
+                        .iter()
+                        .any(|kind| self.type_matches_value(kind, &first));
+                if is_test {
+                    return None;
+                }
+                let type_of = |value: &Value| match value.view() {
+                    ValueView::Array(_, kind) if !kind.is_real_array() => "List".to_string(),
+                    _ => crate::value::what_type_name(value),
+                };
+                let named = |key: &str| {
+                    args.iter().find_map(|arg| match arg.view() {
+                        ValueView::Pair(name, value) if name == key => {
+                            Some(type_of(&value.deref_container()))
+                        }
+                        _ => None,
+                    })
+                };
+                let smiley = if undefined { 'U' } else { 'D' };
+                let profile = format!(
+                    "{}:{smiley}, {}:D, :as({})",
+                    type_of(&first),
+                    type_of(target),
+                    named("as").as_deref().unwrap_or("Callable"),
                 );
-                plain.then(|| {
-                    let profile = format!("{}:D, List:D, :as(Callable)", crate::value::what_type_name(&first));
-                    make_multi_no_match_error_detailed(
-                        &format!("{method}-list"),
-                        "Hash[Mu,Mu,Any]",
-                        true,
-                        &profile,
-                        &[],
-                    )
-                })
+                let into = named("into");
+                Some(make_multi_no_match_error_detailed(
+                    &format!("{method}-list"),
+                    into.as_deref().unwrap_or("Hash[Mu,Mu,Any]"),
+                    true,
+                    &profile,
+                    &[],
+                ))
             }
             Takes::Angle if self.type_matches_value("Numeric", target) => {
                 (!self.type_matches_value("Real", &first))
@@ -608,8 +789,7 @@ impl Interpreter {
             }
             // `Real.round(Real(Any) $scale)`.
             Takes::Scale
-                if !unreadable
-                    && crate::runtime::utils::has_no_number(&first)
+                if (!unreadable || is_regex) && crate::runtime::utils::has_no_number(&first)
                     && self.type_matches_value("Numeric", target) =>
             {
                 Some(types::coerce_impossible_error("Real", &first))
@@ -661,11 +841,40 @@ impl Interpreter {
             Takes::Coerced(reader) => Some(no_coercion(reader)),
             Takes::Operand if self.type_matches_value("Numeric", target) => Some(no_candidate()),
             Takes::Operand => Some(no_coercion("Numeric")),
+            // An object with a `Real` method is a scale.
+            Takes::Scale
+                if matches!(first.view(), ValueView::Instance { class_name, .. }
+                    if self.has_user_method_memo(class_name, crate::sym!("Real"))) =>
+            {
+                None
+            }
             Takes::Scale => Some(types::coerce_impossible_error("Real", &first)),
             Takes::Parameter(name, wanted) => {
                 Some(self.typecheck_binding_parameter_failure(name, wanted, &first))
             }
         }
+    }
+
+    /// The error of `Bool.pick(/x/)` and `Bool.roll({ 1 })`, and of the same
+    /// on an enum. Every other type object answers in its own way.
+    // Cost: O(1) probes, then the message's length.
+    fn sampling_type_refusal(
+        &self,
+        type_name: Symbol,
+        method: Symbol,
+        count: &Value,
+    ) -> Option<RuntimeError> {
+        if !crate::sym_in!(method, "pick" | "roll")
+            || !(type_name == crate::sym!("Bool")
+                || self.types.registry().enum_types.contains_key(type_name.as_str()))
+        {
+            return None;
+        }
+        let is_regex = Interpreter::is_regex_like_value(count);
+        if crate::sym_in!(method, "pick") {
+            return is_regex.then(|| regex_called_directly(&[Value::int(0)]));
+        }
+        (is_regex || is_code(count)).then(|| builtin_method_no_match(count, "Numeric", &[]))
     }
 
     /// The error of `$target.tree(|args)`: a closure is called with each

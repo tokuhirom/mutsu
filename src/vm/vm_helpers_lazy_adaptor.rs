@@ -557,7 +557,12 @@ impl Interpreter {
                     return Ok(AdaptorStep::finished(idx));
                 };
                 if let Some(test) = current.clone() {
-                    let verdict = self.call_sub_value(test, vec![elem.clone()])?;
+                    // Calling `Nil` gives `Nil`.
+                    let verdict = if test.is_nil() {
+                        Value::NIL
+                    } else {
+                        self.call_sub_value(test, vec![elem.clone()])?
+                    };
                     // A block ending in a regex literal (`{ /foo/ }`) matches
                     // it against its topic.
                     let verdict = self.eval_predicate_truthy(&verdict)?;

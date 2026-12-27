@@ -80,7 +80,7 @@ pub(crate) fn cannot_lazy_failure_onto(action: &str, what: &str) -> Value {
     let mut failure_attrs = HashMap::new();
     failure_attrs.insert("exception".to_string(), exception);
     failure_attrs.insert("handled".to_string(), Value::FALSE);
-    Value::make_instance(crate::sym!("Failure"), failure_attrs)
+    crate::value::failure_class::new_failure(failure_attrs)
 }
 
 /// The `X::Cannot::Lazy` of [`cannot_lazy_failure_onto`] itself, for a
@@ -119,7 +119,7 @@ pub(crate) fn no_zero_arg_meaning_failure(op: &str) -> Value {
     let mut failure_attrs = HashMap::new();
     failure_attrs.insert("exception".to_string(), exception);
     failure_attrs.insert("handled".to_string(), Value::FALSE);
-    Value::make_instance(crate::sym!("Failure"), failure_attrs)
+    crate::value::failure_class::new_failure(failure_attrs)
 }
 
 /// If `value` is an unbounded range of any element type (`1..*`, `^Inf`,
@@ -272,7 +272,7 @@ pub(crate) fn make_empty_array_failure_what(op: &str, what: &str) -> Value {
     let mut failure_attrs = HashMap::new();
     failure_attrs.insert("exception".to_string(), exception);
     failure_attrs.insert("handled".to_string(), Value::FALSE);
-    Value::make_instance(crate::sym!("Failure"), failure_attrs)
+    crate::value::failure_class::new_failure(failure_attrs)
 }
 /// Embed original (non-string) keys for an object hash into its `HashData`,
 /// returning the (possibly rebuilt) value. The map travels WITH the hash

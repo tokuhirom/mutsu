@@ -3362,13 +3362,25 @@ impl Interpreter {
                 *ip += 1;
             }
             // Cost: O(1).
-            OpCode::DerefContainer => {
+            OpCode::DerefResult if self.stack.last().is_some_and(Value::is_parameter_scalar) => {
+                *ip += 1;
+            }
+            // Cost: O(1).
+            OpCode::DerefContainer | OpCode::DerefResult => {
                 let val = self.stack.pop().unwrap_or(Value::NIL);
                 // An element of a `Buf` (`.value++ for $buf.pairs`) is held by
                 // a reference in place of a cell.
                 let val = val.into_deref();
                 let held = crate::runtime::native_pos_ref::fetch_native_pos_ref(&val);
-                self.stack.push(held.unwrap_or(val));
+                let val = held.unwrap_or(val);
+                // The location of an absent element (`method AT-KEY($k)
+                // { callsame }` of a missing key) reads as its default.
+                self.stack
+                    .push(if matches!(val.view(), ValueView::HashEntryRef { .. }) {
+                        val.hash_entry_read()
+                    } else {
+                        val
+                    });
                 *ip += 1;
             }
             // Cost: O(1).
@@ -3759,6 +3771,11 @@ impl Interpreter {
             // Cost: O(a + m), a = the class's attributes, m = its MRO length.
             OpCode::PublicRwAttrContainerRef(name_idx) => {
                 self.exec_public_rw_attr_container_ref_op(code, *name_idx)?;
+                *ip += 1;
+            }
+            // Cost: O(a + m), a = the class's attributes, m = its MRO length.
+            OpCode::ForAccessorItem(name_idx) => {
+                self.exec_for_accessor_item_op(code, *name_idx)?;
                 *ip += 1;
             }
             // Cost: O(a + m), a = the class's attributes, m = its MRO length.
@@ -6257,6 +6274,17 @@ impl Interpreter {
                     *ip += 1;
                     return Ok(());
                 }
+                if let Some(stored) = self.compound_store_through_accessor(
+                    code,
+                    *ip,
+                    (*name_idx, None),
+                    *is_positional,
+                    *index_first,
+                ) {
+                    self.worded_store_result(code, *ip, stored)?;
+                    *ip += 1;
+                    return Ok(());
+                }
                 if self.write_back_is_settled(code, *ip, *name_idx, None, *is_positional) {
                     // `[value, index]` → `[value]`.
                     self.stack.pop();
@@ -6300,6 +6328,17 @@ impl Interpreter {
                         *index_first,
                     )
                 {
+                    *ip += 1;
+                    return Ok(());
+                }
+                if let Some(stored) = self.compound_store_through_accessor(
+                    code,
+                    *ip,
+                    (*name_idx, Some(*slot)),
+                    *is_positional,
+                    *index_first,
+                ) {
+                    self.worded_store_result(code, *ip, stored)?;
                     *ip += 1;
                     return Ok(());
                 }
@@ -6375,6 +6414,17 @@ impl Interpreter {
                 if let Some(done) = self.exec_on_promise_dynamic(code, ip, compiled_fns, *name_idx)
                 {
                     return done;
+                }
+                if let Some(stored) = self.nested_store_through_accessor(
+                    code,
+                    *ip,
+                    (*name_idx, *target_slot),
+                    *outer_positional,
+                    *inner_positional,
+                ) {
+                    self.worded_store_result(code, *ip, stored)?;
+                    *ip += 1;
+                    return Ok(());
                 }
                 self.vivify_typed_scalar_at_top(code, *name_idx, *target_slot, *inner_positional)?;
                 self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
@@ -6972,7 +7022,7 @@ impl Interpreter {
                 let user_throw = *user_throw;
                 let list_arg = *list_arg;
                 self.sync_source_line(code, *ip);
-                let val = self.stack.pop().unwrap_or(Value::NIL);
+                let val = self.stack.pop().unwrap_or(Value::NIL).into_deref();
                 // Store the resume point (instruction after Die) for .resume support
                 self.resume_ip = Some((crate::vm::vm_run_loop::resume_code_fp(code), *ip + 1));
                 // `die |@parts` with no parts is a bare `die`: `$!`, or `Died`
@@ -7040,7 +7090,7 @@ impl Interpreter {
             // Cost: O(s), s = routine-stack depth (Failure origin capture).
             OpCode::Fail(lexically_in_routine) => {
                 self.sync_source_line(code, *ip);
-                let val = self.stack.pop().unwrap_or(Value::NIL);
+                let val = self.stack.pop().unwrap_or(Value::NIL).into_deref();
                 // When fail() receives a Failure:D, extract the inner exception
                 // and re-arm it (Raku behavior: fail(Failure:D) re-arms)
                 let val = if let ValueView::Instance {
@@ -8230,7 +8280,9 @@ impl Interpreter {
                     *ip += 1;
                     return Ok(());
                 }
-                let stored = self.exec_index_assign_generic_op(code, *is_positional);
+                let stored = self
+                    .computed_store_through_accessor(code, *ip, *is_positional)
+                    .unwrap_or_else(|| self.exec_index_assign_generic_op(code, *is_positional));
                 self.worded_store_result(code, *ip, stored)?;
                 *ip += 1;
             }

@@ -69,8 +69,8 @@ impl Interpreter {
         self.collect_pod_blocks(trimmed);
         // Collect operator sub names so the parser recognizes them in EVAL context
         let op_names = self.collect_operator_sub_names();
-        let op_assoc = self.dispatch.collect_operator_assoc_map();
-        let result = self.parse_and_eval_with_operators(trimmed, &op_names, &op_assoc);
+        let caller_operators = self.caller_operators();
+        let result = self.parse_and_eval_with_operators(trimmed, &op_names, &caller_operators);
         self.emit_parse_warnings(crate::parser::take_parse_warnings());
         result
     }
@@ -83,10 +83,10 @@ impl Interpreter {
         &mut self,
         src: &str,
         op_names: &[String],
-        op_assoc: &HashMap<String, String>,
+        caller_operators: &crate::parser::CallerOperators,
     ) -> Result<Value, RuntimeError> {
         let outer = std::mem::take(&mut self.dispatch.eval_unit_composed);
-        let result = self.parse_and_eval_unit(src, op_names, op_assoc);
+        let result = self.parse_and_eval_unit(src, op_names, caller_operators);
         self.dispatch.eval_unit_composed = outer;
         result
     }

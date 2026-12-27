@@ -16,9 +16,6 @@ pub(super) fn noarg_shim(op: &OpCode) -> Option<usize> {
         OpCode::Sub => helpers::sub,
         OpCode::Mul => helpers::mul,
         OpCode::Div => helpers::div,
-        OpCode::Mod => helpers::modulo,
-        OpCode::IntDiv => helpers::int_div,
-        OpCode::IntMod => helpers::int_mod,
         OpCode::Pow => helpers::pow,
         OpCode::Negate => helpers::negate,
         OpCode::NumLt => helpers::num_lt,
@@ -43,6 +40,11 @@ pub(super) fn noarg_shim(op: &OpCode) -> Option<usize> {
         _ => return None,
     };
     Some(f as *const () as usize)
+}
+
+/// `Mod` / `IntDiv` / `IntMod`, which run through `helpers::division`.
+pub(super) fn is_division(op: &OpCode) -> bool {
+    matches!(op, OpCode::Mod | OpCode::IntDiv | OpCode::IntMod)
 }
 
 /// Straight-line opcodes without a dedicated shim, executed through the
@@ -226,6 +228,7 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::MarkLvalueInvocantRefContext(..)
             | OpCode::AttrContainerRef(..)
             | OpCode::PublicRwAttrContainerRef(..)
+            | OpCode::ForAccessorItem(..)
             | OpCode::AssignedAccessorContainer(..)
             | OpCode::MarkRwArgRefContext { .. }
             | OpCode::MarkRwArgRefContextCallee(..)
@@ -249,6 +252,7 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::DeitemizeZen
             | OpCode::Decont
             | OpCode::DerefContainer
+            | OpCode::DerefResult
             | OpCode::DecontListElems
             | OpCode::Index { .. }
             | OpCode::TypeNameSubscript { .. }

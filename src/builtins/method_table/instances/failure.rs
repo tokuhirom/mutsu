@@ -137,12 +137,31 @@ pub(crate) fn explode(target: &Value) -> RuntimeError {
     let err = match Interpreter::unhandled_failure_error(target) {
         Err(err) => err,
         Ok(()) => match exception_value(target) {
-            Some(ex) => RuntimeError::from_exception_value(ex),
+            Some(ex) => {
+                let origin = origin_value(target);
+                let origin =
+                    crate::runtime::accessors::attach_failure_origin_on_throw(&ex, origin.as_ref());
+                let mut err = RuntimeError::from_exception_value(ex);
+                err.set_failure_original_backtrace(origin);
+                err
+            }
             None => RuntimeError::new("Failed"),
         },
     };
     target.mark_failure_handled();
     err
+}
+
+/// Where the Failure was made, when it says.
+// Cost: O(1).
+fn origin_value(target: &Value) -> Option<Value> {
+    let ValueView::Instance { attributes, .. } = target.view() else {
+        return None;
+    };
+    attributes
+        .as_map()
+        .get(Interpreter::FAILURE_ORIGIN_BACKTRACE_ATTR)
+        .cloned()
 }
 
 // Cost: O(1).
