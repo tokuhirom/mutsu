@@ -316,27 +316,20 @@ impl Interpreter {
         on_demand_cb: Value,
         emitter_supplier_id: Option<u64>,
     ) -> (Result<Value, RuntimeError>, Vec<Value>, bool) {
-        let (result, emitted, done, _) =
-            self.run_on_demand_body_streaming(on_demand_cb, emitter_supplier_id, None);
-        (result, emitted, done)
+        let run = self.run_on_demand_body_streaming(on_demand_cb, emitter_supplier_id, None);
+        (run.result, run.emitted, run.ran_done)
     }
 
     /// [`Self::run_on_demand_body`], with the body's plain emits on its own
     /// emitter streamed to `stream`'s tap as they happen instead of collected
     /// (see `supply_tap_stream`). Streaming needs the emitter's id, so it is
-    /// ignored without one. Returns the stream back, so the caller can see
-    /// whether the tap stopped or failed.
+    /// ignored without one.
     pub(crate) fn run_on_demand_body_streaming(
         &mut self,
         on_demand_cb: Value,
         emitter_supplier_id: Option<u64>,
         stream: Option<super::supply_tap_stream::TapStream>,
-    ) -> (
-        Result<Value, RuntimeError>,
-        Vec<Value>,
-        bool,
-        Option<super::supply_tap_stream::TapStream>,
-    ) {
+    ) -> super::supply_tap_stream::BodyRun {
         let emitter = Value::make_instance(crate::sym!("Supplier"), {
             let mut a = HashMap::new();
             a.insert("done".to_string(), Value::FALSE);
@@ -432,16 +425,19 @@ impl Interpreter {
             .supply_emit_buffer
             .pop()
             .unwrap_or_default();
+        let quit_deferred = frame.quit.is_some();
         // A `quit` on the emitter during the body ends it like a `die` would.
         if let Some(reason) = frame.quit {
             result = Err(Self::runtime_error_from_supply_reason(reason));
         }
-        (
+        super::supply_tap_stream::BodyRun {
             result,
-            frame.values,
-            body_ran_done,
-            frame.tap_stream.map(|s| *s),
-        )
+            emitted: frame.values,
+            ran_done: body_ran_done,
+            quit_delivered: frame.quit_seen && !quit_deferred,
+            quit_deferred,
+            stream: frame.tap_stream.map(|s| *s),
+        }
     }
 
     /// Rewrite every `whenever <Promise>` subscription marker the body just
@@ -863,6 +859,11 @@ impl Interpreter {
                     {
                         react_subs.push(crate::runtime::react_whenever::ReactSubscription {
                             receiver: Some(rx),
+                            head_limit: crate::runtime::react_died::extract_supply_head_limit(
+                                &inner_map,
+                            ),
+                            last_callbacks: last_cbs,
+                            quit_callbacks: quit_cbs,
                             ..crate::runtime::react_whenever::ReactSubscription::new(callback)
                         });
                         continue;
@@ -936,6 +937,17 @@ impl Interpreter {
                             self.async_state
                                 .pending_promise_whenever_arms
                                 .truncate(promise_arms_base);
+                            // A `QUIT` phaser that took the source's quit
+                            // ends the block without a `done` of its own.
+                            if !promise.is_resolved() {
+                                let result = crate::runtime::native_methods::supplier_last_emitted(
+                                    emitter_supplier_id,
+                                )
+                                .or(static_last_value)
+                                .or_else(|| plain_values.last().cloned())
+                                .unwrap_or(Value::NIL);
+                                promise.keep(result, String::new(), String::new());
+                            }
                             return Ok(());
                         }
                         continue;

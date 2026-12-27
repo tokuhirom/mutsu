@@ -41,7 +41,7 @@ pub(super) use method_decl::{
 };
 pub(super) use param_inner::parse_single_param;
 pub(super) use param_inner::reserved_shape;
-pub use param_inner::{param_spans, reject_shape_in_parens};
+pub use param_inner::{param_spans, refuse_non_scalar_rw, reject_shape_in_parens};
 pub(in crate::parser) use type_constraint::check_invalid_type_smiley;
 pub(super) use type_constraint::smiley_after_type_arguments;
 pub(super) use type_constraint::{

@@ -161,8 +161,23 @@ pub(super) fn build(index: usize) -> ClassDef {
                 wildcard_handles: Vec::new(),
                 class_level_attrs: ValueMap::default(),
             },
-        // __PromiseSupply
+        // __ElementsSupply
         50 => ClassDef {
+                parents: Vec::new(),
+                attributes: Default::default(),
+                // The per-tap producer of `.Supply` on a list nothing has read
+                // -- see `native_methods::elements_supply`.
+                native_methods: ["__mutsu_elements_supply_start".to_string()].into_iter().collect(),
+                mro: sym_mro(&["__ElementsSupply"]),
+                attribute_types: HashMap::new(),
+                attribute_smileys: HashMap::new(),
+                attribute_built: HashMap::new(),
+                embedded_attributes: HashSet::new(),
+                wildcard_handles: Vec::new(),
+                class_level_attrs: ValueMap::default(),
+            },
+        // __PromiseSupply
+        51 => ClassDef {
                 parents: Vec::new(),
                 attributes: Default::default(),
                 // The per-tap producer of a `Promise.Supply`, and its `.then`
@@ -185,7 +200,7 @@ pub(super) fn build(index: usize) -> ClassDef {
                 class_level_attrs: ValueMap::default(),
             },
         // __ScheduledTapPump
-        51 => ClassDef {
+        52 => ClassDef {
                 parents: Vec::new(),
                 attributes: Default::default(),
                 // ADR-0028 Slice 1: the callback-shim target `Supply.
@@ -209,7 +224,7 @@ pub(super) fn build(index: usize) -> ClassDef {
                 class_level_attrs: ValueMap::default(),
             },
         // __SupplyCollector
-        52 => ClassDef {
+        53 => ClassDef {
                 parents: Vec::new(),
                 attributes: Default::default(),
                 // ADR-0031 Decision B (Slice 2): the emit/done/quit shim
@@ -233,7 +248,7 @@ pub(super) fn build(index: usize) -> ClassDef {
                 class_level_attrs: ValueMap::default(),
             },
         // __SupplyDerive
-        53 => ClassDef {
+        54 => ClassDef {
                 parents: Vec::new(),
                 attributes: Default::default(),
                 // The producer and forwarders of a `Supply.grep`/`.map` over an
@@ -263,7 +278,7 @@ pub(super) fn build(index: usize) -> ClassDef {
                 class_level_attrs: ValueMap::default(),
             },
         // __SupplyDeriveMulti
-        54 => ClassDef {
+        55 => ClassDef {
                 parents: Vec::new(),
                 attributes: Default::default(),
                 // The producer and forwarders of a live `merge` / `zip` /
@@ -294,7 +309,7 @@ pub(super) fn build(index: usize) -> ClassDef {
                 class_level_attrs: ValueMap::default(),
             },
         // __SupplyQuitForwarder
-        55 => ClassDef {
+        56 => ClassDef {
                 parents: Vec::new(),
                 attributes: Default::default(),
                 // The `quit =>` callback a `whenever` on a chained on-demand
@@ -314,7 +329,7 @@ pub(super) fn build(index: usize) -> ClassDef {
                 class_level_attrs: ValueMap::default(),
             },
         // utf16
-        56 => ClassDef {
+        57 => ClassDef {
                 parents: Vec::new(),
                 attributes: Default::default(),
                 native_methods: HashSet::new(),
@@ -327,7 +342,7 @@ pub(super) fn build(index: usize) -> ClassDef {
                 class_level_attrs: ValueMap::default(),
             },
         // utf32
-        57 => ClassDef {
+        58 => ClassDef {
                 parents: Vec::new(),
                 attributes: Default::default(),
                 native_methods: HashSet::new(),
@@ -340,7 +355,7 @@ pub(super) fn build(index: usize) -> ClassDef {
                 class_level_attrs: ValueMap::default(),
             },
         // utf8
-        58 => ClassDef {
+        59 => ClassDef {
                 parents: Vec::new(),
                 attributes: Default::default(),
                 native_methods: HashSet::new(),

@@ -88,6 +88,10 @@ impl Interpreter {
                 Err(_) => Ok(value),
             };
         }
+        if let Some(refusal) = crate::runtime::undefined_numeric::uncounted_type_refusal(&type_name)
+        {
+            return Err(refusal);
+        }
         let zero = Self::type_object_numeric_zero(&type_name);
         self.warn_named_uninitialized_numeric(&type_name, var, zero)
     }

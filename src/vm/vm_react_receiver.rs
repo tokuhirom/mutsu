@@ -112,6 +112,14 @@ impl Interpreter {
                         }) {
                             return Ok(ReceiverFlow::Return);
                         }
+                        // The `.head(N)` of the source ends the `whenever` as
+                        // the source's own `done` would.
+                        sub.emit_count += 1;
+                        if sub.head_limit.is_some_and(|n| sub.emit_count >= n)
+                            && self.end_promise_policy_source(sub, promise, last_value)
+                        {
+                            return Ok(ReceiverFlow::Return);
+                        }
                     }
                     SupplyDrivePolicy::React => {
                         // The shared emit dispatch: `.lines` splitting and a
@@ -126,11 +134,18 @@ impl Interpreter {
             }
             Ok(SupplyEvent::Done) => {
                 *progressed = true;
-                if matches!(policy, SupplyDrivePolicy::Promise { .. }) {
+                if let SupplyDrivePolicy::Promise {
+                    promise,
+                    last_value,
+                    ..
+                } = policy
+                {
                     // Inner supply done: the promise resolves through the
-                    // supplier registry, not the channel close — just
-                    // retire this receiver.
-                    sub.done = true;
+                    // supplier registry, not the channel close. Only this
+                    // receiver retires, after its `LAST` phasers.
+                    if self.end_promise_policy_source(sub, promise, last_value) {
+                        return Ok(ReceiverFlow::Return);
+                    }
                 } else {
                     if sub.is_lines && !sub.line_buffer.is_empty() {
                         let remaining = std::mem::take(&mut sub.line_buffer);
@@ -226,6 +241,31 @@ impl Interpreter {
             }
         }
         Ok(ReceiverFlow::Continue)
+    }
+
+    /// A `whenever` source driven for a Promise ended (its `done`, or its
+    /// `.head(N)` limit): run the `LAST` phasers, then what closes the tap.
+    /// Returns whether the promise resolved, so that the caller stops driving.
+    // Cost: O(1), plus the phasers.
+    fn end_promise_policy_source(
+        &mut self,
+        sub: &mut ReactSubscription,
+        promise: &crate::value::SharedPromise,
+        last_value: &mut Value,
+    ) -> bool {
+        sub.done = true;
+        let phasers = sub
+            .last_callbacks
+            .iter()
+            .cloned()
+            .chain(std::mem::take(&mut sub.close_callbacks))
+            .collect::<Vec<_>>();
+        self.run_promise_policy_callback(promise, last_value, |vm| {
+            for phaser in phasers {
+                vm.call_react_callback(&phaser, Vec::new())?;
+            }
+            Ok(())
+        })
     }
 
     /// Run a `whenever` body or QUIT phaser of a supply block driven for its
