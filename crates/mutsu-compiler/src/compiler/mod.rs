@@ -2359,6 +2359,9 @@ pub struct Compiler {
     /// (`my $f = 10`) does run the assignment. Tracked here so the VarDecl
     /// compiler can suppress the reset for the bare-redeclaration case.
     my_vars_current_scope: std::collections::HashSet<String>,
+    /// Names the current scope's own `my` declares by binding (`my $x := …`,
+    /// `my \x = …`), which are not in `my_vars_current_scope`.
+    bound_vars_current_scope: std::collections::HashSet<String>,
     /// The part of `my_vars_current_scope` whose own declaration, written with
     /// no `:=`, has been compiled: a second `my` of the name in this scope is
     /// an assignment to that same variable.
@@ -2995,6 +2998,7 @@ impl Compiler {
             lexical_types_in_scope: std::collections::HashSet::new(),
             constant_vars_current_scope: std::collections::HashSet::new(),
             my_vars_current_scope: std::collections::HashSet::new(),
+            bound_vars_current_scope: std::collections::HashSet::new(),
             assigned_my_vars: std::collections::HashSet::new(),
             class_names_current_scope: std::collections::HashSet::new(),
             type_names_current_scope: std::collections::HashMap::new(),
@@ -3662,15 +3666,26 @@ impl Compiler {
     /// scope the sub itself is declared in, whose top its hoisted registration
     /// runs at. A parameter of that scope (`for 1..4 -> $a, $b`) is bound
     /// before the hoist by no declaration store, so it is not one of them.
+    /// With `bound`, also a name a `my` binds: such a declaration adopts no
+    /// seeded cell, but a sub below it captures what it bound.
     /// See `CompiledSubDeclPlan::hoist_seed_slots`.
-    pub(super) fn own_scope_decl_slots(&self, baked: &[(crate::symbol::Symbol, u32)]) -> Vec<u32> {
+    // Cost: O(b), b = `baked`.
+    pub(super) fn own_scope_decl_slots(
+        &self,
+        baked: &[(crate::symbol::Symbol, u32)],
+        bound: bool,
+    ) -> Vec<u32> {
         let Some(own) = self.local_scopes.last() else {
             return Vec::new();
         };
         baked
             .iter()
             .filter(|(sym, _)| {
-                sym.with_str(|s| own.contains_key(s) && self.my_vars_current_scope.contains(s))
+                sym.with_str(|s| {
+                    own.contains_key(s)
+                        && (self.my_vars_current_scope.contains(s)
+                            || (bound && self.bound_vars_current_scope.contains(s)))
+                })
             })
             .map(|(_, slot)| *slot)
             .collect()

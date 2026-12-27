@@ -14,7 +14,7 @@
 //! (every fact the compiler draws from it is guarded).
 
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicU8, AtomicU32, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering::Relaxed};
 
 use crate::value::{Value, ValueView};
 
@@ -22,6 +22,9 @@ use crate::value::{Value, ValueView};
 pub const RECORD_AFTER: u32 = 50;
 /// Entries at which a chunk is hot enough to compile; recording stops here.
 pub const SETTLE_AT: u32 = 200;
+/// Entries a chunk records when one of its loops is hot: few, since every
+/// iteration of the loop observes its ops.
+pub const RECORD_WITH_HOT_LOOP: u32 = 4;
 
 /// A recorded slot half that saw nothing yet.
 pub const KIND_EMPTY: u32 = 0;
@@ -121,6 +124,8 @@ pub enum Crossed {
 pub struct SpecProfile {
     entries: AtomicU32,
     state: AtomicU8,
+    /// A loop of the chunk ran often enough to compile on its own.
+    hot_loop: AtomicBool,
     /// Two slot words per op (`2 * ip` and `2 * ip + 1`: the op's first and
     /// second observed value), allocated when recording starts.
     slots: OnceLock<Box<[AtomicU64]>>,
@@ -131,14 +136,24 @@ impl SpecProfile {
     /// [`RECORD_AFTER`] and settles at [`SETTLE_AT`]. A plain load and store,
     /// not a read-modify-write: a lost count between racing threads only
     /// delays the thresholds.
+    /// A chunk with a hot loop ([`Self::note_hot_loop`]) starts recording at
+    /// its next entry and settles [`RECORD_WITH_HOT_LOOP`] entries later.
     /// Returns the threshold this entry crossed, if any.
     // Cost: O(1); O(n) once, n = ops, when recording starts.
     #[inline]
     pub fn note_entry(&self, ops: usize) -> Option<Crossed> {
-        if self.state.load(Relaxed) == STATE_SETTLED {
+        let state = self.state.load(Relaxed);
+        if state == STATE_SETTLED {
             return None;
         }
-        let n = self.entries.load(Relaxed).saturating_add(1);
+        let mut n = self.entries.load(Relaxed).saturating_add(1);
+        if self.hot_loop.load(Relaxed) {
+            n = n.max(if state == STATE_RECORDING {
+                SETTLE_AT - RECORD_WITH_HOT_LOOP
+            } else {
+                RECORD_AFTER
+            });
+        }
         self.entries.store(n, Relaxed);
         if n == RECORD_AFTER {
             self.slots
@@ -151,6 +166,13 @@ impl SpecProfile {
         } else {
             None
         }
+    }
+
+    /// A loop of the chunk is hot: the chunk itself is worth compiling after
+    /// a few more entries, however seldom it is entered.
+    // Cost: O(1).
+    pub fn note_hot_loop(&self) {
+        self.hot_loop.store(true, Relaxed);
     }
 
     /// Whether the chunk is in its recording window.
@@ -232,5 +254,28 @@ mod tests {
         }
         assert!(!p.recording());
         assert_eq!(p.kinds_at(1, 0), Some([KIND_INT, KIND_EMPTY]));
+    }
+
+    #[test]
+    fn a_hot_loop_settles_the_chunk_after_a_few_entries() {
+        let p = SpecProfile::default();
+        p.note_entry(4);
+        p.note_hot_loop();
+        assert_eq!(p.note_entry(4), Some(Crossed::Recording));
+        p.record(1, 0, &Value::int(3));
+        let more = (1..).find(|_| p.note_entry(4) == Some(Crossed::Settled));
+        assert_eq!(more, Some(RECORD_WITH_HOT_LOOP + 1));
+        assert_eq!(p.kinds_at(1, 0), Some([KIND_INT, KIND_EMPTY]));
+    }
+
+    #[test]
+    fn a_hot_loop_late_in_the_window_does_not_go_back() {
+        let p = SpecProfile::default();
+        for _ in 1..SETTLE_AT - 1 {
+            p.note_entry(4);
+        }
+        p.note_hot_loop();
+        assert_eq!(p.note_entry(4), None);
+        assert_eq!(p.note_entry(4), Some(Crossed::Settled));
     }
 }

@@ -183,6 +183,8 @@ pub(crate) fn values(target: &Value, _args: &[Value]) -> Option<Result<Value, Ru
         ValueView::Seq(body) if body.is_gather_source() || body.is_map_grep_source() => {
             Some(Ok(target.clone()))
         }
+        // `List.values`, which a Slip inherits.
+        ValueView::Slip(items) => Some(Ok(Value::seq(items.to_vec()))),
         _ => Some(Ok(Value::array_with_kind(
             crate::gc::Gc::new(crate::value::ArrayData::new(
                 crate::runtime::utils::value_to_list(target),
@@ -310,6 +312,18 @@ pub(crate) fn antipairs(target: &Value, _args: &[Value]) -> Option<Result<Value,
     )))
 }
 
+/// `X::Pairup::OddNumber`: a key is left without a value.
+// Cost: O(1).
+pub(crate) fn odd_pairup_error() -> RuntimeError {
+    let msg = "Odd number of elements found for .pairup()";
+    let mut attrs = std::collections::HashMap::new();
+    attrs.insert("message".to_string(), Value::str(msg.to_string()));
+    let ex = Value::make_instance(crate::sym!("X::Pairup::OddNumber"), attrs);
+    let mut err = RuntimeError::new(format!("X::Pairup::OddNumber: {msg}"));
+    err.exception = Some(Box::new(ex));
+    err
+}
+
 /// `Any.pairup`: a `Pair` element is kept, any other element takes the next
 /// one as its value; an odd element left over is `X::Pairup::OddNumber`.
 // Cost: O(e), e = elements.
@@ -337,13 +351,7 @@ fn pairup(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>
             pairs.push(Value::value_pair(items[i].clone(), items[i + 1].clone()));
             i += 2;
         } else {
-            let msg = "Odd number of elements found for .pairup()";
-            let mut attrs = std::collections::HashMap::new();
-            attrs.insert("message".to_string(), Value::str(msg.to_string()));
-            let ex = Value::make_instance(crate::sym!("X::Pairup::OddNumber"), attrs);
-            let mut err = RuntimeError::new(format!("X::Pairup::OddNumber: {msg}"));
-            err.exception = Some(Box::new(ex));
-            return Some(Err(err));
+            return Some(Err(odd_pairup_error()));
         }
     }
     Some(Ok(Value::seq(pairs)))

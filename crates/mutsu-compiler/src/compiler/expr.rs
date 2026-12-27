@@ -274,7 +274,7 @@ impl Compiler {
             // `$?LANG` is the language handle the unit is compiled with
             // (`slang_grammar`/`slang_actions`/...), the object `$*LANG` is
             // during a slang activation. A run-time program only hands it to
-            // `Perl6::Compiler.parsegrammar`/`.parseactions` (Jupyter::Kernel).
+            // `Raku::Compiler.parsegrammar`/`.parseactions` (Jupyter::Kernel).
             Expr::Var(name) if name == "?LANG" => {
                 self.compile_expr(&Expr::Call {
                     name: Symbol::intern("__mutsu_comp_lang"),

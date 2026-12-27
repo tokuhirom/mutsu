@@ -553,6 +553,18 @@ impl Interpreter {
                 let keep = self.distinct_admit(state, &elem)?;
                 Ok(one(if keep { vec![elem] } else { Vec::new() }, idx + 1))
             }
+            PipeAdaptor::Pairup => {
+                let Some(key) = self.pull_source_element(source, idx)? else {
+                    return Ok(AdaptorStep::finished(idx));
+                };
+                if matches!(key.view(), ValueView::Pair(..) | ValueView::ValuePair(..)) {
+                    return Ok(one(vec![key], idx + 1));
+                }
+                let Some(value) = self.pull_source_element(source, idx + 1)? else {
+                    return Err(crate::builtins::method_table::odd_pairup_error());
+                };
+                Ok(one(vec![Value::value_pair(key, value)], idx + 2))
+            }
             PipeAdaptor::Produce { op, acc } => {
                 // Rakudo's one-behind emit order (see `eval_produce_over_items`):
                 // a running value is emitted only once the NEXT reducer call

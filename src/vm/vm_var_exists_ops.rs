@@ -43,6 +43,30 @@ pub(super) fn single_key_exists(
 }
 
 impl Interpreter {
+    /// The leading elements of the Range or lazy list `target` that a
+    /// positional `:exists` at `index` asks about, as a List: a source without
+    /// an end is read only as far as the index goes. An index that counts from
+    /// the end reads it whole.
+    // Cost: O(n), n = the highest index asked about, or the elements.
+    fn generated_items_asked_about(
+        &mut self,
+        target: Value,
+        index: &Value,
+    ) -> Result<Value, RuntimeError> {
+        if let ValueView::LazyList(list) = target.view() {
+            return Ok(Value::array(self.force_lazy_list_for_index(&list, index)?));
+        }
+        let items = match super::vm_var_index_ops::seq_subscript_needed_count(index) {
+            Some(needed) => {
+                let count = Value::int(i64::try_from(needed).unwrap_or(i64::MAX));
+                self.try_compiled_method_or_interpret(target, "head", vec![count])?
+            }
+            None => self.try_compiled_method_or_interpret(target, "List", Vec::new())?,
+        };
+        let items = self.force_lazy_if_needed(items)?;
+        Ok(Value::array(crate::runtime::utils::value_to_list(&items)))
+    }
+
     /// Rich :exists adverb handler supporting negation, parameterized arg,
     /// zen slice, and secondary adverbs (:kv, :!kv, :p, :!p, :!v).
     // Cost: O(1) for a single index (bounds check plus hole probe); O(k) for a slice,
@@ -359,6 +383,13 @@ impl Interpreter {
                     )
                 }
                 _ => target,
+            };
+            let target = if kind == SubscriptKind::Positional
+                && (target.is_range() || matches!(target.view(), ValueView::LazyList(_)))
+            {
+                self.generated_items_asked_about(target, &idx)?
+            } else {
+                target
             };
             if kind != SubscriptKind::Associative {
                 idx = self.resolved_slice_index(idx, &target)?;

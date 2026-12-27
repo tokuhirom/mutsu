@@ -189,7 +189,7 @@ fn rotor_cycle(args: &[Value]) -> Result<(Vec<Value>, bool), String> {
             _ if spec_number(&arg).is_some() => specs.push(arg.clone()),
             _ => {
                 return Err(format!(
-                    "Cannot resolve caller Numeric({}); none of these signatures matches",
+                    "Cannot resolve caller Numeric({}); none of these signatures match",
                     crate::value::type_name::value_type_name(&arg)
                 ));
             }

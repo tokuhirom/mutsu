@@ -491,6 +491,13 @@ ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) =
                 // A Buf/Blob is Positional but not Iterable: `*@args` keeps it
                 // whole (`Map.new("t", Blob.new(1, 2))` is `t => Blob:0x<01 02>`).
                 flat.push(arg.clone());
+            } else if let ValueView::Array(
+                items,
+                crate::value::ArrayKind::Array | crate::value::ArrayKind::ItemArray,
+            ) = arg.view()
+            {
+                // The elements of an Array are in containers.
+                flat.extend(items.iter().cloned());
             } else {
                 // `*@args` flattens nested non-itemized Lists too, so
                 // `Hash.new(((0,1),(1,2)))` is `{0 => 1, 1 => 2}`.
@@ -721,14 +728,29 @@ ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) =
 
 // Cost: O(n), n = total number of nested items.
 /// Append `items` to `out`, recursively expanding plain `List` items (the
-/// way a `*@` slurpy flattens); itemized lists and real Arrays stay whole.
+/// way a `*@` slurpy flattens), and the elements of an Array, a Range that
+/// ends and a Hash, none of them in a `$`; an itemized one stays whole.
 pub(crate) fn extend_flatten_plain_lists(out: &mut Vec<Value>, items: Vec<Value>) {
     for item in items {
         match item.view() {
             ValueView::Array(inner, crate::value::ArrayKind::List) => {
                 extend_flatten_plain_lists(out, inner.to_vec());
             }
-            _ => out.push(item),
+            // The elements of an Array are in containers.
+            ValueView::Array(inner, crate::value::ArrayKind::Array) => {
+                out.extend(inner.iter().cloned());
+            }
+            ValueView::Hash(_) if !item.hash_is_itemized() => {
+                out.extend(crate::runtime::value_to_list(&item));
+            }
+            _ if item.is_range() && !crate::builtins::methods_0arg::is_infinite_range(&item) => {
+                out.extend(crate::runtime::value_to_list(&item));
+            }
+            // A stash is a Map of its symbols.
+            _ => match crate::builtins::map_hash_coerce::stash_symbols(&item) {
+                Some(symbols) => out.extend(crate::runtime::value_to_list(&symbols)),
+                None => out.push(item),
+            },
         }
     }
 }

@@ -286,7 +286,7 @@ impl Interpreter {
         // node an in-place overwrite would rewrite (`t/hyper-postfix-quanthash.t`
         // "returns the original").
         if var.starts_with(['@', '%'])
-            && let Some(current) = self.get_env_with_main_alias(var)
+            && let Some(current) = self.loop_source_aggregate(code, var)
             && Self::container_rebuild_in_place(&current.into_deref(), &new_val).is_some()
         {
             return;
@@ -329,10 +329,57 @@ impl Interpreter {
         self.rw_accessor_container(&object, &class_name, method)
     }
 
+    /// [`Self::hyper_method_call_on_items`], which answers a List for a Slip:
+    /// the results are the Slip that rakudo makes of them.
+    // Cost: as the call, plus O(e) for a Slip, e = elements.
+    pub(super) fn exec_hyper_method_call_named_op(
+        &mut self,
+        code: &CompiledCode,
+        name: MethodName<'_>,
+        arity: u32,
+        modifier_idx: Option<u32>,
+        target_name_idx: Option<u32>,
+        arg_sources_idx: Option<u32>,
+    ) -> Result<(), RuntimeError> {
+        let of_slip = self.stack_operand_is_slip(arity as usize);
+        self.hyper_method_call_on_items(
+            code,
+            name,
+            arity,
+            modifier_idx,
+            target_name_idx,
+            arg_sources_idx,
+        )?;
+        if of_slip {
+            self.result_as_slip();
+        }
+        Ok(())
+    }
+
+    /// Whether the operand `below` places under the top of the stack is a Slip.
+    // Cost: O(1).
+    pub(super) fn stack_operand_is_slip(&self, below: usize) -> bool {
+        self.stack
+            .len()
+            .checked_sub(below + 1)
+            .is_some_and(|at| matches!(self.stack[at].descalarize().view(), ValueView::Slip(_)))
+    }
+
+    /// Make the List on top of the stack a Slip.
+    // Cost: O(e), e = elements.
+    pub(super) fn result_as_slip(&mut self) {
+        if let Some(result) = self.stack.pop() {
+            self.stack
+                .push(crate::runtime::builtins_collection_deepmap::list_as_slip(
+                    result,
+                ));
+        }
+    }
+
     /// The `HyperMethodCall` body for an already-resolved method name;
     /// `HyperMethodCallDynamic` delegates a run-time method name here and owns
     /// only the Callable form (#9454). Stack: `[.., target, args...]`.
-    pub(super) fn exec_hyper_method_call_named_op(
+    fn hyper_method_call_on_items(
         &mut self,
         code: &CompiledCode,
         name: MethodName<'_>,
