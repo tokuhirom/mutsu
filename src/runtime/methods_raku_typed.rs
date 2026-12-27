@@ -92,7 +92,7 @@ impl Interpreter {
             let items = items.items_with_default(kind).into_owned();
             let inner = match items
                 .iter()
-                .map(|item| self.raku_element_repr(item))
+                .map(|item| self.raku_argument_repr(item))
                 .collect::<Result<Vec<_>, _>>()
             {
                 Ok(parts) => parts.join(", "),

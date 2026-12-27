@@ -277,12 +277,13 @@ pub(crate) fn sum(target: &Value, args: &[Value]) -> Option<Result<Value, Runtim
                 );
                 return Some(result);
             }
-            Some(
-                items
-                    .iter()
-                    .cloned()
-                    .try_fold(Value::int(0), crate::builtins::arith_add),
-            )
+            Some(items.iter().cloned().try_fold(Value::int(0), |sum, item| {
+                // `"a" but 3` adds its own text, which is no number.
+                if matches!(item.view(), ValueView::Mixin(..)) {
+                    crate::runtime::utils::check_str_numeric(&item)?;
+                }
+                crate::builtins::arith_add(sum, item)
+            }))
         }
         // An Int range's sum is closed-form; an end of `i64::MAX` is `*`/`Inf`.
         ValueView::Range(a, b) => Some(Ok(int_range_sum(Some(a), Some(b), b))),
