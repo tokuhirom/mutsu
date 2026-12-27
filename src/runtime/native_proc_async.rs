@@ -290,12 +290,12 @@ impl Interpreter {
                 // supplies therefore counts as a claim on its own — losing a
                 // claim here would silently drop the output.
                 let merged_claimed = attrs.get("supply_selected").is_some_and(|v| v.truthy())
-                    || merged_supply_id.is_some_and(|sid| supply_has_taps(sid));
+                    || merged_supply_id.is_some_and(supply_has_taps);
                 let claimed = |selected_key: &str, bound: &Option<Value>, sid: Option<u64>| {
                     merged_claimed
                         || attrs.get(selected_key).is_some_and(|v| v.truthy())
                         || bound.as_ref().is_some_and(|v| !v.is_nil())
-                        || sid.is_some_and(|sid| supply_has_taps(sid))
+                        || sid.is_some_and(supply_has_taps)
                 };
                 let capture_stdout = claimed("stdout_selected", &bound_stdout, stdout_supply_id);
                 let capture_stderr = claimed("stderr_selected", &bound_stderr, stderr_supply_id);
