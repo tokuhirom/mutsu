@@ -769,6 +769,17 @@ impl Compiler {
                         None => self.code.add_constant(Value::str(name.clone())),
                     };
                     self.emit_bare_word_over_scalar(name_idx);
+                } else if !self.closed_code_vars.is_empty()
+                    && !crate::compile_shared::is_builtin_type(name)
+                    && self
+                        .closed_code_vars
+                        .contains(crate::symbol::amp_sym(Symbol::intern(name)).as_str())
+                {
+                    self.compile_expr(&Expr::Call {
+                        name: Symbol::intern(name),
+                        args: Vec::new(),
+                        listop: true,
+                    });
                 } else if !self.emit_written_type(name) {
                     let name_idx = self.code.add_constant(Value::str(name.clone()));
                     // A bare `g` naming a routine a block-scoped `use` bound is

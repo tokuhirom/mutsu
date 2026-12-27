@@ -2478,6 +2478,10 @@ pub struct Compiler {
     /// declared in, so `enclosing_local_names` does not tell which names they
     /// declare. See [`Self::set_detached_from_scopes`].
     detached_from_scopes: bool,
+    /// The `&name` variables of closed blocks whose name means a scope around
+    /// this code since. A bare `name` is a call then, though nothing here says
+    /// that a routine of the name exists.
+    pub(super) closed_code_vars: HashSet<String>,
     /// What the statement of the `STATEMENT for LIST` being compiled declares.
     /// The loop body has a scope of its own here, but the names are those of
     /// the scope around the statement, and stay visible after it.
@@ -3083,6 +3087,7 @@ impl Compiler {
             enclosing_type_captures: std::collections::HashSet::new(),
             enclosing_local_names: enclosing_names::EnclosingNames::default(),
             detached_from_scopes: false,
+            closed_code_vars: HashSet::new(),
             modified_statement_names: HashSet::new(),
             implicit_underscore: false,
             given_binds_args: false,
@@ -5000,6 +5005,9 @@ impl Compiler {
             if let Some(outer_slot) = prev {
                 if outer_slot == u32::MAX {
                     self.local_map.remove(&name);
+                    if name.starts_with('&') {
+                        self.closed_code_vars.insert(name);
+                    }
                 } else {
                     self.local_map.insert(name, outer_slot);
                 }

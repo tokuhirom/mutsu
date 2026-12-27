@@ -698,10 +698,18 @@ impl Interpreter {
                 || self.env().contains_key(&format!("&{name}"))
         };
         // A term around the `EVAL` is meant outside the scope of the unit's own.
+        // A slang may have entered one of a block of the unit already, so the
+        // env does not tell.
         let term_known = |name: &str| {
             self.enum_bare_value(name).is_some()
                 || caller_has(name)
-                || self.term_binding(name).is_some()
+                || self.has_our_term(name)
+                || {
+                    let key = crate::term_names::term_key(name);
+                    self.eval_scope_names()
+                        .iter()
+                        .any(|scope| scope.names.binary_search(&key).is_ok())
+                }
         };
         if let Some(found) = premature_term_use(stmts, |name, _| term_known(name)) {
             return Err(found.into_error());
