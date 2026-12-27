@@ -89,20 +89,21 @@ impl Interpreter {
     /// Whether the env entry `value` of the symbolic name `name` is what the
     /// name means. A type is bound under its bare name, but so is a `$x`, which
     /// `::("x")` does not name (#24904): only a type object or an enum key that
-    /// is called `name` counts. A sigiled or qualified name has an entry of its own.
+    /// is called `name` counts, and the type a `::T` was bound to. A sigiled or
+    /// qualified name has an entry of its own.
     // Cost: O(n), n = length of the type's name.
-    fn env_entry_is_named_type(name: &str, value: &Value) -> bool {
+    fn env_entry_is_named_type(&self, name: &str, value: &Value) -> bool {
         if name.starts_with(['$', '@', '%', '&']) || crate::qualified::is_qualified_str(name) {
             return true;
         }
         match value.view() {
-            ValueView::Mixin(inner, _) => Self::env_entry_is_named_type(name, inner),
+            ValueView::Mixin(inner, _) => self.env_entry_is_named_type(name, inner),
             ValueView::Package(_)
             | ValueView::ParametricRole { .. }
             | ValueView::CustomType(_) => {
                 let shown = crate::value::what_type_name(value);
                 let last = crate::qualified::unqualified_part(Symbol::intern(&shown));
-                last.as_str() == name || shown == name
+                last.as_str() == name || shown == name || self.has_type_capture_binding(name)
             }
             ValueView::Enum { key, .. } => key.as_str() == name,
             _ => false,
@@ -284,7 +285,7 @@ impl Interpreter {
         }
         if let Some(value) = self.env.get(name)
             && !value.is_nil()
-            && Self::env_entry_is_named_type(name, value)
+            && self.env_entry_is_named_type(name, value)
             // Skip `my`-scoped package items for indirect type lookup (::())
             // since they should not be visible outside their declaring scope.
             && (!self.types.is_my_scoped_package_item(name)
@@ -424,7 +425,7 @@ impl Interpreter {
 
         let mut current = if let Some(value) = self.env.get(first)
             && !value.is_nil()
-            && Self::env_entry_is_named_type(first, value)
+            && self.env_entry_is_named_type(first, value)
         {
             value.clone()
         } else if crate::runtime::utils::is_known_type_constraint(first)
