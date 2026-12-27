@@ -904,17 +904,7 @@ impl Interpreter {
                 // Junction of formatted strings (`sprintf("%s"|"[%s]", 5)` is
                 // `any("5", "[5]")`). A Junction in `@args` does not autothread
                 // — the slurpy is untyped, so the directive rejects it.
-                if let Some((kind, formats)) = sprintf_format_junction(&args) {
-                    let mut results = Vec::with_capacity(formats.len());
-                    for f in formats {
-                        let mut threaded = args.clone();
-                        threaded[0] = f;
-                        results.push(self.builtin_sprintf(&threaded, name == "zprintf")?);
-                    }
-                    Ok(Value::junction(kind, results))
-                } else {
-                    self.builtin_sprintf(&args, name == "zprintf")
-                }
+                self.sprintf_threaded(&args, name == "zprintf")
             }
             "printf" => {
                 // Same format autothreading as `sprintf`, plus Rakudo's extra
@@ -1228,6 +1218,49 @@ fn sprintf_format_junction(args: &[Value]) -> Option<(crate::value::JunctionKind
     match args.first()?.view() {
         ValueView::Junction { kind, values } => Some((kind, values.iter().cloned().collect())),
         _ => None,
+    }
+}
+
+impl Interpreter {
+    /// `sprintf` over a format that may be a Junction, of Junctions at any depth.
+    // Cost: O(e * f), e = eigenstates of the format, f = one formatting.
+    fn sprintf_threaded(&mut self, args: &[Value], zero: bool) -> Result<Value, RuntimeError> {
+        let Some((kind, formats)) = sprintf_format_junction(args) else {
+            return self.builtin_sprintf(args, zero);
+        };
+        let mut threaded = args.to_vec();
+        let mut results = Vec::with_capacity(formats.len());
+        for format in formats {
+            threaded[0] = format;
+            results.push(self.sprintf_threaded(&threaded, zero)?);
+        }
+        Ok(Value::junction(kind, results))
+    }
+
+    /// The text `printf` writes for `args`: a Junction as the format, or as the
+    /// only argument, prints once per eigenstate, in order.
+    // Cost: O(e * f), e = eigenstates, f = one formatting.
+    pub(crate) fn printf_text(&mut self, args: &[Value]) -> Result<String, RuntimeError> {
+        let threads = |v: &Value| match v.view() {
+            ValueView::Junction { values, .. } => Some(values.iter().cloned().collect::<Vec<_>>()),
+            _ => None,
+        };
+        let (place, eigenstates) = match args {
+            [format, ..] if threads(format).is_some() => (0, threads(format)),
+            [_, only] => (1, threads(only)),
+            _ => (0, None),
+        };
+        let Some(eigenstates) = eigenstates else {
+            let formatted = self.builtin_sprintf(args, false)?;
+            return Ok(formatted.to_string_value());
+        };
+        let mut threaded = args.to_vec();
+        let mut text = String::new();
+        for eigenstate in eigenstates {
+            threaded[place] = eigenstate;
+            text.push_str(&self.printf_text(&threaded)?);
+        }
+        Ok(text)
     }
 }
 
