@@ -29,7 +29,7 @@ use crate::ast::Stmt;
 
 use super::helpers::{
     is_ident_char, is_raku_identifier_continue, is_raku_identifier_start,
-    normalize_raku_identifier, ws, ws_bol, ws1,
+    normalize_raku_identifier, ws, ws_bol, ws_statement, ws1,
 };
 
 // Re-export submodule items used across submodules
