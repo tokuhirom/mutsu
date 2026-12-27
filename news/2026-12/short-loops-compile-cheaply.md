@@ -11,4 +11,5 @@ after 256.
 instead of 44.1 ms. A loop that moves up keeps the code of both tiers, a few KB each.
 
 The released binaries also lay out the functions that short scripts with subs, classes and loops run next
-to each other, not only those of `say "hello"`. Such scripts start 1 to 1.4 ms faster.
+to each other, not only those of `say "hello"`. Such scripts finish 1 to 1.4 ms sooner, and `say "hello"`
+keeps 36 MB of memory resident instead of 44 MB.
