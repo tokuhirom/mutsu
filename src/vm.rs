@@ -861,6 +861,7 @@ mod vm_keyless_subscript;
 mod vm_lean_store_slot;
 mod vm_list_assign_contents;
 mod vm_list_slice_entry;
+pub(crate) mod vm_match_operands;
 mod vm_method_value;
 mod vm_mixin_type_new;
 mod vm_mu_operands;

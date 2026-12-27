@@ -4,6 +4,7 @@ use crate::symbol::Symbol;
 use crate::builtins::method_table::native_array_result::is_native_array;
 use crate::value::ValueMap;
 use crate::value::ValueView;
+use crate::vm::vm_match_operands::MatchRead;
 use super::match_aside::regex_is_part_of_match;
 use crate::value::signature::{extract_sig_info, signature_smartmatch_with};
 
@@ -618,6 +619,13 @@ impl Interpreter {
         if let ValueView::Scalar(inner) = right.view() {
             let inner = (*inner).clone();
             return self.smart_match_inner(left, &inner, err);
+        }
+        match crate::vm::vm_match_operands::read_match_operands(left, right) {
+            Some(MatchRead::Answer(answer)) => return answer,
+            Some(MatchRead::Operands(left, right)) => {
+                return self.smart_match_inner(&left, &right, err);
+            }
+            None => {}
         }
         match (left.view(), right.view()) {
             // Whatever on RHS always matches (ACCEPTS returns True for any value)
@@ -1343,6 +1351,18 @@ impl Interpreter {
                     }
                 }
                 false
+            }
+            // An unread Seq looks its elements up, once they are there.
+            (ValueView::Seq(body), ValueView::Hash(_)) if body.needs_touch() => {
+                let body = Arc::clone(&body);
+                match self.reify_seq_body(&body) {
+                    Ok(_) if !body.needs_touch() => self.smart_match_inner(left, right, err),
+                    Ok(_) => false,
+                    Err(e) => {
+                        err.get_or_insert(e);
+                        false
+                    }
+                }
             }
             // Scalar ~~ Hash: check key existence
             (_, ValueView::Hash(map)) => {

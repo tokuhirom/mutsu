@@ -13,12 +13,16 @@ use super::*;
 // Cost: O(1).
 pub(crate) fn is_placed_by_cmp(topic: &Value, range: &Value) -> bool {
     match topic.view() {
-        ValueView::Instance { .. }
-        | ValueView::Package(_)
+        // A path is `Cool`: its text is compared.
+        ValueView::Instance { class_name, .. } => {
+            !Interpreter::is_io_path_lexical_class(class_name.as_str())
+        }
+        ValueView::Package(_)
         | ValueView::Nil
         | ValueView::Sub(_)
         | ValueView::WeakSub(_)
         | ValueView::Routine { .. }
+        | ValueView::Uni(_)
         | ValueView::Capture { .. } => true,
         // Two versions are compared part by part without it.
         ValueView::Version { .. } => crate::builtins::arith::range::range_bounds(range)

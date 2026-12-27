@@ -39,9 +39,8 @@ impl Interpreter {
             });
         }
         if self.types.is_role(class.as_str()) {
-            return (!self.has_user_method(class.as_str(), method)).then(|| {
-                Err(RuntimeError::assignment_ro_type_object(class.as_str()))
-            });
+            return (!self.types.role_or_parent_has_method(class.as_str(), method))
+                .then(|| Err(RuntimeError::assignment_ro_type_object(class.as_str())));
         }
         if !matches!(method, "push" | "append") {
             return None;
