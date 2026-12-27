@@ -249,6 +249,10 @@ fn delegation_double_slurpy_param() -> ParamDef {
 }
 
 pub(crate) struct ClassDeclModifiers<'a> {
+    /// The user traits to run between the type's publication and its body, as
+    /// rakudo does. `None` when a compile-time shell already ran them, and on
+    /// the synthesized paths.
+    pub(crate) type_traits: Option<crate::vm::vm_class_traits::ClassTraits<'a>>,
     /// A `grammar` declaration (`CompiledClassDeclPlan::is_grammar`): with no
     /// inheritance parent left once its `is` traits are set aside, it
     /// inherits `Grammar` (#21410). `false` on the synthesized paths.

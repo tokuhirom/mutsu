@@ -16,6 +16,12 @@ impl Compiler {
     ) -> bool {
         match position {
             BlockPosition::Statement => self.emit_statement_block_placeholder_gate(stmts),
+            // Statements the parser made (`(temp $x) = @_`) are no block: what
+            // they read belongs to the block around them, which judges it.
+            BlockPosition::Value {
+                origin: crate::ast::DoBlockOrigin::Desugar,
+                ..
+            } => false,
             BlockPosition::Value { .. } => self.emit_value_block_placeholder_gate(stmts),
         }
     }

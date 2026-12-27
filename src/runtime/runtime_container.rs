@@ -537,6 +537,11 @@ impl Interpreter {
         {
             return Ok(value);
         }
+        // The rows of a jagged array are no elements of its type.
+        if let Some(shape) = crate::value::shaped_array::jagged_array_shape(&value) {
+            let type_args = Some(vec![elem_type.to_string()]);
+            return self.construct_jagged_array(&shape, Some(value), &type_args);
+        }
         // The attribute's elements are containers: a `Proxy` among them (a
         // `do while` over a NativeCall `CArray` yields them) is FETCHed on the
         // way in, so the element type check sees what it yields.

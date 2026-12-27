@@ -207,7 +207,7 @@ pub(crate) use vm_frame_lexical::{FrameLexicalClosureBodies, FrameLexicalTarget}
 pub(crate) use vm_helpers_lazy_adaptor::{
     is_infinite_operand, is_unbounded_operand, is_uniterable_list,
 };
-pub(crate) use vm_helpers_lazy_adaptor_build::rotor_stage;
+pub(crate) use vm_helpers_lazy_adaptor_build::{failing_stage, rotor_stage};
 pub(crate) use vm_hoist_capture_cells::HoistPendingCell;
 pub(crate) use vm_lexsub_aliases::{
     EscapedOurSubs, LexSubAliasOwners, LexSubAliasTable, LexSubLatestCells, foreign_owner,
@@ -767,6 +767,7 @@ mod vm_native_floor_ceiling;
 mod vm_symbolic_name_miss;
 mod vm_unread_operands;
 pub(crate) use vm_native_floor_ceiling::try_native_floor_ceiling;
+pub(crate) mod vm_class_traits;
 mod vm_native_json;
 mod vm_native_map;
 mod vm_native_subst;

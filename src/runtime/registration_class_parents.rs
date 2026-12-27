@@ -414,6 +414,7 @@ impl Interpreter {
                 && count(parents).saturating_sub(count(does_parents)) >= 2
                 && !non_inheritance_parents.contains(parent)
                 && !deferred_custom_traits.contains(parent)
+                && !deferred_body_parents.contains(parent)
             {
                 return Err(repeated_parent_error(&name, parent));
             }
@@ -462,7 +463,7 @@ impl Interpreter {
     /// Whether `name` is a package, a module or a subset: a type that exists
     /// and that no class can inherit from.
     // Cost: O(1).
-    pub(super) fn names_uninheritable(&self, name: &str) -> bool {
+    pub(crate) fn names_uninheritable(&self, name: &str) -> bool {
         self.module.is_declared_package_name(name)
             || self.types.registry().subsets.contains_key(name)
     }

@@ -29,9 +29,14 @@ sub work($id) {
 say await (^4).map: -> $id { start work($id) };
 "#;
 
-/// Answers whether some executable mapping is on anonymous huge pages.
+/// Works for a second, leaving cycles for the collector.
+const WORK: &str = r#"
+my $end = now + 1;
+while now < $end { my @o = ^50; @o[0] = @o; }
+"#;
+
+/// Answers, after [`WORK`] (an idle program is left alone), how much of the code is on anonymous huge pages.
 const PROBE: &str = r#"
-sleep 1;
 my $code = False;
 my $huge = 0;
 for '/proc/self/smaps'.IO.lines {
@@ -66,13 +71,15 @@ fn threads_run_across_the_move() {
 
 #[test]
 fn the_switch_keeps_the_file_pages() {
-    let output = mutsu(PROBE).env("MUTSU_HUGE_TEXT", "off").output();
+    let output = mutsu(&format!("{WORK}{PROBE}"))
+        .env("MUTSU_HUGE_TEXT", "off")
+        .output();
     assert_eq!(stdout(output.unwrap()).trim(), "0");
 }
 
 #[test]
 fn the_code_is_on_huge_pages() {
-    let huge = stdout(mutsu(PROBE).output().unwrap());
+    let huge = stdout(mutsu(&format!("{WORK}{PROBE}")).output().unwrap());
     // Whether the machine gives huge pages is its own choice (their setting,
     // the memory left, fragmentation), so none is not a failure.
     if huge.trim() == "0" {
@@ -94,7 +101,7 @@ fn a_ban_on_new_code_pages_is_respected() {
         Ok(())
     };
     // The JIT needs new code pages as well: this is about the move alone.
-    let mut command = mutsu("sleep 1; say (^1000).map(* + 1).sum");
+    let mut command = mutsu(&format!("{WORK}say (^1000).map(* + 1).sum"));
     command.env("MUTSU_JIT", "off");
     // SAFETY: the hook makes one system call between fork and exec.
     let output = unsafe { command.pre_exec(refuse_exec_gain) }.output();
