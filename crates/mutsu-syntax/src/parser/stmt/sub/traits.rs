@@ -303,6 +303,23 @@ pub fn parse_sub_traits_upto(mut input: &str, limit: Option<usize>) -> PResult<'
                         source_argument = Some(TraitArgument::Parentheses(expr));
                     }
                     let msg = paren_content.trim();
+                    if literal_msg.is_none()
+                        && computed.is_none()
+                        && let Some(quote) = msg.chars().next().filter(|c| matches!(c, '\'' | '"'))
+                        && !msg[1..].contains(quote)
+                    {
+                        // `is DEPRECATED(')`
+                        let (dba, goal) = match quote {
+                            '"' => ("double quotes", "'\"'"),
+                            _ => ("single quotes", "\"'\""),
+                        };
+                        return Err(crate::parser::primary::fail_goal_error(
+                            dba,
+                            goal,
+                            crate::parser::primary::current_line_number(paren_content),
+                            Some(&r[r.len()..]),
+                        ));
+                    }
                     // Strip surrounding quotes from the message
                     let msg = if let Some(literal) = literal_msg.as_deref() {
                         literal

@@ -32,10 +32,22 @@ impl Interpreter {
         // a value that would explode is in hand, as the question costs
         // a by-name callee lookup and almost every sunk call returns a
         // value that sinks to nothing.
+        // `$c();`: what the code object answers is sunk out of its container.
+        let calls_code_object = matches!(&code.ops[*ip], OpCode::SinkPopCall(name_idx)
+            if crate::vm::vm_value_helpers::const_str(code, *name_idx).starts_with(['$', '&']));
         let (user_sink, may_explode_failure, sink_call) = match &code.ops[*ip] {
             OpCode::SinkPop(user_sink, may_explode_failure)
             | OpCode::SinkPopKeepProxy(user_sink, may_explode_failure) => {
                 (*user_sink, *may_explode_failure, None)
+            }
+            OpCode::SinkPopCall(name_idx) if calls_code_object => {
+                let callee = crate::vm::vm_value_helpers::const_str(code, *name_idx);
+                if !self.unwrap_sunk_code_call_result(code, callee) {
+                    self.stack.pop();
+                    *ip += 1;
+                    return Ok(());
+                }
+                (true, true, Some(*name_idx))
             }
             OpCode::SinkPopCall(name_idx) => (
                 self.sunk_call_result_runs_sink(code, *ip, *name_idx),
@@ -85,7 +97,7 @@ impl Interpreter {
             // Proxy object `.VAR` hands back (#15893).
             let val = if val.is_proxy_value()
                 && !val.is_proxy_var_object()
-                && matches!(code.ops[*ip], OpCode::SinkPop(..))
+                && (calls_code_object || matches!(code.ops[*ip], OpCode::SinkPop(..)))
             {
                 self.auto_fetch_proxy(&val)?
             } else {
@@ -215,7 +227,7 @@ impl Interpreter {
                 // `my @a = 1..*; @a.unshift(0);` must not force the
                 // infinite list (#10846).
                 Some(ValueView::LazyList(list))
-                    if list.is_cached_no_sink() || list.is_itemized() => {}
+                    if list.is_cached_no_sink() || (list.is_itemized() && !calls_code_object) => {}
                 Some(ValueView::LazyList(list)) => {
                     if !self.sink_lazy_pipe_in_gather(
                         &list,

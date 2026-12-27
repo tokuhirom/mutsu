@@ -170,7 +170,7 @@ impl Interpreter {
     // Cost: O(e), e = registered encodings.
     pub(super) fn pipe_encoding_name(&self, enc: &str) -> String {
         match self.io.find_encoding(enc) {
-            Some(entry) => entry.name.clone(),
+            Some(entry) => entry.name.to_string(),
             None => enc.to_lowercase(),
         }
     }

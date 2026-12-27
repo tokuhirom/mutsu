@@ -92,7 +92,7 @@ impl Interpreter {
                     None => {
                         let name = name.as_str();
                         let marked = match query {
-                            TraitQuery::Pure => PURE.binary_search(&name).is_ok(),
+                            TraitQuery::Pure => is_core_pure(name),
                             TraitQuery::Nodal => {
                                 name == "elems" || name.starts_with("postcircumfix:")
                             }
@@ -124,6 +124,23 @@ impl Interpreter {
             _ => None,
         }
     }
+}
+
+/// Whether the core routine `name` is `is pure`. An operator with an angle
+/// bracket in its symbol is listed as rakudo names it, `infix:«<=»`; a routine
+/// value may hold it as `infix:<<=>`.
+// Cost: O(log p), p = the pure core routines.
+fn is_core_pure(name: &str) -> bool {
+    if PURE.binary_search(&name).is_ok() {
+        return true;
+    }
+    name.split_once(":<")
+        .and_then(|(category, rest)| Some((category, rest.strip_suffix('>')?)))
+        .filter(|(_, symbol)| symbol.contains(['<', '>']))
+        .is_some_and(|(category, symbol)| {
+            PURE.binary_search(&format!("{category}:«{symbol}»").as_str())
+                .is_ok()
+        })
 }
 
 /// The `is pure` routines of rakudo's setting, in byte order.

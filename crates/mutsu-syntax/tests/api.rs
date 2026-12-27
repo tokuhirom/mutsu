@@ -719,3 +719,69 @@ fn a_stray_character_after_a_heredoc_marker_is_reported() {
     });
     assert!(reported);
 }
+
+/// #24891: rows of a module corpus that rakudo reads. `Foo` is not found, so
+/// a name nothing declares may be one of its exports.
+#[test]
+fn rakudo_parse_parity_24891() {
+    const ROWS: &[&str] = &[
+        "use Foo; my T ($a, $b);",
+        "use Foo; class C { has T ($.x, $.y); }",
+        "use Foo; my $x = POST;",
+        "use Foo; my %h; %h{POST};",
+        "use Foo; say (1 == QUIT);",
+        "use Foo; my $x = default;",
+        "default: say 1;",
+        "CATCH { default: say 1 }",
+        "if: say 1;",
+        "(repeat -> $x { $x } while 0);",
+        "sub f { take-rw if 1 }",
+        "grammar G is repr('P6opaque') { }",
+        "use v6.e.*;\nsay 1;",
+        "use v6.d.2+;\nsay 1;",
+        "use Foo; my $x = color .5, .01;",
+        "class A { has $.θ = 1; method s { \"$.θ\" } }",
+        "class A { method é { 1 }; method s { qq|$.é()| } }",
+        "$_ = \"a5b\"; my $r = S[\\d] += 3;",
+        "$_ = \"a5b\"; my $r = S{\\d} ~= \"x\";",
+        "sub f(Int ($y, $z) = 1) { }",
+        "my $s = :(Int ($y, $z) = 1);",
+        "\"{ 1 \\ }\"",
+        "$_ = \"a\"; s/a/{q:to/E/}/\n x\n E",
+        "my &infix:<> = { $_ };",
+        "my &postfix:<> = { $_ };",
+        "my &prefix:<> = { $_ };",
+    ];
+    let failures = on_parser_thread(|| {
+        ROWS.iter()
+            .filter_map(|row| {
+                let parsed = parse(row, &ParseOptions::default());
+                (!parsed.diagnostics.is_empty()).then(|| format!("{row}: {:?}", parsed.diagnostics))
+            })
+            .collect::<Vec<_>>()
+    });
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// #24891: rows rakudo refuses, which used to panic.
+#[test]
+fn unreadable_rows_of_24891_are_reported() {
+    const ROWS: &[(&str, &str)] = &[
+        ("5 [[]] 3;", "Missing infix inside []"),
+        ("sub f() is DEPRECATED(') { }", "single quotes"),
+        ("my T ($a, $b);", "Type 'T' is not declared"),
+        ("my $x = POST;", "Whitespace required after keyword 'POST'"),
+    ];
+    let failures = on_parser_thread(|| {
+        ROWS.iter()
+            .filter(|(row, message)| {
+                let parsed = parse(row, &ParseOptions::default());
+                !parsed
+                    .diagnostics
+                    .iter()
+                    .any(|diagnostic| diagnostic.message.contains(message))
+            })
+            .collect::<Vec<_>>()
+    });
+    assert!(failures.is_empty(), "{failures:#?}");
+}

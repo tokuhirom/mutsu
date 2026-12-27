@@ -12,7 +12,7 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         let encoding = self
             .io.find_encoding(written)
-            .map(|e| e.name.as_str())
+            .map(|e| &*e.name)
             .unwrap_or(written)
             .to_lowercase();
         let class = match encoding.as_str() {
@@ -35,7 +35,7 @@ impl Interpreter {
     ) -> Result<Vec<u8>, RuntimeError> {
         let encoding = self
             .io.find_encoding(encoding_name)
-            .map(|e| e.name.as_str())
+            .map(|e| &*e.name)
             .unwrap_or(encoding_name)
             .to_lowercase();
 
@@ -108,7 +108,7 @@ impl Interpreter {
     ) -> Result<Vec<u8>, RuntimeError> {
         let encoding = self
             .io.find_encoding(encoding_name)
-            .map(|e| e.name.as_str())
+            .map(|e| &*e.name)
             .unwrap_or(encoding_name)
             .to_lowercase();
 
@@ -181,7 +181,7 @@ impl Interpreter {
     ) -> Result<String, RuntimeError> {
         let encoding = self
             .io.find_encoding(encoding_name)
-            .map(|e| e.name.as_str())
+            .map(|e| &*e.name)
             .unwrap_or(encoding_name)
             .to_lowercase();
         if let Some(decoded) = crate::builtins::decode_bytes_with_encoding_label(bytes, &encoding) {
@@ -211,7 +211,7 @@ impl Interpreter {
     ) -> Result<String, RuntimeError> {
         let ascii = self
             .io.find_encoding(encoding_name)
-            .map_or(encoding_name, |e| e.name.as_str())
+            .map_or(encoding_name, |e| &*e.name)
             .eq_ignore_ascii_case("ascii");
         if ascii && let Some(byte) = bytes.iter().find(|b| !b.is_ascii()) {
             return Err(RuntimeError::new(format!(
@@ -238,7 +238,7 @@ impl Interpreter {
         };
         let c8 = self
             .io.find_encoding(encoding_name)
-            .map_or(encoding_name, |e| e.name.as_str())
+            .map_or(encoding_name, |e| &*e.name)
             .eq_ignore_ascii_case("utf8-c8");
         // utf8-c8 escapes its own valid codepoints beside its synthetics;
         // every other decode escapes a literal U+10FFFD here (ADR-17800).
@@ -260,7 +260,7 @@ impl Interpreter {
         let replacement = Some(repl);
         let encoding = self
             .io.find_encoding(encoding_name)
-            .map(|e| e.name.as_str())
+            .map(|e| &*e.name)
             .unwrap_or(encoding_name)
             .to_lowercase();
 

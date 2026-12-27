@@ -312,10 +312,27 @@ fn rows_named(name: usize) -> &'static [u16] {
 /// rather than every owner's rows of a busy name (`new`, `Str`). Built per
 /// name on its first lookup (the table is static); [`RowFlags::in_force`]
 /// (the revision gate) is applied per lookup.
-type OwnerGroups = Box<[(u32, Box<[u16]>)]>;
+struct OwnerGroups {
+    /// An owner's symbol id and the end of its rows in `ids`; they start where
+    /// the previous owner's end.
+    owners: Box<[(u32, usize)]>,
+    ids: Box<[u16]>,
+}
 
-// Cost: O(1) after a name's first lookup; that lookup is O(k * o), k = rows
-// named `NAMES[name]` (one owner intern each), o = their distinct owners.
+impl OwnerGroups {
+    /// The ids of the rows of the owner with symbol id `owner`.
+    // Cost: O(log o), o = owners.
+    fn rows_of(&self, owner: u32) -> &[u16] {
+        let Ok(at) = self.owners.binary_search_by_key(&owner, |(o, _)| *o) else {
+            return &[];
+        };
+        let start = at.checked_sub(1).map_or(0, |prev| self.owners[prev].1);
+        &self.ids[start..self.owners[at].1]
+    }
+}
+
+// Cost: O(1) after a name's first lookup; that lookup is O(k log k), k = rows
+// named `NAMES[name]` (one owner intern each).
 fn owner_groups(name: usize) -> &'static OwnerGroups {
     static GROUPS_BY_NAME: std::sync::OnceLock<Box<[std::sync::OnceLock<OwnerGroups>]>> =
         std::sync::OnceLock::new();
@@ -325,23 +342,25 @@ fn owner_groups(name: usize) -> &'static OwnerGroups {
             .collect()
     });
     by_name[name].get_or_init(|| {
-        let mut groups: Vec<(u32, Vec<u16>)> = Vec::new();
-        for &id in rows_named(name) {
-            let row = ALL[usize::from(id)];
-            if row.flags.contains(RowFlags::DEFERRAL_BASE) {
-                continue;
-            }
-            let owner = Symbol::intern(row.owner()).id();
-            match groups.iter_mut().find(|(o, _)| *o == owner) {
-                Some((_, ids)) => ids.push(id),
-                None => groups.push((owner, vec![id])),
+        let mut rows: Vec<(u32, u16)> = rows_named(name)
+            .iter()
+            .map(|&id| (ALL[usize::from(id)], id))
+            .filter(|(row, _)| !row.flags.contains(RowFlags::DEFERRAL_BASE))
+            .map(|(row, id)| (Symbol::intern(row.owner()).id(), id))
+            .collect();
+        // Stable: an owner's rows stay in registration order.
+        rows.sort_by_key(|(owner, _)| *owner);
+        let mut owners: Vec<(u32, usize)> = Vec::with_capacity(rows.len());
+        for (at, (owner, _)) in rows.iter().enumerate() {
+            match owners.last_mut() {
+                Some((last, end)) if last == owner => *end = at + 1,
+                _ => owners.push((*owner, at + 1)),
             }
         }
-        groups.sort_by_key(|(owner, _)| *owner);
-        groups
-            .into_iter()
-            .map(|(owner, ids)| (owner, ids.into_boxed_slice()))
-            .collect()
+        OwnerGroups {
+            owners: owners.into(),
+            ids: rows.into_iter().map(|(_, id)| id).collect(),
+        }
     })
 }
 
@@ -350,10 +369,8 @@ fn owner_groups(name: usize) -> &'static OwnerGroups {
 // Cost: O(log o) to find the owner, o = owners with rows of the name, plus
 // O(m) to iterate, m = the owner's rows of the name.
 fn owner_rows_named(owner: Symbol, name: usize) -> impl Iterator<Item = u16> + Clone {
-    let groups = owner_groups(name);
-    groups
-        .binary_search_by_key(&owner.id(), |(o, _)| *o)
-        .map_or(&[][..], |at| &groups[at].1[..])
+    owner_groups(name)
+        .rows_of(owner.id())
         .iter()
         .copied()
         .filter(|&id| ALL[usize::from(id)].flags.in_force())

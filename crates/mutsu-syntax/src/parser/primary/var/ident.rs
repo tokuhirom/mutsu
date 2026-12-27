@@ -2,6 +2,7 @@
 ///
 /// These functions are used throughout the var-parsing submodules and by
 /// external callers inside and outside `parser::primary`.
+use crate::ast::Expr;
 use crate::parser::helpers::{
     is_raku_identifier_continue, is_raku_identifier_start, normalize_raku_identifier,
 };
@@ -186,4 +187,20 @@ pub fn is_pseudo_package(name: &str) -> bool {
             | "PROCESS"
             | "COMPILING"
     )
+}
+
+/// The variable `sigil ~ "::" ~ name` (`$::Pkg::x`). A name in a package is
+/// looked up as `$::("Pkg::x")` is: a missing one is a Failure (#24869). A name
+/// alone and one in a pseudo-package are the `plain` variable.
+// Cost: O(n), n = length of `name`.
+pub(super) fn leading_colon_variable(sigil: &str, name: String, plain: fn(String) -> Expr) -> Expr {
+    match name.split("::").next() {
+        Some(package) if package.len() < name.len() && !is_pseudo_package(package) => {
+            Expr::SymbolicDeref {
+                sigil: sigil.to_string(),
+                expr: Box::new(Expr::Literal(crate::ast::Literal::str(name))),
+            }
+        }
+        _ => plain(name),
+    }
 }

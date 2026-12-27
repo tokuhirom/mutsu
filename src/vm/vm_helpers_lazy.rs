@@ -1493,6 +1493,18 @@ impl Interpreter {
         let ValueView::Seq(body) = inner.view() else {
             return Ok(None);
         };
+        let named_count = matches!(
+            call,
+            Some(
+                crate::builtins::method_table::seq_prefix::PrefixCall::Head {
+                    lazy_result: true,
+                    ..
+                }
+            )
+        );
+        if named_count && let Some(head) = self.unread_head(&inner, &body, n) {
+            return Ok(Some(head));
+        }
         let prefix_source = body.take_prefix_source();
         // A `Seq.new($iterator)` whose first element a boolification already
         // pulled keeps that element in its body, so it has no prefix source to
@@ -1523,17 +1535,7 @@ impl Interpreter {
             }
             // `.head(n)` is a lazy Seq over the iterator: rakudo pulls nothing
             // until the result is consumed (BinaryHeap `extract(n)`).
-            Some(crate::value::PrefixSource::Iterator(iterator))
-                if matches!(
-                    call,
-                    Some(
-                        crate::builtins::method_table::seq_prefix::PrefixCall::Head {
-                            lazy_result: true,
-                            ..
-                        }
-                    )
-                ) =>
-            {
+            Some(crate::value::PrefixSource::Iterator(iterator)) if named_count => {
                 let mut attrs = std::collections::HashMap::new();
                 attrs.insert("head_src".to_string(), iterator);
                 attrs.insert(
@@ -1584,7 +1586,8 @@ impl Interpreter {
     }
 
     /// Whether `result` is the lazy Seq `take_seq_prefix` answers
-    /// `.head(n)` with on a `Seq.new($iterator)`: it is the method's final
+    /// `.head(n)` with on a `Seq.new($iterator)`, a gather or an unread
+    /// `.map`: it is the method's final
     /// answer, so the caller must not dispatch `head` on it a second time.
     // Cost: O(1).
     pub(crate) fn is_lazy_head_result(result: &Value, method: &str, args: &[Value]) -> bool {
@@ -1601,10 +1604,11 @@ impl Interpreter {
         let ValueView::Seq(body) = result.view() else {
             return false;
         };
-        matches!(
-            body.unpulled_iterator().as_ref().map(Value::view),
-            Some(ValueView::Instance { class_name, .. }) if class_name == crate::sym!("HeadIterator")
-        )
+        body.is_gather_source()
+            || matches!(
+                body.unpulled_iterator().as_ref().map(Value::view),
+                Some(ValueView::Instance { class_name, .. }) if class_name == crate::sym!("HeadIterator")
+            )
     }
 
     /// A gather body runs in the dynamic scope of whoever pulls it, not of

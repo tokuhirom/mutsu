@@ -47,6 +47,74 @@ pub(crate) fn check_shaped_bounds(shape: &[usize], dims: &[Value]) -> Result<(),
     Ok(())
 }
 
+/// The error of rakudo's class `class` that says `message`.
+// Cost: O(|message|).
+fn typed_error(class: &str, message: String) -> RuntimeError {
+    let attrs = [("message".to_string(), Value::str(message))];
+    RuntimeError::typed(class, attrs.into_iter().collect())
+}
+
+/// What a store, a bind or a removal says about `got` indices for an array of
+/// the dimensions `shape`: `None` when the numbers agree. `operation` reads
+/// "assign to", "bind to", "delete from" or "access".
+// Cost: O(1).
+pub(crate) fn dimension_refusal(
+    operation: &str,
+    shape: &[usize],
+    native: bool,
+    got: usize,
+) -> Option<RuntimeError> {
+    let dims = shape.len();
+    if got < dims {
+        return Some(crate::runtime::methods::make_not_enough_dimensions_error(
+            operation, got, dims,
+        ));
+    }
+    if got == dims {
+        return None;
+    }
+    Some(if native {
+        typed_error(
+            "X::TooManyDimensions",
+            format!("Cannot {operation} a {dims} dimension array with {got} dimensions"),
+        )
+    } else {
+        RuntimeError::new(format!(
+            "Cannot access {dims} dimension array with {got} indices"
+        ))
+    })
+}
+
+/// Whether the elements of `array` are native.
+// Cost: O(1).
+pub(crate) fn is_native_array(array: &Value) -> bool {
+    matches!(array.view(), ValueView::Array(items, _) if items
+        .value_type
+        .as_deref()
+        .is_some_and(crate::runtime::native_types::is_native_array_element_type))
+}
+
+/// Why `array` takes no `:=` of an element (`bind`), or lets none go, with
+/// `got` indices: a native array has no containers and no empty slots, a
+/// shaped one wants an index per dimension.
+// Cost: O(d), d = dimensions.
+pub(crate) fn slot_refusal(array: &Value, bind: bool, got: usize) -> Option<RuntimeError> {
+    let shape = crate::runtime::utils::shaped_array_shape(array);
+    let (class, operation) = if bind {
+        ("X::Bind", "bind to")
+    } else {
+        ("X::Delete", "delete from")
+    };
+    if is_native_array(array) {
+        let shaped = if shape.is_some() { "shaped " } else { "" };
+        return Some(typed_error(
+            class,
+            format!("Cannot {operation} a natively typed {shaped}array"),
+        ));
+    }
+    dimension_refusal(operation, &shape?, false, got)
+}
+
 /// The indices the integer range `dim` names, cut after the first one past a
 /// dimension of `len` slots. `None` for anything else.
 // Cost: O(len).
@@ -76,6 +144,15 @@ impl Interpreter {
         let Some(shape) = crate::runtime::utils::shaped_array_shape(target) else {
             return Ok(None);
         };
+        if dims.len() > shape.len()
+            && !dims[shape.len()..]
+                .iter()
+                .any(|dim| matches!(dim.view(), ValueView::Whatever))
+            && is_native_array(target)
+            && let Some(refusal) = dimension_refusal("access", &shape, true, dims.len())
+        {
+            return Err(refusal);
+        }
         let mut resolved = Vec::with_capacity(dims.len());
         for (at, dim) in dims.iter().enumerate() {
             let len = shape.get(at).map_or(0, |len| *len as i64);

@@ -54,11 +54,12 @@ impl Interpreter {
         };
         // `postcircumfix:<[ ]>` hands `ASSIGN-POS` the subscript as an `Int`
         // (`@o[2.9] = v` calls `ASSIGN-POS(2, v)`), as it does for `AT-POS`.
-        let idx_arg = if is_positional {
-            crate::vm::vm_positional_index_key::positional_index_as_int(idx_arg)
-        } else {
-            idx_arg
-        };
+        let idx_arg =
+            if is_positional && !crate::vm::vm_positional_index_key::is_int_as_written(&idx_arg) {
+                crate::vm::vm_positional_index_key::positional_index_as_int(idx_arg)
+            } else {
+                idx_arg
+            };
         Some(self.try_compiled_method_or_interpret(
             object.clone(),
             method,

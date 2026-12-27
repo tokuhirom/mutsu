@@ -77,6 +77,18 @@ fn closure_end(rest: &str) -> Option<usize> {
     }
 }
 
+/// The text between the braces of a closure without the white space around it,
+/// except for that of an unspace at the end (`"{ 1 \ }"`).
+// Cost: O(w), w = the white space.
+fn closure_source(inside: &str) -> &str {
+    let source = inside.trim();
+    if source.ends_with('\\') {
+        inside.trim_start()
+    } else {
+        source
+    }
+}
+
 /// The closure `rest` starts with (at its `{`): the text after it, and the
 /// block. `None` when nothing closes it.
 // Cost: O(n), n = the length of the closure (at most two more parses of it,
@@ -100,7 +112,7 @@ pub(super) fn closure(rest: &str) -> Result<Option<(&str, Expr)>, PError> {
     // bare `$` is a `state` of THIS block (see `parse_interpolation_block`). An
     // empty `{ }` is still a block (rakudo: `Block`, and `Nil` in string
     // context).
-    let mut source = rest[1..end].trim();
+    let mut source = closure_source(&rest[1..end]);
     let mut parsed = parse_interpolation_block(source);
     if parsed.is_err()
         && let Some(close) = closure_end_in_place(rest)
@@ -109,7 +121,7 @@ pub(super) fn closure(rest: &str) -> Result<Option<(&str, Expr)>, PError> {
         // The count took a brace of a literal for the closer (`"{ q[}] }"`,
         // `"{ <}> }"`, `"{ $x ~~ /\}/ }"`).
         end = close;
-        source = rest[1..end].trim();
+        source = closure_source(&rest[1..end]);
         parsed = parse_interpolation_block(source);
     }
     let block = match parsed {

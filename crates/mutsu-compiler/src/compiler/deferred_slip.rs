@@ -124,7 +124,7 @@ impl Compiler {
     ) {
         let last = deferred.len().saturating_sub(1);
         for (i, _) in deferred.iter().enumerate().filter(|(_, d)| **d) {
-            if slip_operand(&args[i]).is_some_and(may_hold_array) {
+            if slip_operand(&args[i]).is_some_and(may_hold_elements) {
                 let callee = callee(self);
                 self.emit_slip_arg_cells(callee, last as u32, (last - i) as u32);
             }
@@ -142,7 +142,7 @@ impl Compiler {
         i: usize,
         callee: impl FnOnce(&mut Self) -> RwArgCallee,
     ) {
-        if !slip_operand(arg).is_some_and(may_hold_array) {
+        if !slip_operand(arg).is_some_and(may_hold_elements) {
             return;
         }
         let tail = match self.code.ops.as_slice() {
@@ -270,14 +270,17 @@ fn plain_term(expr: &Expr) -> bool {
     )
 }
 
-/// Whether the operand of a `|EXPR` argument may be an Array: a hash slips
-/// pairs, and a word (`|c`, a capture's name) holds its containers already.
+/// Whether the operand of a `|EXPR` argument may hold elements whose containers
+/// nothing else hands over: a `%h` is found by its name (`vm_slip_hash_sources`),
+/// and a word (`|c`, a capture's name) holds its containers already.
 // Cost: O(1).
-fn may_hold_array(operand: &Expr) -> bool {
-    !matches!(
-        operand.peel_parens(),
-        Expr::HashVar(_) | Expr::BareWord(_) | Expr::Literal(_) | Expr::Hash(..)
-    )
+fn may_hold_elements(operand: &Expr) -> bool {
+    match operand.peel_parens() {
+        // The hash of an attribute or a dynamic variable has no slot in the frame.
+        Expr::HashVar(name) => name.starts_with(['!', '.', '*']),
+        Expr::BareWord(_) | Expr::Literal(_) => false,
+        _ => true,
+    }
 }
 
 /// The operand of a `|EXPR` argument.

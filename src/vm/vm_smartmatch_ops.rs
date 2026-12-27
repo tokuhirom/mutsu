@@ -101,6 +101,10 @@ impl Interpreter {
         {
             return Ok(());
         }
+        // `$x ~~ 3` (`vm_smartmatch_literal_lane.rs`).
+        if self.try_smart_match_literal_lane(code, ip, rhs_end, negate, lhs) {
+            return Ok(());
+        }
         // `$junction ~~ Mu` asks about the junction itself.
         if let Some(left) = self.stack.last()
             && let Some(rhs) = code.ops.get(*ip + 1..rhs_end as usize)

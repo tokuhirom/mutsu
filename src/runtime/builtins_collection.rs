@@ -563,6 +563,9 @@ impl Interpreter {
         args: &[Value],
         method: &'static str,
     ) -> Result<Value, RuntimeError> {
+        // (So that the call's site can take the method's row next time:
+        // `vm_plain_builtin_call.rs`.)
+        self.caches.native_arm_answered = Some(crate::symbol::Symbol::intern(method));
         let target = args.first().cloned().unwrap_or(Value::NIL);
         if self.e2_native_method_exists(&target, method) {
             self.call_method_with_values(target, method, Vec::new())

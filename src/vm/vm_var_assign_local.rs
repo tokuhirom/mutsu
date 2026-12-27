@@ -212,7 +212,7 @@ impl Interpreter {
                 .with_deref(crate::runtime::utils::shaped_array_shape)
                 .is_some()
         {
-            crate::vm::vm_var_assign_ops::shaped_store_source(raw_val)
+            crate::vm::vm_var_assign_ops::shaped_store_source(raw_val)?
         } else {
             raw_val
         };
@@ -247,7 +247,7 @@ impl Interpreter {
             } else if crate::vm::vm_var_assign_nil_decay::is_destructure_staging_temp(name) {
                 runtime::utils::coerce_to_staging_array(raw_val)
             } else {
-                crate::vm::vm_var_assign_ops::array_for_target(&self.locals[idx], raw_val)
+                crate::vm::vm_var_assign_ops::array_for_target(&self.locals[idx], raw_val)?
             };
             // An `@` (list-)assignment resets Nil elements to the target
             // container's own default (ADR-0049 slice 3: see the SetLocal
@@ -313,37 +313,10 @@ impl Interpreter {
             };
             if let Some(copied) = self.assign_from_shaped(current.as_ref(), &assigned)? {
                 assigned = copied;
-            }
-            let assigned_has_own_shape = crate::runtime::utils::shaped_array_shape(&assigned)
-                .is_some()
-                || matches!(
-                    assigned.view(),
-                    ValueView::Array(_, crate::value::ArrayKind::Shaped)
-                );
-            if let Some(shape) = &lhs_shape
-                && shape.len() == 1
-                && !assigned_has_own_shape
+            } else if let Some(current) = &current
+                && let Some(refilled) = self.refill_shaped_array(current, &assigned)?
             {
-                let lhs_current = self.locals[idx].deref_container();
-                let items = crate::vm::vm_var_assign_ops::shaped_source_items(&assigned);
-                let item_count = items.len();
-                let mut shaped_items: Vec<Value> =
-                    crate::vm::vm_var_assign_ops::shaped_assign_items(items, shape[0])?;
-                if item_count < shape[0] {
-                    // Pad with the element type's default (native arrays: int->0,
-                    // num->0e0, str->""), not Nil, so clearing a shaped num array
-                    // yields `0 0 0 0` rather than empty slots.
-                    let default = self.typed_container_default(&lhs_current);
-                    Self::autoviv_resize(&mut shaped_items, shape[0], default)?;
-                }
-                assigned = Value::array_with_kind(
-                    crate::gc::Gc::new(crate::value::ArrayData::new(shaped_items)),
-                    crate::value::ArrayKind::Shaped,
-                );
-                crate::runtime::utils::mark_shaped_array(&assigned, Some(shape));
-                if let Some(info) = self.types.container_type_metadata(&lhs_current) {
-                    assigned = self.tag_container_metadata(assigned, info);
-                }
+                assigned = refilled;
             }
             assigned
         } else {

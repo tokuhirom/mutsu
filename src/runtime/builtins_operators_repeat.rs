@@ -234,7 +234,13 @@ impl Interpreter {
                         self.repeat_lhs_into(left, fresh, &mut items)?;
                     }
                 }
-                Ok(Value::seq(items))
+                // The elements of a repeated Slip may be containers; anything
+                // else is repeated as a value.
+                Ok(if matches!(left.view(), ValueView::Slip(_)) {
+                    Value::seq(items)
+                } else {
+                    Value::seq_bare_values(items)
+                })
             }
             _ => Ok(repeat_lazy_value(left, right, count, fresh)),
         }

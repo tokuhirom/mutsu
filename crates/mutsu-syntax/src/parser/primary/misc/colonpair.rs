@@ -437,6 +437,28 @@ pub fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
                 },
             ));
         }
+        // `:$::x` / `:@::Pkg::x`: the key is the name with its `::`.
+        if after_sigil
+            .strip_prefix("::")
+            .is_some_and(|name| name.starts_with(crate::parser::helpers::is_raku_identifier_start))
+        {
+            let (rest, var_expr) = match sigil {
+                "$" => crate::parser::primary::var::scalar_var(r)?,
+                "@" => crate::parser::primary::var::array_var(r)?,
+                "%" => crate::parser::primary::var::hash_var(r)?,
+                _ => crate::parser::primary::var::code_var(r)?,
+            };
+            let key = &after_sigil[..after_sigil.len() - rest.len()];
+            return Ok((
+                rest,
+                Expr::Binary {
+                    left: Box::new(Expr::Literal(crate::ast::Literal::str(key.to_string()))),
+                    op: crate::token_kind::TokenKind::FatArrow,
+                    right: Box::new(var_expr),
+                    form: crate::ast::BinaryForm::ColonPairVariable,
+                },
+            ));
+        }
         // Check for twigils: *, ?, ^, =, ~, :, !, .
         let (after_twigil, twigil) = if after_sigil.starts_with('*')
             || after_sigil.starts_with('?')

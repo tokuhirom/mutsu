@@ -62,7 +62,7 @@ impl Interpreter {
         if let Some(keys) = slice_keys {
             let mut results = Vec::with_capacity(keys.len());
             for k in keys {
-                results.push(self.call_method_with_values(object.clone(), method, vec![k])?);
+                results.push(self.call_method_with_values(object.clone(), method, vec![crate::vm::vm_positional_index_key::protocol_method_key(method, k)])?);
             }
             return Ok(Some(Value::array_with_kind(
                 crate::gc::Gc::new(crate::value::ArrayData::new(results)),
@@ -75,7 +75,8 @@ impl Interpreter {
             ValueView::Slip(items) if items.len() == 1 => items[0].clone(),
             _ => idx.clone(),
         };
-        self.call_method_with_values(object.clone(), method, vec![idx_arg])
+        let key = crate::vm::vm_positional_index_key::protocol_method_key(method, idx_arg);
+        self.call_method_with_values(object.clone(), method, vec![key])
             .map(Some)
     }
 }

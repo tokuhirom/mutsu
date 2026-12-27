@@ -43,6 +43,20 @@ pub(super) fn single_key_exists(
 }
 
 impl Interpreter {
+    /// Whether the index on top of the stack goes unchanged to the
+    /// `EXISTS-POS` of the object below it.
+    // Cost: O(1) amortized.
+    fn exists_index_stays_as_written(&mut self) -> bool {
+        let [.., target, index] = self.stack.as_slice() else {
+            return false;
+        };
+        if !crate::vm::vm_positional_index_key::is_int_as_written(index) {
+            return false;
+        }
+        let target = target.clone();
+        self.declares_element_accessor(&target, "EXISTS-POS")
+    }
+
     /// The leading elements of the Range or lazy list `target` that a
     /// positional `:exists` at `index` asks about, as a List: a source without
     /// an end is read only as far as the index goes. An index that counts from
@@ -205,6 +219,7 @@ impl Interpreter {
         if !is_zen
             && adverb_bits == 0
             && kind == SubscriptKind::Positional
+            && !self.exists_index_stays_as_written()
             && let Some(index) = self.stack.last_mut()
         {
             *index = crate::vm::vm_positional_index_key::positional_index_as_int(
