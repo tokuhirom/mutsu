@@ -435,6 +435,10 @@ impl Interpreter {
         let ValueView::Array(rows, kind) = value.view() else {
             return Ok(value.clone());
         };
+        if crate::runtime::native_types::is_native_array_element_type(constraint) {
+            let type_args = Some(vec![constraint.to_string()]);
+            return self.construct_jagged_array(shape, Some(value.clone()), &type_args);
+        }
         let mut coerced_rows = Vec::with_capacity(rows.len());
         for row in rows.iter() {
             let row = row.deref_container();
