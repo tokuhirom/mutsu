@@ -68,6 +68,7 @@ mod lvalue;
 pub(crate) use lvalue::{LvalueCall, has_lvalue_row, invoke_lvalue};
 mod lazy_pull_hyper;
 mod lazy_pull_truth;
+mod lazy_pull_whole;
 pub(crate) mod lazy_refusal;
 pub(crate) mod lazy_role;
 pub(crate) use lazy_refusal::error as lazy_refusal_error;
@@ -96,6 +97,7 @@ mod unadmitted;
 // (`method_table::str::tclc`), whichever group directory holds them.
 pub(crate) use carried_state::owners_of as carried_state_owners_of;
 pub(crate) use collections::any_interp::{ANY_VIA_ITERATOR, MAP_NAMED};
+pub(crate) use collections::any_views::odd_pairup_error;
 pub(crate) use collections::composed_real::is_user_real_instance;
 pub(crate) use collections::composed_roles;
 pub(crate) use collections::list_transform::flat_defers_long_list;

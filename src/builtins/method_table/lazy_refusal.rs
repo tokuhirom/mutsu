@@ -123,6 +123,7 @@ pub(crate) fn for_method(method: &str, target: &Value) -> RuntimeError {
         "Set" | "SetHash" | "Bag" | "BagHash" | "Mix" | "MixHash" => {
             RuntimeError::cannot_lazy_what(method)
         }
+        "collate" => RuntimeError::cannot_lazy_action("sort"),
         "sort" if target.is_range() => RuntimeError::cannot_lazy_action(method),
         "sort" => RuntimeError::cannot_lazy_with_action(".sort", list_type(target)),
         _ => RuntimeError::cannot_lazy(method),

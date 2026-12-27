@@ -549,6 +549,10 @@ pub(crate) fn sort_items_generic(
     callable: Option<&Value>,
     arity: usize,
 ) -> Result<(), RuntimeError> {
+    // Nothing to order: the callable does not run.
+    if items.len() < 2 {
+        return Ok(());
+    }
     match callable {
         Some(c) if arity >= 2 => {
             if let ValueView::Sub(data) = c.view() {
@@ -642,6 +646,10 @@ pub(crate) fn sort_indices_generic(
 ) -> Result<Vec<Value>, RuntimeError> {
     let mut perm: Vec<usize> = (0..items.len()).collect();
     let indices = |perm: Vec<usize>| perm.into_iter().map(|i| Value::int(i as i64)).collect();
+    // Nothing to order: the callable does not run.
+    if perm.len() < 2 {
+        return Ok(indices(perm));
+    }
     match callable {
         Some(c) if arity >= 2 => {
             if let ValueView::Sub(data) = c.view() {

@@ -470,7 +470,7 @@ impl Interpreter {
         if let Some(mapped) = self.map_quanthash_weights(block, target, WeightMap::Node) {
             return mapped;
         }
-        let list = capture_list(target);
+        let list = capture_list(target).or_else(|| slip_as_list(target));
         self.nodemap_iterate(block, list.as_ref().unwrap_or(target))
     }
 
@@ -515,6 +515,9 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         if let Some(list) = range_as_list(target) {
             return self.duckmap_iterate(block, &list);
+        }
+        if let Some(list) = slip_as_list(target) {
+            return self.duckmap_iterate(block, &list).map(list_as_slip);
         }
         if let Some(seq) = self.forced_lazy_receiver(target)? {
             return self.duckmap_iterate(block, &seq);
@@ -599,6 +602,11 @@ impl Interpreter {
         self.check_single_parameter(".deepmap", block)?;
         if let Some(mapped) = self.map_quanthash_weights(block, target, WeightMap::Deep) {
             return mapped;
+        }
+        if let Some(list) = slip_as_list(target) {
+            return self
+                .deepmap_iterate_inner(block, &list, false)
+                .map(list_as_slip);
         }
         let list = capture_list(target);
         let target = list.as_ref().unwrap_or(target);
@@ -1036,6 +1044,25 @@ pub(crate) fn single_item_as_list(target: &Value, mapped: Value) -> Value {
     } else {
         Value::array(vec![mapped])
     }
+}
+
+/// The elements of the Slip `value` as a List; `None` for any other value.
+// Cost: O(e), e = elements; O(1) for another value.
+fn slip_as_list(value: &Value) -> Option<Value> {
+    match value.descalarize().view() {
+        ValueView::Slip(items) => Some(Value::array(items.to_vec())),
+        _ => None,
+    }
+}
+
+/// The List `value` as a Slip; any other value as it is.
+// Cost: O(e), e = elements.
+pub(crate) fn list_as_slip(value: Value) -> Value {
+    let items = match value.view() {
+        ValueView::Array(items, kind) if !kind.is_real_array() => items.to_vec(),
+        _ => return value,
+    };
+    Value::slip(items)
 }
 
 /// Add one mapped element (`deepmap`, `duckmap`) to a list result: a `Slip` the block returned

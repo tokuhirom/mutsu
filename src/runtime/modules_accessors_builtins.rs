@@ -44,7 +44,7 @@ mod builtins_coerce;
 pub(crate) mod builtins_collection;
 mod builtins_val;
 mod builtins_collection_classify;
-mod builtins_collection_deepmap;
+pub(crate) mod builtins_collection_deepmap;
 mod builtins_collection_extrema;
 pub(crate) mod builtins_collection_listops;
 mod builtins_sort;
