@@ -607,9 +607,25 @@ impl Interpreter {
         ))
     }
 
-    fn callable_signature_for_error(&self, value: &Value) -> String {
-        let (_, param_defs) = self.callable_signature(value);
-        signature_constraint_for_error(&param_defs)
+    /// The refusal of `value` by the signature behind the colon of the
+    /// parameter `pd` (`&c:(Int --> Str)`).
+    // Cost: O(p), p = parameters of both signatures.
+    fn signature_constraint_error(
+        &mut self,
+        pd: &ParamDef,
+        params: &[ParamDef],
+        returns: &Option<String>,
+        value: &Value,
+    ) -> RuntimeError {
+        use crate::value::signature::{SigHome, make_signature_value, param_defs_to_sig_info};
+        let info = param_defs_to_sig_info(params, returns.clone(), SigHome::Block);
+        let expected = make_signature_value(info, None);
+        let got = match self.call_method_with_values(value.clone(), "signature", Vec::new()) {
+            Ok(signature) => signature,
+            Err(err) => return err,
+        };
+        RuntimeError::typecheck_binding_parameter_signature(&param_display_name(pd), expected, got)
+            .with_parameter_object(pd, Some(&*self))
     }
 
 
@@ -2873,14 +2889,7 @@ impl Interpreter {
                         if let Some((sig_params, sig_ret)) = &pd.code_signature
                             && !code_signature_matches_value(self, sig_params, sig_ret, val)
                         {
-                            let expected = signature_constraint_for_error(sig_params);
-                            let got = self.callable_signature_for_error(val);
-                            return Err(RuntimeError::typecheck_binding_parameter_signature(
-                                &param_display_name(pd),
-                                &expected,
-                                &got,
-                            )
-                            .with_parameter_object(pd, Some(&*self)));
+                            return Err(self.signature_constraint_error(pd, sig_params, sig_ret, val));
                         }
                         // Slice 2d (named follow-up): an `@`/`%` *variable* passed by
                         // name to a plain readonly scalar `$` named param binds the
@@ -3369,14 +3378,7 @@ impl Interpreter {
                     if let Some((sig_params, sig_ret)) = &pd.code_signature
                         && !code_signature_matches_value(self, sig_params, sig_ret, &value)
                     {
-                        let expected = signature_constraint_for_error(sig_params);
-                        let got = self.callable_signature_for_error(&value);
-                        return Err(RuntimeError::typecheck_binding_parameter_signature(
-                            &param_display_name(pd),
-                            &expected,
-                            &got,
-                        )
-                        .with_parameter_object(pd, Some(&*self)));
+                        return Err(self.signature_constraint_error(pd, sig_params, sig_ret, &value));
                     }
                     // A named alias param `:min(:$minutes)` binds only its leaf
                     // variable (below); its own name is a caller key, not a body
@@ -4616,14 +4618,7 @@ impl Interpreter {
                     if let Some((sig_params, sig_ret)) = &pd.code_signature
                         && !code_signature_matches_value(self, sig_params, sig_ret, &value)
                     {
-                        let expected = signature_constraint_for_error(sig_params);
-                        let got = self.callable_signature_for_error(&value);
-                        return Err(RuntimeError::typecheck_binding_parameter_signature(
-                            &param_display_name(pd),
-                            &expected,
-                            &got,
-                        )
-                        .with_parameter_object(pd, Some(&*self)));
+                        return Err(self.signature_constraint_error(pd, sig_params, sig_ret, &value));
                     }
                     self.check_positional_param_where_constraint(
                         pd,
@@ -5269,11 +5264,6 @@ fn parameter_where_binding_error(
     } else {
         err
     }
-}
-
-fn signature_constraint_for_error(param_defs: &[ParamDef]) -> String {
-    use crate::value::signature::{SigHome, param_defs_to_sig_info, signature_raku};
-    signature_raku(&param_defs_to_sig_info(param_defs, None, SigHome::Block), None)
 }
 
 fn normalize_coercion_binding_error(

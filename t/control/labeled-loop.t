@@ -3,9 +3,9 @@ plan 7;
 
 # Labeled loop with next LABEL
 my $result = '';
-OUTER: for 1..3 -> $i {
+ROWS_NEXT: for 1..3 -> $i {
     for 1..3 -> $j {
-        next OUTER if $j == 2;
+        next ROWS_NEXT if $j == 2;
         $result = $result ~ "$i.$j ";
     }
 }
@@ -13,9 +13,9 @@ is $result, '1.1 2.1 3.1 ', 'next LABEL skips to outer loop';
 
 # Labeled loop with last LABEL
 my $result2 = '';
-OUTER: for 1..3 -> $i {
+ROWS_LAST: for 1..3 -> $i {
     for 1..3 -> $j {
-        last OUTER if $i == 2 && $j == 1;
+        last ROWS_LAST if $i == 2 && $j == 1;
         $result2 = $result2 ~ "$i.$j ";
     }
 }

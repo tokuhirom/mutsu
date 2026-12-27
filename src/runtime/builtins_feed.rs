@@ -263,7 +263,13 @@ impl Interpreter {
         if rhs_is_callable {
             let saved_topic = self.env.get("_").cloned();
             self.env.insert("_".to_string(), lhs.clone());
-            let result = self.eval_call_on_value(rhs, vec![lhs]);
+            // `42 andthen sub { 5 }`: a routine without parameters gets none.
+            let count = self.code_arity_count(&rhs, crate::runtime::ArityCount::Count);
+            let args = match count {
+                Some(Ok(count)) if count.as_int() == Some(0) => Vec::new(),
+                _ => vec![lhs],
+            };
+            let result = self.eval_call_on_value(rhs, args);
             match saved_topic {
                 Some(value) => {
                     self.env.insert("_".to_string(), value);
@@ -333,14 +339,24 @@ impl Interpreter {
                 }
                 continue;
             }
+            let topic = matches!(op.as_str(), "andthen" | "orelse" | "notandthen").then_some(left);
             for at in pairs {
                 if !thunked {
-                    out.push(right[at].clone());
+                    out.push(match topic {
+                        Some(topic) => {
+                            self.builtin_andthen_finalize(&[topic.clone(), right[at].clone()])?
+                        }
+                        None => right[at].clone(),
+                    });
                     continue;
                 }
                 ran[at] = true;
-                let topic = matches!(op.as_str(), "andthen" | "orelse" | "notandthen").then_some(left);
                 let value = self.eval_metaop_thunk(right[at].clone(), topic)?;
+                // A code object among the values is called, as `andthen` does.
+                let value = match topic {
+                    Some(topic) => self.builtin_andthen_finalize(&[topic.clone(), value])?,
+                    None => value,
+                };
                 match value.view() {
                     ValueView::Slip(items) => out.extend(items.iter().cloned()),
                     _ => out.push(value),
