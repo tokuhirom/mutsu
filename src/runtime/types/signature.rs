@@ -1240,15 +1240,15 @@ pub(in crate::runtime) fn bind_sub_signature_from_value(
                 bind_sub_param_name(interpreter, &sub_pd.storage_name(), default_val.clone());
                 // An unsupplied `:outer(:$inner)` alias must still declare the
                 // inner names the body actually reads.
-                if sub_pd.named
-                    && let Some(alias_params) = &sub_pd.sub_signature
-                {
-                    for apd in alias_params.iter().filter(|a| a.named && !a.slurpy) {
-                        if !apd.name.is_empty() {
-                            bind_sub_param_name(interpreter, &apd.name, default_val.clone());
-                        }
-                    }
+                if sub_pd.named_alias {
+                    interpreter.bind_omitted_alias(sub_pd, &default_val)?;
                 }
+            }
+            // An omitted part that has parts of its own takes them from an
+            // empty value: `:%o (:%p (:$x = 5))` gives `$x` its default.
+            if let Some(parts) = sub_pd.omitted_parts() {
+                bind_sub_signature_from_value(interpreter, parts, &Value::real_array(Vec::new()))
+                    .map_err(|error| in_nested_sub_signature(error, sub_pd))?;
             }
             continue;
         };
@@ -1594,6 +1594,32 @@ impl Interpreter {
                 error
             }
         })
+    }
+
+    /// Bind the variables the alias `param` (`:o(:$p)`, `:o($p)`) names when
+    /// no argument came for it: `value` is what the parameter is without one.
+    // Cost: O(n), n = the alias's names and parts.
+    pub(super) fn bind_omitted_alias(
+        &mut self,
+        param: &ParamDef,
+        value: &Value,
+    ) -> Result<(), RuntimeError> {
+        let Some(names) = &param.sub_signature else {
+            return Ok(());
+        };
+        // `:exitcode([$e = 0, :pass($p) = True])` with no `:exitcode` passed
+        // destructures an empty list, so the inner defaults apply; the
+        // placeholder would unpack as one undefined element and hide them.
+        let unpacks = matches!(
+            names.as_slice(),
+            [only] if matches!(only.name.as_str(), "@" | "%") && only.sub_signature.is_some()
+        );
+        if unpacks {
+            let empty = Value::real_array(Vec::new());
+            bind_named_rename_sub_signature(self, names, &empty, &param.traits)
+        } else {
+            bind_named_rename_sub_signature(self, names, value, &param.traits)
+        }
     }
 
     /// The arity `error` of a call to the running routine. Rakudo does not
