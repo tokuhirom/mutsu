@@ -196,6 +196,16 @@ impl Interpreter {
         };
         let name = &code.locals[idx];
         self.check_whole_store_readonly(name, Symbol::intern(name))?;
+        // `%m .= grep(...)` on a Map is refused, as the statement-form
+        // `SetLocal` does.
+        if name.starts_with('%')
+            && let Some(refusal) = crate::vm::vm_check_read_only::immutable_associative_assignment(
+                name,
+                &self.locals[idx],
+            )
+        {
+            return Err(refusal);
+        }
         // An `@` name bound to a List, a Range or a Blob is stored into, not
         // replaced, as the statement-form `SetLocal` decides
         // (`vm_bound_list_store`). The assignment's value is the bound List.

@@ -323,8 +323,10 @@ handles its failure itself — the LEAVE queue guard that collects phaser
 exceptions into `X::PhaserExceptions`, the `react` event loop that wraps a
 `whenever`'s error in `X::React::Died`, the multi-dispatch message builder that
 falls back when a user `.raku` dies — pushes a catch marker
-(`push_catch_marker` / `with_catch_marker`). So does forcing a lazy `gather`,
-whose body runs in its own captured env rather than the forcing frame's.
+(`push_catch_marker` / `with_catch_marker`). Forcing a lazy `gather` did so
+too until #24895: its body runs in its own captured env, and no call frame
+records the forcing frame's. The gather's collector now records it
+(`GatherPuller`), so an outer handler runs at the throw and can resume the body.
 Otherwise an outer handler would
 run at the throw for an exception that never reaches it, and again for the one
 that does. A new such site needs the same marker.

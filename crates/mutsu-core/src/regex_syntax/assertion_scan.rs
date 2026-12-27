@@ -57,9 +57,27 @@ pub fn scan_angle_assertion_body(rest: &[char], honor_quotes: bool) -> AngleBody
     let mut quote: Option<char> = None;
     let mut escaped = false;
     let mut idx = 0usize;
+    let head: String = rest.iter().take(16).collect();
+    let is_lookaround = crate::regex_syntax::parse::regex_parse_core::lookaround_keyword_len(&head);
+    let mut open_parens = 0usize;
     while idx < rest.len() {
         let ch = rest[idx];
         idx += 1;
+        if is_lookaround.is_some()
+            && quote.is_none()
+            && !escaped
+            && bracket_depth == 0
+            && let Some(len) = crate::regex_code_nested::angle_metachar_len(
+                ch,
+                rest[idx..].iter().copied(),
+                angle_depth,
+                &mut open_parens,
+            )
+        {
+            name.extend(&rest[idx - 1..idx - 1 + len]);
+            idx += len - 1;
+            continue;
+        }
         if let Some(q) = quote {
             name.push(ch);
             if escaped {

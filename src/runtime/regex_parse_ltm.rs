@@ -51,6 +51,12 @@ pub(super) fn static_execution_policy(pattern: &str) -> Option<(bool, bool, bool
         }
     }
 
+    if let Some(body) = source.strip_prefix(mutsu_syntax::regex_source_scan::OPERATOR_BODY_MARK) {
+        source = body.trim_start();
+    } else if (ratchet || ignore_case || ignore_mark) && source.starts_with(['|', '&']) {
+        // The adverbs are a branch of their own.
+        return None;
+    }
     Some((ratchet, ignore_case, ignore_mark, source))
 }
 

@@ -764,6 +764,10 @@ pub fn rewrite_tilde_tokens(
             while k < tokens.len() && is_ws_like_token(&tokens[k]) {
                 k += 1;
             }
+            // `'(' ~ ')' <.ws>`: with nothing after it, it is the content.
+            if k == tokens.len() && k > j + 1 {
+                k -= 1;
+            }
             if k >= tokens.len() {
                 return Ok(tokens);
             }
@@ -863,6 +867,12 @@ pub fn try_collapse_alternation_to_charclass(alt_patterns: &[RegexPattern]) -> O
             return None;
         }
         match &token.atom {
+            // A called `<.alpha>` ends what `|` measures, a class with it in
+            // does not.
+            RegexAtom::CharClass(class) if matches!(&class.items[..], [ClassItem::NamedBuiltin(n)] if n == "alpha") =>
+            {
+                return None;
+            }
             RegexAtom::CharClass(class) if !class.negated => {
                 merged_items.extend(class.items.iter().cloned());
             }
@@ -1032,31 +1042,17 @@ pub fn skip_char_class_content(
                 None => break 'char_class,
             }
         }
-        // After ']', check for compound class or closing '>'
-        match chars.peek() {
-            Some(&'>') => {
-                current.push(chars.next().unwrap());
-                break;
+        // What follows the `]` runs to the closing '>', or to the '[' of the
+        // next part (`<[a] - [b]>`, `<[a]+digit-[5]>`).
+        for c in chars.by_ref() {
+            current.push(c);
+            match c {
+                '>' => break 'char_class,
+                '[' => continue 'char_class,
+                _ => {}
             }
-            Some(&('+' | '-')) => {
-                let op = chars.next().unwrap();
-                current.push(op);
-                if chars.peek() == Some(&'[') {
-                    current.push(chars.next().unwrap());
-                    continue 'char_class;
-                }
-                // Not a compound group
-                if chars.peek() == Some(&'>') {
-                    current.push(chars.next().unwrap());
-                }
-                break;
-            }
-            Some(&'[') => {
-                current.push(chars.next().unwrap());
-                continue 'char_class;
-            }
-            _ => break,
         }
+        break;
     }
     true
 }

@@ -147,8 +147,22 @@ pub(super) fn scan_to_delim_inner(
                 ]
                 .iter()
                 .any(|kw| remaining.starts_with(kw));
+                let mut open_parens = 0usize;
                 loop {
-                    match chars.next() {
+                    let next = chars.next();
+                    if honor_quotes
+                        && let Some((_, ch)) = next
+                        && let Some(len) = crate::regex_code_nested::angle_metachar_len(
+                            ch,
+                            chars.clone().map(|(_, c)| c),
+                            angle_depth as usize,
+                            &mut open_parens,
+                        )
+                    {
+                        chars.nth(len - 2);
+                        continue;
+                    }
+                    match next {
                         Some((_, q)) if honor_quotes && is_regex_quote_open(q) => loop {
                             match chars.next() {
                                 // `｢...｣` is raw (Q): a backslash is literal.

@@ -1098,12 +1098,12 @@ impl Interpreter {
         method: &str,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        if var_meta_owns_method(method) {
-            return None;
-        }
         let ValueView::Instance { class_name, .. } = target.view() else {
             return None;
         };
+        if var_meta_owns_method(method) && !array_descriptor_shows(class_name, method) {
+            return None;
+        }
         // A native array's element descriptor (`IntPosRef` & co.) is the same
         // kind of thing as a `Scalar`: a per-element container whose content
         // the descriptor stands in for.
@@ -1197,6 +1197,30 @@ pub(crate) fn var_meta_owns_method(method: &str) -> bool {
         )
 }
 
+impl Interpreter {
+    /// The Array or Hash that `target` describes when it is the `.VAR` of an
+    /// `@` or `%` variable, which is its own container.
+    // Cost: O(1).
+    pub(crate) fn described_array(&self, target: &Value) -> Option<Value> {
+        let ValueView::Instance { class_name, .. } = target.view() else {
+            return None;
+        };
+        if class_name != crate::sym!("Array") && class_name != crate::sym!("Hash") {
+            return None;
+        }
+        self.var_meta_contained_value(target)
+    }
+}
+
+/// Whether the descriptor of an `@` or `%` variable answers `method` as the
+/// Array or Hash itself does, which is its own container: with its type and
+/// its identity (`my Int @a; @a.VAR.^name` is `Array[Int]`).
+// Cost: O(1).
+fn array_descriptor_shows(class_name: crate::symbol::Symbol, method: &str) -> bool {
+    (class_name == crate::sym!("Array") || class_name == crate::sym!("Hash"))
+        && matches!(method, "^name" | "WHAT" | "WHICH" | "isa" | "does")
+}
+
 /// Is `target` a `.VAR` container descriptor that must NOT answer `method`
 /// natively? (ADR-0064.)
 ///
@@ -1206,11 +1230,11 @@ pub(crate) fn var_meta_owns_method(method: &str) -> bool {
 /// descriptor that means reading the variable's live env entry -- so the
 /// native fast paths defer, and `Interpreter::try_var_meta_delegate` takes it.
 pub(crate) fn var_meta_descriptor_defers(target: &Value, method: &str) -> bool {
-    !var_meta_owns_method(method)
-        && matches!(
+    matches!(
             target.view(),
-            ValueView::Instance { attributes, .. }
-                if matches!(
+            ValueView::Instance { class_name, attributes, .. }
+                if (!var_meta_owns_method(method) || array_descriptor_shows(class_name, method))
+                && matches!(
                     attributes.as_map().get(crate::sym!("__mutsu_var_target")).map(Value::view),
                     Some(ValueView::Str(_))
                 )

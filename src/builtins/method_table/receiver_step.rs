@@ -149,7 +149,6 @@ fn is_supply_list_method(method: &str) -> bool {
         "join"
             | "end"
             | "keys"
-            | "values"
             | "kv"
             | "pairs"
             | "antipairs"

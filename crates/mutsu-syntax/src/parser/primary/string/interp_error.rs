@@ -6,8 +6,9 @@
 //! string parser reads a term through, hands it back.
 
 use super::helpers::non_variable_dollar_perror;
-use super::interp_var::try_interpolate_var;
+use super::interp_var::{split_interp_var_name, try_interpolate_var};
 use crate::ast::Expr;
+use crate::parser::expr::arrow_postfix_error;
 use crate::parser::parse_result::PError;
 use std::cell::RefCell;
 
@@ -89,6 +90,22 @@ pub fn interpolate_var<'a>(
         Some(error) => Err(error),
         // A `$` that names no variable has to be escaped.
         None if read.is_none() && rest.starts_with('$') => Err(non_variable_dollar_perror()),
-        None => Ok(read),
+        None => match arrow_after_term(rest, read) {
+            Some(arrow) => Err(arrow_postfix_error(arrow)),
+            None => Ok(read),
+        },
     }
+}
+
+/// The text from a `->` right after the variable at the start of `rest`, which
+/// rakudo reads as Perl 5's dereference. `read` is what follows the
+/// interpolated term. A bare `@name`, `%name` or `&name` is literal text, but
+/// rakudo has read it as a term by the time it meets the `->`.
+// Cost: O(n), n = length of the variable's name.
+pub fn arrow_after_term<'a>(rest: &'a str, read: Option<&'a str>) -> Option<&'a str> {
+    let after = match read {
+        Some(after) => after,
+        None => split_interp_var_name(rest.strip_prefix(['@', '%', '&'])?)?.1,
+    };
+    after.starts_with("->").then_some(after)
 }

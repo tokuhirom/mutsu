@@ -496,8 +496,8 @@ impl Interpreter {
                 self.check_eval_undeclared_vars(&stmts)?;
                 crate::rakuast::post_declared::check(&stmts, &crate::scope::NameScope::default())?;
                 self.check_eval_undeclared_names(&stmts)?;
-                self.check_eval_undeclared_routines(&stmts)?;
                 self.check_eval_terms_in_source_order(&stmts)?;
+                self.check_eval_undeclared_routines(&stmts)?;
                 let mut stmts = self.inject_eval_methods_into_class(stmts);
                 crate::runtime::phasers::reorder_phasers_for_eval(&mut stmts);
                 let phaser_stmts: Vec<Stmt> = stmts

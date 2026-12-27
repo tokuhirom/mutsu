@@ -279,8 +279,14 @@ impl Interpreter {
         {
             val = attr_val;
         }
-        // A routine declared below the BEGIN-time code that reads it (#9927).
-        if val.is_nil() && !name_is_qualified && self.begin_time_hides(name) {
+        // A routine declared below the BEGIN-time code that reads it (#9927),
+        // or an operator that nobody declared (#24834).
+        if val.is_nil()
+            && !name_is_qualified
+            && (self.begin_time_hides(name)
+                || self.control.in_begin_time()
+                    && crate::runtime::undeclared_routines::operators::needs_declaration(name))
+        {
             let line = i64::from(self.current_source_line().unwrap_or(0));
             return Err(
                 crate::runtime::undeclared_routines::no_compile_time_value_error(name, line),

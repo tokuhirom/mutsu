@@ -10,7 +10,7 @@ use Test;
 # f($) {*}; our multi sub f(Int) {…} }` left the key unmarked and `M::f(1)`
 # resolved. And once the resolver was gated, the `has_proto` probe still said
 # yes, so the refusal came out as "Cannot resolve caller …; none of these
-# signatures match" — refusing for the wrong reason, and printing the
+# signatures matches" — refusing for the wrong reason, and printing the
 # signatures of a routine the caller cannot see.
 
 plan 12;

@@ -17,6 +17,7 @@ mod dispatch_candidates;
 mod role_type_distance;
 pub(crate) mod type_conformance;
 mod builtin_conformance;
+mod multi_declared_order;
 mod multi_rank;
 mod multi_rank_parametric;
 mod multi_rank_tiers;

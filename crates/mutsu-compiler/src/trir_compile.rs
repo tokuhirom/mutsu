@@ -326,7 +326,10 @@ impl<'a> TrirCompiler<'a> {
         let mut ops = peephole::optimize(std::mem::take(&mut c.ops));
         let mut copy_masks = peephole_copy_loop::fuse_copy_loops(&mut ops);
         index_scan::fuse_index_scans(&mut ops, &mut copy_masks);
+        // Last: every pass above knows the plain `Jump` alone.
+        let counted = kernel_int_loop::count_int_loops(&mut ops, &c.params);
         Some(TrChunk {
+            loop_heat: crate::trir_ir::loop_heat::LoopHeat::new(counted),
             id: crate::trir_ir::next_chunk_id(),
             ops,
             constants: c.constants,
@@ -718,6 +721,7 @@ mod inline;
 mod inline_call;
 mod inline_remap;
 mod kernel_hash_loop;
+mod kernel_int_loop;
 mod method;
 mod nqp;
 mod nqp_local_str;

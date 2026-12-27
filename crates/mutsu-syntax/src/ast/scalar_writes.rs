@@ -5,6 +5,7 @@
 //! (`if COND -> $x`, `while COND -> $x`) ask this, and bind it in the form
 //! that refuses a write only for a block that may contain one.
 
+use super::var_marks::Redeclares;
 use super::{Expr, Stmt};
 use crate::ast_visit::{NameKind, Visit, walk_expr, walk_stmt};
 use crate::token_kind::TokenKind;
@@ -83,6 +84,13 @@ impl<'ast> Visit<'ast> for ScalarWrites<'_> {
         self.found |= match stmt {
             // Another name for the scalar, or a topic that is it.
             Stmt::VarDecl { expr, bind, .. } if bind.is_some() => self.hands_out(expr),
+            // `my $x = 5` where `$x` is a parameter of the block assigns to it.
+            Stmt::VarDecl {
+                name,
+                marks,
+                has_initializer: true,
+                ..
+            } => marks.redeclares != Redeclares::No && name == self.name,
             Stmt::Assign {
                 expr,
                 op: super::AssignOp::Bind,

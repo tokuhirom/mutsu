@@ -1139,6 +1139,8 @@ impl Compiler {
                 ..
             } = stmt
                 && !marks.begin_static_definite
+                // Its type says nothing about the variable it names again.
+                && marks.redeclares == crate::ast::var_marks::Redeclares::No
                 && !custom_traits.iter().any(|(n, _)| n == "default")
             {
                 let pragma_tc = self.variables_pragma_constraint(

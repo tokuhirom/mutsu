@@ -77,7 +77,8 @@ fn sketch(op: &TrOp) -> String {
         TrOp::OrdAtLocalRef { text, pos_ref } => format!("OrdAtLocalRef({text}, {pos_ref})"),
         TrOp::AtPosIOuter(n) => format!("AtPosIOuter({n})"),
         TrOp::JumpIfFalseI(t) => format!("JumpIfFalseI({t})"),
-        TrOp::Jump(t) => format!("Jump({t})"),
+        // A counted back edge is a `Jump` to these pins.
+        TrOp::Jump(t) | TrOp::JumpBackCounted(t) => format!("Jump({t})"),
         TrOp::ConstObj(i) => format!("ConstObj({i})"),
         other => format!("{other:?}"),
     }

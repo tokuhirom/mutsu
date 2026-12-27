@@ -29,7 +29,7 @@ refused { C.new.a[0] = "x" }, "Type check failed for an element of \@!a; {STR}",
 refused { my $c = C.new; $c.a = "x", 1 }, "Type check failed for an element of \@!a; {STR}", 'an array attribute';
 refused { my $c = C.new; $c.h = x => "x" }, "Type check failed for an element of \%!h; {STR}", 'a hash attribute';
 
-my constant BIND = 'none of these signatures match:';
+my constant BIND = 'none of these signatures matches:';
 refused { my Int @a = 1, 2; @a[1] := "x" },
     "Cannot resolve caller BIND-POS(Array[Int]:D: Int:D, Str:D); {BIND}", 'an array bind';
 refused { my Int @a; @a[0] := Nil },
@@ -47,7 +47,7 @@ refused { my Int %h; %h<a> := "x" },
     is @a[0], 4, 'a bind of an accepted value stays bound';
 }
 
-my constant MU = 'none of these signatures match:';
+my constant MU = 'none of these signatures matches:';
 refused { my $t = Mu; $t[0].push(1) },
     "Cannot resolve caller postcircumfix:<[ ]>((Mu), 0); {MU}", 'Mu has no positional subscript';
 refused { my $t = Mu; $t<a>.push(1) },

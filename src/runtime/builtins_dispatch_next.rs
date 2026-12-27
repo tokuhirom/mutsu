@@ -153,6 +153,25 @@ impl Interpreter {
     }
 
 
+    /// The class whose dispatcher runs the current multi method, when that is a
+    /// parent of the class of `invocant`: `samewith` starts that dispatcher
+    /// again, not the one a subclass put before it.
+    // Cost: O(m + c), m = MRO length, c = overloads of the name in the class.
+    fn inherited_dispatcher_owner(&self, invocant: &Value, method: &str) -> Option<Symbol> {
+        let owner = self.types.method_class_stack_top_sym()?;
+        let class = crate::value::what_type_name(invocant);
+        if owner.as_str() == class.as_str() || method.starts_with('!') {
+            return None;
+        }
+        let inherited = self.types.class_mro(&class).contains(&owner);
+        let declares_multi = self
+            .types
+            .registry()
+            .get_method_overloads_with_role_fallback(owner.as_str(), method)
+            .is_some_and(|defs| defs.iter().any(|def| def.is_multi));
+        (inherited && declares_multi).then_some(owner)
+    }
+
     pub(super) fn builtin_samewith(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         // Use the samewith context stack to find the enclosing multi sub/method.
         // A lazy `gather` body re-pushes the context it captured at creation for
@@ -196,6 +215,10 @@ impl Interpreter {
                     && self.types.method_name_is_only_routine(&inv, &ctx.name)
                 {
                     return self.call_method_with_values(first.clone(), &ctx.name, rest.to_vec());
+                }
+                if let Some(owner) = self.inherited_dispatcher_owner(&inv, &ctx.name) {
+                    let qualified = crate::qualified::qualified_text(owner.as_str(), &ctx.name);
+                    return self.call_method_with_values(inv, qualified.as_str(), args.to_vec());
                 }
                 return self.call_method_with_values(inv, &ctx.name, args.to_vec());
             } else {
@@ -472,6 +495,12 @@ impl Interpreter {
                     self.handle_subclass_base_view(&invocant) =>
             {
                 Some(self.call_method_with_values(plain, method_name, args.to_vec()))
+            }
+            // The text of an `is Pair` object is that of its pair.
+            "gist" | "raku" | "Str"
+                if let Some(pair) = crate::builtins::native_base::pair_of(&invocant) =>
+            {
+                Some(self.call_method_with_values(pair, method_name, args.to_vec()))
             }
             // Every other name is `Mu`'s base row of it, if the table has one
             // (`BUILDALL`, `POPULATE`, `CREATE`, `clone`, `new`, `defined`,

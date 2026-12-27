@@ -67,8 +67,9 @@ fn plain_extrema_items(target: &Value) -> Option<Vec<Value>> {
     {
         return Some(vec![target.clone()]);
     }
-    let items = match target.view() {
-        ValueView::Array(items, _) => items.to_vec(),
+    let items: Vec<Value> = match target.view() {
+        // An element may sit in a container of its own (after `@a.sort`).
+        ValueView::Array(items, _) => items.iter().map(Value::deref_container).collect(),
         ValueView::Bool(_)
         | ValueView::Str(_)
         | ValueView::Int(_)

@@ -157,6 +157,25 @@ impl Interpreter {
                     Ok(cmd)
                 }
             }
+            // The array `.command` is a List of.
+            ProcAsyncOp::Args => {
+                let command = self.native_proc_async_read(attributes, ProcAsyncOp::Command)?;
+                Ok(match command.view() {
+                    ValueView::Array(items, _) => Value::real_array(items.to_vec()),
+                    _ => command,
+                })
+            }
+            ProcAsyncOp::Enc => {
+                let enc = attributes.get("enc").cloned();
+                // Rakudo's default is `utf8`, mutsu's own spelling `utf-8`.
+                Ok(match enc {
+                    Some(enc) if enc.to_string_value() != "utf-8" => enc,
+                    _ => Value::str_from("utf8"),
+                })
+            }
+            ProcAsyncOp::TranslateNl => {
+                Ok(attributes.get("translate-nl").cloned().unwrap_or(Value::TRUE))
+            }
             // Rakudo's (deprecated) `.path`: the program, `.command`'s first
             // element (Proc::Async::Timeout reports it).
             ProcAsyncOp::Path => {

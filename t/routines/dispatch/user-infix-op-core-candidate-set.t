@@ -23,7 +23,7 @@ throws-like { EVAL 'class Q1 { }; multi infix:<cross>(Q1 $a, Q1 $b) { "QC" }; (1
 
 is EVAL('class Q2 { }; multi infix:<cross>(Q2 $a, Q2 $b) { "QC" }; '
         ~ 'try { (1,2) cross (3,4) }; $!.message.lines[0]'),
-    'Cannot resolve caller infix:<cross>(List:D, List:D); none of these signatures match:',
+    'Cannot resolve caller infix:<cross>(List:D, List:D); none of these signatures matches:',
     'and the message names the call profile the way rakudo does';
 
 is EVAL('class Q3 { }; multi infix:<cross>(Q3 $a, Q3 $b) { "QC" }; '

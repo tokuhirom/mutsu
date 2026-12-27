@@ -491,6 +491,7 @@ impl RegexTreeLowerExt for RegexTree {
                         first.subrule_call_capture = true;
                     }
                     first.force_list_capture = *array
+                        && !matches!(first.quant, crate::regex_syntax::types::RegexQuant::ZeroOrOne)
                         && match regex.as_ref() {
                             RegexNode::CapturingGroup(_) => true,
                             RegexNode::Quantified { atom, .. } => {

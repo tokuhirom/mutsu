@@ -3,8 +3,8 @@
 //!
 //! - D1: a native-int `nqp::` comparison in a condition position, and a
 //!   native-int `add_i` / `sub_i` / `mul_i`, become the Raku infix on the same
-//!   operands when every operand is a signed native-int variable or a 32-bit
-//!   integer literal (the operands for which the Raku infix is the wrapping
+//!   operands when every operand is a signed native-int variable, one of those
+//!   arithmetic ops or a 32-bit integer literal (the operands for which the Raku infix is the wrapping
 //!   machine operation, `native_int_operand_signedness`); `bitand_i` /
 //!   `bitor_i` / `bitxor_i` likewise. A comparison answers
 //!   an `int` 0/1 where the infix answers a `Bool`, so it is only rewritten
@@ -60,16 +60,22 @@ fn arithmetic_infix(op: &str) -> Option<TokenKind> {
     })
 }
 
+/// Whether the `nqp::` op named `op` is one D1 lowers to a wrapping infix.
+// Cost: O(1).
+pub(super) fn is_wrapping_op(op: &str) -> bool {
+    arithmetic_infix(op).is_some()
+}
+
 impl super::Compiler {
-    /// Whether `e` is a signed native-int variable or a 32-bit integer
-    /// literal: an operand on which the Raku infix is the machine operation
-    /// the `_i` op is.
+    /// Whether `e` is a signed native-int variable, another wrapping `_i` op
+    /// or a 32-bit integer literal: an operand on which the Raku infix is the
+    /// machine operation the `_i` op is.
     // Cost: O(1).
     fn is_signed_native_operand(&self, e: &Expr) -> bool {
         self.native_int_operand_signedness(e) == Some(true)
     }
 
-    /// Both operands qualify, and at least one is a variable (two literals
+    /// Both operands qualify, and at least one is not a literal (two literals
     /// are an `Int` constant expression, which does not wrap).
     // Cost: O(1).
     fn typed_operands(&self, args: &[Expr]) -> Option<(Expr, Expr)> {
@@ -77,37 +83,11 @@ impl super::Compiler {
             return None;
         };
         // A native attribute read is not a constant either (ADR-9291 K2:
-        // `nqp::add_i(nqp::getattr_i(...), 1)`).
-        let varying = |e: &Expr| match e.peel_parens() {
-            Expr::Var(_) => true,
-            Expr::Call { name, args, .. } => name.as_str() == "nqp::getattr_i" && args.len() == 3,
-            _ => false,
-        };
+        // `nqp::add_i(nqp::getattr_i(...), 1)`), nor is another `_i` op.
+        let varying = |e: &Expr| matches!(e.peel_parens(), Expr::Var(_) | Expr::Call { .. });
         let has_var = varying(a) || varying(b);
         (has_var && self.is_signed_native_operand(a) && self.is_signed_native_operand(b))
             .then(|| (a.clone(), b.clone()))
-    }
-
-    /// A comparison operand as the Raku expression with the same native-int
-    /// value: a qualifying variable or literal as written, or a D1
-    /// arithmetic op on such operands as its infix (which wraps as the op
-    /// does, because its own operands qualify).
-    // Cost: O(1).
-    fn typed_comparison_operand(&self, e: &Expr) -> Option<Expr> {
-        if self.is_signed_native_operand(e) {
-            return Some(e.clone());
-        }
-        let Expr::Call { name, args, .. } = e.peel_parens() else {
-            return None;
-        };
-        let infix = arithmetic_infix(name.as_str().strip_prefix("nqp::")?)?;
-        let (left, right) = self.typed_operands(args)?;
-        Some(Expr::Binary {
-            left: Box::new(left),
-            op: infix,
-            right: Box::new(right),
-            form: crate::ast::BinaryForm::Infix,
-        })
     }
 
     /// D1 for a condition: `cond` rewritten to the Raku comparison, or `None`
@@ -122,17 +102,7 @@ impl super::Compiler {
             return None;
         };
         let op = comparison_infix(name.as_str())?;
-        let [a, b] = args.as_slice() else {
-            return None;
-        };
-        let left = self.typed_comparison_operand(a)?;
-        let right = self.typed_comparison_operand(b)?;
-        // Two literals are an `Int` constant comparison: leave it as written.
-        if !matches!(left.peel_parens(), Expr::Var(_) | Expr::Binary { .. })
-            && !matches!(right.peel_parens(), Expr::Var(_) | Expr::Binary { .. })
-        {
-            return None;
-        }
+        let (left, right) = self.typed_operands(args)?;
         Some(Expr::Binary {
             left: Box::new(left),
             op,
@@ -213,11 +183,12 @@ impl super::Compiler {
 
     /// The statements a sunk `nqp::` operand runs, in the form the same Raku
     /// statements parse to: `nqp::stmts` is its operands in order, a
-    /// parenthesized `$x = e` is an assignment statement, and a top-level
-    /// `nqp::if` / `nqp::unless` is an `if` statement whose branches are
-    /// lowered the same way, one level deep (its value is dropped, so only
-    /// the condition's truth is observed). Anything else, a nested `nqp::if`
-    /// included, is an expression statement, compiled as before.
+    /// parenthesized `$x = e` is an assignment statement, and an `nqp::if` /
+    /// `nqp::unless` is an `if` statement whose branches are lowered the same
+    /// way (its value is dropped, so only the condition's truth is observed).
+    /// Anything else is an expression statement, compiled as before.
+    // ast-walkers: allow -- a lowering: builds statements, recursing over the
+    // branches of a sunk `nqp::if` only
     // Cost: O(n), n = size of the operand.
     fn sunk_body_stmts(&self, e: &Expr, out: &mut Vec<Stmt>) {
         let rebindable = |name: &str| {
@@ -245,8 +216,11 @@ impl super::Compiler {
                 cond
             };
             let branch = |b: Option<&Expr>| -> Vec<Stmt> {
-                b.map(|b| nqp_stmts_operands(b).into_iter().map(leaf).collect())
-                    .unwrap_or_default()
+                let mut stmts = Vec::new();
+                if let Some(b) = b {
+                    self.sunk_body_stmts(b, &mut stmts);
+                }
+                stmts
             };
             out.push(Stmt::If {
                 cond,

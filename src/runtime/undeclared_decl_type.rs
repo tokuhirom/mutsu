@@ -176,6 +176,24 @@ fn comp_group(sorrow: Value, panic: Value, message: String) -> RuntimeError {
     RuntimeError::typed("X::Comp::Group", attrs)
 }
 
+/// The errors `sorrow` and `panic` as the one `X::Comp::Group` rakudo makes
+/// of a compile that goes on after the first.
+// Cost: O(m), m = the length of the messages.
+pub(crate) fn comp_group_of(sorrow: RuntimeError, panic: RuntimeError) -> RuntimeError {
+    let held = |error: &RuntimeError| error.exception.as_deref().cloned().unwrap_or(Value::NIL);
+    let message = format!("{}\n{}\n", sorrow.message, panic.message);
+    let mut group = comp_group(held(&sorrow), held(&panic), message);
+    group.set_code(sorrow.code());
+    group.set_line(sorrow.line());
+    // The report shows each with its own place; that of an undeclared routine
+    // is in its message.
+    group.message = sorrow.message;
+    let mut panic = panic;
+    panic.set_line(None);
+    group.set_grouped(vec![panic]);
+    group
+}
+
 // Cost: O(a), a = the attributes.
 fn exception(class: &str, attrs: &[(&str, Value)]) -> Value {
     let attrs: std::collections::HashMap<String, Value> = attrs

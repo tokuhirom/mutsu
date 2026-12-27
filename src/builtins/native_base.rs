@@ -123,10 +123,26 @@ fn subclass_payload(target: &Value) -> Option<Value> {
         .or_else(|| map.get(wk::seq_payload()))
         .or_else(|| map.get(wk::version_payload()))
         .or_else(|| map.get(wk::depspec_payload()))
+        .or_else(|| map.get(crate::sym!("__mutsu_signature_value")))
         .or_else(|| map.get(crate::symbol::wk::baggy_data()))
         .cloned()
         .or_else(|| capture_payload(&map))
 }
+
+/// The pair an instance of an `is Pair` class carries.
+// Cost: O(1).
+pub(crate) fn pair_of(value: &Value) -> Option<Value> {
+    match value.view() {
+        ValueView::Instance { attributes, .. } => {
+            attributes.as_map().get(wk::pair_payload()).cloned()
+        }
+        _ => None,
+    }
+}
+
+/// The reserved attribute an instance of a user subclass of `Signature`
+/// carries its signature in.
+pub(crate) const SIGNATURE_PAYLOAD: &str = "__mutsu_signature_value";
 
 /// The `Capture` an instance of a user `Capture` subclass stands for: its
 /// positionals, and the nameds its live hash node holds now.
@@ -232,6 +248,15 @@ pub(crate) fn redirect(target: &Value, method: &str) -> Option<Value> {
 // Cost: O(1).
 fn stringifies_as_payload(payload: &Value, method: &str) -> bool {
     match method {
+        // `Mu.Stringy` of a pair asks the class for its `Str`.
+        "Stringy"
+            if matches!(
+                payload.view(),
+                ValueView::Pair(..) | ValueView::ValuePair(..)
+            ) =>
+        {
+            false
+        }
         "Str" | "Stringy" => {
             payload.is_range()
                 || matches!(

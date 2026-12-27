@@ -4,7 +4,7 @@ use Test;
 # itself a list reads the end-relative count from its own one-element list, and
 # a user `multi method head(Int)` only adds candidates. (Found with Red's
 # `ResultSeq`, whose `multi method head(UInt(Numeric) $num)` made
-# `$rs.head(*-5)` die "none of these signatures match".)
+# `$rs.head(*-5)` die "none of these signatures matches".)
 
 plan 8;
 
