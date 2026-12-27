@@ -2175,14 +2175,11 @@ impl Interpreter {
                             raw_popped.clone()
                         } else {
                             // Call .cache on non-Positional to coerce.
-                            // Skip native methods so user-defined .cache is called.
-                            let cached = self.call_method_all_with_fallback(
-                                &raw_popped,
+                            let cached_val = self.try_compiled_method_or_interpret(
+                                raw_popped.clone(),
                                 "cache",
-                                &[],
-                                true,
+                                vec![],
                             )?;
-                            let cached_val = cached.into_iter().next().unwrap_or(Value::NIL);
                             // Check that .cache returned a Positional
                             let is_pos = matches!(
                                 cached_val.view(),
