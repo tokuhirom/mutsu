@@ -30,6 +30,14 @@ use super::{ident, parse_statement_modifier};
 /// parser only ever recognised `⚛+=` — so `$i ⚛-= 2` (Async::Workers,
 /// FFmpegProgressBar, Russian) failed to parse at all.
 pub fn strip_atomic_compound_assign(rest: &str) -> Option<(&str, bool)> {
+    // `$x [⚛+=] 3`
+    if rest.starts_with('[') {
+        return crate::parser::expr::operators::bracketed_op(rest, |inner| {
+            strip_atomic_compound_assign(inner)
+                .map(|(after, negate)| (negate, inner.len() - after.len()))
+        })
+        .map(|(negate, len)| (&rest[len..], negate));
+    }
     if let Some(stripped) = rest.strip_prefix("⚛+=") {
         return Some((stripped, false));
     }
@@ -66,6 +74,13 @@ pub fn atomic_elem_store_call(target: &Expr, rhs: Expr) -> Option<Expr> {
 /// Selkie writes the metaoperator form (`$!mouse-capture-stale ⚛== 1`), which
 /// no site recognised at all.
 pub fn strip_atomic_store_assign(rest: &str) -> Option<&str> {
+    // `$x [⚛=] 3`
+    if rest.starts_with('[') {
+        return crate::parser::expr::operators::bracketed_op(rest, |inner| {
+            strip_atomic_store_assign(inner).map(|after| ((), inner.len() - after.len()))
+        })
+        .map(|(_, len)| &rest[len..]);
+    }
     let after = rest.strip_prefix("⚛=")?;
     // The metaoperator's own `=`. `⚛=>` is not one of ours, and a `⚛=` followed
     // by a further `=` after that (`⚛===`) is the error rakudo reports too.

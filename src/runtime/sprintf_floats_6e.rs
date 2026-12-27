@@ -78,7 +78,7 @@ impl ExactNumber {
             false => (self.numer.clone(), &self.denom * power),
         };
         let whole = &numer / &denom;
-        let twice_rest = (&numer - &whole * &denom) * 2;
+        let twice_rest: BigInt = (&numer - &whole * &denom) * 2;
         let up = match twice_rest.cmp(&denom) {
             std::cmp::Ordering::Less => false,
             std::cmp::Ordering::Equal => (&whole % 2u8).is_one(),

@@ -456,11 +456,8 @@ pub(super) unsafe extern "C" fn division(
             OpCode::IntDiv => interp.exec_int_div_op(),
             _ => interp.exec_int_mod_op(),
         };
-        match r {
-            Ok(()) => {
-                interp.stamp_failures_of_op(code, ip);
-                JIT_STATUS_OK
-            }
+        match interp.settle_failures_of_op(code, ip, r) {
+            Ok(()) => JIT_STATUS_OK,
             Err(e) => park_err(interp, e),
         }
     })

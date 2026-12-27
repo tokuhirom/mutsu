@@ -45,13 +45,15 @@ pub(super) static FORMAT_ROWS: &[MethodRow] = &[
         "Format",
         "handle-iterator",
         1,
-        Handler::Interp(handle_iterator)
+        Handler::Interp(handle_iterator),
+        RowFlags::NONE
     ),
     row!(
         "Format",
         "handle-iterator",
         2,
-        Handler::Interp(handle_iterator)
+        Handler::Interp(handle_iterator),
+        RowFlags::NONE
     ),
     row!(
         "Format",

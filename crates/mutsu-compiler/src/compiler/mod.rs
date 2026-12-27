@@ -5960,14 +5960,18 @@ impl Compiler {
     /// which arguments are native values (#23866).
     // Cost: O(n), n = AST nodes of the arguments.
     fn add_typed_arg_sources_constant(&mut self, args: &[Expr]) -> Option<u32> {
-        self.add_arg_sources(args, true)
+        self.add_arg_sources(args, native_args::NativeNotes::Values)
     }
 
     fn add_arg_sources_constant(&mut self, args: &[Expr]) -> Option<u32> {
-        self.add_arg_sources(args, false)
+        self.add_arg_sources(args, native_args::NativeNotes::None)
     }
 
-    fn add_arg_sources(&mut self, args: &[Expr], native_values: bool) -> Option<u32> {
+    fn add_arg_sources(&mut self, args: &[Expr], notes: native_args::NativeNotes) -> Option<u32> {
+        let native_values = notes != native_args::NativeNotes::None;
+        let native_literal = (notes == native_args::NativeNotes::ValuesAndLiteral)
+            .then(|| self.literal_beside_native(args))
+            .flatten();
         let mut entries = Vec::with_capacity(args.len());
         // `f(:$x, y => 1)`: the call as a whole passes no bare named arguments
         // (`BareArgs::named`), so each one that is bare says so itself.
@@ -5980,7 +5984,7 @@ impl Compiler {
                 }
             ) && !self.is_bare_named_arg(arg)
         });
-        for arg in args {
+        for (position, arg) in args.iter().enumerate() {
             if Self::is_slip_interpolation_arg(arg) {
                 // ADR-0054 S1/S2 (third entry shape): a `|EXPR` position
                 // spreads into zero or more runtime arguments, so it carries
@@ -6034,7 +6038,11 @@ impl Compiler {
             let is_named =
                 Self::is_named_arg_expr(arg) && Self::callsite_line_marker_const(arg).is_none();
             // `[TYPE, source]` is an argument known to be a native value.
-            let source = match self.native_arg_type(arg) {
+            let native = match native_literal {
+                Some((at, native)) if at == position => Some(native),
+                _ => self.native_arg_type(arg),
+            };
+            let source = match native {
                 Some(native) if native_values && !is_named => {
                     Value::array(vec![Value::str_from(native), source])
                 }

@@ -491,7 +491,8 @@ fn format_sprintf_impl(fmt: &str, args: &[Value], z_mode: bool) -> String {
                         zero_pad = false;
                         left_align = flags.contains('-');
                         let mut rendered = format_inf_nan(float_val(), plus_sign, space_flag);
-                        if spec.is_ascii_uppercase() {
+                        // `%E` keeps `Inf`.
+                        if matches!(spec, 'F' | 'G') {
                             rendered.make_ascii_uppercase();
                         }
                         rendered

@@ -213,6 +213,14 @@ impl Interpreter {
         of_arity.iter().all(|params| {
             let mut never = false;
             for (param, arg) in params.iter().filter(|p| is_fixed(p)).zip(args) {
+                // A literal is no container; rakudo asks a lone one only.
+                if args.len() == 1
+                    && param.traits.iter().any(|t| t == "rw")
+                    && !matches!(arg.view(), ValueView::Package(_))
+                {
+                    never = true;
+                    continue;
+                }
                 match self.static_fit(param, arg, user_types) {
                     Fit::Never => never = true,
                     Fit::Unsure => return false,

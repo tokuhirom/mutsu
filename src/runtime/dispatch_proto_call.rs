@@ -542,7 +542,8 @@ impl Interpreter {
         if let Some(refusal) = self.named_proto_arity_refusal(name, args) {
             return refusal;
         }
-        let sig_lines = self.collect_multi_candidate_signatures(name, args.len());
+        let candidates = self.collect_multi_candidates(name);
+        let sig_lines: Vec<String> = candidates.iter().map(|(line, _)| line.clone()).collect();
         let call_profile = if crate::runtime::call_value_profile::signatures_have_where(&sig_lines) {
             let name = crate::qualified::last_segment(Symbol::intern(name)).as_str();
             format!("{name}({})", self.call_values_profile(args))
@@ -554,11 +555,51 @@ impl Interpreter {
         } else {
             format!(":\n{}", sig_lines.join("\n"))
         };
-        let message = format!(
-            "Cannot resolve caller {}; none of these signatures matches{}",
-            call_profile, sig_list
-        );
+        let message = match self.verdict_of_read_only_arguments(&candidates, args) {
+            Some(verdict) => format!("Cannot resolve caller {call_profile}; {verdict}"),
+            None => format!(
+                "Cannot resolve caller {call_profile}; none of these signatures matches{sig_list}"
+            ),
+        };
         Self::multi_no_match_exception(name, message)
+    }
+
+    /// What rakudo says of a call that one of `candidates` would take if its
+    /// arguments were containers, as `is rw` asks: which ones, and which refuse
+    /// it for another reason. `None` when there is no such candidate.
+    // Cost: O(c) without an `is rw` parameter, c = candidates; else the match of
+    // each candidate that has one.
+    fn verdict_of_read_only_arguments(
+        &mut self,
+        candidates: &[(String, std::sync::Arc<crate::ast::FunctionDef>)],
+        args: &[Value],
+    ) -> Option<String> {
+        let mut read_only = Vec::new();
+        let mut others = Vec::new();
+        for (line, def) in candidates {
+            let writes = |param: &crate::ast::ParamDef| param.traits.iter().any(|t| t == "rw");
+            let takes = def.param_defs.iter().any(writes) && {
+                let mut params = def.param_defs.to_vec();
+                for param in &mut params {
+                    param.traits.retain(|t| t != "rw");
+                }
+                self.args_match_param_types(args, &params).unwrap_or(false)
+            };
+            if takes { &mut read_only } else { &mut others }.push(line.as_str());
+        }
+        if read_only.is_empty() {
+            return None;
+        }
+        let mut verdict = format!(
+            "the following candidates\nmatch the type but require mutable arguments:\n{}",
+            read_only.join("\n")
+        );
+        if !others.is_empty() {
+            others.sort_unstable();
+            verdict.push_str("\n\nThe following do not match for other reasons:\n");
+            verdict.push_str(&others.join("\n"));
+        }
+        Some(verdict)
     }
 
     /// The `X::Multi::NoMatch` of a call that passes the core multi sub `name` a
@@ -667,6 +708,19 @@ impl Interpreter {
         name: &str,
         _arity: usize,
     ) -> Vec<String> {
+        self.collect_multi_candidates(name)
+            .into_iter()
+            .map(|(line, _)| line)
+            .collect()
+    }
+
+    /// The candidates of the multi `name`, each with its signature line.
+    // Cost: O(r + c * p), r = registered routines, c = candidates, p = their
+    // parameters.
+    fn collect_multi_candidates(
+        &self,
+        name: &str,
+    ) -> Vec<(String, std::sync::Arc<crate::ast::FunctionDef>)> {
         let mut sig_lines = Vec::new();
         // Multi candidates are stored with keys like:
         //   GLOBAL::name/arity:Type
@@ -708,7 +762,7 @@ impl Interpreter {
             // One candidate can stand under several keys; two of one signature
             // are both listed.
             if seen_sigs.insert((def.decl_order, sig_str.clone())) {
-                sig_lines.push(sig_str);
+                sig_lines.push((sig_str, def));
             }
         }
         sig_lines
