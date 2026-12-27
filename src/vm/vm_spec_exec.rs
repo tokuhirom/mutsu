@@ -302,9 +302,18 @@ impl Interpreter {
                 lr.leave(spec);
                 Some(Step::Jump(next + 1))
             }
-            SOp::ForStart { l, end, .. } => self
-                .spec_for_start(spec, lr, (l, end, pc), stack, locals)
-                .and_then(|to| Some(Step::Jump(u16::try_from(to).ok()?))),
+            SOp::ForStart { l, end, .. } => {
+                let to = self.spec_for_start(spec, lr, (l, end, pc), stack, locals)?;
+                // From here on a stop continues the frame where it is: the
+                // iterations run by then are not to be run again.
+                if to == pc + 1
+                    && !*effected
+                    && self.commit_spec_stores(run.body, run.receiver, stores)
+                {
+                    *effected = true;
+                }
+                Some(Step::Jump(u16::try_from(to).ok()?))
+            }
             SOp::ForLast(l) => {
                 let next = spec.loops.get(usize::from(l))?.next;
                 lr.leave(spec);
@@ -707,6 +716,31 @@ impl Interpreter {
                 let left = stack.pop()?;
                 let left = text.unwrap_or(left);
                 stack.push(crate::builtins::str_prim::concat(left, &right))?;
+            }
+            SOp::OwnPush { k, keep } => {
+                self.spec_own_push(locals.get(usize::from(k))?, keep, stack)?;
+            }
+            SOp::OwnElemStore(k) => {
+                self.spec_own_elem_store(locals.get(usize::from(k))?, stack)?;
+            }
+            SOp::MetaSeed(one) => {
+                let v = stack.peek(0)?;
+                if v.is_container_ref() || v.is_proxy_value() {
+                    return None;
+                }
+                if super::vm_arith_ops::is_meta_assign_undefined(v) {
+                    stack.set_top(Value::int(i64::from(one)))?;
+                }
+            }
+            SOp::ListRepeat { stored } => {
+                let v = super::vm_spec_reduce::plain_repeat(stack.peek(1)?, stack.peek(0)?)?;
+                let v = if stored {
+                    Value::array(v)
+                } else {
+                    Value::seq(v)
+                };
+                stack.pop()?;
+                stack.set_top(v)?;
             }
             SOp::HyperScalar(name) => {
                 let v = self.spec_hyper_scalar(run, body.const_sym(name), stack.peek(0)?)?;

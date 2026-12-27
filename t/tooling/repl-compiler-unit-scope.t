@@ -1,7 +1,7 @@
 use lib 't/lib';
 use Test;
 
-# A unit `Perl6::Compiler.eval` runs is a compilation unit of its own,
+# A unit `Raku::Compiler.eval` runs is a compilation unit of its own,
 # compiled inside the session's previous unit and nothing else (#17087).
 # rakudo gives a session started without an outer context a fresh GLOBAL, so a
 # class the module running the session declared is not visible from it, and a

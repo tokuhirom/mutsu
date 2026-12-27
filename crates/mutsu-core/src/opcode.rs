@@ -2059,7 +2059,7 @@ pub enum OpCode {
     /// nested class's qualified name inside its parent, then tries the term
     /// constants (`i`, `NaN`, `Inf`, `Empty`), pseudo-package names (`MY`,
     /// `CALLER`, ...), enum values, `env`, types, `our` constants and
-    /// file-scope module constants. Registers `REPL`/`Perl6::Compiler` on
+    /// file-scope module constants. Registers `REPL`/`Raku::Compiler` on
     /// first use. The short name of a type private to some class body raises
     /// `X::Undeclared::Symbols`; any other name nothing claims degrades to
     /// the name itself as a `Str` (the old bareword-string fallback).

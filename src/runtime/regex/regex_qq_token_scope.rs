@@ -36,11 +36,19 @@ thread_local! {
 }
 
 /// The qq thunks on a rule body's regex value.
-fn body_qq_thunks(body: &[Stmt]) -> impl Iterator<Item = (String, Value)> {
-    let scope = body
-        .iter()
-        .rev()
-        .find_map(|stmt| stmt.expr_or_return_constant()?.regex_closure_scope());
+pub(in crate::runtime) fn body_qq_thunks(body: &[Stmt]) -> impl Iterator<Item = (String, Value)> {
+    scope_qq_thunks(
+        body.iter()
+            .rev()
+            .find_map(|stmt| stmt.expr_or_return_constant()?.regex_closure_scope()),
+    )
+}
+
+/// The qq thunks in the closure scope of a regex value.
+// Cost: O(s), s = the scope's size.
+pub(super) fn scope_qq_thunks(
+    scope: Option<Arc<crate::value::ValueMap>>,
+) -> impl Iterator<Item = (String, Value)> {
     let prefix = MetaNs::RegexQq.prefix();
     scope.into_iter().flat_map(move |scope| {
         scope
@@ -49,6 +57,12 @@ fn body_qq_thunks(body: &[Stmt]) -> impl Iterator<Item = (String, Value)> {
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect::<Vec<_>>()
     })
+}
+
+/// `name` as a rule's parameter names are listed: without its sigil.
+// Cost: O(n), n = the name's length.
+fn bare_name(name: &str) -> String {
+    name.trim_start_matches([':', '@', '%', '&', '\\']).to_string()
 }
 
 /// Note a freshly registered rule's body, arming [`ANY_TOKEN_QQ_THUNK`] when
@@ -61,6 +75,91 @@ pub(crate) fn note_token_def_qq_thunks(body: &[Stmt]) {
 }
 
 impl Interpreter {
+    /// With the parameters `param_names` of a rule bound in the environment,
+    /// its text `pattern` with the `"..."` atoms that read them replaced by
+    /// what they come to: the parameters are gone when the text is matched. An
+    /// atom that also reads the match in progress, or a variable of the
+    /// pattern, stays.
+    // Cost: O(t * p) plus the thunks' own runs, t = the thunks, p = the
+    // rule's parameters; O(n) more, n = the text's length, when one ran.
+    pub(in crate::runtime) fn splice_param_qq_results(
+        &mut self,
+        pattern: String,
+        thunks: &[(String, Value)],
+        param_names: &[String],
+    ) -> String {
+        let mut texts: Vec<(String, String)> = Vec::new();
+        for (key, thunk) in thunks {
+            let ValueView::Sub(data) = thunk.view() else {
+                continue;
+            };
+            let read: Vec<String> = data
+                .params
+                .iter()
+                .filter(|name| !matches!(name.as_str(), "_" | "/"))
+                .cloned()
+                .collect();
+            let body = key.strip_prefix(MetaNs::RegexQq.prefix()).unwrap_or_default();
+            if read.is_empty()
+                || !read.iter().all(|name| param_names.contains(&bare_name(name)))
+                || crate::regex_qq_atoms::body_reads_match_state(body)
+            {
+                continue;
+            }
+            let mut args = vec![self.env.get("_").cloned().unwrap_or(Value::NIL)];
+            args.extend(read.iter().map(|name| self.pattern_variable_value(None, name)));
+            if let Ok(result) = self.call_sub_value(thunk.clone(), args) {
+                texts.push((body.to_string(), result.to_string_value()));
+            }
+        }
+        let declared = self.param_declarations(&pattern, thunks, param_names, &texts);
+        if texts.is_empty() {
+            return declared + &pattern;
+        }
+        declared + &crate::regex_qq_atoms::replace_atoms(&pattern, |body| {
+            let (_, text) = texts.iter().find(|(read, _)| read == body)?;
+            let mut literal = String::new();
+            crate::runtime::regex_qq_array_interp::push_text_literal(text, true, &mut literal);
+            Some(literal)
+        })
+    }
+
+    /// The `:my` clauses that make the bound parameters `param_names` of a rule
+    /// variables of its text `pattern`, for the atoms that read them and are
+    /// not among `texts`.
+    // Cost: O(n), n = the text's length, when such an atom is left.
+    fn param_declarations(
+        &self,
+        pattern: &str,
+        thunks: &[(String, Value)],
+        param_names: &[String],
+        texts: &[(String, String)],
+    ) -> String {
+        let mut out = String::new();
+        for (key, thunk) in thunks {
+            let ValueView::Sub(data) = thunk.view() else {
+                continue;
+            };
+            let body = key.strip_prefix(MetaNs::RegexQq.prefix()).unwrap_or_default();
+            if texts.iter().any(|(read, _)| read == body)
+                || !crate::regex_qq_atoms::thunk_bodies(pattern).iter().any(|b| b == body)
+            {
+                continue;
+            }
+            for name in data.params.iter().filter(|n| param_names.contains(&bare_name(n))) {
+                let value = self.pattern_variable_value(None, name);
+                let sigil = if name.starts_with(['@', '%', '&', '\\']) { "" } else { "$" };
+                if let Some(literal) = super::regex_interpolate::value_to_raku_literal(&value) {
+                    let clause = format!(":my {sigil}{name} = {literal}; ");
+                    if !out.contains(&clause) {
+                        out.push_str(&clause);
+                    }
+                }
+            }
+        }
+        out
+    }
+
     fn subrule_qq_thunks(&self, name: &str, pkg: Symbol) -> QqThunks {
         let tok_gen =
             crate::runtime::regex_parse::TOKEN_DEFS_GEN.load(std::sync::atomic::Ordering::Relaxed);
