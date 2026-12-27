@@ -161,7 +161,9 @@ pub(crate) use dispatch::{
     invoke_mro_syms, invoke_mut, invoke_on_inert_scalar, invoke_owner, invoke_owner_raw,
     reads_receiver_text, shapeless_row, try_dispatch_in,
 };
-pub(crate) use implicit_named::{strip_undeclared_nameds, strip_undeclared_nameds_sym};
+pub(crate) use implicit_named::{
+    strip_nameds_undeclared_by, strip_undeclared_nameds, strip_undeclared_nameds_sym,
+};
 pub(crate) use mutating::owners_of as mut_owners_of;
 pub(crate) use mutating::type_object_owners as mut_type_object_owners;
 pub(crate) use owner_pure::invoke_owner_pure;
@@ -172,10 +174,10 @@ pub(crate) use row::{CallFrameCtx, Handler, InterpFn, MethodRow, Named, NarrowFn
 use table::all_rows;
 use table::names_any_row;
 pub(crate) use table::{
-    Receiver, RowId, base_row, max_row_arity, names_a_row, owner_declares, owner_declares_late,
-    owner_declares_sym, owner_has_row, owner_row, owner_row_names, owner_rows_at, resolve, row,
-    row_arity_range, seq_consumes, seq_lazy_ok, seq_pulls_one, seq_resolved_owner, shape_has_row,
-    some_row_binds_named, walks_mro_early,
+    Receiver, RowId, base_row, max_row_arity, names_a_row, owner_binds_named, owner_declares,
+    owner_declares_late, owner_declares_sym, owner_has_row, owner_row, owner_row_names,
+    owner_rows_at, resolve, row, row_arity_range, seq_consumes, seq_lazy_ok, seq_pulls_one,
+    seq_resolved_owner, shape_has_row, some_row_binds_named, walks_mro_early,
 };
 pub(crate) use table::{class_method_named, class_method_owner};
 pub(crate) use table::{invoke_preemptive_any_row, preemptive_any_row, preemptive_mu_row};
