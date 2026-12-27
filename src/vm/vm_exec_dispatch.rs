@@ -1091,7 +1091,10 @@ impl Interpreter {
                 // binding cell (#9307): note the cell before the store replaces
                 // the env entry, so the new binding can be seated inside it.
                 let binding_cell = if is_rebind && !self.vardecl_context().get() {
-                    self.env().get_sym(name_sym).and_then(Self::binding_cell_of)
+                    self.env()
+                        .get_sym(name_sym)
+                        .and_then(Self::binding_cell_of)
+                        .or_else(|| self.eval_caller_rebind_cell(code, name_sym))
                 } else {
                     None
                 };

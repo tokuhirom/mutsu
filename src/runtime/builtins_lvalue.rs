@@ -1228,7 +1228,6 @@ impl Interpreter {
         let saved = self.env.clone();
         let marks = self.lexicals.enter_readonly_frame();
         let bound = self.bind_function_args_values(&defs, &names, &call_args);
-        self.lexicals.exit_readonly_frame(marks);
         let mut out = crate::value::ValueMap::default();
         if bound.is_ok() {
             for name in crate::runtime::value_to_list(vars) {
@@ -1240,11 +1239,19 @@ impl Interpreter {
                         && !name.starts_with(['@', '%', '&'])
                         && !self.has_type_capture_binding(&name);
                     let v = v.clone();
-                    let v = if is_scalar && !v.is_container_ref() { v.into_container_ref() } else { v };
+                    let v = match self.lexicals.readonly_kind(&name) {
+                        // `:($x) := \($y)`: `$x = 1` is refused after it.
+                        Some(kind) if is_scalar => Value::container_ref(crate::gc::Gc::new(
+                            crate::value::ContainerCell::new_readonly_binding(v.into_deref(), kind),
+                        )),
+                        _ if is_scalar && !v.is_container_ref() => v.into_container_ref(),
+                        _ => v,
+                    };
                     out.insert(name, v);
                 }
             }
         }
+        self.lexicals.exit_readonly_frame(marks);
         self.env = saved;
         bound.map_err(|err| self.name_binding_code(err))?;
         // A Map: a value in it has no container of its own.
