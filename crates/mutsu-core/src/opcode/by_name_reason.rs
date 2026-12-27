@@ -82,3 +82,11 @@ impl super::OpCode {
         }
     }
 }
+
+impl super::OpCode {
+    /// Whether this reads `$Pkg::x`, and not the term or type `Pkg::x`.
+    // Cost: O(1).
+    pub fn reads_package_variable(&self) -> bool {
+        matches!(self, Self::GetGlobal(_, ByNameReason::PackageVariable))
+    }
+}
