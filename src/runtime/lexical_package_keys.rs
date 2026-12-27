@@ -329,7 +329,7 @@ impl Interpreter {
         // An import of a type spelled like a core one is the exception: it is
         // what the importing scope reads (#24712).
         let imported_core = self.types.imported_core_type_names.contains(&head)
-            && !self.types.is_name_suppressed(head.as_str());
+            || self.types.own_native_type_names.contains(&head);
         if !(imported_core || crate::symbol::may_have_lexical_storage(head))
             || crate::qualified::is_qualified(head)
         {
@@ -396,13 +396,20 @@ impl Interpreter {
 }
 
 impl crate::runtime::type_state::TypeState {
-    /// Whether an import, or a `my subset` whose scope is open, binds the core
-    /// type name `name` to another type.
-    // Cost: O(1); one load when nothing did.
-    pub(crate) fn core_type_name_is_imported(&self, name: &str) -> bool {
-        !self.imported_core_type_names.is_empty()
-            && Symbol::lookup(name).is_some_and(|sym| self.imported_core_type_names.contains(&sym))
-            && !self.is_name_suppressed(name)
+    /// Whether the type text `constraint` is a core type's name that means
+    /// another type: one an import bound to a type of its own, or one spelled
+    /// `int8:_`, which the compiler writes for the program's own `int8`.
+    // Cost: O(1), at most two set probes; two loads when no type took over a
+    // core name.
+    pub(crate) fn core_type_name_is_imported(&self, constraint: &str) -> bool {
+        if self.imported_core_type_names.is_empty() && self.own_native_type_names.is_empty() {
+            return false;
+        }
+        let (name, smiley) = crate::runtime::types::strip_type_smiley(constraint);
+        Symbol::lookup(name).is_some_and(|sym| {
+            self.imported_core_type_names.contains(&sym)
+                || (smiley == Some(":_") && self.own_native_type_names.contains(&sym))
+        })
     }
 
     /// Note the type stored as `storage` when a lexical package declares it

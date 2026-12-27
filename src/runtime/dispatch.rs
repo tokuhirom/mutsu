@@ -201,7 +201,13 @@ impl Interpreter {
         start_pos: usize,
         allow_builtin_char_class: bool,
     ) -> Result<Option<Vec<TokenCallCandidate>>, RuntimeError> {
-        let defs = match self.resolve_token_defs(name) {
+        // Only a call by name (`A::x($cursor)`) reaches an `our token x` of `A`.
+        let declared = if allow_builtin_char_class {
+            self.resolve_token_defs(name)
+        } else {
+            self.code_variable_token_defs(name)
+        };
+        let defs = match declared {
             Some(defs) => defs,
             None => {
                 // Rakudo allows a grammar's built-in regex character classes

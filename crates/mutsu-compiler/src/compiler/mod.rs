@@ -5192,7 +5192,7 @@ impl Compiler {
         // A constraint naming a `constant` type alias is its target, settled
         // here as rakudo settles it at compile time: resolved at run time by
         // name, a caller's same-named sigilless `my \T` answered (#13728).
-        let tc_idx = self.type_alias_resolved_constant(tc_idx);
+        let tc_idx = self.type_alias_resolved_constant(name, tc_idx);
         // The short name of a scalar `our` ends with its block like a `my`, and
         // its record must not replace an enclosing same-named variable's; the
         // package variable's own cell carries the type (#23620).

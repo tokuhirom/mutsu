@@ -3,13 +3,14 @@ use Test;
 # A rule of a grammar is a method of it: `G::word()` names a routine of the
 # package `G`, which only an `our token` is (#24889).
 
-plan 8;
+plan 9;
 
 grammar G {
     token word { \w+ }
     rule phrase { <word> }
     regex any { .* }
     our token shared { \w+ }
+    our regex given($text) { $text }
 }
 
 for <word phrase any> -> $name {
@@ -34,3 +35,8 @@ grammar I {
 throws-like { I.parse('abc') }, X::AdHoc, 'which does not make the other one found',
     message => "Could not find symbol '&word' in 'G'";
 is ~G.parse('abc', :rule<word>), 'abc', 'the rule itself is a method as before';
+
+grammar J {
+    method TOP { G::given(self, 'ab') }
+}
+is ~J.parse('ab'), 'ab', 'an `our regex` binds the arguments after the cursor';

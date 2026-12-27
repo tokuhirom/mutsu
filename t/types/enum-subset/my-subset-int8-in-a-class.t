@@ -3,7 +3,7 @@ use Test;
 # A `my subset` spelled like a native type is the program's own type in the
 # methods of a class, and only in the scope that declares it (#24875).
 
-plan 9;
+plan 13;
 
 {
     my subset int8 of Int where -128 <= * <= 127;
@@ -37,3 +37,14 @@ is Native.pick($native), 'native', 'and a parameter, for a native argument';
 is Native.pick(3), 'boxed', 'which a boxed argument does not choose';
 sub wrapped(int8 $x) { $x }
 is wrapped(300), 44, 'a parameter of a sub wraps';
+
+# Code outside the scope means the native type also when the scope calls it.
+sub outer-array { my int8 @a = 300, 1; @a }
+{
+    my subset int8 of Int where -128 <= * <= 127;
+    is wrapped(300), 44, 'a parameter of a sub the scope calls is native';
+    is Native.new.x, 44, 'so is an attribute';
+    is outer-array(), '44 1', 'and an array element';
+    my int8 $own = 3;
+    is Native.pick($own), 'boxed', 'a variable of the subset holds a boxed value';
+}

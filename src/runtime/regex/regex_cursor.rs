@@ -219,8 +219,7 @@ impl Interpreter {
         name: &str,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        let qualified = crate::qualified::is_qualified_str(name);
-        let defs = if qualified {
+        let defs = if crate::qualified::is_qualified_str(name) {
             self.our_token_defs(name)?
         } else {
             self.resolve_token_defs(name)?
@@ -229,10 +228,6 @@ impl Interpreter {
             cursor_call_position(cursor).is_some() || subrule_invocant_position(cursor).is_some()
         });
         if is_cursor {
-            if qualified {
-                let regex = self.resolve_code_var(name);
-                return self.try_call_regex_on_cursor(&regex, args);
-            }
             let pattern = match self.eval_token_call_values(name, &args[1..], false) {
                 Ok(pattern) => pattern?,
                 Err(err) => return Some(Err(err)),
