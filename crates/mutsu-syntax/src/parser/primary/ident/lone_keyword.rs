@@ -91,7 +91,7 @@ pub(in crate::parser) fn refuse(name: &str, rest: &str) -> Result<(), PError> {
         && !next.is_empty()
         && !next.starts_with(['{', '(', '#', ';', ')', ']', '}'])
         && !next.starts_with("=>")
-        && !(name == "repeat" && next.starts_with(['w', 'u']))
+        && !(name == "repeat" && (next.starts_with(['w', 'u']) || is_pointy(next)))
         && !crate::parser::stmt::simple::is_declared_symbol_name(name)
     {
         return Err(missing(operand, rest));
@@ -107,6 +107,12 @@ pub(in crate::parser) fn refuse(name: &str, rest: &str) -> Result<(), PError> {
     }
     let at = if next.starts_with(';') { rest } else { next };
     Err(missing(operand, at))
+}
+
+/// Whether a pointy block starts `text`.
+// Cost: O(1).
+fn is_pointy(text: &str) -> bool {
+    text.starts_with("->") || text.starts_with("<->")
 }
 
 /// rakudo's "Missing block" of a keyword, shown at `at`.

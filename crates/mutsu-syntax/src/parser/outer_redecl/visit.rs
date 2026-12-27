@@ -130,6 +130,7 @@ impl VisitMut for Ctx {
     fn visit_stmt_mut(&mut self, stmt: &mut Stmt) {
         // A `for` a `.AST` parse keeps in its RakuAST shape is that loop.
         let stmt = stmt.peel_parsed_mut();
+        self.check_redeclared_label(stmt);
         match stmt {
             Stmt::SetLine(n, span) => {
                 self.reach_line(*n);

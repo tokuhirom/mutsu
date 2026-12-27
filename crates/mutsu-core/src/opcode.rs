@@ -1155,6 +1155,9 @@ pub enum GatherMode {
     /// A loop used as an expression (`do while`, `do loop`): a `Seq` of the
     /// iterations' values, which a `take` in the body passes by.
     Loop,
+    /// The same of a loop whose condition is a constant that always runs it
+    /// (`do while 1`): the `Seq` is lazy.
+    EndlessLoop,
     /// `lazy for`: such a loop's coroutine `LazyList` itself, still lazy.
     LazyLoop,
 }

@@ -332,6 +332,7 @@ fn parse_list_infix_loop_impl<'a>(
                             modifier: None,
                         };
                     }
+                    *left = super::operator_adverb::give_to_operator(bracket, r, left.clone())?;
                     crate::parser::primary::sunk_spans::note_infix(bracket, r);
                     rest = r;
                     continue;
@@ -402,6 +403,7 @@ fn parse_list_infix_loop_impl<'a>(
                         left: Box::new(left.clone()),
                         right: Box::new(right),
                     };
+                    *left = super::operator_adverb::give_to_operator(bracket, r, left.clone())?;
                     crate::parser::primary::sunk_spans::note_infix(bracket, r);
                     rest = r;
                     continue;
@@ -425,6 +427,7 @@ fn parse_list_infix_loop_impl<'a>(
                         right: vec![right],
                         modifier: None,
                     };
+                    *left = super::operator_adverb::give_to_operator(bracket, r, left.clone())?;
                     crate::parser::primary::sunk_spans::note_infix(bracket, r);
                     rest = r;
                     continue;

@@ -1,131 +1,223 @@
+//! `Seq.from-loop`: the Seq of what the body of a loop answers.
+//!
+//! The loop is an instance of the internal class `FromLoopIterator`, whose
+//! attributes hold the callables, the options and how far it has run. A pull
+//! runs the body as often as it takes to answer the elements asked for, so
+//! nothing runs before the Seq is read.
+
 use super::*;
+use crate::value::{InstanceAttrs, SeqBody, SeqSource};
+
+/// What one step of a loop answers.
+enum Step {
+    Item(Value),
+    /// `next`: nothing for this turn.
+    Skipped,
+    Ended,
+}
+
+/// The parts of a `FromLoopIterator`, read from its attributes.
+struct FromLoop {
+    body: Value,
+    condition: Option<Value>,
+    /// Run after each turn, before the condition (`loop (;; AFTERWARDS)`).
+    afterwards: Option<Value>,
+    label: Option<String>,
+    /// Whether the first turn runs before the condition is asked.
+    repeat: bool,
+    /// Whether the loop runs while the condition is false.
+    until: bool,
+    /// Whether the body gets the value of the condition.
+    passes_condition: bool,
+}
+
+impl FromLoop {
+    // Cost: O(1).
+    fn read(attributes: &InstanceAttrs) -> Option<Self> {
+        let attrs = attributes.as_map();
+        let callable = |name: &str| attrs.get(name).filter(|value| !value.is_nil()).cloned();
+        let is_set = |name: &str| attrs.get(name).is_some_and(Value::truthy);
+        Some(Self {
+            body: callable("body")?,
+            condition: callable("condition"),
+            afterwards: callable("afterwards"),
+            label: callable("label").map(|label| label.to_string_value()),
+            repeat: is_set("repeat"),
+            until: is_set("until"),
+            passes_condition: is_set("pass-condition"),
+        })
+    }
+
+    /// Whether a `next`, `last` or `redo` raised by the loop's code is its own.
+    // Cost: O(n), n = length of the label.
+    fn takes(&self, signal: &RuntimeError) -> bool {
+        signal.label.is_none() || signal.label == self.label
+    }
+}
 
 impl Interpreter {
-    /// `Seq.from-loop`.
+    /// `Seq.from-loop(&body, &condition?, &afterwards?, :$repeat, :$until,
+    /// :$pass-condition, :$label)`.
+    // Cost: O(a), a = arguments.
     pub(crate) fn dispatch_seq_from_loop(
         &mut self,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
-        // This construct handles `next`/`last`/`redo`, so a loop-control
-        // statement raised anywhere in its dynamic extent has somewhere to go
-        // (`runtime/loop_handler_depth.rs`). Without the guard the raise site
-        // would convert the signal into a thrown `X::ControlFlow` and silently
-        // break this loop.
-        let _loop_handler = crate::runtime::loop_handler_depth::LoopHandlerGuard::new();
-        let mut positional: Vec<Value> = Vec::new();
-        let mut label: Option<String> = None;
-        let mut repeat = false;
-
-        for arg in &args {
-            if let ValueView::Pair(name, value) = arg.view() {
-                if name == "label" {
-                    label = Some(loop_label_name(value));
+        let mut callables = Vec::new();
+        let mut attrs = std::collections::HashMap::new();
+        for arg in args {
+            let (key, value) = match arg.view() {
+                ValueView::Pair(key, value) => (key.to_string(), value.clone()),
+                ValueView::ValuePair(key, value) => (key.to_string_value(), value.clone()),
+                _ => {
+                    callables.push(arg);
                     continue;
                 }
-                if name == "repeat" {
-                    repeat = value.truthy();
-                    continue;
+            };
+            match key.as_str() {
+                "label" if !value.is_nil() => {
+                    attrs.insert(key, Value::str(loop_label_name(&value)));
                 }
-                continue;
-            }
-            if let ValueView::ValuePair(name, value) = arg.view() {
-                if let ValueView::Str(key) = name.view() {
-                    if key.as_str() == "label" {
-                        label = Some(loop_label_name(value));
-                        continue;
-                    }
-                    if key.as_str() == "repeat" {
-                        repeat = value.truthy();
-                        continue;
-                    }
+                "repeat" | "until" | "pass-condition" => {
+                    attrs.insert(key, Value::truth(value.truthy()));
                 }
-                continue;
+                _ => {}
             }
-            positional.push(arg.clone());
         }
-
-        let Some(body_callable) = positional.first().cloned() else {
+        if callables.is_empty() {
             return Ok(Value::seq(Vec::new()));
-        };
-        let cond_callable = positional.get(1).cloned();
-        let step_callable = positional.get(2).cloned();
-
-        // If there's no condition and no step, this is a lazy infinite Seq.
-        // Return a lazy list backed by a from-loop iterator.
-        if cond_callable.is_none() && step_callable.is_none() {
-            // Create a lazy from-loop Seq: store the body callable in an Iterator instance
-            let mut attrs = std::collections::HashMap::new();
-            attrs.insert("from_loop_body".to_string(), body_callable);
-            attrs.insert("from_loop_done".to_string(), Value::FALSE);
-            // `:label(...)` must travel with the iterator too — a `last`/`next`/
-            // `redo` raised inside the body is only consumed here if its label
-            // matches (or it has none), exactly like the eager loop below.
-            // Read back by `pull_from_loop_iterator_to_vec`
-            // (`vm/vm_helpers_lazy.rs`), the ONLY place this iterator is
-            // actually driven (a deferred `Seq.from-loop` has no eager loop of
-            // its own to raise the signal into — that is the whole point of it
-            // staying lazy).
-            attrs.insert(
-                "from_loop_label".to_string(),
-                match &label {
-                    Some(l) => Value::str(l.clone()),
-                    None => Value::NIL,
-                },
-            );
-            let iter =
-                Value::make_instance(crate::sym!("FromLoopIterator"), attrs);
-            // Wrap in a deferred-iterator Seq
-            let body = crate::value::SeqBody::deferred(crate::value::SeqSource::Iterator(iter));
-            body.mark_lazy();
-            return Ok(Value::seq_body(body));
         }
+        let endless = callables.len() == 1;
+        for (name, callable) in ["body", "condition", "afterwards"].iter().zip(callables) {
+            attrs.insert(name.to_string(), callable);
+        }
+        let iterator = Value::make_instance(crate::sym!("FromLoopIterator"), attrs);
+        let body = SeqBody::deferred(SeqSource::Iterator(iterator));
+        if endless {
+            body.mark_lazy();
+        }
+        Ok(Value::seq_body(body))
+    }
 
-        let label_matches = |error_label: &Option<String>| {
-            error_label.as_deref() == label.as_deref() || error_label.is_none()
+    /// Pull up to `limit` elements of a `FromLoopIterator` into `out`. A Slip
+    /// the body answers gives each of its elements. Unbounded, as in rakudo,
+    /// if the loop never ends and `limit` is `usize::MAX`.
+    // Cost: O(limit) plus the turns run: one more than the elements, and one
+    // for each turn that answers none.
+    pub(crate) fn pull_from_loop_iterator(
+        &mut self,
+        iterator: &Value,
+        limit: usize,
+        out: &mut Vec<Value>,
+    ) -> Result<(), RuntimeError> {
+        let ValueView::Instance { attributes, .. } = iterator.view() else {
+            return Ok(());
         };
-
-        let mut items = Vec::new();
-        let mut first_iteration = true;
-
-        'from_loop: loop {
-            if (!first_iteration || !repeat)
-                && let Some(cond) = cond_callable.clone()
-            {
-                let cond_value = self.call_sub_value(cond, vec![])?;
-                if !cond_value.truthy() {
+        let Some(from_loop) = FromLoop::read(&attributes) else {
+            return Ok(());
+        };
+        let mut left = limit - take_pending(&attributes, limit, out);
+        // A loop-control signal raised in the body has this loop to go to
+        // (`runtime/loop_handler_depth.rs`).
+        let _loop_handler = crate::runtime::loop_handler_depth::LoopHandlerGuard::labeled(
+            &from_loop.label,
+        );
+        while left > 0 && !attributes.as_map().get("done").is_some_and(Value::truthy) {
+            let item = match self.from_loop_turn(&from_loop, &attributes)? {
+                Step::Item(item) => item,
+                Step::Skipped => continue,
+                Step::Ended => {
+                    attributes.insert("done", Value::TRUE);
                     break;
                 }
-            }
-            first_iteration = false;
-
-            'body_redo: loop {
-                match self.call_sub_value(body_callable.clone(), vec![]) {
-                    Ok(value) => {
-                        if !value.is_nil() {
-                            items.push(value);
-                        }
-                        break 'body_redo;
-                    }
-                    Err(e) if e.is_redo() && label_matches(&e.label) => continue 'body_redo,
-                    Err(e) if e.is_next() && label_matches(&e.label) => break 'body_redo,
-                    Err(e) if e.is_last() && label_matches(&e.label) => break 'from_loop,
-                    Err(e) => return Err(e),
-                }
-            }
-
-            if let Some(step) = step_callable.clone() {
-                match self.call_sub_value(step, vec![]) {
-                    Ok(_) => {}
-                    Err(e) if e.is_next() && label_matches(&e.label) => continue 'from_loop,
-                    Err(e) if e.is_redo() && label_matches(&e.label) => continue 'from_loop,
-                    Err(e) if e.is_last() && label_matches(&e.label) => break 'from_loop,
-                    Err(e) => return Err(e),
-                }
+            };
+            if matches!(item.deref_container().descalarize().view(), ValueView::Slip(_)) {
+                attributes.insert("pending", item.deref_container().into_descalarized());
+                attributes.insert("pending-from", Value::int(0));
+                left -= take_pending(&attributes, left, out);
+            } else {
+                out.push(item);
+                left -= 1;
             }
         }
-
-        Ok(Value::seq(items))
+        Ok(())
     }
+
+    /// One turn of the loop.
+    // Cost: that of the loop's own code.
+    fn from_loop_turn(
+        &mut self,
+        from_loop: &FromLoop,
+        attributes: &InstanceAttrs,
+    ) -> Result<Step, RuntimeError> {
+        let started = attributes.as_map().get("started").is_some_and(Value::truthy);
+        attributes.insert("started", Value::TRUE);
+        if started && let Some(afterwards) = &from_loop.afterwards {
+            match self.call_sub_value(afterwards.clone(), Vec::new()) {
+                Err(signal) if signal.is_last() && from_loop.takes(&signal) => {
+                    return Ok(Step::Ended);
+                }
+                Err(signal)
+                    if (signal.is_next() || signal.is_redo()) && from_loop.takes(&signal) => {}
+                Err(error) => return Err(error),
+                Ok(_) => {}
+            }
+        }
+        let mut condition_value = Value::package(crate::sym!("Mu"));
+        if (started || !from_loop.repeat)
+            && let Some(condition) = &from_loop.condition
+        {
+            condition_value = match self.call_sub_value(condition.clone(), Vec::new()) {
+                Err(signal) if signal.is_last() && from_loop.takes(&signal) => {
+                    return Ok(Step::Ended);
+                }
+                answer => answer?,
+            };
+            if self.eval_truthy_result(&condition_value)? == from_loop.until {
+                return Ok(Step::Ended);
+            }
+        }
+        let args = if from_loop.passes_condition {
+            vec![condition_value]
+        } else {
+            Vec::new()
+        };
+        loop {
+            return match self.call_sub_value(from_loop.body.clone(), args.clone()) {
+                Ok(value) if value.is_iteration_end() => Ok(Step::Ended),
+                Ok(value) => Ok(Step::Item(value)),
+                Err(signal) if signal.is_redo() && from_loop.takes(&signal) => continue,
+                Err(signal) if signal.is_next() && from_loop.takes(&signal) => Ok(Step::Skipped),
+                Err(signal) if signal.is_last() && from_loop.takes(&signal) => Ok(Step::Ended),
+                Err(error) => Err(error),
+            };
+        }
+    }
+}
+
+/// Moves up to `limit` elements of the Slip a turn answered into `out`, and
+/// answers how many.
+// Cost: O(k), k = elements moved.
+fn take_pending(attributes: &InstanceAttrs, limit: usize, out: &mut Vec<Value>) -> usize {
+    let (moved, rest_from) = {
+        let attrs = attributes.as_map();
+        let Some(ValueView::Slip(items)) = attrs.get("pending").map(Value::view) else {
+            return 0;
+        };
+        let from = match attrs.get("pending-from").map(Value::view) {
+            Some(ValueView::Int(from)) => usize::try_from(from).unwrap_or(0),
+            _ => 0,
+        };
+        let before = out.len();
+        out.extend(items.iter().skip(from).take(limit).cloned());
+        let moved = out.len() - before;
+        (moved, (from + moved < items.len()).then_some(from + moved))
+    };
+    match rest_from {
+        Some(from) => attributes.insert("pending-from", Value::int(from as i64)),
+        None => attributes.insert("pending", Value::NIL),
+    };
+    moved
 }
 
 /// The loop label a `:label(...)` argument names: the label's name for a

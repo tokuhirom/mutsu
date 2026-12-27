@@ -693,15 +693,22 @@ impl RuntimeError {
     }
 
     /// X::TypeCheck::Binding::Parameter for a callable signature mismatch.
-    pub fn typecheck_binding_parameter_signature(param: &str, expected: &str, got: &str) -> Self {
+    pub fn typecheck_binding_parameter_signature(param: &str, expected: Value, got: Value) -> Self {
+        let text = |signature: &Value| {
+            crate::value::signature::extract_sig_info(signature).map_or_else(String::new, |info| {
+                crate::value::signature::signature_raku(&info, None)
+            })
+        };
         let msg = format!(
             "Signature constraint check failed in binding to parameter '{}'; expected {} but got {}",
-            param, expected, got
+            param,
+            text(&expected),
+            text(&got)
         );
         let mut attrs = ValueMap::default();
         attrs.insert("parameter".to_string(), Value::str(param.to_string()));
-        attrs.insert("expected".to_string(), Value::str(expected.to_string()));
-        attrs.insert("got".to_string(), Value::str(got.to_string()));
+        attrs.insert("expected".to_string(), expected);
+        attrs.insert("got".to_string(), got);
         attrs.insert("message".to_string(), Value::str(msg));
         Self::typed("X::TypeCheck::Binding::Parameter", attrs)
     }

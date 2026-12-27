@@ -575,7 +575,9 @@ impl Interpreter {
             })
         };
         keys().next()?;
-        let signatures = crate::builtins::rakudo_protos::refused_named(name, keys())?;
+        let Some(signatures) = crate::builtins::rakudo_protos::refused_named(name, keys()) else {
+            return Self::core_operator_named_refusal(name, args, keys());
+        };
         // The proto refuses the number of positionals before any candidate does.
         let positionals = args.len() - keys().count();
         if !crate::builtins::rakudo_protos::proto_arity(name)?.takes(positionals) {
@@ -587,6 +589,39 @@ impl Interpreter {
             signatures.join("\n    ")
         );
         Some(Self::multi_no_match_exception(name, message))
+    }
+
+    /// [`Self::core_named_refusal`] for an operator called by its name:
+    /// `prefix:<->(1, :x)`.
+    // Cost: O(n) for a name that is no operator's, n = |name|; else a lookup
+    // in the candidate table and the message.
+    fn core_operator_named_refusal<'k>(
+        name: &str,
+        args: &[Value],
+        mut keys: impl Iterator<Item = &'k str>,
+    ) -> Option<RuntimeError> {
+        // `infix:<!%%>` calls the operator it negates.
+        let negated = name
+            .strip_prefix("infix:<!")
+            .map(|operator| format!("infix:<{operator}"));
+        let name = negated.as_deref().unwrap_or(name);
+        let is_operator = ["infix:<", "prefix:<", "postfix:<"]
+            .iter()
+            .any(|category| name.starts_with(category));
+        if !is_operator {
+            return None;
+        }
+        let signatures: Vec<&str> = crate::builtins::rakudo_candidates::core_sub_candidates(name)
+            .iter()
+            .map(|candidate| candidate.signature)
+            .collect();
+        let refused = !signatures.is_empty()
+            && keys.any(|key| {
+                !signatures
+                    .iter()
+                    .any(|signature| crate::builtins::rakudo_protos::takes_named(signature, key))
+            });
+        refused.then(|| Self::core_sub_no_match(name, args))
     }
 
     /// The `X::Multi::NoMatch` a call to a `proto` that has no candidates at

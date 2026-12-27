@@ -233,11 +233,7 @@ pub(in crate::parser::expr) fn reject_chaining_adverb(rest: &str, op: &str) -> R
     {
         return Ok(());
     }
-    let name = if op.contains(['<', '>']) {
-        format!("&infix:\u{ab}{op}\u{bb}")
-    } else {
-        format!("&infix:<{op}>")
-    };
+    let name = super::operator_adverb::operator_name(op);
     // Reported where the adverb starts, as a compile-time error.
     let mut err = crate::parser::primary::container::adverb_not_allowed_error(&name);
     err.remaining_len = Some(after.len());

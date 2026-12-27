@@ -97,7 +97,7 @@ pub(super) static ROWS: &[MethodRow] = &[
     row!("IO::Socket::Async", "listen", 0, async_listen, named: ASYNC_SOCKET_NAMED),
     row!("IO::Socket::Async", "bind-udp", 0, async_bind_udp, named: ASYNC_UDP_NAMED),
     row!("IO::Socket::Async", "udp", 0, async_udp, named: ASYNC_UDP_NAMED),
-    row!("Seq", "from-loop", 0, seq_from_loop, named: &["fire-last", "label", "repeat"]),
+    row!("Seq", "from-loop", 0, seq_from_loop, named: &["fire-last", "label", "pass-condition", "repeat", "until"]),
     row!("X::AdHoc", "from-slurpy", 0, adhoc_from_slurpy),
     // `Thread.start(&code, *%adverbs)`: `:name`, `:app_lifetime`, and the
     // rest passed on to `Thread.new`.
@@ -386,7 +386,7 @@ fn async_udp(i: &mut Interpreter, _t: &Value, args: &[Value], named: Named<'_>) 
     Some(i.dispatch_socket_async_udp(&all_args(args, named)))
 }
 
-/// `Seq.from-loop(&body, &cond?, :$repeat, :$label)`.
+/// `Seq.from-loop(&body, &condition?, &afterwards?, ...)`.
 // Cost: O(1) to build the lazy sequence.
 fn seq_from_loop(i: &mut Interpreter, _t: &Value, args: &[Value], named: Named<'_>) -> Answer {
     Some(i.dispatch_seq_from_loop(all_args(args, named)))
