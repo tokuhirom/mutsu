@@ -130,7 +130,8 @@ impl Interpreter {
     // Cost: two memoized method probes.
     fn match_class_owns_list(&mut self, target: &Value, name: Symbol) -> bool {
         let class = target.match_dispatch_class_sym();
-        self.has_user_method_of(class, name)
+        self.rule_shadows_core_method(target, name)
+            || self.has_user_method_of(class, name)
             || self.has_user_method_of(class, crate::sym!("iterator"))
     }
 }

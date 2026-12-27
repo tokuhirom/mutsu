@@ -693,6 +693,7 @@ impl Interpreter {
             &build_steps,
             &tweak_steps,
             &class_attrs,
+            |package| self.attr_default_own_class(Symbol::intern(cn_resolved), package.as_str()),
             has_build_overrides,
         );
         let is_match_class = self.class_is_grammar(cn_resolved)

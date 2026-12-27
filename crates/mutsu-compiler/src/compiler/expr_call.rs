@@ -320,6 +320,13 @@ impl Compiler {
     }
 
     pub(super) fn emit_wrap_var_ref(&mut self, name: &str) {
+        if Self::is_dot_twigil_scalar(name) {
+            // `$.w` is `$(self.w)`: no variable, but the container of an
+            // `is rw` attribute.
+            let attr = self.code.add_constant(Value::str(name[1..].to_string()));
+            self.code.emit(OpCode::PublicRwAttrContainerRef(attr));
+            return;
+        }
         let name_idx = self
             .code
             .add_constant(Value::str(self.slot_spelling(name).into_owned()));

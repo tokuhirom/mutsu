@@ -1,15 +1,3 @@
-AST	BUILD	~AST (AST $:: :$past, *%_ --> Nil)
-AST	BUILD	-
-AST	POPULATE	~AST (AST:D $:: *%_)
-AST	POPULATE	-
-AST	Str	~AST (AST $:: *%_)
-AST	Str	-
-AST	evaluate_unquotes	~AST (AST $:: @unquote_asts, *%_)
-AST	evaluate_unquotes	-
-AST	incarnate	~AST (AST $:: $quasi_context, @unquote_asts, *%_)
-AST	incarnate	-
-AST	is_quasi_ast	~AST (AST $:: *%_)
-AST	is_quasi_ast	-
 Allomorph	ACCEPTS	=Mu (Mu $:: |)
 Allomorph	ACCEPTS	(Mu:U $:: Mu \topic, *%_)
 Allomorph	ACCEPTS	(Mu:U \SELF:: Junction:D \topic, *%_)
@@ -2093,6 +2081,8 @@ Code	bytecode-size	~Code (Code $:: *%_)
 Code	bytecode-size	-
 Code	cando	~Code (Code $:: Capture:D $c, *%_)
 Code	cando	-
+Code	category	~Code (Code:D $:: *%_ --> "")
+Code	category	-
 Code	count	~Code (Code:D $:: *%_)
 Code	count	-
 Code	file	~Code (Code:D $:: *%_)
@@ -2116,6 +2106,8 @@ Code	prec	(Code $:: *%_)
 Code	prec	(Code $:: Str:D, *%_)
 Code	precedence	~Code (Code:D $:: *%_ --> "")
 Code	precedence	-
+Code	properties	~Code (Code:D $:: *%_)
+Code	properties	-
 Code	reducer	~Code (Code $:: *%_)
 Code	reducer	-
 Code	returns	~Callable (Code $:: *%_)
@@ -7308,10 +7300,14 @@ Operator	assoc	~Operator (Operator:D $:: Str:D $associative, *%_ --> Nil)
 Operator	assoc	-
 Operator	associative	~Operator (Operator:D $:: *%_ --> Str:D)
 Operator	associative	-
+Operator	category	~Operator (Operator:D $:: *%_)
+Operator	category	-
 Operator	equiv	~Operator (Operator:D $:: &op, *%_ --> Nil)
 Operator	equiv	-
 Operator	iffy	~Operator (Operator:D $:: *%_ --> Bool)
 Operator	iffy	-
+Operator	invalid	~Operator (Operator $:: $what, $subtype, *%_)
+Operator	invalid	-
 Operator	looser	~Operator (Operator:D $:: &op, *%_ --> Nil)
 Operator	looser	-
 Operator	prec	~Operator (Operator:D $:: |c --> Hash:D)
@@ -7320,6 +7316,8 @@ Operator	precedence	~Operator (Operator:D $:: *%_ --> Str:D)
 Operator	precedence	-
 Operator	properties	~Operator (Operator:D $:: *%_ --> OperatorProperties)
 Operator	properties	-
+Operator	properties-target	~Operator (Operator:D $:: *%_)
+Operator	properties-target	-
 Operator	reducer	~Operator (Operator:D $:: *%_ --> Callable:D)
 Operator	reducer	-
 Operator	set-properties	=Operator (Operator $:: |)
@@ -7329,6 +7327,8 @@ Operator	thunky	~Operator (Operator:D $:: *%_ --> Str:D)
 Operator	thunky	-
 Operator	tighter	~Operator (Operator:D $:: &op, *%_ --> Nil)
 Operator	tighter	-
+Operator+{is-nodal}	nodal	-
+Operator+{is-pure}	is-pure	-
 OperatorProperties	WHICH	=Mu (Mu $:: |)
 OperatorProperties	WHICH	(Mu:U $:: *%_ --> ValueObjAt:D)
 OperatorProperties	WHICH	(Mu:D $:: *%_ --> ObjAt:D)
@@ -7347,6 +7347,8 @@ OperatorProperties	bracket-opener-for-closer	~OperatorProperties (OperatorProper
 OperatorProperties	bracket-opener-for-closer	-
 OperatorProperties	bracket-openers	~OperatorProperties (OperatorProperties:: )
 OperatorProperties	bracket-openers	-
+OperatorProperties	category-for-name	~OperatorProperties (OperatorProperties:: str $name)
+OperatorProperties	category-for-name	-
 OperatorProperties	chain	~OperatorProperties (OperatorProperties:: )
 OperatorProperties	chain	-
 OperatorProperties	circumfix	~OperatorProperties (OperatorProperties:: str $operator?)
@@ -7407,6 +7409,8 @@ OperatorProperties	sub-or-precedence	~OperatorProperties (OperatorProperties:: )
 OperatorProperties	sub-or-precedence	-
 OperatorProperties	sub-precedence	~OperatorProperties (OperatorProperties:: )
 OperatorProperties	sub-precedence	-
+OperatorProperties	sym-for-name	~OperatorProperties (OperatorProperties:: str $name)
+OperatorProperties	sym-for-name	-
 OperatorProperties	ternary	~OperatorProperties (OperatorProperties:: )
 OperatorProperties	ternary	-
 OperatorProperties	thunky	~OperatorProperties (OperatorProperties:: )
@@ -9149,58 +9153,32 @@ Routine	IS-SETTING-ONLY	~Routine (Routine $:: int $flag, *%_)
 Routine	IS-SETTING-ONLY	-
 Routine	POPULATE	~Any (Any:D $:: *%_)
 Routine	POPULATE	-
-Routine	apply-operator-trait	~Routine (Routine:D $:: Str:D $trait, Str:D $target, *%_ --> Nil)
-Routine	apply-operator-trait	-
-Routine	assoc	~Routine (Routine:D $:: Str:D $associative, *%_ --> Nil)
-Routine	assoc	-
-Routine	associative	~Routine (Routine:D $:: *%_ --> Str:D)
-Routine	associative	-
 Routine	candidates	~Routine (Routine $:: Bool :$local = Bool::True, Bool(Any) :$with-proto, *%_)
 Routine	candidates	-
 Routine	cando	=Routine (Routine $:: |)
 Routine	cando	(Routine $:: Capture:D $c, *%_)
 Routine	cando	(Routine $:: |c)
-Routine	equiv	~Routine (Routine:D $:: &op, *%_ --> Nil)
-Routine	equiv	-
 Routine	gist	=Mu (Mu $:: |)
 Routine	gist	(Mu:U $:: *%_)
 Routine	gist	(Mu:D $:: *%_)
 Routine	gist	(Routine:D $:: *%_)
-Routine	iffy	~Routine (Routine:D $:: *%_ --> Bool)
-Routine	iffy	-
 Routine	is-wrapped	~Routine (Routine $:: *%_ --> Bool::False)
 Routine	is-wrapped	-
 Routine	iterator	~Routine (Routine $:: Bool :$candidates, Bool(Any) :$local, Bool(Any) :$with-proto, *%_)
 Routine	iterator	-
 Routine	leave	~Routine (Routine $:: *@, *%_)
 Routine	leave	-
-Routine	looser	~Routine (Routine:D $:: &op, *%_ --> Nil)
-Routine	looser	-
 Routine	multi	~Routine (Routine $:: *%_)
 Routine	multi	-
-Routine	op_props	~Routine (Routine:D $:: *%_ --> OperatorProperties)
-Routine	op_props	-
 Routine	package	~Routine (Routine $:: *%_)
 Routine	package	-
-Routine	prec	~Routine (Routine $:: |c --> Hash:D)
-Routine	prec	-
-Routine	precedence	~Routine (Routine:D $:: *%_ --> Str:D)
-Routine	precedence	-
 Routine	raku	=Mu (Mu $:: |)
 Routine	raku	(Mu:U $:: *%_)
 Routine	raku	(Mu:D $:: *%_)
 Routine	raku	(Block:D $:: *%_)
 Routine	raku	(Routine:D $:: *%_)
-Routine	reducer	~Routine (Routine:D $:: *%_ --> Callable:D)
-Routine	reducer	-
-Routine	set_op_props	~Routine (Routine:D $:: *%_)
-Routine	set_op_props	-
 Routine	soft	~Routine (Routine $:: *%_ --> Nil)
 Routine	soft	-
-Routine	thunky	~Routine (Routine:D $:: *%_ --> Str:D)
-Routine	thunky	-
-Routine	tighter	~Routine (Routine:D $:: &op, *%_ --> Nil)
-Routine	tighter	-
 Routine	unwrap	~Routine (Routine $:: $handle, *%_)
 Routine	unwrap	-
 Routine	wrap	~Routine (Routine $:: &wrapper, *%_)
@@ -10691,6 +10669,7 @@ Str	index	(Str:D $:: @needles, :m(:$ignoremark)!, *%_ --> Int:D)
 Str	index	(Str:D $:: Str:D $needle, *%_ --> Int:D)
 Str	index	(Str:D $:: Str:D $needle, Int:D $pos, *%_ --> Int:D)
 Str	index	(Str:D $:: @needles, *%_ --> Int:D)
+Str	index	(Str:D $:: @needles, Int:D $pos, *%_ --> Int:D)
 Str	indices	=Cool (Cool $:: |)
 Str	indices	(List:D $:: Cool:D \needle, *%_)
 Str	indices	(Cool:D $:: Cool:D $needle, :i(:$ignorecase)!, :m(:$ignoremark), :$overlap, *%_)
@@ -10765,6 +10744,7 @@ Str	rindex	(Cool:D $:: Cool:D $needle, Cool:D $pos, *%_ --> Int:D)
 Str	rindex	(Str:D $:: Str:D $needle, *%_ --> Int:D)
 Str	rindex	(Str:D $:: Str:D $needle, Int:D $pos, *%_ --> Int:D)
 Str	rindex	(Str:D $:: @needles, *%_ --> Int:D)
+Str	rindex	(Str:D $:: @needles, Int:D $pos, *%_ --> Int:D)
 Str	samecase	=Cool (Cool $:: $, *%)
 Str	samecase	#2-2
 Str	samecase	(Cool:D $:: Cool:D $pattern, *%_)

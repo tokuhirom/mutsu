@@ -129,7 +129,7 @@ impl Interpreter {
             }
         }
         Err(RuntimeError::new(format!(
-            "Cannot resolve caller trait_mod:<will>(Routine:D, Block:D, :{phase}); none of these signatures matches"
+            "Cannot resolve caller trait_mod:<will>(Routine:D, Block:D, :{phase}); none of these signatures match"
         )))
     }
 

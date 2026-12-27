@@ -115,7 +115,7 @@ const CORE_CLASSES_REGISTERED_ON_USE: &[&str] = &[
     "WalkList",
     "GLOBALish",
     "PROCESS",
-    "Perl6::Compiler",
+    "Raku::Compiler",
 ];
 
 /// Whether `name` is one of [`CORE_CLASSES_REGISTERED_ON_USE`].

@@ -265,6 +265,8 @@ impl Compiler {
     // Cost: O(d), d = depth of the subscript chain.
     pub(super) fn names_tail_container(&self, expr: &Expr) -> bool {
         self.return_rw_container_name(expr).is_some()
+            || matches!(expr, Expr::Var(name)
+                if Self::rw_tail_attribute_name(name).is_some() || Self::is_dot_twigil_scalar(name))
             || Self::assigns_to_element(expr)
             || Self::assigns_to_container(expr)
     }

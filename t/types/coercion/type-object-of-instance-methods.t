@@ -31,7 +31,7 @@ is message({ Version.parts }), no-attributes('Version'), 'Version.parts';
 is message({ Match.from }), no-attributes('Match'), 'Match.from';
 
 is first-line({ Promise.keep }),
-    'Cannot resolve caller keep(Promise:U: ); none of these signatures matches:', 'a multi';
+    'Cannot resolve caller keep(Promise:U: ); none of these signatures match:', 'a multi';
 like message({ Promise.keep }), /'(Promise:D $:: Mu \result, *%_)'/, 'with its candidates';
 like message({ IO::Path.slurp }), /'(IO::Path:D $:: :$bin'/, 'the candidates of IO::Path.slurp';
 is message({ Channel.send }),

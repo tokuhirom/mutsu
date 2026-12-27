@@ -93,6 +93,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::Ret => (1, 0),
         SOp::Arith(_)
         | SOp::Concat
+        | SOp::ListRepeat { .. }
         | SOp::Divide(_)
         | SOp::NumCmp(_)
         | SOp::StrCmp(_)
@@ -126,9 +127,10 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         SOp::LocalStep(..) => (0, 0),
         SOp::Destructure { .. } => (1, 0),
         SOp::ItemOf => (1, 1),
-        SOp::ArrayRefill { keep, .. } => (1, usize::from(keep)),
+        SOp::OwnElemStore(_) => (2, 1),
+        SOp::ArrayRefill { keep, .. } | SOp::OwnPush { keep, .. } => (1, usize::from(keep)),
         SOp::RealArray(n) | SOp::CommaList(n) => (usize::from(n), 1),
-        SOp::VarCell { .. } => (1, 1),
+        SOp::VarCell { .. } | SOp::MetaSeed(_) => (1, 1),
         SOp::FreePush(_) | SOp::FreeHashStore(_) => (2, 1),
         SOp::Jump(_) | SOp::NoOpImport { .. } => (0, 0),
         SOp::NamedPair | SOp::PairOf { .. } => (2, 1),

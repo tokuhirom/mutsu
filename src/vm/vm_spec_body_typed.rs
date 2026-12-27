@@ -375,6 +375,10 @@ pub(super) fn typed_op(
                 1,
             )
         }
+        // The same on an element read before it (`%h{$k} += e`).
+        OpCode::MetaAssignIdentity(
+            identity @ (MetaAssignIdentity::Zero | MetaAssignIdentity::One),
+        ) => (SOp::MetaSeed(*identity == MetaAssignIdentity::One), 1),
         OpCode::Decont => (SOp::Unscalar, 1),
         // `@!a.push(v)`, as a statement or for its value.
         OpCode::ArrayPush {
