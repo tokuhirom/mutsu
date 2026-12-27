@@ -18,7 +18,7 @@ use crate::parser::stmt::simple::{
 /// the prologue, in an `EVAL`, for `.AST`). The argument is written from
 /// `input` up to `rest`; the trait is applied to `target`.
 // Cost: O(n) besides the parse-time run, n = size of `expr`.
-pub(super) fn value_at_parse(
+pub(in crate::parser::stmt) fn value_at_parse(
     input: &str,
     rest: &str,
     expr: Expr,
@@ -85,4 +85,32 @@ pub(super) fn attribute_argument<'a>(r: &'a str, declared: &str) -> PResult<'a, 
         .ok_or_else(|| PError::expected("closing paren in is default"))?;
     let (after, _) = ws(after)?;
     Ok((after, value))
+}
+
+/// The message `is DEPRECATED(...)` gives on `target`, `r` being the text from
+/// the parenthesis: rakudo evaluates it as it applies the trait. Empty for
+/// `is DEPRECATED()`, which deprecates nothing.
+// Cost: as `value_at_parse`, plus the parse of the argument.
+pub(in crate::parser::stmt) fn deprecation_message(
+    r: &str,
+    target: TraitTarget,
+) -> PResult<'_, String> {
+    let (inner, _) = crate::parser::parse_result::parse_char(r, '(')?;
+    let (argument, _) = ws(inner)?;
+    if let Some(after) = argument.strip_prefix(')') {
+        return Ok((after, String::new()));
+    }
+    let (inner, value) = crate::parser::stmt::assign::parse_comma_or_expr(argument)?;
+    let message = match super::has_decl::constant_string(&value) {
+        Some(message) => message,
+        None => {
+            let value = value_at_parse(argument, inner, value, target)?;
+            super::has_decl::constant_string(&value).unwrap_or_else(|| "something else".to_string())
+        }
+    };
+    let (inner, _) = ws(inner)?;
+    let after = inner
+        .strip_prefix(')')
+        .ok_or_else(|| PError::expected("closing paren in is DEPRECATED"))?;
+    Ok((after, message))
 }

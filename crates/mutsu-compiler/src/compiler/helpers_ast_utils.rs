@@ -1,3 +1,4 @@
+use super::lexical_type_shells::TypeShell;
 use super::*;
 use crate::ast::LvaluePeel;
 use crate::ast_visit::Visit;
@@ -1376,9 +1377,9 @@ impl Compiler {
                     body,
                     ..
                 } if (!is_lexical || shells_lexical) && !Self::is_stub_class_body(body) => {
-                    self.emit_type_decl_shell(stmt, false)
+                    self.emit_type_decl_shell(stmt, TypeShell::Forward)
                 }
-                Stmt::RoleDecl { .. } => self.emit_type_decl_shell(stmt, false),
+                Stmt::RoleDecl { .. } => self.emit_type_decl_shell(stmt, TypeShell::Forward),
                 _ => {}
             }
         }
@@ -1420,7 +1421,7 @@ impl Compiler {
     // Cost: O(n), n = size of the scope's type declarations.
     pub(super) fn emit_enter_type_shells(&mut self, stmts: &[Stmt]) {
         for stmt in Self::enter_scope_types(stmts) {
-            self.emit_type_decl_shell(stmt, false);
+            self.emit_type_decl_shell(stmt, TypeShell::Forward);
         }
     }
 
@@ -1517,16 +1518,15 @@ impl Compiler {
     /// class/role declaration, qualified against the compiler's current
     /// package (see [`Self::hoist_type_decl_shells`]). A class keeps only the
     /// declaration subset of its body; a role keeps its whole body, whose
-    /// statements only run when the role is composed. A `nested` shell (one
-    /// of a declaration nested in code, `Stmt::NestedTypeShells`) is also
-    /// `hoisted_nested`: it is the compile-time composition, see
-    /// `HoistedShell::Nested`.
-    pub(super) fn emit_type_decl_shell(&mut self, stmt: &Stmt, nested: bool) {
+    /// statements only run when the role is composed.
+    pub(super) fn emit_type_decl_shell(&mut self, stmt: &Stmt, kind: TypeShell) {
+        let nested = kind != TypeShell::Forward;
         let keep_trait =
             |t: &str| t.starts_with("__") || t == "default" || t.starts_with("DEPRECATED");
         let pass = crate::ast::DeclPass {
             hoisted: true,
             hoisted_nested: nested,
+            at_entry: kind == TypeShell::Entry,
             ..Default::default()
         };
         let mut shell = self.qualify_decl_name(stmt);
@@ -1539,7 +1539,7 @@ impl Compiler {
             } => {
                 let decl_id = *decl_id;
                 let body_names = crate::opcode::ClassBodyNames::of_body(body);
-                *body = Self::type_decl_shell_body(body, nested);
+                *body = Self::type_decl_shell_body(body, kind);
                 // A nested shell is the compile-time declaration: it applies
                 // the user traits, once (#12708).
                 if !nested {
@@ -1618,7 +1618,7 @@ impl Compiler {
     /// initializer is evaluated eagerly at registration and may depend on
     /// mainline state.
     // ast-walkers: allow -- a transform: keeps the declarations of a type body, top-level members only
-    fn type_decl_shell_body(body: &[Stmt], nested: bool) -> Vec<Stmt> {
+    fn type_decl_shell_body(body: &[Stmt], kind: TypeShell) -> Vec<Stmt> {
         let mut shell = Vec::new();
         for s in body {
             match s {
@@ -1635,7 +1635,9 @@ impl Compiler {
                     let mut d = s.clone();
                     // A nested shell is the compile-time declaration: it runs
                     // the attribute traits, once (#21944).
-                    if !nested && let Stmt::HasDecl { unknown_traits, .. } = &mut d {
+                    if kind == TypeShell::Forward
+                        && let Stmt::HasDecl { unknown_traits, .. } = &mut d
+                    {
                         unknown_traits.clear();
                     }
                     shell.push(d);
@@ -1655,10 +1657,14 @@ impl Compiler {
                 // redeclaration. Forward references only need the type shape
                 // (attributes/methods), so they are dropped from the shell.
                 Stmt::DoesDecl { .. } | Stmt::TrustsDecl { .. } => shell.push(s.clone()),
+                // The rules of a grammar the scope uses ahead of its place.
+                Stmt::TokenDecl { .. } | Stmt::RuleDecl { .. } if kind == TypeShell::Entry => {
+                    shell.push(s.clone());
+                }
                 crate::ast::sequence!(inner) => {
                     // `has ($a, $b)` list form arrives as a SyntheticBlock of
                     // HasDecls; keep the declaration subset of it.
-                    let inner_shell = Self::type_decl_shell_body(inner, nested);
+                    let inner_shell = Self::type_decl_shell_body(inner, kind);
                     if !inner_shell.is_empty() {
                         shell.push(Stmt::SyntheticBlock(inner_shell));
                     }

@@ -172,6 +172,31 @@ impl Interpreter {
         self.as_compile_error(err, &exception)
     }
 
+    /// `err`, which left an argument of `role` (`R[f()]`) in the declaration of
+    /// a class: a compile error at the role, like
+    /// [`Self::enum_error_at_compile_time`].
+    // Cost: O(s) plus a mixin, s = length of the unit's source.
+    pub(crate) fn role_argument_error_at_compile_time(
+        &mut self,
+        mut err: RuntimeError,
+        role: &str,
+    ) -> RuntimeError {
+        if err.column().is_some() || err.control.is_some() {
+            return err;
+        }
+        let exception = err.exception_value_with_backtrace(|| None);
+        err.exception = Some(Box::new(exception.clone()));
+        err.set_code(Some(RuntimeErrorCode::ParseGeneric));
+        err.set_line(self.current_source_line().map(|line| line as usize));
+        if let Some(source) = crate::unit_source_text::innermost_source() {
+            let (base, arguments) = role.split_at(role.find('[').unwrap_or(role.len()));
+            let base = crate::value::user_facing_type_name(base);
+            let written = format!("{base}{arguments}");
+            crate::runtime::type_name_place::place_word(&mut err, &source, &[&written]);
+        }
+        self.as_compile_error(err, &exception)
+    }
+
     /// `err`, which left the values of an enum: rakudo computes them while it
     /// compiles the declaration, so it is a compile error at the `enum`.
     // Cost: O(s) plus a mixin, s = length of the unit's source.

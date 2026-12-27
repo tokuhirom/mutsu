@@ -1546,6 +1546,9 @@ pub struct DeclPass {
     /// A type shell of a declaration nested in code (`Stmt::NestedTypeShells`),
     /// the compile-time composition; implies `hoisted`.
     pub hoisted_nested: bool,
+    /// A `hoisted_nested` shell that registers in the scope that declares the
+    /// type, as it is entered: its methods close over that frame.
+    pub at_entry: bool,
     /// A declaration in the body of a routine or closure (the hoist pass and
     /// the in-sequence registration both say so): it shadows an outer routine
     /// of the same name instead of redeclaring it.

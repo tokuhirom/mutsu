@@ -13,8 +13,21 @@
 //!   first statement that runs code.
 
 use super::Compiler;
-use crate::ast::{Expr, NestedTypeShell, Stmt};
+use crate::ast::{Expr, Stmt};
 use crate::ast_visit::{NameKind, Visit, walk_expr, walk_stmt};
+
+/// Which declaration-only registration of a class or role
+/// [`Compiler::emit_type_decl_shell`] emits.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum TypeShell {
+    /// The forward reference of a type its scope declares further on.
+    Forward,
+    /// That of a declaration nested in code (`Stmt::NestedTypeShells`), the
+    /// compile-time composition (`HoistedShell::Nested`).
+    Nested,
+    /// The same, registered as the scope that declares the type is entered.
+    Entry,
+}
 
 /// Finds the lexical types a statement declares in a term that may not run, or
 /// that runs in a scope of its own, without entering the blocks nested in it.
@@ -180,17 +193,13 @@ impl Compiler {
     // Cost: O(p), p = shells that are filed and not emitted yet.
     fn file_type_shell(&mut self, before: &Stmt, decl: Stmt) {
         let at = std::ptr::from_ref(before).addr();
-        let shell = NestedTypeShell {
-            packages: Vec::new(),
-            decl,
-        };
         match self
             .lexical_type_shells
             .iter_mut()
             .find(|(addr, _)| *addr == at)
         {
-            Some((_, shells)) => shells.push(shell),
-            None => self.lexical_type_shells.push((at, vec![shell])),
+            Some((_, shells)) => shells.push(decl),
+            None => self.lexical_type_shells.push((at, vec![decl])),
         }
     }
 
@@ -210,7 +219,7 @@ impl Compiler {
         };
         let (_, shells) = self.lexical_type_shells.swap_remove(found);
         for shell in &shells {
-            self.emit_nested_type_shell(shell);
+            self.emit_type_decl_shell(shell, TypeShell::Entry);
         }
     }
 }

@@ -744,61 +744,13 @@ fn attribute<'a>(
             } else if trait_name == "DEPRECATED" {
                 // `is DEPRECATED` or `is DEPRECATED("message")`
                 let (r_ws, _) = ws(r)?;
-                if let Some(inner) = r_ws.strip_prefix('(') {
-                    let (inner, _) = ws(inner)?;
-                    // Parse the message string
-                    if let Some(double_quoted) = inner.strip_prefix('"') {
-                        let end = double_quoted.find('"').ok_or_else(|| {
-                            PError::expected("closing quote in is DEPRECATED message")
-                        })?;
-                        let msg = double_quoted[..end].to_string();
-                        let after = &double_quoted[end + 1..];
-                        let (after, _) = ws(after)?;
-                        let after = after
-                            .strip_prefix(')')
-                            .ok_or_else(|| PError::expected("closing paren in is DEPRECATED"))?;
-                        deprecated_message = Some(msg);
-                        rest = after;
-                        let (r2, _) = ws(rest)?;
-                        rest = r2;
-                        continue;
-                    } else if let Some(single_quoted) = inner.strip_prefix('\'') {
-                        let end = single_quoted.find('\'').ok_or_else(|| {
-                            PError::expected("closing quote in is DEPRECATED message")
-                        })?;
-                        let msg = single_quoted[..end].to_string();
-                        let after = &single_quoted[end + 1..];
-                        let (after, _) = ws(after)?;
-                        let after = after
-                            .strip_prefix(')')
-                            .ok_or_else(|| PError::expected("closing paren in is DEPRECATED"))?;
-                        deprecated_message = Some(msg);
-                        rest = after;
-                        let (r2, _) = ws(rest)?;
-                        rest = r2;
-                        continue;
-                    }
-                    // Non-string expression in parens — find closing paren
-                    let mut depth = 1u32;
-                    let mut idx = 0;
-                    for (i, ch) in inner.char_indices() {
-                        match ch {
-                            '(' => depth += 1,
-                            ')' => {
-                                depth -= 1;
-                                if depth == 0 {
-                                    idx = i;
-                                    break;
-                                }
-                            }
-                            _ => {}
-                        }
-                    }
-                    let after = &inner[idx + 1..];
-                    deprecated_message = Some(String::new());
-                    rest = after;
-                    let (r2, _) = ws(rest)?;
-                    rest = r2;
+                if r_ws.starts_with('(') {
+                    let (after, message) = super::default_trait::deprecation_message(
+                        r_ws,
+                        super::default_trait::attribute_target(declared),
+                    )?;
+                    deprecated_message = (!message.is_empty()).then_some(message);
+                    rest = ws(after)?.0;
                     continue;
                 }
                 deprecated_message = Some("something else".to_string());
@@ -1638,7 +1590,7 @@ fn take_nested_modifiers(stmts: &mut [Stmt]) -> Option<MovedModifiers> {
 /// The value of a constant string expression: a string literal or a `~`
 /// concatenation of them (`is required("a" ~ "b")`, #22962).
 // Cost: O(n), n = size of the expression.
-fn constant_string(expr: &Expr) -> Option<String> {
+pub(in crate::parser::stmt) fn constant_string(expr: &Expr) -> Option<String> {
     let mut out = String::new();
     let mut pending = vec![expr];
     while let Some(next) = pending.pop() {

@@ -843,6 +843,9 @@ impl Interpreter {
                 crate::runtime::HoistedShell::No
             };
             let is_hoisted_shell = hoisted_shell.is_shell();
+            // The shell a scope registers as it is entered closes over this
+            // frame, like Rakudo's static closure over the first entry.
+            let closes_over_entry = pass.at_entry && !self.has_declared_capture(&storage_name);
             // A nested declaration's shell already ran its traits at compile
             // time, once (#12708); the in-place registration, repeated on every
             // entry of the enclosing code, must not repeat them. Neither does a
@@ -894,7 +897,7 @@ impl Interpreter {
             // so the bind adopts that cell and the frame's later writes, the
             // body static and the methods that capture it stay one container
             // (#10682; ADR-0018's shared-cell rule for captured lexicals).
-            if !is_hoisted_shell {
+            if !is_hoisted_shell || closes_over_entry {
                 for slot in body_bind_source_slots {
                     self.box_decl_local_cell(code, *slot as usize);
                 }
@@ -990,6 +993,9 @@ impl Interpreter {
             let reuse_site = parse_composed
                 || made_early
                 || body_runs
+                // Rakudo's type of a scope that is entered again is the one its
+                // first entry left behind.
+                || (pass.at_entry && !closes_over_entry)
                 || site_stamp
                     .as_ref()
                     .is_some_and(|stamp| self.types.class_site_is_registered(&storage_name, stamp));
@@ -1141,6 +1147,11 @@ impl Interpreter {
             // before the real declaration runs, `populate_uncompiled_method`
             // compiles that one body on demand. A stub (`class C { ... }`)
             // declares no method: what it finds under its name is that shell's.
+            if closes_over_entry {
+                self.compile_class_methods(&storage_name);
+                self.capture_declared_method_envs(code, &storage_name, method_outer_lexical_slots);
+                self.capture_declared_token_envs(code, &storage_name, method_outer_lexical_slots);
+            }
             if !is_hoisted_shell {
                 if !reuse_site && !*is_stub {
                     self.compile_class_methods(&storage_name);

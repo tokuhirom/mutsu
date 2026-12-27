@@ -1656,7 +1656,7 @@ pub struct Compiler {
     type_shells_after: usize,
     /// The shells of lexical types that register ahead of a statement, by the
     /// address of that statement (`lexical_type_shells`).
-    lexical_type_shells: Vec<(usize, Vec<crate::ast::NestedTypeShell>)>,
+    lexical_type_shells: Vec<(usize, Vec<Stmt>)>,
     /// Track type constraints for local variables (for compile-time literal checks).
     local_types: HashMap<String, String>,
     /// The typed parameters of this chunk whose name can be bound again
