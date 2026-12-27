@@ -10,17 +10,22 @@ impl Compiler {
     /// a default reads the type's `our $x` before that of the package the type
     /// stands in, and its `$?PACKAGE` is the type (#25054). `None` for a type
     /// whose name is computed at run time.
-    // Cost: O(b + l) as `package_chunk_lexicals`, plus `f`.
+    /// `params` are the role's parameters, lexicals of its body.
+    // Cost: O(b + l + p) as `package_chunk_lexicals`, p = `params`, plus `f`.
     pub(super) fn compile_attributes_in<R>(
         &mut self,
         body: &[Stmt],
+        params: &[crate::ast::ParamDef],
         package: Option<&str>,
         f: impl FnOnce(&Self) -> R,
     ) -> R {
         let Some(package) = package.map(str::to_string) else {
             return f(self);
         };
-        let lexicals = self.package_chunk_lexicals(body);
+        let mut lexicals = self.package_chunk_lexicals(body);
+        lexicals
+            .names
+            .extend(params.iter().map(|param| param.name.clone()));
         let around_names = std::mem::replace(&mut self.package_body_lexicals, lexicals.names);
         let around_ours = std::mem::replace(&mut self.enclosing_package_ours, lexicals.ours);
         let around = std::mem::replace(&mut self.current_package, package.clone());

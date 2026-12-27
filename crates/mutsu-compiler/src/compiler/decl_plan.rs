@@ -566,7 +566,7 @@ impl Compiler {
             )
         });
         let attr_decls = self.within_type_body_scope(body, stored_as.as_deref(), |compiler| {
-            compiler.compile_attributes_in(body, stored_as.as_deref(), |c| {
+            compiler.compile_attributes_in(body, &[], stored_as.as_deref(), |c| {
                 c.compile_class_attr_decls(body)
             })
         });
@@ -1370,7 +1370,9 @@ impl Compiler {
             *decl_id,
         );
         let attr_decls = self.within_type_body_scope(body, None, |compiler| {
-            compiler.compile_attributes_in(body, Some(&role), |c| c.compile_role_attr_decls(body))
+            compiler.compile_attributes_in(body, type_param_defs, Some(&role), |c| {
+                c.compile_role_attr_decls(body)
+            })
         });
         self.type_body_constants = saved_constants;
         self.bubble_attr_decl_captures(&attr_decls);

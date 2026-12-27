@@ -3,7 +3,7 @@ use Test;
 # A class nested in another package reads its own `our` variables, not the
 # same-named ones of the package around it (#25054).
 
-plan 15;
+plan 16;
 
 class A {
     our $x = 1;
@@ -56,3 +56,4 @@ role R[$p] {
 class E does R[7] { }
 is E.new.y, 7, 'the default of a role attribute reads a parameter';
 is E.new.z, 6, 'and a variable of the role body';
+is (0 but R[8]).y, 8, 'also when the role is mixed into a value';
