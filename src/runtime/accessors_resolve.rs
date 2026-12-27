@@ -124,7 +124,7 @@ impl Interpreter {
             .is_none_or(|cf| {
                 !cf.code.free_var_writes.is_empty() || !cf.code.free_var_container_writes.is_empty()
             });
-        let stable_id = self.registration_clone_id(def.package.as_str(), def.name.as_str());
+        let stable_id = self.code_object_id(def.package, def.name);
         // The routine's own bytecode rides along, so calling this code object runs
         // compiled code instead of re-compiling the AST body copied below
         // (ADR-0019 C6c).
@@ -176,6 +176,9 @@ impl Interpreter {
         data.empty_sig = empty_sig;
         if let Some(id) = stable_id {
             data.id = id;
+            // Registered to run a `BEGIN`: the run of the program registers
+            // the routine again, and both are the same one.
+            data.is_rebuilt = self.runs_ahead_of_program();
         }
         data.captured_readonly = captured_readonly;
         Value::sub_value(crate::gc::Gc::new(data))
@@ -474,6 +477,36 @@ impl Interpreter {
         self.with_captured_fixtures(crate::runtime::native_supply_methods::sub_with_source_file(
             dispatcher, unit_file,
         ))
+    }
+
+    /// `value` (a code object of the routine `package::name`, built here) with
+    /// the identity the `&name` of the running code has.
+    // Cost: O(d), d = the size of the `SubData`; one id lookup.
+    pub(crate) fn with_code_object_id(&self, value: Value, package: Symbol, name: Symbol) -> Value {
+        let ValueView::Sub(data) = value.view() else {
+            return value;
+        };
+        let Some(id) = self.code_object_id(package, name) else {
+            return value;
+        };
+        let mut next: crate::value::SubData = (**data).clone();
+        next.id = id;
+        next.is_rebuilt = false;
+        Value::sub_value(crate::gc::Gc::new(next))
+    }
+
+    /// The id of the registration of `package::name` the running code sees as
+    /// `&name`: the one its own scope or closure capture recorded, else as
+    /// [`Self::registration_clone_id`].
+    // Cost: O(t) probes, t = tiers of the env.
+    fn code_object_id(&self, package: Symbol, name: Symbol) -> Option<u64> {
+        let key = crate::runtime::runtime_var_meta::callable_id_key_for_syms(package, name);
+        self.env()
+            .get_sym_own_scope_first(key)
+            .and_then(Value::as_int)
+            .filter(|id| *id != 0)
+            .map(|id| id as u64)
+            .or_else(|| self.registration_clone_id(package.as_str(), name.as_str()))
     }
 
     /// `value`, a `Sub` built here from a declaration, as that declaration's

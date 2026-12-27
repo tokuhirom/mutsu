@@ -2146,16 +2146,16 @@ impl Compiler {
                 // frame may hold several same-named slots (see
                 // `OpCode::GetCodeVarLocal`).
                 match self.local_map.get(format!("&{name}").as_str()) {
-                    Some(&slot) => {
+                    Some(&slot) if !self.import_hides_amp(name) => {
                         self.code.emit(OpCode::GetCodeVarLocal { name_idx, slot });
                     }
                     // A bare `&` of the mainline, which has no implicit
                     // `state` declaration, is evaluated once: it holds the
                     // type object of an unset callable.
-                    None if crate::ast::anon_state::is_code(name) => {
+                    _ if crate::ast::anon_state::is_code(name) => {
                         self.compile_expr(&Expr::BareWord("Callable".to_string()));
                     }
-                    None => {
+                    _ => {
                         self.note_unscoped_amp_read(name);
                         self.note_lexsub_code_var(name);
                         // `&g` of a routine a block-scoped `use` bound

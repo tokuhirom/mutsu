@@ -14634,6 +14634,43 @@ impl CompiledCode {
         })
     }
 
+    /// The unqualified names this body or a code object nested in it reads as
+    /// `&name`, each with the package of the frame-lexical routine it denotes,
+    /// if it does. A capture keeps the registration id of each, so the routine
+    /// read later is the one of the scope the closure was made in.
+    // Cost: O(1) after the first call on this chunk, which is O(o), o = ops
+    // of this chunk and the chunks nested in it.
+    pub fn code_object_names(&self) -> &[(Symbol, Option<Symbol>)] {
+        self.sub_decl_name_index.code_objects(|| {
+            let mut names = rustc_hash::FxHashSet::default();
+            self.collect_code_object_names(&mut names);
+            let mut names: Vec<_> = names.into_iter().collect();
+            names.sort_unstable_by_key(|(name, package)| (name.id(), package.map(|p| p.id())));
+            names.into_boxed_slice()
+        })
+    }
+
+    fn collect_code_object_names(
+        &self,
+        names: &mut rustc_hash::FxHashSet<(Symbol, Option<Symbol>)>,
+    ) {
+        for op in &self.ops {
+            if let OpCode::GetCodeVar(idx) | OpCode::GetCodeVarLocal { name_idx: idx, .. } = op
+                && let Some(ValueView::Str(_)) = self.constants.get(*idx as usize).map(Value::view)
+                && let name = self.const_sym(*idx)
+                && !crate::qualified::is_qualified(name)
+            {
+                names.insert((name, self.lexical_routine_at(*idx).map(|r| r.package)));
+            }
+        }
+        for nested in &self.closure_compiled_codes {
+            nested.collect_code_object_names(names);
+        }
+        for nested in self.compiled_fns.iter().flat_map(|fns| fns.values()) {
+            nested.code.collect_code_object_names(names);
+        }
+    }
+
     fn collect_bare_callee_names(&self, names: &mut rustc_hash::FxHashSet<Symbol>) {
         for op in &self.ops {
             if let Some(idx) = Self::op_callee_name_const_idx(op)

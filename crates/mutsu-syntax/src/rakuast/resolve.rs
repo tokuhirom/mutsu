@@ -1076,11 +1076,14 @@ fn leaf(node: &RakuAstNode, name: &str) -> Option<String> {
 }
 
 /// `VarDeclaration::Simple.container-type`: the container class of the
-/// sigil (`Array` for `@`, `Hash` for `%`, `Scalar` otherwise).
+/// sigil (`Array` for `@` and `array` for one of a native type, `Hash` for `%`, `Scalar` otherwise).
 // Cost: O(f), f = fields of the node.
 pub(super) fn container_type(node: &RakuAstNode) -> Item {
     let element = declared_type_with_smiley(node);
     let name = match (leaf(node, "sigil").as_deref(), element) {
+        (Some("@"), Some(t)) if crate::native_types::is_native_type_name(&t) => {
+            format!("array[{t}]")
+        }
         (Some("@"), Some(t)) => format!("Array[{t}]"),
         (Some("@"), None) => "Array".to_string(),
         (Some("%"), element) => match hash_parameters(node, element) {
@@ -1124,8 +1127,10 @@ fn resolve(node: &RakuAstNode, scopes: &Scopes) -> Option<Item> {
         C::VarLexical => {
             let name = leaf(node, "name")?;
             scopes.find(&name).cloned().or_else(|| match name.as_str() {
-                // Every block has its topic, match and exception variables.
-                "$_" | "$/" | "$!" => external("RakuAST::VarDeclaration::Implicit::Special", &name),
+                // Every block has its topic and match variables; `$!` is the
+                // unit's, which rakudo's resolver finds outside the tree.
+                "$_" | "$/" => external("RakuAST::VarDeclaration::Implicit::Special", &name),
+                "$!" => external("RakuAST::Declaration::External", &name),
                 // `&say`: a routine of the setting, or one the unit imported.
                 _ => {
                     let routine = name.strip_prefix('&')?;
@@ -1142,6 +1147,11 @@ fn resolve(node: &RakuAstNode, scopes: &Scopes) -> Option<Item> {
                 }
             })
         }
+        C::TermSelf => implicit_variable(C::VarDeclarationImplicitSelf, "self", None),
+        C::VarCompilerRoutine => {
+            external("RakuAST::VarDeclaration::Implicit::Routine", "&?ROUTINE")
+        }
+        C::VarCompilerLookup => compiler_constant(&leaf(node, "name")?, scopes),
         C::Infix => {
             let name = format!("infix:<{}>", leaf(node, "operator")?);
             // An operator the unit declares itself is that routine (not yet
@@ -1291,6 +1301,42 @@ fn resolve(node: &RakuAstNode, scopes: &Scopes) -> Option<Item> {
         }
         _ => None,
     }
+}
+
+/// The declaration of a variable a scope declares by itself (`self`,
+/// `$?CLASS`), with its value where it has one.
+// Cost: O(k), k = length of the name.
+fn implicit_variable(class: C, name: &str, value: Option<Item>) -> Option<Item> {
+    let field = |name, item| RakuAstField {
+        name: Some(name),
+        value: RakuAstFieldValue::Node(item),
+    };
+    let mut fields = vec![field("name", Item::str(name.to_string()))];
+    fields.extend(value.map(|value| field("value", value)));
+    Some(Item::rakuast(Box::new(RakuAstNode {
+        origin: Default::default(),
+        class,
+        fields,
+    })))
+}
+
+/// The resolution of a compiler constant: `$?CLASS`, `$?ROLE` and `$?PACKAGE`
+/// are the enclosing package's, `$?BITS` and `$?NL` the setting's.
+// Cost: O(d), d = enclosing packages.
+fn compiler_constant(name: &str, scopes: &Scopes) -> Option<Item> {
+    let depth = match name {
+        "$?PACKAGE" if scopes.packages.is_empty() => {
+            return external("RakuAST::Declaration::External", name);
+        }
+        "$?PACKAGE" => scopes.packages.len(),
+        "$?CLASS" if scopes.package_roles.last() == Some(&false) => scopes.packages.len(),
+        "$?ROLE" => scopes.package_roles.iter().rposition(|role| *role)? + 1,
+        "$?BITS" | "$?NL" => return external("RakuAST::Declaration::External::Setting", name),
+        _ => return None,
+    };
+    let package = crate::symbol::Symbol::intern(&scopes.packages[..depth].join("::"));
+    let value = Item::package(package);
+    implicit_variable(C::VarDeclarationImplicitConstant, name, Some(value))
 }
 
 /// Whether the subscript `node` holds more than one dimension (`[0;1]`).

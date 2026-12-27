@@ -2018,6 +2018,10 @@ pub struct SubData {
     /// bypasses a routine's wrap chain. The NQP representation test reads
     /// this same fact; it must not be inferred from a second marker.
     pub is_direct_code: bool,
+    /// Whether this value was built again from its declaration without the id
+    /// of the registration it stands for: its [`Self::id`] says nothing, and
+    /// `===` goes by the declaration's name.
+    pub is_rebuilt: bool,
     /// When true, this sub has an explicit empty signature `()` and should reject any arguments.
     pub empty_sig: bool,
     /// When true, this sub is a bare block `{ ... }` (not a pointy block or named sub).

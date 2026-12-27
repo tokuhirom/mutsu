@@ -1383,6 +1383,7 @@ impl Interpreter {
                 module_ast.materialized_or_empty(),
                 module_docs,
             );
+            let _outer_amps = super::registration_sub::ModuleOuterAmpNames::enter(&self.env);
             let result = self.run_compunit(|interp| {
                 // The unit's own `$=pod` is a compunit lexical from the
                 // start of its mainline: without it the mainline read
