@@ -27,7 +27,7 @@ use std::slice;
 use crate::ast::bind_decl::BindKind;
 use crate::ast::scope_members;
 use crate::ast::var_marks::TermMark;
-use crate::ast::{AssignOp, ConstantSigil, Expr, Literal, ParamDef, Stmt};
+use crate::ast::{AssignOp, ConstantSigil, Expr, ParamDef, Stmt};
 use crate::ast_visit::{NameKind, Visit, VisitMut, walk_expr, walk_stmt, walk_stmts};
 use crate::ast_visit::{walk_expr_mut, walk_param_mut, walk_stmt_mut};
 use crate::symbol::Symbol;
@@ -496,12 +496,7 @@ fn split_declaration(stmt: &mut Stmt, name: &str) -> Option<Stmt> {
     };
     let binds = bind.take().is_some() || std::mem::take(&mut marks.bound);
     let stores = std::mem::take(has_initializer) || binds;
-    let empty = match name.as_bytes().first() {
-        Some(b'@') => Expr::Literal(Literal::empty_array()),
-        Some(b'%') => Expr::Hash(Vec::new(), crate::ast::HashSpelling::Composer),
-        _ => Expr::Literal(Literal::NIL),
-    };
-    let init = std::mem::replace(expr, empty);
+    let init = std::mem::replace(expr, Expr::uninitialized(name));
     *stmt = if stores {
         Stmt::Assign {
             name: name.to_string(),

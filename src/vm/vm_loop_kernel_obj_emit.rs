@@ -109,8 +109,6 @@ impl Em<'_, '_> {
         }
     }
 
-    /// One attribute read through [`loop_obj_read`]; a decline bails.
-    // Cost: O(1) instructions.
     /// A call of [`loop_obj_checked`]: bail unless the registry generations
     /// and the spec gate epoch are still the entry's.
     // Cost: O(1) instructions.
@@ -139,10 +137,19 @@ impl Em<'_, '_> {
         self.guard(ok);
     }
 
+    /// An attribute read: a scalar-replaced object's lane, a value this run
+    /// already read, or a call of the read helper.
+    // Cost: O(1) instructions.
     fn obj_read(&mut self, slot: u32, layout: u32, attr: u32, num: bool) -> (ClValue, K) {
         if let Some(lane) = self.virt_lane(slot, attr) {
             return lane;
         }
+        self.memoized_read((slot, attr), |em| em.obj_read_call(slot, layout, attr, num))
+    }
+
+    /// One attribute read through [`loop_obj_read`]; a decline bails.
+    // Cost: O(1) instructions.
+    fn obj_read_call(&mut self, slot: u32, layout: u32, attr: u32, num: bool) -> (ClValue, K) {
         let a = (u64::from(layout) << 32 | u64::from(attr)) as i64;
         let b = i64::from(num);
         let out =

@@ -70,7 +70,7 @@ pub(crate) fn loop_control_call(control: Control, args: &[Value]) -> RuntimeErro
             crate::runtime::Interpreter::multi_no_match_exception(
                 word,
                 format!(
-                    "Cannot resolve caller {word}({}); none of these signatures match:\n    ( --> Nil)\n    (Label:D $x --> Nil)",
+                    "Cannot resolve caller {word}({}); none of these signatures matches:\n    ( --> Nil)\n    (Label:D $x --> Nil)",
                     types.join(", ")
                 ),
             )

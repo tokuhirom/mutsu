@@ -552,6 +552,30 @@ impl Interpreter {
         Some(cell)
     }
 
+    /// The container of the element a `handles <AT-POS AT-KEY>` forwarder asks
+    /// `delegate` for (#24877), or `None` where the delegate's own method
+    /// answers: any other method, and a delegate whose elements are values.
+    // Cost: O(1) amortized: one slot promotion, or one hash probe.
+    pub(crate) fn delegated_element_container(
+        &mut self,
+        delegate: &Value,
+        target_method: &str,
+        args: &[Value],
+    ) -> Option<Value> {
+        let is_positional = match target_method {
+            "AT-POS" => true,
+            "AT-KEY" => false,
+            _ => return None,
+        };
+        let [index] = args else {
+            return None;
+        };
+        let delegate = delegate.descalarize();
+        let index = index.deref_container();
+        self.subscript_element_cell(delegate, &index, is_positional, true)
+            .or_else(|| self.element_reference(delegate, &index, is_positional))
+    }
+
     /// The location `target[index]` (`target{index}` unless `is_positional`)
     /// names, for [`Self::take_subscript_element_cell`]; `None` for every
     /// shape it does not hand out (see there). Leaves the stack alone.

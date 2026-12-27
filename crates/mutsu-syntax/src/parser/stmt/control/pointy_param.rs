@@ -10,6 +10,7 @@ pub fn parse_pointy_param(input: &str) -> PResult<'_, ParamDef> {
 fn parse_pointy_param_noted(input: &str) -> PResult<'_, ParamDef> {
     let anon_states_before = crate::parser::stmt::simple::current_scope_anon_state_count();
     let (mut r, mut param) = parse_pointy_param_inner(input)?;
+    crate::parser::stmt::sub_param::refuse_non_scalar_rw(input, &param)?;
     crate::parser::stmt::decl::warn_repeated_traits(param.traits.iter().map(String::as_str), input);
     crate::parser::stmt::sub_param::forget_anonymous_param_state(anon_states_before, &param);
     // A default on a capture parameter (`-> |c = 42`) is `X::Parameter::Default`
@@ -676,21 +677,8 @@ fn parse_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
     let (r, _) = ws(rest)?;
     let (rest, where_constraint) = if let Some(r) = keyword("where", r) {
         let (r, _) = ws(r)?;
-        let (r, constraint) = if r.starts_with('{') {
-            let (r, body) = crate::parser::primary::parse_block_body(r)?;
-            (
-                r,
-                Expr::AnonSub {
-                    body,
-                    is_rw: false,
-                    is_raw: false,
-                    is_block: true,
-                    doc: Default::default(),
-                },
-            )
-        } else {
-            expression(r)?
-        };
+        let (r, constraint) =
+            crate::parser::stmt::sub_param::where_constraint::parse_where_constraint_expr(r)?;
         (r, Some(Box::new(constraint)))
     } else {
         (r, None)

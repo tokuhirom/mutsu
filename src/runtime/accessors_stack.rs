@@ -1,5 +1,5 @@
 //! Routine / block / gather execution-stack accessors and current-package state.
-use crate::runtime::async_state::GatherCollector;
+use crate::runtime::async_state::{GatherCollector, GatherPuller};
 use super::*;
 
 use mutsu_core::routine_frame::FrameDisplay;
@@ -2004,7 +2004,8 @@ impl crate::runtime::async_state::AsyncState {
 
     /// Start collecting for a pull of `list` that wants `limit` items; `items`
     /// are those it already has.
-    /// `handlers` counts the CONTROL handlers active around the pull.
+    /// `handlers` counts the CONTROL handlers active around the pull, which
+    /// `puller` runs.
     // Cost: O(1).
     pub(crate) fn open_gather(
         &mut self,
@@ -2012,6 +2013,7 @@ impl crate::runtime::async_state::AsyncState {
         items: Vec<Value>,
         limit: Option<usize>,
         handlers: usize,
+        puller: GatherPuller,
     ) {
         let reads_values = std::mem::take(&mut self.next_gather_reads_values);
         self.gathers.push(GatherCollector {
@@ -2020,23 +2022,24 @@ impl crate::runtime::async_state::AsyncState {
             limit,
             loop_values: list.origin.as_ref().is_some_and(|origin| origin.loop_values),
             handlers,
+            puller,
         });
     }
 
     /// End the collector at `depth` (and any left above it) and hand back its
-    /// items. A `take` that passed a loop's sequence by may have filled the
+    /// items and its puller. A `take` that passed a loop's sequence by may have filled the
     /// pull of the gather around it, which could not suspend in the middle of
     /// this one: it does at its next opportunity.
     // Cost: O(1), plus the collectors left above `depth`.
-    pub(crate) fn close_gather(&mut self, depth: usize) -> Vec<Value> {
+    pub(crate) fn close_gather(&mut self, depth: usize) -> (Vec<Value>, Option<GatherPuller>) {
         self.gathers.truncate(depth + 1);
         let Some(closed) = self.gathers.pop() else {
-            return Vec::new();
+            return (Vec::new(), None);
         };
         if closed.loop_values && self.gathers.last().is_some_and(GatherCollector::limit_reached) {
             self.gather_suspend_pending = true;
         }
-        closed.items
+        (closed.items, Some(closed.puller))
     }
 
     /// The innermost collector a `take` goes to.

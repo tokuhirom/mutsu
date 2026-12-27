@@ -57,12 +57,39 @@ pub fn constructed_type_name(tc: &str) -> &str {
     strip_type_smiley(split_coercion(written).map_or(written, |(target, _)| target))
 }
 
-/// The type name `tc` with each coercion that names no source type spelled the
-/// way rakudo names it: `Int()` is `Int(Any)`, `Array[Int()]` is
-/// `Array[Int(Any)]`. A call among a role's arguments (`R[f()]`) is no type
+/// The type name `tc` without the white space around its type arguments, as
+/// rakudo names it: `Hash[Int, Str]` is `Hash[Int,Str]`. A quoted argument may
+/// hold a comma of its own, so a name with one stays.
+// Cost: O(n), n = the length of `tc`; one scan when it has no `[`.
+pub fn compact_type_arguments(tc: String) -> String {
+    if !tc.contains('[') || !tc.contains(char::is_whitespace) || tc.contains(['"', '\'', '<']) {
+        return tc;
+    }
+    let mut out = String::with_capacity(tc.len());
+    let mut depth = 0usize;
+    for c in tc.chars() {
+        match c {
+            '[' => depth += 1,
+            ']' => {
+                out.truncate(out.trim_end().len());
+                depth = depth.saturating_sub(1);
+            }
+            ',' if depth > 0 => out.truncate(out.trim_end().len()),
+            c if c.is_whitespace() && depth > 0 && out.ends_with([',', '[']) => continue,
+            _ => {}
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// The type name `tc` spelled the way rakudo names it: without white space
+/// around its type arguments, and with `Any` in each coercion that names no
+/// source type (`Int()` is `Int(Any)`, `Array[Int()]` is `Array[Int(Any)]`). A call among a role's arguments (`R[f()]`) is no type
 /// and stays, as does everything beside a quoted argument.
 // Cost: O(n), n = the length of `tc`; one scan when it has no `()`.
 pub fn name_empty_coercions(tc: String) -> String {
+    let tc = compact_type_arguments(tc);
     if !tc.contains("()") || tc.contains(['"', '\'']) {
         return tc;
     }
@@ -108,6 +135,16 @@ mod tests {
         assert_eq!(split_type_smiley("Foo::Bar:U"), ("Foo::Bar", Some('U')));
         assert_eq!(split_type_smiley("Any:_"), ("Any", Some('_')));
         assert_eq!(split_type_smiley("Int"), ("Int", None));
+    }
+
+    #[test]
+    fn type_arguments_are_written_without_white_space() {
+        let compact = |tc: &str| compact_type_arguments(tc.to_string());
+        assert_eq!(compact("Hash[Int, Str]"), "Hash[Int,Str]");
+        assert_eq!(compact("Hash[ Int , A[B,  C] ]:D"), "Hash[Int,A[B,C]]:D");
+        assert_eq!(compact("R[1 + 2, 3]"), "R[1 + 2,3]");
+        assert_eq!(compact("R[\"a, b\"]"), "R[\"a, b\"]");
+        assert_eq!(compact("Array of Int"), "Array of Int");
     }
 
     #[test]

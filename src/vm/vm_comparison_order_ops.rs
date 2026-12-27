@@ -6,6 +6,7 @@ use super::vm_comparison_ops::{
 };
 use super::vm_undefined_operands::{refuse_mu_operand, version_operands};
 use super::*;
+use crate::builtins::native_base::pair_of as carried_pair;
 use crate::value::SeqTaken;
 use std::sync::Arc;
 
@@ -180,7 +181,7 @@ impl Interpreter {
             // operand throws X::Numeric::Uninitialized, matching rakudo.
             let (l, r) = version_operands(l, r);
             refuse_mu_operand("<=>", &l, &r)?;
-            crate::vm::vm_comparison_ops::check_numeric_operand_pair(&l, &r, "Real")?;
+            vm.check_numeric_operand_pair(&l, &r, "Real")?;
             if let Some(failure) = crate::runtime::utils::lazy_operand_failure(&l)
                 .or_else(|| crate::runtime::utils::lazy_operand_failure(&r))
             {
@@ -355,6 +356,18 @@ impl Interpreter {
         }
         Self::unhandled_failure_error(&left)?;
         Self::unhandled_failure_error(&right)?;
+        // Two pairs, objects of an `is Pair` class among them, compare by key
+        // and value, whatever `Str` the class declares.
+        let (left, right) = match (carried_pair(&left), carried_pair(&right)) {
+            (None, None) => (left, right),
+            (l, r)
+                if (l.is_some() || pair_parts(&left).is_some())
+                    && (r.is_some() || pair_parts(&right).is_some()) =>
+            {
+                (l.unwrap_or(left), r.unwrap_or(right))
+            }
+            _ => (left, right),
+        };
         // A `Match` compares by the string it matched.
         if left.is_match_instance() || right.is_match_instance() {
             let matched = |v: Value| {
@@ -915,6 +928,13 @@ impl Interpreter {
             (Some(_), None) | (None, Some(_)) => return Ok(Value::FALSE),
             (None, None) => {}
         }
+        // `$seq eqv (1, 2)`: the types differ, so neither side is read and the
+        // Seq stays usable, a used-up one included.
+        if let (Some(l), Some(r)) = (iterable_eqv_type(&left), iterable_eqv_type(&right))
+            && l != r
+        {
+            return Ok(Value::FALSE);
+        }
         // Both walks below run user code (a Proxy FETCH, an element's `eqv`)
         // over the operands, so a shared Array/Hash is compared as a snapshot
         // (ADR-0068 §20).
@@ -1325,6 +1345,28 @@ fn lazy_eqv_type(v: &Value) -> Option<&'static str> {
             Some(if ll.in_list_context() { "List" } else { "Seq" })
         }
         ValueView::Array(_, kind) if kind.is_lazy() => Some("Array"),
+        _ => None,
+    }
+}
+
+/// Which of the core list types `v` is, itemized or not: a `.cache` or `.List`
+/// handle on a Seq is a List. `None` for every other value.
+// Cost: O(1).
+fn iterable_eqv_type(v: &Value) -> Option<&'static str> {
+    use crate::value::SeqView;
+    match v.view() {
+        ValueView::Scalar(inner) => iterable_eqv_type(inner),
+        ValueView::LazyList(ll) => Some(if ll.in_list_context() { "List" } else { "Seq" }),
+        ValueView::Seq(body) => Some(match body.view() {
+            SeqView::List | SeqView::ItemList => "List",
+            SeqView::Seq | SeqView::ItemSeq => "Seq",
+        }),
+        ValueView::Array(_, kind) => Some(if kind.is_real_array() {
+            "Array"
+        } else {
+            "List"
+        }),
+        ValueView::Hash(..) => Some("Hash"),
         _ => None,
     }
 }

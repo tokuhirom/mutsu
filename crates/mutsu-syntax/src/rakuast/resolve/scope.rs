@@ -105,8 +105,10 @@ fn resolve_outside_scopes(
     imported: &dyn Fn(&str) -> bool,
     imported_type: &dyn Fn(&str) -> bool,
 ) -> Option<Item> {
-    if matches!(name, "$_" | "$/" | "$!") {
-        return external("RakuAST::VarDeclaration::Implicit::Special", name);
+    match name {
+        "$_" | "$/" => return external("RakuAST::VarDeclaration::Implicit::Special", name),
+        "$!" => return external("RakuAST::Declaration::External", name),
+        _ => {}
     }
     if let Some(routine) = name.strip_prefix('&') {
         if crate::builtin_functions::is_builtin_function(routine) {

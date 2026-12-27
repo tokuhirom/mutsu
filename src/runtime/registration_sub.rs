@@ -183,6 +183,43 @@ pub(crate) fn note_eval_outer_amp_write(code_var_key: &str) {
     });
 }
 
+thread_local! {
+    /// Per module being loaded, the `&name` keys its `use`r's scopes hold.
+    static MODULE_OUTER_AMP_NAMES: RefCell<Vec<HashSet<String>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// While it lives, a routine the loading unit declares is no redeclaration of
+/// a `my &name` around the `use` (`my &plan; sub f { use Test }`).
+pub(super) struct ModuleOuterAmpNames;
+
+impl ModuleOuterAmpNames {
+    // Cost: O(n), n = names in the env.
+    pub(super) fn enter(env: &crate::env::Env) -> Self {
+        let names = env.visible_user_keys_where(|key| key.starts_with('&'));
+        MODULE_OUTER_AMP_NAMES.with(|stack| stack.borrow_mut().push(names));
+        Self
+    }
+
+    /// Whether `code_var_key` is a name around the innermost loading `use`.
+    // Cost: O(|code_var_key|).
+    fn holds(code_var_key: &str) -> bool {
+        MODULE_OUTER_AMP_NAMES.with(|stack| {
+            stack
+                .borrow()
+                .last()
+                .is_some_and(|names| names.contains(code_var_key))
+        })
+    }
+}
+
+impl Drop for ModuleOuterAmpNames {
+    fn drop(&mut self) {
+        MODULE_OUTER_AMP_NAMES.with(|stack| {
+            stack.borrow_mut().pop();
+        });
+    }
+}
+
 /// Whether `code_var_key` (`&name`) existed before the innermost active EVAL.
 fn is_outer_amp_name(code_var_key: &str) -> bool {
     EVAL_OUTER_AMP_NAMES.with(|stack| {
@@ -912,7 +949,8 @@ impl Interpreter {
             self.env.get("__mutsu_in_eval").map(Value::view),
             Some(ValueView::Bool(true))
         );
-        let shadows_outer_eval_name = is_in_eval && is_outer_amp_name(&code_var_key);
+        let shadows_outer_eval_name = (is_in_eval && is_outer_amp_name(&code_var_key))
+            || ModuleOuterAmpNames::holds(&code_var_key);
         !shadows_outer_eval_name
     }
 
@@ -1273,7 +1311,7 @@ impl Interpreter {
                     .registered_fn_fingerprints
                     .insert(fq_sym, (site_fp, cached));
                 if !crate::qualified::is_global_name(&pkg) {
-                    self.types.mark_my_scoped_package_item(fq);
+                    self.types.mark_my_scoped_routine(fq);
                 }
                 self.note_registration_callable_id(&pkg, name);
                 return Ok(SubRegisterOutcome::Installed {
@@ -1719,7 +1757,8 @@ impl Interpreter {
             self.env.get("__mutsu_in_eval").map(Value::view),
             Some(ValueView::Bool(true))
         );
-        let shadows_outer_eval_name = is_in_eval && is_outer_amp_name(&code_var_key);
+        let shadows_outer_eval_name = (is_in_eval && is_outer_amp_name(&code_var_key))
+            || ModuleOuterAmpNames::holds(&code_var_key);
         // A replayed deferred registration (ADR-21203) runs long after its
         // unit's mainline, in whatever scope first looked the name up: an
         // `&name` visible there is the caller's lexical, never a declaration of
@@ -2177,7 +2216,7 @@ impl Interpreter {
         // other package.
         if !is_our_scoped {
             let fq = self.current_package_qualified(name).to_string();
-            self.types.mark_my_scoped_package_item(fq);
+            self.types.mark_my_scoped_routine(fq);
         }
         self.note_registration_callable_id(&self.current_package(), name);
         if is_method_value_decl {
@@ -2719,9 +2758,9 @@ impl Interpreter {
         // marks `Pkg::f` my-scoped, which would hide the routine from the
         // package stash however the proto was declared — so record the
         // our-visibility up front and let it win. This applies at the root
-        // (GLOBAL) package too, same as `mark_my_scoped_package_item` above.
+        // (GLOBAL) package too, same as `mark_my_scoped_routine` above.
         if is_our {
-            self.types.mark_our_scoped_package_item(key.clone());
+            self.types.mark_our_scoped_routine(key.clone());
         } else {
             // ... and the negative half, for the same reason: a BARE proto keeps
             // the whole multi lexical however its candidates are declared, so
@@ -2731,7 +2770,7 @@ impl Interpreter {
             // neither side -- a plain `sub` marks itself my-scoped, but a
             // candidate that says `our` does not, and the proto said nothing --
             // so the qualified call resolved.
-            self.types.mark_my_scoped_package_item(key.clone());
+            self.types.mark_my_scoped_routine(key.clone());
         }
         // A `proto` declared inside an inner lexical scope SHADOWS an outer
         // routine of the same name instead of redeclaring it: raku gives the

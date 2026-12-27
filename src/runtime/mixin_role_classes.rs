@@ -83,7 +83,7 @@ impl crate::runtime::type_state::TypeState {
 }
 
 impl Interpreter {
-    /// [`TypeState::mixin_role_classes`] of `target`, when it is a mixin around
+    /// [`mixin_role_classes`](crate::runtime::type_state::TypeState::mixin_role_classes) of `target`, when it is a mixin around
     /// a value that is no instance of a class.
     // Cost: O(1) for any other value, else as `mixin_role_classes`.
     pub(crate) fn classes_from_mixed_in_roles(&mut self, target: &Value) -> Vec<Symbol> {

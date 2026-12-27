@@ -85,6 +85,7 @@ impl Interpreter {
         data.env.get_sym(crate::symbol::wk::multi_dispatch_candidates())?;
         let mut fresh: crate::value::SubData = (**data).clone();
         fresh.id = crate::value::next_instance_id();
+        fresh.is_rebuilt = false;
         fresh.routine_cell = fresh.routine_cell.forked();
         Some(Ok(Value::sub_value(crate::gc::Gc::new(fresh))))
     }

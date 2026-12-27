@@ -69,7 +69,7 @@ pub(super) fn mu_subscript_refusal(positional: bool, index: Option<&Value>) -> R
         "X::Multi::NoMatch",
         format!(
             "Cannot resolve caller postcircumfix:<[ ]>((Mu){index}); none of these signatures \
-             match:"
+             matches:"
         ),
     )
 }
@@ -402,7 +402,7 @@ impl Interpreter {
     /// its own `ASSIGN-POS`, `ASSIGN-KEY` or `BIND-KEY`, or a mutable quant hash
     /// indexed by position.
     // Cost: O(1) amortized (a memoized method lookup).
-    fn subscript_store_is_its_own(&mut self, type_name: &str, positional: bool) -> bool {
+    pub(super) fn subscript_store_is_its_own(&mut self, type_name: &str, positional: bool) -> bool {
         let base = type_name.split('[').next().unwrap_or(type_name);
         (positional && MUTABLE_QUANT_HASHES.contains(&base))
             || self.has_user_method(type_name, store_protocol(positional))
@@ -413,7 +413,7 @@ impl Interpreter {
     /// whether it is an instance of that very type; the refusal of a type
     /// whose elements are no place to assign to.
     // Cost: O(p), p = the class's ancestors, plus the construction.
-    fn vivified_container(
+    pub(super) fn vivified_container(
         &mut self,
         type_name: &str,
         positional: bool,
