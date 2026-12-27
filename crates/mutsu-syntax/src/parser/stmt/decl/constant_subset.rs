@@ -244,6 +244,9 @@ pub(in crate::parser::stmt) fn constant_decl(input: &str) -> PResult<'_, Stmt> {
         {
             super::super::simple::register_operator_constant(&name, format!("&{op}"));
         }
+        if constant == crate::ast::ConstantSigil::Term && !anonymous && holds_a_variable(&expr) {
+            super::super::simple::note_run_time_term(&name);
+        }
         let expr = constant_value_at_parse(expr_input, &name, constant, anonymous, expr)?;
         // Track compile-time string constants for operator name resolution
         if let crate::ast::Expr::Literal(v) = &expr {
@@ -309,6 +312,19 @@ pub(in crate::parser::stmt) fn constant_decl(input: &str) -> PResult<'_, Stmt> {
     // A `constant` with no `=`/`:=` initializer is a compile-time error
     // (`constant foo;` → X::Syntax::Missing, what => 'initializer').
     Err(missing_initializer_error(input, rest))
+}
+
+/// Whether the initializer of a constant is a scalar variable, whose container
+/// the constant then is: `constant K = $c`, `constant K = my $ = Int`.
+// Cost: O(1).
+fn holds_a_variable(initializer: &Expr) -> bool {
+    match initializer {
+        Expr::Var(name) => !name.starts_with(['?', '*', '!', '.']),
+        Expr::DoStmt(stmt) => {
+            matches!(&**stmt, Stmt::VarDecl { name, .. } if !name.starts_with(['@', '%', '&']))
+        }
+        _ => false,
+    }
 }
 
 /// Bare (no `my`/`our`) `constant` declaration, as dispatched from the

@@ -212,7 +212,7 @@ pub(super) fn for_stmt_with_mode(input: &str, mode: crate::ast::ForMode) -> PRes
             super::super::simple::register_user_sub(name);
         }
         for name in &sigilless_param_names {
-            super::super::simple::register_user_term_symbol(name);
+            super::super::simple::register_sigilless_variable(name);
         }
         let mut result = block_inner(r);
         super::super::simple::finish_block_anon_states(&mut result);

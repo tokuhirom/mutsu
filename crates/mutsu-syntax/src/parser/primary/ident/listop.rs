@@ -337,6 +337,11 @@ pub fn try_parse_no_paren_invocant_colon_call<'a>(
     if expr_is_colonpair(&first_arg) || colon_starts_colonpair(r_ws) {
         return Ok((rest_after_first_arg, None));
     }
+    // A comma has ended the first argument, in whatever form it is written: the
+    // colon belongs to the listop around this one (`comb sum 1000 R, 2000: 2`).
+    if joins_by_comma(&first_arg) {
+        return Ok((rest_after_first_arg, None));
+    }
     let after_colon = &r_ws[1..];
     let (mut r, _) = ws(after_colon)?;
 
@@ -452,6 +457,18 @@ pub fn colon_starts_colonpair(at_colon: &str) -> bool {
     after_colon.chars().next().is_some_and(|c| {
         c.is_alphabetic() || c == '_' || c == '!' || c == '$' || c == '@' || c == '%' || c == '&'
     })
+}
+
+/// Whether the loosest operator of `expr` is a comma made an infix of its own:
+/// `R,`, `[,]`, `«,»`.
+// Cost: O(|operator|).
+fn joins_by_comma(expr: &Expr) -> bool {
+    match expr {
+        Expr::MetaOp { meta, op, .. } => meta == "R" && op.trim_start_matches('R') == ",",
+        Expr::HyperOp { op, .. } => op == ",",
+        Expr::InfixFunc { name, .. } => name == ",",
+        _ => false,
+    }
 }
 
 /// Is this expression a colonpair (`:a`, `:!d`, `:name(val)`), which the parser

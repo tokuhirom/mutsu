@@ -262,6 +262,15 @@ impl Compiler {
                 }) {
                     return;
                 }
+                // A pointy block with no statement answers Nil.
+                if body.last().is_some_and(Self::declares_pointy_param) {
+                    let mut answering = stmt.clone();
+                    if let Stmt::Given { body, .. } = &mut answering {
+                        body.push(Stmt::Expr(Expr::Literal(crate::ast::Literal::NIL)));
+                    }
+                    self.compile_expr_do_stmt(&answering);
+                    return;
+                }
                 let topic = Self::topic_variable(topic);
                 // The value form of `with %h<a> { ... }`: the condition tagged
                 // the element the topic writes back to.

@@ -200,6 +200,7 @@ fn pointy_topic_bind_inner(pd: &ParamDef) -> Stmt {
         let mut stmts = vec![Stmt::VarDecl {
             marks: crate::ast::var_marks::VarMarks {
                 bound: true,
+                pointy_param: pd.name.starts_with(['@', '%']) && pd.type_constraint.is_none(),
                 pointy_readonly: is_fixed_param(pd),
                 // A sigilless parameter (`given $x -> \ex`) is a term: the body spells
                 // it as a bare word, so, as for `with`/`if` (`simple_pointy_bind`), the

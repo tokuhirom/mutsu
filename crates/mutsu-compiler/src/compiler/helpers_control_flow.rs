@@ -558,17 +558,15 @@ impl Compiler {
         } else {
             source.clone()
         };
+        let mut decl = Self::plain_var_decl(name.clone(), source);
+        if let Stmt::VarDecl { marks, .. } = &mut decl {
+            marks.pointy_param = true;
+        }
         if name.starts_with('&') {
-            let mut decl = Self::plain_var_decl(name.clone(), source);
-            if let Stmt::VarDecl { marks, .. } = &mut decl {
-                marks.pointy_param = true;
-            }
             self.compile_stmt(&decl);
             return;
         }
-        self.compile_stmt(&crate::ast::var_marks::with_bound_mark(
-            Self::plain_var_decl(name.clone(), source),
-        ));
+        self.compile_stmt(&crate::ast::var_marks::with_bound_mark(decl));
     }
 
     /// A `my NAME = EXPR;` declaration with no traits/constraints.

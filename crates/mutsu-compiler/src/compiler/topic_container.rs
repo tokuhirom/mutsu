@@ -108,6 +108,17 @@ impl Compiler {
         (true, name)
     }
 
+    /// Whether `stmt` is the declaration of a pointy block's parameter that
+    /// [`crate::rakuast::pointy_bind`] put at the head of the block.
+    // Cost: O(1).
+    pub(super) fn declares_pointy_param(stmt: &Stmt) -> bool {
+        let first = match stmt {
+            crate::ast::sequence!(group) => group.first(),
+            single => Some(single),
+        };
+        matches!(first, Some(Stmt::VarDecl { marks, .. }) if marks.pointy_param)
+    }
+
     /// A `with`'s once-evaluated condition as the topic of a writable
     /// parameter: the temp's raw content, a container included.
     // Cost: O(1).

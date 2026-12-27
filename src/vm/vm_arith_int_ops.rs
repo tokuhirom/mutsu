@@ -436,6 +436,7 @@ impl Interpreter {
             ValueView::WeakSub(weak) => weak.upgrade(),
             _ => None,
         };
+        let is_code = code.is_some() || matches!(left.view(), ValueView::Routine { .. });
         let (count, right) = self.repeat_count(&left, &right)?;
         if thunk
             && let Some(data) = &code
@@ -457,11 +458,15 @@ impl Interpreter {
         // A counted repetition holds the value, an endless one the container.
         let result = match count {
             // A code object is a value here: only a thunk is called.
-            Some(n) if code.is_some() && !thunk && n <= Self::REPEAT_EAGER_LIMIT as i64 => {
+            Some(n) if is_code && !thunk && n <= Self::REPEAT_EAGER_LIMIT as i64 => {
                 Value::seq_bare_values(vec![left; usize::try_from(n).unwrap_or(0)])
             }
             Some(_) if !thunk => {
                 self.repeat_counted(&left.into_repetition(), &right, count, fresh)?
+            }
+            // In a Slip the code object is an element, which no pull calls.
+            _ if is_code && !thunk => {
+                self.repeat_counted(&Value::slip(vec![left]), &right, count, fresh)?
             }
             _ => self.repeat_counted(&left, &right, count, fresh)?,
         };
