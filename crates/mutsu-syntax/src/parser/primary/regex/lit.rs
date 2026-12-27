@@ -790,6 +790,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
         } = r;
         if let Some(end) = super::trans::trans_half_end(r, close_ch) {
             let from = &r[..end];
+            let from_source = r;
             let r = &r[end + close_ch.len_utf8()..]; // skip close delimiter
             // For paired delimiters, skip optional whitespace and open delimiter of second part
             let r = if is_paired {
@@ -810,8 +811,8 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
             };
             let to = &r[..rend];
             let rest = &r[rend + close_ch.len_utf8()..];
-            refuse_hyphen_range(from)?;
-            refuse_hyphen_range(to)?;
+            refuse_hyphen_range(from, from_source)?;
+            refuse_hyphen_range(to, r)?;
             return Ok((
                 rest,
                 Expr::Transliterate {

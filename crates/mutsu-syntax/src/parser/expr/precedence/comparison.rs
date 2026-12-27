@@ -254,12 +254,12 @@ fn comparison_tail_ops(rest: &str, mut left: Expr, mode: ExprMode) -> PResult<'_
     // core operator's level, which is this one: it is taken here, not at the
     // additive level every other trait-less declared word defaults to.
     {
-        use crate::parser::stmt::simple::{PREC_AND_AND, PREC_STRUCTURAL};
+        use crate::parser::stmt::simple::PREC_CHAINING;
         if let Some(new_rest) = crate::parser::expr::precedence::try_custom_infix_word(
             r,
             &mut left,
-            PREC_AND_AND,
-            PREC_STRUCTURAL,
+            PREC_CHAINING - 1,
+            PREC_CHAINING,
             &|s| structural_comparison_expr_mode(s, mode),
         )? {
             return comparison_tail(new_rest, left, mode);

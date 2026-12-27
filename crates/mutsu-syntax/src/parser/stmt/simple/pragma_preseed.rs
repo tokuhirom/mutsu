@@ -114,9 +114,39 @@ pub fn set_eval_operator_preseed(names: Vec<String>) {
     });
 }
 
-pub fn set_eval_operator_assoc_preseed(assoc: HashMap<String, String>) {
-    EVAL_OPERATOR_ASSOC_PRESEED.with(|preseed| {
-        *preseed.borrow_mut() = assoc;
+/// What the operators declared around an `EVAL` declare about their grouping.
+#[derive(Clone, Default)]
+pub struct CallerOperators {
+    /// The associativity of an infix, by its name (`infix:<xy>`).
+    pub assoc: HashMap<String, String>,
+    /// The `Routine.prec` hash of an operator declared with a precedence trait.
+    pub prec: Vec<(String, crate::op_prec::OpPrec)>,
+}
+
+impl CallerOperators {
+    pub(super) fn is_empty(&self) -> bool {
+        self.assoc.is_empty() && self.prec.is_empty()
+    }
+
+    /// Record the operators in the current scope.
+    // Cost: O(a + p * n), a = associativities, p = precedences, n = built-in
+    // operator count.
+    pub(super) fn register(&self) {
+        for (name, assoc) in &self.assoc {
+            super::register_user_infix_assoc(name, assoc);
+        }
+        for (name, prec) in &self.prec {
+            if let (Some(level), _) = super::module_exports::parser_precedence(Some(prec)) {
+                super::register_op_precedence(name, level);
+            }
+            super::registry::register_op_prec(name, prec.clone());
+        }
+    }
+}
+
+pub fn set_eval_caller_operators(operators: CallerOperators) {
+    EVAL_CALLER_OPERATORS.with(|preseed| {
+        *preseed.borrow_mut() = operators;
     });
 }
 
