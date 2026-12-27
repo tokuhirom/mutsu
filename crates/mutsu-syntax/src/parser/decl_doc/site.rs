@@ -56,9 +56,10 @@ pub(super) fn stmt_ident(stmt: &Stmt) -> Option<(SiteIdent, bool)> {
             has_initializer,
             constant,
             marks,
+            where_constraint,
             ..
         } => {
-            let behind = constant.is_some() || marks.sigilless_decl;
+            let behind = constant.is_some() || marks.sigilless_decl || where_constraint.is_some();
             SiteIdent::Variable {
                 initialized: *has_initializer && !behind,
                 behind,
@@ -90,7 +91,7 @@ pub(super) fn stmt_ident(stmt: &Stmt) -> Option<(SiteIdent, bool)> {
 }
 
 /// Whether `node` is a variable declaration kept in its RakuAST shape
-/// (`my \x = 1`, `my ($a, $b) = ...`, `my $x will begin {...}`, ...): a
+/// (`my \x = 1`, `my $x will begin {...}`, ...): a
 /// declarand a trailing `#=` documents, as a `Stmt::VarDecl` is.
 // Cost: O(1).
 fn declares_variable(node: &ParsedStmt) -> bool {
@@ -103,7 +104,6 @@ fn declares_variable(node: &ParsedStmt) -> bool {
             | ParsedStmt::DeclCompound { .. }
             | ParsedStmt::SigillessDecl(_)
             | ParsedStmt::CommaDecls(_)
-            | ParsedStmt::SignatureDecl(_)
             | ParsedStmt::SignatureBind { .. }
             | ParsedStmt::MethodAssignDecl(_)
     )

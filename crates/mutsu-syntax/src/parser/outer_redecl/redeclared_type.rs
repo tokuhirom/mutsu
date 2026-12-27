@@ -175,6 +175,7 @@ impl Ctx {
     // statements.
     pub(super) fn check_redeclared_type(&mut self, stmt: &Stmt) {
         self.note_own_package(stmt);
+        self.check_redeclared_package(stmt);
         let (name, kind, lexical, stub, site) = match stmt {
             Stmt::ClassDecl {
                 name,
@@ -287,6 +288,9 @@ impl Ctx {
             let term = scope.symbols.contains_key(format!("\\{name}").as_str());
             install(&mut scope.types, name.to_string(), now) || term
         });
+        if self.has_package(name) {
+            self.refuse_term_and_type(name);
+        }
         if taken && self.found.is_none() {
             let at = from.map(|from| from + name.len() as u32 + 1);
             self.found = Some(ScopeDiagnostic::RedeclaredSymbol(
@@ -309,6 +313,86 @@ impl Ctx {
         scope
             .and_then(|scope| scope.types.get(name))
             .is_some_and(|declared| types || matches!(declared.kind, Kind::EnumValue | Kind::Label))
+    }
+
+    /// The innermost scope, but for the header of a `loop`.
+    // Cost: O(1).
+    fn own_scope(&self) -> Option<&super::Scope> {
+        let mut scopes = self.scopes.iter().rev();
+        scopes.find(|s| s.kind != super::ScopeKind::Header)
+    }
+
+    /// Whether the innermost scope has the package `name`: one that is no
+    /// type, or that a qualified name is in.
+    // Cost: O(1) expected.
+    pub(super) fn has_package(&self, name: &str) -> bool {
+        self.own_scope().is_some_and(|s| s.packages.contains(name))
+    }
+
+    /// Checks the package `stmt` declares that is no type, or that the
+    /// qualified name of its type is in, against the terms and the types of
+    /// that name, and records it.
+    // Cost: O(l), l = length of its name.
+    fn check_redeclared_package(&mut self, stmt: &Stmt) {
+        let (name, plain, lexical) = match stmt {
+            // What follows it is in a scope of its own.
+            Stmt::Package { is_unit: true, .. } => {
+                if let Some(scope) = self.scopes.last_mut() {
+                    scope.after_unit_package = true;
+                    scope.first_statement = None;
+                }
+                return;
+            }
+            Stmt::Package {
+                name, kind, is_my, ..
+            } => (name, *kind == PackageKind::Package, *is_my),
+            Stmt::ClassDecl {
+                name,
+                name_expr: None,
+                marks,
+                ..
+            }
+            | Stmt::RoleDecl { name, marks, .. }
+                if !marks.anon =>
+            {
+                (name, false, true)
+            }
+            Stmt::EnumDecl { name, .. } | Stmt::SubsetDecl { name, .. } => (name, false, true),
+            _ => return,
+        };
+        let written = name.as_str().trim_start_matches("::");
+        let (head, qualified) = match written.split_once("::") {
+            Some((head, _)) => (head, true),
+            None if plain => (written, false),
+            None => return,
+        };
+        if self.repeats_declaration
+            || head.is_empty()
+            || head.starts_with("__")
+            || crate::ast::core_named_type::is_core_type_name(head)
+        {
+            return;
+        }
+        let term = format!("\\{head}");
+        let refused = self.own_scope().is_some_and(|scope| {
+            let shared = scope.constant_terms.contains(head)
+                || scope.symbols.get(term.as_str()) == Some(&super::redeclared::Declared::Implied);
+            self.has_lexical_term(head) && !(qualified && shared)
+        });
+        if refused {
+            self.refuse_term_and_type(head);
+        }
+        let types = &self.package_types;
+        let full = qualify(&types.package, written);
+        let is_type = plain && !lexical && types.installed.get(&full).is_some_and(|t| !t.stub);
+        if is_type && self.found.is_none() {
+            let found = ScopeDiagnostic::RedeclaredSymbol(without_marks(&full), self.line, None);
+            self.found = Some(found);
+        }
+        let mut scopes = self.scopes.iter_mut().rev();
+        if let Some(scope) = scopes.find(|s| s.kind != super::ScopeKind::Header) {
+            scope.packages.insert(head.to_string());
+        }
     }
 
     /// Whether the innermost scope declares the term `name`, which is no
@@ -345,10 +429,7 @@ impl Ctx {
         if self.found.is_some() {
             return;
         }
-        let (line, at) = match self.scopes.len() {
-            1 => (1, Some(0)),
-            _ => (self.line, None),
-        };
+        let (line, at) = self.scope_start();
         self.found = Some(ScopeDiagnostic::RedeclaredSymbol(
             name.to_string(),
             line,
@@ -374,7 +455,10 @@ impl Ctx {
         let mut constant = None;
         for (value, _) in variants.iter().filter(|(v, _)| !v.starts_with("__")) {
             let earlier = scope.types.get(value);
-            if !seen.insert(value) || earlier.is_some_and(|t| t.site == 0 || t.site != site) {
+            if !seen.insert(value)
+                || earlier.is_some_and(|t| t.site == 0 || t.site != site)
+                || scope.packages.contains(value)
+            {
                 taken.push(value);
             }
             let labels = earlier.is_some_and(|t| t.kind == Kind::Label);
