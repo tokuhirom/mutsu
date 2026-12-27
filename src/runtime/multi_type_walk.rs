@@ -317,8 +317,13 @@ impl Interpreter {
                     slot_unreached = true;
                     slot_nominal = Some(self.declared_positional_nominal(pd, owner.package));
                     slot_declared = slot_nominal;
-                } else if !pd.name.starts_with('&') {
-                    total += 1000;
+                } else {
+                    // The candidate cannot bind the call, but its declared
+                    // types still place the others (`assign_tiers`).
+                    slot_declared = Some(self.declared_positional_nominal(pd, owner.package));
+                    if !pd.name.starts_with('&') {
+                        total += 1000;
+                    }
                 }
                 continue;
             };

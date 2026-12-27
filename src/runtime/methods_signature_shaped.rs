@@ -53,6 +53,60 @@ impl Interpreter {
         Some((base, args))
     }
 
+    /// The built-in part of a `.*`/`.+` call whose user levels answered `out`:
+    /// each built-in class of the MRO that has the method answers after them
+    /// (`Mu.gist` after a class's own). As for a mixin, the first is the
+    /// value's and the ones above it ask the invocant again.
+    // Cost: O(m) row probes, m = MRO length, plus the calls.
+    fn run_builtin_mro_levels(
+        &mut self,
+        class_name: &str,
+        method: &str,
+        args: &[Value],
+        invocant: &Value,
+        out: &mut Vec<Value>,
+    ) -> Result<(), RuntimeError> {
+        let mro = self.types.class_mro(class_name);
+        let levels = mro
+            .iter()
+            .filter(|class| crate::builtins::builtin_type_methods::builtin_level_declares(class.as_str(), method))
+            .count();
+        for level in 0..levels {
+            out.push(if level == 0 {
+                self.run_core_type_builtin(invocant.clone(), method, args.to_vec())?
+            } else {
+                self.call_method_with_values(invocant.clone(), method, args.to_vec())?
+            });
+        }
+        Ok(())
+    }
+
+    /// Answers one level of a `.*`/`.+` call on `invocant`, an object of
+    /// `receiver_class`: its method's result, or the error of a level that
+    /// cannot dispatch the call. A `.wrap` around the dispatcher runs for the
+    /// latter too, and so does the built-in candidate the class inherits.
+    // Cost: as `run_method_of_mro_level` or `user_multi_no_match`.
+    pub(super) fn run_mro_level(
+        &mut self,
+        receiver_class: &str,
+        level: super::resolution_method::MroLevel,
+        method: &str,
+        attrs: crate::value::AttrMap,
+        args: Vec<Value>,
+        invocant: Value,
+    ) -> Result<(Value, crate::value::AttrMap), RuntimeError> {
+        use super::resolution_method::MroLevel;
+        match level {
+            MroLevel::Runs(owner, def) => {
+                self.run_method_of_mro_level(receiver_class, (owner, *def), method, attrs, args, invocant)
+            }
+            MroLevel::Unmatched(class) => self
+                .user_multi_no_match(class.as_str(), method, args, invocant, None)
+                .map(|result| (result, attrs)),
+            MroLevel::Ambiguous(error) => Err(*error),
+        }
+    }
+
     /// Runs `def`, the method the class `owner` contributes to a `.*`/`.+` call
     /// on an object of `receiver_class`. `callsame` and its kin inside it go on
     /// to the classes behind `owner`, as they do in a plain call that reached
@@ -72,10 +126,21 @@ impl Interpreter {
         } else {
             receiver_class
         };
-        if def.is_multi
-            && let Some(result) =
+        // The wrappers around it run for `.*`/`.+` too, then its own proto.
+        let around = match self.check_method_wrap_chain(
+            deferral_class,
+            owner,
+            method,
+            crate::runtime::MethodDefRef::Borrowed(&def),
+            &invocant,
+            &args,
+        ) {
+            None if def.is_multi => {
                 self.run_proto_from_class(&invocant, deferral_class, method, &args)
-        {
+            }
+            wrapped => wrapped,
+        };
+        if let Some(result) = around {
             let attrs = match invocant.view() {
                 ValueView::Instance { attributes, .. } => attributes.to_map(),
                 _ => attrs,
@@ -176,12 +241,11 @@ impl Interpreter {
                 }
             }
 
-            let (candidates, any_failed) =
-                self.resolve_methods_per_mro_level(class_name.as_str(), method, &args)?;
-            if !candidates.is_empty() {
+            let levels = self.resolve_methods_per_mro_level(class_name.as_str(), method, &args, &target)?;
+            if !levels.is_empty() {
                 let mut attrs = attributes.to_map();
-                let mut out = Vec::with_capacity(candidates.len());
-                for (resolved_owner, method_def) in candidates {
+                let mut out = Vec::with_capacity(levels.len());
+                for level in levels {
                     // Build an invocant with the latest attributes so that
                     // `$.attr` accessor reads inside the method body see
                     // values updated by preceding calls in the MRO chain.
@@ -191,24 +255,13 @@ impl Interpreter {
                         attrs.clone(),
                         target_id,
                     );
-                    let (result, updated) = self.run_method_of_mro_level(
-                        class_name.as_str(),
-                        (resolved_owner, method_def),
-                        method,
-                        attrs,
-                        args.clone(),
-                        invocant,
-                    )?;
+                    let (result, updated) =
+                        self.run_mro_level(class_name.as_str(), level, method, attrs, args.clone(), invocant)?;
                     attrs = updated;
                     out.push(result);
                 }
                 attributes.commit_attrs(attrs);
-                // Every already-resolved level ran (side effects included,
-                // matching Rakudo); only now report the level(s) that
-                // couldn't resolve a matching candidate for these args.
-                if any_failed {
-                    return Err(self.user_method_no_match(&target, class_name.as_str(), method, &args));
-                }
+                self.run_builtin_mro_levels(class_name.as_str(), method, &args, &target, &mut out)?;
                 return Ok(out);
             }
             // If the method is defined but no multi candidate matched,
@@ -248,24 +301,16 @@ impl Interpreter {
         {
             let class_name = name.resolve();
             if self.types.registry().classes.contains_key(class_name.as_str()) {
-                let (candidates, any_failed) =
-                    self.resolve_methods_per_mro_level(&class_name, method, &args)?;
-                if !candidates.is_empty() {
-                    let mut out = Vec::with_capacity(candidates.len());
-                    for (resolved_owner, method_def) in candidates {
-                        let (result, _updated) = self.run_method_of_mro_level(
-                            &class_name,
-                            (resolved_owner, method_def),
-                            method,
-                            crate::value::AttrMap::default(),
-                            args.clone(),
-                            target.clone(),
-                        )?;
+                let levels = self.resolve_methods_per_mro_level(&class_name, method, &args, &target)?;
+                if !levels.is_empty() {
+                    let mut out = Vec::with_capacity(levels.len());
+                    for level in levels {
+                        let attrs = crate::value::AttrMap::default();
+                        let (result, _) =
+                            self.run_mro_level(&class_name, level, method, attrs, args.clone(), target.clone())?;
                         out.push(result);
                     }
-                    if any_failed {
-                        return Err(self.user_method_no_match(&target, &class_name, method, &args));
-                    }
+                    self.run_builtin_mro_levels(&class_name, method, &args, &target, &mut out)?;
                     return Ok(out);
                 }
                 // Method is defined somewhere in the MRO but no multi candidate

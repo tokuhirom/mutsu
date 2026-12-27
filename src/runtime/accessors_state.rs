@@ -1605,40 +1605,21 @@ impl Interpreter {
             });
             let takes = !def.is_multi
                 || is_winner
-                || self.types.deferral_match_runs_predicate(def)
-                || self.method_args_match_for_invocant(
-                    receiver_class,
-                    def,
-                    args,
-                    role_bindings.as_ref(),
-                    Some(invocant),
-                )?;
+                || self.method_joins_chain(receiver_class, def, args, role_bindings.as_ref(), invocant)?;
             if takes {
                 called.get_or_insert((owner, def.is_multi));
             }
             matched.push(takes);
         }
-        let defaults: Vec<usize> = (0..matched.len())
-            .filter(|&i| matched[i] && expansion[i].1.is_default)
-            .collect();
+        let yielding = self.yielding_methods(Symbol::intern(method_name), &expansion, &matched)?;
         let mut unmatched: Vec<Symbol> = Vec::new();
         let mut all_candidates = Vec::with_capacity(expansion.len());
         // A class below the one that answered had its turn before the call.
         let mut below = true;
-        for ((owner, def), takes) in expansion.iter().zip(&matched) {
-            // A candidate that ties with an `is default` one of its class is
-            // out of the chain (`yields_to_default` is the same for subs).
+        for (((owner, def), takes), yields) in expansion.iter().zip(&matched).zip(yielding) {
+            // Another candidate of its dispatcher stands before it.
             use super::resolution_method_rank::method_rank_params;
-            if !def.is_default
-                && defaults.iter().any(|&i| {
-                    let (at, default) = &expansion[i];
-                    at == owner
-                        && self.tie_without_conditions(
-                            &method_rank_params(def),
-                            &method_rank_params(default),
-                        )
-                })
-            {
+            if yields {
                 continue;
             }
             // So is one that ties with the candidate its `is item` picks.
@@ -1647,6 +1628,7 @@ impl Interpreter {
                 *takes
                     && at == owner
                     && !def.is_default
+                    && !other.is_default
                     && self.item_traits_pick(&one, &two, args)
                     && self.tie_without_conditions(&one, &two)
             });
