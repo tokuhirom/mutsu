@@ -6714,6 +6714,8 @@ impl CompiledDeclExpr {
                 | OpCode::MakePair
                 | OpCode::ReadonlyParamCell
                 | OpCode::ReadonlyParamLocal(_) => false,
+                // `[1, $x]` and `{ a => $x }` of values on the stack.
+                OpCode::MakeRealArray(_) | OpCode::MakeHash(_) => true,
                 op => crate::light_closure_shape::LightClosureShape::op_is_pure(op),
             })
     }
@@ -18673,7 +18675,15 @@ impl FastParamCheck {
     /// take that bind is decided per call
     /// (`Interpreter::positional_light_aggregate_args_admitted`).
     pub fn light_aggregate_sigil(pd: &ParamDef) -> Option<char> {
-        Self::plain_aggregate_sigil(pd).filter(|_| pd.no_traits())
+        Self::plain_aggregate_sigil(pd).filter(|_| pd.no_traits() && pd.default.is_none())
+    }
+
+    /// The sigil of a positional `@x = ...` / `%x = ...`, plain in every other
+    /// respect (as [`Self::light_aggregate_sigil`]). A given argument binds as
+    /// for a plain one; an omitted one takes the prologue's default.
+    // Cost: O(1).
+    pub fn defaulted_aggregate_sigil(pd: &ParamDef) -> Option<char> {
+        Self::plain_aggregate_sigil(pd).filter(|_| pd.no_traits() && pd.default.is_some())
     }
 
     /// Is `pd` a positional `@x is copy`, plain in every other respect (as
@@ -18682,11 +18692,12 @@ impl FastParamCheck {
     pub fn is_copied_array(pd: &ParamDef) -> bool {
         matches!(pd.traits.as_slice(), [t] if t == "copy")
             && pd.trait_args.is_empty()
+            && pd.default.is_none()
             && Self::plain_aggregate_sigil(pd) == Some('@')
     }
 
     /// The sigil of a positional aggregate parameter that is plain but for
-    /// its traits.
+    /// its traits and its default.
     // Cost: O(1).
     fn plain_aggregate_sigil(pd: &ParamDef) -> Option<char> {
         let mut chars = pd.name.chars();
@@ -18699,7 +18710,6 @@ impl FastParamCheck {
             && !pd.sigilless
             && !pd.is_invocant
             && !pd.optional_marker
-            && pd.default.is_none()
             && pd.type_constraint.is_none()
             && pd.type_capture.is_none()
             && pd.where_constraint.is_none()
@@ -19786,7 +19796,11 @@ impl CompiledFunction {
             .iter()
             .take(64)
             .enumerate()
-            .filter(|(_, pd)| FastParamCheck::light_aggregate_sigil(pd).is_some())
+            .filter(|(_, pd)| {
+                FastParamCheck::light_aggregate_sigil(pd)
+                    .or_else(|| FastParamCheck::defaulted_aggregate_sigil(pd))
+                    .is_some()
+            })
             .fold(0, |mask, (i, _)| mask | (1u64 << i));
         // A trailing slurpy is bound as the aggregate parameter it is once the
         // surplus arguments are packed (`pack_light_slurpies`), which needs
