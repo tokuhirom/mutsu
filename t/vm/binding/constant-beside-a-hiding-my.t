@@ -3,7 +3,7 @@ use Test;
 # A sub reads the constant of the scope it is declared in, also while a block
 # that calls it has a variable of the same name.
 
-plan 15;
+plan 18;
 
 constant $x = 5;
 { my $x = 1; is read-x(), 5, 'a scalar constant'; is $x, 1, 'the variable of the block' }
@@ -55,3 +55,8 @@ sub hides-w { my $w = 1; $w = 2; $w }
 is hides-w(), 2, 'a variable that hides the constant can be written';
 dies-ok { write-w() }, 'the constant cannot';
 dies-ok { my $w = 1; write-w() }, 'nor from where it is hidden';
+
+# A program that ends in a constant answers its value.
+is EVAL('constant $m = 4;'), 4, 'an EVAL that ends in a scalar constant';
+is EVAL('constant m = 5; constant $m = 4;'), 4, 'beside a constant without a sigil';
+is EVAL('constant $m = 5; constant m = 4;'), 4, 'and the other way round';
