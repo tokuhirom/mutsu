@@ -601,7 +601,7 @@ impl Interpreter {
                     // Deref a `ContainerRef` cell (a `:=`-bound hash) so the key
                     // order is captured from the inner Hash (Stage 1).
                     match self
-                        .get_env_with_main_alias(source)
+                        .loop_source_aggregate(code, source)
                         .as_ref()
                         .map(|v| v.deref_container())
                         .as_ref()

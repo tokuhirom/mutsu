@@ -1,4 +1,5 @@
 use super::multi_rank::{self, MultiRank, prune_to_maximal};
+use super::type_state::TypeState;
 use super::*;
 use std::cmp::Ordering;
 
@@ -255,8 +256,8 @@ impl Interpreter {
     // Cost: O(p + a), p = parameters, a = arguments.
     pub(crate) fn native_params_admit(&self, def: &MethodDef, args: &[Value]) -> bool {
         !def.is_multi
-            || !has_native_positional_param(def)
-            || native_positional_params(def, args).all(|(position, constraint, is_rw)| {
+            || !has_native_positional_param(&self.types, def)
+            || native_positional_params(&self.types, def, args).all(|(position, constraint, is_rw)| {
                 self.native_source_type(args, Some(position)).is_none()
                     || (self.native_arg_fits(constraint, args, Some(position), &CallSite::none())
                         && !(is_rw && self.arg_is_native_value(position)))
@@ -268,7 +269,7 @@ impl Interpreter {
     /// such parameter.
     // Cost: O(p + a), p = parameters, a = arguments.
     fn native_params_get_native_args(&self, def: &MethodDef, args: &[Value]) -> bool {
-        native_positional_params(def, args).all(|(position, constraint, _)| {
+        native_positional_params(&self.types, def, args).all(|(position, constraint, _)| {
             self.native_arg_fits(constraint, args, Some(position), &CallSite::none())
         })
     }
@@ -313,7 +314,7 @@ impl Interpreter {
         // is the narrower one then.
         if all_matches
             .iter()
-            .any(|(_, def)| has_native_positional_param(def))
+            .any(|(_, def)| has_native_positional_param(&self.types, def))
         {
             let fits: Vec<bool> = all_matches
                 .iter()
@@ -555,6 +556,7 @@ pub(crate) fn builtin_declares_method(owner: &str, method: &str) -> bool {
 /// the argument's position, the parameter's type and whether it is `is rw`.
 // Cost: O(p + a), p = parameters, a = arguments.
 fn native_positional_params<'a>(
+    types: &'a TypeState,
     def: &'a MethodDef,
     args: &'a [Value],
 ) -> impl Iterator<Item = (usize, &'a str, bool)> {
@@ -565,7 +567,7 @@ fn native_positional_params<'a>(
         .zip(positions)
         .filter_map(|(p, position)| {
             let constraint = p.type_constraint.as_deref()?;
-            crate::native_types::native_family(crate::type_smiley::strip_type_smiley(constraint))?;
+            names_native_type(types, constraint).then_some(())?;
             Some((position, constraint, p.traits.iter().any(|t| t == "rw")))
         })
 }
@@ -573,15 +575,22 @@ fn native_positional_params<'a>(
 /// Whether `def` declares a positional parameter of a native type
 /// (`int`, `uint32`, `num`, `str`, ...).
 // Cost: O(p), p = parameters of the candidate.
-pub(crate) fn has_native_positional_param(def: &MethodDef) -> bool {
+pub(crate) fn has_native_positional_param(types: &TypeState, def: &MethodDef) -> bool {
     def.param_defs.iter().any(|p| {
         !p.is_invocant
             && !p.named
-            && p.type_constraint.as_deref().is_some_and(|tc| {
-                let base = crate::type_smiley::strip_type_smiley(tc);
-                crate::native_types::native_family(base).is_some()
-            })
+            && p.type_constraint
+                .as_deref()
+                .is_some_and(|tc| names_native_type(types, tc))
     })
+}
+
+/// Whether the parameter type `tc` is a native one, and not a type of the
+/// program's own of that name (`subset int8 of Int where ...`).
+// Cost: O(n), n = length of `tc`; for a native name two table lookups more.
+fn names_native_type(types: &TypeState, tc: &str) -> bool {
+    crate::native_types::native_family(crate::type_smiley::strip_type_smiley(tc)).is_some()
+        && !types.constraint_may_run_where(tc)
 }
 
 /// The declaration order of match `index` (the MRO-ordered match list),

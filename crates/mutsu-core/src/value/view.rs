@@ -221,9 +221,14 @@ impl Value {
     /// element containers: a `Map`, a bare-valued hash (#19839).
     // Cost: O(1).
     pub fn seq_list_gen_bare_values(list: crate::value::ListGen) -> Self {
-        Value::Seq(SeqBody::deferred_bare_values(SeqSource::Pure(
-            crate::value::PureCursor::List(list),
-        )))
+        Self::seq_deferred_bare_values(SeqSource::Pure(crate::value::PureCursor::List(list)))
+    }
+
+    /// [`Value::seq_deferred`] over a source that produces values, not
+    /// containers: the pieces of a string.
+    // Cost: O(1).
+    pub fn seq_deferred_bare_values(source: SeqSource) -> Self {
+        Value::Seq(SeqBody::deferred_bare_values(source))
     }
 
     pub fn seq_list_gen(list: crate::value::ListGen, element_containers: bool) -> Self {

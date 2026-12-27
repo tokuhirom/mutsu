@@ -326,13 +326,16 @@ impl Interpreter {
         // No `name\0...` storage key was ever interned: no lexical type of
         // this spelling exists anywhere, so the walk below could only miss
         // (or find an ordinary package's own binding, which answers `None`).
-        if !crate::symbol::may_have_lexical_storage(head) || crate::qualified::is_qualified(head) {
+        // An import of a type spelled like a core one is the exception: it is
+        // what the importing scope reads (#24712).
+        let imported_core = self.types.imported_core_type_names.contains(&head)
+            || self.types.own_native_type_names.contains(&head);
+        if !(imported_core || crate::symbol::may_have_lexical_storage(head))
+            || crate::qualified::is_qualified(head)
+        {
             return None;
         }
         let name = head.as_str();
-        // An import of a type spelled like a core one is the exception: it is
-        // what the importing scope reads (#24712).
-        let imported_core = self.types.imported_core_type_names.contains(&head);
         if name.is_empty()
             || (!imported_core && crate::builtin_types::catalog::builtin_type_info(name).is_some())
         {
@@ -364,11 +367,8 @@ impl Interpreter {
         // A declaration binds its type-only key before its own header
         // resolves (`my class DateTime is DateTime`): until the type is
         // registered the spelling still names the outer one.
-        (text.len() > name.len()
-            && text.starts_with(name)
-            && text.as_bytes()[name.len()] == 0
-            && self.has_type_direct(text))
-        .then_some(storage)
+        (is_own_type_spelled(text, name, imported_core) && self.has_type_direct(text))
+            .then_some(storage)
     }
 }
 
@@ -388,11 +388,7 @@ impl Interpreter {
         let ValueView::Package(storage) = bound.view() else {
             return;
         };
-        if storage
-            .as_str()
-            .strip_prefix(key)
-            .is_some_and(|rest| rest.starts_with('\u{0}'))
-        {
+        if is_own_type_spelled(storage.as_str(), key, true) {
             crate::runtime::cow_table_mut(&mut self.types.imported_core_type_names)
                 .insert(Symbol::intern(key));
         }
@@ -400,11 +396,20 @@ impl Interpreter {
 }
 
 impl crate::runtime::type_state::TypeState {
-    /// Whether an import bound the core type name `name` to another type.
-    // Cost: O(1); one load when no import did.
-    pub(crate) fn core_type_name_is_imported(&self, name: &str) -> bool {
-        !self.imported_core_type_names.is_empty()
-            && Symbol::lookup(name).is_some_and(|sym| self.imported_core_type_names.contains(&sym))
+    /// Whether the type text `constraint` is a core type's name that means
+    /// another type: one an import bound to a type of its own, or one spelled
+    /// `int8:_`, which the compiler writes for the program's own `int8`.
+    // Cost: O(1), at most two set probes; two loads when no type took over a
+    // core name.
+    pub(crate) fn core_type_name_is_imported(&self, constraint: &str) -> bool {
+        if self.imported_core_type_names.is_empty() && self.own_native_type_names.is_empty() {
+            return false;
+        }
+        let (name, smiley) = crate::runtime::types::strip_type_smiley(constraint);
+        Symbol::lookup(name).is_some_and(|sym| {
+            self.imported_core_type_names.contains(&sym)
+                || (smiley == Some(":_") && self.own_native_type_names.contains(&sym))
+        })
     }
 
     /// Note the type stored as `storage` when a lexical package declares it
@@ -460,4 +465,19 @@ impl crate::runtime::type_state::TypeState {
             self.registry_mut().class_decl_packages.remove(storage);
         }
     }
+}
+
+/// Whether the registered type `storage` is a declaration of the short name
+/// `name` other than the core type: `int8\0<id>` or, with `packaged`, a
+/// module's own (`NW::int8`).
+// Cost: O(n), n = length of `storage`.
+fn is_own_type_spelled(storage: &str, name: &str, packaged: bool) -> bool {
+    let (path, lexical) = match storage.split_once('\u{0}') {
+        Some((path, _)) => (path, true),
+        None => (storage, false),
+    };
+    if path == name {
+        return lexical;
+    }
+    packaged && crate::qualified::ends_with_segments(path, name)
 }

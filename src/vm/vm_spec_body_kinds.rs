@@ -112,6 +112,10 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::ReduceSlip { .. }
         | SOp::HyperScalar(_)
         | SOp::Concat
+        | SOp::ListRepeat { .. }
+        | SOp::OwnPush { .. }
+        | SOp::OwnElemStore(_)
+        | SOp::MetaSeed(_)
         | SOp::ImportWord { .. }
         | SOp::IndexRecv(_)
         | SOp::Itemize
@@ -254,6 +258,10 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::ReduceSlip { .. }
             | SOp::HyperScalar(_)
             | SOp::Concat
+            | SOp::ListRepeat { .. }
+            | SOp::OwnPush { .. }
+            | SOp::OwnElemStore(_)
+            | SOp::MetaSeed(_)
             | SOp::HashRowStore(_)
             | SOp::AttrElemStore(_)
             | SOp::AttrHashStore(_)

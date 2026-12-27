@@ -7,7 +7,7 @@ use Test;
 plan 13;
 
 throws-like { Nil.Str(1) }, X::Multi::NoMatch,
-    message => /^ 'Cannot resolve caller Str(Nil:U: Int:D); none of these signatures matches:' /,
+    message => /^ 'Cannot resolve caller Str(Nil:U: Int:D); none of these signatures match:' /,
     'Str with a positional fails the multi dispatch';
 ok (try { Nil.Str(1) } // $!.message).contains('(Nil $:: *%_ --> "")'),
     "... listing Nil's own candidate";

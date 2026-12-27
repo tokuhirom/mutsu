@@ -1,6 +1,6 @@
 //! Backtrace frames that live beside the routine stack instead of on it.
 //!
-//! Two kinds of Raku frame have no `RoutineFrame` of their own in mutsu, and
+//! Three kinds of Raku frame have no `RoutineFrame` of their own in mutsu, and
 //! are recorded here, then spliced into a backtrace when one is rendered:
 //!
 //! - **An `EVAL`.** An `EVAL`'d string is a compilation unit of its own
@@ -19,6 +19,8 @@
 //!   taken. A full `RoutineFrame` push per execution cost a hot `do` loop ~7%
 //!   on a release build, so the block leaves only this record: a few words
 //!   pushed and popped, and no frame for anything else to see.
+//! - **The block of a `.map`, `.grep` or `.first`** whose body runs in place,
+//!   without a call per element. One record stands for the whole loop.
 //!
 //! The records are ordered by the routine-stack depth they were made at
 //! (each is popped before the stack shrinks below it), innermost last, so a
@@ -118,8 +120,9 @@ impl SideFrames {
         self.push(depth, frame, true)
     }
 
-    /// Enter a source `do` block that starts at `line` of `file`, while the
-    /// routine stack is `depth` deep. Returns the count to [`Self::leave`] to.
+    /// Enter a source `do` block, or a loop over the block of a list method,
+    /// that starts at `line` of `file`, while the routine stack is `depth`
+    /// deep. Returns the count to [`Self::leave`] to.
     // Cost: O(1) amortized.
     pub(crate) fn enter_block(
         &mut self,
@@ -128,7 +131,10 @@ impl SideFrames {
         line: Option<u32>,
         file: Option<Symbol>,
     ) -> usize {
-        let frame = side_frame(package, crate::sym!(""), line, file, None, true);
+        let frame = RoutineFrame {
+            display: FrameDisplay::Block,
+            ..side_frame(package, crate::sym!(""), line, file, None, true)
+        };
         self.push(depth, frame, false)
     }
 

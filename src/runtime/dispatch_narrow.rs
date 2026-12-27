@@ -275,7 +275,7 @@ impl crate::runtime::type_state::TypeState {
             || pd
                 .type_constraint
                 .as_deref()
-                .is_some_and(|tc| self.constraint_is_user_subset(tc))
+                .is_some_and(|tc| self.constraint_may_run_where(tc))
     }
 
     /// Whether matching arguments against `params` runs no user code, so the
@@ -288,7 +288,7 @@ impl crate::runtime::type_state::TypeState {
                 && pd.sub_signature.is_none()
                 && pd.default.is_none()
                 && pd.type_constraint.as_deref().is_none_or(|tc| {
-                    !tc.contains('(') && !self.constraint_is_user_subset(tc)
+                    !tc.contains('(') && !self.constraint_may_run_where(tc)
                 })
         })
     }
@@ -300,6 +300,15 @@ impl crate::runtime::type_state::TypeState {
     pub(crate) fn constraint_is_user_subset(&self, tc: &str) -> bool {
         let (base, _smiley) = crate::runtime::types::strip_type_smiley(tc);
         !base.contains(['[', '(', ' ']) && self.registry().subsets.contains_key(base)
+    }
+
+    /// Whether checking the parameter type constraint `tc` may run a subset's
+    /// `where`: a user subset, or a core type's name that an import bound to a
+    /// type of the module's, which is registered under its own key.
+    // Cost: O(1), two table lookups.
+    pub(crate) fn constraint_may_run_where(&self, tc: &str) -> bool {
+        self.constraint_is_user_subset(tc)
+            || self.core_type_name_is_imported(tc)
     }
 
     /// The declared nominal type an argument in `pd`'s slot must conform to,
@@ -324,6 +333,9 @@ impl crate::runtime::type_state::TypeState {
         // A `::`-qualified refinement (an enum value, `Foo::Bar`) is matched by
         // identity rather than by a nominal type.
         if base.contains(':') {
+            return None;
+        }
+        if self.core_type_name_is_imported(tc) {
             return None;
         }
         let mut root = base.split(['[', ' ']).next().unwrap_or(base).to_string();
@@ -353,6 +365,11 @@ impl crate::runtime::type_state::TypeState {
         }
         if self.registry().subsets.contains_key(&root) {
             // Still a subset after the walk: a cycle, or deeper than the bound.
+            return None;
+        }
+        // An import bound the core name to the module's own type, whose base
+        // its own key holds.
+        if self.core_type_name_is_imported(&root) {
             return None;
         }
         // Core's `UInt` is `subset UInt of Int where * >= 0`, modelled as a

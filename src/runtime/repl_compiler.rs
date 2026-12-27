@@ -40,7 +40,7 @@ mod ctx;
 /// Class name of the Raku-visible handle on an [`EvalContext`] (rakudo's
 /// `nqp::ctx` answers a `BOOTContext` too).
 const CONTEXT_CLASS: &str = "BOOTContext";
-/// The file the `Perl6::Compiler` and `REPL` classes' code reports, and the
+/// The file the `Raku::Compiler` and `REPL` classes' code reports, and the
 /// compilation unit it belongs to: rakudo's own, where those classes live.
 const REPL_SETTING_FILE: &str = "SETTING::src/core.c/REPL.rakumod";
 /// Attribute carrying the side-table index. Hidden by the `__mutsu_` prefix.
@@ -119,9 +119,9 @@ pub(crate) struct ReplCompilerState {
 impl Interpreter {
 
 
-    /// Register the `Perl6::Compiler` and `REPL` classes, once.
+    /// Register the `Raku::Compiler` and `REPL` classes, once.
     pub(crate) fn ensure_repl_compiler_prelude(&mut self) -> Result<(), RuntimeError> {
-        if self.types.has_class("Perl6::Compiler") {
+        if self.types.has_class("Raku::Compiler") {
             return Ok(());
         }
         // The core `REPL` class is skipped when the program declared its own
@@ -134,7 +134,7 @@ impl Interpreter {
         };
         // The classes are the setting's, as rakudo's `REPL.rakumod` is: their
         // methods belong to a unit of their own, not to whichever unit first
-        // asked for a compiler. A unit `Perl6::Compiler.eval` runs is compiled
+        // asked for a compiler. A unit `Raku::Compiler.eval` runs is compiled
         // from inside `eval`, so what that unit declared or merged would
         // otherwise be in scope for every REPL line (#17087).
         let saved_file = self.env.get("?FILE").cloned();
@@ -199,13 +199,13 @@ impl Interpreter {
         for name in ["parsegrammar", "parseactions", "lineof-target", "lineof-starts"] {
             attrs.insert(name.to_string(), Value::NIL);
         }
-        let compiler = Value::make_instance(crate::sym!("Perl6::Compiler"), attrs);
+        let compiler = Value::make_instance(crate::sym!("Raku::Compiler"), attrs);
         self.eval.repl_compiler.compiler = Some(compiler.clone());
         Ok(compiler)
     }
 
     /// `__mutsu_compiler_eval($code, $outer_ctx, $ctxsave)` — the Rust half of
-    /// `Perl6::Compiler.eval` (see the module docs for the protocol).
+    /// `Raku::Compiler.eval` (see the module docs for the protocol).
     // Cost: O(1) to recognize the name; a match costs what `compiler_eval` states.
     pub(crate) fn try_repl_compiler_builtin(
         &mut self,
@@ -492,7 +492,7 @@ impl crate::runtime::eval_state::EvalState {
     }
 
     /// Whether `name` is a caller cell seeded into the running
-    /// `Perl6::Compiler.eval` unit, which its code does not see as declared.
+    /// `Raku::Compiler.eval` unit, which its code does not see as declared.
     // Cost: O(1) expected; one hashed probe when a unit seeded any cell.
     pub(crate) fn repl_unit_hides(&self, name: &str) -> bool {
         !self.repl_compiler.seeded_hidden.is_empty()

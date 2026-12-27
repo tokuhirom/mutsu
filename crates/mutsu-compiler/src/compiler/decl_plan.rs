@@ -259,6 +259,9 @@ impl Compiler {
                 _ => None,
             })
             .collect();
+        for term in Self::sigilless_predecls(body) {
+            frame.note_future_sigilless(&term);
+        }
         frame.type_body = Some(Self::type_body_tag(name, decl_id));
         std::rc::Rc::new(frame)
     }
@@ -527,6 +530,7 @@ impl Compiler {
         else {
             panic!("add_class_decl_plan expects ClassDecl");
         };
+        let saved_aliases = self.enter_type_body_native_names(body);
         let name_chunk = name_expr.as_ref().map(|e| self.compile_decl_expr(e));
         let trait_args = self.compile_decl_trait_args(custom_traits);
         // The body's own `use fatal` covers all of it.
@@ -654,11 +658,21 @@ impl Compiler {
             body_plan,
             pass,
         );
+        let plans = &mut self.code.class_decl_plans;
+        let mut decls = plans
+            .last_mut()
+            .map(|plan| std::mem::take(&mut plan.method_decls))
+            .unwrap_or_default();
+        self.pin_own_native_named_params(decls.iter_mut().flat_map(|decl| &mut decl.param_defs));
         if let Some(plan) = self.code.class_decl_plans.last_mut() {
+            plan.method_decls = decls;
             plan.in_nested_scope = self.decl_scope_depth > 0;
             plan.outer_types = outer_types;
             plan.box_outer_slots(&attr_reads);
             plan.box_outer_slots(&closure_reads);
+        }
+        if let Some(saved) = saved_aliases {
+            self.type_aliases = saved;
         }
         plan_idx
     }
@@ -1325,6 +1339,7 @@ impl Compiler {
         else {
             panic!("add_role_decl_plan expects RoleDecl");
         };
+        let saved_aliases = self.enter_type_body_native_names(body);
         let trait_args = self.compile_decl_trait_args(custom_traits);
         let saved_constants = self.enter_type_body_constants(body, None);
         let saved_body_scope = {
@@ -1475,8 +1490,18 @@ impl Compiler {
             deferred_body_ops,
             pass,
         );
+        let plans = &mut self.code.role_decl_plans;
+        let mut decls = plans
+            .last_mut()
+            .map(|plan| std::mem::take(&mut plan.method_decls))
+            .unwrap_or_default();
+        self.pin_own_native_named_params(decls.iter_mut().flat_map(|decl| &mut decl.param_defs));
         if let Some(plan) = self.code.role_decl_plans.last_mut() {
+            plan.method_decls = decls;
             plan.outer_types = outer_types;
+        }
+        if let Some(saved) = saved_aliases {
+            self.type_aliases = saved;
         }
         plan_idx
     }

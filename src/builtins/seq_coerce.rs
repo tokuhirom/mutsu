@@ -64,6 +64,9 @@ pub(crate) fn to_seq_structural(target: &Value) -> Option<Value> {
                 .get("__mutsu_preserve_lazy_on_array_assign")
                 .is_some() =>
         {
+            if ll.in_list_context() {
+                return Some(Value::lazy_list(crate::gc::Gc::new(ll.with_seq_context())));
+            }
             Some(target.clone())
         }
         // A `but`-mixin may carry a user `Seq` method (Red's `ResultSeq` does:

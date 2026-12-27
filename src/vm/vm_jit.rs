@@ -323,6 +323,7 @@ pub(crate) fn try_enter_range(
             if super::vm_jit_heat::still_cold(code, start, end, calls) {
                 return None;
             }
+            code.jit.spec.note_hot_loop();
             match super::vm_jit_compile::compile_range(
                 code,
                 start,

@@ -57,7 +57,7 @@ pub(super) fn reject_pair_positional_index(index: &Value) -> Result<(), RuntimeE
         ValueView::Pair(..) | ValueView::ValuePair(..) => Err(RuntimeError::typed_msg(
             "X::Multi::NoMatch",
             format!(
-                "Cannot resolve caller Int(Pair:D: ); none of these signatures matches:{}",
+                "Cannot resolve caller Int(Pair:D: ); none of these signatures match:{}",
                 crate::runtime::builtin_method_sigs::candidate_lines("Pair", "Int"),
             ),
         )),

@@ -2480,6 +2480,7 @@ impl Interpreter {
                 continue;
             }
             let container = cur.clone().into_container_ref();
+            let container = self.cell_of_captured_local(Some(code), idx, &s, container);
             self.register_held_slot_cell_constraint(code, idx, &container, &s);
             self.mark_fresh_held_slot_cell_declared_untyped(code, idx, &container, &s);
             let container = if rebound {

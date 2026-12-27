@@ -1,4 +1,4 @@
-//! `Compiler.verbose-config` and `Perl6::SysConfig`: the build facts mutsu
+//! `Compiler.verbose-config` and `Raku::SysConfig`: the build facts mutsu
 //! reports about itself.
 
 use crate::runtime::*;
@@ -81,9 +81,9 @@ impl Interpreter {
 
 }
 
-/// The `Perl6::SysConfig` object `nqp::gethllsym("default", "SysConfig")`
+/// The `Raku::SysConfig` object `nqp::gethllsym("default", "SysConfig")`
 /// hands back (see `Interpreter::bootstrap_hll_syms`). Real Rakudo's
-/// `Perl6::SysConfig` is generated at build time from the MoarVM/NQP
+/// `Raku::SysConfig` is generated at build time from the MoarVM/NQP
 /// configure step and carries dozens of keys (compiler flags, library
 /// paths, ...); mutsu has no such build database, so — following
 /// `compiler_verbose_config`'s rule of not inventing Rakudo build facts —
@@ -105,7 +105,7 @@ pub(in crate::runtime) fn native_sys_config(method: &str) -> Result<Value, Runti
             Ok(Value::hash_with_data(Value::hash_arc(config)))
         }
         _ => Err(RuntimeError::new(format!(
-            "Perl6::SysConfig has no method '{method}'"
+            "Raku::SysConfig has no method '{method}'"
         ))),
     }
 }

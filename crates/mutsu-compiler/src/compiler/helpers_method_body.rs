@@ -69,8 +69,9 @@ impl Compiler {
         self.last_source_line = decl_line.or(outer_line);
         self.attach_param_chunks_in_package(param_defs, Some(package_name), method_name);
         self.last_source_line = outer_line;
-        let effective_param_defs =
+        let mut effective_param_defs =
             crate::method_signature_shared::effective_method_param_defs(param_defs, is_hidden);
+        self.pin_own_native_named_params(effective_param_defs.iter_mut());
         let effective_params: Vec<String> = effective_param_defs
             .iter()
             .map(|p| p.name.clone())
@@ -197,8 +198,15 @@ impl Compiler {
                     .map(str::to_string)
             }),
         );
+        // The type body's own `my \s` is a lexical of its methods too.
+        if let Some(body) = &self.type_body_scope {
+            method_compiler
+                .enclosing_sigilless
+                .extend(body.future_sigilless().map(str::to_string));
+        }
         // A constant whose value is known is that value in the method, as it is
         // in a sub, and one of a scope further out is read by its term key.
+        method_compiler.seed_own_native_named_types(&self.own_native_named_types());
         method_compiler.outer_constant_values = self.visible_constant_values();
         method_compiler
             .outer_constant_values

@@ -512,6 +512,35 @@ impl Interpreter {
         (!saved.is_empty()).then_some(saved)
     }
 
+    /// Bind the parameters of the start rule `name` to `args`, or to their
+    /// defaults, for the code of its pattern, which runs in this env. The
+    /// first candidate whose signature accepts the arguments decides.
+    /// `None` when no candidate declares a parameter.
+    // Cost: O(c * p), c = the candidates, p = their parameters, plus the
+    // defaults.
+    pub(crate) fn bind_start_rule_params(
+        &mut self,
+        name: &str,
+        args: &[Value],
+    ) -> Option<SavedDynParams> {
+        let defs = self.resolve_token_defs(name)?;
+        for def in defs.iter().filter(|def| !def.param_defs.is_empty()) {
+            let saved: SavedDynParams = def
+                .param_defs
+                .iter()
+                .map(|pd| (pd.name.clone(), self.env.get(&pd.name).cloned()))
+                .collect();
+            if self
+                .bind_function_args_values(&def.param_defs, &def.params, args)
+                .is_ok()
+            {
+                return Some(saved);
+            }
+            self.restore_subrule_dynamic_params(saved);
+        }
+        None
+    }
+
     /// Tear the bindings [`Self::install_subrule_dynamic_params`] made back down,
     /// restoring whatever they shadowed (an enclosing rule's binding of the same
     /// name, most often).

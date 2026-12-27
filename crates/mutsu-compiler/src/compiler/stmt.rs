@@ -936,6 +936,7 @@ impl Compiler {
             }
             Stmt::LoopExitGuard {
                 label,
+                body_handles,
                 next_ph,
                 exit_ph,
             } => {
@@ -944,6 +945,7 @@ impl Compiler {
                     exit_start: 0,
                     end: 0,
                     label: label.clone(),
+                    body_handles: *body_handles,
                 });
                 self.loop_exit_guards
                     .push((idx, next_ph.clone(), exit_ph.clone()));
@@ -1305,6 +1307,9 @@ impl Compiler {
                     && !is_constant_decl
                     && !bind_vardecl
                     && where_constraint.is_none();
+                if bind_vardecl && !*is_state && !*is_our {
+                    self.bound_vars_current_scope.insert(name.clone());
+                }
                 if is_plain_my {
                     let has_init = *has_initializer;
                     // Only the default-init form (a bare `my $f;` / `my Int $f;` /
@@ -1789,9 +1794,10 @@ impl Compiler {
                         // immutable, so `my $x := p; $x = 1` died with "Cannot assign
                         // to an immutable value" even though `p` aliases a writable
                         // caller container. Restricted to names the compiler knows
-                        // are sigilless variables, so an ordinary bareword (a type
+                        // are sigilless variables, of this frame or of one around
+                        // it, so an ordinary bareword (a type
                         // name, a constant, a listop call) is untouched.
-                        || matches!(expr, Expr::BareWord(n) if self.sigilless_locals.contains(n.as_str())))
+                        || matches!(expr, Expr::BareWord(n) if self.names_sigilless_binding(n)))
                 {
                     // A scalar `:=` bind to a *whole* container variable
                     // (`my $ref := @a` / `my $ref := %h`) must alias the same
@@ -4790,7 +4796,7 @@ impl Compiler {
                     );
                     self.code
                         .set_sub_decl_free_var_decl_slots(hoisted_idx, free_var_decl_slots.clone());
-                    let seeds = self.own_scope_decl_slots(&free_var_decl_slots);
+                    let seeds = self.own_scope_decl_slots(&free_var_decl_slots, false);
                     self.code.set_sub_decl_hoist_seed_slots(hoisted_idx, seeds);
                     self.code
                         .set_sub_decl_lexsub_free_aliases(hoisted_idx, lexsub_free_aliases.clone());
@@ -4804,7 +4810,7 @@ impl Compiler {
                 }
                 self.code
                     .set_sub_decl_compiled_routine_keys(idx, compiled_routine_keys);
-                let own_scope_slots = self.own_scope_decl_slots(&free_var_decl_slots);
+                let own_scope_slots = self.own_scope_decl_slots(&free_var_decl_slots, true);
                 self.code
                     .set_sub_decl_own_scope_decl_slots(idx, own_scope_slots);
                 self.code
@@ -5767,7 +5773,16 @@ impl Compiler {
             }
             Stmt::Block(body) => {
                 self.rw_tail_branch = rw_branch;
-                self.compile_block_inline(body);
+                if Self::needs_phaser_block_scope(body) {
+                    self.compile_phaser_block_literal_inline(body);
+                } else {
+                    self.compile_block_inline(body);
+                }
+            }
+            // A loop that nobody collects has no value.
+            Stmt::For { .. } | Stmt::While { .. } | Stmt::Loop { .. } => {
+                self.compile_stmt(stmt);
+                self.code.emit(OpCode::LoadNil);
             }
             s if self.compile_type_decl_value(s) => {}
             crate::ast::sequence!(_) => {
@@ -5841,6 +5856,10 @@ impl Compiler {
             Stmt::Die(_) => {
                 self.compile_stmt(stmt);
                 self.code.emit(OpCode::LoadNil);
+            }
+            // `take` answers what it takes.
+            Stmt::Take(expr, kind) if *kind != crate::ast::TakeKind::LoopValue => {
+                self.compile_take(expr, *kind, true);
             }
             _ => {
                 // For genuinely valueless statements (loops, say, etc.),

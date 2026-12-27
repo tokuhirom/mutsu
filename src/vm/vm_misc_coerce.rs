@@ -76,7 +76,7 @@ impl Interpreter {
                 return Err(RuntimeError::typed_msg(
                     "X::Multi::NoMatch",
                     format!(
-                        "Cannot resolve caller prefix:<+>({n}:U); none of these signatures matches:\n    (\\a)"
+                        "Cannot resolve caller prefix:<+>({n}:U); none of these signatures match:\n    (\\a)"
                     ),
                 ));
             }
@@ -120,6 +120,15 @@ impl Interpreter {
         } else {
             false
         };
+        // An object of a container class with an `elems` of its own is what
+        // that counts.
+        if let ValueView::Instance { class_name, .. } = val.view()
+            && !self.has_user_method(class_name.as_str(), "Numeric")
+            && let Some(count) = self.container_subclass_own_count(&val, "Numeric")
+        {
+            self.stack.push(count?);
+            return Ok(());
+        }
         // Punned roles are represented as Mixins, so prefix `+` must also
         // dispatch a role-provided Numeric method before falling back to the
         // generic value coercion (which cannot see the mixin's method table).
@@ -297,7 +306,7 @@ impl Interpreter {
             && name.as_str() == "Mu"
         {
             return Err(RuntimeError::new(format!(
-                "Cannot resolve caller prefix:<~>({}:U); none of these signatures matches:\n    (\\a)",
+                "Cannot resolve caller prefix:<~>({}:U); none of these signatures match:\n    (\\a)",
                 name.resolve()
             )));
         }

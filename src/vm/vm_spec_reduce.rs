@@ -90,3 +90,19 @@ impl Interpreter {
         reduce(op, list)
     }
 }
+
+/// The elements of `left xx count` of a plain scalar and an `Int`: `count`
+/// times the value. `None` for operands or counts that need
+/// the general operator.
+// Cost: O(n), n = the count, at most `REPEAT_EAGER_LIMIT`.
+pub(super) fn plain_repeat(left: &Value, count: &Value) -> Option<Vec<Value>> {
+    let count = usize::try_from(count.as_int()?.max(0)).ok()?;
+    if count > Interpreter::REPEAT_EAGER_LIMIT
+        || left.is_nil()
+        || !left.is_inert_scalar_store_payload()
+        || matches!(left.view(), ValueView::Slip(_))
+    {
+        return None;
+    }
+    Some(vec![left.clone(); count])
+}

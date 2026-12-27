@@ -11,6 +11,23 @@ use crate::meta_ns::MetaNs;
 use std::cell::Cell;
 pub(crate) use crate::regex_syntax::qq_scan::{REGEX_QQ_FALLBACK_PARSE, in_regex_qq_fallback_parse};
 
+/// Append `text`, what a `"..."` atom came to, as a single-quoted literal.
+/// `mark`: the literal ends the declarative prefix.
+// Cost: O(n), n = the text's length.
+pub(super) fn push_text_literal(text: &str, mark: bool, out: &mut String) {
+    let marker = mark.then_some(crate::runtime::regex_parser::RegexParser::NON_DECLARATIVE_INTERP_MARK);
+    out.extend(marker);
+    out.push('\'');
+    for c in text.chars() {
+        if matches!(c, '\\' | '\'') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out.push('\'');
+    out.extend(marker);
+}
+
 impl Interpreter {
     /// Handle the `@` at `chars[at]` (inside a double-quoted regex literal),
     /// appending to `out` and returning the position after it, or `None` to
@@ -157,20 +174,7 @@ impl Interpreter {
         // A runtime interpolation ends the declarative LTM prefix (ADR-0022
         // Slice 5); only a body of compile-time constants is inlined.
         let mark = !self.qq_body_is_constant(&body);
-        if mark {
-            out.push(crate::runtime::regex_parser::RegexParser::NON_DECLARATIVE_INTERP_MARK);
-        }
-        out.push('\'');
-        for c in text.chars() {
-            if matches!(c, '\\' | '\'') {
-                out.push('\\');
-            }
-            out.push(c);
-        }
-        out.push('\'');
-        if mark {
-            out.push(crate::runtime::regex_parser::RegexParser::NON_DECLARATIVE_INTERP_MARK);
-        }
+        push_text_literal(&text, mark, out);
         Some(close + 1)
     }
 }

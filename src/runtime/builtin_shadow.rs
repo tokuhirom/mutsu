@@ -41,6 +41,10 @@ impl Interpreter {
         if self.dispatch.native_base_bypass_hit(target, method) {
             return Ok(false);
         }
+        // A rule is a method of its grammar.
+        if self.rule_shadows_core_method(target, method) {
+            return Ok(true);
+        }
         // A lazy Match dispatches under its cursor's class (a grammar's own
         // methods come first); `view()` would materialize it.
         if target.is_lazy_match_value() {

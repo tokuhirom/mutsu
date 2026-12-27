@@ -252,7 +252,7 @@ pub(super) fn method_lvalue_temporize<'a>(
         expr: value,
         is_bind: false,
     } = plain_assign
-        && let Some(method_name) = name.strip_prefix('.')
+        && let Some(method_name) = name.trim_start_matches(['@', '%']).strip_prefix('.')
         && method_name.starts_with(crate::parser::helpers::is_raku_identifier_start)
     {
         let invocant = Invocant::Var {
@@ -265,6 +265,24 @@ pub(super) fn method_lvalue_temporize<'a>(
                 MethodName::Literal(method_name.to_string()),
                 Vec::new(),
                 Some((**value).clone()),
+                is_temp,
+            ),
+        ));
+    }
+    // A bare `temp @.attr;` saves without assigning.
+    if let Expr::ArrayVar(name) | Expr::HashVar(name) = expr
+        && let Some(method_name) = name.strip_prefix('.')
+    {
+        let invocant = Invocant::Var {
+            var_name: "self".to_string(),
+            attribute: true,
+        };
+        return Some(parse_statement_modifier(
+            expr_rest,
+            invocant.temporize(
+                MethodName::Literal(method_name.to_string()),
+                Vec::new(),
+                None,
                 is_temp,
             ),
         ));

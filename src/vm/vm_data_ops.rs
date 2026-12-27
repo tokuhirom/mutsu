@@ -814,14 +814,7 @@ impl Interpreter {
             // slot, but a List must still hold its container, including when
             // its initial value is the Any type object.
             if name.starts_with("__ANON_STATE#") {
-                let current = self.anon_state_value(name).unwrap_or(inner);
-                let cell = if current.is_container_ref() {
-                    current
-                } else {
-                    current.into_container_ref()
-                };
-                self.sync_anon_state_value(name, &cell);
-                self.set_env_with_main_alias(name, cell.clone());
+                let cell = self.anon_state_cell(name, inner);
                 return (cell, true);
             }
             // The named scalar is not a local of this frame (a captured/outer

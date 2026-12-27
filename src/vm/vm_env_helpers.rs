@@ -3115,6 +3115,7 @@ impl Interpreter {
             }
             let before = cur.clone();
             let container = cur.into_container_ref();
+            self.mark_boxed_env_term(Symbol::intern(&name), &container);
             self.set_env_with_main_alias(&name, container.clone());
             if let Some(idx) = code.locals.iter().rposition(|n| n == &name) {
                 self.locals[idx] = container.clone();

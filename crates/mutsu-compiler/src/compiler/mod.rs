@@ -2359,6 +2359,9 @@ pub struct Compiler {
     /// (`my $f = 10`) does run the assignment. Tracked here so the VarDecl
     /// compiler can suppress the reset for the bare-redeclaration case.
     my_vars_current_scope: std::collections::HashSet<String>,
+    /// Names the current scope's own `my` declares by binding (`my $x := …`,
+    /// `my \x = …`), which are not in `my_vars_current_scope`.
+    bound_vars_current_scope: std::collections::HashSet<String>,
     /// The part of `my_vars_current_scope` whose own declaration, written with
     /// no `:=`, has been compiled: a second `my` of the name in this scope is
     /// an assignment to that same variable.
@@ -2564,6 +2567,10 @@ pub struct Compiler {
     /// consumes it so the emitted `TryCatch` is marked as a bare-block
     /// callframe. Other `compile_try` callers (e.g. `try { }`) leave it false.
     next_try_is_bare_block: bool,
+    /// Consumed one-shot: the next `CATCH`/`CONTROL` region leaves its lexical
+    /// scope open, in `open_region_scope`, for the phaser scope around it.
+    next_try_hands_over_scope: bool,
+    open_region_scope: Option<helpers_dynamic::LexicalScopeSnapshot>,
     /// Set before an implicit try region that is the whole body of a block (a
     /// bare block, a branch), which then owns the routines and lexical types
     /// the body declares. A routine's or unit's body has a scope already.
@@ -2995,6 +3002,7 @@ impl Compiler {
             lexical_types_in_scope: std::collections::HashSet::new(),
             constant_vars_current_scope: std::collections::HashSet::new(),
             my_vars_current_scope: std::collections::HashSet::new(),
+            bound_vars_current_scope: std::collections::HashSet::new(),
             assigned_my_vars: std::collections::HashSet::new(),
             class_names_current_scope: std::collections::HashSet::new(),
             type_names_current_scope: std::collections::HashMap::new(),
@@ -3058,6 +3066,8 @@ impl Compiler {
             next_dynamic_scope_inline_transparent: false,
             suppress_loop_block_state_reset: false,
             next_try_is_bare_block: false,
+            next_try_hands_over_scope: false,
+            open_region_scope: None,
             next_try_is_block: false,
             next_phaser_scope_hoists: false,
             next_try_decays_failure: false,
@@ -3662,15 +3672,26 @@ impl Compiler {
     /// scope the sub itself is declared in, whose top its hoisted registration
     /// runs at. A parameter of that scope (`for 1..4 -> $a, $b`) is bound
     /// before the hoist by no declaration store, so it is not one of them.
+    /// With `bound`, also a name a `my` binds: such a declaration adopts no
+    /// seeded cell, but a sub below it captures what it bound.
     /// See `CompiledSubDeclPlan::hoist_seed_slots`.
-    pub(super) fn own_scope_decl_slots(&self, baked: &[(crate::symbol::Symbol, u32)]) -> Vec<u32> {
+    // Cost: O(b), b = `baked`.
+    pub(super) fn own_scope_decl_slots(
+        &self,
+        baked: &[(crate::symbol::Symbol, u32)],
+        bound: bool,
+    ) -> Vec<u32> {
         let Some(own) = self.local_scopes.last() else {
             return Vec::new();
         };
         baked
             .iter()
             .filter(|(sym, _)| {
-                sym.with_str(|s| own.contains_key(s) && self.my_vars_current_scope.contains(s))
+                sym.with_str(|s| {
+                    own.contains_key(s)
+                        && (self.my_vars_current_scope.contains(s)
+                            || (bound && self.bound_vars_current_scope.contains(s)))
+                })
             })
             .map(|(_, slot)| *slot)
             .collect()
@@ -5192,7 +5213,7 @@ impl Compiler {
         // A constraint naming a `constant` type alias is its target, settled
         // here as rakudo settles it at compile time: resolved at run time by
         // name, a caller's same-named sigilless `my \T` answered (#13728).
-        let tc_idx = self.type_alias_resolved_constant(tc_idx);
+        let tc_idx = self.type_alias_resolved_constant(name, tc_idx);
         // The short name of a scalar `our` ends with its block like a `my`, and
         // its record must not replace an enclosing same-named variable's; the
         // package variable's own cell carries the type (#23620).
@@ -7509,6 +7530,19 @@ impl Compiler {
     }
 
     pub(super) fn compile_phaser_block_scope(&mut self, stmts: &[Stmt], mode: PhaserBlockResult) {
+        // A `CATCH` or `CONTROL` beside the phasers: its region is built first,
+        // with this scope around it (`helpers_phaser_try`).
+        if Self::has_catch_or_control(stmts) {
+            self.next_phaser_scope_hoists = false;
+            self.next_try_is_block = true;
+            if matches!(mode, PhaserBlockResult::Push) {
+                self.compile_implicit_try(stmts);
+            } else {
+                self.compile_implicit_try_sunk(stmts);
+                self.code.emit(OpCode::Pop);
+            }
+            return;
+        }
         self.compile_phaser_block_scope_inner(stmts, mode, None);
     }
 
@@ -7652,7 +7686,16 @@ impl Compiler {
                 .get(last_idx)
                 .is_some_and(crate::ast::is_nil_valued_tail_phaser);
             self.rw_tail_branch = rw_branch && !nil_tail;
-            self.compile_phaser_scope_try_body(&body_stmts, region, nil_tail);
+            let judges_value = stmts.iter().any(|s| {
+                matches!(
+                    s,
+                    Stmt::Phaser {
+                        kind: PhaserKind::Keep | PhaserKind::Undo | PhaserKind::Post,
+                        ..
+                    }
+                )
+            });
+            self.compile_phaser_scope_try_body(&body_stmts, region, nil_tail, judges_value);
         } else if last_is_enter {
             // The block result comes from the trailing ENTER phaser, so none of the
             // (earlier) non-phaser body statements provide the value; compile them
@@ -7754,6 +7797,7 @@ impl Compiler {
                 self.emit_nil_value();
             }
         }
+        let region_scope = self.open_region_scope.take();
         self.record_block_scope_protected_slots(idx);
         self.code.patch_block_body_end(idx);
         self.code.patch_block_keep_start(idx);
@@ -7762,6 +7806,9 @@ impl Compiler {
         self.compile_exit_phasers(stmts, PhaserKind::Undo);
         self.code.patch_block_post_start(idx);
         Self::compile_post_phasers(self, stmts);
+        if let Some(scope) = region_scope {
+            self.pop_dynamic_scope_lexical(scope);
+        }
         self.code.patch_loop_end(idx);
         // `Discard` kept the value on the stack through the sections above (so
         // KEEP/UNDO's truthy check and POST's topic read see the real value);

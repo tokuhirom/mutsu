@@ -49,7 +49,7 @@ impl Interpreter {
             Some("CX::Emit")
         } else if signal.is_done() || signal.is_react_done() {
             Some("CX::Done")
-        } else if signal.is_return() {
+        } else if signal.is_return() || signal.is_fail() {
             Some("CX::Return")
         } else {
             None

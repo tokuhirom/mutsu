@@ -48,7 +48,6 @@ mod trait_begins;
 mod use_if;
 
 use crate::ast::{Expr, PhaserKind, Stmt};
-use crate::compiler::Compiler;
 use std::collections::HashSet;
 pub(crate) use use_if::if_condition_slot;
 pub(crate) use nested::var_traits::{lift_package_var_traits, lift_unit_var_traits};
@@ -571,7 +570,7 @@ fn partition_stmt(stmt: Stmt, prologue: &mut Vec<Stmt>, rest: &mut Vec<Stmt>) {
     // that may hold a container stays whole: a step of its element
     // (`s[0]++`) does not reach through a captured slot.
     if let Some((slot, bind)) =
-        crate::parser::later_vars::split_sigilless(&stmt, Compiler::term_rhs_is_value)
+        crate::parser::later_vars::split_sigilless(&stmt, |_| true)
     {
         prologue.push(slot);
         rest.push(bind);

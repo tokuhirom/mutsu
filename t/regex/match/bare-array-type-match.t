@@ -31,7 +31,7 @@ is takes-array($a), 'array[uint8]', 'a array[T] binds a bare array:D parameter';
 
 # The multi-dispatch case this all exists for: NativeHelpers::Blob's
 # `pointer-to(array:D \arr, :$typed)` overload must now actually be selected
-# (it used to die with "none of these signatures matches" because the bare
+# (it used to die with "none of these signatures match" because the bare
 # `array` constraint matched nothing).
 use lib 'modules/NativeHelpers-Blob/lib';
 use NativeHelpers::Blob;
