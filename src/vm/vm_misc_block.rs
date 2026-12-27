@@ -238,6 +238,18 @@ impl Interpreter {
         // both the slot and `env` are empty, so the snapshot was `Nil` and the
         // restore wrote that `Nil` over a live object. Save and restore have to
         // read and write the same store.
+        // The slot of a dynamic variable that a block already left (`{ my $*A = 1
+        // }; { temp $*A = 2 }`) holds nothing: the variable meant is the one in
+        // scope by name.
+        let slot = slot.filter(|&s| {
+            !name
+                .trim_start_matches(['$', '@', '%', '&'])
+                .starts_with('*')
+                || self
+                    .locals
+                    .get(s as usize)
+                    .is_some_and(|held| !matches!(held.view(), ValueView::Nil))
+        });
         let old_val = match crate::value::attr_twigil_base(&name)
             .and_then(|_| self.read_self_attr_cell(&name))
         {

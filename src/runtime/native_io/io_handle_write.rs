@@ -100,26 +100,9 @@ impl Interpreter {
                 )),
             );
         }
-        // If the first arg is a Junction, thread through it
-        if let Some(ValueView::Junction { kind: _, values }) = args.first().map(Value::view)
-        {
-            let mut content = String::new();
-            for v in values.iter() {
-                content.push_str(&self.render_str_value_checked(v)?);
-            }
-            self.write_to_handle_value_trying(target_val, &content, false, "print")?;
-            Ok(Value::TRUE)
-        } else {
-            let fmt = args
-                .first()
-                .map(|v| v.to_string_value())
-                .unwrap_or_default();
-            let rest = &args[1..];
-            super::sprintf::validate_sprintf_directives(&fmt, rest.len())?;
-            let content = super::sprintf::format_sprintf_args(&fmt, rest);
-            self.write_to_handle_value_trying(target_val, &content, false, "print")?;
-            Ok(Value::TRUE)
-        }
+        let content = self.printf_text(args)?;
+        self.write_to_handle_value_trying(target_val, &content, false, "print")?;
+        Ok(Value::TRUE)
     }
 
     // Cost: TODO

@@ -394,15 +394,15 @@ impl Interpreter {
     }
 
     /// [`Self::slurpy_item`] for a `+@a` or `**@a`, whose elements are assigned
-    /// like those of an `[...]`: a `Nil` argument becomes `Any`. A `*@a` keeps
-    /// its `Nil`.
+    /// like those of an `[...]`: a `Nil` argument becomes `Any`, and a list is
+    /// one item (`@a[0].raku` is `$(1, 2)`). A `*@a` keeps its `Nil`.
     // Cost: as `slurpy_item`.
     pub(crate) fn assigned_slurpy_item(&mut self, value: Value) -> Value {
         let value = self.slurpy_item(value);
         if value.is_nil() {
             return Value::package(crate::sym!("Any"));
         }
-        value
+        value.itemize_for_element_store()
     }
 
     /// Evaluate a positional parameter's `where` post-constraint against the
@@ -2411,7 +2411,7 @@ impl Interpreter {
                                         if v.is_nil() {
                                             Value::package(crate::sym!("Any"))
                                         } else {
-                                            v
+                                            v.itemize_for_element_store()
                                         }
                                     })
                                     .collect(),
