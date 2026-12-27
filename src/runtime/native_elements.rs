@@ -157,7 +157,7 @@ impl Interpreter {
 pub(crate) fn as_native_elements(native: &str, items: &[Value]) -> Option<Vec<Value>> {
     items
         .iter()
-        .map(|item| native_element(native, item.clone()).ok())
+        .map(|item| plain_native_element(native, item.clone()).ok())
         .collect()
 }
 
