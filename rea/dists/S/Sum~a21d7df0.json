@@ -17,7 +17,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.27,
+        "secs": 0.51,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -31,7 +31,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.33,
+        "secs": 0.35,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -45,7 +45,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.97,
+        "secs": 2.02,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -59,7 +59,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 2.49,
+        "secs": 2.22,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -73,7 +73,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.63,
+        "secs": 1.58,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -87,7 +87,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.8,
+        "secs": 1.7,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -101,7 +101,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.6,
+        "secs": 1.73,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -115,7 +115,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.74,
+        "secs": 1.65,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -129,7 +129,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.52,
+        "secs": 0.47,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -143,7 +143,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.26,
+        "secs": 1.17,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -157,7 +157,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 2.53,
+        "secs": 2.75,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -171,7 +171,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.51,
+        "secs": 0.64,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -185,7 +185,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 3.22,
+        "secs": 2.95,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -199,7 +199,7 @@
         "nok": 0,
         "ok": 22,
         "plan": 80,
-        "secs": 1.93,
+        "secs": 2.39,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -213,7 +213,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.99,
+        "secs": 0.84,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -226,25 +226,25 @@
     "Sum::CRC": "raku_also_fails",
     "Sum::Digest::MD5": "raku_also_fails",
     "Sum::Digest::Marshal": "ok",
-    "Sum::GOST": "ok",
-    "Sum::HAS": "ok",
+    "Sum::GOST": "raku_also_fails",
+    "Sum::HAS": "raku_also_fails",
     "Sum::MD": "raku_also_fails",
     "Sum::MDPad": "ok",
-    "Sum::Recourse": "ok",
+    "Sum::Recourse": "raku_also_fails",
     "Sum::SHA": "raku_also_fails",
     "Sum::SM3": "raku_also_fails",
     "Sum::SipHash": "ok",
     "Sum::Tiger": "raku_also_fails",
-    "Sum::libcrypto": "ok",
-    "Sum::libmhash": "ok",
-    "Sum::librhash": "ok"
+    "Sum::libcrypto": "raku_also_fails",
+    "Sum::libmhash": "raku_also_fails",
+    "Sum::librhash": "raku_also_fails"
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-26",
+    "date": "2026-12-27",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "e9f7967a",
+    "mutsu_commit": "dc216449",
     "mutsu_version": "2.1.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",

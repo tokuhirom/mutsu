@@ -10,16 +10,39 @@
     "unresolved": []
   },
   "dist": "DateTime::Format::LikeGo",
-  "files": [],
+  "files": [
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 3,
+        "plan": 3,
+        "secs": 0.09,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/basic.t",
+      "raku": {
+        "nok": 0,
+        "ok": 3,
+        "plan": 3,
+        "secs": 0.4,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    }
+  ],
   "load": {
-    "DateTime::Format::LikeGo": "You cannot create an instance of this type (DateTime)"
+    "DateTime::Format::LikeGo": "ok"
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-26",
+    "date": "2026-12-27",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "e9f7967a",
+    "mutsu_commit": "dc216449",
     "mutsu_version": "2.1.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -30,12 +53,12 @@
     "index": "rea",
     "url": "https://raw.githubusercontent.com/raku/REA/main/archive/D/DateTime%3A%3AFormat%3A%3ALikeGo/DateTime%3A%3AFormat%3A%3ALikeGo%3Aver%3C0.0.2%3E%3Aauth%3Cgithub%3Aavuserow%3E.tar.gz"
   },
-  "status": "blocked_load",
+  "status": "green",
   "totals": {
-    "baseline_assertions": 0,
-    "baseline_files": 0,
-    "mutsu_assertions": 0,
-    "parity_files": 0,
+    "baseline_assertions": 3,
+    "baseline_files": 1,
+    "mutsu_assertions": 3,
+    "parity_files": 1,
     "regressed_files": 0
   },
   "version": "0.0.2"
