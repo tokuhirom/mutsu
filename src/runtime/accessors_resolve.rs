@@ -798,6 +798,13 @@ impl Interpreter {
             {
                 return self.sub_value_from_function_def(def);
             }
+            // An operator that nobody declared (`&infix:<nosuch>`) has no
+            // value, as `&nosuch` has none.
+            if crate::runtime::undeclared_routines::operators::needs_declaration(&normalized_name)
+                && !self.user_declares_routine(&normalized_name)
+            {
+                return Value::NIL;
+            }
             return Value::routine_parts(
                 crate::sym!("GLOBAL"),
                 Symbol::intern(&normalized_name),

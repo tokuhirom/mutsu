@@ -4868,10 +4868,11 @@ impl Interpreter {
                             val
                         } else {
                             // Call .cache on non-Positional to coerce.
-                            // Skip native methods so user-defined .cache is called.
-                            let cached =
-                                self.call_method_all_with_fallback(&val, "cache", &[], true)?;
-                            let cached_val = cached.into_iter().next().unwrap_or(Value::NIL);
+                            let cached_val = self.try_compiled_method_or_interpret(
+                                val.clone(),
+                                "cache",
+                                vec![],
+                            )?;
                             // Check that .cache returned a Positional
                             let is_pos = matches!(
                                 cached_val.view(),
@@ -6128,6 +6129,13 @@ impl Interpreter {
                     .find_local_slot(code, name)
                     .map(|slot| self.locals[slot].clone())
                     .or_else(|| self.get_env_with_main_alias(name));
+                // Nor a Map or a quant hash.
+                if let Some(refusal) = held
+                    .as_ref()
+                    .and_then(|held| crate::vm::vm_check_read_only::undefine_refusal(name, held))
+                {
+                    return Err(refusal);
+                }
                 if held.is_some_and(|held| {
                     held.with_deref(crate::runtime::utils::shaped_array_shape)
                         .is_some()

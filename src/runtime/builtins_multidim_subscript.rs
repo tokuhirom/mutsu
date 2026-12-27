@@ -985,12 +985,19 @@ impl Interpreter {
         }
 
         let mut rows: Vec<(Value, Value, bool)> = Vec::with_capacity(indices.len());
+        // `%h<1>:k` reports the word as `val` reads it, `%h{"1"}:k` the string.
+        let written_as_words = args.iter().skip(5).any(|a| {
+            matches!(a.view(), ValueView::Str(s) if s.as_ref() == crate::ast::SUBSCRIPT_WORDS_MARKER)
+        });
+        let reported_key = |idx: &Value| {
+            if written_as_words { subscript_key_value(idx) } else { idx.clone() }
+        };
         // The keys a hash files the rows under, for a `:delete`.
         let mut storage_keys: Vec<String> = Vec::new();
         if assoc_on_non_associative {
             let missing = any_at_key_value(&target);
             for idx in &indices {
-                rows.push((subscript_key_value(idx), missing.clone(), false));
+                rows.push((reported_key(idx), missing.clone(), false));
             }
             return Ok(format_adverb_rows(rows, kind, keep_missing, is_multi));
         }
@@ -1011,7 +1018,7 @@ impl Interpreter {
                     } else {
                         Value::NIL
                     };
-                    rows.push((subscript_key_value(idx), value, exists));
+                    rows.push((reported_key(idx), value, exists));
                 }
             }
             ValueView::Hash(map) => {
@@ -1070,7 +1077,7 @@ impl Interpreter {
                     let key = if is_object_hash {
                         idx.clone()
                     } else {
-                        subscript_key_value(idx)
+                        reported_key(idx)
                     };
                     // A key deleted as it was read is gone the second time.
                     let gone = delete_after && !deleted.insert(key_str.clone());
@@ -1412,9 +1419,9 @@ fn hash_storage_key(is_object_hash: bool, idx: &Value) -> String {
     }
 }
 
-/// The key an associative subscript reports, matching the plain-Hash path:
-/// a subscript word goes through `val()`, so `%h<1>:k` is the `IntStr` `1`
-/// rather than the string `"1"`.
+/// The key a subscript written as words reports: a word goes through `val()`,
+/// so `%h<1>:k` is the `IntStr` `1` rather than the string `"1"`.
+// Cost: O(k), k = length of the word.
 fn subscript_key_value(idx: &Value) -> Value {
     match idx.view() {
         ValueView::Str(s) => {

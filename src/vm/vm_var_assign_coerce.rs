@@ -802,9 +802,8 @@ impl Interpreter {
                     Ok(value)
                 } else {
                     // Call .Map on non-Associative to coerce.
-                    // Skip native methods so user-defined .Map is called.
-                    let mapped = self.call_method_all_with_fallback(&value, "Map", &[], true)?;
-                    let mapped_val = mapped.into_iter().next().unwrap_or(Value::NIL);
+                    let mapped_val =
+                        self.try_compiled_method_or_interpret(value.clone(), "Map", vec![])?;
                     // Check that .Map returned an Associative
                     let is_assoc = matches!(
                         mapped_val.view(),

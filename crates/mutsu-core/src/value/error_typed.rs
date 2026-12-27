@@ -72,6 +72,38 @@ impl RuntimeError {
         err
     }
 
+    /// Whether this is the [`Self::invalid_qualifier`] of the qualified call
+    /// `name` (`List::join`): its last part is the method, the rest the
+    /// qualifier the invocant does not have.
+    // Cost: O(|name|).
+    pub fn is_invalid_qualifier_for(&self, name: &str) -> bool {
+        let Some((qualifier, method)) = name.rsplit_once("::") else {
+            return false;
+        };
+        let Some(ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        }) = self.exception.as_deref().map(Value::view)
+        else {
+            return false;
+        };
+        if class_name != crate::sym!("X::Method::InvalidQualifier") {
+            return false;
+        }
+        let attributes = attributes.as_map();
+        let is =
+            |key: crate::symbol::Symbol, wanted: &str| match attributes.get(key).map(Value::view) {
+                Some(ValueView::Package(ty)) => {
+                    ty.as_str() == wanted
+                        || crate::value::user_facing_type_name(ty.as_str()) == wanted
+                }
+                Some(ValueView::Str(text)) => text.as_str() == wanted,
+                _ => false,
+            };
+        is(crate::sym!("method"), method) && is(crate::sym!("qualifier-type"), qualifier)
+    }
+
     /// X::Undeclared - Undeclared name
     pub fn undeclared(what: &str, name: &str) -> Self {
         let msg = format!("Undeclared {} '{}'", what, name);

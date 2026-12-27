@@ -37,7 +37,7 @@ grammar G2 {
 }
 is ~G2.subparse("abcd"), 'ab', 'a method call is a fate';
 grammar G3 {
-    token TOP { [ 'a' <.alpha> 'cd' | 'ab' ] }
+    token TOP { [ 'a' <.lower> 'cd' | 'ab' ] }
 }
 is ~G3.subparse("abcd"), 'abcd', 'a builtin assertion is measured through';
 

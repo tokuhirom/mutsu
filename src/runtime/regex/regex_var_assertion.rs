@@ -72,7 +72,11 @@ impl Interpreter {
             });
             return VarInterpTarget::End(None);
         }
-        let source = if ignore_case { format!(":i {text}") } else { text };
+        let source = if ignore_case {
+            mutsu_syntax::regex_source_scan::behind_adverbs(":i ", &text)
+        } else {
+            text
+        };
         let Some(parsed) = self.parse_regex(&source) else {
             return VarInterpTarget::End(None);
         };

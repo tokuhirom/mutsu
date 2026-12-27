@@ -648,6 +648,14 @@ impl Compiler {
     }
 
     fn compile_stmt_body(&mut self, stmt: &Stmt) {
+        if let Some(again) = self.redeclared_variable(stmt) {
+            self.compile_redeclaration(again);
+            return;
+        }
+        if let Some(own) = self.native_redeclaration(stmt) {
+            self.compile_stmt_body(&own);
+            return;
+        }
         if let Some((bare, block)) = crate::ast::will_complain::split(stmt) {
             self.compile_complaining_decl(&bare, &block);
             return;

@@ -2,7 +2,9 @@
 //! (#9927), worded and typed as rakudo's `X::Comp::BeginTime`.
 
 use super::*;
-use crate::runtime::undeclared_routines::{undeclared_callee, undeclared_routine_error};
+use crate::runtime::undeclared_routines::{
+    missing_operator, undeclared_callee, undeclared_routine_error,
+};
 use crate::value::RuntimeErrorCode;
 use crate::value::ValueMap;
 
@@ -19,7 +21,9 @@ impl Interpreter {
         let line = i64::from(self.current_source_line().unwrap_or(0));
         // The check of an `is default(...)` value belongs to the declaration;
         // no `BEGIN` of the program raised it.
-        if Self::is_default_type_refusal(&inner) {
+        if Self::is_default_type_refusal(&inner)
+            || missing_operator(&inner).is_some_and(|name| !self.begin_time_hides(name))
+        {
             return inner;
         }
         if let Some(early) = &self.control.early_routine_use {

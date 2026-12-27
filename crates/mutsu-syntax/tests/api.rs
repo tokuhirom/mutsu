@@ -785,3 +785,43 @@ fn unreadable_rows_of_24891_are_reported() {
     });
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+/// #24919: without the module scan the result depends on the source alone.
+#[test]
+fn module_scan_can_be_switched_off() {
+    let dir = std::env::temp_dir().join(format!("mutsu-syntax-no-scan-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("a temporary directory");
+    std::fs::write(
+        dir.join("ScanFoo.rakumod"),
+        "unit module ScanFoo;\nsub infix:<plus>($a, $b) is export { $a + $b }\n",
+    )
+    .expect("the module is written");
+    let source = format!(
+        "use lib '{}';\nuse ScanFoo;\nsub f($a) {{ $a plus 3 }}\n",
+        dir.display()
+    );
+    let missing = "use NoSuchModuleAnywhere;\nsub f($a) { $a plus 3 }\n";
+    let found = on_parser_thread(move || {
+        let errors = |source: &str, options: &ParseOptions| parse(source, options).diagnostics;
+        let scan = ParseOptions::default();
+        let no_scan = ParseOptions::default().with_module_scan(false);
+        let with_builtin = "use Test;\nplan 1;\nok 1, 'fine';\n";
+        [
+            errors(&source, &scan),
+            errors(&source, &no_scan),
+            // The option holds for its own parse only.
+            errors(&source, &scan),
+            errors(missing, &scan),
+            errors(with_builtin, &no_scan),
+        ]
+    });
+    std::fs::remove_dir_all(&dir).expect("the directory is removed");
+    let [scanned, unscanned, again, missing, with_builtin] = found;
+    assert!(scanned.is_empty(), "{scanned:?}");
+    assert_eq!(unscanned.len(), 1, "{unscanned:?}");
+    assert_eq!(unscanned[0].line, Some(3));
+    assert!(again.is_empty(), "{again:?}");
+    // The same report as for a module that is not found.
+    assert_eq!(unscanned[0].message, missing[0].message);
+    assert!(with_builtin.is_empty(), "{with_builtin:?}");
+}

@@ -480,20 +480,20 @@ pub(super) fn parse_compact_match_adverbs<'a>(
     }
 }
 
-pub(super) fn apply_inline_match_adverbs(mut pattern: String, adverbs: &MatchAdverbs) -> String {
-    if adverbs.ignore_case {
-        pattern = format!(":i {pattern}");
+pub(super) fn apply_inline_match_adverbs(pattern: String, adverbs: &MatchAdverbs) -> String {
+    let inline: String = [
+        (adverbs.ratchet, ":ratchet "),
+        (adverbs.sigspace, ":s "),
+        (adverbs.ignore_mark, ":m "),
+        (adverbs.ignore_case, ":i "),
+    ]
+    .into_iter()
+    .filter_map(|(on, adverb)| on.then_some(adverb))
+    .collect();
+    if inline.is_empty() {
+        return pattern;
     }
-    if adverbs.ignore_mark {
-        pattern = format!(":m {pattern}");
-    }
-    if adverbs.sigspace {
-        pattern = format!(":s {pattern}");
-    }
-    if adverbs.ratchet {
-        pattern = format!(":ratchet {pattern}");
-    }
-    pattern
+    crate::regex_source_scan::behind_adverbs(&inline, &pattern)
 }
 
 /// Check whether adverbs require a RegexWithAdverbs value (vs plain Regex).
