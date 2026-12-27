@@ -782,6 +782,15 @@ pub(super) fn is_nested_slice(expr: &Expr) -> bool {
             if items.iter().any(|item| super::Compiler::for_index_is_slice(item.peel_parens()))))
 }
 
+/// [`answering_kept_slices`], also of an `expr` that is itself a slice.
+// Cost: O(n), n = AST nodes of `expr`.
+pub(super) fn keeping_slices(expr: &Expr) -> Option<Expr> {
+    if is_slice(expr) {
+        return Some(call_helper(KEPT_SLICE, expr.clone()));
+    }
+    answering_kept_slices(expr)
+}
+
 /// The slice of a call [`answering_kept_slices`] built.
 // Cost: O(1).
 pub(super) fn kept_slice(expr: &Expr) -> Option<&Expr> {

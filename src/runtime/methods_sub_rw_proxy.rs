@@ -5,8 +5,10 @@ use super::*;
 use crate::ast::{AssignOp, Expr, ParamDef, Stmt};
 use crate::symbol::Symbol;
 
-/// Name of the hidden lexical both Proxy closures share for the window length.
+/// Name of the hidden lexical holding the length of what STORE replaces.
 const LEN_VAR: &str = "__mutsu_sub_rw_len";
+/// Name of the hidden lexical holding the length FETCH reads.
+const FETCH_LEN_VAR: &str = "__mutsu_sub_rw_fetch_len";
 /// Name of the STORE closure's value parameter.
 const STORE_VALUE_VAR: &str = "__mutsu_sub_rw_store_value";
 /// Names of the hidden lexicals holding the window start and the target value.
@@ -51,10 +53,10 @@ fn plain_param(name: &str) -> ParamDef {
 impl Interpreter {
     /// Create a Proxy for `substr-rw` binding over the source variable's shared
     /// cell, which the VM hands over: FETCH returns the current window of the
-    /// cell's string; STORE splices into it. Like rakudo's, the window's length
-    /// follows each STORE: after `$r = "ZZ"` the Proxy spans the two new chars,
-    /// so a later `$r = "W"` replaces both (#9216). The length lives in a
-    /// `ContainerRef` cell both closures capture. A bare value (a literal, what
+    /// cell's string; STORE splices into it. Like rakudo's, a STORE replaces
+    /// what the last one put there: after `$r = "ZZ"` a later `$r = "W"`
+    /// replaces both chars (#9216). FETCH keeps the length the window was made
+    /// with. The length STORE replaces lives in a `ContainerRef` cell. A bare value (a literal, what
     /// a routine returned) has no window: the answer is a Failure.
     // Cost: O(n), n = chars of the variable's string (the window is resolved
     // against it once).
@@ -115,8 +117,8 @@ impl Interpreter {
 
     /// The shared FETCH/STORE pair: FETCH is `TARGET.<read>(START, LEN)`,
     /// STORE is the `<rw>(TARGET, START, LEN) = v` lvalue assignment. With
-    /// `track_len`, STORE also moves the window's length to the stored
-    /// value's `.chars`.
+    /// `track_len`, STORE also remembers the stored value's `.chars` as what the
+    /// next STORE replaces.
     ///
     /// The bodies name the target, the window start and the length cell as
     /// captured lexicals, never as literals, so one body per `(read_method,
@@ -136,20 +138,21 @@ impl Interpreter {
     ) -> Value {
         let mut env = crate::env::Env::new();
         env.insert(LEN_VAR.to_string(), Value::int(len as i64).into_container_ref());
+        env.insert(FETCH_LEN_VAR.to_string(), Value::int(len as i64));
         env.insert(START_VAR.to_string(), Value::int(start as i64));
         env.insert(TARGET_VAR.to_string(), target);
         let target_expr = || Expr::Var(TARGET_VAR.to_string());
-        let window = || {
+        let window = |len: &str| {
             vec![
                 Expr::Var(START_VAR.to_string()),
-                Expr::Var(LEN_VAR.to_string()),
+                Expr::Var(len.to_string()),
             ]
         };
 
         let fetch_body = vec![Stmt::Expr(Expr::MethodCall {
             target: Box::new(target_expr()),
             name: Symbol::intern(read_method),
-            args: window(),
+            args: window(FETCH_LEN_VAR),
             modifier: None,
             quoted: false, sugar: false,
         })];
@@ -163,7 +166,7 @@ impl Interpreter {
 
         let mut store_body = vec![Stmt::Expr(crate::lvalue_call::assign_named_sub(
             rw_routine.to_string(),
-            [vec![target_expr()], window()].concat(),
+            [vec![target_expr()], window(LEN_VAR)].concat(),
             Expr::Var(STORE_VALUE_VAR.to_string()),
         ))];
         if track_len {

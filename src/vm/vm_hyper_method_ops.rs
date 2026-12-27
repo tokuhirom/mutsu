@@ -55,6 +55,19 @@ fn answered_elements(
     crate::gc::Gc::new(crate::value::ArrayData::new(results))
 }
 
+/// The routine a hyper calls on each element (`@a>>.&f(1)`).
+struct HyperCallee<'a> {
+    callable: &'a Value,
+    /// The arguments after the element.
+    args: &'a [Value],
+    /// The `.?` / `.+` / `.*` of the hyper.
+    modifier: Option<&'a str>,
+    /// It may write the element, so it gets its container.
+    writes: bool,
+    /// An element without a container refuses the write.
+    refuses_bare: bool,
+}
+
 /// The elements a hyper walks over.
 ///
 /// This is deliberately **not** `value_to_list`, which answers a different
@@ -803,7 +816,7 @@ impl Interpreter {
                     "user-postfix-op",
                 );
                 let empty_fns = CompiledFns::default();
-                let val = self.hyper_apply_leaves(item, &mut |vm, leaf| {
+                let val = self.hyper_apply_leaves(item, false, &mut |vm, leaf| {
                     let mut call_args = vec![leaf.clone()];
                     call_args.extend(args.iter().cloned());
                     vm.call_function_compiled_first(&method, call_args, &empty_fns)
@@ -922,7 +935,7 @@ impl Interpreter {
                         is_nodal_list_method(crate::qualified::last_segment(method_sym).as_str());
                     method_is_nodal |= nodal;
                     let val = if !nodal && is_nested_iterable(item) {
-                        let val = self.hyper_apply_leaves(item, &mut |vm, leaf| {
+                        let val = self.hyper_apply_leaves(item, false, &mut |vm, leaf| {
                             let skip_native = vm.has_own_method(leaf, &method);
                             vm.hyper_modified_call(&mut leaf.clone(), &call, skip_native)
                         })?;
@@ -1638,33 +1651,64 @@ impl Interpreter {
     // Cost: O(n) calls, n = the leaves of `item`.
     fn hyper_sub_apply_recursive(
         &mut self,
-        callable: &Value,
+        callee: &HyperCallee<'_>,
         item: &Value,
-        extra_args: &[Value],
-        modifier: Option<&str>,
     ) -> Result<Value, RuntimeError> {
-        self.hyper_apply_leaves(item, &mut |vm, leaf| {
-            vm.hyper_callable_leaf(callable, leaf, extra_args, modifier)
+        self.hyper_apply_leaves(item, callee.writes, &mut |vm, leaf| {
+            vm.hyper_callable_leaf(callee, leaf)
         })
     }
 
-    /// Call `callable` with `item` as the first argument, under the
-    /// `.?` / `.+` / `.*` of the hyper.
-    // Cost: O(a) besides the call, a = `extra_args`.
+    /// Give every element of the Array or Hash `held` a container of its own,
+    /// which a callback may write.
+    // Cost: O(n), n = elements; recursion as deep as the dimensions.
+    fn give_elements_containers(held: &Value) {
+        if held.is_immutable_map() {
+            return;
+        }
+        if Self::array_element_cells(held).is_some() {
+            return;
+        }
+        match held.view() {
+            // The rows of a shaped array of several dimensions.
+            ValueView::Array(rows, _) if rows.shape.as_ref().is_some_and(|s| s.len() > 1) => {
+                for row in rows.iter() {
+                    Self::give_elements_containers(row);
+                }
+            }
+            _ => {
+                held.hash_element_cells(|_, _| ());
+            }
+        }
+    }
+
+    /// Call the routine of `callee` with `item` as the first argument, under
+    /// the `.?` / `.+` / `.*` of the hyper.
+    // Cost: O(a) besides the call, a = the other arguments.
     fn hyper_callable_leaf(
         &mut self,
-        callable: &Value,
+        callee: &HyperCallee<'_>,
         item: &Value,
-        extra_args: &[Value],
-        modifier: Option<&str>,
     ) -> Result<Value, RuntimeError> {
-        let mut call_args = Vec::with_capacity(extra_args.len() + 1);
+        let mut call_args = Vec::with_capacity(callee.args.len() + 1);
         call_args.push(item.clone());
-        call_args.extend_from_slice(extra_args);
+        call_args.extend_from_slice(callee.args);
+        // An element of a List has no container to write.
+        let bare = callee.refuses_bare && !item.is_container_ref();
+        let site = super::vm_closure_dispatch::TopicArgSite {
+            bare,
+            bare_slurpy: crate::opcode::BareArgs {
+                positional: bare,
+                named: false,
+            },
+            ..Default::default()
+        };
         let result = self
-            .vm_call_on_value(callable.clone(), call_args, None)
-            .map(|v| crate::runtime::callback_containers::kept_result(callable, v));
-        match modifier {
+            .vm_call_on_value_at(callee.callable.clone(), call_args, None, site)
+            .map(|v| crate::runtime::callback_containers::kept_result(callee.callable, v))
+            // The answer holds the value of an element, not its container.
+            .map(|v| if callee.writes { v.into_deref() } else { v });
+        match callee.modifier {
             Some("?") => Ok(result.unwrap_or(Value::NIL)),
             Some("+") => Ok(iterable_instance_list(vec![result?])),
             Some("*") => Ok(iterable_instance_list(result.into_iter().collect())),
@@ -1674,11 +1718,13 @@ impl Interpreter {
 
     /// Apply `leaf` to the leaves of `item`, descending into nested Iterables
     /// and Hash values. Mirrors `hyper_method_apply_recursive`'s
-    /// descend/itemize rules.
+    /// descend/itemize rules. With `writes`, `leaf` gets the containers of the
+    /// elements.
     // Cost: O(n) calls of `leaf`, n = the leaves of `item`.
     fn hyper_apply_leaves(
         &mut self,
         item: &Value,
+        writes: bool,
         leaf: &mut dyn FnMut(&mut Self, &Value) -> Result<Value, RuntimeError>,
     ) -> Result<Value, RuntimeError> {
         // A list that contains itself recurses without end (docs/security.md).
@@ -1690,11 +1736,14 @@ impl Interpreter {
         if let Some(object) = Self::hyper_container_object(item)
             && let Some(elements) = self.hyper_container_elements(&object)
         {
-            let answer = self.hyper_apply_leaves(&elements, leaf)?;
+            let answer = self.hyper_apply_leaves(&elements, writes, leaf)?;
             return Ok(self.hyper_answer_of_class(&object, answer, false));
         }
         // An element a reference was taken of is a container around its value.
         let held = item.deref_container();
+        if writes {
+            Self::give_elements_containers(&held);
+        }
         let (elems, kind): (Vec<Value>, ArrayKind) = match held.view() {
             ValueView::Array(elems, kind) => (elems.iter().cloned().collect(), kind),
             ValueView::Seq(elems) => (elems.iter().cloned().collect(), ArrayKind::List),
@@ -1704,7 +1753,7 @@ impl Interpreter {
                 let mut res_map = crate::value::user_key_map::with_capacity(keys.len());
                 for k in keys {
                     let v = map.get(&k).cloned().unwrap_or(Value::NIL);
-                    let r = self.hyper_apply_leaves(&v, leaf)?;
+                    let r = self.hyper_apply_leaves(&v, writes, leaf)?;
                     res_map.insert(k, itemize_if_descended(&v, r));
                 }
                 return hash_with_replaced_map(&held, res_map)
@@ -1714,7 +1763,7 @@ impl Interpreter {
         };
         let mut results = Vec::with_capacity(elems.len());
         for sub in &elems {
-            let r = self.hyper_apply_leaves(sub, leaf)?;
+            let r = self.hyper_apply_leaves(sub, writes, leaf)?;
             push_hyper_result(&mut results, itemize_if_descended(sub, r));
         }
         Ok(Value::array_with_kind(
@@ -1896,6 +1945,11 @@ impl Interpreter {
         } else {
             None
         };
+        let writes =
+            crate::runtime::callback_containers::hyper_callback_takes_containers(&name_val);
+        if writes {
+            Self::give_elements_containers(&target);
+        }
         let mut items = if let (Some(keys), ValueView::Hash(map)) = (&hash_keys, target.view()) {
             keys.iter()
                 .map(|k| map.get(k).cloned().unwrap_or(Value::NIL))
@@ -1916,9 +1970,19 @@ impl Interpreter {
             elems
         });
         let callable_is_nodal = self.callable_is_nodal(&name_val, &callable_name);
+        let callee = HyperCallee {
+            callable: &name_val,
+            args: &args,
+            modifier,
+            writes,
+            // The weights of a bag and native elements are no containers here.
+            refuses_bare: writes
+                && quant_kind.is_none()
+                && !matches!(target.view(), ValueView::Array(data, _)
+                    if data.native_storage_node().is_some()),
+        };
         let mut results = Vec::with_capacity(items.len());
-        for item in items.iter_mut() {
-            let item_args = args.clone();
+        for item in &items {
             // A `>>.&callable` hyper descends to the leaves (deepmap) unless the
             // callable is nodal (`>>.&elems`), which takes each element whole.
             if callable_is_nodal {
@@ -1926,29 +1990,15 @@ impl Interpreter {
                     "hypermethodcalldynamic",
                     "callable-nodal",
                 );
-                results.push(self.hyper_callable_leaf(&name_val, item, &item_args, modifier)?);
+                results.push(self.hyper_callable_leaf(&callee, item)?);
                 continue;
             }
             crate::vm::vm_stats::record_dispatch_entry_intercept(
                 "hypermethodcalldynamic",
                 "callable-descend",
             );
-            let r = self.hyper_sub_apply_recursive(&name_val, item, &item_args, modifier)?;
+            let r = self.hyper_sub_apply_recursive(&callee, item)?;
             push_hyper_result(&mut results, itemize_if_descended(item, r));
-        }
-        if let ValueView::Array(existing, kind) = target.view() {
-            // In-place write back through the target's `crate::gc::Gc<ArrayData>` so a
-            // nested-element hyper mutation reaches the element (see the twin
-            // site in `exec_hyper_method_call_op`).
-            // SAFETY: aliased in-place mutation of a shared container; see
-            // `gc_contents_mut`.
-            unsafe {
-                crate::value::gc_contents_mut(&existing).replace_items_raw(items.clone());
-            }
-            loan_env!(
-                self,
-                overwrite_array_items_by_identity_for_vm(&existing, items.clone(), kind,)
-            );
         }
         // Preserve the container type of the target for QuantHash types
         if let (Some(kind), Some(elems)) = (quant_kind, &quant_elems) {
