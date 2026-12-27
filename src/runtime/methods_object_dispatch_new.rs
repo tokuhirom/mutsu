@@ -1164,22 +1164,11 @@ impl Interpreter {
                 let seq = self.dispatch_new(Value::package(crate::sym!("Seq")), args)?;
                 return Ok(self.box_payload(*class_name, crate::builtins::native_base::SEQ_PAYLOAD, seq));
             }
-            // An `Instant` is made by its class methods only.
-            if (skip_user_new || !self.has_user_method(class_key, "new"))
-                && self.types.user_declared_classes.contains(&cn_resolved)
-                && self
-                    .types
-                    .class_mro(class_key)
-                    .contains(&crate::sym!("Instant"))
-            {
-                return Err(super::native_ctor::cannot_new(*class_name));
-            }
-            // `Duration.new` and `Junction.new` make an object of the built-in
-            // type itself, whatever class they are called on.
+            // `Junction.new` makes a Junction, whatever class it is called on.
             if (skip_user_new || !self.has_user_method(class_key, "new"))
                 && self.types.user_declared_classes.contains(&cn_resolved)
                 && let Some(base) = self.types.class_mro(class_key).iter().copied().find(|c| {
-                    c.as_str() != cn_resolved && crate::sym_in!(*c, "Duration" | "Junction")
+                    c.as_str() != cn_resolved && *c == crate::sym!("Junction")
                 })
             {
                 return self.dispatch_new(Value::package(base), args);
