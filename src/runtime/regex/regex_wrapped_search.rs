@@ -213,6 +213,14 @@ impl Interpreter {
     // Cost: O(1) more than `regex_routine_as_regex_value` while no routine of
     // the program is wrapped; else a registry probe.
     pub(in crate::runtime) fn interpolated_regex_value(&self, value: Value) -> Value {
+        let value = super::regex_object_text::noted_object(value, false);
+        self.regex_value_called_as(value, "__mutsu_wrapped_regex")
+    }
+
+    /// [`Self::interpolated_regex_value`] of what an assertion (`<$x>`) reads.
+    // Cost: as `interpolated_regex_value`.
+    pub(in crate::runtime) fn asserted_regex_value(&self, value: Value) -> Value {
+        let value = super::regex_object_text::noted_object(value, true);
         self.regex_value_called_as(value, "__mutsu_wrapped_regex")
     }
 
@@ -221,6 +229,7 @@ impl Interpreter {
     /// (`listed_regex_cannot_start`).
     // Cost: as `interpolated_regex_value`.
     pub(in crate::runtime) fn listed_regex_value(&self, value: Value) -> Value {
+        let value = super::regex_object_text::noted_object(value, false);
         self.regex_value_called_as(value, super::regex_code_interp::LISTED_REGEX)
     }
 

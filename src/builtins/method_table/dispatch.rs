@@ -643,6 +643,15 @@ fn dispatch(
             {
                 return None;
             }
+            // `Cool`'s text methods read an `is Int` object through the `Str`
+            // its class declares, not through the number it carries.
+            Some(_)
+                if let Some(answer) = interp
+                    .as_deref_mut()
+                    .and_then(|i| i.cool_instance_text_via_str(target, method.as_str(), args)) =>
+            {
+                return Some((answer, false));
+            }
             Some(base) => {
                 payload = base;
                 let receiver = Receiver::of_settled(&payload)?;

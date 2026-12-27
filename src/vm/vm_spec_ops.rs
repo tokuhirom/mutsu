@@ -284,6 +284,9 @@ pub(super) enum SOp {
     LocalSet(u8),
     /// Replace the top value by what its container holds.
     Decont,
+    /// [`Self::Decont`], but a plain parameter's read-only `Scalar` stays
+    /// (`OpCode::DerefResult`).
+    DecontResult,
     /// `+`, `-` or `*` on two plain numbers (`b'+'`, `b'-'`, `b'*'`).
     Arith(u8),
     /// `/`, `div` or `**` on two plain numbers (`vm_spec_exec_arith`).

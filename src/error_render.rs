@@ -151,10 +151,8 @@ pub fn format_parse_error(err: &RuntimeError, source: &str, program_name: &str) 
     // An undeclared-symbol report (`Undeclared routine:` / `routines:` /
     // `name:`) already names each symbol's line; rakudo prints it as is,
     // with no source snippet, and a blank line after it.
-    let body = RuntimeError::split_typed_message_convention(&err.message)
-        .map_or(err.message.as_ref(), |(_, text)| text);
-    if body.starts_with("Undeclared routine") || body.starts_with("Undeclared name") {
-        out.push_str(body);
+    if let Some(report) = undeclared_report(&err.message) {
+        out.push_str(report);
         out.push('\n');
         return out;
     }
@@ -167,6 +165,14 @@ pub fn format_parse_error(err: &RuntimeError, source: &str, program_name: &str) 
     }
 
     out
+}
+
+/// The report of undeclared routines or names `message` is, if it is one.
+// Cost: O(1).
+fn undeclared_report(message: &str) -> Option<&str> {
+    let body =
+        RuntimeError::split_typed_message_convention(message).map_or(message, |(_, text)| text);
+    (body.starts_with("Undeclared routine") || body.starts_with("Undeclared name")).then_some(body)
 }
 
 /// A program's compile error that rakudo raises as a plain `die` in the
@@ -189,6 +195,12 @@ pub(crate) fn untyped_compile_error(err: RuntimeError) -> RuntimeError {
 /// One compile error's message, `at FILE:LINE` and source snippet.
 // Cost: O(s), s = length of `source`.
 fn push_positioned(out: &mut String, err: &RuntimeError, source: &str, program_name: &str) {
+    // An undeclared-symbol report names each symbol's line itself.
+    if let Some(report) = undeclared_report(&err.message) {
+        out.push_str(report);
+        out.push('\n');
+        return;
+    }
     let short_msg = short_parse_message(&err.message);
     out.push_str(&short_msg);
     out.push('\n');

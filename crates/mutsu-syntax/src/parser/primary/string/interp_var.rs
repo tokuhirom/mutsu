@@ -581,7 +581,7 @@ pub fn try_interpolate_var<'a>(
         {
             return Some(result);
         }
-        if (next.is_alphabetic() || next == '_' || next == '?')
+        if (next.is_alphabetic() || matches!(next, '_' | '?') || rest.starts_with("&::"))
             && let Some(result) = super::interp_code_call::try_code_call_interp(
                 rest,
                 parts,

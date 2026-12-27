@@ -577,7 +577,7 @@ impl Interpreter {
         // `f(|@a)`: once its slips are spread, a call without descriptors.
         if kinds.slip
             && !kinds.named
-            && let Some(arity) = self.spread_args_for_light_call(
+            && let Some((arity, named)) = self.spread_args_for_light_call(
                 code,
                 name_idx,
                 arity,
@@ -588,7 +588,7 @@ impl Interpreter {
             let site = CallSite::of_op(
                 StaticCallSite::of(code, StaticArgTypes::NONE),
                 None,
-                CallArgKinds::default(),
+                CallArgKinds { named, slip: false },
                 0,
             );
             return self.exec_call_func_op_inner(code, name_idx, arity, compiled_fns, &site);

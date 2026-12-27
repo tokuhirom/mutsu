@@ -38,6 +38,8 @@ impl Interpreter {
                 }
                 if params.is_empty() { 1 } else { params.len() }
             }
+            // Called with an element, which is no cursor.
+            _ if Self::is_regex_like_value(callable) => 1,
             _ => 2, // default to comparator
         }
     }

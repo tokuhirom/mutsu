@@ -286,7 +286,9 @@ impl Interpreter {
         // Native built-in class method (mut path twin of the above).
         if let Some(class_name) = package_sym
             && let Some(result) = crate::runtime::Interpreter::try_native_builtin_class_method(
-                class_name, method, &args,
+                self.class_method_owner(class_name, method),
+                method,
+                &args,
             )
         {
             self.dispatch.method_dispatch_pure = true;

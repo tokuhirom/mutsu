@@ -60,14 +60,14 @@ Four components:
 - **The gate is for a release, not for `main`** (user decision, 2026-12-25). Between releases the
   sweeps are expected to be below 100%: regressions are fixed as ordinary `bug` work and hold up no
   other merge.
-- **Release work starts 24 hours before the release** (user decision, 2026-12-24). From then on
-  `main` takes only the release's own work, and development goes on in a `post-vX.Y` branch. The
-  whole cycle, including the upstream survey for the next release, is in
-  [docs/release-process.md](docs/release-process.md).
+- **The user picks a day, and the release is cut from `main` that day** (user decision, 2026-12-27),
+  without waiting for `main` to be free of regressions. The fixes for the release go to a
+  `release/vX.Y.0` branch, and `main` stays open. The whole cycle, including the upstream survey for
+  the next release, is in [docs/release-process.md](docs/release-process.md).
 - The mechanics of cutting a release are the
   [`cut-release`](.agents/skills/cut-release/SKILL.md) skill.
 
-v2.0.0 went out on 2026-12-25 ([record](docs/releases/v2.0.md)). The next release has no date yet.
+v2.1.0 went out on 2026-12-27 ([record](docs/releases/v2.1.md)). The next one is 2.2.0; it has no date yet.
 
 ## Current phase (2026-12)
 
