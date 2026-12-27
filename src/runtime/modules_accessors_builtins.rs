@@ -77,7 +77,7 @@ mod builtins_multidim_assign_storage;
 mod builtins_subscript_delete_protocol;
 mod builtins_subscript_location_assign;
 mod builtins_multidim_exists_adverb;
-mod builtins_multidim_ops;
+pub(crate) mod builtins_multidim_ops;
 mod builtins_multidim_subscript;
 mod builtins_multidim_subscript_adverb;
 mod builtins_postcircumfix;

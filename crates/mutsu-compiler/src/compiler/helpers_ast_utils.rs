@@ -48,12 +48,15 @@ impl<'a> Visit<'a> for SigillessPredecls<'a> {
 }
 
 impl Compiler {
-    /// The sigilless variables (`my \v`) `stmts` declares at its own top level.
+    /// The sigilless variables (`my \v`, and a constant that aliases one)
+    /// `stmts` declares at its own top level.
     // Cost: O(n), n = the statements.
     pub(super) fn sigilless_predecls(stmts: &[Stmt]) -> Vec<String> {
         let mut sigilless = SigillessPredecls::default();
         sigilless.visit_stmts(stmts);
-        sigilless.names.into_iter().map(str::to_string).collect()
+        let mut names: Vec<String> = sigilless.names.into_iter().map(str::to_string).collect();
+        names.extend(Self::aliasing_term_constants(stmts).map(str::to_string));
+        names
     }
 
     /// Whether a `VarDecl`'s RHS is the *parser-synthesized* default for its

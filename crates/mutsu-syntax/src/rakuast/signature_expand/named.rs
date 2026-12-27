@@ -50,7 +50,13 @@ pub(super) fn expand(decl: &SignatureDecl, rhs: Expr) -> Vec<Stmt> {
         }
     }
     let writable = writable_names(&params);
-    let names: Vec<String> = decl.vars.iter().map(storage_name).collect();
+    let captured = super::captures::captured_names(decl);
+    let names: Vec<String> = decl
+        .vars
+        .iter()
+        .map(storage_name)
+        .chain(captured.iter().cloned())
+        .collect();
     let signature = crate::parser::signature_literal_expr(params, None);
     // The variables are declared before the right-hand side runs, which already
     // sees them.
@@ -59,6 +65,9 @@ pub(super) fn expand(decl: &SignatureDecl, rhs: Expr) -> Vec<Stmt> {
         predeclare::predeclarations(&predeclared, decl.declared_at).collect();
     let (staged, bound) = signature_bind::bind_to_temporary(signature, &names, rhs);
     stmts.extend(staged);
+    stmts.extend(captured.iter().map(|name| {
+        super::captures::bound_capture(name, signature_bind::bound_value(&bound, name))
+    }));
     for var in &decl.vars {
         let is_scalar = !var.sigilless && !var.name.starts_with(['@', '%', '&']);
         let declared = Stmt::VarDecl {

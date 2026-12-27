@@ -128,6 +128,8 @@ impl UnitPasses {
         let mut redeclared = self.redecl.take_worries();
         let mut tied = self.redecl.take_equivalent_multis();
         let mut useless = super::useless_has::take(self.takes_no_methods);
+        useless.extend(super::noted_worries::take());
+        useless.sort_by_key(|worry| worry.at);
         let mut sunk = self.sink.map(UnitSink::into_warnings).unwrap_or_default();
         if !(redeclared.is_empty() && tied.is_empty() && sunk.is_empty() && useless.is_empty()) {
             let fatal = PragmaScopes::of("fatal", stmts);

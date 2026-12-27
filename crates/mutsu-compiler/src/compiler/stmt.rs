@@ -659,6 +659,10 @@ impl Compiler {
             self.compile_stmt_body(&own);
             return;
         }
+        if let Some(bind) = Self::constant_as_variable_bind(stmt) {
+            self.compile_constant_bind(stmt, &bind, false);
+            return;
+        }
         if let Some((bare, block)) = crate::ast::will_complain::split(stmt) {
             self.compile_complaining_decl(&bare, &block);
             return;
@@ -1055,6 +1059,21 @@ impl Compiler {
                 where_constraint,
                 anonymous: _,
             } => {
+                // `my ::T $x` declares the type `T` too. The declaration of `T`
+                // itself is spelled `::T T` and has no constraint.
+                let captured = type_constraint
+                    .as_deref()
+                    .and_then(crate::qualified::type_capture_name);
+                let type_constraint = if captured == Some(name.as_str()) {
+                    &None
+                } else {
+                    if let Some(captured) = captured {
+                        self.compile_stmt(&crate::rakuast::signature_expand::unbound_capture(
+                            captured,
+                        ));
+                    }
+                    type_constraint
+                };
                 self.note_call_result(name, expr);
                 if name.starts_with("__mutsu_idx_") {
                     self.note_held_key(name, expr);
@@ -4488,11 +4507,13 @@ impl Compiler {
                 kind: kind @ (PhaserKind::Init | PhaserKind::Enter),
                 body,
                 bare,
+                spans,
                 ..
             } => {
                 let marked;
                 let body = if *kind == PhaserKind::Enter {
-                    marked = self.mark_phaser_state(body, *bare, false);
+                    let at = Self::phaser_block_start(spans.as_deref());
+                    marked = self.mark_phaser_state(body, *bare, false, at);
                     &marked
                 } else {
                     body
@@ -5694,6 +5715,14 @@ impl Compiler {
                 // that is already in scope. Emit the guard before the save (a no-op
                 // for non-dynamic names and for an already-declared dynamic).
                 self.maybe_emit_dynamic_var_check(name);
+                // A native variable is no container.
+                if self.is_native_scalar(name) {
+                    self.compile_stmt(&crate::ast::temporize::no_container(
+                        Expr::Var(name.clone()),
+                        *is_temp,
+                    ));
+                    return;
+                }
                 // If undefine_first is set, assign Nil to the variable before saving.
                 // This makes LetSave capture the undefined state, so on scope exit
                 // the variable is restored to undefined (and its default value applies).

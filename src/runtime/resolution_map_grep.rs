@@ -614,6 +614,7 @@ impl Interpreter {
         }
         if let Some(origin) = data.compiled_code.as_deref() {
             compiler.seed_fatalize_calls(origin.fatalize_calls);
+            compiler.seed_state_keys_from(origin);
             compiler.seed_match_var_revision(origin);
             compiler.seed_amp_shadowed_calls_from(origin);
             // The `&`-lexicals the block was written under: a closure nested
@@ -662,6 +663,7 @@ impl Interpreter {
                             }
                         )
                     });
+                compiler.body_is_do_block = true;
                 stmts.push(crate::ast::Stmt::Expr(crate::ast::Expr::DoBlock {
                     body,
                     label: None,

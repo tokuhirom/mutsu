@@ -362,6 +362,9 @@ pub fn dump_bytecode(input: &str, source_file: Option<&str>) -> Result<String, R
     use std::fmt::Write;
     // Dumping does not execute: no parse-time probe may run a `use`d module.
     let _no_execute = parser::no_execute::NoExecuteGuard::enter();
+    // Without it the compiler folds no constant, and the listing differs from
+    // the code a run executes.
+    runtime::install_value_layer_compiler();
     let (stmts, _) = parse_dispatch::parse_source_unfinalized(input)?;
     let stmts = rakuast::frontend::finish_unit(stmts)?;
     let _unit_file = unit_source_file::UnitSourceFileGuard::enter(

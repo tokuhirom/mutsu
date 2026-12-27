@@ -149,7 +149,7 @@ impl Interpreter {
             // (ADR-19760).
             let (target, index) = (self.stack[n - 2].clone(), self.stack[n - 1].clone());
             if kind == SubscriptKind::Positional {
-                self.refuse_open_start_index(&index)?;
+                self.refuse_no_int_index(&index)?;
             }
             self.reify_array_for_index(&target, &index)?;
         }

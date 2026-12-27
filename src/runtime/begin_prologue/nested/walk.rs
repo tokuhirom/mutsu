@@ -244,7 +244,7 @@ impl Walker<'_> {
                         }
                     )
                 {
-                    self.lift_constant_initializer(expr);
+                    self.lift_constant_initializer(expr, var_name);
                 } else {
                     let was_var = matches!(expr, Expr::Var(_));
                     self.visit_expr_mut(expr);

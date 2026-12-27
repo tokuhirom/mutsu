@@ -43,7 +43,7 @@ pub fn collect(
             name: None,
         });
     }
-    if let (code, Some(_)) = crate::parser::split_finish_section(source) {
+    if let (code, Some(_)) = crate::parser::unit_layout::split(source) {
         let from = code.chars().count() as i64 + 1;
         events.push(Event {
             rule: "doc-block:sym<finish>",
