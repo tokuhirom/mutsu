@@ -432,8 +432,10 @@ impl Interpreter {
     /// dispatch: a class with its own `sum` or its own elements answers itself.
     // Cost: O(1); O(t) for a string of t bytes.
     fn is_lone_dispatched_addend(&mut self, value: &Value) -> bool {
-        // A `Channel` is the list of what it receives.
-        if !list_aggregate::is_dispatched_addend(value)
+        // A `Channel` is the list of what it receives, a `Match` that of its
+        // positional captures.
+        if value.is_match_instance()
+            || !list_aggregate::is_dispatched_addend(value)
             || matches!(value.view(), ValueView::Channel(_))
         {
             return false;

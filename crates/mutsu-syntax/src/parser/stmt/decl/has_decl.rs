@@ -525,6 +525,9 @@ fn attribute<'a>(
     // canonicalized as a lexical's is (#20465). `has $.x: ARGLIST` keeps its
     // space after the colon, which no colonpair starts with.
     let (rest, name) = crate::parser::stmt::declared_name_colonpairs(rest, name.to_string())?;
+    if !member {
+        crate::parser::expr::precedence::term_adverb::refuse_signature(input, rest)?;
+    }
 
     // A list of attributes is a signature: `has ($.a!, $.b?)`.
     let (rest, marked_required) = match rest.as_bytes().first() {
@@ -916,6 +919,7 @@ fn attribute<'a>(
         // the statement parser, which mis-reads it as a class-level `does Foo`
         // composition. Applied to the attribute's value at construction.
         while let Some(r) = keyword("does", rest) {
+            super::malformed_declarator::require_role_name(r)?;
             let Ok((r, _)) = ws1(r) else { break };
             let Ok((r, role_name)) = ident(r) else { break };
             trait_order.push(AttrTrait::Custom);

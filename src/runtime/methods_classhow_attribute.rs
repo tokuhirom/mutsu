@@ -392,6 +392,7 @@ impl Interpreter {
                     id: crate::value::next_instance_id(),
                     is_direct_code: false,
                     is_rebuilt: false,
+                    loop_label: None,
                     empty_sig: false,
                     is_bare_block: false,
                     compiled_code,

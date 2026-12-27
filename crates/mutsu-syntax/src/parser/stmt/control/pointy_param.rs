@@ -118,7 +118,8 @@ fn parse_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
     // parameter parser already builds this shape for `sub f(Pair (:key($k)))`.
     if let Some((after_tc, _)) = super::super::sub_param::parse_type_constraint_expr(input)
         && let Ok((after_ws, _)) = ws(after_tc)
-        && after_ws.starts_with(['(', '['])
+        && (after_ws.starts_with(['(', '['])
+            || crate::parser::stmt::sub_param::after_bare_plus(after_ws).is_some())
     {
         let (r, mut p) = crate::parser::stmt::sub_param::parse_single_param(input)?;
         p.block_param = true;

@@ -334,6 +334,19 @@ pub(crate) fn reads_counts(method: Symbol) -> bool {
     reads_values(method) || reads_objects(method) || super::refused_argument::judges(method)
 }
 
+/// Whether `value` is a `Complex`, or a string that is the text of one.
+// Cost: O(1); O(t) for a string of t bytes.
+pub(crate) fn reads_as_complex(value: &Value) -> bool {
+    let value = value.deref_container();
+    let value = value.descalarize();
+    match value.view() {
+        ValueView::Str(_) => {
+            complex_parts(&crate::runtime::utils::coerce_to_numeric(value.clone())).is_some()
+        }
+        _ => complex_parts(value).is_some(),
+    }
+}
+
 impl Interpreter {
     /// The real number a `Complex` stands for under `$*TOLERANCE`; see
     /// [`complex_as_real`].

@@ -26,7 +26,7 @@ use super::routine_copy::{copyable_routine, copyable_token};
 use super::scan::{Scan, is_core_routine, is_pseudo_qualified};
 use super::token_reads::TokenReads;
 use super::{BindingKind, Walker};
-use crate::ast::Stmt;
+use crate::ast::{Expr, Stmt};
 use crate::opcode::CompiledCode;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
@@ -535,6 +535,66 @@ impl Walker<'_> {
             .map(|&(frame, routine)| &self.frames[frame].routines[routine].decl)
     }
 
+    /// The last expression of a `BEGIN` body and the statements ahead of it,
+    /// when that expression only takes a routine of a scope around the
+    /// `BEGIN` (`&f`, `&f.clone`).
+    // Cost: O(n + f * r), n = size of `body`, f = frames, r = routines of each.
+    pub(super) fn scope_routine_tail(&self, body: &[Stmt]) -> Option<(Expr, Vec<Stmt>)> {
+        let (Stmt::Expr(tail), ahead) = body.split_last()? else {
+            return None;
+        };
+        let taken = match tail {
+            Expr::MethodCall { target, name, args, modifier: None, .. }
+                if args.is_empty() && name.as_str() == "clone" =>
+            {
+                target.as_ref()
+            }
+            tail => tail,
+        };
+        let Expr::CodeVar(name) = taken else {
+            return None;
+        };
+        let own = ahead.iter().any(|stmt| {
+            matches!(stmt, Stmt::SubDecl { name: own, .. } if own.as_str() == name.as_str())
+        });
+        if own || self.find_routine(name, None).is_none() {
+            return None;
+        }
+        // Position marks alone run nothing.
+        let runs = ahead.iter().any(|stmt| !matches!(stmt, Stmt::SetLine(..)));
+        Some((tail.clone(), if runs { ahead.to_vec() } else { Vec::new() }))
+    }
+
+    /// After the statement `BEGIN $c = &f` was lifted: each entry of the scope
+    /// starts with `$c` holding that entry's own `&f`, which sees the run-time
+    /// lexicals, in place of the lifted copy. A later `BEGIN` that names `$c`
+    /// decides again.
+    // Cost: O(n + f * r + e), n = size of `body`, f = frames, r = routines of
+    // each, e = entry statements of the scope.
+    pub(super) fn keep_routine_store(&mut self, body: &[Stmt]) {
+        let scan = Scan::of(body);
+        let named = scan.free();
+        self.current_frame().entry.retain(|stmt| {
+            !stored_scalar(stmt)
+                .is_some_and(|(name, _)| named.iter().any(|sym| sym.as_str() == name))
+        });
+        let mut stores = body.iter().filter(|stmt| !matches!(stmt, Stmt::SetLine(..)));
+        let (Some(store), None) = (stores.next(), stores.next()) else {
+            return;
+        };
+        let Some((name, expr)) = stored_scalar(store) else {
+            return;
+        };
+        let here = self.frames.len() - 1;
+        if self.find_binding(name, None).is_some_and(|(frame, _)| frame == here)
+            && self
+                .scope_routine_tail(&[Stmt::Expr(expr.clone())])
+                .is_some()
+        {
+            self.current_frame().entry.push(store.clone());
+        }
+    }
+
     /// The innermost routine called `name`, among the scopes `scope` sees.
     fn find_routine(&self, name: &str, scope: Option<Scope>) -> Option<(usize, usize)> {
         let frames = scope.map_or(self.frames.len(), |s| s.frame + 1);
@@ -546,4 +606,40 @@ impl Walker<'_> {
                 .map(|r| (f, r))
         })
     }
+}
+
+/// The variable the statement `$c = EXPR` stores to, and `EXPR`; `None` for
+/// any other statement.
+// Cost: O(1).
+fn stored_scalar(stmt: &Stmt) -> Option<(&str, &Expr)> {
+    match stmt {
+        Stmt::Assign { name, expr, op: crate::ast::AssignOp::Assign, .. } => Some((name, expr)),
+        Stmt::Expr(Expr::Ast(node)) => match node.as_ref() {
+            crate::ast::parsed::ParsedExpr::Assign(assign) => match &assign.target {
+                Expr::Var(name) => Some((name, &assign.source)),
+                _ => None,
+            },
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Whether `stmt`, an entry statement of a scope, is one that
+/// [`Walker::keep_routine_store`] put there.
+// Cost: O(1).
+pub(super) fn stores_routine(stmt: &Stmt) -> bool {
+    stored_scalar(stmt).is_some_and(|(_, expr)| match expr {
+        Expr::MethodCall { target, .. } => matches!(target.as_ref(), Expr::CodeVar(_)),
+        expr => matches!(expr, Expr::CodeVar(_)),
+    })
+}
+
+/// The name of the variable that `stmt` stores a routine to
+/// ([`stores_routine`]); `None` for any other statement.
+// Cost: O(1).
+pub(super) fn stored_routine_name(stmt: &Stmt) -> Option<&str> {
+    stored_scalar(stmt)
+        .filter(|_| stores_routine(stmt))
+        .map(|(name, _)| name)
 }

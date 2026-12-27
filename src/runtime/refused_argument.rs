@@ -930,7 +930,7 @@ impl Interpreter {
                 Some(no_coercion("Numeric"))
             }
             Takes::Scale
-                if !self.type_matches_value("Numeric", target)
+                if !self.type_matches_value("Cool", target)
                     && !self.type_matches_value("Iterable", target) =>
             {
                 None

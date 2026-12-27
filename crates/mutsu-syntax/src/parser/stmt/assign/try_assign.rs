@@ -483,6 +483,7 @@ pub(in crate::parser) fn assign_expr_before_word_logical(input: &str) -> PResult
         let method_name = method_name.as_str();
         let r_before_ws = r;
         let (r, _) = ws(r)?;
+        crate::parser::expr::precedence::term_adverb::refuse_signature(input, r)?;
         // Parse optional args in parens or colon-form
         let (rest, args) = if r.starts_with('(') {
             let (r, _) = parse_char(r, '(')?;

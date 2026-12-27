@@ -291,8 +291,11 @@ impl Interpreter {
                 let mut results = Vec::with_capacity(batch.len());
                 let mut error: Option<RuntimeError> = None;
                 // `next` skips the element, `last` ends the sequence with it.
-                let _loop_handler =
+                let _outer_loops =
                     crate::runtime::loop_handler_depth::LoopHandlerGuard::any_label();
+                let _loop_handler = crate::runtime::loop_handler_depth::LoopHandlerGuard::calling(
+                    Some(&block_clone),
+                );
                 for chunk in batch.chunks(group) {
                     if error.is_some() {
                         break;

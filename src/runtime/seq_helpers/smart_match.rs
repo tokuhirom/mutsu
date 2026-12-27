@@ -327,6 +327,13 @@ impl Interpreter {
         }
     }
 
+    /// Whether `value` is the type object of a hash or a map, which a pair
+    /// matcher takes for an associative without elements.
+    // Cost: as `type_matches_value`, for a type object only.
+    pub(crate) fn is_hash_type_object(&mut self, value: &Value) -> bool {
+        matches!(value.view(), ValueView::Package(_)) && self.type_matches_value("Map", value)
+    }
+
     /// [`Interpreter::smart_match`], leaving the first exception raised while
     /// matching in `err`.
     pub(crate) fn smart_match_into(
@@ -1202,6 +1209,10 @@ impl Interpreter {
                     ValueView::ValuePair(key, val) => (key.to_string_value(), val.clone()),
                     _ => unreachable!("guarded by the arm pattern"),
                 };
+                if self.is_hash_type_object(left) {
+                    let absent = Value::package(crate::sym!("Any"));
+                    return self.smart_match_into(&absent, &val, err);
+                }
                 match self.try_compiled_method_or_interpret(left.clone(), &method_name, Vec::new())
                 {
                     Ok(result) => result.truthy() == val.truthy(),
