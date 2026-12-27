@@ -210,7 +210,7 @@ fn expand_dot_assign(
             let assigned_value = method_call_fn(lhs_expr);
             body.push(super::compound::subscript_declaration(
                 tmp_idx,
-                (**index).clone(),
+                super::compound::settled_star(&idx_target, (**index).clone(), *is_positional),
             ));
             body.push(Stmt::Expr(Expr::IndexAssign {
                 target: idx_target.clone(),

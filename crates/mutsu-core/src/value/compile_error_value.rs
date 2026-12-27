@@ -27,7 +27,14 @@ impl Value {
         }
         let mut map: ValueMap = ValueMap::default();
         for (name, value) in err.attrs.iter() {
-            map.insert(name.as_str().to_string(), Value::from_err_attr(value));
+            let value = match value {
+                // `has @.highexpect` of `X::Comp`.
+                ErrAttr::List(items) if name.as_str() == "highexpect" => {
+                    Value::real_array(items.iter().map(Value::from_err_attr).collect())
+                }
+                _ => Value::from_err_attr(value),
+            };
+            map.insert(name.as_str().to_string(), value);
         }
         Value::make_instance(err.class, map)
     }

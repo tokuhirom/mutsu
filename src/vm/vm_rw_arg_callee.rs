@@ -475,7 +475,18 @@ impl Interpreter {
         arg_sources: &mut Option<std::sync::Arc<crate::opcode::ArgSourceNames>>,
     ) {
         if arg_sources.is_some() && runs_method_object(callee) {
-            let mut names = arg_sources.take().map(|sources| (**sources).clone());
+            let sources = arg_sources.take();
+            // The native arguments stay told: the candidates are picked by them.
+            *arg_sources = sources
+                .as_deref()
+                .filter(|sources| !sources.natives().is_empty())
+                .map(|sources| {
+                    std::sync::Arc::new(crate::opcode::ArgSourceNames::with_natives(
+                        Vec::new(),
+                        sources.natives().to_vec(),
+                    ))
+                });
+            let mut names = sources.map(|sources| (**sources).clone());
             self.pass_containers_to_method_value(code, callee, args, &mut names);
         }
     }

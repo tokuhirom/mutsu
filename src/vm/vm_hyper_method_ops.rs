@@ -1105,6 +1105,7 @@ impl Interpreter {
                                     "hypermethodcall",
                                     "user",
                                 );
+                                self.note_native_method_args(&name, item_args.len());
                                 let (v, updated) = self.call_method_mut_with_temp_target(
                                     item, &method, item_args, idx,
                                 )?;
@@ -1131,6 +1132,7 @@ impl Interpreter {
                             } else {
                                 None
                             };
+                            self.note_native_method_args(&name, item_args.len());
                             match planned {
                                 Some(result) => result?,
                                 None => self.try_compiled_method_or_interpret_sym(
@@ -1144,6 +1146,7 @@ impl Interpreter {
                                 "hypermethodcall",
                                 "user",
                             );
+                            self.note_native_method_args(&name, item_args.len());
                             let (v, updated) = self
                                 .call_method_mut_with_temp_target(item, &method, item_args, idx)?;
                             *item = updated;
@@ -1202,11 +1205,12 @@ impl Interpreter {
                 // observe it. A plain array binding is replaced (COW-detach), so
                 // a copy `my @x = @a` keeps its own Arc and is NOT corrupted —
                 // unlike the Arc-identity scan, which over-reaches COW copies.
+                // The array is the same one after it: it keeps its declared
+                // type and its default.
                 let new_arr = shaped.unwrap_or_else(|| {
-                    Value::array_with_kind(
-                        crate::gc::Gc::new(crate::value::ArrayData::new(items.clone())),
-                        kind,
-                    )
+                    let mut data = (**existing).clone();
+                    data.replace_items_raw(items.clone());
+                    Value::array_with_kind(crate::gc::Gc::new(data), kind)
                 });
                 self.write_back_hyper_target_var(code, var, new_arr);
             } else if let Some(shaped) = shaped {

@@ -363,6 +363,17 @@ impl Interpreter {
     // Cost: O(1) for a non-list; otherwise O(n), n = nested elements, plus the
     // pull of each unread List.
     pub(crate) fn reify_unread_lists(&mut self, value: &Value) -> Result<(), RuntimeError> {
+        self.reify_unread_lists_within(value, &mut Vec::new())
+    }
+
+    /// [`Self::reify_unread_lists`] below the lists in `open`, by the address
+    /// of their elements: a list may hold itself.
+    // Cost: as there, plus O(d) per list, d = its depth.
+    fn reify_unread_lists_within(
+        &mut self,
+        value: &Value,
+        open: &mut Vec<*const Value>,
+    ) -> Result<(), RuntimeError> {
         if !value.holds_unread_list() {
             return Ok(());
         }
@@ -373,9 +384,18 @@ impl Interpreter {
         {
             self.pull_seq_body(&body)?;
         }
-        for item in value.as_list_items().unwrap_or_default().to_vec() {
-            self.reify_unread_lists(&item)?;
+        let items = value.as_list_items().unwrap_or_default();
+        let address = items.as_ptr();
+        if open.contains(&address) {
+            return Ok(());
         }
+        open.push(address);
+        // A pull may run code that changes the list.
+        let items = items.to_vec();
+        for item in &items {
+            self.reify_unread_lists_within(item, open)?;
+        }
+        open.pop();
         Ok(())
     }
 

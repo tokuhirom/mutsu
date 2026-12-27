@@ -126,6 +126,17 @@ impl Interpreter {
         if how_class == "Metamodel::DefiniteHOW" {
             return Ok(definite_type(args));
         }
+        // `Metamodel::CoercionHOW.new_type(Int, Str)` is `Int(Str)`.
+        if how_class == "Metamodel::CoercionHOW"
+            && let [target, source] = args
+            && let ValueView::Package(name) = target.view()
+            && let Some(coercion) = super::type_invocation::coercion_type_literal(
+                &crate::value::user_facing_type_name(name.as_str()),
+                source,
+            )
+        {
+            return Ok(coercion);
+        }
         let name = args
             .iter()
             .find_map(|a| match a.view() {

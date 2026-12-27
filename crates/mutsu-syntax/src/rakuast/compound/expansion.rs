@@ -64,6 +64,7 @@ where
         is_positional,
         spelling: Default::default(),
     };
+    let index = settled_star(&target, index, is_positional);
     body.push(subscript_declaration(tmp_idx, index));
     // Preserve the subscript's positional/associative kind so an autovivified
     // intermediate is a Hash for `%h<a><b> += 1` (associative) and an Array for
@@ -141,6 +142,35 @@ pub fn hoist_inner_subscripts(target: &mut Expr, index: &Expr) -> Vec<Stmt> {
     }
     declarations.reverse();
     declarations
+}
+
+/// The subscript `index` of `target` for a store that also reads it: the `*` of
+/// `%h{*} += 2` is the keys the hash has now, since `*` itself is no place to
+/// assign to. Only a target that can be evaluated twice is asked.
+// Cost: O(n), n = nodes of `target`.
+pub fn settled_star(target: &Expr, index: Expr, is_positional: bool) -> Expr {
+    if is_positional || !matches!(index.peel_parens(), Expr::Whatever) {
+        return index;
+    }
+    let mut level = target.peel_parens();
+    while let Expr::Index { target, index, .. } = level {
+        if !subscript_runs_no_code(index) {
+            return Expr::Whatever;
+        }
+        level = target.peel_parens();
+    }
+    if !matches!(level, Expr::Var(_) | Expr::HashVar(_)) {
+        return Expr::Whatever;
+    }
+    let call = |target: Expr, name: &str| Expr::MethodCall {
+        target: Box::new(target),
+        name: crate::symbol::Symbol::intern(name),
+        args: Vec::new(),
+        modifier: None,
+        quoted: false,
+        sugar: false,
+    };
+    call(call(target.clone(), "keys"), "List")
 }
 
 /// `my $name = subscript`, for a temporary of an expansion.
@@ -264,6 +294,7 @@ fn compound_index_assign_op_expr(
     );
     let tmp_idx_expr = Expr::Var(tmp_idx.clone());
     let mut body = hoist_inner_subscripts(&mut target, &index);
+    let index = settled_star(&target, index, is_positional);
     body.push(subscript_declaration(tmp_idx, index));
     let lhs_expr = Expr::Index {
         target: Box::new(target.clone()),
