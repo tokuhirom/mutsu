@@ -234,6 +234,14 @@ impl Interpreter {
     pub(super) fn exec_int_div_op(&mut self) -> Result<(), RuntimeError> {
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
+        // Two plain small `Int`s, as `%` has it: nothing to coerce or thread.
+        if !self.plain_infix_override("infix:<div>")
+            && left.as_int().is_some()
+            && right.as_int().is_some_and(|b| b != 0)
+        {
+            self.stack.push(crate::builtins::int_div(&left, &right));
+            return Ok(());
+        }
         let result = self.eval_counting_with_junctions(left, right, |vm, l, r| {
             // ADR-0071: the native implementation is one candidate of
             // `&infix:<div>`, so a user `multi` that out-narrows it takes the
@@ -257,6 +265,16 @@ impl Interpreter {
     pub(super) fn exec_int_mod_op(&mut self) -> Result<(), RuntimeError> {
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
+        // Two plain small `Int`s, as `%` has it: nothing to coerce or thread.
+        if !self.plain_infix_override("infix:<mod>")
+            && let Some(a) = left.as_int()
+            && let Some(b) = right.as_int()
+            && b != 0
+        {
+            self.stack
+                .push(Value::int(crate::builtins::arith::int_mod_i64(a, b)));
+            return Ok(());
+        }
         let result = self.eval_counting_with_junctions(left, right, |vm, l, r| {
             // ADR-0071, as for `div` above.
             if let Some(result) = vm.try_user_infix("infix:<mod>", &l, &r)? {
@@ -357,6 +375,7 @@ impl Interpreter {
         }
 
         let right = self.repeat_count_operand(right)?;
+        crate::runtime::Interpreter::refuse_zero_denominator_count(&right)?;
         let Some(n_raw) = crate::runtime::Interpreter::parse_repeat_count(&right)? else {
             // `'a' x Inf` is a Failure (X::NYI), not an exception.
             self.stack.push(RuntimeError::nyi_failure("Cat object"));

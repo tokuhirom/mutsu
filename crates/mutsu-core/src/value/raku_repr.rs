@@ -1002,6 +1002,7 @@ fn raku_value_node(v: &Value) -> String {
                 }
             }
         }
+        ValueView::BigRat(n, d) if v.is_bigfatrat() => format!("FatRat.new({}, {})", n, d),
         ValueView::BigRat(n, d) => {
             if d == &num_bigint::BigInt::from(0) {
                 format!("<{}/0>", n)

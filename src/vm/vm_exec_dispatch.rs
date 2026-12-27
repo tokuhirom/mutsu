@@ -4817,6 +4817,10 @@ impl Interpreter {
                     _ => val,
                 };
                 let list_val = match val.view() {
+                    // A gather runs at the first read of its List.
+                    ValueView::Seq(body) if body.is_gather_source() => {
+                        self.try_compiled_method_or_interpret(val.clone(), "List", vec![])?
+                    }
                     // Explicit Arrays ([1,2,3]) are preserved as-is.
                     ValueView::Array(_, kind) if kind.is_real_array() => val,
                     // Comma lists and other non-real arrays become Lists.
@@ -6698,6 +6702,7 @@ impl Interpreter {
                 label,
                 collect,
                 isolate_topic,
+                fresh_state,
             } => {
                 self.sync_source_line(code, *ip);
                 let spec = vm_control_ops::WhileLoopSpec {
@@ -6706,6 +6711,7 @@ impl Interpreter {
                     label: label.clone(),
                     collect: *collect,
                     isolate_topic: *isolate_topic,
+                    fresh_state: *fresh_state,
                 };
                 self.exec_while_loop_op(code, &spec, ip, compiled_fns)?;
             }
@@ -8036,6 +8042,11 @@ impl Interpreter {
                     compiled_fns,
                 )?;
             }
+            // Cost: O(c) plus the body, c = capture-shaped symbols interned so far.
+            OpCode::OwnMatchVar { body_end, topic } => {
+                self.sync_source_line(code, *ip);
+                self.exec_own_match_var_op(code, (*body_end, *topic), ip, compiled_fns)?;
+            }
             // Cost: O(1) plus the wait for the lock and the body.
             OpCode::ProtectRegion {
                 body_end,
@@ -8729,6 +8740,13 @@ impl Interpreter {
             // Cost: O(m), m = modules on the load stack (the export mirrors in `register_exported_var`).
             OpCode::PublishExportStashVar { name_idx } => {
                 self.exec_publish_export_stash_var_op(code, *name_idx);
+                *ip += 1;
+            }
+            // Cost: O(|name|).
+            OpCode::BindPackageConstant { name_idx, slot } => {
+                let name = crate::vm::vm_value_helpers::const_str(code, *name_idx).to_string();
+                let bound = self.locals[*slot as usize].clone();
+                self.set_our_var(name, bound);
                 *ip += 1;
             }
             // Cost: O(1) (one lazy-list header clone; the generation cache is shared lazily); a Seq held elsewhere too costs its pull.

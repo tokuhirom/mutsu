@@ -21,6 +21,10 @@ pub fn parse_single_param(input: &str) -> PResult<'_, ParamDef> {
             rest = after;
         }
     }
+    // `*&c` binds the one block a `&c` does.
+    if p.slurpy && !p.double_slurpy && p.default.is_none() && p.name.starts_with('&') {
+        p.slurpy = false;
+    }
     // The `is required` trait is exactly the `!` required marker; normalize it
     // onto the canonical `required` flag (and drop the now-redundant trait) so
     // all binding sites enforce it identically to `:$n!` — e.g. `:$n is required`
@@ -837,6 +841,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
             // A type-only parameter may still carry traits / a where clause:
             // `Pointer is rw` (a NativeCall out-parameter), `Int where * > 0`.
             || super::super::keyword("is", r2).is_some()
+            || super::super::keyword("does", r2).is_some()
             || super::super::keyword("where", r2).is_some()
             // ... and a default: `Str = Str` (SQL::Abstract's `render-from`).
             || (r2.starts_with('=') && !r2.starts_with("==") && !r2.starts_with("=>"))
@@ -961,7 +966,11 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
     }
 
     // Handle literal value parameters: multi sub foo(0), foo(-١), foo(Inf), foo("x")
-    if let Some((after_lit, v)) = super::helpers::parse_literal_param_value(rest) {
+    // `\c where { c == 2 }` declares a term its `where` reads. As an expression it
+    // would be read ahead of the declaration, and the outcome remembered.
+    if !rest.starts_with('\\')
+        && let Some((after_lit, v)) = super::helpers::parse_literal_param_value(rest)
+    {
         crate::parser::heredoc_timing::check_literal_parameter(rest, after_lit)?;
         // A literal written before a parameter is that parameter's value
         // constraint (`'multi' :$multiness!`, `42 $n`): rakudo makes it a

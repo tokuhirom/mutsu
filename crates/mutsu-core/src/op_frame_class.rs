@@ -155,6 +155,7 @@ impl OpCode {
             | OpCode::PublishOuterVar { .. }
             | OpCode::RegisterVarExport { .. }
             | OpCode::PublishExportStashVar { .. }
+            | OpCode::BindPackageConstant { .. }
             | OpCode::ShareLazyArrayInit { .. }
             | OpCode::SetCallerVar { .. }
             | OpCode::CallerVarCell { .. }
@@ -423,6 +424,7 @@ impl OpCode {
             | OpCode::BlockLocalScope { .. }
             | OpCode::SucceedBarrier { .. }
             | OpCode::ProtectRegion { .. }
+            | OpCode::OwnMatchVar { .. }
             | OpCode::DoBlockExpr { .. }
             | OpCode::DoGivenExpr { .. }
             | OpCode::Eager

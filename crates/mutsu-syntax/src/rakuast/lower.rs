@@ -2265,6 +2265,10 @@ pub(super) fn routine_return_type(
                     custom.push(crate::ast::routine_trait::will_entry(&phase, block));
                     continue;
                 }
+                RakuAstClass::TraitDoes if is_traits.is_some() => {
+                    custom.push(super::routine_traits::lower_does(names, node, t)?);
+                    continue;
+                }
                 // A method's `handles TERM`: `routine_source::retain` keeps it.
                 RakuAstClass::TraitHandles if is_traits.is_some() => continue,
                 _ => return Err(unsupported(node)),
@@ -2583,6 +2587,12 @@ fn lower_parameter(
             if t.class == RakuAstClass::TraitWill {
                 let (name, block) = super::will_trait::lower_complain(names, t)?;
                 def.trait_args.extend(block.map(|b| (name.clone(), b)));
+                def.traits.push(name);
+                continue;
+            }
+            if t.class == RakuAstClass::TraitDoes {
+                let (name, role) = super::routine_traits::lower_does(names, owner, t)?;
+                def.trait_args.extend(role.map(|role| (name.clone(), role)));
                 def.traits.push(name);
                 continue;
             }
@@ -3268,6 +3278,19 @@ fn expression_assign(names: &NameScope, node: &RakuAstNode) -> Result<Option<Exp
         return Ok(None);
     }
     let target = lower_expr(names, left)?;
+    // `sub f { } = 3`, `class C { } = 3`: the declared object is immutable.
+    if let Expr::DoStmt(declaration) = &target
+        && matches!(
+            **declaration,
+            Stmt::SubDecl { .. }
+                | Stmt::ClassDecl { .. }
+                | Stmt::RoleDecl { .. }
+                | Stmt::EnumDecl { .. }
+        )
+    {
+        let source = lower_expr(names, named_child(node, "right")?)?;
+        return Ok(Some(super::literal_assign_ro_expr(target, source)));
+    }
     if matches!(target, Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_))
         || !(super::assign_lower::is_expression_target(&target)
             || super::assign_lower::is_callable_lvalue_target(&target)
@@ -3553,6 +3576,13 @@ pub(super) fn lower_var_decl_kept(
     }
     if !is_attribute && let Some((stripped, roles)) = super::var_does::split(node)? {
         let declaration = lower_var_decl_plain(names, &stripped)?;
+        if names
+            .unit()
+            .routines
+            .contains(crate::ast::var_does::HANDLER)
+        {
+            return super::var_does::lower_traits(names, node, declaration, &roles);
+        }
         return super::var_does::lower_expansion(names, node, declaration, &roles);
     }
     lower_var_decl_plain(names, node)

@@ -55,7 +55,8 @@ impl UnitPasses {
 
     /// Run the passes on each of the unit's top-level statements, in order.
     // Cost: O(n·d), n = size of the unit, d = its lexical scope depth.
-    pub(super) fn commit_all(&mut self, stmts: &mut [Stmt]) {
+    pub(super) fn commit_all(&mut self, stmts: &mut Vec<Stmt>) {
+        super::heredoc_hoist::hoist(stmts);
         // An `EVAL` unit's value statement is known up front: its mainline
         // sink walk would only build warnings to drop (#22586).
         let tail = self
@@ -127,6 +128,8 @@ impl UnitPasses {
         let mut redeclared = self.redecl.take_worries();
         let mut tied = self.redecl.take_equivalent_multis();
         let mut useless = super::useless_has::take(self.takes_no_methods);
+        useless.extend(super::noted_worries::take());
+        useless.sort_by_key(|worry| worry.at);
         let mut sunk = self.sink.map(UnitSink::into_warnings).unwrap_or_default();
         if !(redeclared.is_empty() && tied.is_empty() && sunk.is_empty() && useless.is_empty()) {
             let fatal = PragmaScopes::of("fatal", stmts);

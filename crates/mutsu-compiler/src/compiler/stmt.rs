@@ -225,10 +225,10 @@ impl Compiler {
     }
 
     fn compile_assignment_rhs_for_target(&mut self, name: &str, expr: &Expr) {
-        // A native `str` read into a native int: a fresh int, nothing shared.
-        if self.native_str_to_int_coercion(name, expr) {
+        // A native value of another kind: a fresh value, nothing shared.
+        if let Some(coerce) = self.native_store_coercion(name, expr) {
             self.compile_expr(expr);
-            self.emit_native_str_to_int();
+            self.emit_native_coercion(coerce);
             return;
         }
         if self.try_emit_array_share(name, expr) {
@@ -618,6 +618,9 @@ impl Compiler {
     }
 
     pub(super) fn compile_stmt(&mut self, stmt: &Stmt) {
+        if self.is_declared_ahead(stmt) {
+            return;
+        }
         // An exemption a statement records for its condition never outlives
         // it (a rewritten statement compiles a copy of the condition).
         let exempt_mark = self.fatalize_exempt.len();
@@ -654,6 +657,10 @@ impl Compiler {
         }
         if let Some(own) = self.native_redeclaration(stmt) {
             self.compile_stmt_body(&own);
+            return;
+        }
+        if let Some(bind) = Self::constant_as_variable_bind(stmt) {
+            self.compile_constant_bind(stmt, &bind, false);
             return;
         }
         if let Some((bare, block)) = crate::ast::will_complain::split(stmt) {
@@ -1052,6 +1059,21 @@ impl Compiler {
                 where_constraint,
                 anonymous: _,
             } => {
+                // `my ::T $x` declares the type `T` too. The declaration of `T`
+                // itself is spelled `::T T` and has no constraint.
+                let captured = type_constraint
+                    .as_deref()
+                    .and_then(crate::qualified::type_capture_name);
+                let type_constraint = if captured == Some(name.as_str()) {
+                    &None
+                } else {
+                    if let Some(captured) = captured {
+                        self.compile_stmt(&crate::rakuast::signature_expand::unbound_capture(
+                            captured,
+                        ));
+                    }
+                    type_constraint
+                };
                 self.note_call_result(name, expr);
                 if name.starts_with("__mutsu_idx_") {
                     self.note_held_key(name, expr);
@@ -2967,12 +2989,15 @@ impl Compiler {
                     || !*is_statement_modifier
                         && super::body_scans::header_names_body_decl(&[Some(cond)], &loop_body);
                 let routine_scope = self.open_routine_scope(&loop_body);
+                let fresh_state =
+                    !*is_statement_modifier || Self::loop_body_is_sole_block(&loop_body);
                 let loop_idx = self.code.emit(OpCode::WhileLoop {
                     cond_end: 0,
                     body_end: 0,
                     label: label.clone(),
                     collect: false,
                     isolate_topic: false,
+                    fresh_state,
                 });
                 // ADR-0048 D4: a `while`/`until` BLOCK is invoked with the
                 // RAW condition value on every pass, so the bind lives in the
@@ -3041,7 +3066,7 @@ impl Compiler {
                 }
                 self.code.patch_loop_end(loop_idx);
                 self.close_routine_scope(routine_scope);
-                if !*is_statement_modifier || Self::loop_body_is_sole_block(&loop_body) {
+                if fresh_state {
                     self.scope_once_sites(body_start);
                 }
                 if let Some(outer) = outer_args {
@@ -3849,8 +3874,11 @@ impl Compiler {
                         value_on_stack: needs_value,
                     })
                 });
-                let saved_scope =
-                    (!*is_statement_modifier).then(|| self.push_dynamic_scope_lexical());
+                let saved_scope = (!*is_statement_modifier).then(|| {
+                    let mut saved = self.push_dynamic_scope_lexical();
+                    self.open_own_match_var(&mut saved, body);
+                    saved
+                });
                 // A `given`/`with` body is a block the enclosing block re-clones
                 // on every execution, so its own `state` restarts each time
                 // (`for 1..3 { with $_ { state $n = 0; print ++$n } }` prints
@@ -3958,7 +3986,10 @@ impl Compiler {
                         succeed_boundary: false,
                     })
                 });
-                let saved_scope = self.push_dynamic_scope_lexical();
+                let mut saved_scope = self.push_dynamic_scope_lexical();
+                if !*is_statement_modifier {
+                    self.open_own_match_var(&mut saved_scope, body);
+                }
                 // A `when` body is a block the enclosing block re-clones on every
                 // execution, so its own `state` restarts each time -- see
                 // `OpCode::ResetStateLocals`. A statement-modifier `when` has no
@@ -4023,7 +4054,8 @@ impl Compiler {
                         succeed_boundary: false,
                     })
                 });
-                let saved_scope = self.push_dynamic_scope_lexical();
+                let mut saved_scope = self.push_dynamic_scope_lexical();
+                self.open_own_match_var(&mut saved_scope, body);
                 if !Self::has_catch_or_control(body) {
                     self.hoist_sub_decls(body, true);
                 }
@@ -4475,11 +4507,13 @@ impl Compiler {
                 kind: kind @ (PhaserKind::Init | PhaserKind::Enter),
                 body,
                 bare,
+                spans,
                 ..
             } => {
                 let marked;
                 let body = if *kind == PhaserKind::Enter {
-                    marked = self.mark_phaser_state(body, *bare, false);
+                    let at = Self::phaser_block_start(spans.as_deref());
+                    marked = self.mark_phaser_state(body, *bare, false, at);
                     &marked
                 } else {
                     body
@@ -5681,6 +5715,14 @@ impl Compiler {
                 // that is already in scope. Emit the guard before the save (a no-op
                 // for non-dynamic names and for an already-declared dynamic).
                 self.maybe_emit_dynamic_var_check(name);
+                // A native variable is no container.
+                if self.is_native_scalar(name) {
+                    self.compile_stmt(&crate::ast::temporize::no_container(
+                        Expr::Var(name.clone()),
+                        *is_temp,
+                    ));
+                    return;
+                }
                 // If undefine_first is set, assign Nil to the variable before saving.
                 // This makes LetSave capture the undefined state, so on scope exit
                 // the variable is restored to undefined (and its default value applies).

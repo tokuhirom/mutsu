@@ -138,6 +138,8 @@ impl Interpreter {
         // code that emitted or tapped sees it (as in the block body below).
         let hidden_catch_handlers =
             stamped.then(|| std::mem::take(&mut self.control.catch_handlers));
+        // What a `last` in the body hands to its LAST phasers.
+        let topic = args.first().cloned().unwrap_or(Value::NIL);
         let res = self.call_supply_callback(tap, args);
         if let Some(handlers) = hidden_catch_handlers {
             self.control.catch_handlers = handlers;
@@ -175,7 +177,7 @@ impl Interpreter {
                 if err.is_last() && err.label.is_none() && end_marker.is_some() =>
             {
                 if let Some(marker) = end_marker {
-                    self.end_whenever_by_last(&marker)?;
+                    self.end_whenever_by_last(&marker, &topic)?;
                 }
                 Ok(Value::NIL)
             }
@@ -285,6 +287,7 @@ impl Interpreter {
             .then(|| crate::runtime::whenever_end::whenever_end_marker_of(&tap))
             .flatten();
         let loop_handler = stamped.then(crate::runtime::loop_handler_depth::LoopHandlerGuard::new);
+        let topic = args.first().cloned().unwrap_or(Value::NIL);
         let res = self
             .call_sub_value(tap, args)
             .and_then(|value| self.sink_callback_value(&value).map(|()| value));
@@ -296,7 +299,7 @@ impl Interpreter {
             Err(err) if stamped && err.is_next() && err.label.is_none() => Ok(Value::NIL),
             Err(err) if err.is_last() && err.label.is_none() => {
                 if let Some(marker) = end_marker {
-                    self.end_whenever_by_last(&marker)?;
+                    self.end_whenever_by_last(&marker, &topic)?;
                 }
                 Err(err)
             }
@@ -518,9 +521,17 @@ impl Interpreter {
     /// it drives a thread clone of this interpreter, the same pair
     /// `promise_chain_method` uses for `.then`.
     pub(crate) fn arm_pending_promise_whenevers(&mut self) {
-        for (promise, supplier) in
-            std::mem::take(&mut self.async_state.pending_promise_whenever_arms)
-        {
+        let arms = std::mem::take(&mut self.async_state.pending_promise_whenever_arms);
+        self.arm_promise_whenevers(arms);
+    }
+
+    /// [`Self::arm_pending_promise_whenevers`] for the given promises only.
+    // Cost: O(n) in the promises.
+    pub(crate) fn arm_promise_whenevers(
+        &mut self,
+        arms: Vec<(crate::value::SharedPromise, Value)>,
+    ) {
+        for (promise, supplier) in arms {
             // The stand-in's serialize group was recorded when the rewritten
             // `whenever <Supply>` marker was subscribed, just above this call.
             // Handing it to `on_resolve` makes the resolving thread reserve
@@ -702,10 +713,56 @@ impl Interpreter {
     /// Runs the supply body through a custom event loop so that async
     /// `whenever` subscriptions (e.g. Supply.interval) are properly handled.
     /// Keeps the promise with the last emitted value when done.
+    // Cost: that of the part of the body that runs at once; a worker runs the
+    // rest.
     pub(super) fn supply_promise_on_demand(
         &mut self,
         attributes: &AttrMap,
         promise: &crate::value::SharedPromise,
+    ) -> Result<(), RuntimeError> {
+        // The end of the block is a promise of its own: the CLOSE phasers run
+        // between it and the one the caller awaits.
+        let block_end = crate::value::SharedPromise::new();
+        let emitter_supplier_id = next_supplier_id();
+        self.drive_block_to_promise(attributes, &block_end, emitter_supplier_id, promise)?;
+        if block_end.is_resolved() {
+            self.close_and_resolve(emitter_supplier_id, &block_end, promise);
+        }
+        Ok(())
+    }
+
+    /// Run the CLOSE phasers of the `supply` block with this emitter, which
+    /// ended as `block_end` says, and resolve `promise` the same way.
+    // Cost: O(1) plus the phasers.
+    fn close_and_resolve(
+        &mut self,
+        emitter_supplier_id: u64,
+        block_end: &crate::value::SharedPromise,
+        promise: &crate::value::SharedPromise,
+    ) {
+        let closed = self.run_supply_close_callbacks(emitter_supplier_id);
+        let result = block_end.result_blocking();
+        match closed {
+            _ if block_end.status() == "Broken" => {
+                promise.break_with(result, String::new(), String::new());
+            }
+            Err(err) if err.control.is_none() => {
+                promise.break_with(quit_reason_of(&err), String::new(), String::new());
+            }
+            _ => promise.keep(result, String::new(), String::new()),
+        }
+    }
+
+    /// Run the block behind [`Self::supply_promise_on_demand`] until `promise`
+    /// is resolved. Once only live sources are left, a worker does that and
+    /// then resolves `awaited`.
+    // Cost: as `supply_promise_on_demand`.
+    fn drive_block_to_promise(
+        &mut self,
+        attributes: &AttrMap,
+        promise: &crate::value::SharedPromise,
+        emitter_supplier_id: u64,
+        awaited: &crate::value::SharedPromise,
     ) -> Result<(), RuntimeError> {
         use crate::runtime::native_methods::take_supply_channel;
         use std::time::Duration;
@@ -718,8 +775,6 @@ impl Interpreter {
             }
         };
 
-        // Create an emitter supplier with a supplier_id so emits are tracked
-        let emitter_supplier_id = next_supplier_id();
         // Register the promise on the emitter supplier. When supplier_done()
         // fires, it will keep all pending promises before supplier_reset()
         // clears the state.
@@ -1084,6 +1139,8 @@ impl Interpreter {
         // Registered sinks survive `supplier_reset`, and the waker queue
         // buffers every event pushed before the drive loop starts draining.
         let waker = crate::value::waker::ReactWaker::new();
+        let end_waker = waker.clone();
+        let _ = promise.on_resolve(Box::new(move |_, _, _, _| end_waker.notify()));
         let sink_regs = {
             let regs = crate::runtime::react_whenever::ReactSubscription::supplier_regs(&react_subs, 0);
             crate::runtime::native_methods::supplier_sinks_register_batch(&regs, &waker)
@@ -1113,7 +1170,8 @@ impl Interpreter {
             .split_off(promise_arms_base);
         // A refused thread (ADR-0123) breaks the promise with a catchable
         // X::AdHoc, not a panic.
-        let reject_promise = promise.clone();
+        let reject_promise = awaited.clone();
+        let awaited = awaited.clone();
         let drive_promise = promise.clone();
         self.cue_on_worker_or_reject(
             move |mut thread_interp| {
@@ -1131,6 +1189,9 @@ impl Interpreter {
                     && !drive_promise.is_resolved()
                 {
                     drive_promise.break_with(quit_reason_of(&err), String::new(), String::new());
+                }
+                if drive_promise.is_resolved() {
+                    thread_interp.close_and_resolve(emitter_supplier_id, &drive_promise, &awaited);
                 }
             },
             move |err| {
@@ -1419,6 +1480,11 @@ impl Interpreter {
         // Run the body for each source value; force lazy elements so a dying
         // gather surfaces as a quit.
         let mut quit_reason: Option<Value> = initial_quit;
+        // A `done` in the body ends the block, and no LAST phaser runs.
+        let block = Self::whenever_tap_emitter(callback).0.as_ref().and_then(emitter_supplier_id_of);
+        let dones_before = block.map(supplier_done_call_count);
+        // The value a `last` stopped at: the topic of the LAST phasers.
+        let mut last_topic: Vec<Value> = Vec::new();
         'replay: for v in values {
             let lazy = if let ValueView::LazyList(ll) = v.view() {
                 Some(ll.clone())
@@ -1436,13 +1502,24 @@ impl Interpreter {
                 None => vec![v],
             };
             for item in items {
-                if let Err(err) = run_capture(
+                let ran = run_capture(
                     self,
-                    |vm| vm.call_sunk_supply_callback(callback.clone(), vec![item]),
+                    |vm| vm.call_sunk_supply_callback(callback.clone(), vec![item.clone()]),
                     last_value,
-                ) {
-                    if err.is_react_done() || err.is_last() || err.is_supply_body_done() {
+                );
+                if block.map(supplier_done_call_count) != dones_before {
+                    return Ok(None);
+                }
+                if let Err(err) = ran {
+                    if err.is_last() {
+                        last_topic.push(item);
                         break 'replay;
+                    }
+                    if err.is_react_done() || err.is_supply_body_done() {
+                        if let Some(block) = block {
+                            crate::runtime::native_methods::supplier_done(block);
+                        }
+                        return Ok(None);
                     }
                     if err.is_next() || err.is_redo() {
                         continue;
@@ -1464,7 +1541,7 @@ impl Interpreter {
                 self,
                 |vm| match reason {
                     Some(reason) => vm.call_whenever_quit_phaser(phaser.clone(), reason),
-                    None => vm.call_sunk_supply_callback(phaser.clone(), Vec::new()),
+                    None => vm.call_sunk_supply_callback(phaser.clone(), last_topic.clone()),
                 },
                 last_value,
             );

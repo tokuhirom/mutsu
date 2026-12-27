@@ -445,6 +445,7 @@ impl Interpreter {
             | OpCode::NeedModule(..)
             | OpCode::NoModule(..)
             | OpCode::OnceExpr { .. }
+            | OpCode::OwnMatchVar { .. }
             | OpCode::PopScalarBesideType { .. }
             | OpCode::PreloadModule { .. }
             | OpCode::ProtectRegion { .. }
@@ -467,6 +468,7 @@ impl Interpreter {
             | OpCode::BindLocalAggregate { .. }
             | OpCode::BindLocalScalar { .. }
             | OpCode::BindLocalValue { .. }
+            | OpCode::BindPackageConstant { .. }
             | OpCode::BoundAggregateStore { .. }
             | OpCode::BoxOuterRef { .. }
             | OpCode::CallerVarCell { .. }

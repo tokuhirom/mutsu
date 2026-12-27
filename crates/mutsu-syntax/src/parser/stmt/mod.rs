@@ -29,7 +29,7 @@ use crate::ast::Stmt;
 
 use super::helpers::{
     is_ident_char, is_raku_identifier_continue, is_raku_identifier_start,
-    normalize_raku_identifier, ws, ws_bol, ws1,
+    normalize_raku_identifier, ws, ws_bol, ws_statement, ws1,
 };
 
 // Re-export submodule items used across submodules
@@ -422,19 +422,22 @@ fn statement_at(input: &str) -> PResult<'_, Stmt> {
     } else {
         // Fall back to expression statement
         match simple::expr_stmt(input) {
-            Ok(r) => Ok(r),
-            Err(err) => {
-                if err.is_fatal() {
-                    Err(err)
-                } else {
-                    // Only now are the table's errors read: an expression
-                    // statement that parses never needs them.
-                    offer_in_table_order(input, lead, failed, &mut best_error);
+            Ok(r) if !fails_in_block(&failed, lead, r.0) => Ok(r),
+            Err(err) if err.is_fatal() && !fails_behind(&failed, lead, err.remaining_len) => {
+                Err(err)
+            }
+            read => {
+                // Only now are the table's errors read: an expression
+                // statement that parses never needs them.
+                offer_in_table_order(input, lead, failed, &mut best_error);
+                if let Err(err) = read
+                    && !err.is_fatal()
+                {
                     best_error.offer(err, input_len);
-                    Err(best_error
-                        .into_error()
-                        .unwrap_or_else(|| PError::expected_at("statement", input)))
                 }
+                Err(best_error
+                    .into_error()
+                    .unwrap_or_else(|| PError::expected_at("statement", input)))
             }
         }
     };
@@ -458,6 +461,44 @@ fn statement_at(input: &str) -> PResult<'_, Stmt> {
         STMT_ANON_STATES_TLS.with(|m| m.borrow_mut().insert(key, minted));
     }
     result
+}
+
+/// Whether a control statement (`given 1 { say 1 2 }`) failed in its block, when
+/// the statement could only be read as a call (`given 1`) or a name (`for`) that
+/// ends where `rest` starts, before that block.
+// Cost: O(p + n), p = the statement parsers that failed, n = the length of the
+// header.
+fn fails_in_block(failed: &[(usize, PError)], lead: Option<&str>, rest: &str) -> bool {
+    let rest = ws(rest).map_or(rest, |(rest, _)| rest);
+    !rest.starts_with([';', '}', ')', ',', '=', '.'])
+        && rest
+            .find('{')
+            .is_some_and(|block| fails_behind(failed, lead, Some(rest.len() - block)))
+}
+
+/// Whether the parser of the control statement `lead` failed behind the point
+/// with `left` bytes left, where its other reading, a call, ends or fails.
+// Cost: O(p), p = the statement parsers that failed.
+fn fails_behind(failed: &[(usize, PError)], lead: Option<&str>, left: Option<usize>) -> bool {
+    let control = lead.is_some_and(|lead| {
+        matches!(
+            lead,
+            "for"
+                | "given"
+                | "when"
+                | "default"
+                | "with"
+                | "without"
+                | "while"
+                | "until"
+                | "whenever"
+        )
+    });
+    let Some(left) = left.filter(|_| control) else {
+        return false;
+    };
+    let behind = |err: &PError| err.remaining_len.is_some_and(|len| len < left);
+    failed.iter().any(|(_, err)| behind(err))
 }
 
 /// Offer the errors of a statement no parser matched, in the table's order:

@@ -14,7 +14,10 @@
 //!   `=end` at another indentation is the RakuDoc syntax error rakudo raises
 //!   (`X::Syntax::InfixInTermPosition`), as is a block that is never closed.
 
-use super::helpers::{names_a_directive, parse_pod_directive_line, pod_begin_with_directive_error};
+use super::helpers::{
+    names_a_directive, parse_pod_directive_line, pod_begin_with_directive_error,
+    pod_begin_without_identifier_error,
+};
 use super::parse_result::{PError, PResult};
 use std::cell::Cell;
 
@@ -64,6 +67,17 @@ pub(super) fn skip_body<'a>(
                     return Err(error);
                 }
             }
+            // Directives that need a name, or that end the unit's code.
+            Some((directive @ ("begin" | "for"), "")) => {
+                return Err(pod_begin_without_identifier_error(
+                    &remaining[indent.len() + 1 + directive.len()..],
+                ));
+            }
+            Some(("finish", _)) => return Err(misplaced_end_error(construct, target)),
+            // `=foo:x` is neither a directive nor text.
+            None if is_malformed_directive(line) => {
+                return Err(misplaced_end_error(construct, target));
+            }
             Some((directive, kind)) if !header_is_whole(remaining, directive, kind, indent) => {
                 return Err(misplaced_end_error(construct, target));
             }
@@ -76,6 +90,34 @@ pub(super) fn skip_body<'a>(
         return Ok(("", ""));
     }
     Err(misplaced_end_error(construct, target))
+}
+
+/// Whether `line` opens like a directive and is none (`=foo:x`, `=3`): it is no
+/// text of a paragraph either.
+// Cost: O(l), l = length of the line.
+pub(super) fn is_malformed_directive(line: &str) -> bool {
+    line.trim_start()
+        .strip_prefix('=')
+        .is_some_and(|name| name.starts_with(char::is_alphanumeric))
+        && parse_pod_directive_line(line).is_none()
+}
+
+/// The error of `text`, a statement that opens with `=` behind other code on
+/// its line, where no Pod can start.
+// Cost: O(l), l = length of the line.
+pub(super) fn inside_line_error(text: &str) -> Option<PError> {
+    let after = text.strip_prefix('=')?;
+    match parse_pod_directive_line(text.lines().next()?)? {
+        ("begin", target) if !target.is_empty() => Some(header_error(
+            text,
+            "begin",
+            after.trim_start_matches("begin").trim_start(),
+        )),
+        ("begin" | "for", _) => Some(nameless_error(text)),
+        ("end", target) if !target.is_empty() => Some(orphan_end_error(text, target)),
+        ("end", _) => Some(nameless_error(text)),
+        _ => Some(PError::fatal_infix_in_term_position("=", after)),
+    }
 }
 
 /// The error of a part of a table (`=row`, `=column`, `=cell`, `=begin cell`,
@@ -122,6 +164,12 @@ pub(super) fn header_error(construct: &str, directive: &str, named: &str) -> PEr
         let header = named.lines().next().unwrap_or_default();
         return misplaced_end_error(construct, header.trim_end());
     }
+    nameless_error(construct)
+}
+
+/// The error of a marker without the name it needs.
+// Cost: O(1).
+pub(super) fn nameless_error(construct: &str) -> PError {
     syntax_error(
         construct,
         "An error in RakuDoc syntax is suspected. Perhaps the name on a '=for' marker was \
@@ -218,9 +266,11 @@ fn misplaced_end_error(construct: &str, target: &str) -> PError {
     )
 }
 
-/// The RakuDoc syntax error rakudo raises as `X::Syntax::InfixInTermPosition`.
+/// The RakuDoc syntax error rakudo raises as `X::Syntax::InfixInTermPosition`,
+/// wrapped as it wraps it and reported behind the `=` that opens `construct`.
 // Cost: O(1).
 fn syntax_error(construct: &str, msg: String) -> PError {
+    let msg = crate::word_wrap::naive_word_wrap(&msg, 72);
     let mut attrs = crate::ast::compile_error::ErrAttrs::new();
     attrs.insert(
         "message",
@@ -231,6 +281,6 @@ fn syntax_error(construct: &str, msg: String) -> PError {
         attrs,
     );
     let mut err = PError::fatal_with_exception(msg, Box::new(ex));
-    err.remaining_len = Some(construct.len());
+    err.remaining_len = Some(construct.strip_prefix('=').unwrap_or(construct).len());
     err
 }

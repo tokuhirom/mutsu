@@ -123,6 +123,12 @@ impl<'ast> Visit<'ast> for StateScan {
                 marks,
                 ..
             } if marks.state_site.is_none() => self.found = true,
+            // A phaser over a statement makes a thunk, not a scope.
+            Stmt::Phaser { body, .. }
+                if !matches!(body.first(), None | Some(Stmt::SetLine(..))) =>
+            {
+                walk_stmts(self, body)
+            }
             _ => walk_stmt_own_scope(self, stmt),
         }
     }
@@ -150,7 +156,18 @@ impl<'ast> Visit<'ast> for StateScan {
             self.found = true;
             return;
         }
-        if !opens_own_scope(expr) {
+        // A prefix without a block makes a thunk, not a scope.
+        let thunk = match expr {
+            Expr::Try { body, .. } | Expr::Gather(body)
+                if crate::ast::is_blockless_prefix(expr) =>
+            {
+                Some(body.as_slice())
+            }
+            _ => crate::ast::blockless_start_body(expr),
+        };
+        if let Some(body) = thunk {
+            walk_stmts(self, body);
+        } else if !opens_own_scope(expr) {
             walk_expr(self, expr);
         }
     }

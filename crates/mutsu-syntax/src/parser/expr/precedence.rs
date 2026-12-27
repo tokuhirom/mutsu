@@ -43,7 +43,7 @@ mod ternary;
 // ---- Re-exports preserving each public function's original visibility ----
 pub(super) use custom_infix::{
     declared_membership_glyph, infix_adverbs, is_declared_custom_infix_word, item_infixes_after,
-    pair_value_infixes_after, parse_custom_infix_word, redeclared_core_infix,
+    pair_value_infixes_after, parse_custom_infix_word, redeclared_core_infix, refuse_missing_level,
     try_custom_infix_word, undeclared_spelling, with_declared_between,
 };
 pub(in crate::parser) use list_infix::{

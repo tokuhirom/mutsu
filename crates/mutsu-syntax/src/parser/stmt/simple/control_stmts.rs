@@ -498,7 +498,8 @@ fn block_of_keyword<'a>(input: &'a str, rest: &'a str) -> Result<&'a str, PError
     let (next, _) = ws(rest)?;
     let spaced = next.len() < rest.len() || next.is_empty();
     let name = &input[..input.len() - rest.len()];
-    if spaced && !super::is_declared_symbol_name(name) && !next.starts_with(['{', '-', '<', '=']) {
+    let operand = !next.starts_with("->") && next.starts_with(['{', '-', '<', '=']);
+    if spaced && !super::is_declared_symbol_name(name) && !operand {
         return Err(crate::parser::stmt::missing_block_error(None, next));
     }
     Ok(next)
@@ -538,6 +539,16 @@ fn phaser_with_modifier(input: &str, as_term: bool) -> PResult<'_, Stmt> {
         return Ok((rest, stmt));
     }
     crate::parser::stmt::same_line_modifier(rest, stmt)
+}
+
+/// Whether `stmt` is `my ($a, $b) := ...`.
+// Cost: O(1).
+fn binds_a_list(stmt: &Stmt) -> bool {
+    use crate::ast::parsed::ParsedStmt;
+    matches!(stmt, Stmt::Ast(node) if matches!(
+        node.as_ref(),
+        ParsedStmt::SignatureDecl(decl) if decl.init.as_ref().is_some_and(|init| init.is_binding)
+    ))
 }
 
 /// A phaser without the modifier after it, and whether it was written over a
@@ -659,6 +670,16 @@ fn unmodified_phaser(input: &str, as_term: bool) -> PResult<'_, (bool, Stmt)> {
         (after, body)
     } else {
         let (r, s) = statement(rest)?;
+        if matches!(kind, PhaserKind::First | PhaserKind::Post) && binds_a_list(&s) {
+            let phaser = input[..input.len() - rest.len()].trim_end();
+            return Err(PError::fatal_at(
+                format!(
+                    "X::Comp::AdHoc: Cannot bind a list of variables in a {phaser} statement, \
+                     only in a {phaser} block"
+                ),
+                input,
+            ));
+        }
         // A statement-form LOOP phaser shares the enclosing block's lexical
         // scope: `NEXT (state $best) max= $_;` declares `$best` in the loop
         // body, visible to a `LAST` in the same block (advent2012-day15.t).

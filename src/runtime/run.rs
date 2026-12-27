@@ -179,6 +179,9 @@ role GLOBAL::NumericEnumeration {
 role GLOBAL::StringyEnumeration {
     multi method Str(::?CLASS:D:) { self.value }
 }
+role GLOBAL::NumericStringyEnumeration {
+    multi method Str(::?CLASS:D:) { self.key }
+}
 "#;
 
 /// `trait_mod:<does>` — CORE.setting's callable form of the `does` mixin
@@ -689,6 +692,14 @@ impl Interpreter {
         // the mainline itself may read `$=pod`. Built from the *user's*
         // statements only, so an injected prelude role cannot contribute a
         // declarator block.
+        // Which lines hold Pod and which the text of a string is known now, and
+        // so is which `=finish` ends the unit.
+        if crate::parser::unit_layout::known(&preprocessed).is_some_and(|layout| {
+            preprocessed.contains("=finish")
+                || !layout.has_pods(&self.declarator_docs.pod_block_starts)
+        }) {
+            self.collect_pod_sources(&preprocessed);
+        }
         self.add_pod_declarator_entries_from_stmts(&stmts, unit_docs);
         if let UnitRun::Doc(renderer) = run {
             crate::doc_mode::render_instead(&mut stmts, renderer)?;
@@ -717,6 +728,8 @@ impl Interpreter {
         // `-c` and `--doc` run no END phaser: the unit's mainline never runs.
         // The walk also installs the package symbol of each `our`, which is the
         // compile's work and happens there too.
+        // What an `END my $a = 5` declares is the unit's (#24959).
+        crate::ast::statement_phasers::lift(&mut stmts);
         if compile_only || matches!(run, UnitRun::Doc(_)) {
             self.preinstall_unit_our_symbols(&stmts);
         } else {
@@ -893,7 +906,10 @@ impl Interpreter {
         let (static_refuted, deferred_refutation) =
             super::static_refute_check::defer_past_check_phase(static_refuted, prologue_len, &body_main);
         let checked = undeclared_types
-            .and_then(|()| match self.check_undeclared_symbols_with_guards(&body_main) {
+            .and_then(|()| match self
+                .check_undeclared_symbols_with_guards(&body_main)
+                .map_err(|err| super::type_name_place::infix_behind_undeclared(err, &preprocessed))
+            {
                 // rakudo stops at an undeclared variable while it parses, and
                 // lists the undeclared routines after that.
                 // A value the compile needs at once is missed before them.

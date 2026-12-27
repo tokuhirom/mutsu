@@ -411,7 +411,11 @@ impl Interpreter {
         let (user_sub_names, user_value_term_names) = if nameless {
             (Vec::new(), Vec::new())
         } else {
-            (self.collect_eval_user_sub_names(), self.collect_eval_user_value_term_names())
+            let mut subs = self.collect_eval_user_sub_names();
+            if src.contains("does") && self.reaches_does_handler() {
+                subs.push(crate::ast::var_does::HANDLER.to_string());
+            }
+            (subs, self.collect_eval_user_value_term_names())
         };
         // Parsing and static module probes can reset parser import tables.
         // Capture the calling unit's names before either step. The
@@ -599,6 +603,12 @@ impl Interpreter {
             self.module.eval_prerun_sets.clear();
             // An undeclared routine or name is a CHECK-time report.
             validated.map_err(|err| {
+                let err = match source {
+                    Some(source) => {
+                        crate::runtime::type_name_place::infix_behind_undeclared(err, source)
+                    }
+                    None => err,
+                };
                 let undeclared = err.exception.as_deref().is_some_and(|exception| {
                     matches!(exception.view(), ValueView::Instance { class_name, .. }
                         if class_name.as_str() == "X::Undeclared::Symbols")

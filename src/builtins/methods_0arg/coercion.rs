@@ -80,6 +80,10 @@ pub(crate) fn value_is_prime(target: &Value) -> Result<Value, RuntimeError> {
                 )),
             );
             attrs.insert("target".to_string(), Value::package(crate::sym!("Real")));
+            attrs.insert(
+                "reason".to_string(),
+                Value::str_from("imaginary part not zero"),
+            );
             attrs.insert("source".to_string(), target.clone());
             let ex = Value::make_instance(crate::sym!("X::Numeric::Real"), attrs);
             let mut err =

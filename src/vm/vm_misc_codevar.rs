@@ -34,7 +34,17 @@ impl Interpreter {
             self.stack.push(val);
             return;
         }
-        let val = if let Some(v) = self.env().get_sym(code.const_sym(name_idx)).cloned() {
+        let val = if let Some(shared) = self.shared_match_var()
+            && let Some(key) = name.strip_prefix('<').and_then(|s| s.strip_suffix('>'))
+            && (shared.is_match_instance() || shared.is_nil())
+        {
+            // `Nil<k>` would answer `Any`.
+            if shared.is_nil() {
+                Value::NIL
+            } else {
+                self.match_capture_at_key(shared, key)
+            }
+        } else if let Some(v) = self.env().get_sym(code.const_sym(name_idx)).cloned() {
             v
         } else if let Some(key) = name.strip_prefix('<').and_then(|s| s.strip_suffix('>'))
             // `$<name>` is sugar for `$/<name>`, so it must read `$/` the same way
@@ -60,6 +70,16 @@ impl Interpreter {
             Value::NIL
         };
         self.stack.push(val);
+    }
+
+    /// The value of a `$/` that a closure captured, so that it lives in a cell.
+    /// A match in the closure stores there, and the `$0` and `$<k>` entries of
+    /// this frame's env, which its own matches wrote, know nothing of it
+    /// (#25026).
+    // Cost: O(1), one env probe.
+    pub(super) fn shared_match_var(&self) -> Option<Value> {
+        let held = self.env().get_sym(crate::sym!("/"))?;
+        held.is_container_ref().then(|| held.deref_container())
     }
 
     /// `$<key>` on the frame's `$/`: the named capture, read the way the

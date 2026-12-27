@@ -185,6 +185,36 @@ fn quarantined_test_is_retried_until_it_passes() {
     );
 }
 
+/// `run-t-test.sh` starts an unlisted file without `flaky-retry.sh`. A listed
+/// file must still be retried, and a ledger that names only a longer path must
+/// not make it one.
+#[test]
+fn t_wrapper_retries_listed_files_only() {
+    let run = |name: &str, ledger: Option<&str>| {
+        let dir = scratch(name);
+        let script = write_fake_test(&dir, 1);
+        let list = dir.join("flaky-tests.txt");
+        if let Some(body) = ledger {
+            fs::write(&list, body).expect("write ledger");
+        }
+        let out = Command::new(repo_root().join("scripts/run-t-test.sh"))
+            .current_dir(repo_root())
+            .arg("t/known-flaky.t")
+            .env("MUTSU_BIN", &script)
+            .env("FLAKY_LIST", &list)
+            .env("FLAKY_RETRY_LOG", dir.join("retries.log"))
+            .output()
+            .expect("failed to spawn run-t-test.sh");
+        (out.status.success(), attempts(&dir))
+    };
+    let listed = "# ledger\nt/known-flaky.t 2026-07-24 2026-10-22 synthetic\n";
+    assert_eq!(run("t-listed", Some(listed)), (true, 2));
+    let longer = "t/known-flaky.t.bak 2026-07-24 2026-10-22 synthetic\n";
+    assert_eq!(run("t-longer", Some(longer)), (false, 1));
+    assert_eq!(run("t-unlisted", Some("# ledger\n")), (false, 1));
+    assert_eq!(run("t-no-ledger", None), (false, 1));
+}
+
 /// Quarantine is a re-roll, not immunity: a test that fails every attempt still
 /// fails the build. This is the property that keeps the ledger from turning CI
 /// advisory.

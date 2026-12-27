@@ -88,8 +88,10 @@ impl Interpreter {
             crate::rakuast::annotate_str_ast(
                 tree,
                 &|routine| self.unit_routine_imported(routine),
+                &|name| self.has_type_direct(name) || self.lexical_member_type(name).is_some(),
                 &|name| {
                     self.scope_declares(name)
+                        || self.term_beside_lexical_package(Symbol::intern(name)).is_some()
                         || (!name.starts_with(['$', '@', '%', '&'])
                             && caller_terms
                                 .get_or_init(|| self.eval_caller_enum_value_names())

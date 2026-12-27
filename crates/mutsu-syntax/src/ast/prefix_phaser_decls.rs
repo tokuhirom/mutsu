@@ -664,6 +664,9 @@ impl VisitMut for Hoist {
         super::stub_completion::share_identity(stmts);
         let reachable = self.unreachable.len();
         let is_scope = !self.no_scope;
+        if is_scope && !self.enter_only {
+            super::statement_phasers::lift(stmts);
+        }
         self.visit_scope(stmts);
         if is_scope {
             self.unreachable.truncate(reachable);

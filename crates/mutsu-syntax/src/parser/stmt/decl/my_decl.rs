@@ -4,7 +4,7 @@ use super::super::idents::qualified_ident;
 use super::super::{ident, keyword};
 use super::destructure::parse_destructuring_decl;
 use super::helpers::{
-    is_supported_variable_trait, parse_array_shape_suffix, parse_export_trait_tags,
+    is_supported_variable_trait, parse_export_trait_tags, register_captured_type,
     register_term_symbol_from_decl_name, strip_variable_trait_smiley,
 };
 use super::my_decl_assign::my_decl_assign_or_default;
@@ -292,6 +292,7 @@ fn my_decl_hoisting<'a>(
             .find(|c: char| !c.is_alphanumeric() && c != '_' && c != '-')
             .unwrap_or(ident_start.len());
         let capture_name = &ident_start[..end];
+        register_captured_type(capture_name);
         let tc = format!("::{}", capture_name);
         let r = &ident_start[end..];
         let (r, _) = ws(r)?;
@@ -367,11 +368,11 @@ fn my_decl_hoisting<'a>(
     // Signature-literal destructuring bind: `my :($a, $b) := expr`. The `:(...)`
     // is a Signature literal; for positional targets it binds exactly like
     // `my ($a, $b) := expr`, so strip the leading `:` and reuse the
-    // destructuring parser. (Raku rejects the `=` assignment form for signature
-    // binding, but every real use is `:=`.)
+    // destructuring parser.
     if let Some(after_colon) = rest.strip_prefix(':')
         && after_colon.starts_with('(')
     {
+        super::signature_literal::require_binding(rest, after_colon)?;
         return parse_destructuring_decl(
             after_colon,
             is_state,
@@ -518,26 +519,17 @@ fn my_decl_hoisting<'a>(
     let (rest, _) = ws(rest)?;
 
     // Parse hash key-type parameterization: %h{Str}, %h{Int}, ...
-    let (rest, hash_key_constraint) = if is_hash
-        && tight
-        && rest.starts_with('{')
-        && !rest.starts_with("{{")
-        && let Some(end) = rest.find('}')
-    {
-        let key_type = rest[1..end].trim().to_string();
-        let after = &rest[end + 1..];
-        let (after, _) = ws(after)?;
-        (after, Some(key_type))
+    let (rest, mut hash_key_constraint) = if is_hash && tight {
+        let (rest, key_types) = super::shape_suffix::hash_key_types(declaration_name_input, rest)?;
+        (ws(rest)?.0, key_types)
     } else {
         (rest, None)
     };
-    let mut hash_key_constraint = hash_key_constraint;
 
     // Optional shaped-array declaration suffix: my @arr[2;2];
     let (rest, shape_dims) = if is_array && rest.starts_with('[') {
-        let (rest, dims) = parse_array_shape_suffix(rest)?;
-        let (rest, _) = ws(rest)?;
-        (rest, (!dims.is_empty()).then_some(dims))
+        let (rest, dims) = super::shape_suffix::array_shape(rest)?;
+        (ws(rest)?.0, dims)
     } else {
         (rest, None)
     };
@@ -1082,6 +1074,7 @@ fn parse_variable_traits<'a>(
         // An unparenthesized assignment introduces the declaration's
         // initializer, even if the predicate is itself a code variable.
         let (r, pred) = crate::parser::expr::expression_no_assign(r)?;
+        crate::parser::stmt::sub_param::where_constraint::refuse_double_closure(&pred)?;
         let (r, _) = ws(r)?;
         rest = r;
         Some(Box::new(pred))

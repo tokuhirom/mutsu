@@ -1082,7 +1082,7 @@ mod tests {
         assert_eq!(
             interpolated,
             format!(
-                " ||{mark}x||xx||xxxx{mark} ",
+                " ||{mark}[x||xx||xxxx]{mark} ",
                 mark = crate::runtime::regex_parser::RegexParser::NON_DECLARATIVE_INTERP_MARK
             )
         );

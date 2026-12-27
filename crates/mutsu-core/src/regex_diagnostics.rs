@@ -128,6 +128,14 @@ pub fn make_missing_quantifier_error(separator: &str) -> RuntimeError {
     ))
 }
 
+/// `<~~0>` and `<~~name>`: recursion into a capture.
+// Cost: O(1).
+pub fn make_capture_recursion_nyi_error() -> RuntimeError {
+    make_comp_adhoc_error(
+        "Sorry, ~~ regex assertion with a capture is not yet implemented".to_string(),
+    )
+}
+
 /// An `X::Comp::AdHoc` that says `msg`.
 // Cost: O(l), l = length of the message.
 fn make_comp_adhoc_error(msg: String) -> RuntimeError {

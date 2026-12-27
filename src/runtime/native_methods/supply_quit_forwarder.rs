@@ -68,6 +68,17 @@ impl Interpreter {
         else {
             return Ok(());
         };
+        // The block is over, or the `whenever` ended with `last`: nobody
+        // listens to the source any more.
+        if crate::runtime::whenever_end::block_is_over(sid as u64) {
+            return Ok(());
+        }
+        if attributes
+            .get("end_marker")
+            .is_some_and(crate::runtime::whenever_end::ended_by_last)
+        {
+            return Ok(());
+        }
         let phasers: Vec<Value> = match attributes.get("quit_phasers").map(Value::view) {
             Some(ValueView::Array(cbs, ..)) => cbs.iter().cloned().collect(),
             _ => Vec::new(),

@@ -201,19 +201,17 @@ pub(crate) fn int_bitop(left: &Value, right: &Value, op: BitOp) -> Value {
     })
 }
 
-/// A shift count as an i64, saturating a BigInt count (a shift that large
-/// either exhausts memory or yields 0 / -1 either way).
-fn shift_count(v: &Value) -> i64 {
+/// A shift count as an i64. A wider one is refused, as by rakudo.
+// Cost: O(1), O(n) for a Str of n characters.
+fn shift_count(v: &Value) -> Result<i64, RuntimeError> {
     match int_operand(v).view() {
-        ValueView::Int(i) => i,
-        ValueView::BigInt(b) => {
-            if b.sign() == num_bigint::Sign::Minus {
-                i64::MIN
-            } else {
-                i64::MAX
-            }
-        }
-        _ => 0,
+        ValueView::Int(i) => Ok(i),
+        ValueView::BigInt(b) => Err(RuntimeError::new(format!(
+            "Cannot unbox {} bit wide bigint into native integer. \
+             Did you mix int and Int or literals?",
+            b.bits()
+        ))),
+        _ => Ok(0),
     }
 }
 
@@ -222,11 +220,11 @@ fn shift_count(v: &Value) -> i64 {
 ///
 /// Cost: O(n + b) in the operand's digits (or a Str operand's characters)
 /// and the shift count.
-pub(crate) fn int_shift_left(left: &Value, right: &Value) -> Value {
+pub(crate) fn int_shift_left(left: &Value, right: &Value) -> Result<Value, RuntimeError> {
     if let Some(failure) = integer_operand_failure(left, right) {
-        return failure;
+        return Ok(failure);
     }
-    shift(int_operand(left), shift_count(right))
+    shift(int_operand(left), shift_count(right)?)
 }
 
 /// `$a +> $b` (a negative count shifts left). Right shifts are arithmetic:
@@ -235,33 +233,41 @@ pub(crate) fn int_shift_left(left: &Value, right: &Value) -> Value {
 ///
 /// Cost: O(n + b) in the operand's digits (or a Str operand's characters)
 /// and the shift count.
-pub(crate) fn int_shift_right(left: &Value, right: &Value) -> Value {
+pub(crate) fn int_shift_right(left: &Value, right: &Value) -> Result<Value, RuntimeError> {
     if let Some(failure) = integer_operand_failure(left, right) {
-        return failure;
+        return Ok(failure);
     }
-    shift(int_operand(left), shift_count(right).saturating_neg())
+    shift(int_operand(left), shift_count(right)?.saturating_neg())
 }
 
-/// Shift `v` left by `count` bits (right when negative).
-fn shift(v: Value, count: i64) -> Value {
+/// Shift `v` left by `count` bits (right when negative). A left shift by 2**31
+/// bits or more is refused, with the text of rakudo's big integers.
+// Cost: O(n + b), n = digits of `v`, b = `count` when it is positive.
+fn shift(v: Value, count: i64) -> Result<Value, RuntimeError> {
     if count >= 0 {
         if let ValueView::Int(a) = v.view()
             && count < 63
             && let Some(r) = a.checked_mul(1i64 << count)
         {
-            return Value::int(r);
+            return Ok(Value::int(r));
         }
-        return Value::from_bigint(v.to_bigint() << (count as usize));
+        if v.as_int() == Some(0) {
+            return Ok(v);
+        }
+        if count > i64::from(i32::MAX) {
+            return Err(RuntimeError::new("Error in mp_mul_2d: Value out of range"));
+        }
+        return Ok(Value::from_bigint(v.to_bigint() << (count as usize)));
     }
     let by = count.unsigned_abs();
     if let ValueView::Int(a) = v.view() {
-        return Value::int(if by >= 64 {
+        return Ok(Value::int(if by >= 64 {
             if a < 0 { -1 } else { 0 }
         } else {
             a >> by
-        });
+        }));
     }
-    Value::from_bigint(v.to_bigint() >> (by as usize))
+    Ok(Value::from_bigint(v.to_bigint() >> (by as usize)))
 }
 
 /// `-$i` for an i64: `-i64::MIN` is a BigInt, not a Num.
@@ -469,12 +475,21 @@ mod tests {
     #[test]
     fn shifts_promote_and_round_down() {
         assert_eq!(
-            s(int_shift_left(&Value::int(1), &Value::int(64))),
+            s(int_shift_left(&Value::int(1), &Value::int(64)).expect("a small count")),
             "18446744073709551616"
         );
-        assert_eq!(s(int_shift_right(&Value::int(-8), &Value::int(1))), "-4");
-        assert_eq!(s(int_shift_right(&Value::int(-1), &Value::int(100))), "-1");
-        assert_eq!(s(int_shift_left(&Value::int(8), &Value::int(-2))), "2");
+        assert_eq!(
+            s(int_shift_right(&Value::int(-8), &Value::int(1)).expect("a small count")),
+            "-4"
+        );
+        assert_eq!(
+            s(int_shift_right(&Value::int(-1), &Value::int(100)).expect("a small count")),
+            "-1"
+        );
+        assert_eq!(
+            s(int_shift_left(&Value::int(8), &Value::int(-2)).expect("a small count")),
+            "2"
+        );
     }
 
     #[test]

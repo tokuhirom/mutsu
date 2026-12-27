@@ -111,6 +111,7 @@ impl Interpreter {
                 last_callbacks: last_callbacks.clone(),
                 done: false,
                 ended: false,
+                died: false,
                 emitters_base,
             });
         let stream_idx = self.async_state.supply_stream_consumers.len() - 1;
@@ -134,14 +135,17 @@ impl Interpreter {
         if let Err(mut e) = res
             && !e.is_react_done()
         {
-            self.async_state
-                .supply_stream_consumers
-                .truncate(stream_idx);
             // This nested stage's body failed: hand it to the subscribing
             // `whenever`'s QUIT phasers before dying the react (issue #8185),
             // the same way the top-level on-demand branch in `vm_react_loop.rs`
             // does.
-            if self.deliver_supply_body_quit(&quit_callbacks, &mut e)? {
+            if self.quit_block_start(
+                emitter_supplier_id,
+                stream_idx,
+                &quit_callbacks,
+                &mut e,
+                Self::extract_supply_on_close_callbacks(&attrs),
+            )? {
                 return Ok(Some(false));
             }
             // Unhandled, it quits the stage that subscribed to this one; the
@@ -172,10 +176,13 @@ impl Interpreter {
             // there handled is this stage's quit, as its body's own die above is.
             Err(mut quit) => {
                 react_subs.truncate(react_subs_before);
-                self.async_state
-                    .supply_stream_consumers
-                    .truncate(stream_idx);
-                if self.deliver_supply_body_quit(&quit_callbacks, &mut quit)? {
+                if self.quit_block_start(
+                    emitter_supplier_id,
+                    stream_idx,
+                    &quit_callbacks,
+                    &mut quit,
+                    Self::extract_supply_on_close_callbacks(&attrs),
+                )? {
                     return Ok(Some(false));
                 }
                 return Err(quit);
@@ -355,6 +362,7 @@ impl Interpreter {
                 last_callbacks: last_callbacks.to_vec(),
                 done: false,
                 ended: false,
+                died: false,
                 emitters_base,
             });
         let idx = self.async_state.supply_stream_consumers.len() - 1;

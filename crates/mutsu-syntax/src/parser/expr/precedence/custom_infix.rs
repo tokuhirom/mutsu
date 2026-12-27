@@ -373,6 +373,21 @@ const SET_SPELLINGS: &[(&str, &str)] = &[
     ("⊃", "(>)"),
 ];
 
+/// Refuse the declared infix `name`, whose `is equiv` names a routine that is
+/// no operator: rakudo knows no level for it, nor for a metaoperator over it.
+/// `after` is the source behind the operator as it is written.
+// Cost: O(s), s = enclosing parser scopes.
+pub fn refuse_missing_level(name: &str, after: &str) -> Result<(), PError> {
+    use crate::parser::stmt::simple::{PREC_MISSING, lookup_custom_infix_precedence};
+    if lookup_custom_infix_precedence(name) != Some(PREC_MISSING) {
+        return Ok(());
+    }
+    Err(PError::comp_adhoc_at(
+        "Missing infixish operator precedence".to_string(),
+        after,
+    ))
+}
+
 /// Parse one application of a user-declared `infix:<word>` operator, or of
 /// the negate metaoperator over one (`1 !same-as 2`), folding it into `left`;
 /// see [`try_custom_infix_word_plain`].
@@ -489,12 +504,7 @@ fn try_custom_infix_word_plain<'a>(
             PREC_SEQUENCE
         }
     });
-    if level == crate::parser::stmt::simple::PREC_MISSING {
-        return Err(PError::comp_adhoc_at(
-            "Missing infixish operator precedence".to_string(),
-            &r[len..],
-        ));
-    }
+    refuse_missing_level(&name, &r[len..])?;
     if level <= min_level || level > max_level {
         return Ok(None);
     }

@@ -94,11 +94,11 @@ pub(in crate::runtime) fn coerce_value(target: &str, value: Value) -> Value {
             ValueView::Int(_) => value,
             ValueView::Num(n) => Value::int(n as i64),
             ValueView::Rat(_, 0) => {
-                RuntimeError::divide_by_zero_failure_for_method("Int", "Rational")
+                RuntimeError::divide_by_zero_failure_for_method("Int")
             }
             ValueView::Rat(n, d) => Value::int(n / d),
             ValueView::FatRat(_, 0) => {
-                RuntimeError::divide_by_zero_failure_for_method("Int", "Rational")
+                RuntimeError::divide_by_zero_failure_for_method("Int")
             }
             ValueView::FatRat(n, d) => Value::int(n / d),
             ValueView::Bool(b) => Value::int(if b { 1 } else { 0 }),
@@ -677,7 +677,9 @@ impl Interpreter {
                 .types.registry()
                 .subsets
                 .get(&*resolved_target)
-                .map(|subset| subset.base.clone());
+                .map(|subset| subset.base.clone())
+                // `UInt`, the subset of the core that is in no registry.
+                .or_else(|| (&*resolved_target == "UInt").then(|| "Int".to_string()));
             if let Some(base) = subset_base
                 && base != *resolved_target
             {

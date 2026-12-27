@@ -118,6 +118,12 @@ impl FoldCtx {
             .any(|declared| declared == name)
     }
 
+    /// Whether the unit declares an operator, as far as it is compiled.
+    // Cost: O(1).
+    pub fn saw_operator_decl(&self) -> bool {
+        self.saw_operator_decl.load(Ordering::Relaxed)
+    }
+
     pub fn is_enabled(&self) -> bool {
         self.enabled.load(Ordering::Relaxed)
     }

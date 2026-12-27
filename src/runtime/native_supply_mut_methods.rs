@@ -555,8 +555,13 @@ impl Interpreter {
                     if left_by_last && !is_elements {
                         done_cb = None;
                     }
+                    // The `whenever` that reads this block ran `last`: how the
+                    // block fails after that is nothing to its reader.
+                    let reader_left = tap_stopped
+                        && crate::runtime::whenever_end::whenever_end_marker_of(&tap_cb).is_some();
                     if let Err(err) = callback_result
                         && !left_by_last
+                        && !(reader_left && err.control.is_none())
                         && !(is_producer
                             && (body_ran_done || quit_delivered)
                             && err.control.is_none())
@@ -577,7 +582,15 @@ impl Interpreter {
                     // first, so the supplier-backed handling below drives it
                     // (see `normalize_promise_whenever_markers`). The promises
                     // are armed only once those taps are registered.
+                    // Tapping a source below may tap another `supply` block,
+                    // which arms its own promises: keep this block's aside
+                    // until their bodies are registered.
+                    let arms_before = self.async_state.pending_promise_whenever_arms.len();
                     let emitted = self.normalize_promise_whenever_markers(emitted);
+                    let mut promise_arms = self
+                        .async_state
+                        .pending_promise_whenever_arms
+                        .split_off(arms_before);
 
                     // Pre-count whenever subscriptions that participate in the
                     // done group: supplier-backed sources (marker registered on
@@ -899,6 +912,7 @@ impl Interpreter {
                                         scheduler, sid as u64, interval, delay,
                                     ) {
                                         let reason = err.exception_value();
+                                        self.close_opening_block(emitter_supplier_id, &upstream_taps)?;
                                         if let Some(ref qf) = quit_cb {
                                             self.call_block_quit_handler(close_supplier_id, qf.clone(), reason)?;
                                         } else {
@@ -1194,6 +1208,7 @@ impl Interpreter {
                                             err.exception.as_deref().cloned().unwrap_or_else(
                                                 || Value::str(err.message.to_string()),
                                             );
+                                        self.close_opening_block(emitter_supplier_id, &upstream_taps)?;
                                         if let Some(ref qf) = quit_cb {
                                             self.call_block_quit_handler(close_supplier_id, qf.clone(), reason)?;
                                         } else {
@@ -1324,7 +1339,13 @@ impl Interpreter {
                     // Every rewritten `whenever <Promise>` source now has its
                     // body registered as a tap on its stand-in supplier, so the
                     // promises can be armed without racing the registration.
-                    self.arm_pending_promise_whenevers();
+                    promise_arms.append(
+                        &mut self
+                            .async_state
+                            .pending_promise_whenever_arms
+                            .split_off(arms_before),
+                    );
+                    self.arm_promise_whenevers(promise_arms);
                     // The replayed taps closed while the body ran; their
                     // `.on-close` callbacks run now that its sibling
                     // `whenever`s are tapped, so a callback that emits to one

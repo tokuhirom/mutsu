@@ -10,10 +10,16 @@
 //! before it wait in [`Shifted`]. A list-associative operator stays one under
 //! `R`, and mixes with no other (#23355).
 //!
+//! A hyper operator (`»*»`, `[«-»]`) keeps the level and the associativity of
+//! its base operator too: `1 + @a »*» 2` is `1 + (@a »*» 2)` (#25034).
+//!
 //! Every precedence layer from `**` to `||` asks [`reversed_infix`] for the
-//! reversed operators of its own [`ReverseLevel`].
+//! reversed and hyper operators of its own [`ReverseLevel`].
 
-use super::meta_bracket::{BracketInfix, parse_bracket_infix_op, parse_meta_op};
+use super::hyper_spelling::parse_hyper_op;
+use super::meta_bracket::{
+    BracketInfix, parse_bracket_hyper_op, parse_bracket_infix_op, parse_meta_op,
+};
 use crate::ast::Expr;
 use crate::parser::expr::operators::enrich_expected_error;
 use crate::parser::expr::precedence::{
@@ -71,6 +77,8 @@ impl ReverseLevel {
                     PREC_CHAINING => Some(Self::Chaining),
                     PREC_AND_AND => Some(Self::TightAnd),
                     PREC_OR_OR => Some(Self::TightOr),
+                    // `reversed_infix` refuses it.
+                    crate::parser::stmt::simple::PREC_MISSING => Some(Self::Additive),
                     _ => None,
                 };
             }
@@ -117,23 +125,93 @@ impl ReverseLevel {
     }
 }
 
-/// A reversed operator (`R-`, `R[-]`, `[R-]`, `!R==`) at the start of a text.
+/// A reversed operator (`R-`, `R[-]`, `[R-]`, `!R==`) or a hyper one (`»-»`,
+/// `[»-»]`) at the start of a text.
 struct Reversed {
     meta: String,
     op: String,
     len: usize,
+    /// The two DWIM sides of a hyper operator, whose `meta` is empty.
+    hyper: Option<(bool, bool)>,
 }
 
-/// The spelling of the reversed operator of `level` at the start of `r`.
+impl Reversed {
+    /// The operator as an error message names it.
+    // Cost: O(k), k = length of the operator.
+    fn spelling(&self) -> String {
+        match self.hyper {
+            Some(dwim) => hyper_spelling(&self.op, dwim),
+            None => format!("{}{}", self.meta, self.op),
+        }
+    }
+
+    /// Whether the operator that is applied is a reversed one.
+    // Cost: O(1).
+    fn is_reversed(&self) -> bool {
+        self.hyper.is_none() || self.op.starts_with('R') || self.op.starts_with("!R")
+    }
+}
+
+/// The spelling of the hyper operator over `op`.
+// Cost: O(k), k = length of the operator.
+fn hyper_spelling(op: &str, (dwim_left, dwim_right): (bool, bool)) -> String {
+    let open = if dwim_left { '«' } else { '»' };
+    let close = if dwim_right { '»' } else { '«' };
+    format!("{open}{op}{close}")
+}
+
+/// The hyper operator at the start of `r`, bare or in brackets: its base
+/// operator, DWIM sides and length. `None` for an assignment (`»+=»`, `«+»=`)
+/// and for one whose base operator no layer from `**` to `||` reads.
+// Cost: O(k), k = length of the operator.
+fn hyper_op_at(r: &str) -> Option<(ReverseLevel, Reversed)> {
+    let (op, dwim_left, dwim_right, len) =
+        if r.starts_with(['»', '«']) || r.starts_with(">>") || r.starts_with("<<") {
+            parse_hyper_op(r)?
+        } else if r.starts_with('[') && parse_bracket_meta_assign_op(r).is_none() {
+            parse_bracket_hyper_op(r)?
+        } else {
+            return None;
+        };
+    if r[len..]
+        .strip_prefix('=')
+        .is_some_and(|after| !after.starts_with(['=', '>']))
+    {
+        return None;
+    }
+    let level = ReverseLevel::of(&op)?;
+    let hyper = Some((dwim_left, dwim_right));
+    let meta = String::new();
+    Some((
+        level,
+        Reversed {
+            meta,
+            op,
+            len,
+            hyper,
+        },
+    ))
+}
+
+/// Whether a layer from `**` to `||` reads the hyper operator over `op`.
+// Cost: as `ReverseLevel::of`.
+pub(super) fn is_tight_hyper_base(op: &str) -> bool {
+    ReverseLevel::of(op).is_some()
+}
+
+/// The spelling of the reversed or hyper operator of `level` at the start of `r`.
 // Cost: O(k), k = length of the operator.
 pub fn reversed_spelling_at(r: &str, level: ReverseLevel) -> Option<String> {
-    reversed_op_at(r, level).map(|op| format!("{}{}", op.meta, op.op))
+    reversed_op_at(r, level).map(|op| op.spelling())
 }
 
-/// The reversed operator of `level` at the start of `r`. `None` for the
-/// assignment forms (`R-=`), which the assignment layers read.
+/// The reversed or hyper operator of `level` at the start of `r`. `None` for
+/// the assignment forms (`R-=`), which the assignment layers read.
 // Cost: O(k), k = length of the operator.
 fn reversed_op_at(r: &str, level: ReverseLevel) -> Option<Reversed> {
+    if let Some((found, op)) = hyper_op_at(r) {
+        return (found == level).then_some(op);
+    }
     let (meta, op, len) = if r.starts_with('R') || r.starts_with("!R") {
         let found = parse_meta_op(r)?;
         if parse_meta_compound_assign_op(r).is_some() {
@@ -153,7 +231,12 @@ fn reversed_op_at(r: &str, level: ReverseLevel) -> Option<Reversed> {
     } else {
         return None;
     };
-    (ReverseLevel::of(&op) == Some(level)).then_some(Reversed { meta, op, len })
+    (ReverseLevel::of(&op) == Some(level)).then_some(Reversed {
+        meta,
+        op,
+        len,
+        hyper: None,
+    })
 }
 
 /// The applications of one precedence level whose right operand is still being
@@ -200,13 +283,15 @@ pub(super) fn right_operand(expr: &mut Expr) -> Option<&mut Expr> {
         expr => expr,
     };
     match applied {
-        Expr::Binary { right, .. } | Expr::MetaOp { right, .. } => Some(right),
+        Expr::Binary { right, .. } | Expr::MetaOp { right, .. } | Expr::HyperOp { right, .. } => {
+            Some(right)
+        }
         Expr::InfixFunc { right, .. } if right.len() == 1 => right.first_mut(),
         _ => None,
     }
 }
 
-/// Read one reversed operator of `level` at `r` and its right operand, and
+/// Read one reversed or hyper operator of `level` at `r` and its right operand, and
 /// apply it to `left`. `built_here` says whether `left` is an application the
 /// calling layer built, not a parenthesized or tighter operand: such an
 /// application keeps waiting in `shifted` when the operator groups to the
@@ -224,9 +309,10 @@ pub fn reversed_infix<'a>(
     let Some(op) = reversed_op_at(r, level) else {
         return Ok(None);
     };
+    crate::parser::expr::precedence::refuse_missing_level(&op.op, &r[op.len..])?;
     let list = is_list_associative(&op.op);
     if list {
-        reject_mixed_list_ops(left, built_here, &format!("{}{}", op.meta, op.op))?;
+        reject_mixed_list_ops(left, built_here, &op.spelling())?;
     }
     let (after, _) = ws(&r[op.len..])?;
     let (rest, right) = operand(after).map_err(|err| {
@@ -237,12 +323,7 @@ pub fn reversed_infix<'a>(
         )
     })?;
     if level.is_non_associative() {
-        crate::parser::expr::precedence::reject_structural_after(
-            r,
-            rest,
-            &right,
-            &format!("{}{}", op.meta, op.op),
-        )?;
+        crate::parser::expr::precedence::reject_structural_after(r, rest, &right, &op.spelling())?;
     }
     if list {
         crate::parser::primary::sunk_spans::note_infix(r, rest);
@@ -250,7 +331,7 @@ pub fn reversed_infix<'a>(
     let written = std::mem::replace(left, Expr::Literal(crate::ast::Literal::NIL));
     *left = if level == ReverseLevel::Power {
         power_chain(op, written, right)
-    } else if built_here && !list && level.reversed_groups_right() {
+    } else if built_here && !list && op.is_reversed() && level.reversed_groups_right() {
         reversed(op, shifted.shift(written), right)
     } else {
         reversed(op, written, right)
@@ -320,6 +401,7 @@ fn applied_operator(expr: &Expr) -> Option<String> {
     match expr {
         Expr::Binary { op, .. } => Some(crate::op_names::token_kind_to_op_name(op)),
         Expr::MetaOp { meta, op, .. } => Some(format!("{meta}{op}")),
+        Expr::HyperOp { op, .. } => Some(op.clone()),
         Expr::InfixFunc { name, right, .. } if right.len() == 1 => Some(name.clone()),
         _ => None,
     }
@@ -344,6 +426,12 @@ fn reject_mixed_list_ops(left: &Expr, built_here: bool, next: &str) -> Result<()
         _ if !built_here => return Ok(()),
         Expr::Binary { op, .. } => crate::op_names::token_kind_to_op_name(op),
         Expr::MetaOp { meta, op, .. } => format!("{meta}{op}"),
+        Expr::HyperOp {
+            op,
+            dwim_left,
+            dwim_right,
+            ..
+        } => hyper_spelling(op, (*dwim_left, *dwim_right)),
         _ => return Ok(()),
     };
     if previous == next {
@@ -353,14 +441,19 @@ fn reject_mixed_list_ops(left: &Expr, built_here: bool, next: &str) -> Result<()
 }
 
 /// [`reject_mixed_list_ops`] for the plain operator `next` after a reversed
-/// one (`1 R| 2 | 3`); the layers check their own plain operators.
+/// or hyper one (`1 R| 2 | 3`); the layers check their own plain operators.
 // Cost: O(log n + k), as `is_list_associative`.
 pub fn reject_list_op_after_reversed(
     left: &Expr,
     built_here: bool,
     next: &str,
 ) -> Result<(), PError> {
-    if matches!(left, Expr::MetaOp { meta, .. } if meta == "R") && is_list_associative(next) {
+    let after_meta = match left {
+        Expr::MetaOp { meta, .. } => meta == "R",
+        Expr::HyperOp { .. } => true,
+        _ => false,
+    };
+    if after_meta && is_list_associative(next) {
         return reject_mixed_list_ops(left, built_here, next);
     }
     Ok(())
@@ -368,9 +461,13 @@ pub fn reject_list_op_after_reversed(
 
 /// `left R** right`, grouped to the left: the operand of `**` is read with the
 /// powers after it, so the `R**` chain `right` leads with takes `left` as its
-/// first operand (`2 R** 3 R** 2` is `(2 R** 3) R** 2`).
+/// first operand (`2 R** 3 R** 2` is `(2 R** 3) R** 2`). `**` under a hyper
+/// groups to the right as `**` does.
 // Cost: O(k), k = `R**` operators in `right`.
 fn power_chain(op: Reversed, left: Expr, right: Expr) -> Expr {
+    if !op.is_reversed() {
+        return reversed(op, left, right);
+    }
     let mut spine = Vec::new();
     let mut first = right;
     loop {
@@ -381,7 +478,37 @@ fn power_chain(op: Reversed, left: Expr, right: Expr) -> Expr {
                 left,
                 right,
             } if meta == "R" && ReverseLevel::of(&op) == Some(ReverseLevel::Power) => {
-                spine.push((Reversed { meta, op, len: 0 }, *right));
+                let hyper = None;
+                let len = 0;
+                spine.push((
+                    Reversed {
+                        meta,
+                        op,
+                        len,
+                        hyper,
+                    },
+                    *right,
+                ));
+                first = *left;
+            }
+            Expr::HyperOp {
+                op,
+                left,
+                right,
+                dwim_left,
+                dwim_right,
+            } if op.starts_with('R') && ReverseLevel::of(&op) == Some(ReverseLevel::Power) => {
+                let hyper = Some((dwim_left, dwim_right));
+                let (meta, len) = (String::new(), 0);
+                spine.push((
+                    Reversed {
+                        meta,
+                        op,
+                        len,
+                        hyper,
+                    },
+                    *right,
+                ));
                 first = *left;
             }
             other => {
@@ -399,10 +526,20 @@ fn power_chain(op: Reversed, left: Expr, right: Expr) -> Expr {
 
 // Cost: O(1).
 fn reversed(op: Reversed, left: Expr, right: Expr) -> Expr {
+    let (left, right) = (Box::new(left), Box::new(right));
+    if let Some((dwim_left, dwim_right)) = op.hyper {
+        return Expr::HyperOp {
+            op: op.op,
+            left,
+            right,
+            dwim_left,
+            dwim_right,
+        };
+    }
     Expr::MetaOp {
         meta: op.meta,
         op: op.op,
-        left: Box::new(left),
-        right: Box::new(right),
+        left,
+        right,
     }
 }

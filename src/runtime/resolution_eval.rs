@@ -337,6 +337,13 @@ impl Interpreter {
                 compiler.seed_eval_outer_term_names(lexical_env.iter().filter_map(|(key, _)| {
                     crate::term_names::term_spelling(key.as_str()).map(str::to_string)
                 }));
+                // `O::I` of a `my class O` around the unit.
+                compiler.seed_outer_lexical_packages(lexical_env.iter().filter_map(|(key, value)| {
+                    (matches!(value.view(), ValueView::Package(_))
+                        && crate::symbol::may_have_lexical_storage(*key))
+                    .then(|| Some((key.resolve(), self.lexical_package_storage(*key)?.resolve())))
+                    .flatten()
+                }));
             }
             compiler.eval_unit_lax = body
                 .iter()

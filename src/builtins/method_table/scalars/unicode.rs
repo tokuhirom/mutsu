@@ -104,6 +104,12 @@ fn codepoint(target: &Value) -> Option<i64> {
     match target.view() {
         ValueView::Int(i) => Some(i),
         ValueView::Bool(b) => Some(i64::from(b)),
+        // Past a machine word: no codepoint, on the side its sign says.
+        ValueView::BigInt(n) => Some(if n.sign() == num_bigint::Sign::Minus {
+            i64::MIN
+        } else {
+            i64::MAX
+        }),
         _ => None,
     }
 }

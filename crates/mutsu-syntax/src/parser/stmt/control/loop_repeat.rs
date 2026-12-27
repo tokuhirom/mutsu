@@ -210,6 +210,14 @@ pub fn loop_stmt(input: &str) -> PResult<'_, Stmt> {
         {
             return Err(err);
         }
+        // What ends an expression of the spec, or else rakudo's complaint.
+        let ended = |rest: &str, close: char| {
+            let (after, _) = ws(rest)?;
+            if had_space_before_paren && !after.starts_with([close, '{']) {
+                return Err(PError::malformed("loop spec", rest));
+            }
+            Ok(())
+        };
         let (rest, _) = ws(rest)?;
         // init: may be comma-separated list of statements
         let (rest, init) = if let Some(rest_after_semi) = rest.strip_prefix(';') {
@@ -218,6 +226,7 @@ pub fn loop_stmt(input: &str) -> PResult<'_, Stmt> {
             let (mut r, first) = loop_header_item(rest)?;
             let mut stmts = vec![first];
             loop {
+                let end = r;
                 let (r2, _) = ws(r)?;
                 if let Some(r2_after_comma) = r2.strip_prefix(',') {
                     let (r2, _) = ws(r2_after_comma)?;
@@ -225,6 +234,7 @@ pub fn loop_stmt(input: &str) -> PResult<'_, Stmt> {
                     stmts.push(s);
                     r = r2;
                 } else {
+                    ended(end, ';')?;
                     r = r2;
                     break;
                 }
@@ -259,6 +269,7 @@ pub fn loop_stmt(input: &str) -> PResult<'_, Stmt> {
             (rest, None)
         } else {
             let (r, e) = expression(rest)?;
+            ended(r, ';')?;
             let (r, _) = ws(r)?;
             let (r, _) = parse_char(r, ';')?;
             (r, Some(e))
@@ -271,6 +282,7 @@ pub fn loop_stmt(input: &str) -> PResult<'_, Stmt> {
             let (mut r, first) = loop_item_expr(rest)?;
             let mut exprs = vec![first];
             loop {
+                let end = r;
                 let (r2, _) = ws(r)?;
                 if let Some(r2_after_comma) = r2.strip_prefix(',') {
                     let (r2, _) = ws(r2_after_comma)?;
@@ -278,6 +290,7 @@ pub fn loop_stmt(input: &str) -> PResult<'_, Stmt> {
                     exprs.push(e);
                     r = r2;
                 } else {
+                    ended(end, ')')?;
                     r = r2;
                     break;
                 }
@@ -431,6 +444,7 @@ pub fn repeat_stmt(input: &str) -> PResult<'_, Stmt> {
     } else {
         block.span = block.blockoid;
     }
+    let after_block = rest;
     let (rest, _) = ws(rest)?;
     for (word, kind) in [
         ("while", LoopKind::RepeatWhile),
@@ -455,7 +469,8 @@ pub fn repeat_stmt(input: &str) -> PResult<'_, Stmt> {
     // rakudo's own wording, `Missing "while" or "until"` — which is also what
     // makes the exception's `.what` attribute derivable (see
     // `RuntimeError::exception_value_with_backtrace`).
-    Err(PError::fatal(
+    Err(PError::fatal_at(
         "X::Syntax::Missing: Missing \"while\" or \"until\"".to_string(),
+        after_block,
     ))
 }

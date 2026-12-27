@@ -1287,6 +1287,12 @@ impl Interpreter {
         };
         let old = self.call_method_with_values(target.clone(), &method, method_args.clone())?;
         let old = old.deref_container();
+        // The accessor of an `@`/`%` attribute answers the container that the
+        // assignment fills.
+        let old = match self.aggregate_attr_sigil(&target, &method) {
+            Some(_) => crate::vm::vm_misc_block::snapshot_container_for_temp(&old),
+            None => old,
+        };
         let is_temp = args.get(3).is_none_or(|flag| flag.truthy());
         self.control.let_saves_push_method_attr(target, method, method_args, old, is_temp);
         Ok(Value::NIL)
