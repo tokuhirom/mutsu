@@ -1405,7 +1405,8 @@ impl Interpreter {
         // authoritative Nil — the var is genuinely absent from THIS package.
         Some(
             self.get_our_var(&qkey)
-                .or_else(|| self.get_env_with_main_alias(&qkey))
+                // The key of a `$GLOBAL::P::q` is `name` itself.
+                .or_else(|| (qkey != name).then(|| self.get_env_with_main_alias(&qkey))?)
                 .unwrap_or(Value::NIL),
         )
     }
@@ -1414,6 +1415,8 @@ impl Interpreter {
     /// current package: the bare name at file scope, `Pkg::name` inside
     /// `package Pkg`, keeping an `@`/`%` sigil. `None` when `name` is not an
     /// `OUR::` variable form (a `&OUR::` code name or an `OUR::Type` package).
+    /// `$GLOBAL::P::q` beside a lexical `P` is its own key, which the store
+    /// reads as the global package's.
     // Cost: O(n), n = name length.
     pub(super) fn our_pseudo_var_key(&self, name: &str) -> Option<String> {
         // `@`/`%` keep their sigil in the env/our-store key; a scalar reaches
@@ -1422,7 +1425,14 @@ impl Interpreter {
             Some(b'@' | b'%') => (&name[..1], &name[1..]),
             _ => ("", name),
         };
-        let bare = rest.strip_prefix("OUR::")?;
+        let global = rest.starts_with("GLOBAL::");
+        let bare = match rest.strip_prefix("OUR::") {
+            Some(bare) => bare,
+            // The store itself tells `$GLOBAL::P::q` from the `$P::q` of a
+            // lexical `P`.
+            None if global && self.global_key_beside_lexical(name).is_some() => rest,
+            None => return None,
+        };
         if bare.is_empty() {
             return None;
         }
@@ -1439,7 +1449,7 @@ impl Interpreter {
         }
         let cur_sym = self.current_package_sym();
         let cur: &str = cur_sym.as_str();
-        Some(if crate::qualified::is_global_package(cur_sym) {
+        Some(if global || crate::qualified::is_global_package(cur_sym) {
             format!("{sigil}{bare}")
         } else {
             format!("{sigil}{cur}::{bare}")

@@ -8,7 +8,8 @@
 //! which ran the predicates of candidates the chain never reached, and the
 //! candidate's bind ran them a second time when it was reached.
 //!
-//! A candidate whose signature runs a predicate now joins the frame unmatched;
+//! A candidate whose signature runs a predicate now joins the frame with only its
+//! arity and types matched ([`Interpreter::method_joins_chain`]);
 //! the advance matches it against the arguments it is about to call with (the
 //! frame's, or a `nextwith`'s), skips it when it does not bind, and lets its
 //! bind trust that match. A candidate without predicates is matched when the
@@ -17,6 +18,30 @@
 use super::*;
 
 impl Interpreter {
+
+    /// Whether the multi candidate `def` is one the chain of a call with `args`
+    /// tries: its arity and types take them. A predicate of its signature is
+    /// left for the chain to run.
+    // Cost: the signature match, O(p), p = parameters.
+    pub(super) fn method_joins_chain(
+        &mut self,
+        receiver_class: &str,
+        def: &MethodDef,
+        args: &[Value],
+        role_bindings: Option<&rustc_hash::FxHashMap<String, Value>>,
+        invocant: &Value,
+    ) -> Result<bool, RuntimeError> {
+        if !self.types.deferral_match_runs_predicate(def) {
+            return self.method_args_match_for_invocant(receiver_class, def, args, role_bindings, Some(invocant));
+        }
+        let call = super::resolution_lazy_where::CallShape {
+            class_name: receiver_class,
+            arg_values: args,
+            invocant: Some(invocant),
+            role_bindings,
+        };
+        self.method_args_match_nominal(&call, def)
+    }
 
     /// Whether the deferred multi candidate `def` binds `args` on `invocant`:
     /// the match the frame build left for the chain to make (see the module

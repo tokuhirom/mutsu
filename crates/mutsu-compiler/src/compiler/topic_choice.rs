@@ -185,7 +185,7 @@ impl Compiler {
                 self.code.emit(OpCode::MakeArrayOfRefs(1));
             } else if let Some(name) = Self::for_iterable_source_name(operand.peel_parens()) {
                 let slot = self.local_map.get(name.as_str()).copied();
-                let name_idx = self.code.add_constant(Value::str(name));
+                let name_idx = self.variable_name_constant(&name);
                 self.code.emit(OpCode::TagContainerRef(name_idx, slot));
                 return;
             }
@@ -193,7 +193,7 @@ impl Compiler {
         if !as_item && let Some((name, attr)) = Self::choice_operand_attribute(operand) {
             let attr_idx = self.code.add_constant(Value::str(attr));
             self.code.emit(OpCode::AttrContainerRef(attr_idx));
-            let name_idx = self.code.add_constant(Value::str(name.to_string()));
+            let name_idx = self.variable_name_constant(name);
             let slot = self.local_map.get(name).copied();
             self.code.emit(OpCode::TagContainerRef(name_idx, slot));
             return;
@@ -201,7 +201,7 @@ impl Compiler {
         match source {
             Some(name) => {
                 let slot = self.local_map.get(name).copied();
-                let name_idx = self.code.add_constant(Value::str(name.to_string()));
+                let name_idx = self.variable_name_constant(name);
                 self.code.emit(OpCode::TagContainerRef(name_idx, slot));
             }
             None => {

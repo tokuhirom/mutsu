@@ -34,111 +34,84 @@
 //! covers the child's own governing block re-runs when deferral walks past the child's block
 //! into the parent's own block (raku ground truth, `defer-multi-cross-level-proto-block.t`).
 
+use super::multi_declared_order::DeclaredShape;
 use super::*;
 
 impl Interpreter {
 
-    /// Nominal (argument-independent) narrowness of `def`'s positional, non-slurpy parameter
-    /// types: the sum of each type constraint's own MRO depth (an `Int` constraint scores
-    /// higher than an `Any` one because `Int`'s MRO chain is longer), mirroring how
-    /// [`Self::pick_method_winner`]'s distance-based ranking treats a deeper nominal type as
-    /// more specific, but without reference to any call's actual argument values. A subset
-    /// resolves to its ultimate base type first, same as the arg-distance ranking does.
-    fn nominal_positional_narrowness(&mut self, def: &MethodDef) -> usize {
-        let mut total = 0usize;
-        for pd in def.param_defs.iter() {
-            if pd.is_invocant || pd.named || pd.slurpy || pd.double_slurpy {
-                continue;
-            }
-            // An undeclared type is `Any`, and `Any` is narrower than `Mu`: they
-            // score their MRO depth (2 and 1) like any other type, so a family
-            // `Mu`, `Any`, `Int` defers `Int` -> `Any` -> `Mu` whatever the
-            // declaration order (#15721).
-            let Some(tc) = pd.type_constraint.as_deref() else {
-                total += 2;
-                continue;
-            };
-            let base = crate::runtime::resolution_method::constraint_base_for_distance(tc);
-            if base == "Any" {
-                total += 2;
-                continue;
-            }
-            if base == "Mu" {
-                total += 1;
-                continue;
-            }
-            let resolved = if self.types.registry().subsets.contains_key(base) {
-                self.types.resolve_subset_base_type(base)
-            } else {
-                base.to_string()
-            };
-            // Score the depth as if the MRO ended in `Any, Mu`. A role's MRO is
-            // just itself, and so is the internal MRO of a parentless class the
-            // runtime registers (`Pod::Block`, whose child `Pod::Block::Named`
-            // then has two entries): counting the tail they lack keeps a role
-            // above an unconstrained `Any` parameter (Red's t/006-optimizer)
-            // without flattening `Pod::Block::Named` and `Pod::Block:D` into one
-            // score, which sent Pod::TreeWalker's `callsame` from the `Named`
-            // candidate to the role's generic `Pod::Block:D` one.
-            let mro = self.types.class_mro(&resolved);
-            let tail = match mro.last().map(|s| s.resolve()) {
-                Some(last) if last == "Mu" => 0,
-                Some(last) if last == "Any" => 1,
-                _ => 2,
-            };
-            total += mro.len() + tail;
-        }
-        total
+    /// Put the candidates of one class's dispatcher in the order it tries them:
+    /// by the tiers their declared types give (the declaring class counts as
+    /// the first parameter's type), and within a tier in declaration order,
+    /// an ancestor's candidates before the class's own.
+    // Cost: as `declared_tiers`; the expansion it is part of is memoized.
+    fn rank_deferral_block(&self, block: &mut Vec<(u64, Symbol, MethodDef)>) {
+        let shapes: Vec<_> =
+            block.iter().map(|(_, owner, def)| self.method_shape(*owner, def)).collect();
+        let tiers = self.declared_tiers(&shapes);
+        let mut ranked: Vec<_> = tiers.into_iter().zip(block.drain(..)).collect();
+        ranked.sort_by_key(|(tier, (order, ..))| (*tier, *order));
+        block.extend(ranked.into_iter().map(|(_, cand)| cand));
     }
 
-    /// Rank `block` in place by nominal narrowness (descending), then MRO depth (ascending —
-    /// more-derived first), stably preserving each entry's incoming relative order (declaration
-    /// order within one owner, or the already-ranked order of a merged-in ancestor block) as the
-    /// final tie-break.
-    // Cost: O(c log c) plus `narrower_first`, c = the block's candidates; the
-    // expansion it is part of is memoized.
-    fn rank_deferral_block(
+    /// The [`DeclaredShape`] of a candidate that `owner` declares.
+    // Cost: O(p), p = parameters.
+    fn method_shape(&self, owner: Symbol, def: &MethodDef) -> DeclaredShape {
+        let invocant = super::resolution_method_rank::explicit_invocant_type(def).unwrap_or(owner);
+        self.declared_shape(&super::resolution_method_rank::method_rank_params(def), Some(invocant))
+    }
+
+    /// Which entries of a deferral expansion are out of the running because
+    /// another one of the same dispatcher stands before them
+    /// ([`Self::yields_in_tier`]); `matched` says which take the call.
+    // Cost: O(c * p) plus `yields_in_tier` per candidate, c = entries, p =
+    // parameters.
+    pub(super) fn yielding_methods(
         &mut self,
-        mro_depth: &HashMap<Symbol, usize>,
-        block: &mut [(Symbol, MethodDef)],
-    ) {
-        let scored: Vec<(usize, usize)> = block
-            .iter()
-            .map(|(owner, def)| {
-                (
-                    self.nominal_positional_narrowness(def),
-                    *mro_depth.get(owner).unwrap_or(&usize::MAX),
-                )
-            })
-            .collect();
-        let mut indexed: Vec<usize> = (0..block.len()).collect();
-        indexed.sort_by(|&a, &b| {
-            scored[b]
-                .0
-                .cmp(&scored[a].0)
-                .then(scored[a].1.cmp(&scored[b].1))
-        });
-        // The sums say nothing about roles (`Real` and `Numeric` have MROs of
-        // one length) and let one deep type outweigh two others: of a pair
-        // ordered by its declared types, the narrower one goes first. The
-        // declaring class counts as the first parameter's type.
-        let slots: Vec<_> = indexed
-            .iter()
-            .map(|&i| {
-                let (owner, def) = &block[i];
-                let params = super::resolution_method_rank::method_rank_params(def);
-                self.deferral_slots(&params).map(|mut slots| {
-                    slots.insert(0, (*owner, false));
-                    slots
-                })
-            })
-            .collect();
-        if let Some(order) = self.narrower_first(&slots) {
-            indexed = order.into_iter().map(|at| indexed[at]).collect();
+        method: Symbol,
+        expansion: &[(Symbol, std::sync::Arc<MethodDef>)],
+        matched: &[bool],
+    ) -> Result<Vec<bool>, RuntimeError> {
+        let mut yielding = vec![false; expansion.len()];
+        let contested = expansion.iter().filter(|(_, def)| def.is_multi).count() > 1
+            && expansion.iter().any(|(_, def)| {
+                def.is_default
+                    || super::multi_rank::has_optional_positional(
+                        &super::resolution_method_rank::method_rank_params(def),
+                    )
+            });
+        if !contested {
+            return Ok(yielding);
         }
-        let reordered: Vec<(Symbol, MethodDef)> =
-            indexed.into_iter().map(|i| block[i].clone()).collect();
-        block.clone_from_slice(&reordered);
+        let mut start = 0;
+        while start < expansion.len() {
+            // One dispatcher's candidates: up to an only method, to one that
+            // comes round again with an ancestor's dispatcher, or past a class
+            // whose own `proto` keeps the ancestors' out.
+            let mut end = start + 1;
+            while end < expansion.len()
+                && expansion[start].1.is_multi
+                && expansion[end].1.is_multi
+                && !expansion[start..end].iter().any(|(_, def)| std::sync::Arc::ptr_eq(def, &expansion[end].1)
+                    || self.caches.method_def_fingerprint(def) == self.caches.method_def_fingerprint(&expansion[end].1))
+                && (expansion[end].0 == expansion[start].0
+                    || self
+                        .types
+                        .registry()
+                        .method_entry_proto_sym(expansion[start].0, method)
+                        .is_none())
+            {
+                end += 1;
+            }
+            let block = &expansion[start..end];
+            let shapes: Vec<_> = block.iter().map(|(owner, def)| self.method_shape(*owner, def)).collect();
+            let defaults: Vec<bool> = block.iter().map(|(_, def)| def.is_default).collect();
+            for at in 0..block.len() {
+                yielding[start + at] =
+                    self.yields_in_tier(&shapes, &defaults, at, &mut |_, i| Ok(matched[start + i]))?;
+            }
+            start = end;
+        }
+        Ok(yielding)
     }
 
     /// Build the flat deferral expansion for `(class_name, method_name)` — see the module doc.
@@ -190,11 +163,9 @@ impl Interpreter {
         let mro = self.types.class_mro(class_name);
         // Interned once here, not once per MRO level and pass (ADR-15737 D2b).
         let method_sym = Symbol::intern(method_name);
-        let mro_depth: HashMap<Symbol, usize> =
-            mro.iter().enumerate().map(|(idx, s)| (*s, idx)).collect();
         // Pass 1: bottom-up (nearest-ancestor-first among those still to visit), so a level's
         // own governing block can merge in an already-computed ancestor block.
-        let mut governing: HashMap<Symbol, Vec<(Symbol, MethodDef)>> = HashMap::new();
+        let mut governing: HashMap<Symbol, Vec<(u64, Symbol, MethodDef)>> = HashMap::new();
         for (idx, owner) in mro.iter().enumerate().rev() {
             let is_ancestor = idx > 0;
             let own_multis: Vec<MethodDef> = self
@@ -210,14 +181,20 @@ impl Interpreter {
             if own_multis.is_empty() && !explicit_proto {
                 continue;
             }
-            let mut block: Vec<(Symbol, MethodDef)> =
-                own_multis.into_iter().map(|d| (*owner, d)).collect();
+            let mut block: Vec<(u64, Symbol, MethodDef)> = own_multis
+                .into_iter()
+                .enumerate()
+                .map(|(i, def)| {
+                    let order = super::resolution_method_rank::method_decl_order(&mro, *owner, &def, i);
+                    (order, *owner, def)
+                })
+                .collect();
             if !explicit_proto
                 && let Some(ancestor_block) = mro[idx + 1..].iter().find_map(|a| governing.get(a))
             {
                 block.extend(ancestor_block.iter().cloned());
             }
-            self.rank_deferral_block(&mro_depth, &mut block);
+            self.rank_deferral_block(&mut block);
             governing.insert(*owner, block);
         }
         // Pass 2: top-down (receiver first), concatenating each level's contribution.
@@ -229,7 +206,7 @@ impl Interpreter {
             };
             if overloads.iter().any(|d| d.is_multi) {
                 if let Some(block) = governing.get(owner) {
-                    expansion.extend(block.iter().cloned());
+                    expansion.extend(block.iter().map(|(_, owner, def)| (*owner, def.clone())));
                 }
             } else {
                 for def in overloads {

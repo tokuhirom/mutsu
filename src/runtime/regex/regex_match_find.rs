@@ -188,6 +188,9 @@ impl Interpreter {
         let Some(parsed) = self.parse_regex_for_match(pattern) else {
             return Vec::new();
         };
+        // `:ov` looks for the next match one past where the last one starts,
+        // which a `<(` moves: `"abc" ~~ m:ov/. <( ./` finds `b` alone.
+        let overlapping = canonical_only && !skip_covered;
         let pkg = self.current_package_sym();
         let target = MatchTarget::new(text);
         let _target_scope = super::regex_helpers::MatchTargetScope::enter(target.clone());
@@ -216,8 +219,9 @@ impl Interpreter {
             // the original: the scan resumes where the last match ended in the
             // text it runs over.
             let mut last_stripped_end = 0usize;
+            let mut next_overlap = 0usize;
             for start in starts {
-                if skip_covered && start < last_stripped_end {
+                if (skip_covered && start < last_stripped_end) || start < next_overlap {
                     continue;
                 }
                 // `canonical_only` keeps only the first end anyway, and the
@@ -244,6 +248,9 @@ impl Interpreter {
                 };
                 for (end, mut caps) in ends {
                     caps.finish_span(start, end);
+                    if overlapping {
+                        next_overlap = caps.from + 1;
+                    }
                     super::regex_helpers::remap_caps_spans(
                         &mut caps,
                         stripped.stripped_map(),
@@ -278,8 +285,9 @@ impl Interpreter {
             starts.extend(regex_scan_positions(self, &parsed, orig_chars, min_start, pkg));
         }
         let mut last_end = min_start;
+        let mut next_overlap = 0usize;
         for start in starts {
-            if start < min_start || (skip_covered && start < last_end) {
+            if start < min_start || (skip_covered && start < last_end) || start < next_overlap {
                 continue;
             }
             // See the `ignore_mark` twin above: one end is all `canonical_only`
@@ -293,6 +301,9 @@ impl Interpreter {
             };
             for (end, mut caps) in ends {
                 caps.finish_span(start, end);
+                if overlapping {
+                    next_overlap = caps.from + 1;
+                }
                 caps.set_target(Some(target.clone()));
                 // A capture group can report a span starting BEFORE this start
                 // position (`caps.capture_start`), so the barrier is re-tested

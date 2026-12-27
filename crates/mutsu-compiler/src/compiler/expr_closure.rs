@@ -1083,7 +1083,7 @@ impl Compiler {
                 self.compile_expr(index);
                 self.compile_expr(seeded);
                 self.compile_expr(rhs);
-                let name_idx = self.code.add_constant(Value::str(name));
+                let name_idx = self.variable_name_constant(&name);
                 self.emit_index_assign_named(
                     name_idx,
                     target_slot,
@@ -1101,7 +1101,7 @@ impl Compiler {
             self.compile_element_store_operands(index, value, |c| {
                 c.compile_bind_index_value(stored);
             });
-            let name_idx = self.code.add_constant(Value::str(name));
+            let name_idx = self.variable_name_constant(&name);
             self.emit_index_assign_named(
                 name_idx,
                 target_slot,
@@ -1134,7 +1134,7 @@ impl Compiler {
                 c.compile_bind_index_value(value);
             });
             let target_slot = self.local_map.get(&name).copied();
-            let name_idx = self.code.add_constant(Value::str(name));
+            let name_idx = self.variable_name_constant(&name);
             self.code.emit(OpCode::IndexAssignDeepNested {
                 name_idx,
                 depth,
@@ -1151,7 +1151,7 @@ impl Compiler {
                 c.compile_bind_index_value(value);
             });
             let target_slot = self.local_map.get(&name).copied();
-            let name_idx = self.code.add_constant(Value::str(name));
+            let name_idx = self.variable_name_constant(&name);
             self.code.emit(OpCode::IndexAssignExprNested {
                 name_idx,
                 outer_positional,
@@ -1201,7 +1201,7 @@ impl Compiler {
             let target_slot = self.local_map.get(&arr_name).copied();
             self.compile_expr(value);
             self.compile_expr(index);
-            let name_idx = self.code.add_constant(Value::str(arr_name));
+            let name_idx = self.variable_name_constant(&arr_name);
             self.emit_index_assign_named(
                 name_idx,
                 target_slot,
@@ -1249,7 +1249,7 @@ impl Compiler {
                 }
                 self.compile_unassigned_elements(&elements[i + 1..]);
                 self.compile_expr(value);
-                let name_idx = self.code.add_constant(Value::str(name.clone()));
+                let name_idx = self.variable_name_constant(name);
                 self.code.emit(OpCode::AssignExpr(name_idx, false));
             } else {
                 self.compile_expr(target);
@@ -1311,7 +1311,7 @@ impl Compiler {
                     c.compile_expr(value);
                 }
             });
-            let name_idx = self.code.add_constant(Value::str(var_name));
+            let name_idx = self.variable_name_constant(&var_name);
             self.code.emit(OpCode::MultiDimIndexAssign {
                 name_idx,
                 ndims: dimensions.len() as u32,
@@ -1334,7 +1334,7 @@ impl Compiler {
             self.compile_dimension_store_operands(&prefix, dimensions, value, |c| {
                 c.compile_expr(value);
             });
-            let name_idx = self.code.add_constant(Value::str(name));
+            let name_idx = self.variable_name_constant(&name);
             self.code.emit(OpCode::MultiDimIndexAssignNested {
                 name_idx,
                 prefix_depth: chain.len() as u32,

@@ -75,7 +75,7 @@ impl Compiler {
         } else {
             self.code.emit(OpCode::AssignThroughLocal(slot));
         }
-        let name_idx = self.code.add_constant(Value::str(name.to_string()));
+        let name_idx = self.variable_name_constant(name);
         self.code
             .emit(OpCode::TagContainerRef(name_idx, Some(slot)));
         true
