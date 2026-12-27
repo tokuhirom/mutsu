@@ -738,6 +738,14 @@ fn parse_list_infix_loop_impl<'a>(
         // Do not span statement boundaries across newlines — unless the word is
         // an operator the parser has seen declared, which is unambiguous (see
         // `is_declared_custom_infix_word`).
+        // `1 Sminmax 3`: the sequential metaoperator changes nothing here.
+        let r = r
+            .strip_prefix('S')
+            .filter(|inner| {
+                inner.starts_with("minmax")
+                    && !crate::parser::expr::precedence_meta_ops::declared_infix_word_at(r)
+            })
+            .unwrap_or(r);
         let is_minmax = parse_custom_infix_word(r).is_some_and(|(name, _)| name == "minmax");
         if is_minmax
             && let Some(prev) = current_assoc_key.as_deref()

@@ -553,7 +553,8 @@ fn my_decl_hoisting<'a>(
     };
 
     // Optional shaped-array declaration suffix: my @arr[2;2];
-    let (rest, shape_dims) = if is_array && rest.starts_with('[') {
+    // `my @a [=] 5` assigns.
+    let (rest, shape_dims) = if is_array && rest.starts_with('[') && !rest.starts_with("[=]") {
         let (rest, dims) = super::shape_suffix::array_shape(rest)?;
         (ws(rest)?.0, dims)
     } else {

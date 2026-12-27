@@ -416,11 +416,14 @@ const NEGATABLE_META_BASES: &[&str] = &[
 pub fn is_known_infix(op: &str) -> bool {
     let bare = op.trim_start_matches(['R', 'X', 'Z', 'S', '!', '[']);
     let bare = bare.trim_end_matches(']');
-    !bare.is_empty()
-        && (!bare.starts_with(char::is_alphabetic)
-            || KNOWN_OPS.contains(&bare)
-            || crate::core_infix_names::rakudo_declares_infix(bare)
-            || crate::parser::stmt::simple::is_user_defined_infix(bare))
+    // `X` and `Z` are infixes of their own.
+    if bare.is_empty() {
+        return op.trim_end_matches(']').ends_with(['X', 'Z']);
+    }
+    !bare.starts_with(char::is_alphabetic)
+        || KNOWN_OPS.contains(&bare)
+        || crate::core_infix_names::rakudo_declares_infix(bare)
+        || crate::parser::stmt::simple::is_user_defined_infix(bare)
 }
 
 /// Whether the whole word `input` starts with is a declared infix (`Sx` in

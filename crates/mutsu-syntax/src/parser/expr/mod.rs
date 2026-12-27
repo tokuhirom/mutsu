@@ -573,6 +573,17 @@ pub(in crate::parser) fn extend_listop_arg_list_infix<'a>(
     Ok((rest, expr))
 }
 
+/// `r` at the `=>` of a `S=>` after `key` (`5 S=> 3`: `S` over the pair
+/// constructor, which quotes no word); any other text as it is.
+// Cost: O(1).
+fn at_fat_arrow<'a>(r: &'a str, key: &Expr) -> &'a str {
+    if !r.starts_with("S=>") || matches!(key, Expr::BareWord(_)) {
+        return r;
+    }
+    operators::sequential_meta(r, |inner| inner.starts_with("=>").then_some(((), 0)))
+        .map_or(r, |(_, len)| &r[len..])
+}
+
 /// The pair `expr => value`, when `=>` follows `expr`, which was parsed from
 /// `input` up to `rest`.
 // Cost: O(n), n = length of the value.
@@ -582,11 +593,7 @@ pub(in crate::parser) fn fat_arrow_pair<'a>(
     expr: &Expr,
 ) -> Result<Option<(&'a str, Expr)>, super::parse_result::PError> {
     let (r, _) = ws(rest)?;
-    // `5 S=> 3`: `S` over the pair constructor, which quotes no word.
-    let sequential = (r.starts_with("S=>") && !matches!(expr, Expr::BareWord(_)))
-        .then(|| operators::sequential_meta(r, |inner| inner.starts_with("=>").then_some(((), 0))))
-        .flatten();
-    let r = sequential.map_or(r, |(_, len)| &r[len..]);
+    let r = at_fat_arrow(r, expr);
     if !r.starts_with("=>") || r.starts_with("==>") {
         return Ok(None);
     }
@@ -937,6 +944,7 @@ fn fat_arrow_value(input: &str, quoted_key: bool) -> PResult<'_, Expr> {
 // Cost: O(n), n = length of the value.
 fn fat_arrow_tail(rest: &str, key: Expr) -> PResult<'_, Expr> {
     let (r, _) = ws(rest)?;
+    let r = at_fat_arrow(r, &key);
     if !r.starts_with("=>") || r.starts_with("==>") {
         return Ok((rest, key));
     }

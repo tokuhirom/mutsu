@@ -4,7 +4,7 @@ use Test;
 # The `S` (sequential) metaoperator takes the infixes the other
 # metaoperators take, and stands before and after another metaoperator.
 
-plan 47;
+plan 60;
 
 # Over an assignment.
 { my $x = 1; $x S+= 2; is $x, 3, 'S+='; }
@@ -16,6 +16,19 @@ plan 47;
 { my $x = 5; $x Sdiv= 2; is $x, 2, 'Sdiv='; }
 { my $x = 5; $x S[+]= 2; is $x, 7, 'S[+]='; }
 { my @a = 1, 2; @a ZS+= 3, 4; is @a, (4, 6), 'ZS+='; }
+{ my $x; $x S= 2; is $x, 2, 'S='; }
+{ my $x; $x RR= 2; is $x, 2, 'RR='; }
+{ my $x; is ($x S= 2) + 1, 3, 'S= inside an expression'; }
+{ my $x; my $y = $x S= 5; is $y, 5, 'S= in an initializer'; }
+{ my %h; %h<a> S= 3; is %h<a>, 3, 'S= to an element'; }
+{ my $x S= 5; is $x, 5, 'S= of a declaration'; }
+{ my $x S+= 5; is $x, 5, 'S+= of a declaration'; }
+is-deeply (1, 2 RSZ 3, 4), ((3, 1), (4, 2)).Seq, 'RSZ';
+is-deeply (1, 2 SRZ 3, 4), ((3, 1), (4, 2)).Seq, 'SRZ';
+is-deeply (1, 2 R[X] 3, 4), ((3, 1), (3, 2), (4, 1), (4, 2)).Seq, 'R[X]';
+is (1 Sminmax 3), 1..3, 'Sminmax';
+is-deeply (1 S... 3), (1, 2, 3).Seq, 'S...';
+is (1 Rminmax 3), 1..3, 'Rminmax';
 
 # Over the power level, which is right associative.
 is (4 S** 2), 16, 'S**';

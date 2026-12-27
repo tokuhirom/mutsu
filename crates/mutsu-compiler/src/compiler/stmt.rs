@@ -1331,6 +1331,7 @@ impl Compiler {
                     // A `constant` with a compile-time-constant scalar value is
                     // inlined at its read sites (ADR-0006 §2.2).
                     self.note_constant_decl(&constant_key, expr);
+                    self.note_native_constant(&constant_key, type_constraint.as_deref());
                     self.constant_vars_in_scope.insert(constant_key);
                 } else if !self
                     .local_map
