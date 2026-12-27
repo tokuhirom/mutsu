@@ -1061,22 +1061,23 @@ impl Interpreter {
                 }
                 self.regex_single_match(left, right, true)
             }
+            // Each value matches as it does on its own (`4 but "x" ~~ 3|4`).
             (_, ValueView::Junction { kind, values }) => match kind {
                 crate::value::JunctionKind::Any => {
-                    values.iter().any(|v| self.smart_match_into(left, v, err))
+                    values.iter().any(|v| self.vm_smart_match_into(left, v, err))
                 }
                 crate::value::JunctionKind::All => {
-                    values.iter().all(|v| self.smart_match_into(left, v, err))
+                    values.iter().all(|v| self.vm_smart_match_into(left, v, err))
                 }
                 crate::value::JunctionKind::One => {
                     values
                         .iter()
-                        .filter(|v| self.smart_match_into(left, v, err))
+                        .filter(|v| self.vm_smart_match_into(left, v, err))
                         .count()
                         == 1
                 }
                 crate::value::JunctionKind::None => {
-                    values.iter().all(|v| !self.smart_match_into(left, v, err))
+                    values.iter().all(|v| !self.vm_smart_match_into(left, v, err))
                 }
             },
             // Pair ~~ Pair compares the keys and smartmatches the values. A
