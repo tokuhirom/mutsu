@@ -83,6 +83,23 @@ impl Interpreter {
         crate::vm::vm_stats::record_dispatch_entry_outcome("held-cells", name.as_str());
         Some(answer)
     }
+
+    /// Whether `target` is a plain list of plain scalars on which the built-in
+    /// `method` runs: no role or class adds to it, and no user code replaces
+    /// or wraps the method.
+    // Cost: O(n), n = elements.
+    pub(crate) fn is_plain_list_for(&mut self, target: &Value, method: &str) -> bool {
+        let composed = match target.view() {
+            ValueView::Array(node, _) => node.composition.is_composed(),
+            _ => return false,
+        };
+        !composed
+            && !crate::builtins::method_table::native_array_result::is_native_array(target)
+            && !crate::runtime::utils::is_shaped_array(target)
+            && !self.types.wrap_chains_may_reach(target)
+            && !self.native_lever_a_user_override_sym(target, crate::symbol::Symbol::intern(method))
+            && holds_plain_scalars(target)
+    }
 }
 
 /// Whether every element of the Array `array` is a plain value, whose order
