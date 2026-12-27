@@ -1598,14 +1598,15 @@ impl Interpreter {
 
     /// The arity `error` of a call to the running routine. Rakudo does not
     /// lower a signature with a coercion to one of its own type captures
-    /// (`::T $a, T() $b`), and its generic binder names the routine.
+    /// (`::T $a, T() $b`) or with a sub-signature, and its generic binder names
+    /// the routine.
     // Cost: O(p * t), p = parameters, t = length of a type name.
     pub(super) fn name_generic_routine(
         &self,
         params: &[ParamDef],
         error: RuntimeError,
     ) -> RuntimeError {
-        if coerces_to_own_capture(params) {
+        if coerces_to_own_capture(params) || params.iter().any(|p| p.omitted_parts().is_some()) {
             self.name_binding_code(error)
         } else {
             error
