@@ -463,6 +463,7 @@ pub fn written_set_assignment(target: Expr, spelling: &str, source: Expr) -> Exp
 /// `TARGET R OP= SOURCE`, kept in its RakuAST shape for the conversion. `op` is the reversed infix (`-`, or `=`).
 /// The operators associate to the left, so `A R+= B R+= C` with a `source` of
 /// `B R+= C` is `(A R+= B) R+= C`.
+// ast-walkers: allow -- regroups the operands of one chain, not a question about a subtree
 // Cost: O(n), n = size of the target and source.
 pub fn written_reverse_assignment(target: Expr, op: &str, source: Expr) -> Result<Expr, PError> {
     if op == "," {
