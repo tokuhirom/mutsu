@@ -14,7 +14,12 @@ impl Interpreter {
     // Cost: O(min(a, A) + s), a = alias keys ever bound in the process, A =
     // alias keys this chunk's slots carry, s = slots carrying one of them;
     // O(1) for a program that never bound one.
-    pub(super) fn sync_block_exit_alias_targets(&mut self, code: &CompiledCode, block_end: usize) {
+    pub(super) fn sync_block_exit_alias_targets(
+        &mut self,
+        code: &CompiledCode,
+        block_end: usize,
+        owned_slots: &rustc_hash::FxHashSet<usize>,
+    ) {
         if !crate::env::sigilless_meta_keys_possible() {
             return;
         }
@@ -63,6 +68,16 @@ impl Interpreter {
             // alias (`my $x := $b` again) must not have the dead one's stale
             // slot written over its target (#15459).
             if code.decl_scope_closed_at(idx, block_end) {
+                continue;
+            }
+            // The variable of a block that ends here or has ended (its slot is
+            // `Nil` then), or one that hides the alias of an enclosing scope,
+            // is not the alias, though it is spelled alike
+            // (`my $v := $x; { my $v = 2 }`).
+            if owned_slots.contains(&idx)
+                || self.locals[idx].is_nil()
+                || code.hiding_block_slots.contains(&slot)
+            {
                 continue;
             }
             let Some(alias_key) = code.alias_sym(idx) else {

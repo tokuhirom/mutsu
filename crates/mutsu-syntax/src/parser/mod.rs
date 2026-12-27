@@ -135,6 +135,7 @@ mod heredoc_hoist;
 mod heredoc_readers;
 mod heredoc_timing;
 pub use helpers::split_angle_words;
+mod class_body_vars;
 pub mod infix_stopper;
 pub mod later_vars;
 pub(in crate::parser) mod memo;
@@ -159,6 +160,7 @@ mod sink_describe;
 pub mod sink_warn;
 pub mod soft_sorry;
 mod stmt;
+pub mod unit_prefix;
 pub use stmt::control::rw_block_param;
 pub use stmt::sub_param::make_param;
 
@@ -1950,6 +1952,7 @@ pub fn parse_program(input: &str) -> Result<(Vec<Stmt>, Option<String>), ParseFa
 pub fn parse_program_unfinalized(input: &str) -> Result<(Vec<Stmt>, Option<String>), ParseFailure> {
     let _origins = term_origins::begin(true);
     let _private_calls = private_calls::begin();
+    unit_prefix::take();
     // Re-entrant (a nested EVAL or module load parses from inside a running
     // program), which the claim-at-exit rule handles without a depth counter.
     let _region = crate::parse_hooks::enter_parse_region();
@@ -2031,10 +2034,16 @@ pub fn parse_program_unfinalized(input: &str) -> Result<(Vec<Stmt>, Option<Strin
                     col_num,
                 );
                 err.set_parse_pos(source[..near_offset].chars().count());
+                unit_prefix::put(stmts, false);
                 Err(err)
             } else {
-                settle_unit(source, passes, &mut stmts, outside_classes)
-                    .map(|()| (stmts, layout.finish(source)))
+                match settle_unit(source, passes, &mut stmts, outside_classes) {
+                    Ok(()) => Ok((stmts, layout.finish(source))),
+                    Err(refused) => {
+                        unit_prefix::put(stmts, true);
+                        Err(refused)
+                    }
+                }
             }
         }
         Err(e) => {

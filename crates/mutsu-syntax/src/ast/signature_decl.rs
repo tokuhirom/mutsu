@@ -223,7 +223,7 @@ fn declaration_value(stmt: &Stmt) -> Option<Expr> {
         _ => None,
     };
     match stmt {
-        // A group holds plain declarations only.
+        // The parser builds a group of plain declarations only.
         Stmt::GroupDecl(decls) => decls
             .iter()
             .map(read)

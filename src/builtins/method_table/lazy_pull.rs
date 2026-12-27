@@ -265,6 +265,10 @@ fn index(
     let [index] = args else {
         return None;
     };
+    if matches!(index.view(), crate::value::ValueView::Num(at) if !at.is_finite()) {
+        let class = Value::package(crate::sym!("Seq"));
+        return super::index_arg::no_position(&class, index).map(Ok);
+    }
     Some(
         interp
             .force_lazy_list_for_index(list, index)

@@ -120,7 +120,8 @@ fn block_missing_after_arrow(input: &str) -> Result<(), PError> {
     if ends(signature) {
         return Err(missing_block_error(None, signature));
     }
-    let (r, _) = crate::parser::stmt::parse_param_list_pub(signature)?;
+    let (r, _) = crate::parser::stmt::parse_param_list_pub(signature)
+        .map_err(|err| crate::parser::stmt::sub::signature_mistake(signature).unwrap_or(err))?;
     if r.len() == signature.len() {
         return Ok(());
     }
