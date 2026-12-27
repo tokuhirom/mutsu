@@ -85,6 +85,11 @@ impl Compiler {
     // Cost: O(n log n), n = the types and packages of the scopes.
     pub(super) fn packages_here(&self) -> Vec<NamedPackage> {
         let mut found: std::collections::BTreeMap<&str, Option<NamedPackage>> = Default::default();
+        // The types of the class body around this code are looked up through
+        // the class, and hide those of the scopes outside.
+        for name in self.class_body_types.keys() {
+            found.insert(name, None);
+        }
         for frame in self
             .local_scopes
             .iter()

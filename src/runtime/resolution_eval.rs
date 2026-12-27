@@ -350,10 +350,20 @@ impl Interpreter {
                     .then(|| Some((key.resolve(), self.lexical_package_storage(*key)?.resolve())))
                     .flatten()
                 });
-                compiler.seed_outer_lexical_packages(
-                    visible,
-                    written.map_or(&[], |scope| &scope.packages),
-                );
+                // The spelling alone names the others.
+                let hidden: Vec<_> = written
+                    .map_or(&[][..], |scope| &scope.packages)
+                    .iter()
+                    .filter(|package| {
+                        package.full != package.name
+                            || lexical_env.get(&package.name).is_some_and(|value| {
+                                !matches!(value.view(), ValueView::Package(ty)
+                                    if ty.as_str() == package.name)
+                            })
+                    })
+                    .cloned()
+                    .collect();
+                compiler.seed_outer_lexical_packages(visible, &hidden);
             }
             compiler.eval_unit_lax = body
                 .iter()

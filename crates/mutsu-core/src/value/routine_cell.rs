@@ -101,6 +101,9 @@ struct Inner {
     /// a run of it makes takes over the wraps put on this one. Never set on a
     /// fork.
     ahead: AtomicBool,
+    /// It was compiled outside the class body that declares it, so the
+    /// declaration replaces it. Never set on a fork.
+    stand_in: AtomicBool,
     /// The code object a by-name call of this routine dispatches through
     /// while its chain is a bound `$!do` body alone (`wrapped_sub_for_call`):
     /// that body never defers to the declared one, so the object built for
@@ -579,6 +582,20 @@ impl RoutineCell {
     // Cost: O(1).
     pub fn note_ahead(&self) {
         self.inner().ahead.store(true, Ordering::Relaxed);
+    }
+
+    /// Record that the routine is [`Self::note_ahead`] and only stands in for
+    /// the one its class body registers.
+    // Cost: O(1).
+    pub fn note_stand_in(&self) {
+        self.note_ahead();
+        self.inner().stand_in.store(true, Ordering::Relaxed);
+    }
+
+    /// Whether [`Self::note_stand_in`] was called for this very cell.
+    // Cost: O(1).
+    pub fn is_stand_in(&self) -> bool {
+        self.peek().stand_in.load(Ordering::Relaxed)
     }
 
     /// Whether [`Self::note_ahead`] was called for this very cell.

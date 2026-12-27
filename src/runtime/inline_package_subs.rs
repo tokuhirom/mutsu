@@ -8,7 +8,7 @@
 //! [`Interpreter::preregister_inline_package_subs`] registers them.
 
 use super::*;
-use crate::ast_visit::{Visit, walk_stmt, walk_stmts};
+use crate::ast_visit::{Visit, walk_expr, walk_stmt, walk_stmts};
 use crate::meta_ns::MetaNs;
 
 /// Whether any `InlinePackageSub` pre-registration marker was ever written in
@@ -137,6 +137,7 @@ impl Interpreter {
             InlinePackageDecl {
                 stmt,
                 nested,
+                in_class,
                 outer_packages,
                 ..
             },
@@ -334,7 +335,7 @@ impl Interpreter {
             );
             self.set_current_package(saved_package);
             if installed && !multi {
-                self.types.note_routine_ahead(Symbol::intern(&package), name);
+                self.types.note_routine_ahead(Symbol::intern(&package), name, in_class);
             }
             // A routine nested below the package body's own statement list
             // closes over a block (or routine) that has not run yet, so the
@@ -442,6 +443,8 @@ struct InlinePackageDecl {
     /// block, a branch, a loop or a routine body -- rather than directly in it
     /// (through `SyntheticBlock`s and nested packages only).
     nested: bool,
+    /// An `our` routine of a class body that nothing exports.
+    in_class: bool,
     /// The packages lexically enclosing `package`, outermost first. An
     /// exported routine is exported from each of them too.
     outer_packages: Vec<String>,
@@ -605,6 +608,7 @@ impl InlinePackageSubCollector {
                     package: None,
                     stmt: stmt.clone(),
                     nested: true,
+                    in_class: false,
                     outer_packages: Vec::new(),
                 });
             }
@@ -612,8 +616,14 @@ impl InlinePackageSubCollector {
         };
         // An `our multi` needs its `our proto`, which is left to the class.
         let multi = matches!(stmt, Stmt::SubDecl { multi: true, .. });
-        if self.exports_only && !is_export && !(is_our && !multi) {
-            return;
+        if self.exports_only && !is_export {
+            // The routine is compiled apart from its class here, so one that
+            // reads `$?CLASS` is left to the class too.
+            let mut reads = ReadsClass(false);
+            reads.visit_stmt(stmt);
+            if !is_our || multi || reads.0 {
+                return;
+            }
         }
         if self.nested && !is_our && !is_export {
             return;
@@ -658,6 +668,7 @@ impl InlinePackageSubCollector {
             stmt: stmt.clone(),
             // A class body's routine is registered by the class itself.
             nested: self.nested || self.exports_only,
+            in_class: self.exports_only && !is_export,
             outer_packages: outer.to_vec(),
         });
     }
@@ -667,6 +678,19 @@ impl InlinePackageSubCollector {
         let saved = std::mem::replace(&mut self.nested, true);
         walk_stmt(self, stmt);
         self.nested = saved;
+    }
+}
+
+/// Whether the code seen so far reads `$?CLASS`.
+struct ReadsClass(bool);
+
+impl<'ast> Visit<'ast> for ReadsClass {
+    // Cost: O(n), n = size of `expr`; O(1) once found.
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        self.0 |= matches!(expr, Expr::Var(name) if name == "?CLASS");
+        if !self.0 {
+            walk_expr(self, expr);
+        }
     }
 }
 

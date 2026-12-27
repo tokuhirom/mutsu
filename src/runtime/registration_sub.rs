@@ -278,7 +278,8 @@ impl Interpreter {
             && registration_identity(existing) == registration_identity(new_def);
         let refines_aliases = same_decl
             && !multi
-            && (existing
+            && (existing.routine_cell().is_stand_in()
+                || existing
                 .return_type
                 .as_deref()
                 .is_some_and(|rt| self.declared_type_alias_target(rt).is_some())
@@ -1226,6 +1227,7 @@ impl Interpreter {
                 .get(&fq_sym)
                 .is_some_and(|(fp, installed)| {
                     *fp == site_fp
+                        && !installed.routine_cell().is_stand_in()
                         && self
                             .types.routines()
                             .functions
@@ -2112,22 +2114,18 @@ impl Interpreter {
                 def.set_routine_cell(self.dispatch.fresh_clone_cell(altered.routine_cell()));
             }
             // The same declaration, registered at its scope's entry, is the
-            // same routine: what was done to it since then stays on it.
-            if pass.entered
-                && let Some(entered) = self.types.routines().functions.get(&fq_sym)
-                && self.hoisted_twin_of(entered, &def, multi, restarting_unit).0
+            // same routine: what was done to it since then stays on it. One
+            // that stood for the declaration until now hands on its wraps.
+            if let Some(twin) = self.types.routines().functions.get(&fq_sym)
+                && (pass.entered || twin.routine_cell().is_ahead())
+                && self.hoisted_twin_of(twin, &def, multi, restarting_unit).0
             {
-                def.set_routine_cell(entered.routine_cell().clone());
-            }
-            // The routine that stood for the declaration until now hands on
-            // the wraps put on it.
-            else if !pass.hoisted
-                && let Some(ahead) = self.types.routines().functions.get(&fq_sym)
-                && ahead.routine_cell().is_ahead()
-                && ahead.routine_cell().has_wrappers()
-                && self.hoisted_twin_of(ahead, &def, multi, restarting_unit).0
-            {
-                def.set_routine_cell(self.dispatch.fresh_clone_cell(ahead.routine_cell()));
+                let cell = twin.routine_cell();
+                let replaced = cell.is_ahead() && !pass.hoisted;
+                def.set_routine_cell(match replaced {
+                    true => self.dispatch.fresh_clone_cell(cell),
+                    false => cell.clone(),
+                });
             }
             let arc = std::sync::Arc::new(def);
             // Record this declaration's fingerprint so a later re-execution of the
@@ -2620,6 +2618,7 @@ impl Interpreter {
             self.types.note_routine_ahead(
                 self.current_package_sym(),
                 Symbol::intern(name),
+                false,
             );
         }
         Ok(SubRegisterOutcome::Installed {
@@ -3530,11 +3529,15 @@ impl crate::runtime::dispatch_state::DispatchState {
 impl crate::runtime::type_state::TypeState {
     /// Note that the routine `name` of `package` is installed before its
     /// declaration runs: the clone that makes takes over the wraps put on it.
+    /// `stand_in`: the declaration's own routine replaces it, too.
     // Cost: O(1), one table probe.
-    pub(super) fn note_routine_ahead(&self, package: Symbol, name: Symbol) {
+    pub(super) fn note_routine_ahead(&self, package: Symbol, name: Symbol, stand_in: bool) {
         let own = crate::qualified::qualified(package, name);
         if let Some(def) = self.routines().functions.get(&own) {
-            def.routine_cell().note_ahead();
+            match stand_in {
+                true => def.routine_cell().note_stand_in(),
+                false => def.routine_cell().note_ahead(),
+            }
         }
     }
 
