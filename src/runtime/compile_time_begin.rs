@@ -1482,7 +1482,10 @@ impl Interpreter {
                     .map(crate::ast::Literal::hosted),
                 replay_unsafe,
             ),
-            Err(err) => BeginOutcome::Failed(err.into()),
+            Err(err) => match &unit.trait_target {
+                Some(target) => BeginOutcome::Failed(self.trait_argument_error(err, target).into()),
+                None => BeginOutcome::Failed(err.into()),
+            },
         }
     }
 

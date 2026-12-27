@@ -699,6 +699,7 @@ impl Compiler {
         // one frame below it, and a `Stmt::Expr` root is reset to depth 0
         // below (see `Compiler::expr_depth`).
         let saved = std::mem::replace(&mut self.expr_depth, 1);
+        self.emit_lexical_type_shells(stmt);
         let term = self.begin_term_decl_of(stmt);
         let verdicts_before = self.sigilless_bind_verdicts;
         let init_aggregate = self.begin_decl_initializer_aggregate(stmt);

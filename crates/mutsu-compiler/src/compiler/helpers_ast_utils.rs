@@ -1093,6 +1093,7 @@ impl Compiler {
         self.note_predeclared_vars(stmts);
         self.share_later_decls(stmts);
         self.hoist_pending_dynamic_decls(stmts);
+        self.plan_lexical_type_shells(stmts);
         // Pre-register each declaration with the constraint its own compile
         // will persist, `use variables :D/:U`'s implicit smiley included: the
         // pragma statements of this block are tracked in order, then the

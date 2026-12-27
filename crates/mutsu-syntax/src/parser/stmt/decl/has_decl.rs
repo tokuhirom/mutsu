@@ -88,7 +88,10 @@ fn has_decl_list<'a>(
                 rest = r;
             } else if let Some(r) = keyword("default", r) {
                 let written = super::default_trait::written_trait(r)?;
-                let (after, default_expr) = super::default_trait::attribute_argument(r)?;
+                let (after, default_expr) = super::default_trait::attribute_argument(
+                    r,
+                    declared.first().copied().unwrap_or(rest),
+                )?;
                 // Apply the default to all attributes in the list
                 for (stmt, declared) in stmts.iter_mut().zip(&declared) {
                     if let Stmt::HasDecl {
@@ -678,7 +681,7 @@ fn attribute<'a>(
                 }
             } else if trait_name == "default" {
                 // `is default(expr)` — set the attribute's default value
-                let (after, default_expr) = super::default_trait::attribute_argument(r)?;
+                let (after, default_expr) = super::default_trait::attribute_argument(r, declared)?;
                 if is_default_trait.replace(default_expr).is_some() {
                     super::duplicate_trait::warn("default", declared);
                 }
@@ -708,16 +711,20 @@ fn attribute<'a>(
                             .to_string()
                     });
                     if constant_string(&reason).is_none() {
-                        let (_, value) = crate::parser::primary::ident::begin_value(
-                            inner,
-                            after,
-                            vec![Stmt::Expr(reason)],
-                            true,
-                            |body| Expr::PhaserExpr {
-                                kind: crate::ast::PhaserKind::Begin,
-                                body,
-                            },
-                        )?;
+                        let target = super::default_trait::attribute_target(declared);
+                        let run = || {
+                            crate::parser::primary::ident::begin_value(
+                                inner,
+                                after,
+                                vec![Stmt::Expr(reason)],
+                                true,
+                                |body| Expr::PhaserExpr {
+                                    kind: crate::ast::PhaserKind::Begin,
+                                    body,
+                                },
+                            )
+                        };
+                        let (_, value) = crate::parser::stmt::simple::for_trait_of(target, run)?;
                         match constant_string(&value) {
                             Some(folded) => is_required = Some(Some(folded)),
                             None => {

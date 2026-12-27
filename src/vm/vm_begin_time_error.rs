@@ -2,6 +2,7 @@
 //! (#9927), worded and typed as rakudo's `X::Comp::BeginTime`.
 
 use super::*;
+use crate::compile_time_loader::TraitTarget;
 use crate::runtime::undeclared_routines::{
     missing_operator, undeclared_callee, undeclared_routine_error,
 };
@@ -60,6 +61,45 @@ impl Interpreter {
             crate::runtime::type_name_place::place_begin_time(&mut error, &source);
         }
         error
+    }
+
+    /// `err`, which left the argument of a trait of `target`: the exception
+    /// the argument died of, which rakudo wraps in no `X::Comp::BeginTime`.
+    // Cost: O(s) plus a mixin, s = length of the unit's source.
+    pub(crate) fn trait_argument_error(
+        &mut self,
+        err: RuntimeError,
+        target: &TraitTarget,
+    ) -> RuntimeError {
+        let Some(ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        }) = err.exception.as_deref().map(Value::view)
+        else {
+            return err;
+        };
+        if class_name != crate::sym!("X::Comp::BeginTime") {
+            return err;
+        }
+        let Some(raised) = attributes.as_map().get("exception").cloned() else {
+            return err;
+        };
+        // `begin_time_error` mixed `X::Comp` into it.
+        let raised = crate::value::rat_parts::unwrap_mixin(raised);
+        let mut own = RuntimeError::from_exception_value(raised.clone());
+        own.set_code(Some(RuntimeErrorCode::ParseGeneric));
+        if let Some(message) = self.exception_message_text(&raised) {
+            own.message = message.into();
+        }
+        let TraitTarget::Attribute(name) = target else {
+            return own;
+        };
+        own.set_line(err.line());
+        if let Some(source) = crate::unit_source_text::innermost_source() {
+            crate::runtime::type_name_place::place_word(&mut own, &source, &[name]);
+        }
+        self.as_compile_error(own, &raised)
     }
 
     /// The error for the `BEGIN`-time region of `code` that starts at `start`
