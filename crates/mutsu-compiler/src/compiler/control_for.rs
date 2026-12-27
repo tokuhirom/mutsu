@@ -729,10 +729,10 @@ impl Compiler {
                 && cells.is_none()
                 && Self::is_block_argument(iterable.peel_parens())
                 && self.compile_bind_through_block(iterable.peel_parens(), true, false);
+            let elements = self.emit_for_nominal_param(iterable, &normalized_iterable);
             if !through_block {
                 self.compile_expr(cells.as_ref().unwrap_or(&normalized_iterable));
             }
-            self.emit_for_nominal_param(iterable, &normalized_iterable);
             if writes_cut_list && cells.is_none() {
                 self.keep_slice_containers(normalized_iterable.peel_parens());
             }
@@ -753,6 +753,9 @@ impl Compiler {
                     self.code
                         .emit(OpCode::HeldCells(crate::opcode::HeldCells::Buf));
                 }
+            }
+            if let Some(elements) = elements {
+                self.code.patch_jump(elements);
             }
             // `for $obj.attr <-> $v { $v = ... }` / `for $obj."$name"() { $_ = ... }`
             // alias the attribute's own container, exactly as `my $c :=

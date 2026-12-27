@@ -1384,6 +1384,23 @@ impl Compiler {
             // A contextualizer is the `.item` / `.list` / `.hash` call rakudo
             // lowers it to; it is its own node only so `.AST` can tell it from
             // a user-written call of the same name.
+            Expr::Contextualizer { kind, inner }
+                if let Expr::DoBlock {
+                    body,
+                    label: None,
+                    origin: crate::ast::DoBlockOrigin::Desugar,
+                } = &**inner
+                    && let Some(body) = self.declare_shared_scope(body) =>
+            {
+                self.compile_expr(&Expr::Contextualizer {
+                    kind: *kind,
+                    inner: Box::new(Expr::DoBlock {
+                        body,
+                        label: None,
+                        origin: crate::ast::DoBlockOrigin::Desugar,
+                    }),
+                });
+            }
             Expr::Contextualizer { kind, inner } => {
                 // A `{ ... }` composer flattens its elements first, as the
                 // slurpy of rakudo's composer does: `{ a => 1, () }` is

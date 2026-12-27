@@ -62,16 +62,27 @@ impl Compiler {
         );
     }
 
-    /// The source of `for $x` was compiled as the one-item list `normalized`:
-    /// where the type of the parameter `$x` decides, let it take the elements.
+    /// Before the source of `for $x` is compiled as the one-item list
+    /// `normalized`: where the type of the parameter `$x` decides, compile the
+    /// other answer, `$x` itself, and a jump past the list. Returns the jump,
+    /// which the caller patches behind the list.
     // Cost: O(1).
-    pub(super) fn emit_for_nominal_param(&mut self, iterable: &Expr, normalized: &Expr) {
-        if let Expr::Var(name) = iterable.peel_parens()
-            && matches!(normalized, Expr::ArrayLiteral(_))
-            && let Some(tc) = self.nominal_param_type(name).cloned()
-        {
-            let type_idx = self.code.add_constant(Value::str(tc));
-            self.code.emit(OpCode::ForNominalParam(type_idx));
-        }
+    pub(super) fn emit_for_nominal_param(
+        &mut self,
+        iterable: &Expr,
+        normalized: &Expr,
+    ) -> Option<usize> {
+        let variable = iterable.peel_parens();
+        let (Expr::Var(name), Expr::ArrayLiteral(_)) = (variable, normalized) else {
+            return None;
+        };
+        let tc = self.nominal_param_type(name)?.clone();
+        let type_idx = self.code.add_constant(Value::str(tc));
+        self.code.emit(OpCode::BindsWithoutScalar(type_idx));
+        let to_list = self.code.emit(OpCode::JumpIfFalse(0));
+        self.compile_expr(variable);
+        let done = self.code.emit(OpCode::Jump(0));
+        self.code.patch_jump(to_list);
+        Some(done)
     }
 }
