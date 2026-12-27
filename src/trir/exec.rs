@@ -807,6 +807,10 @@ impl Interpreter {
                 TrOp::ReturnObj => return Ok(TrOutcome::Value(self.opop())),
                 TrOp::ReturnNil => return Ok(TrOutcome::Value(Value::NIL)),
 
+                // `$s.Numeric`: a pure method of a plain scalar looks at no
+                // routine, so the deferred entries stay deferred.
+                TrOp::MethodGen(site) if self.trir_scalar_method(chunk, *site) => {}
+
                 // ---- every op that can observe the routine stack ----
                 // Anything not listed above. Its deferred routine-stack
                 // entries are pushed first (ADR-8673 D1), so an op added

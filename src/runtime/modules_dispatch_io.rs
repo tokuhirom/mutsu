@@ -80,6 +80,7 @@ mod handle_open;
 mod handle_read;
 mod handle_record_read;
 mod handle_read_chars;
+mod handle_read_encoded;
 mod handle_seq_reader;
 mod utf16_records;
 pub(crate) mod hoist_visibility;

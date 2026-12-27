@@ -815,6 +815,7 @@ impl Interpreter {
         let owner = WalkOwner {
             package: def.package,
             class: None,
+            captured: None,
         };
         self.params_type_distance_profile(args, &crate::runtime::dispatch::dispatch_visible_params(def), owner)
     }

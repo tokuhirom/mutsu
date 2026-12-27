@@ -6,7 +6,7 @@ use mutsu_syntax::numeral::parse_numeral;
 pub use mutsu_syntax::numeral::{build_source_indicator, escape_for_source_indicator};
 
 /// The number `input` stands for (`Str.Numeric`), `None` when it is no number.
-// Cost: O(n) for a number of up to 18 digits, else O(n^2) in its digits.
+// Cost: as `parse_numeral`.
 pub fn parse_raku_str_to_numeric(input: &str) -> Option<Value> {
     parse_numeral(input).ok().map(Value::from)
 }
