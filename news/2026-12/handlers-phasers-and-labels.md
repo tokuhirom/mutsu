@@ -12,8 +12,7 @@
 - `KEEP` and `UNDO` of a loop body judge the value of the `if`, `given` or block
   the body ends with. Those of a program's mainline follow rakudo: `UNDO` runs.
 - An iteration that the body's own `CATCH` or `CONTROL` ended runs its `NEXT`.
-- `.resume` in an outer `CATCH` goes back past a block with a `CONTROL`, and into
-  a `gather`, which lost its remaining `take`s.
+- `.resume` in an outer `CATCH` goes back past a block with a `CONTROL`.
 - `$!` holds the exception after a `CATCH` that left by `next`, `last` or
   `return`.
 - A `CONTROL` sees a routine's `fail` as `CX::Return`.

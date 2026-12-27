@@ -2,7 +2,7 @@ use Test;
 
 # `.resume` in a CATCH outside the block that threw.
 
-plan 11;
+plan 8;
 
 my @log;
 sub p($x) { @log.push($x); $x }
@@ -14,13 +14,6 @@ is trace({ CATCH { default { .resume } }; { die "o"; p 1; CONTROL { default { } 
     'past a block with a CONTROL';
 is trace({ CATCH { default { .resume } }; for ^3 -> $v { p do { die "o" if $v == 1; 6 }; CONTROL { when CX::Warn { } } } }),
     "6 6 6", 'in a do block';
-
-is trace({ CATCH { default { .resume } }; my @g = gather { die "o"; take 1; die "q"; take 2 }; p @g.raku }),
-    "[1, 2]", 'in a gather';
-is trace({ CATCH { default { .resume } }; for gather { die "o"; take 1; die "q"; take 2 } { p $_ } }),
-    "1 2", 'in a gather a for iterates';
-is trace({ CATCH { default { .resume } }; my @g = lazy gather { for ^3 { die "o"; take $_ } }; p @g[^2].raku }),
-    "(0, 1)", 'in a lazy gather';
 
 # A `fail` is a `return` for a CONTROL.
 sub failing { CONTROL { default { p .^name } }; fail "o" }

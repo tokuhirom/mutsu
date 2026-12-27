@@ -1655,9 +1655,13 @@ impl Interpreter {
         // gather was WRITTEN in, not the consuming caller's (see
         // `exec_make_gather_op`'s capture).
         let gather_scope = self.enter_gather_scope(list);
+        // A lazy gather body runs in its own captured env, not the forcing
+        // frame's, so it blocks the inline CATCH chain (ADR-0072).
         // The body runs inside the list's iteration, which is a method call
         // however late it is forced: a `{*}` in it is `Nil` (#10746).
-        let mut r = self.in_method_call(|this| this.force_lazy_list_vm_inner(list));
+        let mut r = self.with_catch_marker(|this| {
+            this.in_method_call(|this| this.force_lazy_list_vm_inner(list))
+        });
         self.leave_gather_scope(gather_scope);
         if let Some(unit) = saved_unit {
             self.current_unit = unit;
