@@ -363,7 +363,10 @@ impl Interpreter {
         }) {
             return Some(threaded);
         }
-        let sep = match self.join_separator_text(args.first(), target.is_seq_value()) {
+        let sep = match self.join_separator_text(
+            args.first(),
+            target.is_seq_value() || crate::vm::vm_shaped_bounds::is_native_array(&target),
+        ) {
             Ok(sep) => sep,
             Err(error) => return Some(Err(error)),
         };

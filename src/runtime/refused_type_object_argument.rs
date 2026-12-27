@@ -31,7 +31,10 @@ impl Interpreter {
             }
             return (no_text || is_regex).then(|| builtin_method_no_match(&first, "Int", &[]));
         }
-        if !builtin_type_declares(target, method.as_str()) {
+        // An enum has the methods of its values.
+        let is_core = builtin_type_declares(target, method.as_str())
+            || crate::sym_in!(method, "match" | "split") && self.types.registry().enum_types.contains_key(type_name.as_str());
+        if !is_core {
             return None;
         }
         if crate::sym_in!(method, "uniprop" | "uniprops" | "unimatch") {

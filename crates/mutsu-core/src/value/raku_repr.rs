@@ -244,6 +244,7 @@ pub fn version_raku_repr(full: &str) -> String {
 pub fn object_hash_key_repr(typed: &Value) -> String {
     match typed.view() {
         ValueView::Package(_)
+        | ValueView::Nil
         | ValueView::ParametricRole { .. }
         | ValueView::Pair(..)
         | ValueView::ValuePair(..) => format!("({})", raku_value(typed)),

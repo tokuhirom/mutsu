@@ -21,6 +21,7 @@ pub(super) static ROWS: &[MethodRow] = &[MethodRow {
     // `Junction`) instead of autothreading the call (#21338).
     flags: RowFlags::ANY_ARGS
         .or(RowFlags::JUNCTION_ARGS)
+        .or(RowFlags::OBJECT_ARGS)
         .or(RowFlags::LAZY_OK),
     named: &[],
 }];
@@ -97,6 +98,9 @@ fn isa_arg_name(arg: &Value) -> String {
         ValueView::Package(name) => name.resolve(),
         ValueView::Str(name) => name.to_string(),
         ValueView::Instance { class_name, .. } => class_name.resolve(),
+        ValueView::Hash(_) | ValueView::Array(..) => {
+            crate::value::type_name::value_type_name(arg).to_string()
+        }
         _ => crate::value::types::what_type_name(arg),
     }
 }
