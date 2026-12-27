@@ -168,6 +168,13 @@ pub(super) static ROWS: &[MethodRow] = &[
     row!("categorize", Categorize),
     row!("Channel", Channel),
     row!("Supply", Supply),
+    row!("serial", Serial, definite),
+    MethodRow {
+        arity: 1,
+        ..row!("flatmap", Flatmap, named: &["label"])
+    },
+    row!("values", Values),
+    row!("slice", Slice),
 ];
 
 /// `Supply.list`: the values materialized, drained from a live channel, or

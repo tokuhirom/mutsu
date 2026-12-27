@@ -34,16 +34,18 @@ pub(super) fn resolution_value(
             | "RakuAST::Declaration::LexicalPackage" => {
                 super::rakuast_node::external_value(interp, resolution, &[], Named::NONE)
             }
-            // `$_`, `$/`, `$!`: an untyped container.
-            "RakuAST::VarDeclaration::Implicit::Special" => {
-                Some(Ok(Value::package(crate::sym!("Any"))))
-            }
+            // `$_`, `$/`, `$!`, `$?PACKAGE`, `&?ROUTINE`: nothing is known yet.
+            "RakuAST::VarDeclaration::Implicit::Special"
+            | "RakuAST::VarDeclaration::Implicit::Routine"
+            | "RakuAST::Declaration::External" => Some(Ok(Value::package(crate::sym!("Any")))),
             _ => None,
         },
         ValueView::RakuAst(node) => match node.class {
-            // A variable's value at compile time is its container's type.
             RakuAstClass::VarDeclarationSimple | RakuAstClass::ParameterTargetVar => {
-                crate::value::node_accessor_value(node, "compile-time-value").map(Ok)
+                variable_value(interp, node)
+            }
+            RakuAstClass::VarDeclarationImplicitSelf => {
+                Some(Ok(Value::package(crate::sym!("Any"))))
             }
             // A multi-part core type name: the type object it holds.
             RakuAstClass::DeclarationResolvedConstant => {
@@ -58,6 +60,72 @@ pub(super) fn resolution_value(
         },
         _ => None,
     }
+}
+
+/// What a declared variable holds at compile time: an empty array or hash of
+/// its type, a scalar's literal `is default(…)`, else its container's type. A
+/// native scalar has no object, which reads as `Mu`.
+// Cost: O(t + f), t = the declaration's traits, f = its fields.
+pub(super) fn variable_value(
+    interp: &mut Interpreter,
+    node: &crate::rakuast::RakuAstNode,
+) -> Option<Result<Value, RuntimeError>> {
+    let field = |name: &str| crate::value::node_accessor_value(node, name);
+    let sigil = field("sigil").map(|sigil| sigil.to_string_value());
+    let is_container = match &sigil {
+        Some(sigil) => matches!(sigil.as_str(), "@" | "%"),
+        None => field("name").is_some_and(|n| n.to_string_value().starts_with(['@', '%'])),
+    };
+    if is_container {
+        let container = field(if sigil.is_some() {
+            "container-type"
+        } else {
+            "compile-time-value"
+        })?;
+        return Some(interp.call_method_with_values(container, "new", Vec::new()));
+    }
+    if sigil.as_deref() == Some("$")
+        && let Some(traits) = field("traits")
+        && let ValueView::Array(items, _) = traits.view()
+        && let Some(default) = items.iter().find_map(default_argument)
+        && let Some(value) = maybe_value(interp, &default, &[], Named::NONE)
+        && !matches!(&value, Ok(value) if value.is_nil())
+    {
+        return Some(value);
+    }
+    let declared = field("compile-time-value")?;
+    if let ValueView::Package(name) = declared.view()
+        && crate::native_types::is_native_type_name(name.as_str())
+    {
+        return Some(Ok(Value::package(crate::sym!("Mu"))));
+    }
+    Some(Ok(declared))
+}
+
+/// The expression of an `is default(…)` trait.
+// Cost: O(1).
+fn default_argument(item: &Value) -> Option<Value> {
+    fn held(node: &Value, name: &str) -> Option<Value> {
+        match node.view() {
+            ValueView::RakuAst(node) => crate::value::node_accessor_value(node, name),
+            _ => None,
+        }
+    }
+    let name = held(&held(item, "name")?, "canonicalize")?;
+    if name.to_string_value() != "default" {
+        return None;
+    }
+    let mut value = held(item, "argument")?;
+    for step in ["semilist", "statements"] {
+        value = held(&value, step)?;
+    }
+    let ValueView::Array(statements, _) = value.view() else {
+        return None;
+    };
+    let [statement] = &statements[..] else {
+        return None;
+    };
+    held(statement, "expression")
 }
 
 /// The resolution `target`'s lookup node carries, or the "not resolved" error

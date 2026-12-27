@@ -27,7 +27,20 @@ pub(crate) fn builtin_val(args: &[Value]) -> Value {
         Some(v) => v,
         None => return Value::NIL,
     };
-    let original = arg.to_string_value();
+    // The text of a plain string is read where it is, and a string that
+    // spells no number is handed back as it came.
+    let text = match arg.view() {
+        ValueView::Str(text) => Some(text),
+        _ => None,
+    };
+    let (original, plain) = match &text {
+        Some(text) => (std::borrow::Cow::Borrowed(text.as_str()), arg.clone()),
+        None => {
+            let shown = arg.to_string_value();
+            let plain = Value::str(shown.clone());
+            (std::borrow::Cow::Owned(shown), plain)
+        }
+    };
     let word = original.trim();
     // Whitespace *around* a number is fine (`val(" 42 ")` is `IntStr.new(42, " 42 ")`),
     // but a non-empty all-whitespace string is not numeric at all — rakudo
@@ -37,23 +50,23 @@ pub(crate) fn builtin_val(args: &[Value]) -> Value {
     // `0`, which `sub MAIN(:$y)` then reported for `-y= ` (roast
     // S06-other/main-usage.t).
     if word.is_empty() && !original.is_empty() {
-        return Value::str(original.to_string());
+        return plain;
     }
 
-    fn make_allomorphic(val: Value, original: &str) -> Value {
+    fn make_allomorphic(val: Value, original: Value) -> Value {
         let mut mixins = ValueMap::default();
         // Store the original string (with whitespace) as the Str component
-        mixins.insert("Str".to_string(), Value::str(original.to_string()));
+        mixins.insert("Str".to_string(), original);
         Value::mixin(val, mixins)
     }
 
     // Use the comprehensive Raku numeric string parser
     if let Some(numeric) = crate::runtime::str_numeric::parse_raku_str_to_numeric(&original) {
-        return make_allomorphic(numeric, &original);
+        return make_allomorphic(numeric, plain);
     }
 
     // Plain string (not parseable as a number)
-    Value::str(original.to_string())
+    plain
 }
 
 /// The elements one argument of `set` / `bag` / `mix` contributes: the

@@ -229,10 +229,22 @@ pub(crate) fn into_contained_pair(v: Value) -> Value {
 /// store does, so the new Hash does not share the source variable's container.
 // Cost: O(1).
 fn pair_value_for_new_hash(v: &Value) -> Value {
-    if v.is_container_ref() {
+    if v.is_container_ref() || v.is_hash_entry_ref_value() {
         v.deref_container().itemize_for_element_store()
     } else {
         v.clone()
+    }
+}
+
+/// A Pair's value as the hash initializer takes it: a routine's read-only
+/// cell and an element that does not exist (`q => %h<z>`) are read, any other
+/// container is shared.
+// Cost: O(1), plus O(p) for a missing element, p = length of its path.
+fn pair_value_of_item(v: &Value) -> Value {
+    if v.is_hash_entry_ref_value() {
+        v.hash_entry_read()
+    } else {
+        v.clone().without_readonly_cell()
     }
 }
 
@@ -301,10 +313,10 @@ fn items_to_hash(items: &[Value], check_odd: bool) -> Result<Value, RuntimeError
             // A routine's read-only parameter cell (`sub id($v) { $v }`) is a
             // value, not a container the new Hash may share.
             ValueView::Pair(k, v) => {
-                map.insert(k.clone(), v.clone().without_readonly_cell());
+                map.insert(k.clone(), pair_value_of_item(v));
             }
             ValueView::ValuePair(k, v) => {
-                map.insert(k.to_string_value(), v.clone().without_readonly_cell());
+                map.insert(k.to_string_value(), pair_value_of_item(v));
             }
             // A non-itemized Hash/Map/Stash item contributes its pairs, as in
             // list assignment to a hash (`sub EXPORT(--> Map()) { Foo::, ... }`).

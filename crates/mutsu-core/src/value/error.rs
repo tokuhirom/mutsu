@@ -848,7 +848,7 @@ impl RuntimeError {
             return class_name.as_str() == "X::Multi::NoMatch";
         }
         let msg = self.message.to_lowercase();
-        msg.contains("no matching candidates") || msg.contains("none of these signatures match")
+        msg.contains("no matching candidates") || msg.contains("none of these signatures matches")
     }
 
     /// Whether a call of `name` that mutsu makes by itself (`say` asking for

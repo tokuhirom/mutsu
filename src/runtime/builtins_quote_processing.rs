@@ -173,12 +173,12 @@ fn quotewords_args_result(
             continue;
         }
         if !pending_literal.is_empty() {
-            items.push(Value::str(std::mem::take(&mut pending_literal)));
+            items.push(quoted_word(&std::mem::take(&mut pending_literal), allomorphic));
         }
         self.quotewords_value_into(value, &mut items, allomorphic)?;
     }
     if !pending_literal.is_empty() {
-        items.push(Value::str(pending_literal));
+        items.push(quoted_word(&pending_literal, allomorphic));
     }
     if !allomorphic {
         return Ok(Value::array(items));
@@ -217,16 +217,22 @@ fn quotewords_value_into(
         _ => {
             let text = self.stringify_value(value.clone())?;
             for word in crate::parser::split_angle_words(&text) {
-                if allomorphic {
-                    out.push(crate::parser::angle_word_literal(word).into_value());
-                } else {
-                    out.push(Value::str(word.to_string()));
-                }
+                out.push(quoted_word(word, allomorphic));
             }
         }
     }
     Ok(())
 }
+}
+
+/// One word of a quote: `<<1>>` gives an `IntStr`, `qqw{1}` a `Str`.
+// Cost: O(n), n = length of the word.
+fn quoted_word(word: &str, allomorphic: bool) -> Value {
+    if allomorphic {
+        crate::parser::angle_word_literal(word).into_value()
+    } else {
+        Value::str(word.to_string())
+    }
 }
 
 fn quotewords_literal_value(value: &Value) -> Option<String> {

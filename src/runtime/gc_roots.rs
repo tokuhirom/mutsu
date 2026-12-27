@@ -324,6 +324,10 @@ impl Interpreter {
         }
         for gather in &self.async_state.gathers {
             visit_slice(visitor, &gather.items);
+            gather.puller.env.visit_values(visitor);
+            for upvalue in gather.puller.upvalues.iter().flatten().flatten() {
+                visitor.visit_value(upvalue);
+            }
         }
         for frame in &self.block_stack {
             frame.visit_roots(visitor);

@@ -126,6 +126,15 @@ pub(in super::super) fn compiled_value(
     {
         return Some(Ok(value));
     }
+    if let ValueView::RakuAst(node) = target.view()
+        && matches!(
+            node.class,
+            crate::rakuast::RakuAstClass::VarDeclarationSimple
+                | crate::rakuast::RakuAstClass::ParameterTargetVar
+        )
+    {
+        return super::rakuast_lookup_values::variable_value(interp, node);
+    }
     sub_value(interp, &target, args, named)
 }
 

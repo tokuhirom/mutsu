@@ -1736,6 +1736,12 @@ impl Value {
             } else {
                 *cell.lock().unwrap_or_else(|e| e.into_inner()) = val;
             }
+        } else if !val.is_container_ref()
+            && matches!(slot.view(), ValueView::HashEntryRef { eager: false, .. })
+        {
+            // Bound to an element that did not exist (`@b[1] := %h<z>`). A
+            // container is not stored there: it takes the place of the token.
+            slot.hash_entry_write(val);
         } else {
             *slot = val;
         }

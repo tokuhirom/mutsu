@@ -41,7 +41,7 @@ impl Interpreter {
         Err(RuntimeError::typed_msg(
             "X::Multi::NoMatch",
             format!(
-                "Cannot resolve caller infix:<===>({}:D, {}:D); none of these signatures match:",
+                "Cannot resolve caller infix:<===>({}:D, {}:D); none of these signatures matches:",
                 crate::runtime::utils::value_type_name(matcher),
                 crate::value::user_facing_type_name(class_name.as_str()),
             ),

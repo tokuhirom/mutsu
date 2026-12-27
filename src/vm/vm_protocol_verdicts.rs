@@ -197,7 +197,7 @@ pub(crate) fn nil_dispatch_absorbs(method: &str, args: &[Value]) -> bool {
         // a Nil-returning `.grep` would otherwise iterate once over
         // Nil instead of zero times over an empty Seq.
         "grep" | "map" | "first" | "sort" | "reverse" | "list" | "List" | "Slip" | "flat"
-        | "Seq" | "cache" | "head" | "tail" | "elems" => false,
+        | "Seq" | "cache" | "head" | "tail" | "elems" | "is-lazy" => false,
         "eager" | "unique" | "repeated" | "squish" | "end" | "any" | "all" | "one" | "none"
         | "fmt" | "Array" | "combinations" | "permutations" | "pairup" | "skip"
             if args.is_empty() =>
@@ -354,7 +354,7 @@ pub(super) fn print_routine_no_match_error(
         .collect();
     // The invocant is an unhandled Failure, which is undefined: `Failure:U`.
     let message = format!(
-        "Cannot resolve caller {}({}:U: {}); none of these signatures match:{}",
+        "Cannot resolve caller {}({}:U: {}); none of these signatures matches:{}",
         method,
         invocant_type,
         arg_profile.join(", "),
