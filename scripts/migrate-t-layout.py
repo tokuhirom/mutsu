@@ -108,6 +108,7 @@ OVERRIDES: dict[str, str] = {
     "worries-of-curried-operators": "exceptions",
     "refused-package-and-bind-forms": "lang/parsing",
     "rakudo-test-rows-fourth": "lang",
+    "rakudo-test-rows-sixth": "lang",
     # Regex tests that name an array or a `.trans` marker.
     "array-tried-in-order": "regex/match",
     "trans-capture-markers": "types/string",
