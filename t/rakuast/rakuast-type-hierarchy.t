@@ -27,7 +27,7 @@ is RakuAST::IntLiteral.^parents.map(*.^name).join(' '),
     '.^parents';
 
 is RakuAST::IntLiteral.^roles.map(*.^name).join(' '),
-    'RakuAST::CompileTimeValue RakuAST::Contextualizable RakuAST::CaptureSource RakuAST::MayCreateBlock RakuAST::CheckTime RakuAST::Sinkable',
+    'RakuAST::CompileTimeValue RakuAST::Contextualizable RakuAST::CaptureSource RakuAST::IMPL::Optimizable RakuAST::MayCreateBlock RakuAST::CheckTime RakuAST::Sinkable',
     '.^roles of a class';
 is RakuAST::Code.^roles.map(*.^name).join(' '), 'RakuAST::ParseTime', '.^roles of a role';
 is RakuAST::Code.HOW.^name, 'Metamodel::ParametricRoleHOW', 'a role\'s metaclass';

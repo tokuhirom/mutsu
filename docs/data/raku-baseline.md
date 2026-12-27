@@ -8,9 +8,10 @@ failing `flunk`) is not worth chasing on mutsu.
 
 - **Data:** [`raku-baseline.tsv`](raku-baseline.tsv) — one row per roast `.t` file.
 - **Generator:** [`scripts/roast-raku-baseline.sh`](../../scripts/roast-raku-baseline.sh) — re-run to refresh.
-- **Captured:** 2026-11-27, against `Rakudo v2026.11` (default language **6.d**, MoarVM 2026.11),
-  the release pinned in `.rakudo-version`. Previous captures: 2026-10-24 against `v2026.09`
-  ("v2026.11 refresh" below has the diff), 2026-09-02 against `v2026.07` ("v2026.09 refresh"),
+- **Captured:** 2026-12-27, against `Rakudo v2026.12` (default language **6.d**, MoarVM 2026.12),
+  built from the release tarball. `.rakudo-version` moves to it once rakudo.org has a prebuilt
+  archive to install. Previous captures: 2026-11-27 against `v2026.11` ("v2026.12 refresh" below
+  has the diff), 2026-10-24 against `v2026.09` ("v2026.11 refresh"), 2026-09-02 against `v2026.07` ("v2026.09 refresh"),
   2026-07-12 against `v2026.06` ("v2026.07 refresh").
 
 ## Columns
@@ -43,9 +44,9 @@ failing `flunk`) is not worth chasing on mutsu.
    runs *do* apply fudge (`MUTSU_FUDGE=1`). Therefore a **`raku FAIL`/`SORRY` on a
    whitelisted file is usually a fudge artifact, not raku being worse than
    mutsu** — the real roast harness would `skip`/`todo` those subtests. This is why
-   136 whitelisted files show `raku_status=FAIL` and 70 show `SORRY` (see below);
+   135 whitelisted files show `raku_status=FAIL` and 69 show `SORRY` (see below);
    they are noise for the comparison, not regressions.
-2. **The reference raku is now v2026.11** (default language 6.d), so the old
+2. **The reference raku is now v2026.12** (default language 6.d), so the old
    "6.e-only syntax on a 2022 raku" SORRY class is mostly gone. The remaining
    `SORRY` rows are removed constructs, rakudo-NYI syntax (`::=`, regex `::`),
    or unfudged fudge-dependent lines.
@@ -53,21 +54,39 @@ failing `flunk`) is not worth chasing on mutsu.
    lower bound (fudge only ever skips/todos, never turns a pass into a fail), so
    every `PASS` row is a test raku genuinely passes raw.
 
-## Summary (all 1455 roast `.t` files, unfudged raku v2026.11)
+## Summary (all 1455 roast `.t` files, unfudged raku v2026.12)
 
 | raku_status | count | of which whitelisted | not whitelisted |
 |---|---:|---:|---:|
-| PASS    | 1166 | 1166 | **0** |
-| FAIL    |  136 |  136 | 0 |
-| SORRY   |   83 |   70 | 13 |
-| ABORT   |   45 |   44 | 1 |
+| PASS    | 1167 | 1167 | **0** |
+| FAIL    |  135 |  135 | 0 |
+| SORRY   |   82 |   69 | 13 |
+| ABORT   |   46 |   45 | 1 |
 | TIMEOUT |   15 |   15 | 0 |
 | NOPLAN  |   10 |    9 | 1 |
 
 Every file raku passes raw is now whitelisted: no `PASS ∧ not whitelisted` row is left.
-The 1166 `PASS ∧ whitelisted` are the healthy core (raku and mutsu both pass).
+The 1167 `PASS ∧ whitelisted` are the healthy core (raku and mutsu both pass).
 The FAIL/SORRY/ABORT/TIMEOUT columns on whitelisted rows are dominated by the
 unfudged artifacts of caveat 1.
+
+### v2026.12 refresh (2026-12-27) — diff vs the v2026.11 capture
+
+Re-captured so that `Interpreter::RAKUDO_COMPAT_VERSION` (ADR-0104) can move to `2026.12`,
+the release that removed Rakudo's legacy frontend. The TSV has the same 1455 rows. Only files
+whose `raku_status` changed are listed; every one of them is whitelisted, so none exposes a
+mutsu gap.
+
+- **Raku newly passes (1):** `S04-declarations/smiley.t` (`FAIL→PASS`: `use variables :D`
+  works again).
+- **Raku gets further:** `S02-names-vars/perl.t` (`ABORT→FAIL`, now runs to its plan with one
+  failure, test 98); `S05-match/raku.t` (`SORRY→ABORT`: it compiles and stops after 6 of 13
+  tests with "P6opaque: no such attribute '$!shared' on type Match in a Grammar").
+- **Raku newly stops early:** `S06-advanced/return.t` (`FAIL→ABORT`: "Attempt to return outside
+  of any Routine" after test 107 of 109).
+- **Capture method:** 2 jobs on a 4-core container that was also building mutsu, then the files
+  whose status differed were re-run serially and the serial result kept.
+  `S10-packages/precompilation.t` had timed out only under the load and stays `PASS`.
 
 ### v2026.11 refresh (2026-11-27) — diff vs the v2026.09 capture
 

@@ -38,7 +38,11 @@
 #   raku scripts/gen-rakudo-method-tables.raku [Owner...] > tmp/tables.txt
 #   mv tmp/tables.txt crates/mutsu-core/src/rakudo_data/rakudo_method_tables.txt
 #
-# (through a temporary file: the script reads the snapshot it replaces)
+#   python3 -I scripts/gen-method-snapshot-index.py
+#   cargo fmt --all
+#
+# (through a temporary file: the script reads the snapshot it replaces; the last
+# two refresh the byte ranges `method_snapshot_index_gen.rs` holds of its lines)
 # whenever the method rows gain an owner or the vendored Rakudo moves.
 
 # The owners: those the committed snapshot already lists, and any named on the

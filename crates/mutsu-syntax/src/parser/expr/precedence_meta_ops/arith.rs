@@ -32,7 +32,8 @@ pub fn try_custom_infix_at_level<'a>(
     // custom-infix application then applies its `is assoc` folding (an
     // `is assoc<list> is equiv(&[~])` chain is ONE n-ary call, OneSeq's
     // `@a >>> @b >>> @c`) and trailing adverbs exactly as at every other layer.
-    let Some((name, _)) = crate::parser::expr::precedence::parse_custom_infix_word(r) else {
+    let word = r.strip_prefix('!').unwrap_or(r);
+    let Some((name, _)) = crate::parser::expr::precedence::parse_custom_infix_word(word) else {
         return Ok(None);
     };
     if crate::parser::stmt::simple::lookup_custom_infix_precedence(&name).is_none() {

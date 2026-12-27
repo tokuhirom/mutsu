@@ -15,7 +15,7 @@
 //! `use`d module and its literal arguments, in order. `$?LANG` carries that
 //! list (it is folded to the language object of the place it is written, as
 //! `$?LINE` is folded to its line), the grammar handle
-//! `slang_grammar` answers carries it on, and `Perl6::Compiler.eval` seeds
+//! `slang_grammar` answers carries it on, and `Raku::Compiler.eval` seeds
 //! the next unit's parse with it, which activates each slang again before the
 //! unit's first statement. Re-activating a slang installs its grammar; it
 //! imports nothing, as setting `parsegrammar` imports nothing in rakudo.

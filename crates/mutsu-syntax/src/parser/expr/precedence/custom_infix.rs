@@ -387,9 +387,13 @@ pub fn try_custom_infix_word<'a>(
     // `1 !same-as 2`: the negate metaoperator over a declared infix (#22962).
     if let Some(negated) = r.strip_prefix('!')
         && !negated.starts_with(['!', '='])
+        // `infix:<!≃>` is an operator of its own.
+        && !parse_custom_infix_word(r)
+            .is_some_and(|(name, _)| crate::parser::stmt::simple::is_user_defined_infix(&name))
         && parse_custom_infix_word(negated)
             .is_some_and(|(name, _)| crate::parser::stmt::simple::is_user_defined_infix(&name))
     {
+        super::errors::refuse_negated_declared(r)?;
         let Some(rest) = try_custom_infix_word_plain(negated, left, min_level, max_level, operand)?
         else {
             return Ok(None);
@@ -456,7 +460,8 @@ fn try_custom_infix_word_plain<'a>(
     operand: &dyn Fn(&str) -> PResult<'_, Expr>,
 ) -> Result<Option<&'a str>, PError> {
     use crate::parser::stmt::simple::{PREC_ADDITIVE, PREC_SEQUENCE};
-    let Some((name, len)) = parse_custom_infix_word(r) else {
+    let Some((name, len)) = parse_custom_infix_word(r).filter(|(name, _)| name != "=~") else {
+        // `=~` is refused even where it is declared.
         return Ok(None);
     };
     // `parse_custom_infix_word` also matches CORE-declared infix words that
@@ -508,7 +513,15 @@ fn try_custom_infix_word_plain<'a>(
         *left = chained.0;
         return Ok(Some(chained.1));
     }
-    let mut args = vec![left.clone(), right];
+    // `1 xy 2 => 3`: an operand, not a named argument.
+    let positional = |operand: Expr| match operand {
+        pair @ Expr::Binary {
+            op: crate::token_kind::TokenKind::FatArrow,
+            ..
+        } => Expr::PositionalPair(Box::new(pair)),
+        other => other,
+    };
+    let mut args = vec![positional(left.clone()), positional(right)];
     rest = r2;
     // Only genuine associativity values collect the full operand run here:
     // `list` (pass all to the routine), `right` (right-fold), `non` (reject
@@ -603,7 +616,86 @@ pub fn with_declared_between<'a>(
     tighter: i32,
     operand: &dyn for<'b> Fn(&'b str) -> PResult<'b, Expr>,
 ) -> PResult<'a, Expr> {
-    let (mut rest, mut left) = operand(input)?;
+    let (rest, left) = operand(input)?;
+    declared_between_after(input, rest, left, (looser, tighter), Commas::Taken, operand)
+}
+
+/// The declared infixes between `=>` or `=` and the comma that follow `left`,
+/// an item-level expression parsed from `input` up to `rest`: `1 xy 2 ?? 3 !! 4`
+/// is `1 xy (2 ?? 3 !! 4)` when `xy` is `is looser(&infix:<=>)`. `operand`
+/// parses an item with its assignment.
+// Cost: O(n), n = length of the infixes and their operands.
+pub fn item_infixes_after<'a>(
+    input: &'a str,
+    rest: &'a str,
+    left: Expr,
+    operand: &dyn for<'b> Fn(&'b str) -> PResult<'b, Expr>,
+) -> PResult<'a, Expr> {
+    use crate::parser::stmt::simple::{PREC_COMMA, PREC_CONDITIONAL};
+    declared_between_after(
+        input,
+        rest,
+        left,
+        (PREC_COMMA, PREC_CONDITIONAL),
+        Commas::Taken,
+        operand,
+    )
+}
+
+/// The declared infixes that belong to the value `left` of a pair, which was
+/// parsed from `input` up to `rest`. With a key that is an identifier the pair
+/// is a term: its value has the infixes of the level of the `=` too, and ends
+/// at a comma. Any other `=>` is an infix.
+// Cost: O(n), n = length of the infixes and their operands.
+pub(in crate::parser) fn pair_value_infixes_after<'a>(
+    input: &'a str,
+    rest: &'a str,
+    left: Expr,
+    quoted_key: bool,
+) -> PResult<'a, Expr> {
+    use crate::parser::stmt::simple::{PREC_CONDITIONAL, PREC_ITEM_ASSIGNMENT};
+    let (looser, commas) = if quoted_key {
+        (PREC_ITEM_ASSIGNMENT - 1, Commas::Left)
+    } else {
+        (PREC_ITEM_ASSIGNMENT, Commas::Taken)
+    };
+    declared_between_after(
+        input,
+        rest,
+        left,
+        (looser, PREC_CONDITIONAL),
+        commas,
+        &|s| super::list_infix_top::item_expr(s, ExprMode::Full),
+    )
+}
+
+/// Whether an infix that [`takes_comma_list`] may take one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Commas {
+    Taken,
+    Left,
+}
+
+/// Whether the declared infix `name` takes a comma list on its right, as the
+/// `=` it was declared relative to does: rakudo's `sub` precedence.
+// Cost: O(s + k), s = enclosing parser scopes, k = entries of its `prec` hash.
+fn takes_comma_list(name: &str) -> bool {
+    crate::parser::stmt::simple::lookup_op_prec(&["infix:<", name, ">"].concat())
+        .is_some_and(|prec| prec.entries().any(|entry| entry == ("sub", "e=")))
+}
+
+/// [`with_declared_between`] after the first operand `left`, which was parsed
+/// from `input` up to `rest`.
+// Cost: O(n), n = length of the infixes and their operands.
+fn declared_between_after<'a>(
+    input: &'a str,
+    mut rest: &'a str,
+    mut left: Expr,
+    (looser, tighter): (i32, i32),
+    commas: Commas,
+    operand: &dyn for<'b> Fn(&'b str) -> PResult<'b, Expr>,
+) -> PResult<'a, Expr> {
+    use crate::parser::stmt::simple::PREC_ITEM_ASSIGNMENT;
     if !crate::parser::expr::any_user_infix() {
         return Ok((rest, left));
     }
@@ -617,12 +709,23 @@ pub fn with_declared_between<'a>(
             break;
         }
         // The operand of an infix has the tighter ones of its own space in it.
-        let Some(level) = declared_level_at(r).filter(|level| looser < *level && *level < tighter)
-        else {
+        let Some((name, level)) = declared_level_at(r).filter(|(_, level)| {
+            *level < tighter
+                && (looser < *level
+                    || looser == PREC_ITEM_ASSIGNMENT && looser == *level && right_assoc_at(r))
+        }) else {
             break;
         };
-        match try_custom_infix_word(r, &mut left, looser, level, &|s| {
-            with_declared_between(s, level, tighter, operand)
+        let like_assignment = takes_comma_list(&name);
+        // The right side of such an infix is an expression of its own, which
+        // holds the further ones of the level: `1 xy 2 xy 3` is `1 xy (2 xy 3)`.
+        let looser = if like_assignment { level - 1 } else { level };
+        match try_custom_infix_word(r, &mut left, level - 1, level, &|s| {
+            if like_assignment && commas == Commas::Taken {
+                return crate::parser::stmt::assign::parse_comma_or_expr_no_word_logical(s);
+            }
+            let (rest, right) = operand(s)?;
+            declared_between_after(s, rest, right, (looser, tighter), commas, operand)
         })? {
             Some(after) => rest = after,
             None => break,
@@ -631,13 +734,21 @@ pub fn with_declared_between<'a>(
     Ok((rest, left))
 }
 
-/// The level of the declared infix at the start of `r`, also behind the `!` or
+/// Whether the infix at the start of `r` is declared `is assoc<right>`: one of
+/// the level of the `=` is part of its right side (`$x = 1 xy 2`).
+// Cost: O(s), s = enclosing parser scopes.
+fn right_assoc_at(r: &str) -> bool {
+    parse_custom_infix_word(r).is_some_and(|(name, _)| declared_assoc(&name) == "right")
+}
+
+/// The name and the level of the declared infix at the start of `r`, also behind the `!` or
 /// the `S` that [`try_custom_infix_word`] takes.
 // Cost: O(s), s = enclosing parser scopes.
-fn declared_level_at(r: &str) -> Option<i32> {
+fn declared_level_at(r: &str) -> Option<(String, i32)> {
     let level = |r: &str| {
         let (name, _) = parse_custom_infix_word(r)?;
-        crate::parser::stmt::simple::lookup_custom_infix_precedence(&name)
+        let level = crate::parser::stmt::simple::lookup_custom_infix_precedence(&name)?;
+        Some((name, level))
     };
     level(r).or_else(|| level(r.strip_prefix(['!', 'S'])?))
 }
@@ -690,7 +801,7 @@ impl ListInfixOperand {
     pub fn parse_single<'a>(self, input: &'a str) -> PResult<'a, Expr> {
         match self {
             ListInfixOperand::Range => structural_expr(input),
-            ListInfixOperand::Item(mode) => super::assign::item_assignment_rhs(input, mode),
+            ListInfixOperand::Item(mode) => super::assign::list_infix_operand(input, mode),
         }
     }
 
@@ -712,7 +823,7 @@ pub fn parse_comma_list_of_item_raw<'a>(
     input: &'a str,
     mode: crate::parser::expr::operators::ExprMode,
 ) -> PResult<'a, Vec<Expr>> {
-    let (r, first) = super::assign::item_assignment_rhs(input, mode)
+    let (r, first) = super::assign::list_infix_operand(input, mode)
         .map_err(|err| enrich_expected_error(err, "expected expression", input.len()))?;
     let mut items = vec![first];
     let mut r = r;
@@ -726,7 +837,7 @@ pub fn parse_comma_list_of_item_raw<'a>(
         if r2.starts_with(';') || r2.is_empty() || r2.starts_with(['}', ')', ']']) {
             break;
         }
-        if let Ok((r3, next)) = super::assign::item_assignment_rhs(r2, mode) {
+        if let Ok((r3, next)) = super::assign::list_infix_operand(r2, mode) {
             items.push(next);
             r = r3;
         } else {

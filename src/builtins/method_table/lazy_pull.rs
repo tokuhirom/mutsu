@@ -91,6 +91,15 @@ pub(crate) static PULLS: &[LazyPull] = pulls![
     "Mu"."Numeric" => super::lazy_refusal::elems,
     "Mu"."Int" => super::lazy_refusal::elems,
     "Any"."tail" => super::lazy_refusal::tail,
+    "Any"."pairup" => super::lazy_pull_whole::pairup,
+    "Any"."minpairs" => super::lazy_pull_whole::minpairs,
+    "Any"."maxpairs" => super::lazy_pull_whole::maxpairs,
+    "Any"."slice" => super::lazy_pull_whole::slice,
+    "Any"."invert" => super::lazy_pull_whole::invert,
+    "Any"."collate" => super::lazy_pull_whole::collate,
+    "Any"."fmt" => super::lazy_pull_whole::fmt,
+    "Seq"."rotate" => super::lazy_pull_whole::rotate,
+    "List"."rotate" => super::lazy_pull_whole::rotate,
 ];
 
 /// How a whole-receiver force treats writes to the caller's environment.
@@ -126,6 +135,9 @@ pub(crate) enum ReifyEnv {
 /// - `hyper` and `race` are pulls (they keep an unbounded sequence lazy,
 ///   marked `HyperSeq`/`RaceSeq`); only a sequence that ends reifies here,
 ///   into the settled `HyperSeq`;
+/// - `rotate`, `collate` and `Capture` need every element too; `fmt` of a lazy
+///   list, and `pairup`, `slice`, `minpairs` and `maxpairs`, which read a
+///   lazy list that ends, are pulls (`lazy_pull_whole`);
 /// - `item` is not here: it itemizes the receiver as it is (its pull);
 /// - the junction constructors (`any`, `all`, `one`, `none`) read every
 ///   element: a finite `.keys`/`.map` over a gather is forced first, or the
@@ -142,7 +154,7 @@ pub(crate) fn reification(method: &str) -> Option<ReifyEnv> {
         | "List" | "Str" | "Stringy" | "gist" | "raku" | "Seq" | "cache" | "pick" | "roll"
         | "keys" | "kv" | "pairs" | "antipairs" | "sink" | "Set" | "SetHash" | "Bag"
         | "BagHash" | "Mix" | "MixHash" | "hash" | "Hash" | "Map" | "Slip" | "any" | "all"
-        | "one" | "none" => Some(ReifyEnv::Restore),
+        | "one" | "none" | "rotate" | "collate" | "Capture" | "fmt" => Some(ReifyEnv::Restore),
         _ => None,
     }
 }

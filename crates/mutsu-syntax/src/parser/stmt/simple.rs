@@ -753,6 +753,8 @@ pub const PREC_SEQUENCE: i32 = 1_000;
 pub const PREC_COMMA: i32 = 2_000;
 /// Item assignment and `=>`.
 pub(in crate::parser) const PREC_ITEM_ASSIGNMENT: i32 = 3_000;
+/// `?? !!` `ff`.
+pub(in crate::parser) const PREC_CONDITIONAL: i32 = 4_000;
 /// `||` `^^` `//` `min` `max`.
 pub(in crate::parser) const PREC_OR_OR: i32 = 5_000;
 pub(in crate::parser) const PREC_AND_AND: i32 = 6_000;

@@ -5,7 +5,7 @@ use super::*;
 /// as rakudo's dispatcher does (#11630):
 ///
 /// ```text
-/// Cannot resolve caller grep(List:D: :k); none of these signatures matches:
+/// Cannot resolve caller grep(List:D: :k); none of these signatures match:
 ///     ($:: Bool:D $t, *%_)
 ///     ($:: Mu $t, *%_)
 /// ```
@@ -31,7 +31,7 @@ pub(super) fn grep_no_matcher_error(target: &Value, args: &[Value]) -> RuntimeEr
         .collect();
     let type_name = crate::runtime::utils::value_type_name(target);
     let message = format!(
-        "Cannot resolve caller grep({type_name}{smiley}: {}); none of these signatures matches:{}",
+        "Cannot resolve caller grep({type_name}{smiley}: {}); none of these signatures match:{}",
         named.join(", "),
         crate::runtime::builtin_method_sigs::candidate_lines(type_name, "grep"),
     );

@@ -85,7 +85,10 @@ impl Interpreter {
         slot: u32,
     ) -> Result<(), RuntimeError> {
         let bound = if slot == u32::MAX {
-            self.env().get_sym(code.const_sym(name_idx)).cloned()
+            self.free_scalar_binding(
+                crate::vm::vm_value_helpers::const_str(code, name_idx),
+                code.const_sym(name_idx),
+            )
         } else {
             self.locals.get(slot as usize).cloned()
         };
@@ -156,7 +159,10 @@ impl Interpreter {
         slot: u32,
     ) -> Result<(), RuntimeError> {
         let bound = if slot == u32::MAX {
-            self.env().get_sym(code.const_sym(name_idx)).cloned()
+            self.free_scalar_binding(
+                crate::vm::vm_value_helpers::const_str(code, name_idx),
+                code.const_sym(name_idx),
+            )
         } else {
             self.locals.get(slot as usize).cloned()
         };

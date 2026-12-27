@@ -1,4 +1,5 @@
 use crate::ast::ReadonlyKind;
+use crate::value::{Value, ValueView};
 use crate::runtime::Interpreter;
 
 impl Interpreter {
@@ -15,6 +16,9 @@ impl Interpreter {
             return false;
         }
         let bare = name.trim_start_matches('$');
+        if let Some(is_value) = self.free_term_is_value(bare) {
+            return is_value;
+        }
         let own_kind = if crate::value::readonly_binding_cells_possible()
             || crate::value::readonly_cells_possible()
         {
@@ -35,4 +39,32 @@ impl Interpreter {
             )
         )
     }
+}
+
+/// `sources` without the sigilless terms whose argument in `args` is a cell
+/// that says it holds a value (`my \s = 5; sub f { g(s) }`): the term is one
+/// of a scope around the caller, and its name may be another term's where the
+/// arguments are bound.
+// Cost: O(a), a = arguments; the names are copied only when one is dropped.
+pub(super) fn sources_naming_containers(
+    sources: std::sync::Arc<crate::opcode::ArgSourceNames>,
+    args: &[Value],
+) -> std::sync::Arc<crate::opcode::ArgSourceNames> {
+    let outranked = |(name, arg): (&Option<String>, &Value)| {
+        name.as_deref()
+            .is_some_and(|name| crate::runtime::term_names::term_spelling(name).is_some())
+            && matches!(arg.view(), ValueView::ContainerRef(cell) if cell.is_readonly())
+    };
+    if !sources.iter().zip(args).any(outranked) {
+        return sources;
+    }
+    let names = sources
+        .iter()
+        .zip(args)
+        .map(|pair| (!outranked(pair)).then(|| pair.0.clone()).flatten())
+        .collect();
+    std::sync::Arc::new(crate::opcode::ArgSourceNames::with_natives(
+        names,
+        sources.natives().to_vec(),
+    ))
 }

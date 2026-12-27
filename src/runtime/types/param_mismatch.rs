@@ -62,9 +62,14 @@ impl Interpreter {
         // A parameter typed by a role's or a signature's type capture
         // (`T $x`) fails as a nominal one, whatever type `T` is.
         let declared = pd.type_constraint.as_deref().unwrap_or(resolved_constraint);
-        let is_captured_type = crate::value::user_facing_type_name(
-            crate::runtime::types::strip_type_smiley(declared).0,
-        ) != crate::value::user_facing_type_name(base);
+        // An imported type keeps its package's name (`Small` is `M::Small`).
+        let is_captured_type = !crate::qualified::ends_with_segments(
+            crate::value::user_facing_type_name(base).as_ref(),
+            crate::value::user_facing_type_name(
+                crate::runtime::types::strip_type_smiley(declared).0,
+            )
+            .as_ref(),
+        );
         if !is_captured_type && self.subset_where_refuses(base, value) {
             return self.subset_constraint_binding_error(
                 pd,

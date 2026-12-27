@@ -1609,7 +1609,7 @@ impl Interpreter {
                 let has_build = class_attrs_info.iter().any(|attr| attr.is_required.is_some())
                     && (self.types.class_has_method(class_key, "BUILD") || {
                         let plan = self.native_ctor_plan(Symbol::intern(class_key));
-                        plan.has_build && !plan.new_skips_phases
+                        plan.defers_initializers() && !plan.new_skips_phases
                     });
                 for attr in &class_attrs_info {
                     if let Some(reason) = &attr.is_required
@@ -2138,6 +2138,10 @@ impl Interpreter {
                     Ok(()) => {}
                     Err(failure) => return Ok(failure),
                 }
+                // BUILD may set a required attribute; an initializer is not asked.
+                if has_build_phase {
+                    self.enforce_required_attributes_after_build(*class_name, &inv, &args, &build_writes)?;
+                }
                 // Now that BUILD has had its say, apply the initializers it left
                 // untouched (raku's order; see runtime/attr_build_defaults.rs).
                 if !deferred_defaults.is_empty() {
@@ -2150,26 +2154,8 @@ impl Interpreter {
                         None,
                     )?;
                 }
-                // Check required attributes after all BUILDs have run
                 if has_build_phase {
                     let attrs = inv_cell.to_map();
-                    for attr in &class_attrs_info {
-                        let attr_name = &attr.name;
-                        if let Some(reason) = &attr.is_required {
-                            let key = super::attribute_storage_key(
-                                &class_attrs_info,
-                                attr_name,
-                                attr.sigil,
-                            );
-                            if self.types.required_attr_unset_after_build(class_key, &attrs, attr_name, key, &build_writes) {
-                                let attr_full_name = format!("{}!{}", attr.sigil, attr_name);
-                                return Err(RuntimeError::attribute_required(
-                                    &attr_full_name,
-                                    reason.as_deref(),
-                                ));
-                            }
-                        }
-                    }
                     self.enforce_attribute_where_constraints(class_key, &class_attrs_info, &attrs)?;
                     self.enforce_attribute_smiley_constraints(class_key, &attrs, None)?;
                 }

@@ -874,6 +874,7 @@ mod vm_resume_op_raise;
 mod vm_return_check_frame;
 mod vm_routine_capture;
 mod vm_run_loop;
+mod vm_rw_arg_builtin_callee;
 mod vm_rw_arg_callee;
 mod vm_rw_arg_cell;
 mod vm_rw_arg_outer_cell;

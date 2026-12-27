@@ -9,14 +9,16 @@ use crate::value::ValueView;
 /// A `"..."` atom of a pattern that is lowered to a thunk.
 pub(super) struct QqAtom {
     body: String,
-    /// The variables the pattern declares that `body` may name: the thunk takes
-    /// their values of the match in progress as parameters.
+    /// The variables the pattern declares, and the parameters of its rule, that
+    /// `body` may name: the thunk takes their values of the match in progress
+    /// as parameters.
     declared: Vec<String>,
 }
 
-/// The atoms of `pattern` that are lowered to thunks.
+/// The atoms of `pattern`, the body of a rule with the parameters `params`,
+/// that are lowered to thunks.
 // Cost: O(n) plus the parse of the pattern's `:my` clauses, n = its length.
-fn qq_atoms(pattern: &str) -> Vec<QqAtom> {
+fn qq_atoms(pattern: &str, params: &[String]) -> Vec<QqAtom> {
     let bodies = crate::regex_qq_atoms::thunk_bodies(pattern);
     if bodies.is_empty() {
         return Vec::new();
@@ -32,7 +34,18 @@ fn qq_atoms(pattern: &str) -> Vec<QqAtom> {
         .map(|body| {
             let named =
                 |name: &&String| body.contains(name.trim_start_matches(['@', '%', '&', '\\']));
-            let declared = variables.names.iter().filter(named).cloned().collect();
+            let mut declared: Vec<String> = variables.names.iter().filter(named).cloned().collect();
+            for param in params {
+                let param = param.trim_start_matches(':');
+                // A dynamic parameter is read as any dynamic variable is.
+                let lexical = param
+                    .trim_start_matches(['@', '%', '&'])
+                    .starts_with(|c: char| c.is_alphabetic() || c == '_' || c == '\\');
+                let param = param.to_string();
+                if lexical && param != "_" && named(&&param) && !declared.contains(&param) {
+                    declared.push(param);
+                }
+            }
             QqAtom { body, declared }
         })
         .collect()
@@ -121,7 +134,7 @@ impl Compiler {
         &mut self,
         pattern: &str,
     ) -> Option<std::sync::Arc<Vec<(Symbol, u32)>>> {
-        let mut captures = self.compile_qq_thunk_bodies(qq_atoms(pattern));
+        let mut captures = self.compile_qq_thunk_bodies(qq_atoms(pattern, &[]));
         let rules = self.regex_rule_captures(pattern);
         self.note_regex_lexsubs(&rules);
         captures.extend(rules);
@@ -197,18 +210,13 @@ impl Compiler {
     /// The thunks of a `token`/`rule` declaration's body (the raw
     /// `Stmt::Expr(Expr::Literal(regex))` payload, ADR-0009), compiled into
     /// this frame's locals like a regex literal's: the capture entries to
-    /// add to the declaration plan's `regex_captures`. Empty for a
-    /// declaration with parameters — they are bound at match time, where a
-    /// thunk built here cannot see them.
+    /// add to the declaration plan's `regex_captures`.
     pub(super) fn compile_token_decl_qq_thunks(
         &mut self,
         params: &[String],
         body: &[Stmt],
     ) -> Vec<(Symbol, u32)> {
-        if !params.is_empty() {
-            return Vec::new();
-        }
-        let bodies = Self::token_decl_qq_thunk_bodies(body);
+        let bodies = Self::token_decl_qq_thunk_bodies(params, body);
         self.compile_qq_thunk_bodies(bodies)
     }
 
@@ -221,10 +229,7 @@ impl Compiler {
         params: &[String],
         body: &[Stmt],
     ) -> Vec<(Symbol, crate::opcode::CompiledDeclExpr)> {
-        if !params.is_empty() {
-            return Vec::new();
-        }
-        Self::token_decl_qq_thunk_bodies(body)
+        Self::token_decl_qq_thunk_bodies(params, body)
             .into_iter()
             .filter_map(|atom| {
                 let thunk = Self::regex_qq_thunk_expr(&atom)?;
@@ -235,28 +240,36 @@ impl Compiler {
     }
 
     /// The `"..."` atom bodies of a `token`/`rule` declaration's raw body.
-    pub(super) fn token_decl_qq_thunk_bodies(body: &[Stmt]) -> Vec<QqAtom> {
+    pub(super) fn token_decl_qq_thunk_bodies(params: &[String], body: &[Stmt]) -> Vec<QqAtom> {
         body.iter()
             .find_map(|stmt| {
                 stmt.expr_constant()
-                    .map(|value| Self::regex_qq_thunk_bodies(&value))
+                    .map(|value| Self::rule_qq_thunk_bodies(&value, params))
             })
             .unwrap_or_default()
     }
 
     /// The `"..."` atom bodies of regex literal `v` that
     /// [`Compiler::compile_regex_qq_thunks`] lowers.
+    // Cost: O(n), n = the pattern's length.
     pub(super) fn regex_qq_thunk_bodies(v: &Value) -> Vec<QqAtom> {
+        // An anonymous `token ($x) { ... }` carries its parameters.
+        let params: Vec<String> = v
+            .regex_signature()
+            .map(|signature| signature.iter().map(|pd| pd.name.clone()).collect())
+            .unwrap_or_default();
+        Self::rule_qq_thunk_bodies(v, &params)
+    }
+
+    /// [`Self::regex_qq_thunk_bodies`] for the body `v` of a rule with the
+    /// parameters `params`.
+    // Cost: O(n), n = the pattern's length.
+    fn rule_qq_thunk_bodies(v: &Value, params: &[String]) -> Vec<QqAtom> {
         let pattern = match v.view() {
             ValueView::Regex(p) => p.as_str().to_string(),
             ValueView::RegexWithAdverbs(a) => a.pattern.as_str().to_string(),
             _ => return Vec::new(),
         };
-        // An anonymous `token ($x) { ... }` binds its parameters at match
-        // time, where a thunk built here cannot see them.
-        if v.regex_signature().is_some() {
-            return Vec::new();
-        }
-        qq_atoms(&pattern)
+        qq_atoms(&pattern, params)
     }
 }

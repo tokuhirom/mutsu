@@ -13,12 +13,12 @@ sub rejected(&code) {
     $!.^name eq 'X::Multi::NoMatch' ?? $!.message.lines[0] !! "no error: {$!.^name}"
 }
 
-is rejected({ 1 + 2 :adverb }), 'Cannot resolve caller infix:<+>(Int:D, Int:D, :adverb); none of these signatures matches:', 'an adverb on `+`';
-is rejected({ 1 ~ 2 :adverb }), 'Cannot resolve caller infix:<~>(Int:D, Int:D, :adverb); none of these signatures matches:', 'an adverb on `~`';
-is rejected({ 1 & 2 :adverb }), 'Cannot resolve caller infix:<&>(Int:D, Int:D, :adverb); none of these signatures matches:', 'an adverb on a junction operator';
-is rejected({ my $x = 1 + 2 :adverb }), 'Cannot resolve caller infix:<+>(Int:D, Int:D, :adverb); none of these signatures matches:', 'on the right of an assignment';
-is rejected({ my @a = 1 + 2 :adverb }), 'Cannot resolve caller infix:<+>(Int:D, Int:D, :adverb); none of these signatures matches:', 'in a list assignment';
-is rejected({ EVAL 'say 1 + 2 :adverb' }), 'Cannot resolve caller infix:<+>(Int:D, Int:D, :adverb); none of these signatures matches:', 'as an argument of a listop';
+is rejected({ 1 + 2 :adverb }), 'Cannot resolve caller infix:<+>(Int:D, Int:D, :adverb); none of these signatures match:', 'an adverb on `+`';
+is rejected({ 1 ~ 2 :adverb }), 'Cannot resolve caller infix:<~>(Int:D, Int:D, :adverb); none of these signatures match:', 'an adverb on `~`';
+is rejected({ 1 & 2 :adverb }), 'Cannot resolve caller infix:<&>(Int:D, Int:D, :adverb); none of these signatures match:', 'an adverb on a junction operator';
+is rejected({ my $x = 1 + 2 :adverb }), 'Cannot resolve caller infix:<+>(Int:D, Int:D, :adverb); none of these signatures match:', 'on the right of an assignment';
+is rejected({ my @a = 1 + 2 :adverb }), 'Cannot resolve caller infix:<+>(Int:D, Int:D, :adverb); none of these signatures match:', 'in a list assignment';
+is rejected({ EVAL 'say 1 + 2 :adverb' }), 'Cannot resolve caller infix:<+>(Int:D, Int:D, :adverb); none of these signatures match:', 'as an argument of a listop';
 
 # A user operator receives the adverb.
 {
