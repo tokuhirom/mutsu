@@ -505,13 +505,7 @@ fn written_group<'a>(
             let (r2, nested) = collect_nested_group_vars(r, &mut vars, scope, 1)?;
             group_shape.push(nested);
             let (r2, _) = ws(r2)?;
-            if r2.starts_with([',', ';']) {
-                let (r2, _) = parse_list_separator(r2);
-                let (r2, _) = ws(r2)?;
-                r = r2;
-            } else {
-                r = r2;
-            }
+            r = elements::after_element(r2)?;
             continue;
         }
 
@@ -648,13 +642,7 @@ fn written_group<'a>(
                 complaint: None,
             });
             group_shape.push(SignatureGroup::Var(vars.len() - 1));
-            if r2.starts_with([',', ';']) {
-                let (r2, _) = parse_list_separator(r2);
-                let (r2, _) = ws(r2)?;
-                r = r2;
-            } else {
-                r = r2;
-            }
+            r = elements::after_element(r2)?;
             continue;
         }
 
@@ -678,13 +666,7 @@ fn written_group<'a>(
                 complaint: None,
             });
             group_shape.push(SignatureGroup::Var(vars.len() - 1));
-            if r2.starts_with([',', ';']) {
-                let (r2, _) = parse_list_separator(r2);
-                let (r2, _) = ws(r2)?;
-                r = r2;
-            } else {
-                r = r2;
-            }
+            r = elements::after_element(r2)?;
             continue;
         }
 
@@ -777,13 +759,7 @@ fn written_group<'a>(
             });
             group_shape.push(SignatureGroup::Var(vars.len() - 1));
 
-            if r2.starts_with([',', ';']) {
-                let (r2, _) = parse_list_separator(r2);
-                let (r2, _) = ws(r2)?;
-                r = r2;
-            } else {
-                r = r2;
-            }
+            r = elements::after_element(r2)?;
         } else {
             return Err(PError::expected(
                 "variable sigil ($, @, %, &), sigilless (\\name), or literal",

@@ -177,16 +177,37 @@ pub(super) fn collect_nested_group_vars<'a>(
                 ));
             }
         }
-        let (r2, _) = ws(r)?;
-        r = r2;
-        if r.starts_with([',', ';']) {
-            let (r2, _) = parse_list_separator(r);
-            let (r2, _) = ws(r2)?;
-            r = r2;
-        }
+        r = after_element(ws(r)?.0)?;
     }
     let (r, _) = parse_char(r, ')')?;
     Ok((r, SignatureGroup::Group(members)))
+}
+
+/// The input at the next element of a declaration list, where `r` is what
+/// follows an element and its whitespace. A variable without a comma before it
+/// is refused (`my ($a $b)`), as in a routine's signature.
+// Cost: O(n), n = whitespace around the separator.
+pub(super) fn after_element(r: &str) -> Result<&str, PError> {
+    let next = match r.starts_with([',', ';']) {
+        true => ws(parse_list_separator(r).0)?.0,
+        false => r,
+    };
+    if next.len() < r.len() && !next.starts_with(',') {
+        return Ok(next);
+    }
+    if r.starts_with(':') && !r.starts_with("::") {
+        return Err(crate::parser::stmt::sub::invocant_not_allowed_error().or_at(&r[1..]));
+    }
+    if r.starts_with(['$', '@', '%', '&', '\\', ',']) || r.starts_with(|c: char| c.is_ascii_digit())
+    {
+        return Err(PError::raw_with_what(
+            "X::Syntax::Malformed: Malformed parameter".to_string(),
+            Some(r.len()),
+            "X::Syntax::Malformed",
+            "parameter",
+        ));
+    }
+    Ok(r)
 }
 
 /// The name after a sigilless `\name` or a type capture `::Name` element of a
