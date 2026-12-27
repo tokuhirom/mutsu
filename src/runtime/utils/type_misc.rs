@@ -31,6 +31,7 @@ pub(crate) fn mu_coercion_no_match_error_named(
         format!(
             "Cannot resolve caller {method}({type_name}:D: {named}); none of these signatures matches:{}",
             crate::runtime::builtin_method_sigs::candidate_lines("Mu", method),
+            type_name = crate::value::user_facing_type_name(type_name),
         ),
     )
 }

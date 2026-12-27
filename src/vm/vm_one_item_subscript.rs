@@ -81,6 +81,27 @@ impl Interpreter {
         }
     }
 
+    /// Whether each of `dims` in `$x[i; j]` names the object `target` itself,
+    /// which is one item. An index that names no place of it is out of range.
+    // Cost: O(m), m = classes and roles of its type; else as
+    // `one_item_store_target` for each index.
+    pub(super) fn dims_name_the_one_item(
+        &mut self,
+        target: &Value,
+        dims: &[Value],
+    ) -> Result<bool, RuntimeError> {
+        let held = target.deref_container().descalarize().clone();
+        if !matches!(held.view(), ValueView::Instance { .. }) || !self.holds_one_item(&held) {
+            return Ok(false);
+        }
+        for dim in dims {
+            if !matches!(self.one_item_store_target(&held, dim)?, OneItemStore::Item) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     /// `$object[*]`: what the object's iterator gives, which `.elems` does not
     /// count (`$parts[*]` lists three pairs). `None` for an object that is its
     /// own one element, for one made from `Array` or `List`, and where the
@@ -300,6 +321,38 @@ impl Interpreter {
             )));
         }
         Ok(())
+    }
+
+    /// The refusal of `target{...}:delete` / `target[...]:delete` for an object
+    /// of a user class that has no `DELETE-KEY` / `DELETE-POS`. The caller has
+    /// checked that the class declares none.
+    // Cost: O(m), m = classes in the MRO.
+    pub(super) fn refuse_object_delete(
+        &mut self,
+        target: &Value,
+        kind: crate::opcode::SubscriptKind,
+    ) -> Result<(), RuntimeError> {
+        let what = match kind {
+            crate::opcode::SubscriptKind::Positional => "elements",
+            crate::opcode::SubscriptKind::Associative => "values",
+            crate::opcode::SubscriptKind::Unknown => return Ok(()),
+        };
+        let held = target.deref_container();
+        let held = held.descalarize();
+        let ValueView::Instance { class_name, .. } = held.view() else {
+            return Ok(());
+        };
+        if !self
+            .types
+            .instance_is_plain_user_object(class_name.as_str())
+            || crate::vm::vm_storage_backed_instance::backing_container(held).is_some()
+        {
+            return Ok(());
+        }
+        Err(RuntimeError::new(format!(
+            "Can not remove {what} from a {}",
+            crate::value::user_facing_type_name(class_name.as_str())
+        )))
     }
 
     /// `$x[0]++`, `$x[*-1]--` where the variable holds the defined value
