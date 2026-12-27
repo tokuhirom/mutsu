@@ -236,6 +236,22 @@ impl EntryTerminal {
         }
     }
 
+    /// The container of the element at this slot, put there when the slot holds
+    /// a bare value; `None` when nothing is there. It carries the element type
+    /// and default of the enclosing container, as a bound element's does.
+    // Cost: O(1) expected.
+    pub fn promote(&self) -> Option<Value> {
+        self.peek()?;
+        match self {
+            EntryTerminal::Hash(arc, key) => {
+                Value::Hash(arc.clone(), false).hash_slot_ref(key, true)
+            }
+            EntryTerminal::Array(arc, idx) => {
+                Value::Array(arc.clone(), super::ArrayKind::Array).array_slot_ref(*idx, true)
+            }
+        }
+    }
+
     /// The element type constraint of the container this terminal writes into,
     /// as `(of-type, owner-sigil)` — the same pair `array_slot_ref` /
     /// `hash_slot_ref` seed onto a cell they promote (ADR-0036 slice 4).

@@ -3,7 +3,7 @@ use Test;
 # Writes below an element that holds a type object, and writes to a container
 # that is bound to an element that does not exist yet.
 
-plan 19;
+plan 20;
 
 {
     my %b = q => Any;
@@ -58,6 +58,10 @@ plan 19;
     %l<q> := @a[2];
     %l<q>[1] = 3;
     is @a[2][1], 3, 'a nested store through a bound entry';
+    my %m;
+    %m<q> := @a[4];
+    %m<q>.push(3);
+    is %m.gist, '{q => [3]}', 'the gist shows what a bound entry holds';
 }
 
 {

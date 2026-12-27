@@ -161,18 +161,11 @@ impl Interpreter {
         let Some(terminal) = self.entry_terminal(&held)? else {
             return Ok(());
         };
-        let container = match terminal.peek() {
-            Some(existing) if existing.is_container_ref() => existing,
-            existing => {
-                let seen = existing.unwrap_or_else(|| Value::package(crate::sym!("Any")));
-                let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(seen));
-                if let Some((ty, owner)) = terminal.element_constraint() {
-                    crate::value::register_element_constraint(&cell, &ty, owner);
-                }
-                let container = Value::container_ref(cell);
-                terminal.insert(container.clone());
-                container
-            }
+        if terminal.peek().is_none() {
+            terminal.insert(Value::NIL);
+        }
+        let Some(container) = terminal.promote() else {
+            return Ok(());
         };
         let _structure =
             crate::value::container_lock::ContainerStructGuard::acquire_for(None, target);

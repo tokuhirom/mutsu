@@ -12,10 +12,9 @@ impl Value {
             return;
         };
         let deferred = matches!(self.view(), ValueView::HashEntryRef { eager: false, .. });
-        if deferred && !terminal.peek().is_some_and(|held| held.is_container_ref()) {
-            terminal.insert(val.itemize_for_element_store().into_container_ref());
-        } else {
-            terminal.insert(val);
+        terminal.insert(val);
+        if deferred {
+            terminal.promote();
         }
     }
 
