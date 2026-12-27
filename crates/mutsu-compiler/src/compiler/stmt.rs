@@ -1819,8 +1819,18 @@ impl Compiler {
                         // element's own cell, like `$x := p` (#14797).
                         let src_idx = self.code.add_constant(Value::str(format!("\\{src}")));
                         self.code.emit(OpCode::GetCallTempRaw(src_idx));
+                    } else if sigilless_bind_vardecl
+                        && let Some(source) = Self::itemized_container_source(expr)
+                    {
+                        self.compile_call_arg(source);
+                        self.code.emit(OpCode::ItemizeContainer);
                     } else if !self.compile_accessor_assign_container(expr) {
                         self.compile_call_arg(expr);
+                        if item_source.is_some() {
+                            self.code.emit(OpCode::ItemizeContainer);
+                        } else if sigilless_bind_vardecl {
+                            self.emit_item_container();
+                        }
                     }
                     self.scalar_bind_autovivify = false;
                     self.bind_terminal = false;
@@ -1869,6 +1879,9 @@ impl Compiler {
                     self.bind_target_direct = true;
                     if !self.compile_accessor_assign_container(expr) {
                         self.compile_call_arg(expr);
+                        if item_source.is_some() {
+                            self.code.emit(OpCode::ItemizeContainer);
+                        }
                     }
                     self.scalar_bind_autovivify = false;
                     self.bind_terminal = false;

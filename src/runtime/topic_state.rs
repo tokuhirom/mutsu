@@ -312,6 +312,7 @@ pub(crate) struct ForParamRestore {
     /// the body: the alias's prior binding, restored with the parameter's.
     /// Left bound, it replaced a captured outer `$b` for the rest of the
     /// enclosing closure, and a frame merge carried it into the caller (#13377).
+    /// For a sigilless parameter, the readonly marker of a term it shadows.
     pub(crate) alias: Option<(Symbol, Option<Value>, bool)>,
 }
 
