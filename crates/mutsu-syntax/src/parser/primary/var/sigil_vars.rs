@@ -249,7 +249,7 @@ pub fn array_var(input: &str) -> PResult<'_, Expr> {
                     sigil: "@".to_string(),
                     expr: Box::new(expr),
                 },
-                None => Expr::ArrayVar(name),
+                None => super::ident::leading_colon_variable("@", name, Expr::ArrayVar),
             },
         ));
     }
@@ -459,7 +459,7 @@ pub fn hash_var(input: &str) -> PResult<'_, Expr> {
                     sigil: "%".to_string(),
                     expr: Box::new(expr),
                 },
-                None => Expr::HashVar(name),
+                None => super::ident::leading_colon_variable("%", name, Expr::HashVar),
             },
         ));
     }
@@ -671,16 +671,23 @@ pub fn code_var(input: &str) -> PResult<'_, Expr> {
     }
     // `&::f` / `&::Pkg::f`: the optional leading `::` names the same routine
     // as `&f` / `&Pkg::f` (#22962).
-    let input = match input.strip_prefix("::") {
-        Some(after)
-            if after.starts_with(crate::parser::helpers::is_raku_identifier_start)
-                && parse_qualified_ident_with_hyphens(after)
-                    .is_ok_and(|(rest, _)| !rest.starts_with("::")) =>
-        {
-            after
-        }
-        _ => input,
-    };
+    if let Some(after) = input.strip_prefix("::")
+        && after.starts_with(crate::parser::helpers::is_raku_identifier_start)
+        && parse_qualified_ident_with_hyphens(after).is_ok_and(|(rest, _)| !rest.starts_with("::"))
+    {
+        let (rest, var) = code_var_name(after)?;
+        let var = match var {
+            Expr::CodeVar(name) => super::ident::leading_colon_variable("&", name, Expr::CodeVar),
+            other => other,
+        };
+        return Ok((rest, var));
+    }
+    code_var_name(input)
+}
+
+/// The code variable whose name, after the `&`, starts at `input`.
+// Cost: O(n), n = length of the name and of an expression inside it.
+fn code_var_name(input: &str) -> PResult<'_, Expr> {
     // `.` twigil: `&.name` → the public accessor of a `has &.name` callable
     // attribute, i.e. `self.name`, mirroring `$.attr`. Desugaring to the method
     // call (rather than a `.`-named CodeVar) reuses the accessor dispatch, so a

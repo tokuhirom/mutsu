@@ -149,6 +149,49 @@ fn tail_is_readonly_param(param_defs: &[ParamDef], stmts: &[Stmt]) -> bool {
     false
 }
 
+/// Whether a block called by name (`my &c = { $s }; c();`) may hand back a
+/// container as its value, which its caller does not sink: as
+/// [`block_result_is_container`], or an element, also in an `if` branch or a
+/// ternary arm.
+// Cost: O(t), t = tail statements and arms followed.
+pub fn block_result_may_be_container(stmts: &[Stmt]) -> bool {
+    let mut bodies: Vec<&[Stmt]> = vec![stmts];
+    let mut values: Vec<&Expr> = Vec::new();
+    while let Some(body) = bodies.pop() {
+        if block_result_is_container(body) {
+            return true;
+        }
+        match super::last_value_stmt(body, super::TailSkip::Markers) {
+            Some(Stmt::Expr(expr)) => values.push(expr),
+            Some(Stmt::If {
+                then_branch,
+                else_branch,
+                ..
+            }) => {
+                bodies.push(then_branch);
+                bodies.push(else_branch);
+            }
+            _ => {}
+        }
+    }
+    while let Some(expr) = values.pop() {
+        match expr.peel_parens() {
+            Expr::Var(name) if !name.starts_with(['@', '%', '&']) => return true,
+            Expr::Index { .. } | Expr::AssignExpr { .. } => return true,
+            Expr::Ternary {
+                then_expr,
+                else_expr,
+                ..
+            } => {
+                values.push(then_expr);
+                values.push(else_expr);
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
 /// Whether a block (not a routine) evaluates to the container of its last
 /// statement: a scalar assignment (`{ $z = f() }`), a scalar declaration with
 /// an initializer, or a bare scalar variable (`{ $z }`). Rakudo hands that

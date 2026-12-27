@@ -344,14 +344,6 @@ pub(super) fn positional_value(args: &[Value], index: usize) -> Option<&Value> {
     None
 }
 
-pub(super) fn positional_value_required<'a>(
-    args: &'a [Value],
-    index: usize,
-    message: &str,
-) -> Result<&'a Value, RuntimeError> {
-    positional_value(args, index).ok_or_else(|| RuntimeError::new(message.to_string()))
-}
-
 pub(super) fn positional_string(args: &[Value], index: usize) -> String {
     positional_value(args, index)
         .map(|v| v.to_string_value())

@@ -299,7 +299,10 @@ pub fn normalize_language_version(version_token: &str) -> String {
         .strip_prefix("v6")
         .map(|rest| rest.strip_prefix('.').unwrap_or(rest))
         .unwrap_or("");
-    if revision.starts_with('c') {
+    if revision.ends_with('+') {
+        // `v6.c+` is satisfied by the newest revision, which is the one taken.
+        "6.e".to_string()
+    } else if revision.starts_with('c') {
         "6.c".to_string()
     } else if revision.starts_with('e') || revision.starts_with('*') {
         // `v6.*` selects the newest language revision the compiler supports.

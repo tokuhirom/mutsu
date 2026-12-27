@@ -59,6 +59,9 @@ fn method_positional_params(def: &MethodDef) -> impl Iterator<Item = &crate::ast
 /// uses to decide whether to install the shared cell, so the gate and the
 /// consumer cannot disagree about what "binds a container" means.
 pub(crate) fn method_def_binds_container_at(def: &MethodDef, positional: usize) -> bool {
+    if positional == crate::opcode::RWARG_NAMED as usize {
+        return crate::runtime::rw_arg_container::named_binds_container(&def.param_defs);
+    }
     crate::runtime::rw_arg_container::positional_binds_container_at(
         method_positional_params(def),
         positional,
@@ -66,7 +69,8 @@ pub(crate) fn method_def_binds_container_at(def: &MethodDef, positional: usize) 
 }
 
 /// Whether `def` takes the container of some positional argument, or those of
-/// a slice argument's elements, or shows the containers in a `*@x`: the
+/// a slice argument's elements, or shows the containers in a `*@x`, or takes
+/// those of its named arguments: the
 /// registration-time half of the question,
 /// feeding [`Registry::container_binding_method_names`].
 // Cost: O(p), p = parameters.
@@ -74,7 +78,7 @@ fn method_def_takes_some_container(def: &MethodDef) -> bool {
     method_positional_params(def).any(|p| {
         crate::runtime::rw_arg_container::param_takes_container(p, true)
             || crate::runtime::rw_arg_container::slurpy_shows_containers(p)
-    })
+    }) || crate::runtime::rw_arg_container::named_binds_container(&def.param_defs)
 }
 
 impl Registry {

@@ -2213,7 +2213,7 @@ pub fn compile_time_compunit(
         return Ok(cu);
     };
     let mut node = RakuAstNode::clone(node);
-    resolve::annotate(&mut node, imported, imported_type);
+    resolve::annotate(&mut node, imported, imported_type, false);
     Ok(Item::rakuast(Box::new(node)))
 }
 
@@ -2225,20 +2225,20 @@ pub(crate) fn resolve_unit_tree(tree: Item) -> Item {
         return tree;
     };
     let mut node = RakuAstNode::clone(node);
-    resolve::annotate(&mut node, &|_| false, &|_| false);
+    resolve::annotate(&mut node, &|_| false, &|_| false, false);
     Item::rakuast(Box::new(node))
 }
 
-/// Resolve the `<name>` assertions of a tree `Str.AST` built to the regex
-/// declarations in scope, as rakudo's `.AST` hands out a resolved tree
-/// (Red's regex compiler inlines a `my regex` it finds this way, #17501).
+/// Resolve the lookups of a tree `Str.AST` built, as rakudo's `.AST` hands
+/// out a resolved tree: `resolved-value` answers from it (#24873), and Red's
+/// regex compiler inlines a `my regex` it finds this way (#17501).
 // Cost: O(n * d), n = nodes of the tree, d = scope depth.
-pub fn annotate_str_ast(tree: Item) -> Item {
+pub fn annotate_str_ast(tree: Item, imported: &dyn Fn(&str) -> bool) -> Item {
     let ItemView::RakuAst(node) = tree.view() else {
         return tree;
     };
     let mut node = RakuAstNode::clone(node);
-    resolve::annotate_assertions(&mut node);
+    resolve::annotate(&mut node, imported, &|_| false, true);
     Item::rakuast(Box::new(node))
 }
 
@@ -2302,7 +2302,7 @@ pub fn compunit_of_tree(
         return cu;
     };
     let mut node = RakuAstNode::clone(node);
-    resolve::annotate(&mut node, imported, imported_type);
+    resolve::annotate(&mut node, imported, imported_type, false);
     Item::rakuast(Box::new(node))
 }
 
@@ -4375,20 +4375,37 @@ fn is_resolvable_lookup(class: RakuAstClass) -> bool {
         class,
         RakuAstClass::VarLexical
             | RakuAstClass::VarDynamic
+            | RakuAstClass::VarCompilerLookup
+            | RakuAstClass::VarCompilerRoutine
+            | RakuAstClass::VarPackage
             | RakuAstClass::Infix
+            | RakuAstClass::Assignment
+            | RakuAstClass::FlipFlop
+            | RakuAstClass::Feed
+            | RakuAstClass::Mixin
             | RakuAstClass::Prefix
+            | RakuAstClass::PrefixMultislice
             | RakuAstClass::Postfix
+            | RakuAstClass::PostfixPower
+            | RakuAstClass::PostfixVulgar
+            | RakuAstClass::CircumfixArrayComposer
+            | RakuAstClass::CircumfixHashComposer
             | RakuAstClass::PostcircumfixArrayIndex
             | RakuAstClass::PostcircumfixHashIndex
             | RakuAstClass::PostcircumfixLiteralHashIndex
             | RakuAstClass::CallName
             | RakuAstClass::CallNameWithoutParentheses
+            | RakuAstClass::CallNameAsMethod
+            | RakuAstClass::CallPrivateMethod
             | RakuAstClass::TypeSimple
             | RakuAstClass::TypeSetting
             | RakuAstClass::TypeSubset
             | RakuAstClass::TermEnum
             | RakuAstClass::TermName
             | RakuAstClass::TermNamed
+            | RakuAstClass::TermEmptySet
+            | RakuAstClass::TermRand
+            | RakuAstClass::TermSelf
             // A package declaration does `Lookup` too, but nothing resolves it.
             | RakuAstClass::Class
             | RakuAstClass::Role

@@ -331,7 +331,8 @@ pub(crate) fn supply_of(target: &Value) -> Option<Value> {
         | ValueView::RangeExclStart(..)
         | ValueView::RangeExclBoth(..)
         | ValueView::GenericRange { .. } => crate::runtime::utils::value_to_list(target),
-        _ => vec![target.clone()],
+        _ => crate::runtime::Interpreter::buf_as_byte_items(target)
+            .unwrap_or_else(|| vec![target.clone()]),
     };
     let mut attrs = std::collections::HashMap::new();
     attrs.insert("values".to_string(), Value::array(values));
