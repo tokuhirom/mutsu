@@ -477,7 +477,7 @@ impl Interpreter {
         }
         // Record the compunit the `gather` is written in: pulled later by a
         // caller of another unit, its body must still see what this one imports.
-        let list = LazyList {
+        let mut list = LazyList {
             fixtures: self.capture_fixtures(),
             // Where the body was written; every pull restores it
             // (`enter_gather_scope`, `enter_gather_defining_unit`).
@@ -528,6 +528,9 @@ impl Interpreter {
             exhausted: Default::default(),
             itemized: false,
         };
+        if mode == crate::opcode::GatherMode::EndlessLoop {
+            list.mark_lazy();
+        }
         let list = Value::lazy_list(crate::gc::Gc::new(list));
         let val = match mode {
             // A plain gather is a `Seq` whose body pulls from the
@@ -535,7 +538,7 @@ impl Interpreter {
             crate::opcode::GatherMode::Seq | crate::opcode::GatherMode::Loop => {
                 Value::seq_deferred(crate::value::SeqSource::Gather(list))
             }
-            crate::opcode::GatherMode::LazyLoop => list,
+            crate::opcode::GatherMode::EndlessLoop | crate::opcode::GatherMode::LazyLoop => list,
         };
         self.stack.push(val);
         Ok(())

@@ -220,7 +220,7 @@ impl LoopRun {
         self.counters[usize::from(l)] = counter;
         self.active = Some(l);
         self.guard
-            .get_or_insert_with(crate::runtime::loop_handler_depth::LoopHandlerGuard::new);
+            .get_or_insert_with(crate::runtime::loop_handler_depth::LoopHandlerGuard::any_label);
     }
 
     /// The innermost running loop ends; the one around it goes on.

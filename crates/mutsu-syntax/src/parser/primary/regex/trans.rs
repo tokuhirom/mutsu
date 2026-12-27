@@ -30,27 +30,76 @@ pub(super) fn process_trans_escapes(raw: &str) -> Result<String, PError> {
     Ok(result)
 }
 
-/// `tr/a-b/x-y/`: a character, a `-` and another one are Perl's range. A `-`
-/// that comes last, or after an escape or a range, is itself. `source` is the
-/// text from `raw` on.
+/// What comes before a position in one half of a `tr`.
+#[derive(Clone, Copy, PartialEq)]
+enum BeforeTrans {
+    /// Nothing, or a range.
+    Nothing,
+    Char,
+    /// The `..` of a range.
+    Dots,
+}
+
+/// Refuse a range that lacks an end (`tr/../x/`, `tr/a../x/`) and Perl's range
+/// `tr/a-b/x-y/`. A `-` that comes last or after a range is itself, and spaces
+/// do not count. `source` is the text from `raw` on.
 // Cost: O(n), n = length of the half.
-pub(super) fn refuse_hyphen_range(raw: &str, source: &str) -> Result<(), PError> {
+pub(super) fn check_ranges(raw: &str, source: &str) -> Result<(), PError> {
+    let mut before = BeforeTrans::Nothing;
     let mut rest = raw;
     while let Some(c) = rest.chars().next() {
-        rest = &rest[c.len_utf8()..];
-        let range_end = rest.strip_prefix("..").unwrap_or(rest);
-        if c == '\\' || range_end.len() < rest.len() {
-            let skipped = range_end.chars().next().map_or(0, char::len_utf8);
-            rest = &range_end[skipped..];
-        } else if let Some(range_end) = rest.strip_prefix('-')
-            && let Some(last) = range_end.chars().next()
+        let after = &rest[c.len_utf8()..];
+        if c.is_whitespace() {
+            rest = after;
+            continue;
+        }
+        if let Some(range_end) = rest.strip_prefix("..") {
+            let missing = if before != BeforeTrans::Char {
+                Some("start character on the left")
+            } else if matches!(range_end.trim_start(), end if end.is_empty() || end.starts_with(".."))
+            {
+                Some("stop character on the right")
+            } else {
+                None
+            };
+            if let Some(missing) = missing {
+                let at = &source[raw.len() - range_end.len()..];
+                return Err(PError::comp_adhoc_at(
+                    format!("Range missing {missing}"),
+                    at,
+                ));
+            }
+            before = BeforeTrans::Dots;
+            rest = range_end;
+            continue;
+        }
+        if c == '-'
+            && before != BeforeTrans::Nothing
+            && let Some(last) = after.trim_start().chars().next()
         {
+            let end = after.trim_start().len() - last.len_utf8();
             return Err(PError::obsolete_at(
                 "- as character range",
                 ".. (or \\- if you mean a literal hyphen)",
-                &source[raw.len() - range_end.len() + last.len_utf8()..],
+                &source[raw.len() - end..],
             ));
         }
+        rest = if c == '\\' {
+            match crate::parser::primary::string::process_escape_sequence(
+                rest,
+                &mut String::new(),
+                &[],
+            ) {
+                Ok(Some((remaining, _))) => remaining,
+                _ => &after[after.chars().next().map_or(0, char::len_utf8)..],
+            }
+        } else {
+            after
+        };
+        before = match before {
+            BeforeTrans::Dots => BeforeTrans::Nothing,
+            _ => BeforeTrans::Char,
+        };
     }
     Ok(())
 }

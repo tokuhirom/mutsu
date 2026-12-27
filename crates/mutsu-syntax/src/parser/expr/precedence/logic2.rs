@@ -69,6 +69,13 @@ pub fn not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
 /// tighter than item assignment (`=`) and the comma/list-infix operators. So
 /// `$n == 3 ff $n == 6` parses as `($n == 3) ff ($n == 6)`.
 pub fn flipflop_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
+    let (rest, expr) = flipflop_chain(input, mode)?;
+    let expr = super::operator_adverb::give_to_operator(input, rest, expr)?;
+    Ok((rest, expr))
+}
+
+// Cost: O(n), n = length of the expression.
+fn flipflop_chain(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
     let (mut rest, mut left) = conditional_operand(input, mode)?;
     let mut current_assoc_key: Option<String> = None;
     loop {

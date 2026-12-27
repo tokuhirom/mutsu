@@ -34,6 +34,7 @@ mod regex_left_call_graph;
 pub(crate) mod regex_held_rules;
 mod regex_lexical_ref;
 mod regex_param_defaults;
+pub(in crate::runtime) mod regex_rule_nameds;
 mod regex_lookbehind_flip;
 pub(crate) mod regex_token_closure;
 mod regex_lookbehind;

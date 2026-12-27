@@ -6,6 +6,7 @@
 //! dynamic constructs stay on the existing string-based execution path until
 //! their own tree nodes are implemented.
 
+pub(crate) mod boundary;
 mod char_class;
 mod enumeration;
 mod extension;

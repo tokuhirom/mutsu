@@ -123,24 +123,11 @@ impl Interpreter {
         limit: usize,
         out: &mut PullOut,
     ) -> Result<(), RuntimeError> {
-        // `Seq.from-loop(&body, :label(...))` with no condition/step
-        // (`dispatch_seq_from_loop`'s lazy-infinite branch,
-        // `runtime/methods_seq_dispatch.rs`) wraps its body callable in a
-        // synthetic `FromLoopIterator` instance instead of a real `Iterator`
-        // role — it has no `pull-one` method to call (there is no class body
-        // for it), so a genuine consuming touch (`.sink`, `.List`, ...) must
-        // drive it the same way the EAGER `Seq.from-loop` loop does, not via
-        // the generic `.pull-one` protocol (surfaced by
-        // `roast/S04-statements/label.t`'s "nested loop with labeled last
-        // (4)": sinking `L7: Seq.from-loop({ loop { last L7 } }, :label(L7))`
-        // threw "No such method 'pull-one'" instead of running the body once
-        // and stopping on the labeled `last`).
+        // `Seq.from-loop`'s internal iterator has no `pull-one` method.
         if let ValueView::Instance { class_name, .. } = iterator.view()
             && class_name == crate::sym!("FromLoopIterator")
         {
-            let items = self.pull_from_loop_iterator_to_vec(iterator, limit)?;
-            out.produced.extend(items);
-            return Ok(());
+            return self.pull_from_loop_iterator(iterator, limit, &mut out.produced);
         }
         // A lazy `Str.comb(Regex)` (#9929): resume the regex scan.
         if crate::runtime::comb_regex_lazy::is_regex_comb_iterator(iterator) {
@@ -200,79 +187,6 @@ impl Interpreter {
             pulled += 1;
         }
         Ok(())
-    }
-
-    /// Drive a `FromLoopIterator` instance (see `pull_iterator_prefix_into`'s doc
-    /// comment) by repeatedly invoking its stored `from_loop_body` callable,
-    /// mirroring `dispatch_seq_from_loop`'s own eager loop (redo/next/last
-    /// with label matching) — this IS the deferred half of that same loop,
-    /// just run later, on first consumption, instead of at construction.
-    /// Genuinely unbounded if the body never raises a (label-matching)
-    /// `last` — same as raku: `.sink`ing an infinite `Seq.from-loop` that
-    /// never stops itself hangs there too.
-    // Cost: O(limit) body calls (unbounded when `limit` is `usize::MAX` and
-    // the body never raises `last`).
-    pub(crate) fn pull_from_loop_iterator_to_vec(
-        &mut self,
-        iterator: &Value,
-        limit: usize,
-    ) -> Result<Vec<Value>, RuntimeError> {
-        let ValueView::Instance { attributes, .. } = iterator.view() else {
-            return Ok(Vec::new());
-        };
-        let attrs = attributes.as_map();
-        let Some(body_callable) = attrs.get("from_loop_body").cloned() else {
-            return Ok(Vec::new());
-        };
-        // An iterator that ended (its body answered `IterationEnd` or raised
-        // `last`) stays ended.
-        if attrs.get("from_loop_done").is_some_and(Value::truthy) {
-            return Ok(Vec::new());
-        }
-        let label = match attrs.get("from_loop_label").map(Value::view) {
-            Some(ValueView::Str(s)) => Some(s.to_string()),
-            _ => None,
-        };
-        let label_matches = |error_label: &Option<String>| {
-            error_label.as_deref() == label.as_deref() || error_label.is_none()
-        };
-        // Same purpose as `dispatch_seq_from_loop`'s own guard: a loop-control
-        // signal raised inside `body_callable` needs somewhere to go instead
-        // of surfacing as a bare `X::ControlFlow`.
-        let _loop_handler = crate::runtime::loop_handler_depth::LoopHandlerGuard::new();
-        let mut items = Vec::new();
-        let mut done = false;
-        'from_loop: while items.len() < limit {
-            'body_redo: loop {
-                match self.call_sub_value(body_callable.clone(), vec![]) {
-                    // A body that answers `IterationEnd` ends the iterator, as
-                    // `pull-one` of any iterator does.
-                    Ok(value) if value.is_iteration_end() => {
-                        done = true;
-                        break 'from_loop;
-                    }
-                    Ok(value) => {
-                        if !value.is_nil() {
-                            items.push(value);
-                        }
-                        break 'body_redo;
-                    }
-                    Err(e) if e.is_redo() && label_matches(&e.label) => continue 'body_redo,
-                    Err(e) if e.is_next() && label_matches(&e.label) => break 'body_redo,
-                    Err(e) if e.is_last() && label_matches(&e.label) => {
-                        done = true;
-                        break 'from_loop;
-                    }
-                    Err(e) => return Err(e),
-                }
-            }
-        }
-        if done {
-            // The read guard on the attributes must be gone before the write.
-            drop(attrs);
-            attributes.insert("from_loop_done", Value::TRUE);
-        }
-        Ok(items)
     }
 
     /// Read every remaining line/word from a file handle (formerly

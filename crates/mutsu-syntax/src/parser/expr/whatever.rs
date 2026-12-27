@@ -262,6 +262,13 @@ pub fn contains_whatever(expr: &Expr) -> bool {
         // rebuilds its execution expansion from this RHS.
         // A thunky operator (`//=`) is no operand's priming scope: its RHS is
         // a scope of its own, as in `$a // *`.
+        //
+        // `* R= $x` is an ordinary infix: either operand primes it.
+        Expr::CompoundAssign {
+            target, op, rhs, ..
+        } if crate::rakuast::compound::expansion::reversed_assign_base(op).is_some() => {
+            contains_whatever(target) || contains_whatever(rhs)
+        }
         Expr::CompoundAssign {
             target, op, rhs, ..
         } => {
