@@ -185,10 +185,7 @@ ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) =
                             .iter()
                             .any(|v| !matches!(v.view(), ValueView::Array(..) | ValueView::Nil))
                     {
-                        return Err(RuntimeError::new(format!(
-                            "X::Assignment::ToShaped: Assignment to array with shape {} must provide structured data",
-                            dims.iter().map(|d| d.to_string()).collect::<Vec<_>>().join(" ")
-                        )));
+                        return Err(RuntimeError::assignment_to_shaped(&dims));
                     }
                     if data_items.len() > dim_size {
                         return Err(RuntimeError::new(format!(

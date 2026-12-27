@@ -1422,6 +1422,9 @@ impl StaticArgTypes {
 pub enum ThroughSource {
     /// `[targets, result] → [result]`: a hyper operator.
     Hyper,
+    /// `[targets, result] → [value]`: a hyper method assignment (`$a».=m`),
+    /// whose value is what the targets hold then. Holds the method's name.
+    HyperMethod(Symbol),
     /// `[targets, result, right] → [slots]`: a compound hyper operator whose
     /// right side sets the length (`«+=«`) and may cycle the targets, each
     /// step applying the operator to the updated slot.

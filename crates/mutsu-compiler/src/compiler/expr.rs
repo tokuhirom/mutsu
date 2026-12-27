@@ -1118,6 +1118,10 @@ impl Compiler {
             // `TopicDotAssign` (assigns `$_` bypassing the whole-container
             // read-only mark and writes through to a container topic source).
             Expr::TopicDotAssign(call) => {
+                if matches!(call.as_ref(), Expr::HyperMethodCall { .. }) {
+                    self.compile_hyper_method_assign(&Expr::Var("_".to_string()), call);
+                    return;
+                }
                 self.compile_expr(call);
                 let name_idx = self.code.add_constant(Value::str("_".to_string()));
                 self.code.emit(OpCode::TopicDotAssign(name_idx));
@@ -2088,6 +2092,17 @@ impl Compiler {
                 if (op == ".=" && self.compile_pseudo_stash_method_assign(target, rhs))
                     || self.compile_pseudo_stash_logical_assign(target, op, rhs)
                 {
+                    return;
+                }
+                if op == ".="
+                    && matches!(
+                        target.as_ref(),
+                        Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_)
+                    )
+                    && let Expr::AssignExpr { expr: call, .. } = expanded.as_ref()
+                    && matches!(call.as_ref(), Expr::HyperMethodCall { .. })
+                {
+                    self.compile_hyper_method_assign(target, call);
                     return;
                 }
                 // `$.attr OP= v` is a read-modify-write through the public

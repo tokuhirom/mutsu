@@ -6,14 +6,12 @@ use crate::opcode::ThroughSource;
 use crate::symbol::Symbol;
 
 impl Compiler {
-    /// Whether a hyper assignment stores its result into the variable `left`
-    /// names, or into a slice of one that may hold no element containers to
-    /// store through: an undefined scalar the store makes a hash
-    /// (`my $h; $h<a b> »=» 7`), or a `SetHash`.
+    /// Whether a hyper assignment stores its result into a slice of a variable
+    /// that may hold no element containers to store through: an undefined
+    /// scalar the store makes a hash (`my $h; $h<a b> »=» 7`), or a `SetHash`.
     // Cost: O(1).
     pub(super) fn is_named_assign_target(left: &Expr) -> bool {
         match left {
-            Expr::ArrayVar(_) | Expr::HashVar(_) | Expr::Var(_) => true,
             Expr::Index {
                 target,
                 index,
@@ -138,6 +136,29 @@ impl Compiler {
             literal_native_args: 0,
             static_arg_types: crate::opcode::StaticArgTypes::NONE,
         });
+    }
+
+    /// `target».=method`: each element is assigned its own result, in its own
+    /// container, so every holder of `$a`'s array sees `$a».=succ`. `call` is
+    /// the hyper method call on `target`.
+    // Cost: O(n), n = size of `call`.
+    pub(super) fn compile_hyper_method_assign(&mut self, target: &Expr, call: &Expr) {
+        if let Expr::Var(name) = target
+            && name != "_"
+            && Self::is_plain_lexical_name(name)
+        {
+            let name_idx = self.variable_name_constant(name);
+            self.code.emit(OpCode::CheckReadOnlyModify(name_idx));
+        }
+        self.compile_assign_targets(target, true);
+        self.compile_expr(call);
+        let Expr::HyperMethodCall { name, .. } = call else {
+            return;
+        };
+        self.code
+            .emit(OpCode::AssignThroughTargets(ThroughSource::HyperMethod(
+                *name,
+            )));
     }
 
     /// `LEFT »OP=» RIGHT` through the containers of `left`; `base_op` is the
