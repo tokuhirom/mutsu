@@ -984,6 +984,7 @@ mod vm_spec_stack;
 mod vm_spec_str_cmp;
 mod vm_spec_sub;
 mod vm_spec_sub_call;
+mod vm_spec_sub_default;
 mod vm_spec_sub_enter;
 mod vm_spec_sub_import;
 mod vm_spec_sub_named;
