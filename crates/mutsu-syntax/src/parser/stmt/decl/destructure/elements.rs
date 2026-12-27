@@ -128,6 +128,7 @@ pub(super) fn collect_nested_group_vars<'a>(
         if r.starts_with(')') {
             break;
         }
+        crate::parser::stmt::sub_param::refuse_type(r)?;
         leave_type_capture(r)?;
         if r.starts_with('(') {
             let (rest, group) = collect_nested_group_vars(r, vars, scope, depth + 1)?;

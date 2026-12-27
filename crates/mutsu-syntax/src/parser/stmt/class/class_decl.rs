@@ -6,7 +6,7 @@ use crate::ast::{Expr, Stmt};
 use crate::symbol::Symbol;
 
 use crate::parser::expr::expression;
-use crate::parser::helpers::{parse_trait_angle_arg, skip_balanced_parens, ws, ws1};
+use crate::parser::helpers::{parse_trait_angle_arg, ws, ws1};
 use crate::parser::parse_result::{PError, PResult, opt_char, take_while1};
 use crate::parser::stmt::sub::parse_indirect_decl_name;
 use crate::parser::stmt::{keyword, package_body_block, qualified_ident};
@@ -696,64 +696,6 @@ pub fn anon_class_decl(input: &str) -> PResult<'_, Stmt> {
 }
 
 /// Parse the body of a class declaration (after `class` keyword and whitespace).
-/// The name in `is repr('CUnion')` or `is repr<CUnion>`, `input` following the
-/// trait's name.
-// Cost: O(n), n = length of the argument.
-pub(in crate::parser) fn repr_name(input: &str) -> PResult<'_, Option<String>> {
-    if input.starts_with('<') {
-        let (rest, name) = parse_trait_angle_arg(input)?;
-        return Ok((ws(rest)?.0, Some(name)));
-    }
-    if !input.starts_with('(') {
-        return Err(crate::parser::parse_result::PError::comp_adhoc_at(
-            "is repr(...) trait needs a parameter".to_string(),
-            input,
-        ));
-    }
-    if let Some(computed) = computed_repr(input)? {
-        return Ok(computed);
-    }
-    let name = input.strip_prefix('(').map(|inner| {
-        let end = inner.find(')').unwrap_or(inner.len());
-        let name = inner[..end].trim().trim_matches('\'').trim_matches('"');
-        name.to_string()
-    });
-    Ok((ws(skip_balanced_parens(input))?.0, name))
-}
-
-/// [`repr_name`] of an argument in parentheses that is no plain string:
-/// Rakudo runs it as it compiles the declaration. `None` when its value is not
-/// known now, or when the argument is a variable, which is refused.
-// Cost: O(n) besides the run, n = length of the argument.
-fn computed_repr(input: &str) -> Result<Option<(&str, Option<String>)>, PError> {
-    use crate::parser::stmt::decl::default_trait::value_at_parse;
-    use crate::parser::stmt::decl::has_decl::constant_string;
-
-    let argument = ws(&input[1..])?.0;
-    if argument.starts_with(['$', ')']) {
-        return Ok(None);
-    }
-    let Ok((after, value)) = crate::parser::expr::expression(argument) else {
-        return Ok(None);
-    };
-    if matches!(value, Expr::Literal(_)) && constant_string(&value).is_some() {
-        return Ok(None);
-    }
-    let target = crate::compile_time_loader::TraitTarget::Variable;
-    let value = value_at_parse(argument, after, value, target)?;
-    let Some(rest) = ws(after)?.0.strip_prefix(')') else {
-        return Ok(None);
-    };
-    let Some(name) = constant_string(&value) else {
-        return Ok(None);
-    };
-    if crate::ast::repr_name::known_repr(&name).is_none() {
-        let message = format!("Lookup by name of unknown REPR: {name}");
-        return Err(PError::comp_adhoc_at(message, input));
-    }
-    Ok(Some((ws(rest)?.0, Some(name))))
-}
-
 /// Refuses the argument `written` of a class's `is repr`: a literal that names
 /// no representation, or a variable, whose value the compiler does not know.
 // Cost: O(n), n = length of the argument.

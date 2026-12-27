@@ -91,7 +91,7 @@ pub fn parse_return_type_annotation(input: &str) -> PResult<'_, String> {
         let (_, annotation) = parse_return_type_annotation(annotation)?;
         return Ok((behind, annotation));
     }
-    super::super::sub_param::refuse_unknown_pseudo_type(rest)?;
+    super::super::sub_param::refuse_type(rest)?;
     // `--> "\d"`: a string value with a mistake in it.
     if rest.starts_with('"')
         && let Err(error) = crate::parser::primary::string::double_quoted_string(rest)

@@ -16,6 +16,7 @@ mod package_syntax;
 mod package_traits;
 mod package_unit_meta;
 mod proto_decl;
+mod repr_argument;
 pub(in crate::parser) mod role_decl;
 pub mod rule_ws;
 mod rule_ws_quantified;
@@ -42,13 +43,13 @@ pub use token_body::{
 };
 
 // Shared declarator helpers used across submodules.
-pub(in crate::parser) use class_decl::repr_name;
 pub use class_decl::{
     circumfix_argument, note_is, note_parent, parse_bracket_arg_exprs, parse_declarator_traits,
     parse_optional_bracket_suffix, reject_trailing_postfix, trait_argument,
 };
 pub use export_scan::{extract_exported_subs, find_export_name_clash};
 pub use package_decl::{check_pseudo_package_in_decl, export_name_clash_error};
+pub(in crate::parser) use repr_argument::repr_name;
 
 // Public entry points — preserve each function's original visibility.
 pub use class_decl::declare_term_decl;

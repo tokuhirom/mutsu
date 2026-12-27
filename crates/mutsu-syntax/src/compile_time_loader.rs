@@ -127,8 +127,8 @@ pub enum BeginOutcome {
 pub enum TraitTarget {
     /// A variable: the exception itself leaves the compile.
     Variable,
-    /// The attribute with this spelling (`$.x`): the exception does `X::Comp`
-    /// and points at the name.
+    /// The attribute or routine with this spelling (`$.x`): the exception does
+    /// `X::Comp` and points at the name.
     Attribute(String),
 }
 

@@ -19,6 +19,7 @@ mod helpers;
 mod method_decl;
 mod obsolete_marker;
 mod param_inner;
+mod type_arguments;
 mod type_constraint;
 pub(in crate::parser) mod where_constraint;
 
@@ -43,8 +44,8 @@ pub(super) use param_inner::parse_single_param;
 pub(in crate::parser) use param_inner::refuse_native_hash_param;
 pub(super) use param_inner::reserved_shape;
 pub use param_inner::{param_spans, refuse_non_scalar_rw, reject_shape_in_parens};
+pub(in crate::parser::stmt) use type_arguments::refuse_type;
 pub(in crate::parser) use type_constraint::check_invalid_type_smiley;
-pub(super) use type_constraint::refuse_unknown_pseudo_type;
 pub(super) use type_constraint::smiley_after_type_arguments;
 pub(super) use type_constraint::{
     parse_implicit_invocant_marker, parse_of_type_constraint_chain, parse_type_constraint_expr,

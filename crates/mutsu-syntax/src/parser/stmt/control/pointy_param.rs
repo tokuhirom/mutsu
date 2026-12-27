@@ -126,6 +126,7 @@ fn parse_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
         return Ok((r, p));
     }
 
+    crate::parser::stmt::sub_param::refuse_type(input)?;
     // Optional type constraint before the variable
     // Use parse_type_constraint_expr to handle coercion types (e.g., Numeric(Cool)),
     // qualified names (Int::Odd), definedness markers (:D/:U), etc.

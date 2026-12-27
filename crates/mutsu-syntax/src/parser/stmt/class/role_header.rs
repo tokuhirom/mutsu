@@ -115,7 +115,7 @@ pub(super) fn parse<'a>(declared: &str, mut rest: &'a str) -> PResult<'a, Header
             } else if matches!(trait_name.as_str(), "repr" | "DEPRECATED") {
                 // Neither is dispatched to a user's `trait_mod:<is>`.
                 if trait_name == "repr" {
-                    repr = super::class_decl::repr_name(r)?.1;
+                    repr = super::repr_argument::repr_name(r)?.1;
                 }
                 let r = if r.starts_with('<') {
                     parse_trait_angle_arg(r)?.0
