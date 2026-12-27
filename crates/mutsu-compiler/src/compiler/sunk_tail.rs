@@ -219,10 +219,30 @@ fn one_of_may_user_sink(a: &Expr, b: &Expr) -> bool {
 
 /// Whether `expr` is a `COND ?? A !! B` whose value rakudo drops without
 /// sinking it: one it cannot decide at compile time, written without
-/// parentheses (measured on rakudo 2026.11).
-// Cost: O(1).
+/// parentheses (measured on rakudo 2026.11). A choice between `nqp::while`
+/// loops is one in sink context: such a loop runs where it stands.
+// Cost: O(n), n = nesting depth of the choices in `expr`.
 pub(super) fn is_unsunk_choice(expr: &Expr) -> bool {
     matches!(expr, Expr::Ternary { cond, .. } if !matches!(cond.as_ref(), Expr::Literal(_)))
+        && !may_answer_nqp_loop(expr)
+}
+
+/// Whether the value of `expr` may be that of an nqp loop.
+// Cost: O(n), n = nesting depth of the choices in `expr`.
+// ast-walkers: allow -- a spine: follows the expression that makes the value
+fn may_answer_nqp_loop(expr: &Expr) -> bool {
+    match expr {
+        Expr::Grouped(inner) => may_answer_nqp_loop(inner),
+        Expr::Ternary {
+            then_expr,
+            else_expr,
+            ..
+        } => may_answer_nqp_loop(then_expr) || may_answer_nqp_loop(else_expr),
+        Expr::Call { name, args, .. } if crate::sym_in!(*name, "nqp::if" | "nqp::unless") => {
+            args.iter().skip(1).any(may_answer_nqp_loop)
+        }
+        _ => Compiler::is_nqp_loop_call(expr),
+    }
 }
 
 impl Compiler {
