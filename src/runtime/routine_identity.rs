@@ -237,11 +237,7 @@ impl Interpreter {
         {
             return None;
         }
-        let def = if crate::qualified::is_qualified_str(name) {
-            self.types.routines().function_def(Symbol::intern(name))
-        } else {
-            self.resolve_function(name)
-        }?;
+        let def = self.resolve_function(name)?;
         self.call_me_view_of_def(&def)
     }
 

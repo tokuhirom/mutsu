@@ -367,9 +367,10 @@ impl Interpreter {
             // built-in role (Real, Numeric, Positional, Iterable, ...) — raises
             // X::Composition::NotComposable.
             if does_parents.contains(parent)
-                && !self.types.registry().roles.contains_key(resolved_parent)
                 && BUILTIN_TYPES.contains(&resolved_parent)
-                && is_non_composable_builtin(resolved_parent)
+                && (self.types.names_a_class(resolved_parent)
+                    || (is_non_composable_builtin(resolved_parent)
+                        && !self.types.registry().roles.contains_key(resolved_parent)))
             {
                 return Err(not_composable_error(resolved_parent, &name));
             }

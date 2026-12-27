@@ -492,6 +492,8 @@ pub(crate) enum UndeclaredType {
     Return(String),
     /// The parent `parent` of the class or role `child`, `class A is Foo { }`.
     Parent { child: String, parent: String },
+    /// A class where a role belongs, `composer` of `class target does List { }`.
+    NotComposable { composer: String, target: String },
     /// A type that takes no parameters and is given some, `List[Int]`
     /// (#23396).
     NotParametric(String),
@@ -545,6 +547,9 @@ pub(super) struct TypeArgs<'a> {
     class_traits: Option<HashSet<String>>,
     /// The classes and roles the walk is in, innermost last.
     enclosing: Vec<Symbol>,
+    /// The classes a role met so far `hides`: it names each after `does` as
+    /// well, though they are no roles.
+    hidden_by_roles: HashSet<String>,
     captures: Captures,
     pub(super) found: Option<UndeclaredTypeUse>,
     /// The line of the statement being walked.
@@ -626,6 +631,7 @@ impl<'a> TypeArgs<'a> {
             plain_aliases: std::collections::HashMap::new(),
             class_traits: None,
             enclosing: Vec::new(),
+            hidden_by_roles: HashSet::new(),
             captures: Captures::default(),
             found: None,
             line: 1,
@@ -918,6 +924,33 @@ impl<'a> TypeArgs<'a> {
         }
     }
 
+    /// Judges `role`, which `target` does: a class is no role.
+    // Cost: O(n) plus a few set and registry probes, n = the length of `role`.
+    fn check_role(&mut self, target: Symbol, role: &str) {
+        if !self.judge_declarations {
+            return;
+        }
+        let Some(base) = super::undeclared_decl_type::nominal_name(role) else {
+            return;
+        };
+        let own = |names: &HashSet<String>| names.contains(base);
+        let is_class = if own(&self.visible) {
+            own(&self.plain_classes)
+        } else {
+            !own(&self.pending)
+                && !own(&self.reached)
+                && !own(&self.packages)
+                && !self.captures.contains(base)
+                && self.interp.types.names_a_class(base)
+        };
+        if is_class {
+            self.report(UndeclaredType::NotComposable {
+                composer: base.to_string(),
+                target: crate::value::user_facing_type_name(target.as_str()).into_owned(),
+            });
+        }
+    }
+
     /// Judges `parent`, which `child` inherits from (`is Foo`).
     // Cost: O(n) plus the probes of `is_known`, n = the length of `parent`.
     fn check_parent(&mut self, child: Symbol, parent: &str) {
@@ -1056,6 +1089,9 @@ impl<'a> TypeArgs<'a> {
                 is_lexical,
                 ..
             } => {
+                for role in does_parents {
+                    self.check_role(*name, role);
+                }
                 self.check_composed(does_parents.iter().chain(hidden_parents), body);
                 for parent in parents {
                     if does_parents.contains(parent)
@@ -1111,6 +1147,11 @@ impl<'a> TypeArgs<'a> {
                     self.check_declared(hidden, UndeclaredType::OfTrait);
                 } else if !name.as_str().starts_with("__mutsu_") {
                     if !*from_is {
+                        if let Some(target) = self.enclosing.last()
+                            && !self.hidden_by_roles.contains(name.as_str())
+                        {
+                            self.check_role(*target, name.as_str());
+                        }
                         self.check_declared(name.as_str(), UndeclaredType::OfTrait);
                     } else if let Some(child) = self.enclosing.last() {
                         self.check_parent(*child, name.as_str());
@@ -1210,6 +1251,14 @@ impl<'ast> Visit<'ast> for TypeArgs<'_> {
             _ => None,
         };
         self.enclosing.extend(entered);
+        if let Stmt::RoleDecl { body, .. } = stmt {
+            let prefix = crate::meta_ns::MetaNs::RoleHides.prefix();
+            let hidden = body.iter().filter_map(|stmt| match stmt {
+                Stmt::DoesDecl { name, .. } => name.as_str().strip_prefix(prefix),
+                _ => None,
+            });
+            self.hidden_by_roles.extend(hidden.map(str::to_string));
+        }
         let added = signature_captures(stmt_signatures(stmt));
         Captures::scoped(
             self,

@@ -380,8 +380,39 @@ impl Interpreter {
             }
         }
         let result = result?;
+        if crate::value::failure_class::any_new_failure() {
+            self.stamp_new_failures();
+        }
         self.push_trir_result(result, call.result);
         Ok(Some(()))
+    }
+
+    /// Answer a `MethodGen` site whose call is a pure 0-argument method of the
+    /// inert scalar on top of the stack, replacing it by the result. `false`
+    /// leaves the stack as it was.
+    // Cost: as `trir_scalar_row_lane`.
+    #[inline]
+    pub(super) fn trir_scalar_method(&mut self, chunk: &TrChunk, site: u32) -> bool {
+        let m = &chunk.methods[site as usize];
+        if m.arity != 0 {
+            return false;
+        }
+        let Some(target) = self.trir.os.pop() else {
+            return false;
+        };
+        let answer = self.trir_scalar_row_lane(
+            &chunk.method_sites,
+            chunk.methods.len(),
+            site as usize,
+            &target,
+            m.name,
+        );
+        let answered = matches!(answer, Some(Ok(_)));
+        self.trir.os.push(match answer {
+            Some(Ok(value)) => Self::hllize_value(value),
+            _ => target,
+        });
+        answered
     }
 
     /// Execute a `MethodGen` site: pop the arguments and the receiver, and

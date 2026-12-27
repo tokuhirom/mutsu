@@ -570,6 +570,15 @@ impl Interpreter {
                 }
                 Ok(opened)
             }
+            // `Any.ACCEPTS`: a handle matches itself alone.
+            "IO::Handle" | "IO::Special" | "IO::Pipe"
+                if method == "ACCEPTS" && args.len() == 1 =>
+            {
+                let handle = Value::make_instance(Symbol::intern(class_name), attributes.clone());
+                Ok(Value::truth(crate::value::identity::values_identical(
+                    &handle, &args[0],
+                )))
+            }
             "IO::Handle" => self.native_io_handle(attributes, method, args),
             "IO::CatHandle" => {
                 // All IO::CatHandle methods mutate read state; the immutable entry

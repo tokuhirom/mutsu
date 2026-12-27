@@ -103,8 +103,17 @@ pub(crate) fn is_cclass(cclass: i64, ch: char) -> bool {
     if cclass == ANY {
         return true;
     }
-    cclass & cclass_bits(ch) != 0
+    let bits = match ASCII_BITS.get(ch as usize) {
+        Some(bits) => *bits,
+        None => cclass_bits(ch),
+    };
+    cclass & bits != 0
 }
+
+/// [`cclass_bits`] of every ASCII character: the scans of `nqp::findcclass`
+/// ask it of each character they pass.
+static ASCII_BITS: std::sync::LazyLock<[i64; 128]> =
+    std::sync::LazyLock::new(|| std::array::from_fn(|code| cclass_bits(code as u8 as char)));
 
 /// `\w`: `CCLASS_WORD` (letters, decimal digits, `_`).
 // Cost: O(1).
