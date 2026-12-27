@@ -179,6 +179,9 @@ role GLOBAL::NumericEnumeration {
 role GLOBAL::StringyEnumeration {
     multi method Str(::?CLASS:D:) { self.value }
 }
+role GLOBAL::NumericStringyEnumeration {
+    multi method Str(::?CLASS:D:) { self.key }
+}
 "#;
 
 /// `trait_mod:<does>` — CORE.setting's callable form of the `does` mixin
@@ -717,6 +720,8 @@ impl Interpreter {
         // `-c` and `--doc` run no END phaser: the unit's mainline never runs.
         // The walk also installs the package symbol of each `our`, which is the
         // compile's work and happens there too.
+        // What an `END my $a = 5` declares is the unit's (#24959).
+        crate::ast::statement_phasers::lift(&mut stmts);
         if compile_only || matches!(run, UnitRun::Doc(_)) {
             self.preinstall_unit_our_symbols(&stmts);
         } else {
@@ -893,7 +898,10 @@ impl Interpreter {
         let (static_refuted, deferred_refutation) =
             super::static_refute_check::defer_past_check_phase(static_refuted, prologue_len, &body_main);
         let checked = undeclared_types
-            .and_then(|()| match self.check_undeclared_symbols_with_guards(&body_main) {
+            .and_then(|()| match self
+                .check_undeclared_symbols_with_guards(&body_main)
+                .map_err(|err| super::type_name_place::infix_behind_undeclared(err, &preprocessed))
+            {
                 // rakudo stops at an undeclared variable while it parses, and
                 // lists the undeclared routines after that.
                 // A value the compile needs at once is missed before them.

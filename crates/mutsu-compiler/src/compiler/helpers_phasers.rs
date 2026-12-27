@@ -254,6 +254,7 @@ impl Compiler {
         if bodies.is_empty() {
             return;
         }
+        self.declare_ahead_of_first(stmts);
         let first_idx = per_clone.then(|| self.code.emit(OpCode::FirstPhaser { body_end: 0 }));
         for body in bodies {
             self.compile_block_inline(body);
@@ -264,33 +265,35 @@ impl Compiler {
         }
     }
 
-    /// `stmt`, a `my` declaration, without its initializer.
-    // Cost: O(n), n = size of the declaration.
-    fn uninitialized_decl(stmt: &Stmt) -> Option<Stmt> {
-        let mut decl = stmt.clone();
-        let Stmt::VarDecl {
-            name,
-            expr,
-            is_state: false,
-            is_our: false,
-            has_initializer,
-            constant: None,
-            bind: None,
-            where_constraint: None,
-            ..
-        } = &mut decl
-        else {
-            return None;
-        };
-        *has_initializer = false;
-        *expr = if name.starts_with('%') {
-            Expr::Hash(Vec::new(), crate::ast::HashSpelling::Composer)
-        } else if name.starts_with('@') {
-            Expr::Literal(crate::ast::Literal::empty_array())
-        } else {
-            Expr::Literal(crate::ast::Literal::NIL)
-        };
-        Some(decl)
+    /// Compile the plain declarations of a body (`my $x;`) ahead of its `FIRST`
+    /// phasers, which may assign them. The declaration does nothing where it
+    /// is written, as in Raku.
+    // Cost: O(n), n = the statements of the body.
+    fn declare_ahead_of_first(&mut self, stmts: &[Stmt]) {
+        if !stmts.iter().any(Self::is_enter_hoistable_decl) {
+            return;
+        }
+        // The types those declarations name exist from compile time on.
+        self.emit_enter_type_shells(stmts);
+        for stmt in stmts.iter().filter(|s| Self::is_enter_hoistable_decl(s)) {
+            if let Stmt::VarDecl { name, marks, .. } = stmt
+                && marks.declared_at.is_some()
+            {
+                self.compile_stmt(stmt);
+                self.declared_ahead
+                    .push((name.clone(), marks.declared_at.at));
+            }
+        }
+    }
+
+    /// Whether `stmt` is a declaration [`Self::declare_ahead_of_first`] made.
+    // Cost: O(d), d = the declarations it made in this body.
+    pub(super) fn is_declared_ahead(&self, stmt: &Stmt) -> bool {
+        !self.declared_ahead.is_empty()
+            && matches!(stmt, Stmt::VarDecl { name, marks, has_initializer: false, .. }
+            if self.declared_ahead.iter().any(|(own, at)| {
+                *at == marks.declared_at.at && own == name
+            }))
     }
 
     fn loop_phaser_body(body: &[Stmt], bare: bool) -> Stmt {
@@ -349,25 +352,24 @@ impl Compiler {
         let mut pre_ph = Vec::new();
         let mut post_ph = Vec::new();
         let mut body_main = Vec::new();
-        // A plain `my $x;` of the body comes into existence before the ENTER
-        // phasers run, so a phaser may assign it (`is_enter_hoistable_decl`).
-        let body_has_enter = body.iter().any(|s| {
+        // A plain `my $x;` of the body comes into existence before the FIRST
+        // and ENTER phasers run, so a phaser may assign it (`is_enter_hoistable_decl`).
+        let body_has_entry = body.iter().any(|s| {
             matches!(
                 s,
                 Stmt::Phaser {
-                    kind: PhaserKind::Enter,
+                    kind: PhaserKind::Enter | PhaserKind::First,
                     ..
                 }
             )
         });
         let mut hoisted_decls = Vec::new();
         // The types those declarations name exist from compile time on.
-        if body_has_enter {
+        if body_has_entry {
             hoisted_decls.extend(Self::enter_type_shells(body));
         }
-        let mut phaser_decls = Vec::new();
         for stmt in body {
-            if body_has_enter && Self::is_enter_hoistable_decl(stmt) {
+            if body_has_entry && Self::is_enter_hoistable_decl(stmt) {
                 hoisted_decls.push(stmt.clone());
                 continue;
             }
@@ -379,41 +381,6 @@ impl Compiler {
                 ..
             } = stmt
             {
-                if *bare
-                    && matches!(
-                        kind,
-                        PhaserKind::First
-                            | PhaserKind::Next
-                            | PhaserKind::Last
-                            | PhaserKind::Leave
-                            | PhaserKind::Keep
-                            | PhaserKind::Undo
-                    )
-                {
-                    phaser_decls.extend(body.iter().filter_map(Self::uninitialized_decl));
-                }
-                if *bare
-                    && matches!(kind, PhaserKind::First)
-                    && let [
-                        decl @ Stmt::VarDecl {
-                            name,
-                            expr,
-                            has_initializer: true,
-                            ..
-                        },
-                    ] = body.as_slice()
-                    && Self::uninitialized_decl(decl).is_some()
-                {
-                    // The declaration is the loop body's; FIRST runs in a
-                    // branch, whose own declaration would end with it.
-                    first_ph.push(Stmt::Assign {
-                        name: name.clone(),
-                        expr: expr.clone(),
-                        op: AssignOp::Assign,
-                        target_is_sigilless: false,
-                    });
-                    continue;
-                }
                 match kind {
                     PhaserKind::Enter => {
                         let at = Self::phaser_block_start(spans.as_deref());
@@ -439,7 +406,6 @@ impl Compiler {
             }
         }
 
-        enter_ph.splice(0..0, hoisted_decls);
         let mut first_expr_vars: Vec<String> = Vec::new();
         for (var_name, phaser_body) in first_exprs {
             first_expr_vars.push(var_name.clone());
@@ -624,9 +590,7 @@ impl Compiler {
             });
         }
 
-        // A phaser written without a block declares its `my` variable in the
-        // loop body: fresh, and unset until the phaser runs.
-        let mut loop_body = phaser_decls;
+        let mut loop_body = hoisted_decls;
         loop_body.push(Stmt::Assign {
             name: ran_var.clone(),
             expr: Expr::Literal(crate::ast::Literal::TRUE),

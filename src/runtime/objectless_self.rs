@@ -25,6 +25,7 @@ impl<'ast> Visit<'ast> for ObjectlessSelf {
         }
         match stmt {
             Stmt::SetLine(line, _) => self.line = *line,
+            _ if crate::ast::method_sub_form::is_sub_form(stmt) => return,
             Stmt::MethodDecl { .. }
             | Stmt::TokenDecl { .. }
             | Stmt::RuleDecl { .. }

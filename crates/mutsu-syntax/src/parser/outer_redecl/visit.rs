@@ -8,7 +8,7 @@ use super::redeclared::RoutineKind;
 use super::{
     Ctx, Scope, ScopeKind, decl_key, dynamic_key, param_keys, ref_key, walk_list, walk_var_decl,
 };
-use crate::ast::parsed::{ParsedBlock, ParsedExpr};
+use crate::ast::parsed::{ParsedBlock, ParsedExpr, ParsedStmt};
 use crate::ast::var_marks::Redeclares;
 use crate::ast::{
     AssignOp, Expr, ParamDef, PhaserKind, ReadonlyKind, RoutineDeclarator, Stmt, SubScope,
@@ -423,6 +423,20 @@ impl VisitMut for Ctx {
                         *default = copy;
                     }
                 }
+            }
+            // What a phaser without a block declares is the scope's around it.
+            Stmt::Phaser {
+                kind: PhaserKind::First | PhaserKind::Post,
+                bare: true,
+                body,
+                ..
+            } if body.first().is_some_and(|stmt| match stmt {
+                Stmt::VarDecl { .. } | Stmt::SubDecl { .. } | Stmt::DestructureGroup(_) => true,
+                Stmt::Ast(node) => matches!(node.as_ref(), ParsedStmt::SignatureDecl(_)),
+                _ => false,
+            }) =>
+            {
+                walk_stmt_mut(self, stmt)
             }
             // Bodies that open a new lexical scope but preserve outer
             // visibility.

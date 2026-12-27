@@ -2336,7 +2336,11 @@ fn lower_signature_value(
         crate::whatever_curry::mark::mark_param_defs(&mut defs)
     });
     let returns = match sig.fields.iter().find(|f| f.name == Some("returns")) {
-        Some(f) => Some(simple_type_name(names, node, child_node(&f.value)?)?),
+        Some(f) => Some(super::type_lower::return_constraint(
+            names,
+            node,
+            child_node(&f.value)?,
+        )?),
         None => None,
     };
     Ok(crate::parser::signature_literal_expr(defs, returns))
@@ -3264,6 +3268,19 @@ fn expression_assign(names: &NameScope, node: &RakuAstNode) -> Result<Option<Exp
         return Ok(None);
     }
     let target = lower_expr(names, left)?;
+    // `sub f { } = 3`, `class C { } = 3`: the declared object is immutable.
+    if let Expr::DoStmt(declaration) = &target
+        && matches!(
+            **declaration,
+            Stmt::SubDecl { .. }
+                | Stmt::ClassDecl { .. }
+                | Stmt::RoleDecl { .. }
+                | Stmt::EnumDecl { .. }
+        )
+    {
+        let source = lower_expr(names, named_child(node, "right")?)?;
+        return Ok(Some(super::literal_assign_ro_expr(target, source)));
+    }
     if matches!(target, Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_))
         || !(super::assign_lower::is_expression_target(&target)
             || super::assign_lower::is_callable_lvalue_target(&target)

@@ -162,6 +162,12 @@ pub fn user_facing_type_name(name: &str) -> std::borrow::Cow<'_, str> {
     if let Some(base) = name.strip_suffix(":_") {
         return std::borrow::Cow::Owned(user_facing_type_name(base).into_owned());
     }
+    // Nor is it kept in the source of a coercion type (`Int(Str:_)`).
+    if name.contains(":_)") {
+        return std::borrow::Cow::Owned(
+            user_facing_type_name(&name.replace(":_)", ")")).into_owned(),
+        );
+    }
     // A mixin class (`C+{R,__ANON_ROLE_0__}`) names its roles inside braces:
     // each is demangled on its own.
     if name.contains("+{") && (name.contains('\u{0}') || name.contains("__ANON_")) {
@@ -233,13 +239,14 @@ fn strip_site_keys(segment: &str) -> String {
     // `parameterized_mixin_role_key`) displays without brackets.
     let short = short.strip_suffix("[]").unwrap_or(short);
     let rest = rest.trim_start_matches(|c: char| c.is_ascii_digit());
-    if rest.starts_with(['[', ']', '}', ',', '+', '(', ')'])
-        || rest.starts_with(":D(")
-        || rest.starts_with(":U(")
-    {
-        format!("{short}{}", strip_site_keys(rest))
-    } else if matches!(rest, ":D" | ":U") {
-        format!("{short}{rest}")
+    let smiley = rest
+        .get(..2)
+        .filter(|smiley| matches!(*smiley, ":D" | ":U"))
+        .unwrap_or_default();
+    let rest = &rest[smiley.len()..];
+    let closes = |c| matches!(c, '[' | ']' | '}' | ',' | '+' | '(' | ')');
+    if rest.starts_with(closes) || (rest.is_empty() && !smiley.is_empty()) {
+        format!("{short}{smiley}{}", strip_site_keys(rest))
     } else {
         short.to_string()
     }
@@ -831,10 +838,9 @@ impl Value {
             // `Str enum` is the VALUE, not the key (`our Str enum S «:A<a>»;
             // ~S::A` is "a"). `.gist` keeps answering the key and has its own
             // path, so only string context changes here.
-            ValueView::Enum { key, value, .. } => match value {
-                crate::value::EnumValue::Str(s) => s.to_string(),
-                _ => key.resolve(),
-            },
+            ValueView::Enum { key, value, .. } => {
+                value.stringy_text().unwrap_or_else(|| key.resolve())
+            }
             ValueView::Package(s) => {
                 let resolved = s.resolve();
                 if let Some(renamed) = super::type_rename_display(&resolved) {
@@ -1273,7 +1279,9 @@ impl Value {
                 .map(|v| v.to_str_context())
                 .collect::<Vec<_>>()
                 .join(" "),
-            ValueView::Promise(p) => format!("Promise({})", p.status()),
+            ValueView::Promise(p) => {
+                format!("Promise<{}>", crate::value::which_id::shown(p.which_id()))
+            }
             ValueView::Channel(_) => "Channel".to_string(),
             ValueView::Nil => String::new(),
             ValueView::Whatever => "*".to_string(),
@@ -1445,6 +1453,15 @@ impl Value {
                     spellings.push("_".to_string());
                     is_digit_run = false;
                 }
+                // Each `*` is a part of its own (`1**` is `1.*.*`).
+                '*' => {
+                    if !current.is_empty() {
+                        flush(&mut parts, &mut spellings, &mut current, is_digit_run);
+                    }
+                    parts.push(VersionPart::Whatever);
+                    spellings.push("*".to_string());
+                    is_digit_run = false;
+                }
                 c if c.is_ascii_digit() => {
                     if !current.is_empty() && !is_digit_run {
                         // Transition from alpha to digit
@@ -1476,9 +1493,7 @@ impl Value {
     }
 
     fn make_version_part(s: &str, is_digit: bool) -> VersionPart {
-        if s == "*" {
-            VersionPart::Whatever
-        } else if is_digit {
+        if is_digit {
             VersionPart::Num(s.parse::<i64>().unwrap_or(0))
         } else {
             VersionPart::Str(s.to_string())

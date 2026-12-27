@@ -4305,6 +4305,8 @@ pub mod left_sigil;
 pub mod loop_cond_decl;
 mod lvalue;
 pub mod method_assign_decl;
+pub mod method_params;
+pub mod method_sub_form;
 pub mod modifier_decl_hoist;
 mod negated_condition;
 pub mod outer_topic;
@@ -4326,6 +4328,7 @@ pub mod signature_decl;
 pub mod slurpy_elems;
 pub mod spelled;
 pub mod stable_hash;
+pub mod statement_phasers;
 pub mod stub;
 mod stub_completion;
 pub mod subscript_adverb;
@@ -4353,7 +4356,9 @@ mod virtual_call;
 
 pub use body_local_names::collect_all_my_decl_names;
 pub use lvalue::{LvaluePeel, LvalueRoot, decl_target_var_name};
-pub use placeholder_kind::{ArgSupply, is_blockless_prefix, is_loop_param_scope, start_block_body};
+pub use placeholder_kind::{
+    ArgSupply, blockless_start_body, is_blockless_prefix, is_loop_param_scope, start_block_body,
+};
 #[doc(hidden)]
 pub use placeholder_kind::{PlaceholderBodyKind, placeholder_body_kind_expr};
 #[doc(hidden)]

@@ -39,6 +39,31 @@ pub fn finish_unit(stmts: Vec<Stmt>) -> Result<Vec<Stmt>, ParseFailure> {
     finish_unit_in(&NameScope::default(), stmts).map_err(refusal)
 }
 
+/// [`finish_unit`] for a statement of a unit whose parse is not over (a `BEGIN`
+/// or a routine that parse-time code needs). The rest of the unit is not there
+/// to say what it declares, but the parser has folded each math constant to
+/// its value unless a declaration hides it: an `e` that is still a word is the
+/// unit's own.
+// Cost: O(n), n = size of the statements.
+pub fn finish_parse_time_statements(stmts: Vec<Stmt>) -> Result<Vec<Stmt>, ParseFailure> {
+    #[derive(Default)]
+    struct Redeclared(Vec<String>);
+    impl<'ast> Visit<'ast> for Redeclared {
+        fn visit_name(&mut self, name: &str, kind: crate::ast_visit::NameKind) {
+            if kind == crate::ast_visit::NameKind::Term
+                && crate::parser::names_math_constant(name)
+                && !self.0.iter().any(|known| known == name)
+            {
+                self.0.push(name.to_string());
+            }
+        }
+    }
+    let mut redeclared = Redeclared::default();
+    crate::ast_visit::walk_stmts(&mut redeclared, &stmts);
+    let names = NameScope::default().with_caller_constants(redeclared.0);
+    finish_unit_in(&names, stmts).map_err(refusal)
+}
+
 /// Drop source spellings and source-only empty statements from the executable
 /// copy of a unit; the `$*CU` copy keeps them for its RakuAST view.
 // Cost: O(n), n = statements and expressions in the unit.
@@ -185,6 +210,7 @@ pub fn finish_unit_in(names: &NameScope, stmts: Vec<Stmt>) -> Result<Vec<Stmt>, 
     crate::parser::later_vars::declare_early(&mut stmts);
     crate::rakuast::inline_block_var::lower_program(&mut stmts);
     crate::parser::p6_frame_state::lower_program(&mut stmts);
+    crate::ast::method_sub_form::lower_program(&mut stmts);
     Ok(stmts)
 }
 

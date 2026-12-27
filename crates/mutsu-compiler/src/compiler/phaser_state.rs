@@ -165,7 +165,12 @@ impl Compiler {
             return self.origin_state_keys.remove(at).1;
         }
         match marks.state_site {
-            None => super::compile_session::state_key(&self.current_package, name, offset),
+            None => super::compile_session::state_key(
+                &self.current_package,
+                name,
+                offset,
+                marks.declared_at,
+            ),
             Some(site) => {
                 super::compile_session::phaser_state_key(&self.current_package, name, site)
             }

@@ -218,8 +218,9 @@ impl Interpreter {
                 return Ok(Value::NIL);
             }
             // Complex <=> Real: check $*TOLERANCE for imaginary part
-            let l = vm.coerce_complex_to_real_if_tolerant(&l)?;
-            let r = vm.coerce_complex_to_real_if_tolerant(&r)?;
+            let (Some(l), Some(r)) = (vm.tolerated_as_real(&l), vm.tolerated_as_real(&r)) else {
+                return Ok(crate::runtime::complex_real::not_orderable_failure());
+            };
             if temporal_beside_another(&l, &r)
                 && let Some(failure) = crate::runtime::utils::operand_pair_failure(&l, &r)
             {
@@ -245,12 +246,13 @@ impl Interpreter {
     }
 
     /// If a Complex value has an imaginary part within `$*TOLERANCE` (relative),
-    /// coerce it to its real part. Otherwise throw if it's Complex with a
-    /// significant imaginary component.
-    fn coerce_complex_to_real_if_tolerant(&mut self, val: &Value) -> Result<Value, RuntimeError> {
+    /// coerce it to its real part. `None` for a Complex with a significant
+    /// imaginary component.
+    // Cost: O(d) for the `$*TOLERANCE` lookup, d = caller-stack depth.
+    fn tolerated_as_real(&mut self, val: &Value) -> Option<Value> {
         if let ValueView::Complex(re, im) = val.view() {
             if im == 0.0 {
-                return Ok(Value::num(re));
+                return Some(Value::num(re));
             }
             let tolerance = loan_env!(self, get_dynamic_var("$*TOLERANCE"))
                 .ok()
@@ -258,12 +260,12 @@ impl Interpreter {
                 .unwrap_or(crate::runtime::DEFAULT_TOLERANCE);
             let re_abs = re.abs();
             if re_abs != 0.0 && im.abs() / re_abs <= tolerance {
-                Ok(Value::num(re))
+                Some(Value::num(re))
             } else {
-                Err(crate::builtins::methods_0arg::complex_not_orderable_error())
+                None
             }
         } else {
-            Ok(val.clone())
+            Some(val.clone())
         }
     }
 

@@ -631,6 +631,19 @@ impl<'ast> Visit<'ast> for Scan<'_> {
                 self.proto_name = Some(name.to_string());
                 self.walk_routine_body(stmt);
             }
+            // A `my`/`our` method of a type's body is a routine of that body.
+            Stmt::MethodDecl {
+                name,
+                name_expr: None,
+                is_my,
+                is_our,
+                is_export: false,
+                ..
+            } if *is_my || *is_our => {
+                self.declare_routine(name.as_str());
+                self.proto_name = Some(name.to_string());
+                self.walk_routine_body(stmt);
+            }
             Stmt::MethodDecl { .. } => self.walk_routine_body(stmt),
             Stmt::ClassDecl { name, .. } | Stmt::Package { name, .. } => {
                 self.walk_package_decl(stmt, *name)
@@ -800,6 +813,18 @@ impl<'ast> Visit<'ast> for Scan<'_> {
             ..
         } = expr
             && let Some(term) = name.strip_prefix('\\')
+        {
+            self.record_call(term);
+        }
+        // `say f = 3`, as in `visit_stmt`.
+        if let Expr::AssignExpr {
+            name,
+            is_bind: false,
+            ..
+        } = expr
+            && let Some(term) = name.strip_prefix('\\')
+            && term.starts_with(|c: char| c.is_ascii_lowercase())
+            && term != "self"
         {
             self.record_call(term);
         }

@@ -148,6 +148,13 @@ impl Interpreter {
     /// of a role (`Positional[Cool]`), which is covariant.
     // Cost: O(d), d = depth of `actual`'s type hierarchy.
     fn type_argument_conforms(&self, actual: &str, expected: &str) -> bool {
+        // A coercion type takes what is of its target or of its source, and is
+        // itself of its target's type (#24986).
+        if let Some((target, source)) = parse_coercion_type(expected) {
+            let actual = parse_coercion_type(actual).map_or(actual, |(target, _)| target);
+            return self.type_argument_conforms(actual, target)
+                || self.type_argument_conforms(actual, source.unwrap_or("Any"));
+        }
         Self::type_matches(expected, actual)
             || self.parametric_arg_subtypes(
                 &self.type_arg_value_from_name(actual),
@@ -573,12 +580,22 @@ impl Interpreter {
     ) -> Option<String> {
         let constraint = self.resolved_type_capture_name(constraint);
         if name.starts_with('@') {
-            Some(format!("Positional[{constraint}]"))
+            Some(crate::type_smiley::name_empty_coercions(format!("Positional[{constraint}]")))
         } else if name.starts_with('%') {
-            Some(format!("Associative[{constraint}]"))
+            Some(crate::type_smiley::name_empty_coercions(format!("Associative[{constraint}]")))
         } else {
             None
         }
+    }
+
+    /// Whether a container of elements of the type `element` binds to an `@` or
+    /// `%` parameter that declares `constraint`.
+    // Cost: one type match; two for a coercion type.
+    fn element_type_fits(&mut self, constraint: &str, element: &str) -> bool {
+        if crate::type_smiley::split_coercion(constraint).is_some() {
+            return self.type_argument_conforms(element, constraint);
+        }
+        self.type_matches_value(constraint, &Value::package(Symbol::intern(element)))
     }
 
     pub(crate) fn typed_container_param_matches(
@@ -625,7 +642,7 @@ impl Interpreter {
             // (`my Field @f` must satisfy `Field:D @fld`, Text::CSV's
             // `multi method string`).
             let (base, _smiley) = crate::runtime::types::strip_type_smiley(&resolved_constraint);
-            return self.type_matches_value(base, &Value::package(Symbol::intern(source)));
+            return self.element_type_fits(base, source);
         }
         if let Some(metadata) = self.types.container_type_metadata(value)
             && !metadata.value_type.is_empty()
@@ -636,8 +653,7 @@ impl Interpreter {
             // smiley constrains the elements' definedness, not the type
             // object (`my Str @u` must satisfy `Str:D :@alpha`).
             let (base, _smiley) = crate::runtime::types::strip_type_smiley(&resolved_constraint);
-            return self
-                .type_matches_value(base, &Value::package(Symbol::intern(&metadata.value_type)));
+            return self.element_type_fits(base, &metadata.value_type);
         }
 
         // A parametric container TYPE OBJECT (`Associative[Str]`,
@@ -659,7 +675,7 @@ impl Interpreter {
             {
                 let (base, _smiley) =
                     crate::runtime::types::strip_type_smiley(&resolved_constraint);
-                return self.type_matches_value(base, &Value::package(Symbol::intern(elem)));
+                return self.element_type_fits(base, elem);
             }
         }
 

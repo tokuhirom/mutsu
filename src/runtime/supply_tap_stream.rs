@@ -117,7 +117,8 @@ impl Interpreter {
             crate::runtime::native_methods::sleep_for_supply_delay(delay_seconds);
         }
         for cb in do_cbs {
-            self.call_supply_callback(cb.clone(), vec![v.clone()])?;
+            let answer = self.call_supply_callback(cb.clone(), vec![v.clone()])?;
+            Self::unhandled_failure_error(&answer)?;
         }
         if !crate::runtime::native_supply_methods::supply_has_active_callback(tap_cb) {
             return Ok(TapStep::Continue);

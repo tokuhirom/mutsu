@@ -16,16 +16,7 @@ impl Compiler {
         }
         let is_augment = matches!(stmt, Stmt::AugmentClass { .. });
         let in_role = matches!(stmt, Stmt::RoleDecl { .. });
-        // The class whose objects its methods take. An anonymous or computed
-        // name is no type a signature can write.
-        let class = match stmt {
-            Stmt::ClassDecl {
-                name,
-                name_expr: None,
-                ..
-            } if name.as_str().starts_with(|c: char| c.is_alphabetic()) => Some(*name),
-            _ => None,
-        };
+        let class = crate::ast::method_sub_form::receiver_class(stmt);
         let mut result = stmt.clone();
         let body = match &mut result {
             Stmt::ClassDecl { body, .. }

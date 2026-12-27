@@ -4817,6 +4817,10 @@ impl Interpreter {
                     _ => val,
                 };
                 let list_val = match val.view() {
+                    // A gather runs at the first read of its List.
+                    ValueView::Seq(body) if body.is_gather_source() => {
+                        self.try_compiled_method_or_interpret(val.clone(), "List", vec![])?
+                    }
                     // Explicit Arrays ([1,2,3]) are preserved as-is.
                     ValueView::Array(_, kind) if kind.is_real_array() => val,
                     // Comma lists and other non-real arrays become Lists.
@@ -5768,14 +5772,17 @@ impl Interpreter {
                 is_positional,
             } => {
                 // `$s[0;1] = 1` is the type object's own `ASSIGN-POS` to refuse.
-                if !*is_positional {
-                    self.vivify_typed_scalar(code, *name_idx, None, false, None)?;
-                }
+                let vivified = if *is_positional {
+                    None
+                } else {
+                    self.vivify_typed_scalar(code, *name_idx, None, false, None)?
+                };
                 self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                 let pre = self.attr_elem_env_snapshot(code, *name_idx);
-                self.with_proxy_root(code, *name_idx, None, |vm| {
+                let stored = self.with_proxy_root(code, *name_idx, None, |vm| {
                     vm.exec_multi_dim_index_assign_op(code, *name_idx, *ndims, *is_positional)
-                })?;
+                });
+                self.settle_vivified(code, *name_idx, None, vivified, stored)?;
                 self.mirror_attr_elem_env_to_cell(code, *name_idx, pre);
                 *ip += 1;
             }
@@ -5791,17 +5798,18 @@ impl Interpreter {
                     code,
                     *prefix_flags_idx,
                 );
-                self.vivify_typed_scalar(code, *name_idx, None, positional, None)?;
+                let vivified = self.vivify_typed_scalar(code, *name_idx, None, positional, None)?;
                 self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                 let pre = self.attr_elem_env_snapshot(code, *name_idx);
-                self.exec_multi_dim_index_assign_nested_op(
+                let stored = self.exec_multi_dim_index_assign_nested_op(
                     code,
                     *name_idx,
                     *prefix_depth,
                     *prefix_flags_idx,
                     *ndims,
                     *is_positional,
-                )?;
+                );
+                self.settle_vivified(code, *name_idx, None, vivified, stored)?;
                 self.mirror_attr_elem_env_to_cell(code, *name_idx, pre);
                 *ip += 1;
             }
@@ -6408,9 +6416,10 @@ impl Interpreter {
                 target_slot,
                 viv_hash,
             } => {
-                self.vivify_typed_scalar_at_top(code, *name_idx, *target_slot, *is_positional)?;
+                let vivified =
+                    self.vivify_typed_scalar_at_top(code, *name_idx, *target_slot, *is_positional)?;
                 let pre = self.attr_elem_op_prologue(code, *name_idx, *target_slot);
-                self.with_proxy_root(code, *name_idx, *target_slot, |vm| {
+                let element = self.with_proxy_root(code, *name_idx, *target_slot, |vm| {
                     vm.exec_index_elem_autoviv_op(
                         code,
                         *name_idx,
@@ -6418,7 +6427,8 @@ impl Interpreter {
                         *target_slot,
                         *viv_hash,
                     )
-                })?;
+                });
+                self.settle_vivified(code, *name_idx, *target_slot, vivified, element)?;
                 self.attr_elem_op_epilogue(code, *name_idx, pre);
                 *ip += 1;
             }
@@ -6463,37 +6473,13 @@ impl Interpreter {
                     *ip += 1;
                     return Ok(());
                 }
-                self.vivify_typed_scalar_at_top(code, *name_idx, *target_slot, *inner_positional)?;
-                self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
-                let pre = self.attr_elem_env_snapshot(code, *name_idx);
-                let flags = [*inner_positional, *outer_positional];
-                if self.store_by_assign_form(code, *ip, *name_idx, *target_slot, &flags)? {
-                    self.mirror_attr_elem_env_to_cell(code, *name_idx, pre);
-                    *ip += 1;
-                    return Ok(());
-                }
-                if self.chained_store_index_is_odd(2) {
-                    self.check_chained_store_indices(
-                        crate::vm::vm_value_helpers::const_str(code, *name_idx),
-                        &flags,
-                    )?;
-                }
-                let bound = self.nested_bind_expression_value(2);
-                let stored = self.with_package_lexical_seeded(code, *name_idx, |vm| {
-                    vm.with_slip_root_as_list(code, *name_idx, *target_slot, |vm| {
-                        vm.sync_source_line(code, *ip);
-                        vm.exec_index_assign_expr_nested_op(
-                            code,
-                            *name_idx,
-                            *outer_positional,
-                            *inner_positional,
-                            *target_slot,
-                        )
-                    })
-                });
-                self.worded_store_result(code, *ip, stored)?;
-                self.mirror_attr_elem_env_to_cell(code, *name_idx, pre);
-                self.answer_bind_expression_value(bound);
+                self.exec_index_assign_nested_store(
+                    code,
+                    *ip,
+                    *name_idx,
+                    *target_slot,
+                    [*inner_positional, *outer_positional],
+                )?;
                 *ip += 1;
             }
             // Cost: O(p), p = subscript depth.
@@ -6503,50 +6489,14 @@ impl Interpreter {
                 positional_flags_idx,
                 target_slot,
             } => {
-                let positional = crate::vm::vm_typed_scalar_vivify::first_subscript_flag(
+                self.exec_index_assign_deep_store(
                     code,
+                    *ip,
+                    *name_idx,
+                    *target_slot,
+                    *depth,
                     *positional_flags_idx,
-                );
-                self.vivify_typed_scalar_at_top(code, *name_idx, *target_slot, positional)?;
-                self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
-                let pre = self.attr_elem_env_snapshot(code, *name_idx);
-                if self.user_subscript_routine_may_answer(true)
-                    || self.user_subscript_routine_may_answer(false)
-                {
-                    let flags = crate::vm::vm_typed_scalar_vivify::subscript_flags(
-                        code,
-                        *positional_flags_idx,
-                    );
-                    if self.store_by_assign_form(code, *ip, *name_idx, *target_slot, &flags)? {
-                        self.mirror_attr_elem_env_to_cell(code, *name_idx, pre);
-                        *ip += 1;
-                        return Ok(());
-                    }
-                }
-                if self.chained_store_index_is_odd(*depth as usize) {
-                    self.check_chained_store_indices(
-                        crate::vm::vm_value_helpers::const_str(code, *name_idx),
-                        &crate::vm::vm_typed_scalar_vivify::subscript_flags(
-                            code,
-                            *positional_flags_idx,
-                        ),
-                    )?;
-                }
-                let bound = self.nested_bind_expression_value(*depth as usize);
-                let stored = self.with_package_lexical_seeded(code, *name_idx, |vm| {
-                    vm.with_slip_root_as_list(code, *name_idx, *target_slot, |vm| {
-                        vm.exec_index_assign_deep_nested_op(
-                            code,
-                            *name_idx,
-                            *depth,
-                            *positional_flags_idx,
-                            *target_slot,
-                        )
-                    })
-                });
-                self.worded_store_result(code, *ip, stored)?;
-                self.mirror_attr_elem_env_to_cell(code, *name_idx, pre);
-                self.answer_bind_expression_value(bound);
+                )?;
                 *ip += 1;
             }
 
@@ -6752,6 +6702,7 @@ impl Interpreter {
                 label,
                 collect,
                 isolate_topic,
+                fresh_state,
             } => {
                 self.sync_source_line(code, *ip);
                 let spec = vm_control_ops::WhileLoopSpec {
@@ -6760,6 +6711,7 @@ impl Interpreter {
                     label: label.clone(),
                     collect: *collect,
                     isolate_topic: *isolate_topic,
+                    fresh_state: *fresh_state,
                 };
                 self.exec_while_loop_op(code, &spec, ip, compiled_fns)?;
             }
@@ -8089,6 +8041,11 @@ impl Interpreter {
                     ip,
                     compiled_fns,
                 )?;
+            }
+            // Cost: O(c) plus the body, c = capture-shaped symbols interned so far.
+            OpCode::OwnMatchVar { body_end, topic } => {
+                self.sync_source_line(code, *ip);
+                self.exec_own_match_var_op(code, (*body_end, *topic), ip, compiled_fns)?;
             }
             // Cost: O(1) plus the wait for the lock and the body.
             OpCode::ProtectRegion {

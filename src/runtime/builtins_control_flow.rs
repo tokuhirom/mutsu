@@ -246,11 +246,51 @@ impl Interpreter {
         self.builtin_leave_with_target(Some(target), args)
     }
 
+    /// The error of `.leave` on code that is not running (`{ 1 }.leave`): there
+    /// is nothing to leave, so rakudo's own answer stands. `None` when `target`
+    /// runs, and for a target that is no code value.
+    // Cost: O(c), c = caller frames.
+    fn refuse_leave_of_idle_code(&self, target: &Value) -> Option<RuntimeError> {
+        let data = target.as_sub()?;
+        let runs_in = |env: &crate::env::Env| {
+            env.callable_id().is_some_and(|id| id as u64 == data.id)
+                || env.get("&?BLOCK").is_some_and(|block| match block.view() {
+                    ValueView::WeakSub(weak) => weak.upgrade().is_some_and(|sub| sub.id == data.id),
+                    ValueView::Sub(sub) => sub.id == data.id,
+                    _ => false,
+                })
+        };
+        if runs_in(&self.env) || self.caller_envs().any(runs_in) {
+            return None;
+        }
+        let kind = crate::value::type_name::value_type_name(target);
+        Some(if kind == "Block" || kind == "WhateverCode" {
+            super::methods_signature_errors::make_method_not_found_error("leave", kind, false)
+        } else {
+            let feature = format!("{kind}.leave()");
+            let message = format!("{feature} not yet implemented. Sorry.");
+            RuntimeError::typed(
+                "X::NYI",
+                [
+                    ("feature".to_string(), Value::str(feature)),
+                    ("message".to_string(), Value::str(message)),
+                ]
+                .into_iter()
+                .collect(),
+            )
+        })
+    }
+
     pub(super) fn builtin_leave_with_target(
         &mut self,
         target: Option<Value>,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
+        if let Some(target) = &target
+            && let Some(refusal) = self.refuse_leave_of_idle_code(target)
+        {
+            return Err(refusal);
+        }
         let mut sig = RuntimeError::last_signal();
         sig.is_leave = true;
         sig.return_value = leave_return_value(args);
