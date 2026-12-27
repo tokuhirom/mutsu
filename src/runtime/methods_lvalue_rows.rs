@@ -180,8 +180,7 @@ impl Interpreter {
             else {
                 return Err(RuntimeError::assignment_ro_value(Value::NIL));
             };
-            check_list_slot_writable(kind, &items[idx])?;
-            self.store_list_slot(call, kind, idx)
+            self.store_list_slot(call, kind, idx, &items[idx])
         })())
     }
 
@@ -207,10 +206,15 @@ impl Interpreter {
         if let Some(stored) = self.assign_lvalue_container(&answer, call.value.clone()) {
             return Some(stored);
         }
-        if from_end && matches!(answer.view(), ValueView::Array(..) | ValueView::Hash(..)) {
-            return self
-                .store_into_aggregate_lvalue(&answer, call.value.clone())
-                .transpose();
+        // An Array or a Hash is a container itself: `([1], 2).head = 5`.
+        if matches!(answer.view(), ValueView::Array(..) | ValueView::Hash(..)) {
+            let list = answer.clone().into_descalarized();
+            if let Some(stored) = self
+                .store_into_aggregate_lvalue(&list, call.value.clone())
+                .transpose()
+            {
+                return Some(stored);
+            }
         }
         // What `:end` matched is a readonly copy, not a bare value.
         if from_end && !answer.is_nil() && !matches!(answer.view(), ValueView::Pair(..)) {
@@ -252,21 +256,30 @@ impl Interpreter {
             return None;
         }
         let idx = index(items.len());
-        if let Err(err) = check_list_slot_writable(kind, &items[idx]) {
-            return Some(Err(err));
-        }
-        Some(self.store_list_slot(call, kind, idx))
+        Some(self.store_list_slot(call, kind, idx, &items[idx]))
     }
 
-    /// Assign the call's value to element `idx` of its receiver, as `@a[idx] =`
+    /// Assign the call's value to element `idx` (now `slot`) of its receiver, as `@a[idx] =`
     /// does: checked against the element type, `Nil` giving the default.
-    // Cost: as [`Self::lvalue_head`], plus the type check.
+    // Cost: as [`Self::lvalue_head`], plus the type check; O(m) for a List's Array or
+    // Hash, m = elements assigned.
     fn store_list_slot(
         &mut self,
         call: &LvalueCall<'_>,
         kind: crate::value::ArrayKind,
         idx: usize,
+        slot: &Value,
     ) -> Result<Value, RuntimeError> {
+        if let Err(refused) = check_list_slot_writable(kind, slot) {
+            // An Array or a Hash in a List is a container itself.
+            let list = slot.clone().into_descalarized();
+            return match list.view() {
+                ValueView::Array(..) | ValueView::Hash(..) => self
+                    .store_into_aggregate_lvalue(&list, call.value.clone())?
+                    .ok_or(refused),
+                _ => Err(refused),
+            };
+        }
         let declares = |data: &crate::value::ArrayData| {
             data.default.is_some()
                 || data.value_type.as_deref().is_some_and(|ty| {
@@ -306,8 +319,7 @@ impl Interpreter {
                 .find_first_match_over_items(func.clone(), std::slice::from_ref(&item), false)?
                 .is_some()
             {
-                check_list_slot_writable(kind, &item)?;
-                return self.store_list_slot(call, kind, idx);
+                return self.store_list_slot(call, kind, idx, &item);
             }
             idx += 1;
         }
