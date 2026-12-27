@@ -499,8 +499,17 @@ pub(super) fn subset_decl_scoped(input: &str, is_my: bool) -> PResult<'_, Stmt> 
     let base = base.unwrap_or_else(|| "Any".to_string());
     let (rest, predicate) = if let Some(r) = keyword("where", rest) {
         let (r, _) = ws(r)?;
+        crate::parser::decl_doc::note_subset_condition(r);
         let (r, pred) = expression_no_word_logical(r)?;
         crate::parser::stmt::sub_param::where_constraint::refuse_double_closure(&pred)?;
+        // A subset has one condition.
+        let (second, _) = ws(r)?;
+        if keyword("where", second).is_some() {
+            return Err(PError::fatal_at(
+                "Confused. Two terms in a row".to_string(),
+                second,
+            ));
+        }
         (r, Some(pred))
     } else {
         (rest, None)

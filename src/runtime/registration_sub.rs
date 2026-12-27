@@ -3201,13 +3201,17 @@ impl Interpreter {
             }
             enum_variants.push((key.clone(), val));
         }
+        let has_type_object = enum_variants
+            .iter()
+            .any(|(_, val)| matches!(val, EnumValue::Generic(v) if v.is_nil() || matches!(v.view(), ValueView::Package(_))));
+        if has_type_object && !matches!(site, EnumSite::Shell(_)) {
+            return Err(RuntimeError::new(
+                "Using a type object as a value for an enum not yet implemented. Sorry.",
+            ));
+        }
         if let EnumSite::Shell(id) = site {
-            // Rakudo refuses a type object as a value; here the value may need
-            // a variable that is set when the code runs.
-            if enum_variants
-                .iter()
-                .any(|(_, val)| matches!(val, EnumValue::Generic(v) if v.is_nil() || matches!(v.view(), ValueView::Package(_))))
-            {
+            // The declaration reports the type object when it is reached.
+            if has_type_object {
                 return Ok(Value::NIL);
             }
             if id != 0 {

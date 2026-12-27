@@ -564,6 +564,7 @@ fn parse_for_pointy_param(input: &str) -> PResult<'_, ParamDef> {
         let names = p.traits.iter().map(String::as_str);
         crate::parser::stmt::decl::warn_repeated_traits(names, input);
     }
+    crate::parser::decl_doc::attach_param(input, rest, &p);
     // Where the parameter was written (the parameter parser records it for
     // every other pointy block): `Signature` / `Parameter` ranges in `.AST`.
     if !p.spans.param.is_some() {

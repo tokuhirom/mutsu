@@ -989,6 +989,7 @@ impl Interpreter {
                     && let Err(e) = self.run_begin_prologue_only(&body_main[..prologue_len])
                     // The declaration the check refused is in it too.
                     && e.message != err.message
+                    && !super::type_name_place::is_undeclared_ahead(&err, &e, &preprocessed)
                 {
                     return Err(crate::runtime::undeclared_routines::at_compile_time(
                         e,
