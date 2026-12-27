@@ -12,7 +12,7 @@ my @stored =
     '@v[0..*].flat', '(1 ?? @v !! 0).reverse', '(@v if 1).sort', '(@v // 0).Seq',
     '(1 ?? @v[0, 1] !! 0).reverse';
 
-plan @loops + @array-loops + @stored + 10;
+plan @loops + @array-loops + @stored + 12;
 
 for @loops -> $list {
     is EVAL('my ($a, $b) = 2, 1; $_ = 0 for ' ~ $list ~ '; "$a$b"'), '00', "a loop over $list";
@@ -56,4 +56,9 @@ for @stored -> $list {
     my $s = slip(1, 2);
     my &block = { ($s, 4) };
     is block().elems, 3, 'a Slip in a captured variable spreads in a list';
+}
+
+{
+    is slip((3, 1).map({ $_ }), 9).raku, 'slip((3, 1).Seq, 9)', 'a slip shows an unread Seq';
+    is slip((3, 1).map({ $_ }), 9).gist, '((3 1) 9)', 'also in .gist';
 }
