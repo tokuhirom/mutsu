@@ -100,7 +100,7 @@ impl Interpreter {
             .is_our_scalar_key(&Self::qualify_stash_name(package.as_str(), word))
     }
 
-    /// The constant `P::c` of a package that has an `our $c` too, the one of
+    /// The constant `P::c` of the package `P`, the one of
     /// the lexical package `P` here, or the
     /// `GLOBAL::P::c` that its name hides: the store holds the global one
     /// under the plain spelling of both (#24689).
@@ -113,8 +113,12 @@ impl Interpreter {
             .global_key_beside_lexical(name.as_str())
             .or_else(|| self.lexical_package_key(name.as_str()));
         let table = self.lexicals.our_table();
-        if let Some(term) = table.term_beside_scalar(own.unwrap_or(name)) {
-            return Some(term.clone().into_deref());
+        let term = match own {
+            Some(own) => table.package_term(own).cloned().map(Value::into_deref),
+            None => self.package_term(name),
+        };
+        if term.is_some() {
+            return term;
         }
         // `$E::a = 4` left the enum value `E::a` as it was.
         if table.is_scalar_key(name)
