@@ -51,3 +51,9 @@ for @stored -> $list {
     sub slip(*@a) { 'own' ~ @a.elems }
     is slip(1, 2), 'own2', 'a routine of the program called slip';
 }
+
+{
+    my $s = slip(1, 2);
+    my &block = { ($s, 4) };
+    is block().elems, 3, 'a Slip in a captured variable spreads in a list';
+}
