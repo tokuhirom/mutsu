@@ -156,10 +156,11 @@ pub(super) unsafe extern "C" fn call_scalar_row_arm(
     // for this chunk: it is never freed or written after it was built.
     let (interp, code, arm) = unsafe { (&mut *interp, &*code, &*arm) };
     super::vm_jit_helpers::panic_boundary(|| {
+        let ip = op_idx as usize;
         if interp.try_jit_scalar_row_arm(code, arm) {
+            interp.stamp_failures_of_op(code, ip);
             return super::vm_jit_helpers::call_site_status(interp, code, Ok(()));
         }
-        let ip = op_idx as usize;
         let r = if matches!(code.ops[ip], OpCode::CallMethod { .. }) {
             interp.exec_call_method_site(code, ip)
         } else {
@@ -169,6 +170,7 @@ pub(super) unsafe extern "C" fn call_scalar_row_arm(
         if r.is_ok() {
             interp.hllize_method_return();
         }
+        interp.stamp_failures_of_op(code, ip);
         super::vm_jit_helpers::call_site_status(interp, code, r)
     })
 }

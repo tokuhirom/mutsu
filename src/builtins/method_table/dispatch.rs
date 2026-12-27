@@ -1325,7 +1325,12 @@ pub(crate) fn shapeless_row(
     if method == crate::sym!("ACCEPTS") && matches!(target.view(), ValueView::Whatever) {
         return super::owner_row(crate::sym!("Whatever"), method, arity);
     }
-    if method == crate::sym!("ACCEPTS") && !matches!(target.view(), ValueView::Instance { .. }) {
+    if method == crate::sym!("ACCEPTS")
+        && !matches!(
+            target.view(),
+            ValueView::Instance { .. } | ValueView::Promise(_) | ValueView::Channel(_)
+        )
+    {
         return None;
     }
     // A class composing `Real` has `Numeric.ACCEPTS` (`a == self`) ahead of
@@ -1561,8 +1566,9 @@ pub(crate) fn shapeless_row(
                 }
                 // A subclass of a built-in class (`is Map`, `is Array`) keeps
                 // its storage's subscript protocol, which the interpreter
-                // answers (§9.106).
+                // answers (§9.106). An exception stores nothing.
                 if subscript
+                    && class != crate::sym!("Exception")
                     && class != cool
                     && class != any
                     && crate::builtin_types::catalog::builtin_type_mro_strs(class.as_str())

@@ -45,9 +45,7 @@ impl Interpreter {
         let resolved_index = (is_positional && crate::vm::vm_var_assign_ops::index_has_code(idx))
             .then(|| self.resolve_whatever_index_for_target(idx.clone(), Some(object)));
         let idx = resolved_index.as_ref().unwrap_or(idx);
-        if is_positional
-            && let Some(result) = self.assign_slice_through_assign_pos(object, idx, val)
-        {
+        if let Some(result) = self.assign_slice_through_protocol(object, idx, val, is_positional) {
             return Some(result);
         }
         let idx_arg = match idx.view() {
@@ -68,29 +66,28 @@ impl Interpreter {
         ))
     }
 
-    /// A slice assignment to an object with its own `ASSIGN-POS`
-    /// (`@o[1, 2] = a, b`): one call per index, each taking the next value
-    /// (`Nil` past the end). `None` unless `idx` is a list of other than one
-    /// index.
-    // Cost: O(n) calls, n = indices.
-    pub(crate) fn assign_slice_through_assign_pos(
+    /// A slice assignment to an object with its own `ASSIGN-KEY`/`ASSIGN-POS`:
+    /// one call per key, each taking the next value (`Nil` past the end).
+    /// A positional slice of an object with its own `AT-POS` writes into what
+    /// that answers instead, as rakudo's does. `None` unless `idx` is a slice.
+    // Cost: O(n) calls, n = keys.
+    pub(crate) fn assign_slice_through_protocol(
         &mut self,
         object: &Value,
         idx: &Value,
         val: &Value,
+        is_positional: bool,
     ) -> Option<Result<Value, RuntimeError>> {
-        let idx = idx.deref_container().descalarize().clone();
-        let indices: Vec<Value> = match idx.view() {
-            ValueView::Array(items, _) if items.len() != 1 => items.iter().cloned().collect(),
-            ValueView::Seq(items) if items.len() != 1 => items.iter().cloned().collect(),
-            _ => return None,
-        };
+        let keys = slice_subscript_keys(idx)?;
+        if is_positional && let Some(read) = self.step_accessor(object, true) {
+            return Some(self.store_into_accessor_answers(object, read, idx, val.clone()));
+        }
         let mut values = crate::value::to_list::value_to_list(val).into_iter();
-        let mut results = Vec::with_capacity(indices.len());
-        for i in indices {
+        let mut results = Vec::with_capacity(keys.len());
+        for key in keys {
             let v = values.next().unwrap_or(Value::NIL);
-            // One index through the single-index protocol call above.
-            match self.assign_through_subscript_protocol(object, &i, &v, true) {
+            // One key through the single-key protocol call above.
+            match self.assign_through_subscript_protocol(object, &key, &v, is_positional) {
                 Some(Ok(r)) => results.push(r),
                 Some(Err(e)) => return Some(Err(e)),
                 None => return None,
@@ -98,4 +95,20 @@ impl Interpreter {
         }
         Some(Ok(Value::array(results)))
     }
+}
+
+/// The keys of a slice subscript; `None` for a single key, an itemized list and
+/// the one-item list that `<k>` parses to among them.
+// Cost: O(n), n = keys.
+pub(crate) fn slice_subscript_keys(idx: &Value) -> Option<Vec<Value>> {
+    let idx = idx.deref_container();
+    if !crate::vm::vm_hyper_method_ops::hyper_subscript_index_is_slice(&idx) {
+        return None;
+    }
+    if let ValueView::Array(items, _) = idx.view()
+        && items.len() == 1
+    {
+        return None;
+    }
+    Some(crate::runtime::value_to_list(&idx))
 }

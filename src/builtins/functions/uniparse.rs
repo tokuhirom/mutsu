@@ -25,7 +25,7 @@ pub(crate) fn uniparse_impl(input: &str) -> Result<Value, RuntimeError> {
             let ex = Value::make_instance(crate::sym!("X::Str::InvalidCharName"), attrs);
             let mut failure_attrs = HashMap::new();
             failure_attrs.insert("exception".to_string(), ex);
-            return Ok(Value::make_instance(crate::sym!("Failure"), failure_attrs));
+            return Ok(crate::value::failure_class::new_failure(failure_attrs));
         }
     }
     Ok(Value::str(result))
