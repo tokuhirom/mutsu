@@ -73,6 +73,8 @@ impl Compiler {
     /// Whether a block with the statements `body` declares a `my` or `state`
     /// variable at its own level.
     // Cost: O(s), s = statements of `body`.
+    // ast-walkers: allow -- asks about one scope level: only the wrappers that
+    // open no scope are entered, never an expression or a nested block.
     fn declares_own_variable(body: &[Stmt]) -> bool {
         body.iter().any(|stmt| match stmt {
             Stmt::VarDecl { is_our, .. } => !is_our,
@@ -153,6 +155,8 @@ impl VisitMut for MarkSites<'_> {
     // A nested statement list is a block with `state` variables of its own.
     fn visit_stmts_mut(&mut self, _: &mut Vec<Stmt>) {}
 
+    // ast-walkers: allow -- `visit_stmts_mut` stops the walk at nested statement
+    // lists, so the wrappers that open no scope are entered here.
     fn visit_stmt_mut(&mut self, stmt: &mut Stmt) {
         match stmt {
             Stmt::VarDecl {
