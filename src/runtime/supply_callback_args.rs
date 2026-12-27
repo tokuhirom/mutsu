@@ -29,6 +29,9 @@ impl Interpreter {
         // frame that emitted (#12872). That includes a `whenever` body, whose
         // owned captures ride in its `authoritative_captures`. A `supply`
         // block body keeps the carrier, which hands it its emitter.
+        // The variable a pending `$emitter.emit($r)` was given is not what this
+        // callback receives: a `|v` forwarder would hand on `$r` itself.
+        self.dispatch.discard_pending_call_arg_sources();
         if let ValueView::Sub(data) = func.view()
             && data.compiled_routine.is_none()
             && data
