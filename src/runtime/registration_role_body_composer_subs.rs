@@ -302,6 +302,9 @@ impl Interpreter {
                 }
             }
         }
+        if result.is_ok() {
+            self.share_role_sub_captures(role_name);
+        }
         // A parametric composition's lexical-package copy of each re-declared
         // sub knows nothing of the composition's parameters (#15100).
         if result.is_ok() && !params.is_empty() {

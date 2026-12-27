@@ -28,26 +28,163 @@ impl Interpreter {
             return;
         }
         let owner = Symbol::intern(class);
-        let bucket = format!("{}{class}>", crate::runtime::CLASS_CAPTURE_PREFIX);
+        let bucket = class_capture_bucket(class);
         let mut seen: Vec<Symbol> = Vec::new();
         for name in subs {
             if seen.contains(name) {
                 continue;
             }
             seen.push(*name);
-            let bodies: Vec<std::sync::Arc<crate::opcode::CompiledFunction>> = {
-                let keys = self.fn_keys_for_base(name.as_str());
-                let registry = self.types.routines();
-                keys.iter()
-                    .filter_map(|key| registry.functions.get(key))
-                    .filter(|def| def.package == owner && def.name == *name)
-                    .filter_map(|def| def.compiled_fn().cloned())
-                    .collect()
-            };
-            for body in bodies {
+            for body in self.bodies_of_type_sub(owner, *name) {
                 self.capture_class_sub(code, class, name.as_str(), &body, &bucket, around);
             }
         }
+    }
+
+    /// The compiled bodies of the sub `name` that the body of the class or role
+    /// `owner` declares, those of a role's compositions included.
+    // Cost: O(k * n), k = the routines of the program with that name, n = the
+    // length of a composition scope's name.
+    fn bodies_of_type_sub(
+        &mut self,
+        owner: Symbol,
+        name: Symbol,
+    ) -> Vec<std::sync::Arc<crate::opcode::CompiledFunction>> {
+        let keys = self.fn_keys_for_base(name.as_str());
+        let registry = self.types.routines();
+        keys.iter()
+            .filter_map(|key| registry.functions.get(key))
+            .filter(|def| {
+                def.name == name
+                    && (def.package == owner || self.runs_in_composition_of(owner, def.package))
+            })
+            .filter_map(|def| def.compiled_fn().cloned())
+            .collect()
+    }
+
+    /// The same for the subs in the body of `role`, whose declaration runs now.
+    /// A composition declares them again; [`Self::share_role_sub_captures`]
+    /// gives those the variables recorded here.
+    // Cost: O(b + s * (k + v * (l + d))), b = the role's deferred statements,
+    // the rest as `capture_declared_class_subs`.
+    pub(crate) fn capture_declared_role_subs(
+        &mut self,
+        code: &CompiledCode,
+        role: &str,
+        type_params: &[crate::ast::ParamDef],
+        around: &[(Symbol, u32)],
+    ) {
+        let (subs, own, cells) = {
+            let registry = self.types.registry();
+            let Some(def) = registry.roles.get(role) else {
+                return;
+            };
+            let mut own: Vec<Symbol> = def
+                .deferred_body
+                .iter()
+                .flat_map(|op| op.declared_vars.iter().copied())
+                .collect();
+            own.extend(
+                type_params
+                    .iter()
+                    .map(|param| Symbol::intern(&param.storage_name())),
+            );
+            (role_sub_names(def), own, def.body_bind_cells.clone())
+        };
+        if subs.is_empty() {
+            return;
+        }
+        let cells: Vec<(String, Value)> = cells
+            .into_iter()
+            .filter(|(name, _)| !own.contains(name))
+            .map(|(name, cell)| (name.as_str().to_string(), cell))
+            .collect();
+        if !cells.is_empty() {
+            let bucket = class_capture_bucket(role);
+            self.lexicals.unit_lexicals_write(|table| {
+                table.entry(bucket).or_default().extend(cells);
+            });
+        }
+        let around: Vec<(Symbol, u32)> = around
+            .iter()
+            .filter(|(name, _)| !own.contains(name))
+            .copied()
+            .collect();
+        self.capture_declared_class_subs(code, role, &subs, &around);
+        self.share_role_sub_captures(role);
+    }
+
+    /// Let the subs of `role`'s body, as declared so far, read the variables its
+    /// declaration recorded.
+    // Cost: O(s * k * n), s = the body's subs, k = the routines with the name of
+    // one, n = the length of a composition scope's name.
+    pub(crate) fn share_role_sub_captures(&mut self, role: &str) {
+        let bucket = class_capture_bucket(role);
+        if !self.lexicals.unit_lexicals.read().contains_key(&bucket) {
+            return;
+        }
+        let subs = match self.types.registry().roles.get(role) {
+            Some(def) => role_sub_names(def),
+            None => return,
+        };
+        let owner = Symbol::intern(role);
+        for name in subs {
+            for body in self.bodies_of_type_sub(owner, name) {
+                self.lexicals
+                    .note_bucket_owner(name.as_str(), &bucket, &body);
+            }
+        }
+    }
+
+    /// Let the sub `name`, declared by the running sub of a class or role body
+    /// (`code`), read the variables that one reads. One that `code` has a
+    /// variable of its own for is left out: `name` means that variable then, and
+    /// gets a bucket without the other.
+    // Cost: O(1) outside such a sub; in one O(v * l), v = the free variables of
+    // `body`, l = the slots of `code`.
+    pub(super) fn inherit_type_sub_captures(
+        &mut self,
+        code: &CompiledCode,
+        name: &str,
+        body: &crate::opcode::CompiledFunction,
+    ) {
+        let (bucket, own) = {
+            let Some((key, cells)) = self.active_unit_lexical_entry() else {
+                return;
+            };
+            if !key.starts_with(crate::runtime::CLASS_CAPTURE_PREFIX) {
+                return;
+            }
+            let held: Vec<(Symbol, &Value)> = body
+                .code
+                .free_var_syms
+                .iter()
+                .chain(&body.code.free_var_writes)
+                .filter_map(|sym| Some((*sym, cells.get(sym.as_str())?)))
+                .collect();
+            let shadowed = |sym: &Symbol| code.locals_sym.contains(sym);
+            if held.iter().any(|(sym, _)| shadowed(sym)) {
+                let own: Vec<(String, Value)> = held
+                    .iter()
+                    .filter(|(sym, _)| !shadowed(sym))
+                    .map(|(sym, cell)| (sym.as_str().to_string(), (*cell).clone()))
+                    .collect();
+                if own.is_empty() {
+                    return;
+                }
+                (format!("{key}{name}>"), own)
+            } else if held.is_empty() {
+                return;
+            } else {
+                (key.to_string(), Vec::new())
+            }
+        };
+        if !own.is_empty() {
+            self.lexicals.unit_lexicals_write(|table| {
+                table.entry(bucket.clone()).or_default().extend(own);
+            });
+        }
+        self.lexicals.note_bucket_owner(name, &bucket, body);
     }
 
     /// [`Self::capture_declared_class_subs`] for the compiled `body` of one sub.
@@ -97,4 +234,24 @@ impl Interpreter {
         });
         self.lexicals.note_bucket_owner(name, bucket, body);
     }
+}
+
+/// The capture bucket the subs in the body of the class or role `name` share.
+// Cost: O(n), n = the length of the name.
+fn class_capture_bucket(name: &str) -> String {
+    format!("{}{name}>", crate::runtime::CLASS_CAPTURE_PREFIX)
+}
+
+/// The names of the subs the body of `role` declares.
+// Cost: O(b), b = the body's deferred statements.
+fn role_sub_names(role: &crate::runtime::RoleDef) -> Vec<Symbol> {
+    let mut names: Vec<Symbol> = Vec::new();
+    for op in role.deferred_body.iter() {
+        if let crate::ast::Stmt::SubDecl { name, .. } = &op.raw
+            && !names.contains(name)
+        {
+            names.push(*name);
+        }
+    }
+    names
 }
