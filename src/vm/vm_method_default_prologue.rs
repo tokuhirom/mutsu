@@ -60,7 +60,9 @@ impl Interpreter {
             let Some(default_expr) = pd.default.as_ref() else {
                 continue;
             };
-            let aggregate = crate::opcode::FastParamCheck::defaulted_aggregate_sigil(pd).is_some();
+            let aggregate = crate::opcode::FastParamCheck::defaulted_aggregate_sigil(pd).is_some()
+                || crate::opcode::FastParamCheck::plain_named_sigil(pd)
+                    .is_some_and(|sigil| sigil != '&');
             // A constant the fast binder could not fill (its constraint is
             // not one `const_fill_for_param` checks: `Capture:D $p = \()`)
             // binds as itself; anything else runs its precompiled chunk,
@@ -109,7 +111,7 @@ impl Interpreter {
 /// (by the key the fast binder matches it with).
 // Cost: O(a), a = arguments.
 pub(crate) fn named_param_supplied(pd: &ParamDef, args: &[Value]) -> bool {
-    let Some(key) = crate::runtime::Interpreter::named_param_fast_match_key(pd) else {
+    let Some(key) = crate::vm::vm_named_param_keys::named_param_key(pd) else {
         return false;
     };
     args.iter().any(|a| {
