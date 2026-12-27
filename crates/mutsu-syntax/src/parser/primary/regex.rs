@@ -20,6 +20,7 @@ mod lit;
 mod open_walk;
 mod rakuast_adverbs;
 mod scan;
+pub(in crate::parser) mod solitary_modifier;
 pub(in crate::parser) mod stray_closer;
 mod stub_worries;
 mod subst;

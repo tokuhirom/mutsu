@@ -319,6 +319,7 @@ X::Syntax::Regex::NonQuantifiable	X::Syntax::Regex::NonQuantifiable,Exception,An
 X::Syntax::Regex::NullRegex	X::Syntax::Regex::NullRegex,Exception,Any,Mu	X::Syntax	X::Syntax,X::Comp
 X::Syntax::Regex::QuantifierValue	X::Syntax::Regex::QuantifierValue,Exception,Any,Mu	X::Syntax	X::Syntax,X::Comp
 X::Syntax::Regex::SolitaryBacktrackControl	X::Syntax::Regex::SolitaryBacktrackControl,Exception,Any,Mu	X::Syntax	X::Syntax,X::Comp
+X::Syntax::Regex::SolitaryModifier	X::Syntax::Regex::SolitaryModifier,X::Syntax::Regex::NullRegex,Exception,Any,Mu	X::Syntax	X::Syntax,X::Comp
 X::Syntax::Regex::SolitaryQuantifier	X::Syntax::Regex::SolitaryQuantifier,Exception,Any,Mu	X::Syntax	X::Syntax,X::Comp
 X::Syntax::Regex::SpacesInBareRange	X::Syntax::Regex::SpacesInBareRange,Exception,Any,Mu	X::Syntax	X::Syntax,X::Comp
 X::Syntax::Regex::UnrecognizedMetachar	X::Syntax::Regex::UnrecognizedMetachar,Exception,Any,Mu	X::Syntax	X::Syntax,X::Comp

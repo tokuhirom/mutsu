@@ -3,6 +3,7 @@ use super::regex_parse_grapheme::merge_grapheme_literal_tokens;
 use super::regex_parser::RegexParser;
 use super::*;
 use crate::char_escape::{CharEscapeError, EscapeHome};
+use crate::regex_syntax::branch_modes::{self, MixedModes, Modes};
 use crate::regex_syntax::code_interp::{code_interp_close, dq_code_interp_atom};
 
 pub use crate::regex_syntax::assertion_scan::scan_angle_assertion_consumed;
@@ -486,38 +487,6 @@ fn quant_of_alias_token(token: Option<&RegexToken>) -> RegexQuant {
 /// `<?:!Letter>` is the positive assertion of the *negated* property, and
 /// `<!:!Letter>` negates that again ("there is a character here and it IS a
 /// letter"). Returns the bare property name and whether the inner `!` was present.
-/// One branch of a top-level `|` / `||` / `&` / `&&`, with the inline adverbs
-/// in effect for the whole regex (`:i`, `:s`, `:ratchet`) put back in front of
-/// it, ready to be parsed on its own.
-///
-/// Each branch is parsed as a pattern of its own, so an adverb the enclosing
-/// regex consumed before the split is gone unless it is re-applied here:
-/// `/ :s a b & a b /` would otherwise match its second branch without the
-/// whitespace matchers sigspace adds, and `/ :r \w+ & xy /` would let `\w+`
-/// backtrack to `xy` instead of taking `xyz` possessively. Alternation and
-/// conjunction share this so the two cannot drift.
-// Cost: O(b), b = length of the branch.
-fn branch_with_inline_adverbs(
-    branch: &str,
-    ignore_case: bool,
-    sigspace: bool,
-    ratchet: bool,
-) -> String {
-    // `:ratchet` is scoped to the whole regex, so it must reach every
-    // top-level branch -- `token TOP { 'z' | \d+ \d }` is as possessive as
-    // `token TOP { \d+ \d }`. Losing it here also let an ordered
-    // alternation inside such a branch backtrack into its later branches.
-    with_adverbs(
-        branch,
-        &[
-            (ratchet, ":ratchet "),
-            (sigspace, ":s "),
-            (ignore_case && !branch.starts_with(":i"), ":i "),
-        ],
-    )
-    .into_owned()
-}
-
 fn strip_inner_prop_negation(prop: &str) -> (&str, bool) {
     match prop.strip_prefix('!') {
         Some(rest) => (rest, true),
@@ -1401,6 +1370,12 @@ impl RegexParser<'_> {
             PENDING_REGEX_ERROR.with(|e| *e.borrow_mut() = Some(make_null_regex_error()));
             return None;
         }
+        let modes = Modes {
+            ratchet,
+            ignore_case,
+            ignore_mark,
+            sigspace,
+        };
         // Handle top-level alternation (| or ||)
         let (top_alts, is_sequential) = RegexParser::split_top_level_alternation(source);
         if top_alts.len() > 1 {
@@ -1419,10 +1394,12 @@ impl RegexParser<'_> {
                 PENDING_REGEX_ERROR.with(|e| *e.borrow_mut() = Some(err));
                 return None;
             }
+            let modes = branch_modes::along(&top_alts, modes);
+            let mixed = MixedModes::of(&modes[..top_alts.len()]);
             let mut alt_patterns = Vec::new();
-            for alt in &top_alts {
+            for (alt, held) in top_alts.iter().zip(modes.windows(2)) {
                 // Under `:s` the blank that ends a branch is significant.
-                let alt_src = if sigspace {
+                let alt_src = if held[0].sigspace || held[1].sigspace {
                     alt.trim_start()
                 } else {
                     alt.trim()
@@ -1437,14 +1414,13 @@ impl RegexParser<'_> {
                 // (ignore-case) and `:s` (sigspace) must propagate to the
                 // re-parsed sub-pattern, otherwise an alternative like `(a) (b)`
                 // loses its sigspace whitespace matchers and fails to match.
-                let mut alt_pat =
-                    branch_with_inline_adverbs(alt_src, ignore_case, sigspace, ratchet);
+                let mut alt_pat = mixed.branch_source(alt_src, held[0]);
                 // What a misplaced `:` is called depends on the blank after it.
                 if mode == RegexParseMode::Validate && ends_blank {
                     alt_pat.push(' ');
                 }
                 if let Some(p) = self.parse_regex_with_mode(&alt_pat, mode) {
-                    alt_patterns.push(p);
+                    alt_patterns.push(mixed.level(p));
                 }
             }
             if alt_patterns.len() > 1 {
@@ -1475,8 +1451,8 @@ impl RegexParser<'_> {
                     }],
                     anchor_start: false,
                     anchor_end: false,
-                    ignore_case,
-                    ignore_mark,
+                    ignore_case: mixed.all_ignore_case,
+                    ignore_mark: mixed.all_ignore_mark,
                     exact_mark: false,
                 }));
             } else if alt_patterns.len() == 1 {
@@ -1495,9 +1471,11 @@ impl RegexParser<'_> {
                 PENDING_REGEX_ERROR.with(|e| *e.borrow_mut() = Some(err));
                 return None;
             }
+            let modes = branch_modes::along(&conj_parts, modes);
+            let mixed = MixedModes::of(&modes[..conj_parts.len()]);
             let mut conj_patterns = Vec::new();
-            for part in &conj_parts {
-                let part_src = if sigspace {
+            for (part, held) in conj_parts.iter().zip(modes.windows(2)) {
+                let part_src = if held[0].sigspace || held[1].sigspace {
                     part.trim_start()
                 } else {
                     part.trim()
@@ -1508,9 +1486,9 @@ impl RegexParser<'_> {
                     }
                     continue;
                 }
-                let part_pat = branch_with_inline_adverbs(part_src, ignore_case, sigspace, ratchet);
+                let part_pat = mixed.branch_source(part_src, held[0]);
                 if let Some(p) = self.parse_regex_with_mode(&part_pat, mode) {
-                    conj_patterns.push(p);
+                    conj_patterns.push(mixed.level(p));
                 }
             }
             if conj_patterns.len() > 1 {
@@ -1534,8 +1512,8 @@ impl RegexParser<'_> {
                     }],
                     anchor_start: false,
                     anchor_end: false,
-                    ignore_case,
-                    ignore_mark,
+                    ignore_case: mixed.all_ignore_case,
+                    ignore_mark: mixed.all_ignore_mark,
                     exact_mark: false,
                 }));
             } else if conj_patterns.len() == 1 {
@@ -4751,9 +4729,10 @@ impl RegexParser<'_> {
                         // `(:!m …)` inside `:m`: a mark-exact level (#18847).
                         let mark_exact =
                             ignore_mark && RegexParser::group_opens_mark_exact(&group_pattern);
-                        if alternatives.len() > 1
-                            && !RegexParser::group_opens_sigspace(&group_pattern)
-                        {
+                        // A modifier outside the groups in it holds for the
+                        // branches after it: the parse of the whole body
+                        // follows that.
+                        if alternatives.len() > 1 && !branch_modes::switches(&group_pattern) {
                             let mut alt_patterns = Vec::new();
                             for (alt_idx, alt) in alternatives.iter().enumerate() {
                                 // A leading null alternative is ignored in Raku: `( || X )`
@@ -4770,7 +4749,7 @@ impl RegexParser<'_> {
                                             (ignore_case, ":i "),
                                             (sigspace, ":s "),
                                             (ratchet, ":ratchet "),
-                                            (ignore_mark && !mark_exact, ":m "),
+                                            (ignore_mark, ":m "),
                                         ],
                                     );
                                     self.parse_regex_with_mode(&scoped, mode)
@@ -4778,11 +4757,7 @@ impl RegexParser<'_> {
                                     self.parse_regex_with_mode(alt, mode)
                                 };
                                 if let Some(p) = parsed_alt {
-                                    alt_patterns.push(if mark_exact {
-                                        super::regex_parse_escape::mark_exact_level(p)
-                                    } else {
-                                        p
-                                    });
+                                    alt_patterns.push(p);
                                 }
                             }
                             if alt_patterns.len() == 1 {
@@ -4815,7 +4790,7 @@ impl RegexParser<'_> {
                                     anchor_start: false,
                                     anchor_end: false,
                                     ignore_case,
-                                    ignore_mark: ignore_mark && !mark_exact,
+                                    ignore_mark,
                                     exact_mark: false,
                                 });
                                 RegexAtom::CaptureGroup(group_pat)
@@ -4873,22 +4848,6 @@ impl RegexParser<'_> {
                         // Parse the group as top-level alternation, including `||`.
                         let (alternatives, bracket_is_sequential) =
                             RegexParser::split_top_level_alternation(&group_pattern);
-                        // Raku keeps a leading inline `:i` modifier active for the
-                        // whole bracketed alternation (`[:i'first-'[...]|before|after]`),
-                        // not only for the first branch.  Each branch is parsed as
-                        // a separate pattern below, so carry that leading scope into
-                        // the other branches explicitly.
-                        let bracket_ignore_case = {
-                            let body = group_pattern.trim_start();
-                            body.strip_prefix(":ignorecase")
-                                .or_else(|| body.strip_prefix(":i"))
-                                .is_some_and(|rest| {
-                                    rest.is_empty()
-                                        || rest.starts_with(|c: char| {
-                                            !c.is_ascii_alphanumeric() && c != '_'
-                                        })
-                                })
-                        };
                         // A trailing/interior empty branch inside the group (`[a|]`)
                         // is null; a leading empty branch is allowed (`[|a]`).
                         if alternatives.len() > 1
@@ -4897,18 +4856,15 @@ impl RegexParser<'_> {
                             PENDING_REGEX_ERROR.with(|e| *e.borrow_mut() = Some(err));
                             return None;
                         }
-                        let needs_scope = ignore_case
-                            || bracket_ignore_case
-                            || sigspace
-                            || ratchet
-                            || ignore_mark;
+                        let needs_scope = ignore_case || sigspace || ratchet || ignore_mark;
                         // `[:!m …]` inside `:m`: a mark-exact level, all of
                         // whose branches compare marks (#18847).
                         let mark_exact =
                             ignore_mark && RegexParser::group_opens_mark_exact(&group_pattern);
-                        if alternatives.len() > 1
-                            && !RegexParser::group_opens_sigspace(&group_pattern)
-                        {
+                        // A modifier outside the groups in it holds for the
+                        // branches after it: the parse of the whole body
+                        // follows that.
+                        if alternatives.len() > 1 && !branch_modes::switches(&group_pattern) {
                             let mut alt_patterns = Vec::new();
                             for (alt_idx, alt) in alternatives.iter().enumerate() {
                                 // A leading null alternative is ignored in Raku: `[ || X ]`
@@ -4924,10 +4880,10 @@ impl RegexParser<'_> {
                                     let scoped = with_adverbs(
                                         alt,
                                         &[
-                                            (ignore_case || bracket_ignore_case, ":i "),
+                                            (ignore_case, ":i "),
                                             (sigspace, ":s "),
                                             (ratchet, ":ratchet "),
-                                            (ignore_mark && !mark_exact, ":m "),
+                                            (ignore_mark, ":m "),
                                         ],
                                     );
                                     self.parse_regex_with_mode(&scoped, mode)
@@ -4935,11 +4891,7 @@ impl RegexParser<'_> {
                                     self.parse_regex_with_mode(alt, mode)
                                 };
                                 if let Some(p) = parsed_alt {
-                                    alt_patterns.push(if mark_exact {
-                                        super::regex_parse_escape::mark_exact_level(p)
-                                    } else {
-                                        p
-                                    });
+                                    alt_patterns.push(p);
                                 }
                             }
                             if alt_patterns.len() == 1 {
@@ -4947,22 +4899,11 @@ impl RegexParser<'_> {
                                 // leading null: treat it as a plain non-capturing group.
                                 RegexAtom::Group(alt_patterns.into_iter().next().unwrap())
                             } else {
-                                let atom = if bracket_is_sequential {
+                                if bracket_is_sequential {
                                     RegexAtom::SequentialAlternation(alt_patterns)
                                 } else {
                                     try_collapse_alternation_to_charclass(&alt_patterns)
                                         .unwrap_or(RegexAtom::Alternation(alt_patterns))
-                                };
-                                if mark_exact {
-                                    // One exact level around the whole choice, which
-                                    // a collapse into a character class keeps.
-                                    let mut group = RegexPattern::single_token(atom);
-                                    group.ignore_case = ignore_case || bracket_ignore_case;
-                                    RegexAtom::Group(super::regex_parse_escape::mark_exact_level(
-                                        group,
-                                    ))
-                                } else {
-                                    atom
                                 }
                             }
                         } else {
@@ -5722,7 +5663,10 @@ fn empty_pattern(ignore_case: bool, ignore_mark: bool) -> RegexPattern {
 
 /// The source `body` of a sub-pattern behind the `adverbs` in force around it.
 // Cost: O(n), n = length of the body; O(1) with no adverb in force.
-fn with_adverbs<'b>(body: &'b str, adverbs: &[(bool, &str)]) -> std::borrow::Cow<'b, str> {
+pub(in crate::regex_syntax) fn with_adverbs<'b>(
+    body: &'b str,
+    adverbs: &[(bool, &str)],
+) -> std::borrow::Cow<'b, str> {
     if adverbs.iter().all(|(on, _)| !on) {
         return std::borrow::Cow::Borrowed(body);
     }
