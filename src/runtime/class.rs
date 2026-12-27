@@ -247,6 +247,7 @@ impl Interpreter {
             if defs.len() < 2 {
                 continue;
             }
+            keep_first_of_repeated_multis(defs);
             let all = defs.clone();
             defs.retain(|candidate| {
                 if !candidate.is_multi {
@@ -718,3 +719,25 @@ impl crate::runtime::type_state::TypeState {
 #[cfg(test)]
 #[path = "class_destroy_detect_tests.rs"]
 mod destroy_detect_tests;
+
+/// Of the `multi`s a role body itself declares with one and the same
+/// signature, keep the first: Rakudo's role applier passes over a candidate
+/// the target already has. (In a class body they are ambiguous.)
+// Cost: O(c^2 * p), c = candidates, p = parameters.
+fn keep_first_of_repeated_multis(defs: &mut Vec<MethodDef>) {
+    let own = |def: &MethodDef| def.is_multi && def.original_role.is_none() && def.role_origin.is_none();
+    let mut at = 0;
+    while at < defs.len() {
+        let repeated = own(&defs[at])
+            && defs[..at].iter().any(|before| {
+                own(before)
+                    && crate::runtime::registration::method_signatures_match_with_invocant_definedness(before, &defs[at])
+                    && !multi_constraints_distinguish(before, &defs[at])
+            });
+        if repeated {
+            defs.remove(at);
+        } else {
+            at += 1;
+        }
+    }
+}

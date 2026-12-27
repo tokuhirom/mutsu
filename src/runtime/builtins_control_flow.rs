@@ -639,6 +639,16 @@ impl Interpreter {
     }
 
     pub(super) fn builtin_hyper_prefix(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
+        // A junction threads the operator over its eigenstates.
+        if let [op, operand] = args
+            && let ValueView::Junction { kind, values } = operand.deref_container().view()
+        {
+            let mut results = Vec::with_capacity(values.len());
+            for eigenstate in values.iter() {
+                results.push(self.builtin_hyper_prefix(&[op.clone(), eigenstate.clone()])?);
+            }
+            return Ok(Value::junction(kind, results));
+        }
         if args.len() < 2 {
             return Ok(Value::array(vec![]));
         }
@@ -769,10 +779,27 @@ impl Interpreter {
                 }
                 result_map.insert(k.clone(), new_val);
             }
-            let result = Value::hash_with_data(Value::hash_arc(result_map));
+            // The answer is a hash of the operand's own type, whose elements
+            // it accepts.
+            if let Some(of) = map.value_type.clone().filter(|of| !matches!(of.as_str(), "Any" | "Mu")) {
+                for value in result_map.values() {
+                    if !self.declared_type_accepts(&of, value)? {
+                        return Err(self.typecheck_assignment_failure(&of, value, None));
+                    }
+                }
+            }
+            let same_type = |entries: ValueMap| {
+                let mut data = (**map).clone();
+                data.map = entries;
+                Value::hash_with_data(crate::gc::Gc::new(data))
+            };
+            // It answers no default for a key it does not have.
+            let mut result = same_type(result_map);
+            if map.default.is_some() {
+                result.with_hash_mut(|hash| crate::gc::Gc::make_mut(hash).default = None);
+            }
             if mutating {
-                let stored = Value::hash_with_data(Value::hash_arc(stored));
-                self.overwrite_hash_bindings_by_identity(&map, stored);
+                self.overwrite_hash_bindings_by_identity(&map, same_type(stored));
             }
             return Ok(result);
         }

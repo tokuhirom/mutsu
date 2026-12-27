@@ -422,15 +422,13 @@ impl Interpreter {
         let mut seen_fps = std::collections::HashSet::new();
         let mut found_current = false;
         let mut remaining = Vec::new();
-        for (_key, cand) in &candidates {
+        let family: Vec<_> = candidates.iter().map(|(_, cand)| Arc::clone(cand)).collect();
+        for cand in &family {
             let fp = cand.body_fingerprint();
             if !seen_fps.insert(fp) {
                 continue; // duplicate
             }
-            if candidates
-                .iter()
-                .any(|(_, other)| self.yields_to_default(cand, other, args).unwrap_or(false))
-            {
+            if self.out_of_chain(cand, &family, args).unwrap_or(false) {
                 continue;
             }
             // A probe of the candidates `nextsame` may reach later: rakudo runs
@@ -531,7 +529,7 @@ impl Interpreter {
     /// without matching any of it raises:
     ///
     /// ```text
-    /// Cannot resolve caller infix:<cross>(List:D, List:D); none of these signatures match:
+    /// Cannot resolve caller infix:<cross>(List:D, List:D); none of these signatures matches:
     ///     (Q $a, Q $b)
     /// ```
     ///
@@ -557,7 +555,7 @@ impl Interpreter {
             format!(":\n{}", sig_lines.join("\n"))
         };
         let message = format!(
-            "Cannot resolve caller {}; none of these signatures match{}",
+            "Cannot resolve caller {}; none of these signatures matches{}",
             call_profile, sig_list
         );
         Self::multi_no_match_exception(name, message)
@@ -582,7 +580,7 @@ impl Interpreter {
             return None;
         }
         let message = format!(
-            "Cannot resolve caller {}; none of these signatures match:\n    {}",
+            "Cannot resolve caller {}; none of these signatures matches:\n    {}",
             multi_call_profile(name, args),
             signatures.join("\n    ")
         );

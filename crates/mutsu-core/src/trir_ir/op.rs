@@ -115,6 +115,10 @@ pub enum TrOp {
 
     // ---- control flow ----
     Jump(u32),
+    /// The back edge of an integer loop: [`TrOp::Jump`], counted in
+    /// [`super::loop_heat::LoopHeat`]. Only the last pass over a finished
+    /// chunk makes one.
+    JumpBackCounted(u32),
     /// Pop the int bank; jump when the value is 0.
     JumpIfFalseI(u32),
     /// Pop the int bank; jump when the value is non-zero.
@@ -677,6 +681,7 @@ impl TrOp {
     pub fn target_mut(&mut self) -> Option<&mut u32> {
         match self {
             TrOp::Jump(t)
+            | TrOp::JumpBackCounted(t)
             | TrOp::JumpIfFalseI(t)
             | TrOp::JumpIfTrueI(t)
             | TrOp::JumpIfFalseKeepI(t)
@@ -703,6 +708,7 @@ impl TrOp {
     pub fn target(&self) -> Option<u32> {
         match self {
             TrOp::Jump(t)
+            | TrOp::JumpBackCounted(t)
             | TrOp::JumpIfFalseI(t)
             | TrOp::JumpIfTrueI(t)
             | TrOp::JumpIfFalseKeepI(t)

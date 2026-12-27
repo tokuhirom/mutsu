@@ -61,6 +61,13 @@ pub(super) fn ltm_atom_mode(atom: &RegexAtom) -> LtmAtomMode<'_> {
         {
             LtmAtomMode::Terminate
         }
+        // `<wb>`, `<|w>`, `<ww>`, `<same>` and `<at(N)>` in any spelling are
+        // methods of the cursor, for which Rakudo's NFA puts a fate. `<<` and
+        // `>>` have an edge.
+        RegexAtom::WordBoundary { .. }
+        | RegexAtom::WithinWord { .. }
+        | RegexAtom::SameAssertion { .. }
+        | RegexAtom::AtPosition(..) => LtmAtomMode::Terminate,
         // Backreferences depend on a capture made so far in THIS match, not on
         // the pattern's declarative structure — Rakudo's NFA has no method for
         // them, so they terminate.

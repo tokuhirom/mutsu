@@ -312,6 +312,14 @@ fn is_pairs_beside(v: &Value, other: &Value) -> bool {
 }
 
 pub fn compare_values(a: &Value, b: &Value) -> i32 {
+    // Two Ints or two Strs, which most sorts and extrema compare, reach their
+    // arms below past tests that are all about other kinds.
+    if let (Some(a), Some(b)) = (a.as_int(), b.as_int()) {
+        return a.cmp(&b) as i32;
+    }
+    if a.is_str_value() && b.is_str_value() {
+        return a.string_value_cow().cmp(&b.string_value_cow()) as i32;
+    }
     fn compare_infinite_num_against_nonnumeric_str(num: f64, s: &str) -> Option<i32> {
         if !num.is_infinite() || s.trim().parse::<f64>().is_ok() {
             return None;
@@ -415,11 +423,6 @@ pub fn compare_values(a: &Value, b: &Value) -> i32 {
             }
         };
         return compare_values(&normalize(a), &normalize(b));
-    }
-    // Two Strs take the string fallback of the `_` arm below, from the tag
-    // (ADR-22594).
-    if a.is_str_value() && b.is_str_value() {
-        return a.string_value_cow().cmp(&b.string_value_cow()) as i32;
     }
     match (a.view(), b.view()) {
         (

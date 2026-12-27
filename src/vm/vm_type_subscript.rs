@@ -38,7 +38,7 @@ pub(super) fn multi_dim_type_object_error(name: Symbol, dims: usize) -> RuntimeE
     RuntimeError::typed_msg(
         "X::Multi::NoMatch",
         format!(
-            "Cannot resolve caller AT-POS({name}:U: {indices}); none of these signatures match"
+            "Cannot resolve caller AT-POS({name}:U: {indices}); none of these signatures matches"
         ),
     )
 }
@@ -238,7 +238,7 @@ impl Interpreter {
                 [(
                     "message".to_string(),
                     Value::str(format!(
-                        "Cannot resolve caller postcircumfix:<[ ]>(({name}), {}); none of these signatures match",
+                        "Cannot resolve caller postcircumfix:<[ ]>(({name}), {}); none of these signatures matches",
                         index.to_string_value()
                     )),
                 )]

@@ -128,6 +128,22 @@ fn join_core(target: &Value, sep: &str) -> Joined {
         ValueView::Pair(..) | ValueView::ValuePair(..) => {
             Joined::Done(Ok(Value::str(target.to_string_value())))
         }
+        ValueView::Hash(map) if map.has_typed_keys() => {
+            // An object hash files its entries under internal keys.
+            let mut parts = Vec::with_capacity(map.len());
+            for (k, v) in map.iter() {
+                let key = map.typed_key(k);
+                if matches!(key.view(), ValueView::Instance { .. }) {
+                    return Joined::NeedsInterpreter;
+                }
+                parts.push(format!(
+                    "{}\t{}",
+                    key.to_string_value(),
+                    v.to_string_value()
+                ));
+            }
+            Joined::Done(Ok(Value::str(crate::builtins::str_prim::join(&parts, sep))))
+        }
         ValueView::Hash(map) => {
             let parts: Vec<String> = map
                 .iter()

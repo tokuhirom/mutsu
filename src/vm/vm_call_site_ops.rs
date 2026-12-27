@@ -199,6 +199,11 @@ impl Interpreter {
         if self.try_list_self_site_front(code, ip) {
             return Ok(());
         }
+        // `.sort` / `.reverse` over an Array's element containers
+        // (`vm_held_cells_lane`).
+        if let Some(result) = self.try_held_cells_site_front(code, ip) {
+            return result;
+        }
         // A built-in method with a row in the method table, on an inline
         // receiver of a shape the table covers (`vm_call_method_site_lane`).
         if let Some(answer) = self.try_call_method_site_lane(code, ip) {

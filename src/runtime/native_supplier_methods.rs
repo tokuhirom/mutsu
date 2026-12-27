@@ -18,7 +18,7 @@ impl Interpreter {
         // break this loop.
         let _loop_handler = crate::runtime::loop_handler_depth::LoopHandlerGuard::new();
         match method {
-            "Supply" => {
+            "Supply" | "unsanitized-supply" => {
                 // Return a Supply backed by this Supplier
                 let supplier_id = supplier_id_from_attrs(attributes).unwrap_or_else(next_supply_id);
                 let (values, done, quit_reason) = supplier_snapshot(supplier_id);
@@ -35,6 +35,9 @@ impl Interpreter {
                     // Supplier::Preserving: its supplies replay the buffered
                     // backlog to the next tap (see supplier_take_preserved_backlog).
                     supply_attrs.insert("preserving".to_string(), Value::TRUE);
+                }
+                if method == "unsanitized-supply" {
+                    supply_attrs.insert("unsanitized".to_string(), Value::TRUE);
                 }
                 if let Some(reason) = quit_reason {
                     supply_attrs.insert("quit_reason".to_string(), reason);

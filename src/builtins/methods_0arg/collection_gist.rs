@@ -233,6 +233,7 @@ fn gist_item_into(v: &Value, out: &mut String) {
         // (`my @e; @e.push(@e)`), and holding the lock across
         // the recursion deadlocks instead of recursing.
         ValueView::ContainerRef(cell) => gist_item_into(&cell.load(), out),
+        ValueView::HashEntryRef { .. } => gist_item_into(&v.hash_entry_read(), out),
         // `$(...)` itemized element: `.gist` drops the itemization
         // sigil, so it gists like its inner value.
         ValueView::Scalar(inner) => gist_item_into(inner, out),

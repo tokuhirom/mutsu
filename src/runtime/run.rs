@@ -896,6 +896,10 @@ impl Interpreter {
             .and_then(|()| match self.check_undeclared_symbols_with_guards(&body_main) {
                 // rakudo stops at an undeclared variable while it parses, and
                 // lists the undeclared routines after that.
+                // A value the compile needs at once is missed before them.
+                Err(_) if early_routine.as_ref().is_some_and(|early| early.undeclared) => {
+                    Ok(Vec::new())
+                }
                 Err(_) if forward_vars.is_err() => std::mem::replace(&mut forward_vars, Ok(())).map(|()| Vec::new()),
                 symbols => symbols,
             })

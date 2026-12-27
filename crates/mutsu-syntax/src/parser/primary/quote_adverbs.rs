@@ -4,7 +4,8 @@ use crate::symbol::Symbol;
 
 use super::super::expr::expression;
 use super::string::{
-    finalize_interpolation, interpolate_var, process_escape_sequence, unrecognized_backslash_perror,
+    arrow_after_term, finalize_interpolation, interpolate_var, process_escape_sequence,
+    unrecognized_backslash_perror,
 };
 
 /// Flags representing which interpolation modes are active in a Q/q quoting form.
@@ -756,7 +757,11 @@ fn try_interpolate_with_flags<'a>(
     }
 
     if rest.starts_with('&') && flags.interp_function() {
-        return Ok(try_interpolate_function(rest, parts, current));
+        let read = try_interpolate_function(rest, parts, current);
+        return match arrow_after_term(rest, read) {
+            Some(arrow) => Err(crate::parser::expr::arrow_postfix_error(arrow)),
+            None => Ok(read),
+        };
     }
 
     Ok(None)

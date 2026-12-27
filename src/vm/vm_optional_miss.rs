@@ -20,6 +20,9 @@ impl Interpreter {
         name: &str,
         receiver: &Value,
     ) -> bool {
+        if error.is_invalid_qualifier_for(name) {
+            return true;
+        }
         if self.receiver_class_declares_missed_method(error, name, receiver) {
             return false;
         }

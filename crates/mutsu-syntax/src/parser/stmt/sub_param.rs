@@ -20,7 +20,7 @@ mod method_decl;
 mod obsolete_marker;
 mod param_inner;
 mod type_constraint;
-mod where_constraint;
+pub(in crate::parser) mod where_constraint;
 
 // --- Re-exports preserving original visibilities ---
 

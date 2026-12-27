@@ -89,6 +89,9 @@ impl Interpreter {
         if let Some(current) = self.composed_routine_view(target) {
             return self.dispatch_what(&current, args);
         }
+        if let Some(array) = self.described_array(target) {
+            return self.dispatch_what(&array, args);
+        }
         self.dispatch_own_what(target, args)
     }
 

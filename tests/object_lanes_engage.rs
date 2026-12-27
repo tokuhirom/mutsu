@@ -238,6 +238,26 @@ M.new.total;
     );
 }
 
+/// `$k = @a.sort` runs on the containers of the elements, answered from the
+/// Array, and leaves `.max` and `max()` of the Array on their short ways.
+#[test]
+fn sorting_held_elements_reads_the_array_itself() {
+    let code = r#"
+my @a = 3, 1, 2;
+my $k;
+for ^100 { $k = @a.sort; $k = reverse(@a); $k = @a.max; $k = max(@a) }
+"#;
+    let sorts = outcome(code, "held-cells:sort");
+    assert!(sorts >= 100, "only {sorts} of 100 sorts took the lane");
+    let reversals = outcome(code, "held-cells:reverse");
+    assert!(
+        reversals >= 95,
+        "only {reversals} of 100 reversals took the lane"
+    );
+    let calls = outcome(code, "callfunc:plain-builtin");
+    assert!(calls >= 95, "only {calls} of 100 `max(@a)` took the lane");
+}
+
 #[test]
 fn a_built_in_routine_on_plain_values_answers_from_the_stack() {
     let code = r#"
