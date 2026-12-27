@@ -528,6 +528,8 @@ pub(super) fn note_unit_var(stmt: &Stmt) {
             ours.push(name.clone());
         }
     });
+    // `my $c` after `constant c` takes the pad's one entry for both.
+    UNIT_CONSTANTS.with(|consts| consts.borrow_mut().retain(|constant| *constant != name));
     UNIT_VARS.with(|vars| {
         let mut vars = vars.borrow_mut();
         // A redeclaration is a new variable.
