@@ -637,9 +637,11 @@ impl Interpreter {
                 && !crate::runtime::runtime_class_query::is_parametric_builtin_type_name(base)
                 && (declared_packages.contains(base)
                     || declared_classes.contains(base)
-                    || crate::runtime::runtime_class_query::is_non_parametric_builtin_type_name(
-                        base,
-                    ))
+                    // A role of the program may have a built-in type's name.
+                    || !declared_types.contains(base)
+                        && crate::runtime::runtime_class_query::is_non_parametric_builtin_type_name(
+                            base,
+                        ))
             {
                 return Err(crate::runtime::runtime_class_query::not_parametric_error(
                     crate::symbol::Symbol::intern(base),

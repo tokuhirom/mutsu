@@ -258,7 +258,11 @@ fn value_tail_begin(stmts: &mut Vec<Stmt>) {
         ..
     } = &mut stmts[i]
     {
-        let body = std::mem::take(body);
+        let mut body = std::mem::take(body);
+        if let [Stmt::VarDecl { name, constant: None, .. }] = body.as_slice() {
+            let read = crate::ast::temporize::variable_expr(name);
+            body.push(Stmt::Expr(read));
+        }
         stmts[i] = Stmt::Expr(Expr::Grouped(Box::new(Expr::PhaserExpr {
             kind: PhaserKind::Begin,
             body,
@@ -282,6 +286,13 @@ fn declared_by_begin(stmt: &Stmt) -> Option<Expr> {
     };
     let read = |name: &str| crate::ast::temporize::variable_expr(name);
     match body.as_slice() {
+        // A native variable is zero again after the `BEGIN`, whose own value
+        // is what it stored: the parser's replay ends in it.
+        [Stmt::VarDecl { type_constraint: Some(ty), .. }, .., Stmt::Expr(stored @ Expr::Literal(_))]
+            if crate::native_types::is_native_type_name(ty) =>
+        {
+            Some(stored.clone())
+        }
         [Stmt::VarDecl { name, constant: None, .. }] => Some(read(name)),
         [Stmt::Ast(node)] => match node.as_ref() {
             crate::ast::parsed::ParsedStmt::SignatureDecl(decl) => Some(Expr::ArrayLiteral(

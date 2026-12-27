@@ -127,9 +127,21 @@ impl Walker<'_> {
         }
         lazy_vivify::detach_assignments(&mut out, &frame.lazy);
         lazy_vivify::insert_refreshes(&mut out, &frame.lazy);
-        head.extend(frame.entry);
+        let stores_routine = frame.entry.iter().any(super::routines::stores_routine);
+        for stmt in frame.entry {
+            // A variable that takes its cell's value at its first touch has
+            // been touched by the store of the routine.
+            let touched = super::routines::stored_routine_name(&stmt)
+                .and_then(|name| frame.lazy.iter().find(|var| var.name == name))
+                .map(|var| super::lazy_vivify::mark_touched(&var.flag));
+            head.push(stmt);
+            head.extend(touched);
+        }
         head.append(&mut out);
         *list = head;
+        if stores_routine {
+            crate::parser::later_vars::declare_ahead_of_routine_uses(list);
+        }
     }
 
     /// Record that the phaser statement at `index` was lifted out: it leaves

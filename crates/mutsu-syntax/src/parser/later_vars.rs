@@ -205,6 +205,14 @@ fn declared_key(stmt: &Stmt) -> Option<String> {
     }
 }
 
+/// Declare at the start of `body`, one statement list, what a sub of the list
+/// uses that is named ahead of the declaration (`$c = &f; my $e = 0; sub f {
+/// $e }`): for a list that a store of the sub was put at the head of.
+// Cost: O(s * c), s = size of the statements, c = variables declared.
+pub fn declare_ahead_of_routine_uses(body: &mut Vec<Stmt>) {
+    declare_list(body, &[], &[]);
+}
+
 // Cost: O(s * c), s = size of the statements, c = candidates among them.
 fn declare_list(body: &mut Vec<Stmt>, params: &[String], outer: &[String]) {
     let mut early: Vec<(usize, String)> = Vec::new();

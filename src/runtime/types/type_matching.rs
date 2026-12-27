@@ -143,6 +143,10 @@ impl Interpreter {
         if let Some(routine) = name.strip_prefix('&') {
             return Some(self.resolve_code_var(routine)).filter(|value| !value.is_nil());
         }
+        // A scalar is stored under its name without the sigil.
+        if let Some(scalar) = name.strip_prefix('$') {
+            return self.env().get(scalar).map(Value::deref_container);
+        }
         if name.contains(['\u{0}', '[', '(', ' '])
             || crate::runtime::utils::is_known_type_constraint(name)
             || self.has_type_direct(name)

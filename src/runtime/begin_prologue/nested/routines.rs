@@ -575,13 +575,14 @@ impl Walker<'_> {
         let scan = Scan::of(body);
         let named = scan.free();
         self.current_frame().entry.retain(|stmt| {
-            !matches!(stmt, Stmt::Assign { name, .. }
-                if named.iter().any(|sym| sym.as_str() == name.as_str()))
+            !stored_scalar(stmt)
+                .is_some_and(|(name, _)| named.iter().any(|sym| sym.as_str() == name))
         });
         let mut stores = body.iter().filter(|stmt| !matches!(stmt, Stmt::SetLine(..)));
-        let (Some(store @ Stmt::Assign { name, expr, op: crate::ast::AssignOp::Assign, .. }), None) =
-            (stores.next(), stores.next())
-        else {
+        let (Some(store), None) = (stores.next(), stores.next()) else {
+            return;
+        };
+        let Some((name, expr)) = stored_scalar(store) else {
             return;
         };
         let here = self.frames.len() - 1;
@@ -605,4 +606,40 @@ impl Walker<'_> {
                 .map(|r| (f, r))
         })
     }
+}
+
+/// The variable the statement `$c = EXPR` stores to, and `EXPR`; `None` for
+/// any other statement.
+// Cost: O(1).
+fn stored_scalar(stmt: &Stmt) -> Option<(&str, &Expr)> {
+    match stmt {
+        Stmt::Assign { name, expr, op: crate::ast::AssignOp::Assign, .. } => Some((name, expr)),
+        Stmt::Expr(Expr::Ast(node)) => match node.as_ref() {
+            crate::ast::parsed::ParsedExpr::Assign(assign) => match &assign.target {
+                Expr::Var(name) => Some((name, &assign.source)),
+                _ => None,
+            },
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Whether `stmt`, an entry statement of a scope, is one that
+/// [`Walker::keep_routine_store`] put there.
+// Cost: O(1).
+pub(super) fn stores_routine(stmt: &Stmt) -> bool {
+    stored_scalar(stmt).is_some_and(|(_, expr)| match expr {
+        Expr::MethodCall { target, .. } => matches!(target.as_ref(), Expr::CodeVar(_)),
+        expr => matches!(expr, Expr::CodeVar(_)),
+    })
+}
+
+/// The name of the variable that `stmt` stores a routine to
+/// ([`stores_routine`]); `None` for any other statement.
+// Cost: O(1).
+pub(super) fn stored_routine_name(stmt: &Stmt) -> Option<&str> {
+    stored_scalar(stmt)
+        .filter(|_| stores_routine(stmt))
+        .map(|(name, _)| name)
 }
