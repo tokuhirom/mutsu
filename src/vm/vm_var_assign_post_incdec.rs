@@ -423,7 +423,13 @@ impl Interpreter {
             self.stack.push(if return_new { new_val } else { old });
             return Ok(());
         }
-        if let Some(target) = &container {
+        if let Some(target) = &container
+            && crate::vm::vm_var_deferred_token::element_wants_container(
+                target,
+                &idx_val,
+                is_positional,
+            )
+        {
             self.settle_deferred_element(target, &idx_val, is_positional)?;
         }
         // A `%h`/`@a` an escaping closure captured is held in a shared

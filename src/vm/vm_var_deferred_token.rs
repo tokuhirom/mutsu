@@ -218,10 +218,15 @@ impl Interpreter {
         }
         self.vivify_typed_cell(&held, next_positional, None)?;
         let seen = held.deref_container();
-        let untyped = seen.is_nil() || seen.is_any_type_object();
-        if untyped && cell.readonly_kind().is_none() {
+        let untyped = |seen: &Value| seen.is_nil() || seen.is_any_type_object();
+        if untyped(&seen) && cell.readonly_kind().is_none() {
             let (container, _) = self.vivified_container("Any", next_positional)?;
-            Value::store_through_cell(&cell, &container.itemize_for_element_store());
+            let _structure =
+                crate::value::container_lock::ContainerStructGuard::acquire_for(None, &target);
+            // Another thread may have given it one since: that one has stores.
+            if untyped(&held.deref_container()) {
+                Value::store_through_cell(&cell, &container.itemize_for_element_store());
+            }
         }
         Ok(())
     }
@@ -268,8 +273,11 @@ impl Interpreter {
         // SAFETY: aliased in-place mutation of a shared container; see
         // `gc_contents_mut`. No borrow into it is live across the write.
         let data = unsafe { crate::value::gc_contents_mut(&map) };
-        data.map
-            .insert(entry_key(&map, key), container.itemize_for_element_store());
+        let key = entry_key(&map, key);
+        // Another thread may have given it one since: that one has stores.
+        if data.map.get(&key).is_some_and(lacks_container) {
+            data.map.insert(key, container.itemize_for_element_store());
+        }
         Ok(())
     }
 
@@ -328,6 +336,48 @@ pub(crate) fn deferred_path_step(index: &Value, is_positional: bool) -> crate::v
     match positional_step(index, is_positional) {
         Some(i) => crate::value::EntryStep::Index(i),
         None => crate::value::EntryStep::Key(Value::hash_key_encode(index)),
+    }
+}
+
+/// Whether `value` is no place for another subscript to store into: a type
+/// object or `Nil`.
+// Cost: O(1).
+fn lacks_container(value: &Value) -> bool {
+    matches!(value.view(), ValueView::Nil | ValueView::Package(_))
+}
+
+/// Whether the element `key` of the variable value `root` has to get a
+/// container of its own before a store below it
+/// (`Interpreter::settle_deferred_element`, `Interpreter::vivify_element_cell`).
+///
+/// Another thread's store resizes the element in place under the root's
+/// stripe, so this look holds that stripe, and it hands out no reference to
+/// the element: one that outlived the look would make that store copy the
+/// element, and lose its write.
+// Cost: O(1) expected.
+pub(super) fn element_wants_container(root: &Value, key: &Value, is_positional: bool) -> bool {
+    use crate::value::container_lock::ContainerStructGuard;
+    let _structure = match root.descalarize().view() {
+        ValueView::ContainerRef(cell) => ContainerStructGuard::acquire_for_celled(&cell),
+        _ => ContainerStructGuard::acquire_for(None, root),
+    };
+    let target = root.deref_container();
+    let wants = |held: &Value| match held.view() {
+        ValueView::HashEntryRef { eager, .. } => !eager,
+        ValueView::ContainerRef(cell) => {
+            let inner = cell.load();
+            lacks_container(&inner) || matches!(inner.view(), ValueView::HashEntryRef { .. })
+        }
+        _ => lacks_container(held),
+    };
+    match (
+        target.descalarize().view(),
+        positional_step(key, is_positional),
+    ) {
+        (ValueView::Array(items, _), Some(i)) => items.get(i).is_some_and(wants),
+        (ValueView::Capture { positional, .. }, Some(i)) => positional.get(i).is_some_and(wants),
+        (ValueView::Hash(map), None) => map.get(&entry_key(&map, key)).is_some_and(wants),
+        _ => false,
     }
 }
 
