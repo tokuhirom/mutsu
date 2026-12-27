@@ -444,9 +444,9 @@ impl Interpreter {
             | OpCode::NeedModule(..)
             | OpCode::NoModule(..)
             | OpCode::OnceExpr { .. }
+            | OpCode::OwnMatchVar { .. }
             | OpCode::PopScalarBesideType { .. }
             | OpCode::PreloadModule { .. }
-            | OpCode::OwnMatchVar { .. }
             | OpCode::ProtectRegion { .. }
             | OpCode::PushScalarBesideType(..)
             | OpCode::RegisterDecl(..)
