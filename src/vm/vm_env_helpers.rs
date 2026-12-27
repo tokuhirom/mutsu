@@ -1010,9 +1010,9 @@ impl Interpreter {
         }
         .bucket;
         // A routine of a package captures through a bucket only when an EVAL
-        // unit declared it (#17944): the program's own packages keep their
-        // lexicals in the package store.
-        if in_package && !key.starts_with(crate::runtime::EVAL_UNIT_CAPTURE_PREFIX) {
+        // unit declared it (#17944) or a class body did (#24964): the
+        // program's own packages keep their lexicals in the package store.
+        if in_package && !crate::runtime::is_package_capture_key(key) {
             return None;
         }
         // A snapshot of the world table (ADR-17216 §2.5, #18136).

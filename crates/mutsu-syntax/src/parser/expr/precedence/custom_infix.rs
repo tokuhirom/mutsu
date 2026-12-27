@@ -489,6 +489,12 @@ fn try_custom_infix_word_plain<'a>(
             PREC_SEQUENCE
         }
     });
+    if level == crate::parser::stmt::simple::PREC_MISSING {
+        return Err(PError::comp_adhoc_at(
+            "Missing infixish operator precedence".to_string(),
+            &r[len..],
+        ));
+    }
     if level <= min_level || level > max_level {
         return Ok(None);
     }

@@ -83,6 +83,19 @@ impl Interpreter {
     }
 }
 
+/// Rakudo's refusal of a class method of `Promise` (`method in(Promise:U: ...)`)
+/// called on a promise; `None` for every other call.
+// Cost: O(1).
+pub(super) fn promise_class_method_refusal(target: &Value, method: &str) -> Option<RuntimeError> {
+    (matches!(target.view(), ValueView::Promise(_))
+        && matches!(method, "in" | "at" | "start" | "anyof" | "allof"))
+    .then(|| {
+        RuntimeError::parameter_invalid_concreteness(
+            "Promise", "Promise", method, "self", false, true,
+        )
+    })
+}
+
 impl Interpreter {
     /// The error of `method` called on `target` with `args` that a built-in
     /// ancestor declares and that no signature of it takes: the number of the

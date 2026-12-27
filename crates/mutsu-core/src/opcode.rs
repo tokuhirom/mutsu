@@ -2527,6 +2527,11 @@ pub enum OpCode {
     /// iterated, as `$(self.w)` is. Operand: the bare attribute name.
     // Cost: O(a + m), a = the class's attributes, m = its MRO length.
     ForAccessorItem(u32),
+    /// Pushes whether a `$` parameter typed with the class, role or subset
+    /// named by the operand binds its argument without a Scalar, so that `for`
+    /// takes the elements of it. Operand: the constant-pool index of the name.
+    // Cost: O(1) once memoized for the current registry generation.
+    BindsWithoutScalar(u32),
     /// `do { $o.w = 4 }` as the source of a bind: pops the invocant `$o`, and
     /// replaces the assigned value below it with the attribute's cell when `w`
     /// is a generated `is rw` accessor. The method is not called again, so the
@@ -7648,6 +7653,8 @@ pub struct CompiledClassDeclPlan {
 pub struct ClassBodyNames {
     /// See [`deferred_body_op_declared_vars`].
     pub vars: Vec<Symbol>,
+    /// The body's `our` variables.
+    pub ours: Vec<Symbol>,
     /// The keys of the body's `my enum`s, as written.
     pub enum_keys: Vec<Symbol>,
     pub subs: Vec<Symbol>,
@@ -7660,6 +7667,12 @@ impl ClassBodyNames {
         for stmt in crate::ast::scope_members(body) {
             if let Stmt::SubDecl { name, .. } = stmt {
                 names.subs.push(*name);
+            }
+            if let Stmt::VarDecl {
+                name, is_our: true, ..
+            } = stmt
+            {
+                names.ours.push(Symbol::intern(name));
             }
             names.vars.extend(deferred_body_op_declared_vars(stmt));
             names

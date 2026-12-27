@@ -24,7 +24,9 @@ use super::conditional;
 use super::names::bare_name;
 use super::{no_compile_time_value_error, no_such_operator, operators, undeclared_routine_error};
 use crate::runtime::Interpreter;
+use crate::runtime::type_name_place::place_declared;
 use crate::runtime::undeclared_decl_type::comp_group_of;
+use crate::symbol::Symbol;
 use crate::value::RuntimeError;
 
 /// The use of a routine before its declaration, or of one the unit does not
@@ -38,6 +40,8 @@ pub(crate) struct EarlyUse {
     /// No statement of the unit declares it.
     pub(crate) undeclared: bool,
     place: Place,
+    /// The name of the routine whose trait it is the argument of.
+    host: Option<Symbol>,
 }
 
 /// Where a `BEGIN`-time value is written.
@@ -56,12 +60,15 @@ impl EarlyUse {
     /// The error rakudo's compile reports for it.
     // Cost: O(n), n = length of the name; with suggestions that of
     // `static_routine_suggestions`.
-    pub(crate) fn error(&self) -> RuntimeError {
+    pub(crate) fn error(&self, source: Option<&str>) -> RuntimeError {
         if self.place == Place::Symbol {
             return no_such_operator(&self.name, self.line);
         }
         if self.as_value {
-            let missing = no_compile_time_value_error(&self.name, self.line);
+            let mut missing = no_compile_time_value_error(&self.name, self.line);
+            if let Some((source, host)) = source.zip(self.host) {
+                place_declared(&mut missing, source, host.as_str());
+            }
             if self.undeclared && self.place == Place::Trait {
                 let suggestions =
                     Interpreter::static_routine_suggestions(&self.name, &HashSet::new());
@@ -103,6 +110,7 @@ struct Walk {
     /// The unit loads a module, whose exports are not all known by name.
     loads_modules: bool,
     line: i64,
+    host: Option<Symbol>,
     /// The unit imports names the walk cannot see.
     opaque: bool,
     found: Vec<EarlyUse>,
@@ -120,6 +128,7 @@ pub(super) fn early_uses(stmts: &[Stmt]) -> Vec<EarlyUse> {
         place: Place::Initializer,
         loads_modules: false,
         line: 1,
+        host: None,
         opaque: false,
         found: Vec::new(),
     };
@@ -205,6 +214,7 @@ impl Walk {
             as_value,
             undeclared,
             place: self.place,
+            host: self.host.filter(|_| self.place == Place::Trait),
         });
     }
 
@@ -253,10 +263,12 @@ impl<'ast> Visit<'ast> for Walk {
             Stmt::SetLine(line, _) => self.line = *line,
             Stmt::SubDecl { name, custom_traits, precedence_trait, .. } => {
                 self.reach(name.as_str());
+                self.host = Some(*name);
                 if let Some((_, reference)) = precedence_trait {
                     self.precedence_reference(reference);
                 }
                 self.traits(custom_traits.iter().filter_map(|(_, arg)| arg.as_ref()));
+                self.host = None;
             }
             Stmt::ProtoDecl { name, .. } => self.reach(name.as_str()),
             Stmt::MethodDecl { custom_traits, .. } | Stmt::Package { custom_traits, .. } => {

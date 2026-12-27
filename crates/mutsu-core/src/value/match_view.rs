@@ -396,6 +396,17 @@ impl Value {
             if !is_capture_list_method(method) {
                 return None;
             }
+            // Each positional is one element of a QuantHash: `\((1, 2), 3).Set`
+            // has two.
+            if matches!(
+                method,
+                "Set" | "SetHash" | "Bag" | "BagHash" | "Mix" | "MixHash"
+            ) {
+                let items = positional.iter().cloned();
+                return Some(Value::real_array(
+                    items.map(Value::itemize_for_element_store).collect(),
+                ));
+            }
             return Some(Value::array_with_kind(
                 crate::gc::Gc::new(crate::value::ArrayData::new(positional.to_vec())),
                 crate::value::ArrayKind::List,

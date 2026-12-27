@@ -95,6 +95,28 @@ impl Interpreter {
                 "__mutsu_index_assign_method_lvalue expects target, method, optional method args, index, value, var_name",
             ));
         };
+        let mut vivified = None;
+        let stored = self.store_under_accessor(args, &call, positional, &mut vivified);
+        if let (Err(_), Some(before)) = (&stored, vivified) {
+            let target = call.invocant.deref_container();
+            let method = call.method.to_string_value();
+            let method_args = Self::sub_call_args_from_value(call.method_args);
+            self.undo_accessor_vivification(target, &method, method_args, before)?;
+        }
+        stored
+    }
+
+    /// The general path of [`Self::builtin_index_assign_method_lvalue`], whose
+    /// `args` are `call`. `vivified` receives the type object the accessor
+    /// answered, when the store made a container for it.
+    // Cost: O(n + t), n = copied aggregate elements, t = key validation/coercion cost.
+    fn store_under_accessor(
+        &mut self,
+        args: &[Value],
+        call: &crate::lvalue_call_values::ValueIndexAssignMethodArgs<'_>,
+        positional: bool,
+        vivified: &mut Option<Value>,
+    ) -> Result<Value, RuntimeError> {
         // The invocant is read as a value: a `for` topic arrives as the
         // container it aliases (`for @a { .ops{$k} = $v }`).
         let target = call.invocant.deref_container();
@@ -248,7 +270,7 @@ impl Interpreter {
         }
         if !is_bind
             && let Some(done) =
-                self.store_under_other_subscript(&call, &current, &index, &value, positional)
+                self.store_under_other_subscript(call, &current, &index, &value, positional)
         {
             return done;
         }
@@ -360,8 +382,13 @@ impl Interpreter {
         let current = if is_bind {
             current
         } else {
-            self.vivify_accessor_container(&target, &method, &method_args, &current, positional)?
-                .map_or(current, deref_lvalue_value)
+            match self.vivify_accessor_container(&target, &method, &method_args, &current, positional)? {
+                Some(made) => {
+                    *vivified = Some(current);
+                    deref_lvalue_value(made)
+                }
+                None => current,
+            }
         };
         // `$b.items[*-1] = v` on an `is Array` instance.
         let index = self.storage_store_index(index, &current);
@@ -919,7 +946,7 @@ impl Interpreter {
             return match index.view() {
                 // Index 0 of a scalar is the container that holds it.
                 ValueView::Int(0) if positional && !is_bind => {
-                    self.assign_accessor_itself(&call, &value)
+                    self.assign_accessor_itself(call, &value)
                 }
                 ValueView::Int(_) if positional && !is_bind => {
                     Err(RuntimeError::out_of_range("Index", index.clone(), "0..0"))

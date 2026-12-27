@@ -2212,7 +2212,9 @@ impl Interpreter {
                 if let Some(err) = self.array_mutator_refusal(&target, method, &args) {
                     return Err(err);
                 }
-                if let Some(err) = self.type_object_refusal(&target, method, &args) {
+                if let Some(err) = self.type_object_refusal(&target, method, &args).or_else(|| {
+                    super::type_object_refusal::promise_class_method_refusal(&target, method)
+                }) {
                     return Err(err);
                 }
                 if let Some(err) = self.unbound_method_call(&target, method, &args) {
