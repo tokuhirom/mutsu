@@ -13,10 +13,11 @@ use crate::parser::stmt::simple::{
 /// The value of the trait's argument `expr`, evaluated now as a `BEGIN` there
 /// would be. The argument itself when its value cannot depend on the time, or
 /// when the compile-time loader does not take it (after a `BEGIN` it left to
-/// the prologue, in an `EVAL`, for `.AST`). `input` is where the argument
-/// starts.
+/// the prologue, in an `EVAL`, for `.AST`). The argument is written from
+/// `input` up to `rest`.
 // Cost: O(n) besides the parse-time run, n = size of `expr`.
-pub(super) fn value_at_parse(input: &str, expr: Expr) -> Result<Expr, PError> {
+pub(super) fn value_at_parse(input: &str, rest: &str, expr: Expr) -> Result<Expr, PError> {
+    crate::parser::heredoc_timing::check_declared(input, rest, &expr)?;
     if !crate::compile_time_loader::runs_value_begins_at_parse() {
         return Ok(expr);
     }
@@ -56,7 +57,7 @@ pub(super) fn attribute_argument(r: &str) -> PResult<'_, Expr> {
     };
     let (argument, _) = ws(inner)?;
     let (inner, value) = crate::parser::stmt::assign::parse_comma_or_expr(argument)?;
-    let value = value_at_parse(argument, value)?;
+    let value = value_at_parse(argument, inner, value)?;
     let (inner, _) = ws(inner)?;
     let after = inner
         .strip_prefix(')')

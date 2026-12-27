@@ -84,6 +84,10 @@ fn move_smiley_after_parametrization(annotation: String) -> String {
 /// Parse a return type annotation (--> Type) and return both remainder and type name.
 pub fn parse_return_type_annotation(input: &str) -> PResult<'_, String> {
     let (rest, _) = ws(input)?;
+    if let Some((annotation, behind)) = crate::parser::heredoc_timing::pull_return_type(rest)? {
+        let (_, annotation) = parse_return_type_annotation(annotation)?;
+        return Ok((behind, annotation));
+    }
     // `--> "\d"`: a string value with a mistake in it.
     if rest.starts_with('"')
         && let Err(error) = crate::parser::primary::string::double_quoted_string(rest)
