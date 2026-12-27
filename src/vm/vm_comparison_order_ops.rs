@@ -500,7 +500,11 @@ impl Interpreter {
         // b.Stringy` once no Real/structural candidate applies, so an object
         // with its own `Str`/`Stringy` compares by that string, not its gist
         // (`S.new cmp "a"` with `method Str { "b" }` is More).
-        if self.has_user_stringifier_operand(&left) || self.has_user_stringifier_operand(&right) {
+        if self.has_user_stringifier_operand(&left)
+            || self.has_user_stringifier_operand(&right)
+            || self.is_unreal_with_number(&left)
+            || self.is_unreal_with_number(&right)
+        {
             let (left, right) = self.coerce_str_compare_operands(left, right)?;
             let ord = Self::stringify_compare_operand(&left)?
                 .cmp(&Self::stringify_compare_operand(&right)?);
@@ -525,6 +529,18 @@ impl Interpreter {
             ord = left.string_value_cow().cmp(&right.string_value_cow());
         }
         Ok(runtime::make_order(ord))
+    }
+
+    /// Whether `value` is an object with a `Numeric` of its own whose class is no
+    /// number: `cmp` asks a `Real` for its number, and no other object.
+    // Cost: one method lookup and one memoized role lookup.
+    fn is_unreal_with_number(&mut self, value: &Value) -> bool {
+        let ValueView::Instance { class_name, .. } = value.view() else {
+            return false;
+        };
+        self.has_user_method(class_name.as_str(), "Numeric")
+            && !crate::builtins::method_table::is_user_real_instance(self, value)
+            && crate::value::numeric_payload::numeric_subclass_payload(value).is_none()
     }
 
     /// `cmp` of two lists of which at least one is still lazy: both are read

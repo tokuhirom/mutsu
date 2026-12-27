@@ -15,8 +15,9 @@ name: Report a red scheduled CI run on main
 # (`startup_failure`) under release.yml's read-only grant. Keeping the report in
 # its own workflow leaves ci.yml read-only and the release gate least-privilege.
 #
-# Only scheduled runs report: a dispatch reports to whoever started it, a pull
-# request to its author, and a release gate to the release.
+# Only the hourly runs report: the scheduled ones and those ci-main-hourly.yml
+# starts (a dispatch by github-actions[bot]). A dispatch by a person reports to
+# that person, a pull request to its author, and a release gate to the release.
 
 on:
   workflow_run:
@@ -29,8 +30,11 @@ permissions:
 jobs:
   report:
     if: >-
-      github.event.workflow_run.event == 'schedule' &&
-      github.event.workflow_run.conclusion == 'failure'
+      github.event.workflow_run.conclusion == 'failure' &&
+      (github.event.workflow_run.event == 'schedule' ||
+       (github.event.workflow_run.event == 'workflow_dispatch' &&
+        github.event.workflow_run.head_branch == 'main' &&
+        github.event.workflow_run.actor.login == 'github-actions[bot]'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

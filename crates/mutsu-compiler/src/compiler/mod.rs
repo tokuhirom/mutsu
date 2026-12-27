@@ -3316,15 +3316,15 @@ impl Compiler {
         }
     }
 
-    /// Whether `my @name := expr` binds `@name` to the value held in a Scalar
+    /// Whether `@name := expr` or `%name := expr` binds the name to the value held in a Scalar
     /// container rather than aliasing that container: the RHS is a `$`
     /// variable or a single array element (`@a[0]`, `@a[*-1]`). The `@` name
     /// then holds the Array itself, so a later `$s = [..]` / `@a[0] = [..]`
     /// replaces the container's content without touching `@name`, and
     /// `@a[0] =:= @name` is False (rakudo). A slice (`@a[1,2]`) and an index
     /// whose arity is only known at run time keep the element-aliasing route.
-    fn array_bind_takes_item_value(name: &str, expr: &Expr) -> bool {
-        if !name.starts_with('@') {
+    fn aggregate_bind_takes_item_value(name: &str, expr: &Expr) -> bool {
+        if !name.starts_with(['@', '%']) {
             return false;
         }
         match expr {
@@ -6168,13 +6168,6 @@ impl Compiler {
         bare_items: bool,
     ) -> Vec<Stmt> {
         use crate::param_destructure::{bind_stmt, bound_term_decl, decl_stmt, destructure_binds};
-        // `rw_block` also holds for a block with a parameter that says `is rw`,
-        // which makes the others no more writable than they were.
-        let arrow_rw_block = rw_block
-            && !param_def
-                .iter()
-                .chain(params_def)
-                .any(|def| def.traits.iter().any(|t| t == "rw"));
         let mut bind_stmts = Vec::new();
         if let Some(single_param) = param
             && param_idx.is_none()
@@ -6189,7 +6182,7 @@ impl Compiler {
         if let Some(def) = param_def
             && let Some(sub_params) = &def.sub_signature
         {
-            let sub_params = crate::param_destructure::rw_sub_params(sub_params, arrow_rw_block);
+            let sub_params = crate::param_destructure::rw_sub_params(sub_params, rw_block);
             // A sigilless target (`|c ($a)`) is read as the term it declares.
             let target = def.sigilless.then(|| def.storage_name().into_owned());
             destructure_binds(
@@ -6454,6 +6447,24 @@ impl Compiler {
             let term = crate::term_names::term_spelling(&actual_name).filter(|_| rw_scalar_alias);
             let stmt = if let Some(term) = term {
                 bound_term_decl(term.to_string(), value_expr)
+            } else if rw_scalar_alias
+                && params_def
+                    .get(i)
+                    .is_some_and(|d| d.traits.iter().any(|t| t == "raw"))
+            {
+                // `$x is raw` of an item with no container is a value, as
+                // `my $x := 1` is.
+                let mut decl = decl_stmt(actual_name.clone(), value_expr);
+                if let Stmt::VarDecl {
+                    bind,
+                    has_initializer,
+                    ..
+                } = &mut decl
+                {
+                    *bind = Some(crate::ast::bind_decl::BindKind::Scalar);
+                    *has_initializer = true;
+                }
+                crate::ast::var_marks::bound_decl_group(decl)
             } else if actual_name.starts_with(['@', '%']) || rw_scalar_alias {
                 crate::ast::var_marks::bound_decl_group(decl_stmt(actual_name.clone(), value_expr))
             } else if actual_name == "_" {
@@ -6477,8 +6488,7 @@ impl Compiler {
             if let Some(sub_params) = &def.sub_signature
                 && let Some(name) = params.get(i)
             {
-                let sub_params =
-                    crate::param_destructure::rw_sub_params(sub_params, arrow_rw_block);
+                let sub_params = crate::param_destructure::rw_sub_params(sub_params, rw_block);
                 destructure_binds(name, &sub_params, &mut bind_stmts);
             }
         }

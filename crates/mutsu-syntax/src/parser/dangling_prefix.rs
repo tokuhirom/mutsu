@@ -46,6 +46,13 @@ pub(super) fn error_at(source: &str, at: usize) -> Option<PError> {
     }
     let (start, operator) = operator_ahead(source, at + (tail.len() - tail.trim_start().len()))
         .or_else(|| ends_here(tail).then(|| operator_behind(before)).flatten())?;
+    // `$x ++`: the infix `+` with the prefix `+` behind it.
+    if ["++", "--"].contains(&operator)
+        && super::source_ends_with_term(&source[..start])
+        && source[..start].ends_with(char::is_whitespace)
+    {
+        return Some(refusal(&source[start + 2..], &operator[1..]));
+    }
     // `1 ||`, `1 ?? 2 !!`: the end of an infix, which misses its own operand.
     if super::source_ends_with_term(&source[..start])
         || super::source_ends_with_infix(&source[..start + operator.len()])

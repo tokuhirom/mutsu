@@ -131,6 +131,9 @@ fn parse_one_postcircumfix_index(input: &str, target: Expr) -> (Expr, &str) {
     {
         return subscript;
     }
+    if input.starts_with(['[', '{']) && interp_error::refuse_brackets(input) {
+        return (target, input);
+    }
     // Square bracket indexing: $var[expr], of an index the parser does not take
     if let Some(after_bracket) = input.strip_prefix('[')
         && let Some(end) = after_bracket.find(']')
@@ -147,10 +150,7 @@ fn parse_one_postcircumfix_index(input: &str, target: Expr) -> (Expr, &str) {
                 Expr::Literal(crate::ast::Literal::int(n))
             } else {
                 match crate::parser::expr::expression(s) {
-                    Ok((leftover, expr)) => {
-                        interp_error::refuse_second_term(leftover);
-                        expr
-                    }
+                    Ok((_, expr)) => expr,
                     // `"$a[+]"`: a `[` after a variable opens a subscript,
                     // whatever stands in it.
                     Err(error) => {
@@ -213,18 +213,14 @@ fn parse_one_postcircumfix_index(input: &str, target: Expr) -> (Expr, &str) {
                     let elems: Option<Vec<Expr>> = parts
                         .iter()
                         .map(|p| {
-                            let (leftover, e) = crate::parser::expr::expression(p.trim()).ok()?;
-                            interp_error::refuse_second_term(leftover);
+                            let (_, e) = crate::parser::expr::expression(p.trim()).ok()?;
                             Some(e)
                         })
                         .collect();
                     elems.map(Expr::ArrayLiteral)
                 } else {
                     match crate::parser::expr::expression(content) {
-                        Ok((leftover, e)) => {
-                            interp_error::refuse_second_term(leftover);
-                            Some(e)
-                        }
+                        Ok((_, e)) => Some(e),
                         Err(error) => {
                             interp_error::refuse_subscript(error, input);
                             None

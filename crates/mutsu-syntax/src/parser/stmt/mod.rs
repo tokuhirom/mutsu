@@ -12,6 +12,9 @@ pub(super) mod simple;
 pub mod simple_expr_stmt;
 mod slang_statement_offer;
 mod statement_boundary;
+pub(in crate::parser) use statement_boundary::{
+    LINE_ENDS, missing_block_separator, without_trailing_pod,
+};
 mod stmtlist;
 pub mod sub;
 pub mod sub_param;
@@ -578,13 +581,13 @@ fn declaration_as_operand<'a>(input: &'a str, parsed: (&'a str, Stmt)) -> PResul
 }
 
 /// What follows the infix that `after`, the text behind a declaration,
-/// consists of up to its end: `class A { } does;`.
+/// consists of up to its end or a comma: `class A { } does;`.
 // Cost: O(w + k), w = length of the infix, k = the operators.
-fn dangling_infix(after: &str) -> Option<&str> {
-    let length = after.find(|c: char| c.is_whitespace() || ";)]}".contains(c));
+pub(in crate::parser) fn dangling_infix(after: &str) -> Option<&str> {
+    let length = after.find(|c: char| c.is_whitespace() || ";)]},".contains(c));
     let (infix, end) = after.split_at(length.unwrap_or(after.len()));
     let behind = end.trim_start();
-    let ends = behind.is_empty() || behind.starts_with([';', ')', ']', '}']);
+    let ends = behind.is_empty() || behind.starts_with([';', ')', ']', '}', ',']);
     let written = ["} ", infix].concat();
     let is_infix = matches!(
         infix,

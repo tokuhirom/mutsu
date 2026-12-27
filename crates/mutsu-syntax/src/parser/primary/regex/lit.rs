@@ -15,6 +15,7 @@ use crate::parser::expr::{
     expression, expression_no_word_logical, is_angle_subscript_key_char,
     starts_with_loose_word_logical,
 };
+use crate::parser::fat_arrow::FatArrow;
 use crate::parser::helpers::{
     consume_unspace, delim_is_identifier_continuation, split_angle_words, ws,
 };
@@ -873,7 +874,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
     // this function (which, unlike the old `is_user_declared_sub("m")` guard,
     // still lets the unambiguous adverb form `m:i/.../` through).
     if let Some(after_m) = input.strip_prefix('m')
-        && !after_m.starts_with("=>")
+        && !after_m.starts_with_fat_arrow()
         && !after_m.starts_with("::")
     {
         let (spec, mut adverbs) =
@@ -895,7 +896,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
         let had_ws = spec.len() != pre_ws_len || had_adverb;
         // After stripping whitespace, check if this is a fat arrow pair (e.g., `m => 1000`).
         // The initial `=>` check above only catches `m=>` without whitespace.
-        if spec.starts_with("=>") {
+        if spec.starts_with_fat_arrow() {
             return Err(PError::expected("regex literal"));
         }
         if let Some(open_ch) = spec.chars().next() {
@@ -1086,7 +1087,7 @@ pub(in crate::parser::primary) fn version_lit(input: &str) -> PResult<'_, Expr> 
     };
     // `v33 => False` is a pair whose key is the bareword `v33` (the fat-arrow
     // operator quotes a preceding identifier), not the version literal `v33`.
-    if rest.trim_start_matches([' ', '\t']).starts_with("=>")
+    if rest.trim_start_matches([' ', '\t']).starts_with_fat_arrow()
         && version.bytes().all(|b| b.is_ascii_alphanumeric())
     {
         return Err(PError::expected("version number"));

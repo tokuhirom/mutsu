@@ -1229,7 +1229,7 @@ impl Interpreter {
                         || container_binding.is_none())
                     && let ValueView::Array(chunk, ..) = item.view()
                     // A chunk too short fails the call before any parameter binds.
-                    && chunk.items().len() >= spec.multi_param_names.len()
+                    && chunk.items().len() >= spec.arity as usize
                 {
                     for (i, declared) in spec.multi_param_declared_rw.iter().enumerate() {
                         let name = &spec.multi_param_names[i];
