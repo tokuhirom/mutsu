@@ -54,9 +54,7 @@ fn names_known_release(release: &str) -> bool {
 /// `after` is the text after the version.
 // Cost: O(n), n = length of `version`.
 pub(super) fn unsupported_version_error(version: &str, after: &str) -> Option<PError> {
-    let known = version
-        .strip_prefix("v6")
-        .is_some_and(|release| names_known_release(release));
+    let known = version.strip_prefix("v6").is_some_and(names_known_release);
     (!known).then(|| {
         typed(
             "X::Language::Unsupported",

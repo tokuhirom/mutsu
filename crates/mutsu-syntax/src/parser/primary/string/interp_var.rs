@@ -367,24 +367,24 @@ pub fn try_interpolate_var<'a>(
             parts.push(expr);
             return Some(var_rest);
         }
-        if next == '.' {
-            if let Some((name, after_name)) = split_interp_var_name(&rest[1..]) {
-                if !current.is_empty() {
-                    parts.push(Expr::Literal(literal_str(std::mem::take(current))));
-                }
-                // `$.name()` / `$.name(args)`: the accessor called with explicit parens.
-                // Rebuild as `self.name(args)` (matching the non-interpolated parse) instead
-                // of leaving the `()` as a literal string fragment.
-                let (expr, after_name) =
-                    match try_parse_interp_self_accessor_call(after_name, &name[1..]) {
-                        Some((e, r)) => (e, r),
-                        None => (Expr::Var(name.to_string()), after_name),
-                    };
-                let (expr, remainder) = parse_postcircumfix_index(after_name, expr);
-                let (expr, remainder) = try_parse_interp_method_call(remainder, expr);
-                parts.push(expr);
-                return Some(remainder);
+        if next == '.'
+            && let Some((name, after_name)) = split_interp_var_name(&rest[1..])
+        {
+            if !current.is_empty() {
+                parts.push(Expr::Literal(literal_str(std::mem::take(current))));
             }
+            // `$.name()` / `$.name(args)`: the accessor called with explicit parens.
+            // Rebuild as `self.name(args)` (matching the non-interpolated parse) instead
+            // of leaving the `()` as a literal string fragment.
+            let (expr, after_name) =
+                match try_parse_interp_self_accessor_call(after_name, &name[1..]) {
+                    Some((e, r)) => (e, r),
+                    None => (Expr::Var(name.to_string()), after_name),
+                };
+            let (expr, remainder) = parse_postcircumfix_index(after_name, expr);
+            let (expr, remainder) = try_parse_interp_method_call(remainder, expr);
+            parts.push(expr);
+            return Some(remainder);
         }
         // `$$name`, `$@name`, `$%name`, `$&name`, `$@(...)`, `$::(...)`
         if let Some(result) =

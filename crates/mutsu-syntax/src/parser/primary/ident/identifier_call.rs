@@ -712,7 +712,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
     if super::lone_keyword::is_minuend(&name, rest) {
         return Ok((rest, Expr::BareWord(name)));
     }
-    super::lone_keyword::refuse(&name, rest)?;
+    super::lone_keyword::refuse(&name, input, rest)?;
     // `try for 1`: what the statement after the prefix misses.
     if matches!(
         name.as_str(),

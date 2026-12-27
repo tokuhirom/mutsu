@@ -58,6 +58,15 @@ fn is_label_colon(rest: &str) -> bool {
         .is_some_and(|after| after.is_empty() || after.starts_with(char::is_whitespace))
 }
 
+/// Whether the word at `at` is the first of a statement, or of an item behind a
+/// comma, where a statement modifier can stand.
+// Cost: O(1), a fixed number of characters is read.
+fn opens_statement(at: &str) -> bool {
+    crate::parser::primary::source_chars_before(at, 20)
+        .trim_end()
+        .ends_with(['(', '[', '{', ';', ','])
+}
+
 /// Whether `name` is, or may be, a symbol of the program and no keyword.
 // Cost: O(s), s = the open scopes.
 fn is_symbol(name: &str) -> bool {
@@ -91,13 +100,16 @@ pub(in crate::parser) fn refuse_glued(name: &str, rest: &str) -> Result<(), PErr
 /// statement, or the bracket around it, ends at `rest`. A declared symbol of
 /// that name is no keyword.
 // Cost: O(w + d), w = white space at `rest`, d = the open scopes.
-pub(in crate::parser) fn refuse(name: &str, rest: &str) -> Result<(), PError> {
-    // `my $x = default;`: a word that starts a statement only is a routine's
-    // name in a term.
-    let Some(operand) = operand_of(name) else {
+pub(in crate::parser) fn refuse(name: &str, at: &str, rest: &str) -> Result<(), PError> {
+    let operand = operand_of(name);
+    // `my $x = default;`: a word that only starts a statement is a routine's
+    // name in a term. Behind a bracket it does start one: `(default)`.
+    if operand.is_some() || is_glued(rest) && leads_statement(name) && opens_statement(at) {
+        refuse_glued(name, rest)?;
+    }
+    let Some(operand) = operand else {
         return Ok(());
     };
-    refuse_glued(name, rest)?;
     let next = rest.trim_start();
     // `loop 5`: its block, or a `loop (...)` header, comes first.
     if matches!(name, "loop" | "repeat")
