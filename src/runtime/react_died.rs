@@ -301,7 +301,7 @@ fn with_error_backtrace(ex: Value, err: &RuntimeError) -> Value {
     Value::make_instance(class_name, attrs)
 }
 
-fn extract_supply_head_limit(attributes: &AttrMap) -> Option<usize> {
+pub(super) fn extract_supply_head_limit(attributes: &AttrMap) -> Option<usize> {
     if let Some(ValueView::Int(n)) = attributes.get("head_limit").map(Value::view) {
         Some(n as usize)
     } else {

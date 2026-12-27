@@ -212,6 +212,33 @@ pub(crate) fn arith_bounds(range_val: &Value) -> Option<(Value, Value, bool, boo
     ))
 }
 
+/// The Failure of a positional subscript whose Range starts at `-Inf`
+/// (`@a[-Inf..2]`, `@a[*..2]`): its first index is no `Int`. An itemized one
+/// stands for its count, which is no `Int` either. `None` for every other
+/// index.
+// Cost: O(1).
+pub(crate) fn open_start_index_failure(index: &Value) -> Option<Value> {
+    let range = index.descalarize();
+    if !range.is_range() {
+        return None;
+    }
+    let (start, ..) = arith_bounds(range)?;
+    if !matches!(start.view(), ValueView::Num(f64::NEG_INFINITY)) {
+        return None;
+    }
+    let refused = if matches!(index.view(), ValueView::Scalar(_)) {
+        f64::INFINITY
+    } else {
+        f64::NEG_INFINITY
+    };
+    Some(
+        crate::builtins::method_table::scalars::coerce::cannot_convert_to_int_failure(
+            &Value::num(refused),
+            refused,
+        ),
+    )
+}
+
 /// `Range.sum`, or `None` when the elements have to be added up.
 ///
 /// From a rational start the elements are `first, first + 1, …`, so `n` of them

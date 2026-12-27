@@ -155,6 +155,13 @@ impl Interpreter {
                 .is_some_and(|depth| depth == self.current_toplevel_depth())
     }
 
+    /// Whether the program itself does not run yet: a `BEGIN` or `constant`
+    /// does, while its text is compiled.
+    // Cost: O(1).
+    pub(crate) fn runs_ahead_of_program(&self) -> bool {
+        self.module.module_toplevel.program_depth.is_none()
+    }
+
     /// Record a fresh registration clone id for the routine `package::name`.
     ///
     /// The one writer of the `__mutsu_callable_id::` marker: a registration

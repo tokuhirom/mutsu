@@ -30,6 +30,15 @@ impl Interpreter {
         name: &str,
         args: &[Value],
     ) -> Result<Option<Vec<Value>>, RuntimeError> {
+        // The junction of one `Positional` object is that of its elements, in a
+        // `$` or not.
+        if let ("any" | "all" | "one" | "none", [only]) = (name, args)
+            && only.plain_instance_class().is_some()
+            && self.type_matches_value("Positional", only)
+            && let Some(list) = self.hyper_unary_object_list(only)?
+        {
+            return Ok(Some(vec![list]));
+        }
         if !args.iter().any(Value::is_iterable_instance) || !LIST_ROUTINES.contains(&name) {
             return Ok(None);
         }

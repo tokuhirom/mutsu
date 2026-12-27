@@ -117,6 +117,7 @@ impl Interpreter {
                 ),
             }
         };
+        let declared = self.with_code_object_id(declared, self.current_package_sym(), plan.name);
         // The routines beside it leave the registry as the call returns.
         if code.inner_routine_escape == crate::opcode::InnerRoutineEscape::Bound {
             return Some(self.capture_lexsub_activation(code, declared));

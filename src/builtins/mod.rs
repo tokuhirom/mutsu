@@ -432,7 +432,8 @@ fn decode_buf_target_bytes(target: &Value, encoding_name: &str) -> Option<Vec<u8
         }
         Some(out)
     } else {
-        Some(crate::value::value_buf::buf_bytes_in(&map).unwrap_or_default())
+        // Every byte of each element, little-endian.
+        Some(crate::value::value_buf::buf_raw_bytes_in(&map).unwrap_or_default())
     }
 }
 
