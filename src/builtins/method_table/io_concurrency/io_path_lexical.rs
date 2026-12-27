@@ -350,6 +350,19 @@ fn extension_row(
     named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
     let ctx = PathCtx::of(target)?;
+    // The new extension is a `Str`, not coerced.
+    if args
+        .first()
+        .is_some_and(crate::runtime::refused_argument::is_number_or_list)
+    {
+        return Some(Err(
+            crate::runtime::methods_signature_errors::builtin_method_no_match(
+                target,
+                "extension",
+                args,
+            ),
+        ));
+    }
     let subst = args.first().map(Value::to_string_value);
     let parts = named.get("parts").cloned();
     let joiner = named.get("joiner").cloned();

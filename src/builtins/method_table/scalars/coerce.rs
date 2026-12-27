@@ -148,6 +148,10 @@ pub(crate) fn cannot_convert_to_int_failure(source: &Value, f: f64) -> Value {
     );
     attrs.insert("source".to_string(), source.clone());
     attrs.insert(
+        "reason".to_string(),
+        Value::package(crate::symbol::wk::any()),
+    );
+    attrs.insert(
         "target".to_string(),
         Value::package(crate::symbol::Symbol::intern("Int")),
     );
