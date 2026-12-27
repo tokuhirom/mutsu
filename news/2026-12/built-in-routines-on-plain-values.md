@@ -7,7 +7,7 @@ answers from the values directly when they are plain numbers or strings, unless
 a routine of the same name has appeared since. `defined` does so for undefined
 values, objects, arrays and hashes too.
 
-`elems`, `end`, `keys`, `values`, `kv`, `pairs` and `reverse` called as
+`elems`, `end`, `keys`, `values`, `kv` and `pairs` called as
 routines on a plain array or hash (`keys(%h)`) now cost about what the method
 call (`%h.keys`) costs; they looked the routine up by name every time.
 
