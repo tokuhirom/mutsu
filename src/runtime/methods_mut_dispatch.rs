@@ -718,6 +718,11 @@ impl Interpreter {
                 } else {
                     delegate
                 };
+                if let Some(element) =
+                    self.delegated_element_container(&delegate, target_method, &args)
+                {
+                    return Ok(element);
+                }
                 // Determine sigil for temp var based on delegate type
                 let sigil = match delegate.view() {
                     ValueView::Array(..) => "@",

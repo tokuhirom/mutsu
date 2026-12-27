@@ -2894,6 +2894,8 @@ fn postfix_expr_loop_from<'a>(
                 continue;
             }
 
+            super::helpers::reject_hyper_without_postfix(after_hyper)?;
+
             // Check for ».method / >>.method and modifier forms like ».?method, ».+method, »!Type::meth.
             let had_dot = after_hyper.starts_with('.');
             let r = after_hyper

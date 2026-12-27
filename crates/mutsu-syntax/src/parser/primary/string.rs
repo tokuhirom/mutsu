@@ -36,7 +36,7 @@ pub(super) use interp_content::{finalize_interpolation, parse_closure_part};
 pub(in crate::parser::primary) use interp_content::{
     parse_braced_interpolation, parse_interpolation_block,
 };
-pub(super) use interp_error::interpolate_var;
+pub(super) use interp_error::{arrow_after_term, interpolate_var};
 pub use q_string::normalized_quote;
 pub(super) use q_string::{big_q_string, q_string};
 pub(super) use quoted::corner_bracket_string;

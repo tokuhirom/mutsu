@@ -443,6 +443,11 @@ impl Interpreter {
                     "{class}.new(taplist => Supplier::TapList.new)"
                 ))));
             }
+            _ if let Some(signature) =
+                attributes.as_map().get(crate::builtins::native_base::SIGNATURE_PAYLOAD).cloned() =>
+            {
+                return Some(self.call_method_with_values(signature, method, vec![]));
+            }
             // `Signature.new` makes an empty signature, of a derived class too.
             _ if self.built_in_base_of(class_name) == Some(crate::sym!("Signature")) => {
                 return Some(Ok(Value::str_from(if method == "gist" {

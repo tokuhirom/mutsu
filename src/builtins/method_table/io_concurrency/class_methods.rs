@@ -253,11 +253,11 @@ fn io_special_new(_target: &Value, args: &[Value]) -> Answer {
 
 /// `Supply.from-list(*@values)`.
 // Cost: O(n), n = values (a lazy source is pulled).
-fn supply_from_list(i: &mut Interpreter, t: &Value, args: &[Value], named: Named<'_>) -> Answer {
+fn supply_from_list(i: &mut Interpreter, t: &Value, args: &[Value], _named: Named<'_>) -> Answer {
     if let Some(e) = type_object_only(t, "from-list") {
         return Some(Err(e));
     }
-    Some(i.dispatch_supply_from_list(&all_args(args, named)))
+    Some(i.dispatch_supply_from_list(args))
 }
 
 /// `Supply.interval($seconds, $delay?, :$scheduler)` (§9.196).

@@ -158,3 +158,86 @@ fn missing(operand: &str, at: &str) -> PError {
     );
     PError::fatal_with_exception_at(message, Box::new(exception), at)
 }
+
+/// Whether a statement may start at `input`, going by the text before it: a
+/// bracket or a separator, or a prefix that takes a statement (`do if ...`).
+// Cost: O(g + l), g = white space and comments before `input`, l = the line
+// before those.
+pub(super) fn statement_may_start(input: &str) -> bool {
+    crate::parser::primary::with_text_before(input, |before| {
+        let Some(last) = before.chars().next_back() else {
+            return true;
+        };
+        if matches!(last, '(' | '[' | '{' | '}' | ';' | ':') {
+            return true;
+        }
+        let word_at = before
+            .char_indices()
+            .rev()
+            .take_while(|(_, c)| c.is_alphanumeric() || matches!(c, '_' | '-' | '\''))
+            .last()
+            .map_or(before.len(), |(at, _)| at);
+        let word = &before[word_at..];
+        !matches!(word, "loop" | "repeat")
+            && operand_of(word).is_some()
+            && !before[..word_at].ends_with(['$', '@', '%', '&', '.', ':'])
+    })
+    .unwrap_or(true)
+}
+
+/// Whether a word stands before `input`, which a statement modifier may follow
+/// (`return if $x`).
+// Cost: as `statement_may_start`.
+fn follows_word(input: &str) -> bool {
+    crate::parser::primary::with_text_before(input, |before| {
+        before.ends_with(|c: char| c.is_alphanumeric() || c == '_')
+    })
+    .unwrap_or(true)
+}
+
+/// Whether the keyword `name` at `input` stands where only a term may, and a
+/// routine of that name is declared (`sub if($x) { ... }; my $y = if 5`).
+// Cost: O(d) as `is_user_declared_sub`, then as `statement_may_start`.
+pub(super) fn names_declared_routine(name: &str, input: &str) -> bool {
+    leads_statement(name)
+        && crate::parser::stmt::simple::is_user_declared_sub(name)
+        && !statement_may_start(input)
+        && !follows_word(input)
+}
+
+/// Refuses a control statement that is written where only a term may stand
+/// (`my $x = if $y { 1 }`): the word is the name of a list operator there, and
+/// the block a second term. `input` starts with the keyword `name`.
+// Cost: as `statement_may_start`.
+pub(super) fn refuse_statement_as_term(name: &str, input: &str) -> Result<(), PError> {
+    if statement_may_start(input) {
+        return Ok(());
+    }
+    use crate::ast::compile_error::{CompileError, ErrAttr};
+    let adhoc = |message: &str| {
+        CompileError::make_exception(
+            "X::Comp::AdHoc",
+            &[
+                ("payload", ErrAttr::str(message.to_string())),
+                ("message", ErrAttr::str(message.to_string())),
+            ],
+        )
+    };
+    let sorry = format!(
+        "Word '{name}' interpreted as a listop; please use 'do {name}' to introduce \
+         the statement control word"
+    );
+    let stray = "Unexpected block in infix position (two terms in a row)";
+    let message = format!("{sorry}\n{stray}");
+    let group = CompileError::make_comp_group(
+        message.clone(),
+        Some(adhoc(stray)),
+        vec![adhoc(&sorry)],
+        vec![],
+    );
+    Err(PError::fatal_with_exception_at(
+        message,
+        Box::new(group),
+        &input[name.len()..],
+    ))
+}

@@ -16,7 +16,7 @@ sub failure(&code) {
 {
     my ($name, $msg) = failure { "abc".lines("x", "y") };
     is $name, 'X::Multi::NoMatch', 'Str.lines with two positionals is a NoMatch';
-    ok $msg.starts-with('Cannot resolve caller lines(Str:D: Str:D, Str:D); none of these signatures match:'),
+    ok $msg.starts-with('Cannot resolve caller lines(Str:D: Str:D, Str:D); none of these signatures matches:'),
         'the header names the call profile';
     is $msg.lines.elems, 9, 'all eight Str/Cool candidates are listed';
     is $msg.lines[1], '    (Cool:D $:: *%_)', 'candidates follow rakudo dispatch order';
@@ -33,7 +33,7 @@ sub failure(&code) {
 {
     my ($name, $msg) = failure { 5.base };
     is $name, 'X::Multi::NoMatch', 'Int.base with no argument is a NoMatch';
-    is $msg.lines[0], 'Cannot resolve caller base(Int:D: ); none of these signatures match:',
+    is $msg.lines[0], 'Cannot resolve caller base(Int:D: ); none of these signatures matches:',
         'too few positionals is reported the same way';
 }
 

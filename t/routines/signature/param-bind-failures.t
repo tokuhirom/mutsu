@@ -50,7 +50,7 @@ fails-as { v-default($one) }, 'X::AdHoc', 'no default', ['dying', 'f-default'], 
 multi m-type($a, Int $b = 1) { 'body' }
 multi m-default($a, $b = dying()) { 'body' }
 fails-as { m-type($one, $str) }, 'X::Multi::NoMatch',
-    'Cannot resolve caller m-type(Int:D, Str:D); none of these signatures match:', [], 'multi, a wrong type';
+    'Cannot resolve caller m-type(Int:D, Str:D); none of these signatures matches:', [], 'multi, a wrong type';
 fails-as { m-default($one) }, 'X::AdHoc', 'no default', ['dying', 'm-default'], 'multi, a default that dies';
 
 # --- method ---

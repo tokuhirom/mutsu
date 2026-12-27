@@ -1573,13 +1573,9 @@ impl Interpreter {
         // gather was WRITTEN in, not the consuming caller's (see
         // `exec_make_gather_op`'s capture).
         let gather_scope = self.enter_gather_scope(list);
-        // A lazy gather body runs in its own captured env, not the forcing
-        // frame's, so it blocks the inline CATCH chain (ADR-0072).
         // The body runs inside the list's iteration, which is a method call
         // however late it is forced: a `{*}` in it is `Nil` (#10746).
-        let mut r = self.with_catch_marker(|this| {
-            this.in_method_call(|this| this.force_lazy_list_vm_inner(list))
-        });
+        let mut r = self.in_method_call(|this| this.force_lazy_list_vm_inner(list));
         self.leave_gather_scope(gather_scope);
         if let Some(unit) = saved_unit {
             self.current_unit = unit;
@@ -1765,7 +1761,7 @@ impl Interpreter {
         // correct since the gather body's captures are reachable through the
         // scoped env installed just below. See
         // todo/tickets/inline-closure-exec-sites-skip-upvalue-array-install.md.
-        let saved_upvalues = std::mem::take(&mut self.upvalues);
+        let upvalues = std::mem::take(&mut self.upvalues);
 
         // Each `gather` expression evaluation creates a fresh block clone, so
         // its `state` variables need the coroutine's per-instance scope even
@@ -1799,8 +1795,15 @@ impl Interpreter {
 
         // Push gather items collector
         let saved_gather_len = self.async_state.gather_items_len();
-        self.async_state
-            .open_gather(list, Vec::new(), None, self.control.control_handlers.len());
+        let base = saved_locals_base.base();
+        let puller = self.gather_puller(saved_env, Some(upvalues), base);
+        self.async_state.open_gather(
+            list,
+            Vec::new(),
+            None,
+            self.control.control_handlers.len(),
+            puller,
+        );
         crate::vm::vm_helpers_lazy_reentrant::set_gather_running_collector(
             list,
             Some(saved_gather_len),
@@ -1856,7 +1859,8 @@ impl Interpreter {
         drop(gather_last_guard);
         self.leave_gather_defining_unit(gather_scope);
         // Collect gather items
-        let items = self.async_state.close_gather(saved_gather_len);
+        let (items, puller) = self.async_state.close_gather(saved_gather_len);
+        let (saved_env, saved_upvalues) = self.gather_puller_state(puller);
         crate::vm::vm_helpers_lazy_reentrant::set_gather_running_collector(list, None);
 
         // Sync locals back to env before reading the result environment.

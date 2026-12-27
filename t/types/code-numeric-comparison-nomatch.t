@@ -5,7 +5,7 @@ sub msg(&c) { try { c(); CATCH { default { return .message } } }; 'no error' }
 
 my $n = { 1 };
 sub g() { 1 }
-my $tail = "; none of these signatures match:\n    (Mu:U \\v:: *\%_)";
+my $tail = "; none of these signatures matches:\n    (Mu:U \\v:: *\%_)";
 
 is msg({ 2 == $n }),  "Cannot resolve caller Numeric(Block:D: )$tail", '== on a Block';
 is msg({ 2 != $n }),  "Cannot resolve caller Numeric(Block:D: )$tail", '!= on a Block';

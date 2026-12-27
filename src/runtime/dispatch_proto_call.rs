@@ -529,7 +529,7 @@ impl Interpreter {
     /// without matching any of it raises:
     ///
     /// ```text
-    /// Cannot resolve caller infix:<cross>(List:D, List:D); none of these signatures match:
+    /// Cannot resolve caller infix:<cross>(List:D, List:D); none of these signatures matches:
     ///     (Q $a, Q $b)
     /// ```
     ///
@@ -555,7 +555,7 @@ impl Interpreter {
             format!(":\n{}", sig_lines.join("\n"))
         };
         let message = format!(
-            "Cannot resolve caller {}; none of these signatures match{}",
+            "Cannot resolve caller {}; none of these signatures matches{}",
             call_profile, sig_list
         );
         Self::multi_no_match_exception(name, message)
@@ -582,7 +582,7 @@ impl Interpreter {
             return None;
         }
         let message = format!(
-            "Cannot resolve caller {}; none of these signatures match:\n    {}",
+            "Cannot resolve caller {}; none of these signatures matches:\n    {}",
             multi_call_profile(name, args),
             signatures.join("\n    ")
         );
