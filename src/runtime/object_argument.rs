@@ -294,7 +294,8 @@ impl Interpreter {
         }
         // A `Real` of the program is an object itself.
         if is_object(&answer) {
-            answer = self.call_reader(&answer, "Int")?;
+            let whole = matches!(readers.last(), Some(&"Int" | &"UInt"));
+            answer = self.call_reader(&answer, if whole { "Int" } else { "Bridge" })?;
         }
         Ok(crate::value::numeric_payload::numeric_subclass_payload(&answer).unwrap_or(answer))
     }
