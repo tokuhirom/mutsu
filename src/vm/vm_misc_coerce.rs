@@ -710,7 +710,8 @@ impl Interpreter {
         let bound = self.numify_container_endpoint(bound)?;
         // `(^<3>).max` is the `IntStr`, as that of `0 ..^ <3>` is.
         // So is an object of a class derived from a number type.
-        let of_subclass = crate::vm::vm_misc_typed_range::number_of_subclass(&bound);
+        let of_subclass =
+            crate::vm::vm_misc_typed_range::held_end(&bound).filter(|held| !held.is_str_value());
         let written = bound
             .as_mixed_in_number()
             .or_else(|| of_subclass.is_some().then(|| bound.clone()));

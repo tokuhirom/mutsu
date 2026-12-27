@@ -4,38 +4,6 @@ use crate::value::StmtConstantExt;
 use crate::value::ValueView;
 
 impl Compiler {
-    // ast-walkers: allow -- a lowering: turns an index chain into the text of a substitution pattern
-    fn topic_subst_pattern_from_index_with_groups(expr: &Expr, top_level: bool) -> Option<String> {
-        match expr {
-            Expr::CaptureLiteral(items, _) => {
-                if top_level
-                    && items.len() == 1
-                    && matches!(items.first(), Some(Expr::CaptureLiteral(..)))
-                {
-                    return Self::topic_subst_pattern_from_index_with_groups(&items[0], true);
-                }
-                let mut out = String::new();
-                for item in items {
-                    out.push_str(&Self::topic_subst_pattern_from_index_with_groups(
-                        item, false,
-                    )?);
-                }
-                Some(format!("({out})"))
-            }
-            Expr::BareWord(name) if name.len() == 1 => Some(format!("\\{name}")),
-            Expr::BareWord(name) => Some(name.clone()),
-            Expr::Literal(v) => match v.view() {
-                crate::ast::LitView::Str(s) => Some(s.to_string()),
-                _ => None,
-            },
-            _ => None,
-        }
-    }
-
-    pub(super) fn topic_subst_pattern_from_index(expr: &Expr) -> Option<String> {
-        Self::topic_subst_pattern_from_index_with_groups(expr, true)
-    }
-
     pub(super) fn atomic_target_name(expr: &Expr) -> Option<String> {
         match expr {
             Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_) | Expr::CodeVar(_) => {

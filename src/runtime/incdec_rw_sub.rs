@@ -74,6 +74,11 @@ fn first_param_accepts(sig: &str, arg: &Value) -> bool {
     }
     let (arg_type, defined) = match arg.view() {
         ValueView::Package(name) => (name.to_string(), false),
+        // An enum value is of its payload's type.
+        ValueView::Enum { value, .. } => (
+            crate::runtime::utils::value_type_name(&value.to_value()).to_string(),
+            true,
+        ),
         _ => (
             crate::runtime::utils::value_type_name(arg).to_string(),
             crate::runtime::types::value_is_defined(arg),

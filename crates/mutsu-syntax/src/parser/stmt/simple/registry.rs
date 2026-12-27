@@ -144,60 +144,61 @@ pub fn resolve_op_precedence(ref_op: &str) -> Option<i32> {
     resolve_infix_symbol_precedence(op)
 }
 
+/// How far `is tighter` and `is looser` move an operator from the one they
+/// name: several of them in a row stay in the space between two levels.
+pub(super) const PREC_STEP: i32 = 40;
+
 /// The level of an operator declared `is RELATION(...)` of one at `level`:
 /// `tighter` lands between it and the next tighter built-in level, `looser`
 /// between it and the next looser one.
 // Cost: O(1).
 pub fn relative_precedence(relation: &str, level: i32) -> i32 {
-    // `~`, `x` and `+` are only five apart, so each side of a gap needs its
-    // own place in it, looser than what the other side of the gap declares.
-    let (tighter, looser) = match level {
-        PREC_STRUCTURAL => (3, 5),
-        PREC_CONCAT => (2, 3),
-        PREC_REPLICATION => (2, 2),
-        PREC_ADDITIVE => (5, 2),
-        _ if level > PREC_STRUCTURAL && level < PREC_ADDITIVE => (1, 1),
-        // Looser than `**` is still tighter than a symbolic prefix, which is
-        // tighter than an infix just above `*`.
-        PREC_POWER => (5, 1),
-        _ => (5, 5),
-    };
     match relation {
-        "tighter" => level + tighter,
-        "looser" => level - looser,
+        "tighter" => level + PREC_STEP,
+        "looser" => level - PREC_STEP,
         _ => level,
     }
 }
 
+/// The level of the built-in infix `symbol`.
+// Cost: O(log n), n = built-in operator count.
+pub fn builtin_infix_level(symbol: &str) -> Option<i32> {
+    let entries = crate::op_prec::builtin("infix", symbol)?;
+    let (_, prec) = entries.iter().find(|(key, _)| *key == "prec")?;
+    Some(match *prec {
+        "w=" => PREC_POWER,
+        "u=" => PREC_MULTIPLICATIVE,
+        "t=" => PREC_ADDITIVE,
+        "s=" => PREC_REPLICATION,
+        "r=" => PREC_CONCAT,
+        "q=" => PREC_JUNCTIVE_AND,
+        "p=" => PREC_JUNCTIVE_OR,
+        "n=" => PREC_STRUCTURAL,
+        "m=" => PREC_CHAINING,
+        "l=" => PREC_AND_AND,
+        "k=" => PREC_OR_OR,
+        "i=" => PREC_ITEM_ASSIGNMENT,
+        "g=" => PREC_COMMA,
+        "f=" => PREC_SEQUENCE,
+        "d=" => PREC_WORD_AND,
+        "c=" => PREC_WORD_OR,
+        _ => return None,
+    })
+}
+
 fn resolve_infix_symbol_precedence(symbol: &str) -> Option<i32> {
-    match symbol {
-        "+" | "-" => Some(PREC_ADDITIVE),
-        "*" | "/" | "%" | "div" | "mod" | "gcd" | "lcm" => Some(PREC_MULTIPLICATIVE),
-        "**" => Some(PREC_POWER),
-        "~" => Some(PREC_CONCAT),
-        // The replication level sits between the additive and concatenation ones.
-        "x" | "xx" => Some(PREC_REPLICATION),
-        "but" | "does" => Some(PREC_STRUCTURAL),
-        "&&" => Some(PREC_AND_AND),
-        "||" | "^^" | "//" => Some(PREC_OR_OR),
-        "or" | "xor" | "orelse" => Some(PREC_WORD_OR),
-        "and" | "andthen" | "notandthen" => Some(PREC_WORD_AND),
-        // The list-infix level: looser than the comma operator, so an operator
-        // declared `is equiv<Z>` takes a whole comma list as its operand
-        // (#9405).
-        "Z" | "X" | "..." | "...^" | "\u{2026}" | "\u{2026}^" | "minmax" => Some(PREC_SEQUENCE),
-        // The comma operator, so `is looser<,>` reaches the list-infix level
-        // and the operator's right operand is the whole comma list (#18094).
-        "," => Some(PREC_COMMA),
-        _ => {
-            // Check if it's a user-defined op with a registered level; a
-            // declared one without a precedence trait sits at the additive
-            // level (`is tighter(&infix:<mine>)` is relative to that).
-            lookup_op_precedence(&format!("infix:<{}>", symbol)).or_else(|| {
-                crate::parser::stmt::simple::is_user_defined_infix(symbol).then_some(PREC_ADDITIVE)
-            })
-        }
+    // `=` has no routine of its own in the table of the built-in ones.
+    if symbol == "=" {
+        return Some(PREC_ITEM_ASSIGNMENT);
     }
+    // A user-defined operator with a registered level; a declared one without a
+    // precedence trait sits at the additive level (`is tighter(&infix:<mine>)`
+    // is relative to that).
+    builtin_infix_level(symbol)
+        .or_else(|| lookup_op_precedence(&format!("infix:<{}>", symbol)))
+        .or_else(|| {
+            crate::parser::stmt::simple::is_user_defined_infix(symbol).then_some(PREC_ADDITIVE)
+        })
 }
 
 thread_local! {
@@ -349,12 +350,7 @@ pub fn reset_user_subs() {
             register_user_callable_term_symbol(name);
         }
     });
-    EVAL_OPERATOR_ASSOC_PRESEED.with(|preseed| {
-        let assoc_map = preseed.borrow();
-        for (name, assoc) in assoc_map.iter() {
-            register_user_infix_assoc(name, assoc);
-        }
-    });
+    EVAL_CALLER_OPERATORS.with(|preseed| preseed.borrow().register());
     EVAL_USER_SUB_PRESEED.with(|preseed| {
         let names = preseed.borrow();
         for name in names.iter() {

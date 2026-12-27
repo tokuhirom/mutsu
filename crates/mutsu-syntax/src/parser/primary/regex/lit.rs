@@ -47,6 +47,12 @@ use super::unterminated;
 /// The message a stub operator wrote, or none: a stub without one carries no
 /// argument, and the runtime supplies `ast::stub::DEFAULT_MESSAGE`.
 fn parse_stub_message(r: &str) -> PResult<'_, Vec<Expr>> {
+    // Arguments take white space: `...1` is two terms.
+    let (after, _) = ws(r)?;
+    if after.len() == r.len() {
+        return Ok((r, Vec::new()));
+    }
+    let r = after;
     if r.starts_with(';')
         || r.is_empty()
         || r.starts_with('}')
@@ -293,7 +299,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
     {
         // Make sure it's not "...^"/"…^" (sequence exclude-end) — that's handled in infix.
         if !r.starts_with('^') {
-            let (r, _) = ws(r)?;
+            super::stub_worries::check(input, r);
             let (r, args) = parse_stub_message(r)?;
             return Ok((
                 r,
@@ -308,7 +314,6 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
 
     // !!! — fatal stub operator
     if let Some(r) = input.strip_prefix("!!!") {
-        let (r, _) = ws(r)?;
         let (r, args) = parse_stub_message(r)?;
         return Ok((
             r,
@@ -322,7 +327,6 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
 
     // ??? — admonitory stub operator
     if let Some(r) = input.strip_prefix("???") {
-        let (r, _) = ws(r)?;
         let (r, args) = parse_stub_message(r)?;
         return Ok((
             r,
@@ -790,6 +794,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
         } = r;
         if let Some(end) = super::trans::trans_half_end(r, close_ch) {
             let from = &r[..end];
+            let from_source = r;
             let r = &r[end + close_ch.len_utf8()..]; // skip close delimiter
             // For paired delimiters, skip optional whitespace and open delimiter of second part
             let r = if is_paired {
@@ -810,8 +815,8 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
             };
             let to = &r[..rend];
             let rest = &r[rend + close_ch.len_utf8()..];
-            refuse_hyphen_range(from)?;
-            refuse_hyphen_range(to)?;
+            refuse_hyphen_range(from, from_source)?;
+            refuse_hyphen_range(to, r)?;
             return Ok((
                 rest,
                 Expr::Transliterate {
@@ -962,7 +967,14 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
             Some((pattern, rest)) if !pattern.is_empty() => {
                 validate_regex_pattern_or_perror(pattern, pattern, r, RegexHome::Slashes)?;
                 let value = RegexLit::plain(pattern.to_string());
-                return Ok((rest, static_regex_expr(value, pattern, pattern, r)?));
+                let regex = static_regex_expr(value, pattern, pattern, r)?;
+                // The engine takes `<>`, for which there is no tree.
+                if matches!(regex, Expr::Literal(_))
+                    && let Some(error) = unterminated::refused(r, RegexHome::Slashes)
+                {
+                    return Err(error);
+                }
+                return Ok((rest, regex));
             }
             // `regex_lit` is only reached in *term* position, where a leading
             // `/` cannot be division — so running off the end of the input here

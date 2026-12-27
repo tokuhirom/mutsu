@@ -159,6 +159,10 @@ pub struct CompileError {
     pub host: Option<HostValue>,
 }
 
+/// The attribute [`CompileError::ahead_of_end`] sets. The runtime, which knows
+/// the source, replaces it by the position.
+pub const BYTES_TO_END: &str = "bytes-to-end";
+
 impl CompileError {
     /// An exception of `class` with `attrs`.
     // Cost: O(1).
@@ -210,6 +214,14 @@ impl CompileError {
     // Cost: O(1).
     pub fn class_name(&self) -> &'static str {
         self.class.as_str()
+    }
+
+    /// The error, a part of an `X::Comp::Group`, with the place it points at:
+    /// `bytes` ahead of the end of the source.
+    // Cost: O(n), n = attributes set.
+    pub fn ahead_of_end(mut self, bytes: usize) -> Self {
+        self.attrs.insert(BYTES_TO_END, ErrAttr::int(bytes as i64));
+        self
     }
 
     /// The value of attribute `name`, if set.

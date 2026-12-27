@@ -37,7 +37,7 @@ impl Interpreter {
         if already_active {
             return None;
         }
-        let pattern = self.parse_regex(source)?;
+        let pattern = self.with_object_texts(|me| me.parse_regex(source))?;
         let key: std::rc::Rc<str> = std::rc::Rc::from(source);
         RECURSE_SELF_STACK.with(|s| s.borrow_mut().push((key, pos)));
         let out = self

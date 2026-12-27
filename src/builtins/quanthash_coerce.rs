@@ -65,7 +65,9 @@ pub(crate) fn to_set(target: Value, what: &str) -> Result<Value, RuntimeError> {
         // scalar binding. Read through that cell before applying the
         // list-context flattening rule.
         let deref_item = item.deref_container();
-        let item = crate::runtime::utils::strip_quanthash_mixin_elem(&deref_item);
+        let own_pair = crate::builtins::map_hash_coerce::subclass_pair(&deref_item);
+        let item = own_pair.as_ref().unwrap_or(&deref_item);
+        let item = crate::runtime::utils::strip_quanthash_mixin_elem(item);
         match item.view() {
             ValueView::Pair(k, v) => {
                 if v.truthy() {
@@ -289,6 +291,8 @@ pub(crate) fn to_bag(target: Value, what: &str) -> Result<Value, RuntimeError> {
         if item.is_container_ref() {
             return add_item(counts, original_keys, &item.deref_container());
         }
+        let own_pair = crate::builtins::map_hash_coerce::subclass_pair(item);
+        let item = own_pair.as_ref().unwrap_or(item);
         let item = crate::runtime::utils::strip_quanthash_mixin_elem(item);
         match item.view() {
             ValueView::Pair(k, v) => {
@@ -579,6 +583,8 @@ fn mix_add_item_with_keys(
     if item.is_container_ref() {
         return mix_add_item_with_keys(weights, original_keys, &item.deref_container(), flatten);
     }
+    let own_pair = crate::builtins::map_hash_coerce::subclass_pair(item);
+    let item = own_pair.as_ref().unwrap_or(item);
     let item = crate::runtime::utils::strip_quanthash_mixin_elem(item);
     match item.view() {
         ValueView::Pair(k, v) => {

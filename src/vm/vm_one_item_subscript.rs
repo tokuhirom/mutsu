@@ -269,10 +269,10 @@ impl Interpreter {
     }
 
     /// The refusal of `target[...]:delete` for a defined `target` that is one
-    /// item, or a string of codepoints.
+    /// item, a string of codepoints or a buffer.
     // Cost: O(1) for a core value; O(m) for an instance, m = classes and
     // roles of its type.
-    pub(super) fn refuse_positional_delete(
+    pub(crate) fn refuse_positional_delete(
         &mut self,
         target: &Value,
         index: Option<&Value>,
@@ -288,7 +288,7 @@ impl Interpreter {
         let refused = match held.view() {
             ValueView::Uni(_) => true,
             ValueView::Instance { class_name, .. } => {
-                self.instance_is_one_item(held)
+                (self.instance_is_one_item(held) || Self::is_buf_value(held))
                     && !self.has_user_method_including_role(class_name.as_str(), "DELETE-POS")
             }
             _ => held.is_one_element_under_positional_subscript(),

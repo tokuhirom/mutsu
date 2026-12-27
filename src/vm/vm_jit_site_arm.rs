@@ -393,6 +393,7 @@ pub(super) unsafe extern "C" fn call_method_arm(
         if r.is_ok() && hllize {
             interp.hllize_method_return();
         }
+        interp.stamp_failures_of_op(code, ip);
         super::vm_jit_helpers::call_site_status(interp, code, r)
     })
 }

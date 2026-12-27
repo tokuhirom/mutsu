@@ -135,8 +135,8 @@ impl Interpreter {
         let value = if list {
             value
         } else {
-            let value = self.interpolated_regex_value(value.into_deref());
-            self.object_as_regex_text(value)?
+            let value = value.into_deref();
+            self.with_object_texts(|me| me.interpolated_regex_value(value.clone()))
         };
         // `Nil` matches nothing, not even the empty string.
         if !list && matches!(value.view(), ValueView::Nil) {
@@ -173,44 +173,6 @@ impl Interpreter {
         Some((pattern, scope))
     }
 
-    /// `value` of an interpolation, an object as the string it stands for.
-    /// `None` when its `Str` dies, which the match then does.
-    // Cost: O(1) besides the `Str` method.
-    pub(super) fn object_as_regex_text(&mut self, value: Value) -> Option<Value> {
-        if value.is_match_instance() || !matches!(value.view(), ValueView::Instance { .. }) {
-            return Some(value);
-        }
-        // The `Str` of an object of a class derived from `Str` may be itself.
-        let text = self.stringify_value(value);
-        match text {
-            Ok(text) => Some(Value::str(text)),
-            Err(e) => {
-                self.park_regex_code_error(e);
-                None
-            }
-        }
-    }
-
-    /// [`Self::object_as_regex_text`] of each element of the list `value`.
-    // Cost: O(k) tag tests for k elements, plus the `Str` calls.
-    fn objects_as_regex_texts(&mut self, value: Value) -> Option<Value> {
-        let is_object = |v: &Value| {
-            matches!(v.deref_container().view(), ValueView::Instance { .. })
-        };
-        let Some(items) = value
-            .as_list_items()
-            .filter(|items| items.iter().any(is_object))
-            .map(|items| items.to_vec())
-        else {
-            return Some(value);
-        };
-        let texts: Option<Vec<Value>> = items
-            .into_iter()
-            .map(|item| self.object_as_regex_text(item.into_deref()))
-            .collect();
-        Some(Value::array(texts?))
-    }
-
     /// The alternation the elements of the list `value` match as, and the scope
     /// of the regexes among them. Under `as_regex` a string is regex source,
     /// which has to be free of code ([`Self::admits_regex_sources`]).
@@ -229,7 +191,6 @@ impl Interpreter {
             self.park_regex_code_error(e);
             return None;
         }
-        let value = self.objects_as_regex_texts(value)?;
         let (value, scope) = self.regexes_by_reference(&value);
         if as_regex && !self.admits_regex_sources(&value) {
             return None;

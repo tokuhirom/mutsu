@@ -47,6 +47,15 @@ pub fn end_of_text_before(source: &str, at: usize) -> usize {
     }
 }
 
+/// Whether `error` is about two terms in a row on one line.
+// Cost: O(1).
+pub(super) fn is_second_term(error: &PError) -> bool {
+    error
+        .messages
+        .first()
+        .is_some_and(|message| message.ends_with(ONE_LINE))
+}
+
 /// Rakudo's report for the second term `error` found at byte `at` of `source`
 /// (at the term, or at the white space before it). `None` for another error.
 // Cost: O(g), g = the white space and the comments between the terms.

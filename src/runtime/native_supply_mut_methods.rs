@@ -17,6 +17,9 @@ impl Interpreter {
         if crate::runtime::supply_tap_hook::has_tap_hook(&attrs, method, &args) {
             return self.supply_tap_with_hook(attrs, method, &args, publish);
         }
+        if self.tap_quits_on_exception(&attrs, method, &args) {
+            return self.tap_quitting_on_exception(attrs, method, args, publish);
+        }
         self.native_supply_mut_unhooked(attrs, method, args, publish)
     }
 
@@ -52,7 +55,7 @@ impl Interpreter {
                 if let Some(ValueView::Array(taps, ..)) = attrs.get("taps").map(Value::view) {
                     for tap in taps.iter().cloned().collect::<Vec<_>>() {
                         if crate::runtime::native_supply_methods::supply_has_active_callback(&tap) {
-                            let _ = self.call_supply_callback(tap, vec![value.clone()]);
+                            let _ = self.call_sunk_supply_callback(tap, vec![value.clone()]);
                         }
                     }
                 }

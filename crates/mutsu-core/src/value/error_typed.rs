@@ -293,7 +293,7 @@ impl RuntimeError {
         if let Some(ex) = err.exception {
             failure_attrs.insert("exception".to_string(), *ex);
         }
-        Value::make_instance(crate::sym!("Failure"), failure_attrs)
+        crate::value::failure_class::new_failure(failure_attrs)
     }
 
     /// X::Cannot::Lazy with an action string and "onto" type (e.g., for .Capture on lazy lists)

@@ -91,7 +91,7 @@ impl Interpreter {
         pattern: &str,
         text: &str,
     ) -> Option<RegexCaptures> {
-        let parsed = self.parse_regex(pattern)?;
+        let parsed = self.with_object_texts(|me| me.parse_regex(pattern))?;
         self.regex_match_with_parsed_captures(&parsed, text)
     }
 
@@ -386,7 +386,7 @@ impl Interpreter {
             }
         }
 
-        let mut result = match self.parse_regex(&remaining_pattern) {
+        let mut result = match self.with_object_texts(|me| me.parse_regex(&remaining_pattern)) {
             Some(parsed) => self.regex_match_redeclaring(&parsed, text, &redeclared),
             None => None,
         };

@@ -552,6 +552,7 @@ pub fn sig_param_from_named_args(
         type_constraint: Some("Any".to_string()),
         ..Default::default()
     };
+    let mut mandatory = false;
     for arg in args {
         let ValueView::Pair(key, value) = arg.view() else {
             continue;
@@ -593,11 +594,18 @@ pub fn sig_param_from_named_args(
                 p.optional_marker = optional;
                 p.required = !optional;
             }
+            "mandatory" => mandatory = value.truthy(),
             "named" => p.named = value.truthy(),
             "slurpy" => p.slurpy = value.truthy(),
             "multi_invocant" | "multi-invocant" => p.multi_invocant = value.truthy(),
             _ => {}
         }
+    }
+    // A named parameter is optional unless it is `:mandatory`.
+    if p.named {
+        p.required = mandatory;
+    } else if mandatory {
+        p.required = true;
     }
     p
 }
@@ -1420,7 +1428,8 @@ fn build_parameter_attrs(p: &SigParam, interp: Option<&dyn SubsetBases>) -> Valu
     attrs.insert("copy".to_string(), Value::Bool(is_copy));
 
     // optional
-    attrs.insert("optional".to_string(), Value::Bool(p.is_optional()));
+    let optional = p.is_optional() || (p.named && !p.required);
+    attrs.insert("optional".to_string(), Value::Bool(optional));
 
     // `$!flags`: the same properties as rakudo's one-word bit field, so the
     // MOP can read and write them (`Parameter.^attributes`).
@@ -1432,7 +1441,7 @@ fn build_parameter_attrs(p: &SigParam, interp: Option<&dyn SubsetBases>) -> Valu
         rw: is_rw,
         copy: is_copy,
         raw: is_raw || p.is_capture,
-        optional: p.is_optional() && !is_slurpy_any && !p.is_capture,
+        optional: optional && !is_slurpy_any && !p.is_capture,
         capture: p.is_capture,
         slurpy_pos: p.slurpy && !p.double_slurpy && !p.onearg && sigil != '%',
         slurpy_named: p.slurpy && sigil == '%',

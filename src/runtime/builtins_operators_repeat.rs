@@ -193,7 +193,14 @@ impl Interpreter {
         crate::runtime::count_argument::complex_as_real(right, "Num")?;
         let right = if matches!(
             right.view(),
-            ValueView::Instance { .. } | ValueView::Pair(..) | ValueView::ValuePair(..)
+            ValueView::Instance { .. }
+                | ValueView::Pair(..)
+                | ValueView::ValuePair(..)
+                | ValueView::Sub(_)
+                | ValueView::WeakSub(_)
+                | ValueView::Routine { .. }
+                | ValueView::Regex(_)
+                | ValueView::RegexWithAdverbs(_)
         ) {
             let caller_code = self.current_code;
             let count = self.try_compiled_method_or_interpret(right.clone(), "Num", Vec::new());

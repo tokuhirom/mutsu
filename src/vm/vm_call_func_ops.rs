@@ -573,10 +573,30 @@ impl Interpreter {
         static_arg_types: StaticArgTypes,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
+        let kinds = crate::vm::vm_call_helpers::stack_arg_kinds(code, arg_sources_idx);
+        // `f(|@a)`: once its slips are spread, a call without descriptors.
+        if kinds.slip
+            && !kinds.named
+            && let Some((arity, named)) = self.spread_args_for_light_call(
+                code,
+                name_idx,
+                arity,
+                arg_sources_idx,
+                compiled_fns,
+            )
+        {
+            let site = CallSite::of_op(
+                StaticCallSite::of(code, StaticArgTypes::NONE),
+                None,
+                CallArgKinds { named, slip: false },
+                0,
+            );
+            return self.exec_call_func_op_inner(code, name_idx, arity, compiled_fns, &site);
+        }
         let site = CallSite::of_op(
             StaticCallSite::of(code, static_arg_types),
             arg_sources_idx,
-            crate::vm::vm_call_helpers::stack_arg_kinds(code, arg_sources_idx),
+            kinds,
             literal_native_args,
         );
         self.exec_call_func_op_inner(code, name_idx, arity, compiled_fns, &site)
@@ -618,7 +638,6 @@ impl Interpreter {
     /// `start` block, a callback) reaches every unit sub that way, and the
     /// generic call dispatches to that body (#19919).
     // Cost: O(1), the probes of the cache hit.
-    #[cfg(feature = "jit")]
     pub(super) fn light_cache_callee(
         &mut self,
         code: &CompiledCode,
@@ -2545,9 +2564,9 @@ impl Interpreter {
         // compiled-function path. A multi's candidates are left to dispatch.
         let composed_def =
             if call_me_override.is_none() && crate::value::RoutineCell::any_composed() {
-                if crate::qualified::is_qualified(name_sym) {
-                    self.types.routines().function_def(name_sym)
-                } else if !self.has_multi_candidates_cached_sym(name_sym) {
+                if crate::qualified::is_qualified(name_sym)
+                    || !self.has_multi_candidates_cached_sym(name_sym)
+                {
                     self.resolve_function(name)
                 } else {
                     None
