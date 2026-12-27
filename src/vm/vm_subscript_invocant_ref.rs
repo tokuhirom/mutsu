@@ -597,6 +597,10 @@ impl Interpreter {
             // silent success — worse than the silent no-op it is today. A
             // `Lazy` array has a location for each element it holds already;
             // the others are the caller's to reify (`take_slice_cells`).
+            // Another thread may be restructuring the array (ADR-0068). The
+            // guard ends before the index can run code of its own.
+            let structure =
+                crate::value::container_lock::ContainerStructGuard::acquire_for(None, target);
             let len = match target.view() {
                 ValueView::Array(
                     items,
@@ -629,6 +633,7 @@ impl Interpreter {
                 }
                 _ => return None,
             };
+            drop(structure);
             // `@a[*-1].mut` addresses one element like any other subscript, so
             // the `*` is resolved here the same way the read path resolves it.
             let index = self

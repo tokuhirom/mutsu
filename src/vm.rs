@@ -953,6 +953,7 @@ mod vm_spec_leaf_call;
 #[cfg(feature = "jit")]
 mod vm_spec_leaf_closure;
 mod vm_spec_lexical_call;
+mod vm_spec_list_elem;
 mod vm_spec_loop_run;
 mod vm_spec_loop_source;
 mod vm_spec_map_decl;

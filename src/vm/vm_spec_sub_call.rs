@@ -371,6 +371,13 @@ impl Interpreter {
         {
             return None;
         }
+        // A body that only computes on machine integers has no effect.
+        #[cfg(feature = "jit")]
+        if let Some(v) = self.int_leaf_sub_value(&cf, args) {
+            stack.pop_n(n)?;
+            stack.push(v)?;
+            return Some(Step::Next);
+        }
         if !*effected && !self.commit_spec_stores(run.body, run.receiver, stores) {
             return None;
         }
