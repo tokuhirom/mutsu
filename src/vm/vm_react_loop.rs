@@ -21,6 +21,7 @@
 //!
 //! See PLAN.md Track C and the react-loop row of the Interpreter/interpreter ledger.
 
+use super::vm_react_blocks::StartedBlock;
 use super::*;
 use crate::runtime::native_methods::{
     next_supplier_id, supplier_register_promise, take_supply_channel,
@@ -102,38 +103,29 @@ impl Interpreter {
             Err(e) if e.is_react_done() => Ok(true),
             Err(e) if e.is_next() => Ok(false),
             Err(e) if e.is_last() => {
+                sub.done = true;
+                if let Some(sid) = sub.emitter_supplier_id {
+                    crate::runtime::native_methods::supplier_note_whenever_end(sid, true);
+                }
                 for cb in sub.last_callbacks.clone() {
                     match self.call_react_callback(&cb, vec![value.clone()]) {
-                        Err(le) if le.is_react_done() => {
-                            sub.done = true;
-                            return Ok(true);
+                        Err(le) if le.is_react_done() => return Ok(true),
+                        Err(le) => {
+                            self.fail_block(le, sub.emitter_supplier_id)?;
+                            break;
                         }
-                        other => {
-                            other?;
-                        }
+                        Ok(_) => {}
                     }
                 }
-                sub.done = true;
                 Ok(false)
             }
             // A die (or a Rust panic already converted to `X::AdHoc` at the VM
             // boundary) in a subscription that was flattened out of an
             // on-demand `supply { ... }` body is that supply's *quit*, not a
-            // raw crash of this drive loop: `supplier_quit` its emitter so the
-            // owning subscription's `QUIT` phasers get a chance to handle it,
-            // matching `raku`. This is the body-side twin of the LAST-phaser
-            // attribution in `vm_react_subscriptions.rs`'s `SinkEvent::Done`
-            // arm (issue #8185); both hang off `emitter_supplier_id`.
+            // raw crash of this drive loop: the owning subscription's `QUIT`
+            // phasers get a chance to handle it, matching `raku` (issue #8185).
             Err(e) => {
-                let Some(sid) = sub.emitter_supplier_id else {
-                    return Err(e);
-                };
-                let cause = e
-                    .exception
-                    .as_deref()
-                    .cloned()
-                    .unwrap_or_else(|| Value::str(e.message.to_string()));
-                crate::runtime::native_methods::supplier_quit(sid, cause);
+                self.fail_block(e, sub.emitter_supplier_id)?;
                 sub.done = true;
                 Ok(false)
             }
@@ -438,10 +430,6 @@ impl Interpreter {
                             continue;
                         }
                         // Handle on-demand supplies: execute the callback to produce values
-                        // Set when this whenever's LAST phasers wait on a live
-                        // inner subscription of its `supply { }` body instead of
-                        // firing as soon as the body has run.
-                        let defer_last;
                         if let Some(on_demand_cb) =
                             attributes.as_map().get(crate::sym!("on_demand_callback"))
                         {
@@ -473,12 +461,17 @@ impl Interpreter {
                                     // whenever's callback synchronously (so a
                                     // synchronously infinite body terminates when the
                                     // consumer signals `done`).
+                                    let emitters_base =
+                                        self.async_state.active_supply_emitters.len();
                                     self.async_state
                                         .supply_stream_consumers
                                         .push(StreamConsumer {
                                             supplier_id: id,
                                             consumer_cb: callback.clone(),
+                                            last_callbacks: Self::marker_phasers(&items, 2),
                                             done: false,
+                                            ended: false,
+                                            emitters_base,
                                         });
                                     (id, dp, self.async_state.supply_stream_consumers.len() - 1)
                                 }
@@ -574,145 +567,47 @@ impl Interpreter {
                                 }
                                 return Ok(true);
                             }
-                            // The emitted items may include subscription registrations
-                            // from `whenever` inside the supply body. Live sources
-                            // (channel / supplier_id) become ReactSubscriptions polled
-                            // by the event loop. A finite source (`Supply.from-list`)
-                            // has neither, so `value_to_react_subscription` returns
-                            // None — replay it inline now. The streaming consumer is
-                            // still registered, so `emit`s from the inner whenever body
-                            // (an `emit` re-routed to the supply's emitter) reach the
-                            // outer whenever's callback via `try_stream_emit`. This is
-                            // what makes a `supply { whenever $up { emit ... } }`
-                            // transform actually pass values downstream (e.g. Cro
-                            // pipelines).
-                            let mut early_done = false;
-                            let mut body_quit = None;
-                            let outer_last_cbs = items
-                                .get(2)
-                                .and_then(crate::runtime::react_whenever::value_array_items)
-                                .unwrap_or_default();
-                            let mut tagged_live = false;
+                            // The body's own `whenever`s are wired now. One over a
+                            // finite source is replayed here, and its `emit`s
+                            // reach this `whenever`'s callback through the
+                            // consumer registered above, which stays for the
+                            // life of the react.
                             let subs_before = react_subs.len();
-                            let pending_before = self.async_state.pending_react_subscriptions.len();
-                            // The block's CLOSE phasers run when its live
-                            // `whenever`s end, which only an emitter-tagged
-                            // subscription reports (#21825).
-                            let block_has_close =
-                                crate::runtime::native_methods::state_supply_child_taps::supply_has_close_callbacks(
-                                    emitter_supplier_id,
-                                );
-                            for v in emitted {
-                                if crate::runtime::Interpreter::is_supply_subscription_registration(
-                                    &v,
-                                ) {
-                                    if let Some(mut rsub) = self.value_to_react_subscription(&v) {
-                                        rsub.on_demand_done = Some(done_promise.clone());
-                                        // Only tag this nested subscription as
-                                        // emitter-owned when there is an outer
-                                        // QUIT handler to route a die to, or
-                                        // outer LAST phasers to fire on its
-                                        // completion (both live on the shadow
-                                        // subscription pushed below, which alone
-                                        // polls `on_demand_done`) — otherwise
-                                        // leave it None so a LAST-phaser die
-                                        // keeps propagating raw exactly as
-                                        // before, with no shadow entry to
-                                        // observe it.
-                                        if !quit_callbacks.is_empty()
-                                            || !outer_last_cbs.is_empty()
-                                            || block_has_close
-                                        {
-                                            rsub.emitter_supplier_id = Some(emitter_supplier_id);
-                                            tagged_live = true;
-                                        }
-                                        react_subs.push(rsub);
-                                    } else {
-                                        // A chained `supply { }` stage is wired
-                                        // up with its own emitter so the
-                                        // pipeline streams rather than being
-                                        // replayed once; a finite source is
-                                        // replayed inline. A die either one
-                                        // leaves unhandled is this supply's quit.
-                                        let outcome = match self
-                                            .register_nested_on_demand_source(&v, react_subs, 0)
-                                        {
-                                            Ok(Some(early)) => {
-                                                // A producer that emits from
-                                                // another thread ends this
-                                                // block when it ends.
-                                                if let Some(sub) = react_subs[subs_before..]
-                                                    .last_mut()
-                                                    .filter(|s| {
-                                                        s.setup.is_some()
-                                                            && s.emitter_supplier_id.is_none()
-                                                    })
-                                                {
-                                                    sub.on_demand_done = Some(done_promise.clone());
-                                                    if !quit_callbacks.is_empty()
-                                                        || !outer_last_cbs.is_empty()
-                                                        || block_has_close
-                                                    {
-                                                        sub.emitter_supplier_id =
-                                                            Some(emitter_supplier_id);
-                                                        tagged_live = true;
-                                                    }
-                                                }
-                                                Ok(early)
-                                            }
-                                            Ok(None) => self.replay_static_whenever_of_body(&v)?,
-                                            Err(e) if e.is_react_done() || e.is_return() => {
-                                                return Err(e);
-                                            }
-                                            Err(e) => Err(e),
-                                        };
-                                        match outcome {
-                                            Ok(true) => {
-                                                early_done = true;
-                                                break;
-                                            }
-                                            Ok(false) => {}
-                                            Err(quit) => {
-                                                body_quit = Some(quit);
-                                                break;
-                                            }
-                                        }
+                            let last_callbacks = Self::marker_phasers(&items, 2);
+                            match self.wire_block_whenevers(
+                                emitted,
+                                &callback,
+                                emitter_supplier_id,
+                                &done_promise,
+                                react_subs,
+                                0,
+                            )? {
+                                Ok(false) => {}
+                                Ok(true) => {
+                                    self.async_state
+                                        .supply_stream_consumers
+                                        .truncate(stream_base.unwrap_or(stream_idx));
+                                    return Ok(true);
+                                }
+                                // A static inner `whenever` of the body died: that is
+                                // this supply's quit, handled as the body's own die
+                                // above is. The body's live subscriptions go with it.
+                                Err(mut quit) => {
+                                    react_subs.truncate(subs_before);
+                                    self.async_state
+                                        .supply_stream_consumers
+                                        .truncate(stream_idx);
+                                    if self.deliver_supply_body_quit(&quit_callbacks, &mut quit)? {
+                                        continue;
                                     }
-                                } else {
-                                    let _ = self.call_react_callback(&callback.clone(), vec![v]);
+                                    self.async_state
+                                        .supply_stream_consumers
+                                        .truncate(stream_base.unwrap_or(stream_idx));
+                                    return Err(self.wrap_react_died(quit));
                                 }
                             }
-                            // A static inner `whenever` of the body died: that is
-                            // this supply's quit, handled as the body's own die
-                            // above is. The body's live subscriptions go with it.
-                            if let Some(mut quit) = body_quit {
-                                react_subs.truncate(subs_before);
-                                self.async_state
-                                    .supply_stream_consumers
-                                    .truncate(stream_idx);
-                                let quit_cbs = items
-                                    .get(3)
-                                    .and_then(crate::runtime::react_whenever::value_array_items)
-                                    .unwrap_or_default();
-                                if self.deliver_supply_body_quit(&quit_cbs, &mut quit)? {
-                                    continue;
-                                }
-                                self.async_state
-                                    .supply_stream_consumers
-                                    .truncate(stream_base.unwrap_or(stream_idx));
-                                return Err(self.wrap_react_died(quit));
-                            }
-                            // NOTE: the StreamConsumer registered above is left in
-                            // place — it is truncated after the event loop (see
-                            // `stream_base`), so a value arriving later on an inner
-                            // `whenever`'s live source can still be re-emitted to
-                            // this whenever's callback.
-                            if early_done {
-                                self.async_state
-                                    .supply_stream_consumers
-                                    .truncate(stream_base.unwrap_or(stream_idx));
-                                return Ok(true);
-                            }
+                            let on_close =
+                                Self::extract_supply_on_close_callbacks(&attributes.as_map());
                             // The producer goes on emitting from another
                             // thread: subscribe to its emitter as to any live
                             // supplier.
@@ -726,88 +621,30 @@ impl Interpreter {
                             {
                                 react_subs.push(ReactSubscription {
                                     whenever_id,
-                                    close_callbacks: Self::extract_supply_on_close_callbacks(
-                                        &attributes.as_map(),
-                                    ),
-                                    last_callbacks: outer_last_cbs,
+                                    close_callbacks: on_close,
+                                    last_callbacks,
                                     quit_callbacks,
                                     ..sub
                                 });
                                 continue;
                             }
-                            // The body opened no live subscription: the block
-                            // has ended, so its CLOSE phasers run now (#12873)
-                            // rather than never.
-                            if react_subs.len() == subs_before {
-                                self.run_supply_close_callbacks(emitter_supplier_id)?;
-                                // Nothing else says so to the source-less
-                                // subscription below.
-                                if self.async_state.pending_react_subscriptions.len()
-                                    == pending_before
-                                {
-                                    crate::runtime::native_methods::supplier_done(
-                                        emitter_supplier_id,
-                                    );
+                            let block = StartedBlock {
+                                sid: emitter_supplier_id,
+                                done_promise,
+                                callback,
+                                whenever_id,
+                                last_callbacks,
+                                quit_callbacks,
+                                on_close,
+                                ran_done: body_ran_done,
+                            };
+                            match self.finish_block_start(block, react_subs, subs_before) {
+                                Ok(false) => continue,
+                                Ok(true) => return Ok(true),
+                                Err(e) if e.control.is_none() => {
+                                    return Err(self.wrap_react_died(e));
                                 }
-                            }
-                            // Supply.on-demand(..., closing => { ... }): the
-                            // `closing` callback runs when the supply is closed.
-                            let mut close_cbs =
-                                Self::extract_supply_on_close_callbacks(&attributes.as_map());
-                            // The body opened a live subscription: the block
-                            // ends when its live `whenever`s do (a head-limited
-                            // interval running out, a `done` in a body), so its
-                            // CLOSE phasers ride on the source-less subscription
-                            // below, which fires them once the emitter's done
-                            // promise resolves (#21825).
-                            if react_subs.len() != subs_before {
-                                close_cbs.extend(
-                                    crate::runtime::native_methods::state_supply_child_taps::take_supply_close_callbacks(
-                                        emitter_supplier_id,
-                                    ),
-                                );
-                            }
-                            // The body only registered a live inner `whenever`
-                            // (`supply { whenever $supplier { emit ... } }`): the
-                            // supply is done when that subscription is, not when
-                            // the body returns. Hand this whenever's LAST phasers
-                            // to the shadow subscription below, whose
-                            // `on_demand_done` the inner one's `SinkEvent::Done`
-                            // resolves — firing them here ran LAST before any
-                            // value arrived.
-                            defer_last =
-                                tagged_live && !body_ran_done && !outer_last_cbs.is_empty();
-                            if !close_cbs.is_empty() || !quit_callbacks.is_empty() || defer_last {
-                                if body_ran_done {
-                                    // Synchronous body that ran `done` — closed now.
-                                    for close_cb in close_cbs {
-                                        let _ = self.call_react_callback(&close_cb, Vec::new());
-                                    }
-                                } else {
-                                    // Async body (e.g. `start { emit; done }`): the
-                                    // supply closes later, or a live-source
-                                    // `whenever` nested in the body may die and
-                                    // `supplier_quit` this emitter (see
-                                    // `ReactSubscription::emitter_supplier_id`).
-                                    // Register a source-less subscription carrying
-                                    // the close/quit callbacks and this emitter's
-                                    // own done-signal promise, so
-                                    // `run_react_close_callbacks`/the `on_demand_done`
-                                    // poll in `vm_react_subscriptions.rs` can reach
-                                    // them.
-                                    react_subs.push(ReactSubscription {
-                                        whenever_id,
-                                        close_callbacks: close_cbs,
-                                        quit_callbacks: quit_callbacks.clone(),
-                                        last_callbacks: if defer_last {
-                                            outer_last_cbs
-                                        } else {
-                                            Vec::new()
-                                        },
-                                        on_demand_done: Some(done_promise.clone()),
-                                        ..ReactSubscription::new(callback.clone())
-                                    });
-                                }
+                                Err(e) => return Err(e),
                             }
                         } else {
                             // No channel, no on-demand - replay static values.
@@ -828,24 +665,6 @@ impl Interpreter {
                             }
                             continue;
                         }
-                        // Fire LAST callbacks after the on-demand supply completes
-                        let last_cbs = if defer_last {
-                            Vec::new()
-                        } else {
-                            items
-                                .get(2)
-                                .and_then(crate::runtime::react_whenever::value_array_items)
-                                .unwrap_or_default()
-                        };
-                        for last_cb in &last_cbs {
-                            match self.call_react_callback(&last_cb.clone(), Vec::new()) {
-                                Err(e) if e.is_react_done() => return Ok(true),
-                                Err(e) if e.control.is_none() => {
-                                    return Err(self.wrap_react_died(e));
-                                }
-                                _ => {}
-                            }
-                        }
                     }
                     // Promise source
                     ValueView::Promise(shared) => {
@@ -864,6 +683,7 @@ impl Interpreter {
                             whenever_id,
                             receiver: Some(rx),
                             promise: Some(shared.clone()),
+                            last_callbacks: Self::marker_phasers(&items, 2),
                             quit_callbacks,
                             ..ReactSubscription::new(callback)
                         });
