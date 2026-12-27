@@ -136,6 +136,10 @@ pub(crate) struct ControlState {
     /// installed at level `k` and reached from a deeper throw runs with them
     /// swapped back in (`try_catch_inline`).
     pub(crate) nested_run_frames: Vec<Vec<crate::vm::VmCallFrame>>,
+    /// The region whose inline `CATCH` handler was left by a control signal
+    /// last, and the exception it had: its scope's `$!` once the signal gets
+    /// there.
+    pub(crate) left_catch: Option<(u64, Value)>,
     /// Monotonic id source for `CatchHandlerEntry::token`.
     pub(crate) catch_handler_seq: u64,
     /// `:catch` callables of the `$*SCHEDULER.cue` tasks running on this thread,
@@ -223,6 +227,16 @@ impl ControlState {
         let token = self.catch_handler_seq + 1;
         self.catch_handler_seq = catch_token_beside(token);
         token
+    }
+
+    /// The exception the inline `CATCH` handler of region `token` had when a
+    /// control signal left it.
+    // Cost: O(1).
+    pub(crate) fn take_caught_by(&mut self, token: Option<u64>) -> Option<Value> {
+        let (_, caught) = self
+            .left_catch
+            .take_if(|(left, _)| Some(*left) == token)?;
+        Some(caught)
     }
 
     /// Take out the `CONTROL` handler of the region whose `CATCH` is about to

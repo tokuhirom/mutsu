@@ -165,6 +165,11 @@ impl Interpreter {
                 ip,
             );
         }
+        // A region that stops no exception was not offered this one.
+        if catch_token.is_none() && e.catch_inline_verdict().is_some() {
+            self.stack.truncate(saved_depth);
+            return Err(e);
+        }
         if catch_begin >= control_begin {
             return Err(e);
         }
@@ -244,7 +249,13 @@ impl Interpreter {
                 *ip = end;
                 return Ok(());
             }
-            Err(catch_err) => return Err(catch_err),
+            Err(catch_err) => {
+                // Left by `next`, `last`, `return`: the exception is dealt with.
+                if !Self::is_inline_catchable(&catch_err) {
+                    self.env_mut().assign_error_var(err_val);
+                }
+                return Err(catch_err);
+            }
         };
         // Propagate when_handled upward so an enclosing CATCH region
         // can detect that this nested CATCH (e.g., a CATCH inside a

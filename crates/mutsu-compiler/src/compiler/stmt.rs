@@ -3906,6 +3906,10 @@ impl Compiler {
                 // for the `When` op to succeed with -- as an `if` branch does.
                 if Self::has_inline_scope_phasers(body) {
                     self.compile_phaser_block_scope(body, PhaserBlockResult::Push);
+                } else if Self::has_catch_or_control(body) {
+                    self.next_try_is_block = true;
+                    self.rw_tail_branch = rw_branch;
+                    self.compile_implicit_try(body);
                 } else {
                     for (i, s) in body.iter().enumerate() {
                         let is_last = i == body.len() - 1;
@@ -5724,7 +5728,16 @@ impl Compiler {
             }
             Stmt::Block(body) => {
                 self.rw_tail_branch = rw_branch;
-                self.compile_block_inline(body);
+                if Self::needs_phaser_block_scope(body) {
+                    self.compile_phaser_block_literal_inline(body);
+                } else {
+                    self.compile_block_inline(body);
+                }
+            }
+            // A loop that nobody collects has no value.
+            Stmt::For { .. } | Stmt::While { .. } | Stmt::Loop { .. } => {
+                self.compile_stmt(stmt);
+                self.code.emit(OpCode::LoadNil);
             }
             s if self.compile_type_decl_value(s) => {}
             crate::ast::sequence!(_) => {
