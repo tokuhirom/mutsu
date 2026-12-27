@@ -112,6 +112,11 @@ impl Interpreter {
         {
             return None;
         }
+        // Converting an unhandled Failure throws it, which is for the binding
+        // to do: here it would only be marked as handled.
+        if crate::value::failure_class::is_failure_value(arg) && !arg.is_failure_handled() {
+            return Some(arg.clone());
+        }
         Some(
             self.try_coerce_value_for_constraint(constraint, arg.clone())
                 .unwrap_or_else(|_| arg.clone()),

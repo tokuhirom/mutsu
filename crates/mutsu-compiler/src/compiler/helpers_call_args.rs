@@ -1890,54 +1890,35 @@ impl Compiler {
         (is_item && !of_element).then_some(source)
     }
 
-    /// Read the root of the subscript argument `arg` (`f($x<a>)`), whose
-    /// `Index` is op `last`, as its container while it still holds `Any`: a
-    /// parameter that binds the element then creates it in `$x` on the first
-    /// write. Only an index that cannot read `$x` itself qualifies, so the
-    /// nearest read of the slot before `last` is the root's.
-    // Cost: O(k), k = ops of the index expression.
-    fn defer_undefined_arg_root(&mut self, arg: &Expr, last: usize) {
-        let Expr::Index { target, index, .. } = arg else {
-            return;
-        };
-        let Expr::Var(name) = target.as_ref() else {
-            return;
-        };
-        let index_is_apart = match index.as_ref() {
-            Expr::Literal(_) => true,
-            Expr::ArrayLiteral(keys) => {
-                keys.len() <= 8 && keys.iter().all(|key| matches!(key, Expr::Literal(_)))
-            }
-            Expr::Var(other) => other != name,
-            _ => false,
-        };
-        if !index_is_apart || !Self::is_plain_lexical_name(name) {
-            return;
-        }
-        let Some(slot) = self.local_map.get(name.as_str()).copied() else {
-            self.defer_undefined_captured_arg_root(name, last);
-            return;
-        };
-        if let Some(root) = self.code.ops[..last]
-            .iter_mut()
-            .rev()
-            .take(12)
-            .find(|op| matches!(op, OpCode::GetLocal(s) if *s == slot))
-        {
-            *root = OpCode::GetLocalDeferred(slot);
-        }
-    }
-
-    /// [`Self::defer_undefined_arg_root`] for a root this code captured.
+    /// Read the root of the subscript argument `arg` (`f($x<a>)`,
+    /// `f(x{@p[0]})`), whose `Index` is op `last`, as its container while it
+    /// holds nothing yet: a parameter that binds the element then creates it
+    /// in `$x` on the first write.
     // Cost: O(1).
-    fn defer_undefined_captured_arg_root(&mut self, name: &str, last: usize) {
-        let root = (last.saturating_sub(3)..last).rev().find(|&at| {
-            matches!(self.code.ops[at], OpCode::GetGlobal(idx, _)
-                if self.code.constants[idx as usize].as_str() == Some(name))
-        });
-        if let Some(at) = root {
-            self.register_deferred_root_if_free(name);
-            self.defer_read_by_name(at);
+    fn defer_undefined_arg_root(&mut self, arg: &Expr, last: usize) {
+        let Expr::Index { target, .. } = arg else {
+            return;
+        };
+        let Some((_, read_at)) = self
+            .subscript_read
+            .filter(|(index_at, _)| *index_at == last)
+        else {
+            return;
+        };
+        let captured = match target.as_ref() {
+            Expr::Var(name) if Self::is_plain_lexical_name(name) => Some(name),
+            Expr::BareWord(name) if self.sigilless_locals.contains(name.as_str()) => None,
+            _ => return,
+        };
+        match (&self.code.ops[read_at], captured) {
+            (OpCode::GetLocal(slot), _) => {
+                self.code.ops[read_at] = OpCode::GetLocalDeferred(*slot);
+            }
+            (OpCode::GetGlobal(..), Some(name)) => {
+                self.register_deferred_root_if_free(name);
+                self.defer_read_by_name(read_at);
+            }
+            _ => {}
         }
     }
 

@@ -356,12 +356,17 @@ fn names_one_element((index, positional): &(Value, bool)) -> bool {
     }
 }
 
-/// Whether `value` is the cell of a variable nothing was assigned to.
-// Cost: O(1).
+/// Whether `value` is the cell of a variable nothing was assigned to, or the
+/// place of an element that does not exist yet (bare, or in the cell of a
+/// variable bound to it).
+// Cost: O(1), for such an element O(k), k = length of its path.
 pub(super) fn holds_undefined_container(value: &Value) -> bool {
     let ValueView::ContainerRef(cell) = value.view() else {
-        return false;
+        return value.is_missing_element();
     };
+    if cell.load().is_missing_element() {
+        return true;
+    }
     let (is_any, is_type) = {
         let held = cell.lock().unwrap_or_else(|e| e.into_inner());
         (

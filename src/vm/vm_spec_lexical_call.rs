@@ -66,6 +66,9 @@ impl Interpreter {
             || cf.has_rw_positional_param
             || cf.has_sigilless_positional_param
             || args.iter().any(|a| {
+                if a.as_int().is_some() {
+                    return false;
+                }
                 a.is_any_pair_value()
                     || a.is_junction_value()
                     || super::vm_call_helpers::bound_proxy(a).is_some()
@@ -78,7 +81,7 @@ impl Interpreter {
         // A body that only computes on machine integers has no effect.
         #[cfg(feature = "jit")]
         if let Some(v) = self.int_leaf_sub_value(&cf, args) {
-            stack.pop_n(n)?;
+            stack.truncate(stack.len - n);
             stack.push(v)?;
             return Some(Step::Next);
         }
