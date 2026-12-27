@@ -50,6 +50,7 @@ impl Interpreter {
         // Constructors ask nothing of the invocant but its type.
         let constructs = match target.view() {
             ValueView::Capture { .. } => method == "new",
+            ValueView::Seq(_) => method == "from-loop",
             ValueView::Instance { class_name, .. } => matches!(
                 (class_name.as_str(), method),
                 ("Instant", "from-posix") | ("X::AdHoc", "from-slurpy")
