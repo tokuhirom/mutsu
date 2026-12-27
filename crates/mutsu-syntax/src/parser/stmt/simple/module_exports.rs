@@ -10,6 +10,7 @@ pub mod exported_types;
 pub mod exported_vars;
 mod import_tags;
 mod inline_terms;
+pub mod installed_names;
 mod installed_repo;
 mod loaded_facts;
 mod nested_imports;
@@ -129,6 +130,11 @@ struct ModuleScanResult {
     /// same cache-compatibility reason as `declares_export_hook`.
     #[serde(default)]
     exported_types: Vec<exported_types::ExportedType>,
+    /// The names a `use` of the module puts in its scope
+    /// (`installed_names.rs`). Defaulted for the same cache-compatibility
+    /// reason as `declares_export_hook`.
+    #[serde(default)]
+    installed_names: Vec<installed_names::InstalledName>,
     /// Whether the module exports a variable `exported_vars` does not list
     /// (`ModuleDecls::unlisted_exported_vars`). Defaulted for the same
     /// cache-compatibility reason as `declares_export_hook`.
@@ -421,6 +427,7 @@ pub(super) fn register_module_exports_deferring_routines(
         // `Test` exports routines only.
         exported_vars::record(module, Some(Rc::from([])));
         exported_types::record(module, Some(Rc::from([])));
+        installed_names::record_test_module(module);
         return None;
     }
     // Check for infinite recursion
@@ -437,6 +444,7 @@ pub(super) fn register_module_exports_deferring_routines(
         m.borrow_mut().remove(module);
     });
     if let Some(scan) = scan {
+        installed_names::record(module, scan.installed_names.as_slice().into());
         // Slangify is the activation helper, not a slang to activate by
         // itself. Its EXPORT implementation contains the same
         // `$*LANG.define_slang` call that L10N modules use, but running it as
@@ -732,6 +740,9 @@ pub fn import_inline_module_exports(module: &str) {
 /// the caller's lexical scope. The type registration is a side effect of
 /// `extract_exported_names`, so the returned export list is simply discarded.
 pub fn register_module_type_names(module: &str) {
+    if installed_names::record_test_module(module) {
+        return;
+    }
     let already_loading = LOADING_MODULES.with(|m| m.borrow().contains(module));
     if already_loading {
         note_scan_guard_skip(module);
@@ -745,6 +756,7 @@ pub fn register_module_type_names(module: &str) {
         m.borrow_mut().remove(module);
     });
     if let Some(scan) = scan {
+        installed_names::record(module, scan.installed_names.as_slice().into());
         apply_scan_types(&scan, None, true);
         nested_imports::record(&scan);
     } else if !import_is_pragma_like(module) {
@@ -1377,6 +1389,7 @@ fn scan_module_source(source: &str, path: &str) -> ModuleScanResult {
         dynamic_export_stash: decls.dynamic_export_stash,
         exported_vars: decls.exported_vars,
         exported_types: decls.exported_types,
+        installed_names: installed_names::of_module(&stmts),
         unlisted_exported_vars: decls.unlisted_exported_vars,
         hook_value_keys,
         hook_type_keys,

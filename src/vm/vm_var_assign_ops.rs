@@ -171,7 +171,14 @@ impl Interpreter {
         self.reify_unread_lists(assigned)?;
         let mut items = shaped_source_items(assigned);
         if let Some(info) = self.types.container_type_metadata(&current) {
-            for item in &items {
+            for item in &mut items {
+                let held = self
+                    .types
+                    .native_value_in_object(&info.value_type, &item.deref_container());
+                if let Some(held) = held {
+                    *item = held;
+                    continue;
+                }
                 if !item.is_nil() && !self.declared_type_accepts(&info.value_type, item)? {
                     if let Some(refusal) = self.native_element_refusal(&info.value_type, item, None)
                     {

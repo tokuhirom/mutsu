@@ -66,15 +66,12 @@ pub(crate) fn inverse_hyperbolic_reciprocal(method: &str, x: f64) -> Value {
     }
     Value::num(match method {
         "asech" => (reciprocal + (reciprocal * reciprocal - 1.0).sqrt()).ln(),
-        "acosech" => (reciprocal + (reciprocal * reciprocal + 1.0).sqrt()).ln(),
+        "acosech" => {
+            let magnitude = reciprocal.abs();
+            reciprocal.signum() * (magnitude + (magnitude * magnitude + 1.0).sqrt()).ln()
+        }
         _ => f64::NAN,
     })
-}
-
-/// The Failure shared by real and complex inverse-hyperbolic zero paths.
-// Cost: O(1).
-pub(crate) fn reciprocal_divide_by_zero_failure() -> Value {
-    RuntimeError::divide_by_zero_failure(Some(Value::int(1)), Some("/"))
 }
 
 /// `x.log(base)`: `log x / log base`, so a zero `x` is `-Inf` and a base of

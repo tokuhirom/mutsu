@@ -310,7 +310,8 @@ impl Ctx {
             && written
             && !generated
             && (self.has_fixed_name(term, !*is_our || constant.is_some())
-                || (!*is_our || constant.is_some()) && self.has_package(term))
+                || (!*is_our || constant.is_some())
+                    && (self.has_package(term) || self.imported_name(term).is_some()))
         {
             self.refuse_term_and_type(term);
         }
