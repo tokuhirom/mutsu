@@ -4290,6 +4290,8 @@ pub mod left_sigil;
 pub mod loop_cond_decl;
 mod lvalue;
 pub mod method_assign_decl;
+pub mod method_params;
+pub mod method_sub_form;
 pub mod modifier_decl_hoist;
 pub mod outer_topic;
 pub mod package_header;
