@@ -9,6 +9,7 @@ use super::refused_variable::{conflicting_type, refuse_listed_twigil};
 use crate::ast::parsed::ParsedStmt;
 use crate::ast::{Expr, ParamDef, ParamTarget, Stmt};
 use crate::parser::stmt::sub::param_validate::refuse_optional_rw;
+use crate::parser::stmt::sub_param::where_constraint::parse_where_constraint_expr;
 
 mod elements;
 mod signature_check;
@@ -618,11 +619,9 @@ fn written_group<'a>(
             register_term_symbol_from_decl_name(&name);
             let (r2, _) = ws(r2)?;
             // Parse optional where constraint
-            let (r2, where_constraint) = if keyword("where", r2).is_some() {
-                let r3 = keyword("where", r2).unwrap();
-                let (r3, _) = ws(r3)?;
-                let (r3, expr) = expression(r3)?;
-                (r3, Some(expr))
+            let (r2, where_constraint) = if let Some(r3) = keyword("where", r2) {
+                let (r3, constraint) = parse_where_constraint_expr(r3)?;
+                (r3, Some(constraint))
             } else {
                 (r2, None)
             };
@@ -717,11 +716,9 @@ fn written_group<'a>(
                 parse_element_traits(r2, r, &display_name)?;
 
             // Parse optional where constraint: $a where 2
-            let (r2, where_constraint) = if keyword("where", r2).is_some() {
-                let r3 = keyword("where", r2).unwrap();
-                let (r3, _) = ws(r3)?;
-                let (r3, expr) = expression(r3)?;
-                (r3, Some(expr))
+            let (r2, where_constraint) = if let Some(r3) = keyword("where", r2) {
+                let (r3, constraint) = parse_where_constraint_expr(r3)?;
+                (r3, Some(constraint))
             } else {
                 (r2, None)
             };

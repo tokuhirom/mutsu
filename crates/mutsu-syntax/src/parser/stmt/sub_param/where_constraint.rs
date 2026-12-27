@@ -4,7 +4,53 @@ use crate::parser::parse_result::{PError, PResult};
 use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
 
+/// The constraint after a parameter's `where`, together with those of the
+/// `where` clauses behind it: a value has to pass each one, the first one first.
+// Cost: O(n), n = length of the clauses.
 pub fn parse_where_constraint_expr(input: &str) -> PResult<'_, Expr> {
+    let (mut rest, first) = parse_one_constraint(input)?;
+    let mut passed: Option<Expr> = None;
+    let mut last = first;
+    while let Some(r) = crate::parser::stmt::keyword("where", ws(rest)?.0) {
+        let (r, next) = parse_one_constraint(r)?;
+        passed = Some(all_pass(passed, std::mem::replace(&mut last, next)));
+        rest = r;
+    }
+    let constraint = match passed {
+        None => last,
+        some => Expr::AnonSub {
+            body: vec![Stmt::Expr(all_pass(some, last))],
+            is_rw: false,
+            is_raw: false,
+            is_block: true,
+            doc: Default::default(),
+        },
+    };
+    Ok((rest, constraint))
+}
+
+/// `passed && $_ ~~ constraint`, or the match alone.
+// Cost: O(1).
+fn all_pass(passed: Option<Expr>, constraint: Expr) -> Expr {
+    let binary = |left, op, right| Expr::Binary {
+        left: Box::new(left),
+        op,
+        right: Box::new(right),
+        form: Default::default(),
+    };
+    let matches = binary(
+        Expr::Var("_".to_string()),
+        TokenKind::SmartMatch,
+        constraint,
+    );
+    match passed {
+        None => matches,
+        Some(passed) => binary(passed, TokenKind::AndAnd, matches),
+    }
+}
+
+// Cost: O(n), n = length of the constraint.
+fn parse_one_constraint(input: &str) -> PResult<'_, Expr> {
     let (r, _) = ws(input)?;
     if r.starts_with('{')
         && let (after, body) = crate::parser::primary::parse_block_body(r)?
