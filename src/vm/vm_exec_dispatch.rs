@@ -3403,7 +3403,7 @@ impl Interpreter {
                 // What can be iterated is an item of its own (`$(1, 2)`).
                 let own_item = held
                     .map(Value::deref_container)
-                    .filter(|held| crate::vm::vm_item_arg_container::is_iterable_item(held));
+                    .filter(crate::vm::vm_item_arg_container::is_iterable_item);
                 if let Some(item) = own_item {
                     self.stack.pop();
                     self.stack.push(Self::itemize_value(item));
