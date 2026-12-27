@@ -43,6 +43,8 @@ impl Interpreter {
     /// `TrOp::NqpOpGen`: pop `arity` boxed operands, run the op through the
     /// dispatch table, push the boxed result.
     // Cost: O(a) plus the op's own cost, a = operands.
+    // Out of line: inlined into the op loop, it costs every op registers (#24457).
+    #[inline(never)]
     pub(super) fn trir_nqp_generic(&mut self, id: u16, arity: usize) -> Result<(), RuntimeError> {
         let base = self.trir.os.len().saturating_sub(arity);
         // The pure native ops (`crate::runtime::nqp_pure`) run straight off

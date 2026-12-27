@@ -23,6 +23,8 @@ impl Interpreter {
     /// bytecode `CallMethod`'s answer) and is pulled as such.
     // Cost: O(1) for an in-place or lazy source; otherwise the `.iterator`
     // (and `.list`) call.
+    // Out of line: inlined into the op loop, it costs every op registers (#24457).
+    #[inline(never)]
     pub(super) fn exec_trir_for_init(
         &mut self,
         chunk: &TrChunk,
@@ -84,6 +86,8 @@ impl Interpreter {
     /// tell from a copy (`topic_alias_unobservable`).
     // Cost: O(1) for an in-place source; otherwise one `pull-one` call, or
     // the production of one lazy element.
+    // Out of line: inlined into the op loop, it costs every op registers (#24457).
+    #[inline(never)]
     pub(super) fn exec_trir_for_next(
         &mut self,
         chunk: &TrChunk,

@@ -4522,7 +4522,9 @@ impl Interpreter {
         // like any unmark, so leaving the frame restores the outer mark.
         // The scope the declaration is in puts the outer mark back.
         let marked = !self.lexicals.readonly_vars.borrow().is_empty();
-        if marked || bind_declaration {
+        // A name without a mark has nothing to put back; what marks it later
+        // records that itself (#23884).
+        if bind_declaration || (marked && self.lexicals.readonly_kind_sym(name_sym).is_some()) {
             self.note_prior_mark(name_sym);
         }
         if marked {

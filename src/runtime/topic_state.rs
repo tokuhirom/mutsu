@@ -198,7 +198,7 @@ pub(crate) struct TopicState {
     /// Names currently bound as for-loop parameters in this frame chain, one
     /// set per active loop (ADR-0023). Bare names (no `$` sigil), matching
     /// env keys. Consulted by `block_captured_scalars` only; never persisted.
-    pub(crate) active_loop_param_names: ScopeStack<rustc_hash::FxHashSet<String>>,
+    pub(crate) active_loop_param_names: ScopeStack<rustc_hash::FxHashSet<Symbol>>,
     /// Parallel to [`Self::active_loop_param_names`], for the parameters that
     /// **alias** rather than copy: the bare names the enclosing `for` loops
     /// currently bind as genuinely rw parameters (`is rw`, a `<->` block, a
@@ -280,9 +280,13 @@ impl TopicState {
     /// by name.
     // Cost: O(l), l = loops of the running call that are executing.
     pub(crate) fn name_bound_by_loop_param(&self, name: &str) -> bool {
-        self.active_loop_param_names
-            .iter()
-            .any(|names| names.contains(name))
+        // A name nothing interned is no loop's parameter.
+        self.any_loop_param_active()
+            && Symbol::lookup(name).is_some_and(|name| {
+                self.active_loop_param_names
+                    .iter()
+                    .any(|names| names.contains(&name))
+            })
     }
 }
 

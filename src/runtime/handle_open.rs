@@ -541,7 +541,7 @@ impl Interpreter {
             Some(enc) => {
                 self.require_encoding(&enc)?;
                 // `.encoding` answers the registered name (`utf8` for `UTF-8`).
-                Some(self.io.find_encoding(&enc).map_or(enc, |entry| entry.name.clone()))
+                Some(self.io.find_encoding(&enc).map_or(enc, |entry| entry.name.to_string()))
             }
             None => None,
         };

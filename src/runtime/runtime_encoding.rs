@@ -586,92 +586,92 @@ pub(crate) fn shared_builtin_encodings() -> std::sync::Arc<Vec<EncodingEntry>> {
 pub(crate) fn builtin_encodings() -> Vec<EncodingEntry> {
     vec![
         EncodingEntry {
-            name: "utf8".to_string(),
-            alternative_names: vec!["utf-8".to_string()],
+            name: "utf8".into(),
+            alternative_names: vec!["utf-8".into()],
             user_type: None,
             object: Default::default(),
         },
         EncodingEntry {
-            name: "utf8-c8".to_string(),
-            alternative_names: vec!["utf8c8".to_string(), "utf-8-c8".to_string()],
+            name: "utf8-c8".into(),
+            alternative_names: vec!["utf8c8".into(), "utf-8-c8".into()],
             user_type: None,
             object: Default::default(),
         },
         EncodingEntry {
-            name: "ascii".to_string(),
+            name: "ascii".into(),
             alternative_names: Vec::new(),
             user_type: None,
             object: Default::default(),
         },
         EncodingEntry {
-            name: "iso-8859-1".to_string(),
+            name: "iso-8859-1".into(),
             alternative_names: vec![
-                "iso_8859-1:1987".to_string(),
-                "iso_8859-1".to_string(),
-                "iso-ir-100".to_string(),
-                "latin1".to_string(),
-                "latin-1".to_string(),
-                "csisolatin1".to_string(),
-                "l1".to_string(),
-                "ibm819".to_string(),
-                "cp819".to_string(),
+                "iso_8859-1:1987".into(),
+                "iso_8859-1".into(),
+                "iso-ir-100".into(),
+                "latin1".into(),
+                "latin-1".into(),
+                "csisolatin1".into(),
+                "l1".into(),
+                "ibm819".into(),
+                "cp819".into(),
             ],
             user_type: None,
             object: Default::default(),
         },
         EncodingEntry {
-            name: "utf16".to_string(),
-            alternative_names: vec!["utf-16".to_string()],
+            name: "utf16".into(),
+            alternative_names: vec!["utf-16".into()],
             user_type: None,
             object: Default::default(),
         },
         EncodingEntry {
-            name: "utf16le".to_string(),
+            name: "utf16le".into(),
             alternative_names: vec![
-                "utf-16le".to_string(),
-                "utf16-le".to_string(),
-                "utf-16-le".to_string(),
+                "utf-16le".into(),
+                "utf16-le".into(),
+                "utf-16-le".into(),
             ],
             user_type: None,
             object: Default::default(),
         },
         EncodingEntry {
-            name: "utf16be".to_string(),
+            name: "utf16be".into(),
             alternative_names: vec![
-                "utf-16be".to_string(),
-                "utf16-be".to_string(),
-                "utf-16-be".to_string(),
+                "utf-16be".into(),
+                "utf16-be".into(),
+                "utf-16-be".into(),
             ],
             user_type: None,
             object: Default::default(),
         },
         EncodingEntry {
-            name: "windows-932".to_string(),
-            alternative_names: vec!["windows932".to_string()],
+            name: "windows-932".into(),
+            alternative_names: vec!["windows932".into()],
             user_type: None,
             object: Default::default(),
         },
         EncodingEntry {
-            name: "windows-1251".to_string(),
-            alternative_names: vec!["windows1251".to_string()],
+            name: "windows-1251".into(),
+            alternative_names: vec!["windows1251".into()],
             user_type: None,
             object: Default::default(),
         },
         EncodingEntry {
-            name: "windows-1252".to_string(),
-            alternative_names: vec!["windows1252".to_string()],
+            name: "windows-1252".into(),
+            alternative_names: vec!["windows1252".into()],
             user_type: None,
             object: Default::default(),
         },
         EncodingEntry {
-            name: "gb2312".to_string(),
-            alternative_names: vec!["gb2312".to_string()],
+            name: "gb2312".into(),
+            alternative_names: vec!["gb2312".into()],
             user_type: None,
             object: Default::default(),
         },
         EncodingEntry {
-            name: "gb18030".to_string(),
-            alternative_names: vec!["gb18030".to_string()],
+            name: "gb18030".into(),
+            alternative_names: vec!["gb18030".into()],
             user_type: None,
             object: Default::default(),
         },
@@ -686,28 +686,28 @@ impl crate::runtime::io_state::IoState {
         let name_fc = entry.name.to_lowercase();
         for existing in self.encoding_registry.iter() {
             if existing.name.to_lowercase() == name_fc {
-                return Err(entry.name);
+                return Err(entry.name.into_owned());
             }
             if existing
                 .alternative_names
                 .iter()
                 .any(|alt| alt.to_lowercase() == name_fc)
             {
-                return Err(entry.name);
+                return Err(entry.name.into_owned());
             }
         }
         for alt in &entry.alternative_names {
             let alt_fc = alt.to_lowercase();
             for existing in self.encoding_registry.iter() {
                 if existing.name.to_lowercase() == alt_fc {
-                    return Err(alt.clone());
+                    return Err(alt.to_string());
                 }
                 if existing
                     .alternative_names
                     .iter()
                     .any(|a| a.to_lowercase() == alt_fc)
                 {
-                    return Err(alt.clone());
+                    return Err(alt.to_string());
                 }
             }
         }
