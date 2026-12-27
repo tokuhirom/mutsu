@@ -8654,6 +8654,11 @@ impl Interpreter {
                 *ip += 1;
             }
             // Cost: O(1).
+            OpCode::KeepLocalCell(idx) => {
+                self.exec_keep_local_cell_op(*idx);
+                *ip += 1;
+            }
+            // Cost: O(1).
             OpCode::GetLocalDeferred(idx) => {
                 self.exec_get_local_deferred_op(code, *idx, *ip)?;
                 *ip += 1;

@@ -971,7 +971,7 @@ pub(in crate::runtime) fn supplier_emit_callbacks(
             }
             if let Some(ref ch) = tap.channel_sink {
                 if !ch.has_taps() {
-                    ch.send(emitted_value.clone());
+                    ch.send(emitted_value.clone().deitemize_element());
                 } else {
                     actions.push(SupplierEmitAction::ChannelSend {
                         channel: ch.clone(),
@@ -2279,7 +2279,7 @@ pub(in crate::runtime) fn zip_buffer_value(
             for buf in state.buffers.iter_mut() {
                 tuple.push(buf.remove(0));
             }
-            return ZipAction::Emit(Value::array(tuple));
+            return ZipAction::Emit(Value::array(tuple).item());
         }
     }
     ZipAction::None
@@ -2370,7 +2370,7 @@ pub(in crate::runtime) fn zip_latest_buffer_value(
         }
         if state.latest.iter().all(|v| v.is_some()) {
             let tuple: Vec<Value> = state.latest.iter().map(|v| v.clone().unwrap()).collect();
-            return ZipAction::Emit(Value::array(tuple));
+            return ZipAction::Emit(Value::array(tuple).item());
         }
     }
     ZipAction::None
