@@ -36,40 +36,71 @@ pub(crate) struct MethodFacts {
     pub(crate) only: bool,
 }
 
-type Table = FxHashMap<&'static str, FxHashMap<&'static str, Entry>>;
+type Methods = FxHashMap<&'static str, Entry>;
+
+/// The rows of one type: contiguous in the file, and read into entries the
+/// first time the type is asked for. A program asks for a few of the types.
+struct Section {
+    rows: &'static str,
+    methods: OnceLock<Methods>,
+}
 
 static TSV: &str = mutsu_core::rakudo_data::METHOD_SIGS;
 
+/// Where each type's rows are.
 // Cost: O(r), r = rows of the table, once per process.
-fn table() -> &'static Table {
-    static TABLE: OnceLock<Table> = OnceLock::new();
-    TABLE.get_or_init(|| {
-        let mut table: Table = FxHashMap::default();
-        for line in TSV.lines() {
-            let mut parts = line.splitn(3, '\t');
-            let (Some(ty), Some(method), Some(sig)) = (parts.next(), parts.next(), parts.next())
-            else {
-                continue;
-            };
-            let entry = table.entry(ty).or_default().entry(method).or_default();
-            if let Some(object) = sig.strip_prefix(['=', '~']) {
-                entry.object = object.split_once(' ').map(|(package, signature)| MethodFacts {
-                    package,
-                    signature,
-                    only: sig.starts_with('~'),
-                });
-            } else if sig == "-" {
-                entry.only = true;
-            } else if let Some(bounds) = sig.strip_prefix('#') {
-                entry.proto_positionals = bounds
-                    .split_once('-')
-                    .and_then(|(lo, hi)| Some((lo.parse().ok()?, hi.parse().ok()?)));
-            } else {
-                entry.sigs.push(sig);
+fn sections() -> &'static FxHashMap<&'static str, Section> {
+    static SECTIONS: OnceLock<FxHashMap<&'static str, Section>> = OnceLock::new();
+    SECTIONS.get_or_init(|| {
+        let mut sections = FxHashMap::default();
+        let mut rest = TSV;
+        while let Some((ty, _)) = rest.split_once('\t') {
+            let mut end = 0;
+            while rest[end..].strip_prefix(ty).is_some_and(|row| row.starts_with('\t')) {
+                end = rest[end..].find('\n').map_or(rest.len(), |at| end + at + 1);
             }
+            let (rows, later) = rest.split_at(end);
+            let methods = OnceLock::new();
+            sections.insert(ty, Section { rows, methods });
+            rest = later;
         }
-        table
+        sections
     })
+}
+
+/// What the type `ty` itself declares; `None` for a type outside the table.
+// Cost: O(1), plus O(r) once per type, r = its rows.
+fn methods_of(ty: &str) -> Option<&'static Methods> {
+    let section = sections().get(ty)?;
+    Some(section.methods.get_or_init(|| read_rows(section.rows)))
+}
+
+// Cost: O(r), r = bytes of `rows`.
+fn read_rows(rows: &'static str) -> Methods {
+    let mut methods = Methods::default();
+    for line in rows.lines() {
+        let mut parts = line.splitn(3, '\t').skip(1);
+        let (Some(method), Some(sig)) = (parts.next(), parts.next()) else {
+            continue;
+        };
+        let entry: &mut Entry = methods.entry(method).or_default();
+        if let Some(object) = sig.strip_prefix(['=', '~']) {
+            entry.object = object.split_once(' ').map(|(package, signature)| MethodFacts {
+                package,
+                signature,
+                only: sig.starts_with('~'),
+            });
+        } else if sig == "-" {
+            entry.only = true;
+        } else if let Some(bounds) = sig.strip_prefix('#') {
+            entry.proto_positionals = bounds
+                .split_once('-')
+                .and_then(|(lo, hi)| Some((lo.parse().ok()?, hi.parse().ok()?)));
+        } else {
+            entry.sigs.push(sig);
+        }
+    }
+    methods
 }
 
 /// The entry of the first type in `type_name`'s ancestry (itself, then up to
@@ -86,14 +117,13 @@ fn find(
     method: &str,
     holds: impl Fn(&Entry) -> bool,
 ) -> Option<&'static Entry> {
-    let table = table();
     let own = [type_name];
     let chain = crate::builtin_types::ancestry::builtin_type_narrowness_chain(type_name)
         .unwrap_or(&own[..]);
     chain
         .iter()
         .chain(["Any", "Mu"].iter())
-        .find_map(|ty| table.get(*ty)?.get(method).filter(|entry| holds(entry)))
+        .find_map(|ty| methods_of(ty)?.get(method).filter(|entry| holds(entry)))
 }
 
 /// The facts of the method object of `method` that the core type `type_name`
@@ -102,15 +132,14 @@ fn find(
 /// which have no signature.
 // Cost: O(1), two hash probes.
 pub(crate) fn method_facts(type_name: &str, method: &str) -> Option<MethodFacts> {
-    table().get(type_name)?.get(method)?.object
+    methods_of(type_name)?.get(method)?.object
 }
 
 /// Whether `type_name` itself (no ancestor) declares `method` as a multi:
 /// `declares_multi_locally("Mu", "print")`.
 // Cost: O(1), two hash probes.
 pub(crate) fn declares_multi_locally(type_name: &str, method: &str) -> bool {
-    table()
-        .get(type_name)
+    methods_of(type_name)
         .and_then(|methods| methods.get(method))
         .is_some_and(|entry| !entry.only)
 }
@@ -126,8 +155,7 @@ pub(crate) fn declares(type_name: &str, method: &str) -> bool {
 /// method.
 // Cost: O(1), two hash probes.
 pub(crate) fn declares_only_locally(type_name: &str, method: &str) -> bool {
-    table()
-        .get(type_name)
+    methods_of(type_name)
         .and_then(|methods| methods.get(method))
         .is_some_and(|entry| entry.only)
 }
@@ -238,14 +266,21 @@ mod tests {
 
     #[test]
     fn every_method_signature_is_read() {
-        let unread: Vec<&str> = super::table()
-            .values()
+        let unread: Vec<&str> = super::sections()
+            .keys()
+            .filter_map(|ty| super::methods_of(ty))
             .flat_map(|methods| methods.values())
             .filter_map(|entry| entry.object.as_ref())
             .map(|MethodFacts { signature, .. }| *signature)
             .filter(|signature| super::signature_params(signature).is_none())
             .collect();
         assert!(unread.is_empty(), "{unread:#?}");
+    }
+
+    #[test]
+    fn every_row_is_in_the_section_of_its_type() {
+        let rows: usize = super::sections().values().map(|s| s.rows.lines().count()).sum();
+        assert_eq!(rows, super::TSV.lines().count());
     }
 
     #[test]
