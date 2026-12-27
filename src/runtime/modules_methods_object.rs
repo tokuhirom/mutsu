@@ -26,6 +26,7 @@ mod methods_repo_registry;
 mod methods_routine_rows;
 mod methods_temporal_class;
 mod methods_promise_scheduler;
+pub(crate) mod awaiter;
 mod methods_qualified;
 mod methods_quanthash_ctor;
 mod methods_gist_dispatch;

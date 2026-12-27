@@ -482,6 +482,19 @@ pub(crate) fn enter_blocking() -> BlockingGuard {
     BlockingGuard
 }
 
+/// Whether this thread is a pool worker running a task.
+// Cost: O(1).
+pub(crate) fn in_task() -> bool {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        native::IN_TASK.with(|c| c.get())
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        false
+    }
+}
+
 /// Whether a `start` body may park on an `await` and be resubmitted when the
 /// promise resolves (ADR-17790): only on a native build running the shared
 /// pool. Thread-per-task (`MUTSU_POOL=off`) keeps the blocking `await` it is

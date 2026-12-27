@@ -375,9 +375,20 @@ impl Value {
             ValueView::Channel(_) => Some("Channel".to_string()),
             _ => None,
         };
+        // A Supply does `Awaitable` too (`await $supply`); it has no row of
+        // its own in the type catalog.
+        let is_supply = match self.view() {
+            ValueView::Package(name) => crate::value::supply_class::is_supply_class(name),
+            ValueView::Instance { class_name, .. } => {
+                crate::value::supply_class::is_supply_class(class_name)
+            }
+            _ => false,
+        };
         if role_name == "Awaitable"
-            && let Some(catalog_type) = catalog_type
-            && crate::builtin_types::catalog::builtin_type_has_role(&catalog_type, role_name)
+            && (is_supply
+                || catalog_type.is_some_and(|catalog_type| {
+                    crate::builtin_types::catalog::builtin_type_has_role(&catalog_type, role_name)
+                }))
         {
             return true;
         }
