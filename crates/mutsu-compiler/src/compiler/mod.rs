@@ -1239,6 +1239,7 @@ mod own_pad_write;
 mod package_runtime_body;
 mod package_stash_assign;
 mod package_traits;
+mod primed_args;
 mod protect_region;
 mod proto_decl;
 mod pseudo_stash_store;

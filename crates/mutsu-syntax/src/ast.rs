@@ -873,6 +873,16 @@ impl ParamDef {
         self.elems_exposed && !self.slurpy
     }
 
+    /// A positional slurpy whose elements are the arguments' containers:
+    /// `*@x is raw`, `+@x is raw`, and `+x`, which is raw by itself.
+    // Cost: O(t), t = traits.
+    pub fn collects_containers(&self) -> bool {
+        self.is_variadic()
+            && !self.name.starts_with('%')
+            && (self.onearg && self.sigilless
+                || self.traits.iter().any(|t| t == "rw" || t == "raw"))
+    }
+
     /// A positional `$x` or `$x is copy`, which binds the argument's value and
     /// never its container.
     // Cost: O(t), t = traits.
