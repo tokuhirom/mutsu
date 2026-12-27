@@ -101,18 +101,18 @@ struct Branch {
 /// comes ahead of what is found in the level.
 // Cost: O(n), n = length of the level.
 fn level(chars: &[char], start: usize, close: Option<char>, found: &mut Vec<Solitary>) -> usize {
-    let mut branches = vec![Branch::default()];
+    let mut branches: Vec<Branch> = Vec::new();
+    let mut branch = Branch::default();
     let mut i = start;
     while let Some(&c) = chars.get(i) {
         if Some(c) == close {
             i += 1;
             break;
         }
-        let branch = branches.last_mut().expect("a level has a branch");
         i = match c {
             c if c.is_whitespace() => i + 1,
             '|' | '&' => {
-                branches.push(Branch::default());
+                branches.push(std::mem::take(&mut branch));
                 i + if chars.get(i + 1) == Some(&c) { 2 } else { 1 }
             }
             ':' => {
@@ -161,6 +161,7 @@ fn level(chars: &[char], start: usize, close: Option<char>, found: &mut Vec<Soli
             }
         };
     }
+    branches.push(branch);
     // An operator may open the regex.
     if branches.len() > 1 && branches[0].modifiers.is_empty() && !branches[0].atoms {
         branches.remove(0);
