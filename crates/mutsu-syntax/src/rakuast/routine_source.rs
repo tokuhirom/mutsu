@@ -115,7 +115,7 @@ pub(super) fn trait_node(
                 }
                 Some(TraitArgument::Operator(reference)) => Some(super::attribute::paren_argument(
                     names,
-                    &Expr::CodeVar(crate::op_prec::trait_target_name(reference)),
+                    &Expr::CodeVar(crate::op_prec::trait_target_routine(reference)),
                 )?),
                 Some(TraitArgument::Parentheses(expr)) => {
                     let expr = match expr {
