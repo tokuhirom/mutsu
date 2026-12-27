@@ -6,6 +6,35 @@ use crate::runtime::Interpreter;
 use crate::symbol::Symbol;
 
 impl Interpreter {
+    /// Whether a method or an attribute's default or a rule of the class `owner`
+    /// closes over a frame already: its scope was entered before. A method of a role
+    /// says nothing of it: the role is declared again on every entry.
+    // Cost: O(a + m + t), `owner`'s attributes and user method candidates, and
+    // the rules with a capture.
+    pub(super) fn has_declared_capture(&self, owner: &str) -> bool {
+        let registry = self.types.registry();
+        let class = Symbol::intern(owner);
+        let default_captures = registry.classes.get(owner).is_some_and(|def| {
+            def.attributes
+                .iter()
+                .any(|attr| attr.captured_env.is_some())
+        });
+        let rule_captures = self
+            .types
+            .routines()
+            .token_captures
+            .keys()
+            .any(|rule| crate::qualified::package_parent(*rule) == Some(class));
+        default_captures
+            || rule_captures
+            || registry.owner_method_names(owner).into_iter().any(|name| {
+                registry.user_methods(class, name).is_some_and(|defs| {
+                    defs.iter()
+                        .any(|def| def.role_origin.is_none() && def.captured_env.is_some())
+                })
+            })
+    }
+
     /// Write `captures` into the site cells of `owner`'s methods, when every
     /// method that takes one already has a cell (a kept class's re-entry).
     /// Returns `false`, writing nothing, when some method has none: the

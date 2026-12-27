@@ -1210,6 +1210,7 @@ mod helpers_sub_body;
 mod hoist_nested_types;
 mod lazy_body_env_sync;
 mod lazy_body_reads;
+mod lexical_type_shells;
 mod loop_last_state;
 mod phaser_import_scope;
 mod used_ahead;
@@ -1662,6 +1663,9 @@ pub struct Compiler {
     /// The address of the unit's last leading `use` (see
     /// `deferred_type_shells`); 0 when no shells are pending.
     type_shells_after: usize,
+    /// The shells of lexical types that register ahead of a statement, by the
+    /// address of that statement (`lexical_type_shells`).
+    lexical_type_shells: Vec<(usize, Vec<Stmt>)>,
     /// Track type constraints for local variables (for compile-time literal checks).
     local_types: HashMap<String, String>,
     /// The typed parameters of this chunk whose name can be bound again
@@ -2957,6 +2961,7 @@ impl Compiler {
             pending_type_shells: Vec::new(),
             slot_constants: Vec::new(),
             type_shells_after: 0,
+            lexical_type_shells: Vec::new(),
             local_types: HashMap::new(),
             rebindable_typed_params: HashMap::new(),
             boxed_native_scalars: HashSet::new(),

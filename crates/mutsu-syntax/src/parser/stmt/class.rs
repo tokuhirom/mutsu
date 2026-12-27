@@ -42,6 +42,7 @@ pub use token_body::{
 };
 
 // Shared declarator helpers used across submodules.
+pub(in crate::parser) use class_decl::repr_name;
 pub use class_decl::{
     circumfix_argument, note_is, note_parent, parse_bracket_arg_exprs, parse_declarator_traits,
     parse_optional_bracket_suffix, reject_trailing_postfix, trait_argument,

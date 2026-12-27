@@ -2,6 +2,7 @@
 //! (#9927), worded and typed as rakudo's `X::Comp::BeginTime`.
 
 use super::*;
+use crate::compile_time_loader::TraitTarget;
 use crate::runtime::undeclared_routines::{
     missing_operator, undeclared_callee, undeclared_routine_error,
 };
@@ -62,6 +63,45 @@ impl Interpreter {
             crate::runtime::type_name_place::place_begin_time(&mut error, &source);
         }
         error
+    }
+
+    /// `err`, which left the argument of a trait of `target`: the exception
+    /// the argument died of, which rakudo wraps in no `X::Comp::BeginTime`.
+    // Cost: O(s) plus a mixin, s = length of the unit's source.
+    pub(crate) fn trait_argument_error(
+        &mut self,
+        err: RuntimeError,
+        target: &TraitTarget,
+    ) -> RuntimeError {
+        let Some(ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        }) = err.exception.as_deref().map(Value::view)
+        else {
+            return err;
+        };
+        if class_name != crate::sym!("X::Comp::BeginTime") {
+            return err;
+        }
+        let Some(raised) = attributes.as_map().get("exception").cloned() else {
+            return err;
+        };
+        // `begin_time_error` mixed `X::Comp` into it.
+        let raised = crate::value::rat_parts::unwrap_mixin(raised);
+        let mut own = RuntimeError::from_exception_value(raised.clone());
+        own.set_code(Some(RuntimeErrorCode::ParseGeneric));
+        if let Some(message) = self.exception_message_text(&raised) {
+            own.message = message.into();
+        }
+        let TraitTarget::Attribute(name) = target else {
+            return own;
+        };
+        own.set_line(err.line());
+        if let Some(source) = crate::unit_source_text::innermost_source() {
+            crate::runtime::type_name_place::place_word(&mut own, &source, &[name]);
+        }
+        self.as_compile_error(own, &raised)
     }
 
     /// The error for the `BEGIN`-time region of `code` that starts at `start`
@@ -132,6 +172,31 @@ impl Interpreter {
         let err = crate::runtime::type_name_place::place_type_name(err, source.as_deref());
         let err =
             crate::runtime::type_name_place::place_composed_class(err, &shown, source.as_deref());
+        self.as_compile_error(err, &exception)
+    }
+
+    /// `err`, which left an argument of `role` (`R[f()]`) in the declaration of
+    /// a class: a compile error at the role, like
+    /// [`Self::enum_error_at_compile_time`].
+    // Cost: O(s) plus a mixin, s = length of the unit's source.
+    pub(crate) fn role_argument_error_at_compile_time(
+        &mut self,
+        mut err: RuntimeError,
+        role: &str,
+    ) -> RuntimeError {
+        if err.column().is_some() || err.control.is_some() {
+            return err;
+        }
+        let exception = err.exception_value_with_backtrace(|| None);
+        err.exception = Some(Box::new(exception.clone()));
+        err.set_code(Some(RuntimeErrorCode::ParseGeneric));
+        err.set_line(self.current_source_line().map(|line| line as usize));
+        if let Some(source) = crate::unit_source_text::innermost_source() {
+            let (base, arguments) = role.split_at(role.find('[').unwrap_or(role.len()));
+            let base = crate::value::user_facing_type_name(base);
+            let written = format!("{base}{arguments}");
+            crate::runtime::type_name_place::place_word(&mut err, &source, &[&written]);
+        }
         self.as_compile_error(err, &exception)
     }
 

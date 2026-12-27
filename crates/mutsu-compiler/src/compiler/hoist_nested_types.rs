@@ -28,6 +28,7 @@
 //! keys go into the package too, unless a type of the name is there.
 
 use super::Compiler;
+use super::lexical_type_shells::TypeShell;
 use crate::ast::{Expr, NestedTypeShell, Stmt};
 use crate::ast_visit::{NameKind, Visit, walk_expr, walk_stmt};
 use std::collections::HashSet;
@@ -358,7 +359,7 @@ impl Compiler {
         } else if matches!(shell.decl, Stmt::SubsetDecl { .. }) {
             self.emit_register_subset(shell.decl.clone(), false, true);
         } else {
-            self.emit_type_decl_shell(&shell.decl, true);
+            self.emit_type_decl_shell(&shell.decl, TypeShell::Nested);
         }
         (self.current_package, self.in_unit_package) = saved;
     }

@@ -137,7 +137,12 @@ fn destructuring_decl(
             let (inner, _) = ws(inner)?;
             let argument = inner;
             let (inner, default_expr) = expression(inner)?;
-            let default_expr = super::default_trait::value_at_parse(argument, inner, default_expr)?;
+            let default_expr = super::default_trait::value_at_parse(
+                argument,
+                inner,
+                default_expr,
+                crate::compile_time_loader::TraitTarget::Variable,
+            )?;
             let (inner, _) = ws(inner)?;
             let inner = inner
                 .strip_prefix(')')

@@ -134,13 +134,26 @@ pub fn format_parse_error(err: &RuntimeError, source: &str, program_name: &str) 
         return out;
     }
 
-    // rakudo dies of an unknown parent with a plain exception, which names no
-    // place.
-    if matches!(
-        err.exception.as_deref().map(crate::value::Value::view),
-        Some(ValueView::Instance { class_name, .. })
-            if class_name.as_str() == "X::Inheritance::UnknownParent"
-    ) {
+    // rakudo dies of an unknown parent, and of what the argument of a
+    // variable's trait dies of, with a plain exception, which names no place.
+    let plain = err.exception.as_deref().is_some_and(|exception| {
+        let ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } = exception.view()
+        else {
+            return false;
+        };
+        class_name.as_str() == "X::Inheritance::UnknownParent"
+            || (err.line().is_none()
+                && !crate::builtin_types::ancestry::builtin_type_is_a(
+                    class_name.as_str(),
+                    "X::Comp",
+                )
+                && !attributes.as_map().contains_key("is-compile-time"))
+    });
+    if plain {
         return format!("===SORRY!===\n{}", short_parse_message(&err.message));
     }
 

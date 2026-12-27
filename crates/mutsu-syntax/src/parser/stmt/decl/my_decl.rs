@@ -889,7 +889,12 @@ fn parse_variable_traits<'a>(
                 let argument = r3;
                 let (r3, trait_arg) = crate::parser::stmt::assign::parse_comma_or_expr(r3)?;
                 let trait_arg = match trait_name.as_str() {
-                    "default" => super::default_trait::value_at_parse(argument, r3, trait_arg)?,
+                    "default" => super::default_trait::value_at_parse(
+                        argument,
+                        r3,
+                        trait_arg,
+                        crate::compile_time_loader::TraitTarget::Variable,
+                    )?,
                     _ => trait_arg,
                 };
                 let (r3, _) = ws(r3)?;
@@ -1056,7 +1061,12 @@ fn parse_variable_traits<'a>(
                 let argument = r3;
                 let (r3, trait_arg) = crate::parser::stmt::assign::parse_comma_or_expr(r3)?;
                 let trait_arg = match trait_name.as_str() {
-                    "default" => super::default_trait::value_at_parse(argument, r3, trait_arg)?,
+                    "default" => super::default_trait::value_at_parse(
+                        argument,
+                        r3,
+                        trait_arg,
+                        crate::compile_time_loader::TraitTarget::Variable,
+                    )?,
                     _ => trait_arg,
                 };
                 let (r3, _) = ws(r3)?;
