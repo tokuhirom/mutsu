@@ -21,6 +21,10 @@ pub fn parse_single_param(input: &str) -> PResult<'_, ParamDef> {
             rest = after;
         }
     }
+    // `*&c` binds the one block a `&c` does.
+    if p.slurpy && !p.double_slurpy && p.default.is_none() && p.name.starts_with('&') {
+        p.slurpy = false;
+    }
     // The `is required` trait is exactly the `!` required marker; normalize it
     // onto the canonical `required` flag (and drop the now-redundant trait) so
     // all binding sites enforce it identically to `:$n!` — e.g. `:$n is required`
