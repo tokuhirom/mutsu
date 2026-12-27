@@ -401,12 +401,16 @@ impl Compiler {
     pub(super) fn compile_declared_list(&mut self, decls: &[Stmt]) {
         let mut values = Vec::with_capacity(decls.len());
         for stmt in decls {
-            let Stmt::VarDecl { name, .. } = stmt else {
+            match stmt {
+                Stmt::VarDecl { name, .. } => {
+                    self.compile_stmt(stmt);
+                    values.push(crate::ast::signature_decl::declared_var_read(name));
+                }
+                // The read of a variable declared ahead of the statement.
+                Stmt::Expr(read) => values.push(read.clone()),
                 // The expansion's source-form record emits nothing.
-                continue;
-            };
-            self.compile_stmt(stmt);
-            values.push(crate::ast::signature_decl::declared_var_read(name));
+                _ => {}
+            }
         }
         self.compile_expr(&Expr::ArrayLiteral(values));
     }
