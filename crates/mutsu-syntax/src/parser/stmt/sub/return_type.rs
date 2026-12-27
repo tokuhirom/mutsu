@@ -333,6 +333,9 @@ fn not_a_parameter(start: &str, error: PError) -> PError {
             Some(start.len() - at),
         );
     }
+    if let Some(end) = constraint_before_operator(&start[at..]) {
+        return PError::malformed("parameter", end);
+    }
     if text.ends_with([',', ';']) {
         return PError::malformed("parameter", &start[text.len() - 1..]);
     }
@@ -342,6 +345,40 @@ fn not_a_parameter(start: &str, error: PError) -> PError {
     // The minus of `->` or `-$x` reads as the sign of a number.
     let at = start.strip_prefix('-').unwrap_or(start);
     PError::fatal_at(crate::parser::parse_result::MISSING_BLOCK.to_string(), at)
+}
+
+/// What is behind the type or the literal at `input` when an operator follows
+/// it (`Int *`, `5 - 3`, `Int!`), which ends the parameter there. A `+` still
+/// belongs to it, as the anonymous slurpy.
+// Cost: O(n), n = length of the constraint.
+fn constraint_before_operator(input: &str) -> Option<&str> {
+    // `+?`: the anonymous slurpy itself.
+    if let Some(after) = input.strip_prefix('+')
+        && after.starts_with(is_operator_character)
+    {
+        return Some(after);
+    }
+    let literal = || {
+        let (rest, value) = crate::parser::primary::primary(input).ok()?;
+        super::literal_value_from_expr(&value).map(|_| rest)
+    };
+    let rest = super::parse_type_constraint_expr(input)
+        .map(|(rest, _)| rest)
+        .or_else(literal)?;
+    let next = rest.trim_start();
+    if next.starts_with("-->") || !next.starts_with(is_operator_character) {
+        return None;
+    }
+    Some(next.strip_prefix('+').unwrap_or(rest))
+}
+
+/// Whether an infix or a postfix can start with `c`.
+// Cost: O(1).
+fn is_operator_character(c: char) -> bool {
+    matches!(
+        c,
+        '*' | '+' | '-' | '/' | '~' | '<' | '>' | '=' | '!' | '?' | '.' | '^' | '|'
+    )
 }
 
 /// Whether a literal and another literal or a type are written at `input`

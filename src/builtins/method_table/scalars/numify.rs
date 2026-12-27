@@ -15,7 +15,7 @@ use std::borrow::Cow;
 /// argument [`numify`] could not read. Only the conversions (`.Int`, `.Num`)
 /// answer the `Failure` itself: `Cool.sqrt` calls `.sqrt` on it, which throws.
 // Cost: O(1), plus the message.
-pub(super) fn thrown(failure: Value) -> RuntimeError {
+pub(crate) fn thrown(failure: Value) -> RuntimeError {
     failure.mark_failure_handled();
     let error = match failure.view() {
         ValueView::Instance { attributes, .. } => attributes

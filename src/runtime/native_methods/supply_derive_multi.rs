@@ -121,7 +121,13 @@ impl Interpreter {
         initial: Option<Vec<Value>>,
         live: bool,
     ) -> Value {
-        let first = sources.first().cloned().unwrap_or(Value::NIL);
+        // What the chain ultimately reads is asked of `derive_source`: name a
+        // source with an event channel, if there is one.
+        let reads_channel = |source: &&Value| {
+            crate::runtime::supply_live_recipe::recipe_reads_channel(source)
+        };
+        let root = sources.iter().find(reads_channel).or(sources.first());
+        let root = root.cloned().unwrap_or(Value::NIL);
         let mut producer_attrs = HashMap::new();
         producer_attrs.insert("sources".to_string(), Value::array(sources));
         producer_attrs.insert("kind".to_string(), Value::str(kind.to_string()));
@@ -141,7 +147,7 @@ impl Interpreter {
         attrs.insert("live".to_string(), Value::FALSE);
         attrs.insert("on_demand_callback".to_string(), producer);
         attrs.insert("derived_on_demand".to_string(), Value::TRUE);
-        attrs.insert("derive_source".to_string(), first);
+        attrs.insert("derive_source".to_string(), root);
         attrs.insert("derive_mode".to_string(), Value::str(kind.to_string()));
         if live {
             attrs.insert(Self::LIVE_RECIPE_KEY.to_string(), Value::TRUE);

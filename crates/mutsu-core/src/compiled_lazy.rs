@@ -16,13 +16,12 @@
 //! needs without a body travel beside the bytes (see [`LazyFn::has_nested_exports`]).
 
 use crate::opcode::CompiledFunction;
-use crate::symbol::Symbol;
 use std::sync::{Arc, OnceLock};
 
 /// The still-encoded body of a [`LazyFn`] and the symbol table it was encoded with.
 struct RawBody {
     bytes: Box<[u8]>,
-    symbols: Arc<[Symbol]>,
+    symbols: Arc<crate::symbol_serde::SymbolTable>,
 }
 
 /// One routine of a [`CompiledFns`](crate::opcode::CompiledFns) table, decoded on first
@@ -30,10 +29,29 @@ struct RawBody {
 pub struct LazyFn {
     cell: OnceLock<Arc<CompiledFunction>>,
     raw: Option<RawBody>,
-    /// Recorded beside the encoded body, so registration can skip the body of a
-    /// routine that exports nothing nested. `None` for a routine that was never
-    /// encoded: its answer is read off the body.
-    nested_exports: Option<bool>,
+    /// Recorded beside the encoded body. `None` for a routine that was never
+    /// encoded: its answers are read off the body.
+    facts: Option<BodyFacts>,
+}
+
+/// What registration asks of a routine body, recorded beside its encoding so
+/// that the answer needs no decoding.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
+pub struct BodyFacts {
+    /// See [`LazyFn::has_nested_exports`].
+    pub nested_exports: bool,
+    /// See [`LazyFn::rebinds_outer_variable`].
+    pub rebinds: bool,
+}
+
+impl BodyFacts {
+    // Cost: O(p), p = the body's sub declaration plans.
+    pub fn of(body: &CompiledFunction) -> Self {
+        Self {
+            nested_exports: body.has_nested_export_plans(),
+            rebinds: !body.code.free_var_rebinds.is_empty(),
+        }
+    }
 }
 
 impl std::fmt::Debug for LazyFn {
@@ -54,7 +72,7 @@ impl LazyFn {
         Self {
             cell,
             raw: None,
-            nested_exports: None,
+            facts: None,
         }
     }
 
@@ -66,14 +84,18 @@ impl LazyFn {
 
     /// A slot that decodes `bytes` (written by `encode_nested`) on first use.
     // Cost: O(1).
-    pub fn encoded(bytes: Vec<u8>, symbols: Arc<[Symbol]>, nested_exports: bool) -> Self {
+    pub fn encoded(
+        bytes: Vec<u8>,
+        symbols: Arc<crate::symbol_serde::SymbolTable>,
+        facts: BodyFacts,
+    ) -> Self {
         Self {
             cell: OnceLock::new(),
             raw: Some(RawBody {
                 bytes: bytes.into_boxed_slice(),
                 symbols,
             }),
-            nested_exports: Some(nested_exports),
+            facts: Some(facts),
         }
     }
 
@@ -113,9 +135,20 @@ impl LazyFn {
     /// body when the cache recorded it.
     // Cost: O(1) for a recorded slot; O(p) otherwise, p = sub declaration plans.
     pub fn has_nested_exports(&self) -> bool {
-        match self.nested_exports {
-            Some(known) => known,
+        match self.facts {
+            Some(facts) => facts.nested_exports,
             None => self.get().has_nested_export_plans(),
+        }
+    }
+
+    /// Whether the body rebinds a variable from outside it with `:=`
+    /// (`free_var_rebinds`), answered without decoding the body when the cache
+    /// recorded it.
+    // Cost: O(1) for a recorded slot, or once the body is decoded.
+    pub fn rebinds_outer_variable(&self) -> bool {
+        match self.facts {
+            Some(facts) => facts.rebinds,
+            None => !self.get().code.free_var_rebinds.is_empty(),
         }
     }
 
@@ -123,7 +156,7 @@ impl LazyFn {
     // Cost: O(n) when the body is decoded here, n = size of the body.
     pub fn body_mut(&mut self) -> Option<&mut Arc<CompiledFunction>> {
         self.get();
-        self.nested_exports = None;
+        self.facts = None;
         self.raw = None;
         self.cell.get_mut()
     }

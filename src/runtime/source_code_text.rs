@@ -129,6 +129,15 @@ impl<'a> CodeText<'a> {
         CodeText(Cow::Owned(names.0))
     }
 
+    /// Whether `text` occurs as a name of its own, not as the end of a longer
+    /// one (`Scheduler.new`, but not in `ThreadPoolScheduler.new`).
+    // Cost: O(n), n = source bytes.
+    pub(crate) fn names(&self, text: &str) -> bool {
+        self.0.match_indices(text).any(|(at, _)| {
+            !self.0[..at].ends_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '-' | ':'))
+        })
+    }
+
     /// Whether the code -- as opposed to the prose around it -- contains
     /// `needle`.
     // Cost: O(n), n = code bytes.

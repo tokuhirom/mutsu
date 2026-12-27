@@ -1619,6 +1619,11 @@ impl Interpreter {
                 {
                     return self.dispatch_bless(&Value::package(declared), args);
                 }
+                if let Some(built) = self.construct_by_layer(
+                    declared, &args, super::ctor_phase_plan::ConstructionPhase::Build, None,
+                ) {
+                    return built;
+                }
                 // Laid out like every other construction path (ADR-0121 D2):
                 // the slots also record which attributes hold only their seed
                 // (`nqp::attrinited`, D4).
@@ -1658,8 +1663,6 @@ impl Interpreter {
                         .collect::<HashSet<_>>()
                 });
                 let class_attrs_info = self.types.collect_class_attributes(class_key);
-                // Check required attributes BEFORE evaluating defaults
-                // (required attributes are checked before defaults run)
                 let provided_attr_names = crate::runtime::ProvidedNamed(&args);
                 // If a BUILD phase runs, BUILD may set the attribute, so the
                 // check waits until after it (below). A `submethod BUILD` that
@@ -1670,25 +1673,6 @@ impl Interpreter {
                         self.native_ctor_plan(Symbol::intern(class_key))
                             .defers_initializers()
                     });
-                for attr in &class_attrs_info {
-                    if let Some(reason) = &attr.is_required
-                        && !has_build
-                        && !provided_attr_names.contains(attr.name.as_str())
-                    {
-                        // A positional argument is refused before any attribute.
-                        if args.iter().any(|arg| !matches!(arg.view(), ValueView::Pair(..)))
-                            && !self.types.class_does_baggy_or_setty(class_name.as_str())
-                            && !default_new_accepts_positionals(&self.types.class_mro(class_key))
-                        {
-                            return Err(constructor_positional_error(class_name.as_str()));
-                        }
-                        let attr_full_name = format!("{}!{}", attr.sigil, attr.name);
-                        return Err(RuntimeError::attribute_required(
-                            &attr_full_name,
-                            reason.as_deref(),
-                        ));
-                    }
-                }
                 // Build a sigil map for later coercion
                 // A sigil-colliding name (`has %!d; has $.d`) maps to the
                 // public declaration: only it can be bound from a named arg.
@@ -1738,16 +1722,32 @@ impl Interpreter {
                 };
                 let mut deferred_defaults: Vec<super::attr_build_defaults::DeferredAttrDefault> =
                     Vec::new();
-                // S1: a plain (non-`|`) Slip is ONE argument, even an empty
-                // one -- Mu.new's "positional args were passed" rejection
-                // below must fire for `Foo.new(Empty)` exactly as it does for
-                // any other bare positional value, even though the SAME
-                // Slip flattens to zero elements in `positional_ctor_args`
-                // (S4, for an Array/List-derived subclass's slurpy backing
-                // storage). Tracked separately so the empty-Slip case can't
-                // silently skip the rejection just because it contributed no
-                // elements to the flattened list.
-                let mut saw_bare_positional_arg = false;
+                // S1: a plain (non-`|`) Slip is ONE argument, even an empty one:
+                // `Foo.new(Empty)` is refused as any other positional value is,
+                // though it adds no element to `positional_ctor_args` (S4).
+                let saw_bare_positional_arg = args.iter().any(|arg| match arg.view() {
+                    ValueView::Pair(..) => false,
+                    ValueView::Instance { class_name: src_class, .. } => !class_mro.contains(&src_class),
+                    _ => true,
+                });
+                // Mu.new only accepts named arguments. If positional args
+                // were passed and this is not a subclass that accepts them,
+                // reject -- keyed on `saw_bare_positional_arg` rather than
+                // `positional_ctor_args.is_empty()` so a bare `Empty` (S1: one
+                // argument, even though it flattens to zero elements) still
+                // triggers the rejection, matching raku's
+                // `Foo.new(Empty)` -> "only takes named arguments".
+                if saw_bare_positional_arg {
+                    // Check if this class composes Baggy/Setty role;
+                    // if so, redirect to Bag-like construction
+                    let cn = class_name.resolve();
+                    if self.types.class_does_baggy_or_setty(&cn) {
+                        return self.construct_baggy_instance(&cn, &args);
+                    }
+                    if !default_new_accepts_positionals(&class_mro) {
+                        return Err(constructor_positional_error(class_name.as_str()));
+                    }
+                }
                 for val in &args {
                     match val.view() {
                         ValueView::Pair(k, v) => {
@@ -1791,31 +1791,11 @@ impl Interpreter {
                         // `Foo.new(42)` does), even though it contributes zero
                         // elements to an Array/List subclass's backing store.
                         ValueView::Slip(items) => {
-                            saw_bare_positional_arg = true;
                             positional_ctor_args.extend(items.iter().cloned());
                         }
                         _ => {
-                            saw_bare_positional_arg = true;
                             positional_ctor_args.push(val.clone());
                         }
-                    }
-                }
-                // Mu.new only accepts named arguments. If positional args
-                // were passed and this is not a subclass that accepts them,
-                // reject -- keyed on `saw_bare_positional_arg` rather than
-                // `positional_ctor_args.is_empty()` so a bare `Empty` (S1: one
-                // argument, even though it flattens to zero elements) still
-                // triggers the rejection, matching raku's
-                // `Foo.new(Empty)` -> "only takes named arguments".
-                if saw_bare_positional_arg {
-                    // Check if this class composes Baggy/Setty role;
-                    // if so, redirect to Bag-like construction
-                    let cn = class_name.resolve();
-                    if self.types.class_does_baggy_or_setty(&cn) {
-                        return self.construct_baggy_instance(&cn, &args);
-                    }
-                    if !default_new_accepts_positionals(&class_mro) {
-                        return Err(constructor_positional_error(class_name.as_str()));
                     }
                 }
                 // A `|@x` slip (or a `Seq`) passed to an `@`-sigiled attribute
@@ -1861,6 +1841,22 @@ impl Interpreter {
                 }
                 self.enforce_attribute_where_constraints(class_key, &class_attrs_info, &attrs)?;
                 self.enforce_attribute_smiley_constraints(class_key, &attrs, None)?;
+                // Missing required attributes are reported once the arguments are
+                // stored, and before the first initializer.
+                for attr in &class_attrs_info {
+                    if let Some(reason) = &attr.is_required
+                        && !has_build
+                        // An argument named as a private attribute builds nothing.
+                        && !(provided_attr_names.contains(attr.name.as_str())
+                            && self.types.is_attribute_buildable(class_key, &attr.name))
+                    {
+                        let attr_full_name = format!("{}!{}", attr.sigil, attr.name);
+                        return Err(RuntimeError::attribute_required(
+                            &attr_full_name,
+                            reason.as_deref(),
+                        ));
+                    }
+                }
                 super::seed_native_subclass_payloads(
                     &mut attrs,
                     &class_mro,
@@ -1991,6 +1987,7 @@ impl Interpreter {
                             build_override,
                             seed: seed.clone(),
                             default_is_seed,
+                            default_is_trait,
                             plan_index: None,
                         });
                         attrs.insert_seed(storage_key, seed);
@@ -2048,7 +2045,7 @@ impl Interpreter {
                         // don't need env manipulation or self-binding.
                         if let Some(lit_val) = arg
                             .literal()
-                            .filter(|value| super::literal_needs_no_type_check(sigil, value))
+                            .filter(|value| super::literal_needs_no_type_check(sigil, value, None))
                         {
                             self.attr_initial_value(class_key, &attr_name, sigil, lit_val.into_owned())?
                         } else {
@@ -2079,11 +2076,20 @@ impl Interpreter {
                     // its evaluated default through the target type, just like a
                     // provided value. (The bare type-object default for an
                     // uninitialized coercion attribute coerces to itself.)
-                    let val = if sigil == '$'
-                        && !seeds
-                        && let Some(tc) = attr_type_constraint.as_ref()
-                    {
-                        self.attr_converted_value(&attr_name, tc, val)?
+                    let val = if seeds {
+                        val
+                    } else {
+                        self.checked_attr_initial_value(
+                            class_key,
+                            &attr_name,
+                            sigil,
+                            attr_type_constraint.as_deref(),
+                            val,
+                        )?
+                    };
+                    // A `Nil` resets the Scalar to its default.
+                    let val = if sigil == '$' && !seeds && val.is_nil() {
+                        self.attr_store_nil_default(class_key, &attr_name, '$', val)
                     } else {
                         val
                     };
@@ -2279,7 +2285,7 @@ impl Interpreter {
                         let val = if let Some(lit_val) = default
                             .as_ref()
                             .and_then(|a| a.literal())
-                            .filter(|value| super::literal_needs_no_type_check(sigil, value))
+                            .filter(|value| super::literal_needs_no_type_check(sigil, value, None))
                         {
                             // Fast path: simple literal defaults
                             self.attr_initial_value(&declaring_class, &attr_name, sigil, lit_val.into_owned())?

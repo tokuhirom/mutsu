@@ -1984,7 +1984,8 @@ impl Interpreter {
                 // whose `.Capture` has its own spec — `Match`, `Duration`,
                 // `IO::Path`, `Signature`, `Failure`, …) keeps the pure path.
                 if public.is_empty() {
-                    return None;
+                    let all_own = self.native_ctor_plan(class_name).attrs_fully_known;
+                    return all_own.then(|| Ok(Value::capture(vec![], ValueMap::default())));
                 }
                 // A `Date` or `DateTime` subclass has its parent's too.
                 let mut named = ValueMap::default();

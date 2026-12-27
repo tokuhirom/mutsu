@@ -42,8 +42,12 @@ impl Interpreter {
             .iter()
             .map(|attr| (attr.name.clone(), attr.sigil))
             .collect();
+        // An attribute that several classes of the hierarchy declare is one of
+        // each: a twiddle goes to every one that has an accessor.
+        let redeclared = self.per_class_attrs_shared(class_name.as_str());
         let public_attrs: std::collections::HashSet<&str> = class_attrs_info
             .iter()
+            .chain(redeclared.iter().map(|(_, attr)| attr))
             .filter(|attr| attr.is_public)
             .map(|attr| attr.name.as_str())
             .collect();
@@ -160,6 +164,12 @@ impl Interpreter {
                     }
                     None => coerced,
                 };
+                for (class, _) in redeclared.iter().filter(|(_, attr)| attr.is_public && attr.name == *key) {
+                    let own = format!("{class}\0{key}");
+                    if attrs.contains_key(&own) {
+                        attrs.insert(own, coerced.clone());
+                    }
+                }
                 attrs.insert(key.clone(), coerced);
             }
         }

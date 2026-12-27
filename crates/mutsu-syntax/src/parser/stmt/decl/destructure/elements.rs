@@ -203,6 +203,10 @@ pub(super) fn after_element(r: &str) -> Result<&str, PError> {
     if next.len() < r.len() && !next.starts_with(',') {
         return Ok(next);
     }
+    // `my (&g:(Int $x))`: only the signature reader takes one.
+    if r.starts_with(":(") {
+        return Err(PError::expected("`,` or `)` after a declared variable"));
+    }
     if r.starts_with(':') && !r.starts_with("::") {
         return Err(crate::parser::stmt::sub::invocant_not_allowed_error().or_at(&r[1..]));
     }

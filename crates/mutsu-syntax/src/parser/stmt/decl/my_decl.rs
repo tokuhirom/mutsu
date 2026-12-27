@@ -580,6 +580,9 @@ fn my_decl_hoisting<'a>(
         shape_dims,
         &mut hash_key_constraint,
     )?;
+    if state.where_constraint.is_some() {
+        crate::parser::decl_doc::note_constrained_variable(input, rest);
+    }
     hoisted.append(&mut state.hoisted);
     state.anonymous = anonymous;
     state.marks.declared_at = declared_at;
@@ -591,6 +594,8 @@ fn my_decl_hoisting<'a>(
     if let Some(written) = written_colonpairs {
         state.marks.name_colonpairs = Some(written.into());
     }
+
+    crate::parser::expr::precedence::term_adverb::refuse_signature(input, rest)?;
 
     // A colonpair adverb directly on a declaration (`my $x :a`) is illegal —
     // you can't adverb a variable. `:=` (bind) and `::` are not adverbs.

@@ -303,7 +303,7 @@ fn arrow_lambda_written(input: &str) -> PResult<'_, Expr> {
     // A `:` invocant marker (`-> $a: { ... }`) is only valid in a method
     // signature — a pointy block / lambda can never declare one.
     if r.starts_with(':') && !r.starts_with("::") {
-        return Err(crate::parser::stmt::sub::invocant_not_allowed_error().or_at(&r[1..]));
+        return Err(crate::parser::stmt::sub::invocant_not_allowed_at(r));
     }
     if r.starts_with(',') {
         // Multi-param: -> $a, $b { body }
@@ -323,7 +323,7 @@ fn arrow_lambda_written(input: &str) -> PResult<'_, Expr> {
             param_defs.push(next);
             let (r2, _) = ws(r2)?;
             if r2.starts_with(':') && !r2.starts_with("::") {
-                return Err(crate::parser::stmt::sub::invocant_not_allowed_error().or_at(&r2[1..]));
+                return Err(crate::parser::stmt::sub::invocant_not_allowed_at(r2));
             }
             if !r2.starts_with(',') {
                 r = r2;

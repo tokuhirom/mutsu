@@ -125,7 +125,7 @@ struct ParamSlot {
 
 struct EncodedChunks {
     bytes: Box<[u8]>,
-    symbols: Arc<[crate::symbol::Symbol]>,
+    symbols: Arc<crate::symbol_serde::SymbolTable>,
 }
 
 impl ParamSlot {

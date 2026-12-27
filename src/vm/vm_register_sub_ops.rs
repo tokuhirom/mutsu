@@ -984,7 +984,7 @@ impl Interpreter {
                 let bodies = primary_compiled
                     .into_iter()
                     .chain((0..signature_alternates.len()).filter_map(|i| plan_compiled(i + 1)));
-                for compiled in bodies {
+                for compiled in bodies.filter(|body| body.rebinds_outer_variable()) {
                     for sym in &compiled.get().code.free_var_rebinds {
                         if let Some((_, slot)) = free_var_decl_slots.iter().find(|(s, _)| s == sym)
                             && (own_scope_decl_slots.contains(slot)
@@ -998,7 +998,7 @@ impl Interpreter {
             if *scope != crate::ast::SubScope::Our {
                 for slot in 0..=signature_alternates.len() {
                     if let Some(compiled) = plan_compiled(slot) {
-                        self.inherit_type_sub_captures(code, &resolved_name, compiled.get());
+                        self.inherit_type_sub_captures(code, &resolved_name, compiled);
                     }
                 }
             }
