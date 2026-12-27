@@ -52,6 +52,22 @@ impl Compiler {
         };
     }
 
+    /// Note that the constant `name` is declared here with the type
+    /// `type_constraint`: `my int constant P = 5` is a native value, which a
+    /// lone `multi f(int)` takes.
+    // Cost: O(n), n = bytes of the name.
+    pub(super) fn note_native_constant(&mut self, name: &str, type_constraint: Option<&str>) {
+        let native = type_constraint
+            .filter(|spelled| crate::native_types::is_native_array_element_type(spelled));
+        if native.is_none() && self.native_views.is_empty() {
+            return;
+        }
+        match native {
+            Some(native) => self.native_views.insert(term_key(name), native.to_string()),
+            None => self.native_views.remove(&term_key(name)),
+        };
+    }
+
     /// The native type of the container `source` names.
     // Cost: O(d), d = dimensions of a subscript.
     // ast-walkers: allow -- a spine: the one container a bind names

@@ -54,6 +54,30 @@ impl TokenReads {
         Some(reads)
     }
 
+    /// The code the regex literals of `body` run (`/<{ f() }>/`), which the
+    /// ops of the compiled body do not hold.
+    // Cost: O(n), n = the size of `body`.
+    pub(super) fn of_literals(body: &[Stmt]) -> TokenReads {
+        #[derive(Default)]
+        struct Literals(TokenReads);
+        impl<'ast> Visit<'ast> for Literals {
+            fn visit_regex_node(&mut self, node: &'ast RegexNode) {
+                self.0.visit_regex_node(node);
+            }
+        }
+        let mut literals = Literals::default();
+        for stmt in body {
+            literals.visit_stmt(stmt);
+        }
+        literals.0
+    }
+
+    /// Whether the pattern runs no code.
+    // Cost: O(1).
+    pub(super) fn is_without_code(&self) -> bool {
+        self.code.is_empty()
+    }
+
     /// The scan of everything the pattern reads.
     // Cost: O(c), c = the size of the pattern's code.
     pub(super) fn scan(&self) -> Scan {

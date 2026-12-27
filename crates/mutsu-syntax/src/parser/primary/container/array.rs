@@ -159,6 +159,12 @@ fn array_literal_inner(input: &str) -> PResult<'_, Expr> {
                     r,
                 ));
             }
+            if let Some(error) = (!r.starts_with(']'))
+                .then(|| crate::parser::broken_list::after_term(r))
+                .flatten()
+            {
+                return Err(error);
+            }
             // We have parsed a valid array composer but cannot find the
             // closing `]` (e.g. `[1,2` at end of input): X::Comp::FailGoal.
             let (r, _) = parse_char(r, ']').map_err(|_| array_fail_goal(start, r))?;
@@ -174,11 +180,8 @@ fn array_literal_inner(input: &str) -> PResult<'_, Expr> {
 /// the composer starting at `start` is not closed.
 // Cost: O(n), n = length of the source before `rest`.
 fn unclosed_unless_fatal(error: PError, start: &str, rest: &str) -> PError {
-    if error.is_fatal() {
-        error
-    } else {
-        array_fail_goal(start, rest)
-    }
+    crate::parser::broken_list::of_failure(error, rest)
+        .unwrap_or_else(|| array_fail_goal(start, rest))
 }
 
 /// The value of an empty slice in an array composer (`[;]` is `[Any]`).

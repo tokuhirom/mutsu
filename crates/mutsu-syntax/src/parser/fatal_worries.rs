@@ -20,6 +20,13 @@ pub(super) enum Kind {
     Redeclared(String),
     /// `X::Useless::Declaration` of the method `name` in `place`.
     Useless { name: String, place: &'static str },
+    /// `X::Whatever::ShortCircuit` of `what` (`WhateverCode`) before `operator`.
+    ShortCircuit {
+        what: &'static str,
+        operator: String,
+    },
+    /// `X::WhateverCode::SmartMatch::LHS`.
+    CurriedMatchee,
 }
 
 /// One worry of the unit, as it is reported.
@@ -67,7 +74,10 @@ impl PragmaScopes {
     pub(super) fn state(&self, worry: &Worry) -> Option<bool> {
         let stretches = match worry.kind {
             Kind::Redeclared(_) => &self.after,
-            Kind::Plain | Kind::Useless { .. } => &self.scopes,
+            Kind::Plain
+            | Kind::Useless { .. }
+            | Kind::ShortCircuit { .. }
+            | Kind::CurriedMatchee => &self.scopes,
         };
         stretches
             .iter()
@@ -166,6 +176,19 @@ fn exception_of(worry: &Worry) -> CompileError {
                 ("message", text()),
                 line,
             ],
+        ),
+        Kind::ShortCircuit { what, operator } => CompileError::make_exception(
+            "X::Whatever::ShortCircuit",
+            &[
+                ("what", ErrAttr::str(what.to_string())),
+                ("operator", ErrAttr::str(operator.clone())),
+                ("message", text()),
+                line,
+            ],
+        ),
+        Kind::CurriedMatchee => CompileError::make_exception(
+            "X::WhateverCode::SmartMatch::LHS",
+            &[("message", text()), line],
         ),
         Kind::Plain => CompileError::make_exception(
             "X::Comp::AdHoc",

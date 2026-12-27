@@ -1834,6 +1834,18 @@ impl Compiler {
             | Stmt::LoopCondDeclGroup(inner)
             | Stmt::AttributeDeclGroup(inner)
             | Stmt::PackageHeaderGroup(inner) => {
+                // `(my $x = $_ for LIST)`: the declaration is the enclosing
+                // scope's, the value is the loop's
+                // (`ast::modifier_decl_hoist::around_loop`).
+                if let [
+                    declaration @ Stmt::VarDecl { .. },
+                    run @ (Stmt::For { .. } | Stmt::While { .. } | Stmt::Given { .. }),
+                ] = inner.as_slice()
+                {
+                    self.compile_stmt(declaration);
+                    self.compile_expr_do_stmt(run);
+                    return;
+                }
                 // Synthesized by a compile site, not written as braces, so it
                 // opens no scope a save could resolve at.
                 self.compile_do_block_expr_scoped(inner, &None, crate::ast::DoBlockOrigin::Desugar);
@@ -2019,6 +2031,17 @@ impl Compiler {
             );
             return;
         }
+        // `Array[Int]()` is `Array[Int](Any)`.
+        if args.iter().all(Self::is_callsite_line_marker)
+            && matches!(target, Expr::Index { .. })
+            && self.names_a_type(target)
+        {
+            self.compile_expr_call(
+                &Symbol::intern("__mutsu_coercion_type"),
+                &[target.clone(), Expr::BareWord("Any".to_string())],
+            );
+            return;
+        }
         // @($x) -- array contextualizer: coerce single arg to Array
         if let Expr::ArrayVar(name) = target
             && (name == "__ANON_ARRAY__" || name.starts_with("__ANON_ARRAY_"))
@@ -2092,7 +2115,8 @@ impl Compiler {
             // A block's own multi ranks a native argument as one; the call of
             // another code value keeps its sources plain, which the closure
             // kernels ask for.
-            let arg_sources_idx = self.add_arg_sources(&source_args, by_name);
+            let notes = self.value_call_notes(&source_args, by_name);
+            let arg_sources_idx = self.add_arg_sources(&source_args, notes);
             // ADR-0067's argument producer: `&g($c.v)` has no callee on the
             // stack, but the code variable's NAME is a compile-time constant,
             // so the VM resolves it exactly as `CallOnCodeVar` does.
@@ -2214,9 +2238,12 @@ impl Compiler {
             // A method object (`$x.$m($i)`, `$m($x, $i)`) ranks a native
             // argument behind its invocant as one; any other call keeps its
             // sources plain, which the closure kernels ask for.
+            // A literal beside a native variable, which names a source anyway,
+            // is told as well: `$f($i, 1)` takes the `(int, int)` candidate.
             let may_pass_invocant = matches!(source_args.as_slice(), [first, _, ..]
                 if !matches!(first, Expr::Literal(_)) && self.native_arg_type(first).is_none());
-            let arg_sources_idx = self.add_arg_sources(&source_args, may_pass_invocant);
+            let notes = self.value_call_notes(&source_args, may_pass_invocant);
+            let arg_sources_idx = self.add_arg_sources(&source_args, notes);
             let positional_indices = Self::arg_positional_indices(args);
             let deferred_slips = Self::deferred_slips(args);
             self.expect_late_writes_in(args);

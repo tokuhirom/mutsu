@@ -25,6 +25,7 @@
 //! `q:w/…/` and friends — an adverb makes the construct unambiguously the quote
 //! language, so no declaration can shadow it.
 
+use crate::parser::fat_arrow::FatArrow;
 use crate::parser::stmt::simple::is_declared_symbol_name;
 
 /// Byte length of the leading Raku identifier in `input`, or `0` when `input`
@@ -126,7 +127,7 @@ pub fn quote_lang_shadowed(input: &str) -> bool {
     }
     if input[len..]
         .trim_start_matches([' ', '\t'])
-        .starts_with("=>")
+        .starts_with_fat_arrow()
     {
         return true;
     }

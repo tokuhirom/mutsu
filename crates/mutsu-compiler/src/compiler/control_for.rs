@@ -496,7 +496,14 @@ impl Compiler {
             .is_some_and(|def| def.traits.iter().any(|t| t == "copy"))
             || params_def
                 .iter()
-                .any(|def| def.traits.iter().any(|t| t == "copy"));
+                .any(|def| def.traits.iter().any(|t| t == "copy"))
+                // Another parameter of the same turn that writes through still
+                // needs the items' containers; `multi_param_is_copy` tells the
+                // parameters apart.
+                && !params_def.iter().any(|def| {
+                    let has = |name: &str| def.traits.iter().any(|t| t == name);
+                    has("rw") || def.aliases_element() || rw_block && !has("copy")
+                });
         // `is raw` aliases the element's own container: writable like `is rw`
         // (a Proxy element runs its STORE), but a value element is not refused.
         let has_raw = param_def

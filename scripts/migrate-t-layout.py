@@ -111,6 +111,8 @@ OVERRIDES: dict[str, str] = {
     "rakudo-test-rows-seventh": "lang",
     "rakudo-test-rows-eighth": "lang",
     "rakudo-test-rows-eleventh": "lang",
+    "rakudo-test-rows-fourteenth": "lang",
+    "rakudo-test-rows-fifteenth": "lang",
     "rakudo-test-rows-ninth": "lang",
     "rakudo-test-rows-sixth": "lang",
     "rakudo-test-rows-tenth": "lang",

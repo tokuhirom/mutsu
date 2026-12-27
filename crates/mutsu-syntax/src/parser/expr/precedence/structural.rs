@@ -36,9 +36,26 @@ fn range_op_at(r: &str) -> Option<(&'static str, TokenKind)> {
     }
 }
 
-/// The structural infix at the start of `r`, without its `R` forms.
+/// The structural infix at the start of `r`, also in brackets (`1 [..] 3`),
+/// without its `R` forms.
 // Cost: O(1).
 fn structural_infix_at(r: &str) -> Option<Structural> {
+    if !r.starts_with('[') {
+        return written_structural_infix_at(r);
+    }
+    let (mut infix, len) = crate::parser::expr::operators::bracketed_op(r, |inner| {
+        written_structural_infix_at(inner).map(|infix| {
+            let len = infix.len;
+            (infix, len)
+        })
+    })?;
+    infix.len = len;
+    Some(infix)
+}
+
+/// [`structural_infix_at`] without the brackets.
+// Cost: O(1).
+fn written_structural_infix_at(r: &str) -> Option<Structural> {
     // `S..` (rakudo's sequential metaoperator) is the range itself; it only
     // changes how a bare `*` operand primes (`BinaryForm::Sequential`).
     let (text, form) = match r.strip_prefix('S') {

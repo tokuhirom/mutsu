@@ -828,42 +828,7 @@ impl Interpreter {
             });
             let repr = &resolved_repr;
             if let Some(repr_name) = repr.as_deref() {
-                if repr_name == "CUnion" {
-                    self.register_cunion_class(&storage_name);
-                } else if repr_name == "CStruct" {
-                    self.types.register_cstruct_class(&storage_name);
-                } else if repr_name == "CPPStruct" {
-                    self.types.register_cppstruct_class(&storage_name);
-                } else if repr_name == "CPointer" {
-                    self.types.register_cpointer_class(&storage_name);
-                } else if repr_name == "CArray" {
-                    self.types.register_carray_class(&storage_name);
-                } else if repr_name == "Uninstantiable" {
-                    self.types
-                        .registry_mut()
-                        .uninstantiable_classes
-                        .insert(storage_name.to_string());
-                } else if repr_name == "NativeCall" {
-                    self.types.register_nativecall_class(&storage_name);
-                } else if repr_name == "CStr" {
-                    self.types
-                        .registry_mut()
-                        .cstr_classes
-                        .insert(storage_name.to_string());
-                } else {
-                    if repr_name == "VMArray" || repr_name == "VMHash" {
-                        self.types
-                            .register_vm_storage_class(&storage_name, repr_name == "VMHash");
-                    }
-                    if let Some(repr) = crate::ast::repr_name::known_repr(repr_name)
-                        && repr != "P6opaque"
-                    {
-                        self.types
-                            .registry_mut()
-                            .named_repr_classes
-                            .insert(storage_name.to_string(), repr);
-                    }
-                }
+                self.register_class_repr(&storage_name, repr_name);
             }
             // TODO: Detect redeclaration of package-scoped classes across
             // EVAL boundaries (X::Redeclaration). Currently deferred because
@@ -1878,6 +1843,7 @@ impl Interpreter {
             is_lexical,
             language_version,
             declarator,
+            repr,
             source_compound_name,
             custom_traits,
             pass,
@@ -2071,6 +2037,11 @@ impl Interpreter {
                     is_hoisted_shell,
                 )
             )?;
+            if let Some(repr) = repr {
+                self.types
+                    .registry_mut()
+                    .set_role_repr(&qualified_name, *role_id, repr);
+            }
             // A `my role` declared by the EVAL string itself is EVAL-local and
             // gets torn down with it (`system_eval_string`). One declared while
             // a MODULE is loading is not: the module's compunit outlives the

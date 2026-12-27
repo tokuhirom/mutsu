@@ -58,6 +58,22 @@ fn wrap_words(text: &str, width: usize) -> String {
     out
 }
 
+/// The argument a `*` width or precision reads when it names one (`*2$`), as an
+/// index from 0; `pos` stands after the `*` and moves past the name. Only 6.e
+/// has the form.
+// Cost: O(d), d = digits of the index.
+pub(super) fn take_star_index(bytes: &[u8], pos: &mut usize, v6e: bool) -> Option<usize> {
+    let rest = bytes.get(*pos..).filter(|_| v6e)?;
+    let digits = rest.iter().take_while(|b| b.is_ascii_digit()).count();
+    if rest.get(digits) != Some(&b'$') {
+        return None;
+    }
+    let index: usize = std::str::from_utf8(&rest[..digits]).ok()?.parse().ok()?;
+    let index = index.checked_sub(1)?;
+    *pos += digits + 1;
+    Some(index)
+}
+
 /// Count the number of arguments a sprintf-style format string consumes.
 /// This is the number of directives (excluding `%%`), counting `*` width/precision
 /// as additional sequential args, and using the highest positional index when
@@ -65,11 +81,20 @@ fn wrap_words(text: &str, width: usize) -> String {
 // Cost: O(n), n = bytes of the format.
 pub(crate) fn sprintf_directive_count(fmt: &str) -> usize {
     let (sequential_args, max_positional, uses_positional) = directive_tally(fmt);
-    if uses_positional {
+    if super::sprintf::v6e_active() {
+        max_positional.max(sequential_args)
+    } else if uses_positional {
         max_positional
     } else {
         sequential_args
     }
+}
+
+/// Whether a directive of `fmt` names its argument (`%2$s`), which lets a call
+/// pass more arguments than the format reads.
+// Cost: O(n), n = bytes of the format.
+pub(crate) fn sprintf_names_arguments(fmt: &str) -> bool {
+    directive_tally(fmt).2
 }
 
 /// The arguments a format consumes in order, leaving out every explicitly
@@ -89,6 +114,7 @@ fn directive_tally(fmt: &str) -> (usize, usize, bool) {
     let mut sequential_args = 0usize;
     let mut max_positional = 0usize;
     let mut uses_positional = false;
+    let v6e = super::sprintf::v6e_active();
     while pos < len {
         if bytes[pos] != b'%' {
             pos += 1;
@@ -127,7 +153,13 @@ fn directive_tally(fmt: &str) -> (usize, usize, bool) {
         // Width
         if pos < len && bytes[pos] == b'*' {
             pos += 1;
-            sequential_args += 1;
+            match take_star_index(bytes, &mut pos, v6e) {
+                Some(index) => {
+                    uses_positional = true;
+                    max_positional = max_positional.max(index + 1);
+                }
+                None => sequential_args += 1,
+            }
         } else {
             while pos < len && bytes[pos].is_ascii_digit() {
                 pos += 1;
@@ -138,7 +170,13 @@ fn directive_tally(fmt: &str) -> (usize, usize, bool) {
             pos += 1;
             if pos < len && bytes[pos] == b'*' {
                 pos += 1;
-                sequential_args += 1;
+                match take_star_index(bytes, &mut pos, v6e) {
+                    Some(index) => {
+                        uses_positional = true;
+                        max_positional = max_positional.max(index + 1);
+                    }
+                    None => sequential_args += 1,
+                }
             } else {
                 while pos < len && bytes[pos].is_ascii_digit() {
                     pos += 1;
@@ -164,6 +202,25 @@ fn directive_tally(fmt: &str) -> (usize, usize, bool) {
     (sequential_args, max_positional, uses_positional)
 }
 
+/// The refusal of `directive` in the format `fmt`.
+// Cost: O(n), n = length of the format.
+fn unsupported_directive(directive: &str, fmt: &str) -> RuntimeError {
+    let message = wrap_words(
+        &format!("Directive {directive} is not valid in sprintf format '{fmt}'"),
+        71,
+    );
+    let mut attrs = std::collections::HashMap::new();
+    attrs.insert("directive".to_string(), Value::str(directive.to_string()));
+    attrs.insert("sequence".to_string(), Value::str(fmt.to_string()));
+    attrs.insert("message".to_string(), Value::str(message.clone()));
+    let mut err = RuntimeError::new(message);
+    err.exception = Some(Box::new(Value::make_instance(
+        crate::sym!("X::Str::Sprintf::Directives::Unsupported"),
+        attrs,
+    )));
+    err
+}
+
 /// Validate sprintf format directives. Throws typed exceptions for:
 /// - Unsupported directives (X::Str::Sprintf::Directives::Unsupported)
 /// - Arg count mismatch (X::Str::Sprintf::Directives::Count)
@@ -173,6 +230,8 @@ pub(crate) fn validate_sprintf_directives(fmt: &str, arg_count: usize) -> Result
     let mut pos = 0usize;
     let mut sequential_args = 0usize;
     let mut uses_positional = false;
+    let mut max_positional = 0usize;
+    let v6e = super::sprintf::v6e_active();
     while pos < len {
         if bytes[pos] != b'%' {
             pos += 1;
@@ -193,7 +252,12 @@ pub(crate) fn validate_sprintf_directives(fmt: &str, arg_count: usize) -> Result
             if pos > start && pos < len && bytes[pos] == b'$' {
                 positional_arg = true;
                 uses_positional = true;
+                let index = fmt[start..pos].parse().unwrap_or(0);
+                max_positional = max_positional.max(index);
                 pos += 1; // skip '$'
+                if v6e && index == 0 {
+                    return Err(unsupported_directive(&fmt[start..pos], fmt));
+                }
             } else {
                 pos = start; // reset
             }
@@ -214,7 +278,13 @@ pub(crate) fn validate_sprintf_directives(fmt: &str, arg_count: usize) -> Result
         // Skip width
         if pos < len && bytes[pos] == b'*' {
             pos += 1;
-            sequential_args += 1;
+            match take_star_index(bytes, &mut pos, v6e) {
+                Some(index) => {
+                    uses_positional = true;
+                    max_positional = max_positional.max(index + 1);
+                }
+                None => sequential_args += 1,
+            }
         } else {
             while pos < len && bytes[pos].is_ascii_digit() {
                 pos += 1;
@@ -225,13 +295,22 @@ pub(crate) fn validate_sprintf_directives(fmt: &str, arg_count: usize) -> Result
             pos += 1;
             continue;
         }
+        if v6e && positional_arg && pos < len && bytes[pos] == b'%' {
+            return Err(unsupported_directive("%", fmt));
+        }
         // Skip precision
         let precision = pos < len && bytes[pos] == b'.';
         if precision {
             pos += 1;
             if pos < len && bytes[pos] == b'*' {
                 pos += 1;
-                sequential_args += 1;
+                match take_star_index(bytes, &mut pos, v6e) {
+                    Some(index) => {
+                        uses_positional = true;
+                        max_positional = max_positional.max(index + 1);
+                    }
+                    None => sequential_args += 1,
+                }
             } else {
                 while pos < len && bytes[pos].is_ascii_digit() {
                     pos += 1;
@@ -284,30 +363,18 @@ pub(crate) fn validate_sprintf_directives(fmt: &str, arg_count: usize) -> Result
             // number`, whatever the offending directive is -- and `.sequence`
             // is the full format. The message wraps at 71 columns.
             let directive = fmt.chars().next().map_or("", |c| &fmt[c.len_utf8()..]);
-            let sequence = fmt.to_string();
-            let message = wrap_words(
-                &format!(
-                    "Directive {} is not valid in sprintf format '{}'",
-                    directive, sequence
-                ),
-                71,
-            );
-            let mut attrs = std::collections::HashMap::new();
-            attrs.insert("directive".to_string(), Value::str(directive.to_string()));
-            attrs.insert("sequence".to_string(), Value::str(sequence));
-            attrs.insert("message".to_string(), Value::str(message.clone()));
-            let mut err = RuntimeError::new(message);
-            err.exception = Some(Box::new(Value::make_instance(
-                crate::sym!("X::Str::Sprintf::Directives::Unsupported"),
-                attrs,
-            )));
-            return Err(err);
+            return Err(unsupported_directive(directive, fmt));
         }
         if !positional_arg {
             sequential_args += 1;
         }
     }
-    let expected_args = sequential_args;
+    // 6.e needs the arguments the explicit indices name too.
+    let expected_args = if v6e {
+        sequential_args.max(max_positional)
+    } else {
+        sequential_args
+    };
     // An explicit index can name any argument, so a format with one may leave
     // arguments out, or read one that is not there (it formats as undefined).
     let fits = if uses_positional {
@@ -351,6 +418,7 @@ pub(crate) fn validate_sprintf_arg_types(fmt: &str, args: &[Value]) -> Result<()
     let len = bytes.len();
     let mut pos = 0usize;
     let mut arg_index = 0usize;
+    let v6e = super::sprintf::v6e_active();
     while pos < len {
         if bytes[pos] != b'%' {
             pos += 1;
@@ -388,7 +456,9 @@ pub(crate) fn validate_sprintf_arg_types(fmt: &str, args: &[Value]) -> Result<()
         // Skip width
         if pos < len && bytes[pos] == b'*' {
             pos += 1;
-            arg_index += 1;
+            if take_star_index(bytes, &mut pos, v6e).is_none() {
+                arg_index += 1;
+            }
         } else {
             while pos < len && bytes[pos].is_ascii_digit() {
                 pos += 1;
@@ -400,8 +470,12 @@ pub(crate) fn validate_sprintf_arg_types(fmt: &str, args: &[Value]) -> Result<()
             pos += 1;
             if pos < len && bytes[pos] == b'*' {
                 pos += 1;
-                negative_precision = super::sprintf::star_count(args.get(arg_index)) < 0;
-                arg_index += 1;
+                if take_star_index(bytes, &mut pos, v6e).is_none() {
+                    // To 6.e a negative one is none, as in C.
+                    negative_precision =
+                        !v6e && super::sprintf::star_count(args.get(arg_index)) < 0;
+                    arg_index += 1;
+                }
             } else {
                 while pos < len && bytes[pos].is_ascii_digit() {
                     pos += 1;
@@ -575,6 +649,7 @@ pub(crate) fn sprintf_arg_specs(fmt: &str) -> Vec<(usize, char)> {
     let len = bytes.len();
     let mut pos = 0usize;
     let mut arg_index = 0usize;
+    let v6e = super::sprintf::v6e_active();
     let mut out = Vec::new();
     while pos < len {
         if bytes[pos] != b'%' {
@@ -612,8 +687,11 @@ pub(crate) fn sprintf_arg_specs(fmt: &str) -> Vec<(usize, char)> {
         // Skip width (a `*` consumes an arg)
         if pos < len && bytes[pos] == b'*' {
             pos += 1;
-            out.push((arg_index, '*'));
-            arg_index += 1;
+            let at = take_star_index(bytes, &mut pos, v6e).unwrap_or_else(|| {
+                arg_index += 1;
+                arg_index - 1
+            });
+            out.push((at, '*'));
         } else {
             while pos < len && bytes[pos].is_ascii_digit() {
                 pos += 1;
@@ -624,8 +702,11 @@ pub(crate) fn sprintf_arg_specs(fmt: &str) -> Vec<(usize, char)> {
             pos += 1;
             if pos < len && bytes[pos] == b'*' {
                 pos += 1;
-                out.push((arg_index, '*'));
-                arg_index += 1;
+                let at = take_star_index(bytes, &mut pos, v6e).unwrap_or_else(|| {
+                    arg_index += 1;
+                    arg_index - 1
+                });
+                out.push((at, '*'));
             } else {
                 while pos < len && bytes[pos].is_ascii_digit() {
                     pos += 1;

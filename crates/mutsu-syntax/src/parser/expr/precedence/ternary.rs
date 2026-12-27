@@ -404,6 +404,7 @@ fn call_arg_item(input: &str) -> PResult<'_, Expr> {
     }
 
     // Handle simple assignment (=) in call-arg context.
+    let r = crate::parser::stmt::assign::plain_assign_at(r);
     if r.starts_with('=') && !r.starts_with("==") && !r.starts_with("=>") {
         let r_eq = &r[1..];
         let (r_eq, _) = ws(r_eq)?;
@@ -539,6 +540,7 @@ pub fn ternary_trailing_assignment<'a>(
         )?;
         return Ok(Some((r2, assigned)));
     }
+    let r = crate::parser::stmt::assign::plain_assign_at(r);
     if r.starts_with('=')
         && !r.starts_with("==")
         && !r.starts_with("=>")

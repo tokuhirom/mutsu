@@ -10,7 +10,7 @@ impl Interpreter {
     /// Whether `value` is a type object or an object of a type outside `Any`.
     /// A `Junction` value is not one: the operators thread over it.
     // Cost: O(1), plus the memoized type check of a user class.
-    fn is_outside_any(&mut self, value: &Value) -> bool {
+    pub(crate) fn is_outside_any(&mut self, value: &Value) -> bool {
         let name = match value.view() {
             ValueView::Package(name) => name,
             ValueView::Instance { class_name, .. } => class_name,

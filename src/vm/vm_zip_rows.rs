@@ -144,6 +144,29 @@ impl Interpreter {
             .collect()
     }
 
+    /// [`Self::try_native_function`] for a call by name. The program may have
+    /// declared a routine of that name somewhere, so its arguments are still
+    /// tagged with their variables; unless that routine takes the call, they are
+    /// handed over as [`Self::plain_call_args`] has them.
+    // Cost: O(a) beyond the routine's own, a = arguments; one routine resolution
+    // when an argument is tagged.
+    pub(super) fn try_native_arm(
+        &mut self,
+        code: &CompiledCode,
+        name: Symbol,
+        args: &mut Vec<Value>,
+        site: &crate::runtime::call_site::CallSite,
+    ) -> Option<Result<Value, RuntimeError>> {
+        if Self::args_of_core_routine(name.as_str(), args).is_some() {
+            match self.fallback_answers_with_user_routine(name.as_str(), args, Some(site)) {
+                Ok(true) => {}
+                Ok(false) => *args = self.plain_call_args(code, name, std::mem::take(args)),
+                Err(e) => return Some(Err(e)),
+            }
+        }
+        self.try_native_function(name, args, site.literal_native_args)
+    }
+
     /// The one-item List of [`Self::plain_call_args`], or `None` when `arg` is
     /// neither a `$` variable with a container of its own nor the container
     /// of an element.

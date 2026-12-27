@@ -3,6 +3,7 @@ use crate::parser::expr::precedence_meta_ops::{
     ReverseLevel, Shifted, loose_hyper_tail, redeclared_set_algebra, reject_list_op_after_reversed,
     reversed_infix, set_algebra_at,
 };
+use crate::parser::fat_arrow::FatArrow;
 
 pub fn not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
     if input.starts_with("not")
@@ -236,6 +237,7 @@ pub fn or_or_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
             or_or_operand(r, mode)?
         };
         crate::parser::primary::sunk_spans::note_operand(start, r);
+        super::operator_adverb::reject_adverb_of_logical(written, op, r)?;
         if matches!(op, LogicalOp::Min | LogicalOp::Max) {
             crate::parser::primary::sunk_spans::note_infix(written, r);
         }
@@ -274,7 +276,7 @@ pub fn is_loose_not_or_so_prefix(input: &str) -> bool {
 /// is a Pair key, not the loose prefix operator.
 fn followed_by_fat_arrow(rest: &str) -> bool {
     let trimmed = rest.trim_start();
-    trimmed.starts_with("=>") && !trimmed.starts_with("==>")
+    trimmed.starts_with_fat_arrow() && !trimmed.starts_with("==>")
 }
 
 /// The right operand of a reversed `&&` or `||`: a loose `not`/`so`, or what
@@ -347,6 +349,7 @@ pub fn and_and_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         };
         super::logic_worry::warn_uncurried_whatever(&left, &r[..len], input);
         let form = crate::parser::expr::operators::sequential_form(r);
+        let written = r;
         let r = &r[len..];
         let (r, _) = ws(r)?;
         // `A && not B` / `A && so B`: loose unary `not`/`so` on the RHS of a
@@ -363,6 +366,7 @@ pub fn and_and_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
             and_and_operand(r, mode)?
         };
         crate::parser::primary::sunk_spans::note_operand(start, r);
+        super::operator_adverb::reject_adverb_of_logical(written, op, r)?;
         let binary = Expr::Binary {
             left: Box::new(left),
             op: op.token_kind(),

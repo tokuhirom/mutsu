@@ -353,7 +353,9 @@ pub fn sequence_only_expr(input: &str) -> PResult<'_, Expr> {
             }
             // `* S... 2`: under the `S` metaoperator a bare `*` primes the
             // whole sequence, as for any other metaoperator.
-            let curry_whole = r.starts_with('S') && super::super::whatever::is_whatever(&left);
+            let curry_whole = r.starts_with('S')
+                && (super::super::whatever::is_whatever(&left)
+                    || super::super::whatever::is_whatever(&right));
             left = sequence_operator_node(op_str, op, left, right);
             if curry_whole {
                 left = Expr::curry(left);

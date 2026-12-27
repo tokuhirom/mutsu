@@ -1124,6 +1124,11 @@ pub const NO_LOCAL_SLOT: u32 = u32::MAX;
 /// anything, #13854).
 pub const LEXICAL_STASH_EXPORT_SLOT: i64 = -3;
 
+/// The slot an [`OpCode::GetLexicalStash`] spec entry carries for a variable
+/// the frame declares after the read: the entry's fifth part is the value its
+/// container starts with (#25198).
+pub const LEXICAL_STASH_LATER_SLOT: i64 = -4;
+
 /// Which jump target of an [`OpCode::LoopExitGuard`] to patch.
 #[derive(Debug, Clone, Copy)]
 pub enum LoopExitGuardField {
@@ -7085,6 +7090,32 @@ pub struct EvalScope {
     /// The import sets around the call, innermost first
     /// (`Interpreter::eval_call_import_chain`).
     pub import_chain: Vec<Symbol>,
+    /// `(set, name)`: the routines of the scopes around the call that hide
+    /// the routine `name` of the import set `set`, sorted
+    /// (`Compiler::hidden_imports_here`).
+    pub hidden_imports: Vec<(Symbol, Symbol)>,
+}
+
+impl EvalScope {
+    /// The imports hidden from a unit compiled in the sets `chain`
+    /// ([`Self::hidden_imports`]). A set of `chain` that the call was not
+    /// compiled in is one the unit's `use` filled as the unit was parsed, so
+    /// what hides the outermost set of the call hides that one too.
+    // Cost: O(c * (s + h)), c = `chain`, s = `import_chain`, h = `hidden_imports`.
+    pub fn imports_hidden_from(&self, chain: &[Symbol]) -> Vec<(Symbol, Symbol)> {
+        let mut hidden = self.hidden_imports.clone();
+        let Some(&outermost) = self.import_chain.last() else {
+            return hidden;
+        };
+        for &set in chain.iter().filter(|set| !self.import_chain.contains(set)) {
+            let names = self
+                .hidden_imports
+                .iter()
+                .filter(|(of, _)| *of == outermost);
+            hidden.extend(names.map(|&(_, name)| (set, name)));
+        }
+        hidden
+    }
 }
 
 /// One scope around code that is compiled apart from it, at run time.
@@ -8382,6 +8413,8 @@ pub struct CompiledRoleDeclPlan {
     pub declarator: Option<String>,
     /// `ast::PackageMarks::source_compound_name`.
     pub source_compound_name: Option<String>,
+    /// `ast::PackageMarks::role_repr`.
+    pub repr: Option<String>,
     pub custom_traits: Vec<(String, Option<DeclTraitArg>)>,
     /// Which registration this plan is for (see [`crate::ast::DeclPass`]).
     pub pass: crate::ast::DeclPass,
@@ -10204,6 +10237,11 @@ pub struct CompiledCode {
     /// path alone -- the "Use of uninitialized value $x of type Any in numeric
     /// context" warning names the variable the way rakudo's does (#9359).
     pub numeric_operand_names: Vec<(u32, [Option<Symbol>; 2])>,
+    /// The divisions (`div`, `%`, `%%`, `!%%`, also in an assignment) of
+    /// two native integers, by op index, sorted: one by zero dies at once
+    /// ("Division by zero"), where that of `Int`s answers a Failure. Read only
+    /// when an op made a Failure.
+    pub native_divisions: Vec<u32>,
     /// The rakudo spelling (`$x`, `%h{'k'}`, `@a[3]`) of each part of a string
     /// interpolation, keyed by the index of its [`OpCode::StringConcat`] in
     /// [`Self::ops`] and sorted by it. Recorded only when some part is a plain
@@ -11534,6 +11572,7 @@ impl CompiledCode {
             rebound_free_names: Vec::new(),
             outer_captures: Vec::new(),
             numeric_operand_names: Vec::new(),
+            native_divisions: Vec::new(),
             interp_part_names: Vec::new(),
             free_var_rebinds: Vec::new(),
             static_info: None,
@@ -18019,6 +18058,7 @@ impl CompiledCode {
             language_version: language_version.clone(),
             declarator: marks.declarator.clone(),
             source_compound_name: marks.source_compound_name.clone(),
+            repr: marks.role_repr.clone(),
             custom_traits: zip_decl_trait_args(custom_traits, trait_args),
             pass,
             own_attribute_names,

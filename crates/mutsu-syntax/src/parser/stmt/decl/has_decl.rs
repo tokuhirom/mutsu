@@ -10,6 +10,7 @@ use super::parse_decl_type_constraint;
 use super::refused_variable::{refuse_match_variable, refuse_reserved_shape};
 use crate::ast::attr_trait::AttrTrait;
 use crate::ast::{Expr, Stmt};
+use crate::parser::fat_arrow::FatArrow;
 use crate::symbol::Symbol;
 
 use super::super::sub::parse_type_constraint_expr;
@@ -365,6 +366,7 @@ pub(in crate::parser::stmt) fn has_decl(input: &str) -> PResult<'_, Stmt> {
     };
     let rest = keyword(scope_kw, input).ok_or_else(|| PError::expected("has declaration"))?;
     let (rest, _) = ws1(rest)?;
+    super::super::sub_param::refuse_unknown_pseudo_type(rest)?;
 
     // `has` cannot be used as the scope for a routine/package-style declaration.
     // `has sub`, `has package`, `has class`, etc. are X::Declaration::Scope.
@@ -474,7 +476,7 @@ fn attribute<'a>(
 
     let declared = rest;
     if !rest.starts_with(['$', '@', '%', '&']) {
-        return Err(if member || rest.starts_with("=>") {
+        return Err(if member || rest.starts_with_fat_arrow() {
             PError::expected("sigil ($, @, %, &)")
         } else {
             super::unreadable::unreadable_declaration(if is_embedded { "HAS" } else { "has" }, rest)

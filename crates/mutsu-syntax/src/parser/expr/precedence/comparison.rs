@@ -87,7 +87,8 @@ pub fn comparison_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         };
         let progressed = r2.len() != rest.len();
         if progressed {
-            chaining = super::chain_cmp::chaining_op_spelling(r);
+            // `1 [<] 2 :foo` is told about `<`.
+            chaining = super::chain_cmp::chaining_op_spelling(r.trim_start_matches('['));
             if curried_matchee {
                 worry_curried_matchee(input);
             }
@@ -409,6 +410,7 @@ fn comparison_tail_ops(rest: &str, mut left: Expr, mode: ExprMode) -> PResult<'_
     }
     if let Some((op, len)) = parse_comparison_op(r) {
         reject_diffy_assign_meta(op, r, len)?;
+        let form = crate::parser::expr::operators::sequential_form(r);
         let r = &r[len..];
         let (r, _) = ws(r)?;
         // Start of the (whitespace-trimmed) RHS input — used below to tell a bare
@@ -485,7 +487,7 @@ fn comparison_tail_ops(rest: &str, mut left: Expr, mode: ExprMode) -> PResult<'_
             structural_comparison_expr_mode(r, mode)?
         };
         if matches!(op, ComparisonOp::SmartMatch | ComparisonOp::SmartNotMatch) {
-            match super::chain_cmp::prime_smartmatch(left, op, right) {
+            match super::chain_cmp::prime_smartmatch(left, op, right, form) {
                 Ok(primed) => return Ok((r, primed)),
                 Err(operands) => (left, right) = *operands,
             }
@@ -598,7 +600,14 @@ fn comparison_tail_ops(rest: &str, mut left: Expr, mode: ExprMode) -> PResult<'_
 /// smartmatch starts at `input`.
 // Cost: O(l), l = length of the line.
 fn worry_curried_matchee(input: &str) {
-    if crate::parser::stmt::simple::worries_suppressed() {
+    let noted = crate::parser::noted_worries::note(
+        input.trim_start(),
+        "WhateverCode on LHS of smart-match does not curry the smart-match expression.\n\
+         Try placing the WhateverCode expression on the RHS instead if results are not as expected."
+            .to_string(),
+        crate::parser::fatal_worries::Kind::CurriedMatchee,
+    );
+    if noted || crate::parser::stmt::simple::worries_suppressed() {
         return;
     }
     let at = crate::parser::primary::source_span(input, input).from;

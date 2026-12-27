@@ -1,9 +1,10 @@
 mod op_class;
+use crate::parser::fat_arrow::FatArrow;
 pub use op_class::{
     USER_INFIX_STARTS, USER_POSTFIX_STARTS, USER_PREFIX_STARTS, any_user_infix, no_infix_at,
     no_postfix_at, no_tight_infix_at, note_user_infix_symbol,
 };
-mod operators;
+pub(in crate::parser) mod operators;
 pub(in crate::parser) use operators::parse_word_logical_op;
 pub(in crate::parser) use precedence::{feed_tail, starts_with_feed};
 mod postfix;
@@ -275,7 +276,7 @@ pub(in crate::parser) fn tighter_than_assignment(input: &str) -> PResult<'_, Exp
     let (rest, expr) = precedence::conditional_no_assign(input, operators::ExprMode::Full)?;
     if matches!(&expr, Expr::BareWord(name) if fat_arrow_quotable(name))
         && !input.starts_with('(')
-        && ws(rest)?.0.starts_with("=>")
+        && ws(rest)?.0.starts_with_fat_arrow()
     {
         return expression_no_assign(input);
     }
@@ -573,6 +574,21 @@ pub(in crate::parser) fn extend_listop_arg_list_infix<'a>(
     Ok((rest, expr))
 }
 
+/// `r` at the `=>` of a `S=>` after `key` (`5 S=> 3`: `S` over the pair
+/// constructor, which quotes no word); any other text as it is.
+// Cost: O(1).
+fn at_fat_arrow<'a>(r: &'a str, key: &Expr) -> &'a str {
+    if !r
+        .strip_prefix('S')
+        .is_some_and(FatArrow::starts_with_fat_arrow)
+        || matches!(key, Expr::BareWord(_))
+    {
+        return r;
+    }
+    operators::sequential_meta(r, |inner| inner.starts_with_fat_arrow().then_some(((), 0)))
+        .map_or(r, |(_, len)| &r[len..])
+}
+
 /// The pair `expr => value`, when `=>` follows `expr`, which was parsed from
 /// `input` up to `rest`.
 // Cost: O(n), n = length of the value.
@@ -582,10 +598,9 @@ pub(in crate::parser) fn fat_arrow_pair<'a>(
     expr: &Expr,
 ) -> Result<Option<(&'a str, Expr)>, super::parse_result::PError> {
     let (r, _) = ws(rest)?;
-    if !r.starts_with("=>") || r.starts_with("==>") {
+    let Some(r) = at_fat_arrow(r, expr).after_fat_arrow() else {
         return Ok(None);
-    }
-    let r = &r[2..];
+    };
     let (r, _) = ws(r)?;
     let consumed = consumed_span(input, rest).unwrap_or(input);
     // A leading-`::` pseudo-package form (`::V`) is a symbol lookup evaluated to
@@ -932,10 +947,10 @@ fn fat_arrow_value(input: &str, quoted_key: bool) -> PResult<'_, Expr> {
 // Cost: O(n), n = length of the value.
 fn fat_arrow_tail(rest: &str, key: Expr) -> PResult<'_, Expr> {
     let (r, _) = ws(rest)?;
-    if !r.starts_with("=>") || r.starts_with("==>") {
+    let Some(r) = at_fat_arrow(r, &key).after_fat_arrow() else {
         return Ok((rest, key));
-    }
-    let (r, _) = ws(&r[2..])?;
+    };
+    let (r, _) = ws(r)?;
     let (r, right) = fat_arrow_value(r, matches!(key, Expr::BareWord(_)))?;
     if declares_pair_infix() && !matches!(key, Expr::BareWord(_)) {
         return Ok((
@@ -965,7 +980,7 @@ fn fat_arrow_tail(rest: &str, key: Expr) -> PResult<'_, Expr> {
 // Cost: O(k), k = `R=>` operators in the value.
 fn key_of_reversed_pair(pair: Expr) -> Expr {
     fn is_reversed_pair(expr: &Expr) -> bool {
-        matches!(expr, Expr::MetaOp { meta, op, .. } if meta == "R" && op == "=>")
+        matches!(expr, Expr::MetaOp { meta, op, .. } if meta == "R" && crate::op_names::canonical_infix(op) == "=>")
     }
     /// The first operand of a chain of `R=>`; `None` when `expr` is none.
     fn first_operand(expr: &mut Expr) -> Option<&mut Expr> {

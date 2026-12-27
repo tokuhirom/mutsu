@@ -377,10 +377,17 @@ pub const GIVEN_POINTY_ARG: &str = "__mutsu_given_pointy_arg";
 /// parameter bind (or the autothreading call) around the written body.
 /// `rakuast::lower` calls it too, so a hand-built `Statement::Given`
 /// over a `PointyBlock` expands the same way.
+///
+/// `may_be_junction` tells that the topic can be a Junction, which a `@` or
+/// `%` parameter does not take either.
 // Cost: O(n), n = size of the body.
-pub fn given_pointy_body(pd: crate::ast::ParamDef, body: Vec<Stmt>) -> Vec<Stmt> {
+pub fn given_pointy_body(
+    pd: crate::ast::ParamDef,
+    body: Vec<Stmt>,
+    may_be_junction: bool,
+) -> Vec<Stmt> {
     let mut body = body;
-    if pointy_param_autothreads(&pd) {
+    if pointy_param_autothreads(&pd) || (may_be_junction && is_plain_aggregate(&pd)) {
         // `given %r.all.value -> Any $_ { ... }`: the block is CALLED with
         // the topic, so a Junction autothreads over a parameter whose type
         // rejects it (Benchmark's statistics test) instead of failing the
@@ -430,6 +437,12 @@ pub fn hidden_topic_arg() -> Stmt {
         bind: None,
         where_constraint: None,
     })
+}
+
+/// Whether `pd` is a `@a` or `%h` that aliases its argument.
+// Cost: O(1).
+fn is_plain_aggregate(pd: &ParamDef) -> bool {
+    pd.name.starts_with(['@', '%']) && pd.traits.is_empty() && pd.sub_signature.is_none()
 }
 
 /// Whether a `given ... -> PARAM` binds by calling the block: a plain scalar

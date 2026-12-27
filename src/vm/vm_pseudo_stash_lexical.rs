@@ -25,7 +25,7 @@ impl Interpreter {
             let ValueView::Array(parts, _) = item.view() else {
                 continue;
             };
-            if parts.items().len() != 4 {
+            if parts.items().len() < 4 {
                 continue;
             }
             let (
@@ -43,7 +43,20 @@ impl Interpreter {
                 continue;
             };
             let depth = depth.max(0) as usize;
-            let value = if slot == crate::opcode::LEXICAL_STASH_EXPORT_SLOT {
+            let value = if slot == crate::opcode::LEXICAL_STASH_LATER_SLOT {
+                // An aggregate is a new one each time: the spec is shared.
+                let unset = match name.as_bytes().first() {
+                    Some(b'@') => Value::real_array(Vec::new()),
+                    Some(b'%') => Value::hash(ValueMap::default()),
+                    _ => parts.items().get(4).cloned().unwrap_or(Value::NIL),
+                };
+                // Code that runs after the declaration sees what it stored.
+                let current = match depth {
+                    0 => Value::NIL,
+                    _ => self.get_outer_var(code, &name, depth, None),
+                };
+                if current.is_nil() { unset } else { current }
+            } else if slot == crate::opcode::LEXICAL_STASH_EXPORT_SLOT {
                 Value::package(crate::sym!("EXPORT"))
             } else if slot == LEXICAL_STASH_ROUTINE_SLOT
                 && let Some(routine) = name.strip_prefix('&')

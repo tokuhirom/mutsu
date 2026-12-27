@@ -135,6 +135,25 @@ impl Compiler {
                     Value::int(slot.map_or(-1, |slot| slot as i64)),
                 ]));
             }
+            // The pad holds a variable from the scope's start, so the ones
+            // declared further down are in it with their defaults (#25198).
+            let mut later: Vec<(&str, Option<&str>)> = scopes[frame_index]
+                .declared_later()
+                .filter(|(name, _)| self.is_listed_ahead(name))
+                .collect();
+            later.sort_unstable();
+            for (name, ty) in later {
+                if !seen.insert(name) {
+                    continue;
+                }
+                entries.push(Value::array(vec![
+                    Value::str(Self::lexical_stash_display_name(name)),
+                    Value::str(name.to_string()),
+                    Value::int(frame_depth as i64),
+                    Value::int(crate::opcode::LEXICAL_STASH_LATER_SLOT),
+                    self.unset_variable_value(name, ty),
+                ]));
+            }
         }
         // The variable the statement being compiled declares is in the pad
         // already (#15607) -- the declaring scope's pad only, not that of a
@@ -554,6 +573,43 @@ impl Compiler {
         self.code.patch_jump(found);
         self.code.emit(OpCode::Pop);
         self.code.patch_jump(end);
+    }
+
+    /// Whether a stash lists `name` before its declaration is reached: not a
+    /// variable the compiler makes, nor the one being declared, which has its
+    /// own entry.
+    // Cost: O(|name|).
+    fn is_listed_ahead(&self, name: &str) -> bool {
+        !name
+            .trim_start_matches(['$', '@', '%', '&'])
+            .starts_with("__")
+            && self
+                .decl_in_flight
+                .as_ref()
+                .is_none_or(|(declared, _)| declared != name)
+    }
+
+    /// What the variable `name`, declared with the type `ty`, holds before its
+    /// declaration has run.
+    // Cost: O(|ty|).
+    fn unset_variable_value(&self, name: &str, ty: Option<&str>) -> Value {
+        match name.as_bytes().first() {
+            // The read makes the aggregate.
+            Some(b'@' | b'%') => return Value::NIL,
+            Some(b'&') => return Value::package(Symbol::intern("Callable")),
+            _ => {}
+        }
+        if crate::term_names::term_spelling(name).is_some() {
+            return Value::package(Symbol::intern("Mu"));
+        }
+        let Some(ty) = ty else {
+            return Value::package(crate::symbol::wk::any());
+        };
+        if let Some(Expr::Literal(zero)) = self.native_default_expr_for_constraint(ty) {
+            return zero.to_value();
+        }
+        let (base, _) = crate::value::missing_param::strip_type_smiley(ty);
+        Value::package(Symbol::intern(base))
     }
 
     /// The key a pseudo-stash lists the scope-frame entry `var_name` under.

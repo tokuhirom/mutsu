@@ -3348,7 +3348,7 @@ impl Interpreter {
                     self.dispatch.set_pending_call_arg_sources(None);
                     result
                 } else if let Some(native_result) =
-                    self.try_native_function(name_sym, &mut args, site.literal_native_args)
+                    self.try_native_arm(code, name_sym, &mut args, site)
                 {
                     self.caches.native_arm_answered = Some(name_sym);
                     native_result
@@ -4223,7 +4223,7 @@ fn dispatcher_has_container_candidate(data: &crate::value::SubData) -> bool {
 
 /// The candidates `data` dispatches to when it is a multi dispatcher value.
 // Cost: O(c), c = captured candidates.
-fn dispatcher_candidates(data: &crate::value::SubData) -> Option<Vec<Value>> {
+pub(crate) fn dispatcher_candidates(data: &crate::value::SubData) -> Option<Vec<Value>> {
     match data
         .env
         .get_sym(crate::symbol::wk::multi_dispatch_candidates())?

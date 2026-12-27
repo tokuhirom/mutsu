@@ -116,26 +116,6 @@ pub fn op_str_to_token_kind(op: &str) -> Option<TokenKind> {
     }
 }
 
-/// `left [op] right`: the operator itself, or a call of `infix:<op>` when the
-/// parser has no token for it (`[?^]`).
-// Cost: O(k), k = length of `op`.
-pub fn bracketed_infix(op: String, left: Expr, right: Expr) -> Expr {
-    match op_str_to_token_kind(&op) {
-        Some(token) => Expr::Binary {
-            left: Box::new(left),
-            op: token,
-            right: Box::new(right),
-            form: Default::default(),
-        },
-        None => Expr::InfixFunc {
-            name: op,
-            left: Box::new(left),
-            right: vec![right],
-            modifier: None,
-        },
-    }
-}
-
 /// Find the index of the closing `]` that matches the opening `[` at position 0.
 /// Returns the index of the matching `]`, or None if not found.
 pub(super) fn find_matching_bracket(input: &str) -> Option<usize> {
@@ -223,13 +203,9 @@ fn parse_meta_set_op(input: &str) -> Option<(String, usize)> {
 /// space) adjacent to the ternary's opening `??`. rakudo refuses to
 /// distribute the ternary conditional pairwise like an ordinary infix and
 /// diagnoses this by name: `X::Syntax::CannotMeta`, e.g. "Cannot zip with ??
-/// 2 !! because conditional operators are too fiddly"
+/// 2 !! because ternary operators are too fiddly"
 /// (`roast/S03-operators/ternary.t` "fiddly meta error indicates what
 /// operator is used").
-///
-/// `S` has no meaning as a meta-op letter anywhere else in Raku (there is no
-/// general `S`-prefixed metaop) -- it exists purely so this specific
-/// diagnostic can name it, matching rakudo's own grammar.
 ///
 /// A *spaced* `Z ??`/`R ??`/... does NOT hit this path: `Z` there is either a
 /// complete bare zip (`Z`/`X`) or an incomplete `R`/`S` with its own separate
@@ -264,14 +240,13 @@ pub fn cannot_meta_ternary_error(input: &str) -> Option<crate::parser::parse_res
     Some(cannot_meta_error(
         meta_word,
         operand_text,
-        "conditional",
+        "ternary",
         input.len(),
     ))
 }
 
 /// rakudo's own phrase for what each metaop letter does, as it appears in an
 /// `X::Syntax::CannotMeta` message and in the exception's `.meta` attribute.
-/// `S` has no other meaning as a metaop letter (see `cannot_meta_ternary_error`).
 fn meta_letter_phrase(letter: char) -> Option<&'static str> {
     Some(match letter {
         'R' => "reverse the args of",
@@ -313,7 +288,14 @@ pub fn cannot_meta_loose_bracket_assign_error(
     input: &str,
 ) -> Option<crate::parser::parse_result::PError> {
     let phrase = meta_letter_phrase(input.chars().next()?)?;
-    if crate::parser::stmt::assign::is_reversed_list_assign(input) {
+    let sequenced_list_assign = || {
+        input.strip_prefix('S').is_some_and(|inner| {
+            inner.starts_with(",=")
+                || crate::parser::stmt::assign::parse_meta_compound_assign_op(inner)
+                    .is_some_and(|(_, meta, _)| meta != "R")
+        })
+    };
+    if crate::parser::stmt::assign::is_reversed_list_assign(input) || sequenced_list_assign() {
         return Some(cannot_meta_error(
             phrase,
             "=",
@@ -408,12 +390,63 @@ const NEGATABLE_META_BASES: &[&str] = &[
     "⊂", "⊃", "⊆", "⊇", "≡", "&&", "||", "^^", "and", "or", "xor",
 ];
 
+/// Whether `op` names an infix: a core one, a declared one, or either under
+/// metaoperator letters or brackets.
+// Cost: O(k), k = known infixes.
+pub fn is_known_infix(op: &str) -> bool {
+    let bare = op.trim_start_matches(['R', 'X', 'Z', 'S', '!', '[']);
+    let bare = bare.trim_end_matches(']');
+    // `X` and `Z` are infixes of their own.
+    if bare.is_empty() {
+        return op.trim_end_matches(']').ends_with(['X', 'Z']);
+    }
+    !bare.starts_with(char::is_alphabetic)
+        || KNOWN_OPS.contains(&bare)
+        || crate::core_infix_names::rakudo_declares_infix(bare)
+        || crate::parser::stmt::simple::is_user_defined_infix(bare)
+}
+
+/// Whether the whole word `input` starts with is a declared infix (`Sx` in
+/// `1 Sx 2`), which is a longer token than a metaoperator letter.
+// Cost: O(w + s), w = length of the word, s = enclosing parser scopes.
+pub fn declared_infix_word_at(input: &str) -> bool {
+    let word = input
+        .find(|c: char| !c.is_alphanumeric() && c != '_' && c != '-')
+        .unwrap_or(input.len());
+    crate::parser::stmt::simple::is_user_defined_infix(&input[..word])
+}
+
+/// The infix `op` without the `S` metaoperators in front, when there is one
+/// over a known infix.
+// Cost: O(k), k = known infixes.
+pub(super) fn without_leading_sequential(op: &str) -> Option<&str> {
+    let inner = op.strip_prefix('S')?.trim_start_matches('S');
+    (!crate::parser::stmt::simple::is_user_defined_infix(op) && is_known_infix(inner))
+        .then_some(inner)
+}
+
 /// Parse meta operator: R-, X+, Zcmp, R[+], Z[~], R[R[R-]], RR[R-], etc.
 pub fn parse_meta_op(input: &str) -> Option<(String, String, usize)> {
     // A block's `}` ending the previous line ended the statement: an
     // operator spelled here starts a new one (`parser::stmt_ending_brace`).
     if crate::parser::stmt_ending_brace::infix_barred_by_stmt_ending_brace(input) {
         return None;
+    }
+    // `1 SR- 2`, `@a SZ+ @b`, `1 S[+] 2`: `S` over a metaoperator.
+    if let Some(inner) = input.strip_prefix('S') {
+        if declared_infix_word_at(input) {
+            return None;
+        }
+        // `S[+]` is `RR[+]`: a metaoperator over brackets, which changes
+        // nothing.
+        if inner.starts_with('[') {
+            let end = find_matching_bracket(inner)?;
+            let op = flatten_bracket_op(&inner[1..end]);
+            return is_known_infix(&op).then(|| ("R".to_string(), format!("R{op}"), end + 2));
+        }
+        return parse_meta_op(inner)
+            .filter(|(_, op, _)| op.is_empty() || is_known_infix(op))
+            .map(|(meta, op, len)| (meta, op, len + 1));
     }
     if let Some((meta, op, len)) = crate::parser::stmt::assign::parse_reversed_assign_meta(input) {
         return Some((meta.to_string(), op, len));
@@ -442,7 +475,21 @@ pub fn parse_meta_op(input: &str) -> Option<(String, String, usize)> {
     } else {
         return None;
     };
-    let r = &input[1..];
+    parse_meta_base(meta, &input[1..])
+}
+
+/// The infix `r` starts with under the metaoperator `meta` (`R`, `X` or `Z`):
+/// the metaoperator, the infix and the length of both.
+// Cost: O(k), k = known infixes.
+fn parse_meta_base(meta: &str, r: &str) -> Option<(String, String, usize)> {
+    // `1 RS- 2`, `@a ZSmax @b`: `S` under the metaoperator changes nothing.
+    if let Some(inner) = r.strip_prefix('S')
+        && !declared_infix_word_at(r)
+        && let Some((meta, op, len)) = parse_meta_base(meta, inner)
+        && is_known_infix(&op)
+    {
+        return Some((meta, op, len + 1));
+    }
 
     // Try bracket notation: R[op], Z[op], X[op]
     if r.starts_with('[')
@@ -688,6 +735,9 @@ pub fn parse_bracket_infix_op(input: &str) -> Option<BracketInfix> {
     }
     let total_len = end + 1;
     let mut flattened = flatten_bracket_op(inner);
+    if let Some(op) = without_leading_sequential(&flattened) {
+        flattened = op.to_string();
+    }
     if inner.starts_with('[') && flattened.trim().is_empty() {
         // `[[ ]]`: brackets around nothing, which the caller refuses.
         flattened.clear();

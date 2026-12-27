@@ -26,6 +26,8 @@ pub fn range_number_ends(value: &Value) -> Option<(f64, f64)> {
         ValueView::GenericRange { start, end, .. } => {
             let number = |v: &Value, open: f64| match v.view() {
                 ValueView::Whatever | ValueView::HyperWhatever => Some(open),
+                // `10**1000` is past every double, and finite.
+                ValueView::BigInt(_) => Some(v.to_f64().clamp(f64::MIN, f64::MAX)),
                 _ => v.is_numeric().then(|| v.to_f64()),
             };
             Some((
