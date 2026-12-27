@@ -40,6 +40,12 @@ impl Interpreter {
             return None;
         };
         let owners = self.types.class_mro(class.as_str());
+        // A method every object has is no matter of the invocant's class, and
+        // these classes declare no other: `Any.?close` reads no table.
+        let every_object = |owner: &str| matches!(owner, "Any" | "Mu" | "Cool");
+        if owners.iter().all(|owner| every_object(owner.as_str())) {
+            return None;
+        }
         let Some(facts) = owners
             .iter()
             .find_map(|owner| builtin_method_sigs::method_facts(owner.as_str(), method))
@@ -48,12 +54,11 @@ impl Interpreter {
             return owners
                 .iter()
                 .map(|owner| owner.as_str())
-                .take_while(|owner| !matches!(*owner, "Any" | "Mu" | "Cool"))
+                .take_while(|owner| !every_object(owner))
                 .any(|owner| builtin_method_sigs::declares_only_locally(owner, method))
                 .then(|| undefined_numeric::no_attributes(type_name));
         };
-        // A method every object has is no matter of the invocant's class.
-        if matches!(facts.package, "Any" | "Mu" | "Cool") {
+        if every_object(facts.package) {
             return None;
         }
         let instances_only =

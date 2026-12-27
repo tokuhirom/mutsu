@@ -7098,8 +7098,11 @@ pub struct OutsideScope {
 #[derive(Debug, Clone, bincode::Encode, bincode::Decode)]
 #[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
 pub struct CompiledRoutineMetadata {
+    /// The parameters a routine without a signature takes because its body
+    /// reads `@_` or `%_`. Empty for a declared signature: that one is the
+    /// plan's `param_defs`, which a cache entry then holds once, not twice.
     #[bincode(with_serde)]
-    pub effective_param_defs: Vec<ParamDef>,
+    pub implicit_param_defs: Vec<ParamDef>,
     pub empty_sig: bool,
     pub has_non_nil_return: bool,
     pub is_stub: bool,
@@ -7163,16 +7166,23 @@ pub fn compiled_routine_metadata(
     } else {
         (false, false)
     };
-    let mut effective_param_defs = param_defs.to_vec();
-    if effective_param_defs.is_empty() && params.is_empty() {
+    let mut implicit_param_defs = Vec::new();
+    if param_defs.is_empty() && params.is_empty() {
         if uses_positional {
-            effective_param_defs.push(implicit_legacy_param("@_"));
+            implicit_param_defs.push(implicit_legacy_param("@_"));
         }
         if uses_named {
-            effective_param_defs.push(implicit_legacy_param("%_"));
+            implicit_param_defs.push(implicit_legacy_param("%_"));
         }
-        crate::ast::slurpy_elems::mark_exposed_slurpies(&mut effective_param_defs, body);
+        crate::ast::slurpy_elems::mark_exposed_slurpies(&mut implicit_param_defs, body);
     }
+    // The parameters the installed def carries: the declared ones, or the
+    // implicit ones of a routine that declares none.
+    let effective_param_defs: &[ParamDef] = if param_defs.is_empty() {
+        &implicit_param_defs
+    } else {
+        param_defs
+    };
     CompiledRoutineMetadata {
         empty_sig: params.is_empty() && effective_param_defs.is_empty(),
         has_non_nil_return: body_contains_non_nil_return(body),
@@ -7193,25 +7203,21 @@ pub fn compiled_routine_metadata(
             declares_state: crate::routine_scans::declares_state(body),
             uses_return_rw: body_uses_return_rw(body),
             result_is_decontainerized: crate::ast::result_decont::result_is_decontainerized(
-                &effective_param_defs,
+                effective_param_defs,
                 body,
             ),
             result_is_fresh_call: crate::ast::result_decont::raw_result_is_fresh_call(body),
             registration_identity: crate::ast::registration_identity_fingerprint(
                 params,
-                &effective_param_defs,
+                effective_param_defs,
                 body,
             ),
         },
         // Hash the declaration exactly as the installed def will carry it:
         // plan params + *effective* param defs + body (see the field doc).
-        body_fingerprint: crate::ast::function_body_fingerprint(
-            params,
-            &effective_param_defs,
-            body,
-        ),
+        body_fingerprint: crate::ast::function_body_fingerprint(params, effective_param_defs, body),
         body_is_empty: body.is_empty(),
-        effective_param_defs,
+        implicit_param_defs,
     }
 }
 
@@ -17563,12 +17569,11 @@ impl CompiledCode {
             // The metadata already hashed this body; its fingerprint is the one
             // wanted here unless implicit `@_`/`%_` params were appended to the
             // copy of `param_defs` it hashed (the only way the two differ).
-            let body_fingerprint =
-                if routine_metadata.effective_param_defs.len() == param_defs.len() {
-                    routine_metadata.body_fingerprint
-                } else {
-                    crate::ast::function_body_fingerprint(params, param_defs, body)
-                };
+            let body_fingerprint = if routine_metadata.implicit_param_defs.is_empty() {
+                routine_metadata.body_fingerprint
+            } else {
+                crate::ast::function_body_fingerprint(params, param_defs, body)
+            };
             crate::ast::sub_registration_fingerprint_from(
                 body_fingerprint,
                 return_type.as_ref(),
