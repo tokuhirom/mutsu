@@ -471,10 +471,20 @@ impl Interpreter {
                 attributes.insert(plan.attr_syms[i], value);
             }
         }
-        // What the object to fill holds already, without an argument for it.
-        for &attr_sym in plan.attr_syms.iter() {
+        // What the object to fill holds already, without an argument for it. A
+        // read makes a slot `is_inited` too, so a slot with an initializer
+        // counts only once it differs from its seed.
+        let keeps_held = |i: usize| {
+            held.as_ref().is_some_and(|held| {
+                let sym = plan.attr_syms[i];
+                held.is_inited(sym)
+                    && (plan.class_attrs[i].default.is_none()
+                        || held.get(sym) != plan.create_slots.get(sym))
+            })
+        };
+        for (i, &attr_sym) in plan.attr_syms.iter().enumerate() {
             if let Some(held) = &held
-                && held.is_inited(attr_sym)
+                && keeps_held(i)
                 && !attributes.contains_key(attr_sym)
                 && let Some(value) = held.get(attr_sym)
             {
@@ -502,9 +512,7 @@ impl Interpreter {
             .zip(plan.attr_syms.iter())
             .enumerate()
         {
-            if provided_attrs[i].is_some()
-                || held.as_ref().is_some_and(|h| h.is_inited(attr_sym))
-            {
+            if provided_attrs[i].is_some() || keeps_held(i) {
                 continue;
             }
             let attr_name = &attr.name;
