@@ -1275,6 +1275,11 @@ impl Interpreter {
         {
             raw_popped = cell;
         }
+        // An `@`/`%` variable is bound to the object itself, never to the item a
+        // scalar holds it as (`my @z := $x` of an `is Array` object).
+        if marks.bind() && local_name.starts_with(['@', '%']) {
+            raw_popped = raw_popped.into_descalarized();
+        }
         let topic_rebind_source_kind =
             if is_rebind && local_name == "_" && self.topic_state.given_topic_depth > 0 {
                 bind_source
