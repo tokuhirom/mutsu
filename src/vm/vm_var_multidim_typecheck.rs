@@ -72,7 +72,9 @@ impl Interpreter {
             _ => return Ok(()),
         };
         let ty = ty.filter(|t| !matches!(t.as_str(), "Any" | "Mu"));
+        // `@a[1;0]` of an element that is no list is `@a[1]`.
         let rest = &dims[1..];
+        let past_one_item = is_positional && rest.iter().all(|dim| dim.as_int() == Some(0));
         for key in self.resolve_assign_dim(&level, &dims[0])? {
             let (existing, path) = if positional {
                 let Some(i) = crate::vm::vm_var_multidim_helpers::index_to_usize(&key) else {
@@ -92,7 +94,20 @@ impl Interpreter {
                 };
                 (existing, format!("{var_name}{{'{k}'}}"))
             };
-            if rest.is_empty() {
+            let one_item = past_one_item
+                && existing.as_ref().is_some_and(|held| {
+                    held.with_deref(|held| {
+                        matches!(
+                            held.view(),
+                            ValueView::Int(_)
+                                | ValueView::Str(_)
+                                | ValueView::Num(_)
+                                | ValueView::Rat(..)
+                                | ValueView::Bool(_)
+                        )
+                    })
+                });
+            if rest.is_empty() || one_item {
                 // A `Nil` resets the element; only a `:D` one, or a native
                 // one (which the store itself refuses), has no reset value.
                 if let (Some(ty), Some(value)) = (&ty, value)

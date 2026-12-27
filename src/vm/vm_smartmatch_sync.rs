@@ -30,7 +30,7 @@ use crate::regex_source_scan::{pattern_has_code, scan_source_names};
 /// How deep [`crate::vm::vm_smartmatch_sync::smartmatch_value_sync`] follows nested containers
 /// before it starts remembering the mutable ones it has visited, so a
 /// self-referential structure (`@a[0] = @a`) cannot recurse forever.
-const VALUE_SYNC_TRACK_DEPTH: usize = 64;
+const VALUE_SYNC_TRACK_DEPTH: usize = 4;
 
 /// Add `more` to `have`, skipping duplicates.
 fn merge_names(have: &mut Vec<String>, more: &[String]) {

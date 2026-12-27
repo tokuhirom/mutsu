@@ -6,7 +6,8 @@
 //! `class Tuple is Hash::Ordered`. mutsu's `Hash` storage deliberately has no
 //! stable order, so the class keeps the key order beside the hash and answers
 //! every enumeration from it; point lookups and stores go to the `Hash` it
-//! inherits. Declared as `GLOBAL::Hash::Ordered` and injected into a compunit
+//! inherits. The type object has no order to answer from, so it answers as
+//! `Hash` does. Declared as `GLOBAL::Hash::Ordered` and injected into a compunit
 //! that names it, like the other source preludes (`run_prelude_iterator`).
 
 use super::source_code_text::CodeText;
@@ -54,20 +55,20 @@ class GLOBAL::Hash::Ordered is Hash {
         @!order = @!order.grep({ !($_ eqv key) });
         removed
     }
-    method keys() { [@!order] }
-    method values() { @!order.map({ self.AT-KEY($_) }).Seq }
-    method pairs() { @!order.map({ Pair.new($_, self.AT-KEY($_)) }).Seq }
-    method kv() { @!order.map({ |($_, self.AT-KEY($_)) }).Seq }
-    method antipairs() { @!order.map({ Pair.new(self.AT-KEY($_), $_) }).Seq }
-    method invert() { @!order.map({ self.AT-KEY($_) => $_ }).Seq }
-    method iterator() { self.pairs.iterator }
-    method list() { self.pairs.List }
-    method List() { self.pairs.List }
-    method Seq() { self.pairs }
-    method map(&block) { self.pairs.map(&block) }
-    method grep(Mu $test) { self.pairs.grep($test) }
-    method first(Mu $test = True, *%a) { self.pairs.first($test, |%a) }
-    method raku() { self.^name ~ ".new((" ~ self.pairs.map(*.raku).join(",") ~ (@!order.elems == 1 ?? "," !! "") ~ "))" }
+    method keys() { nextsame unless self.defined; [@!order] }
+    method values() { nextsame unless self.defined; @!order.map({ self.AT-KEY($_) }).Seq }
+    method pairs() { nextsame unless self.defined; @!order.map({ Pair.new($_, self.AT-KEY($_)) }).Seq }
+    method kv() { nextsame unless self.defined; @!order.map({ |($_, self.AT-KEY($_)) }).Seq }
+    method antipairs() { nextsame unless self.defined; @!order.map({ Pair.new(self.AT-KEY($_), $_) }).Seq }
+    method invert() { nextsame unless self.defined; @!order.map({ self.AT-KEY($_) => $_ }).Seq }
+    method iterator() { nextsame unless self.defined; self.pairs.iterator }
+    method list() { nextsame unless self.defined; self.pairs.List }
+    method List() { nextsame unless self.defined; self.pairs.List }
+    method Seq() { nextsame unless self.defined; self.pairs }
+    method map(&block) { nextsame unless self.defined; self.pairs.map(&block) }
+    method grep(Mu $test) { nextsame unless self.defined; self.pairs.grep($test) }
+    method first(Mu $test = True, *%a) { nextsame unless self.defined; self.pairs.first($test, |%a) }
+    method raku() { nextsame unless self.defined; self.^name ~ ".new((" ~ self.pairs.map(*.raku).join(",") ~ (@!order.elems == 1 ?? "," !! "") ~ "))" }
     method perl() { self.raku }
 }
 "#;
