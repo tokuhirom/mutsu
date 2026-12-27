@@ -1,6 +1,6 @@
 # Loops that read attributes of an object they never change, which a loop
 # kernel keeps in a register between polls. Run by
-# t/vm/codegen/loop-kernel-keeps-attr-reads.t with kernels on and off and with
+# t/control/loop-kernel-keeps-attr-reads.t with kernels on and off and with
 # the JIT off; each line is `name=answer`.
 class P {
     has $.x is rw;

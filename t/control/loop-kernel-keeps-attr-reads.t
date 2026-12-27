@@ -6,7 +6,7 @@ use Test;
 
 plan 4;
 
-my $fixture = $?FILE.IO.parent(3).add('fixtures/kernel-kept-attr-reads.raku').Str;
+my $fixture = $?FILE.IO.parent(2).add('fixtures/kernel-kept-attr-reads.raku').Str;
 
 sub transcript(*%extra) {
     my $proc = run($*EXECUTABLE, $fixture, :out, :err, :env(|%*ENV, |%extra));
