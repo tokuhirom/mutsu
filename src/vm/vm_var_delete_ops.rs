@@ -327,7 +327,7 @@ impl Interpreter {
         let place = self.store_place(code, slot, false, &var_name);
         let home = self.enter_delete_home(code, slot, &var_name, place)?;
         let place = home.place;
-        let result = self.exec_delete_index_named_op_inner(code, name_idx, slot, place);
+        let result = self.exec_delete_index_named_op_inner(code, name_idx, slot, place, kind);
         self.exit_delete_home(code, slot, &var_name, home);
         result
     }
@@ -338,6 +338,7 @@ impl Interpreter {
         name_idx: u32,
         slot: Option<u32>,
         place: StorePlace,
+        kind: SubscriptKind,
     ) -> Result<(), RuntimeError> {
         let var_name = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
         let idx = self.stack.pop().unwrap_or(Value::NIL);
@@ -504,8 +505,8 @@ impl Interpreter {
         }
         // A user-defined Positional/Associative object (`$q[1]:delete` /
         // `$q<k>:delete`) dispatches the raku subscript protocol
-        // (DELETE-POS/DELETE-KEY). The opcode does not carry the subscript
-        // kind, so pick by the index's type, falling back to whichever
+        // (DELETE-POS/DELETE-KEY). Where the opcode does not know the
+        // subscript kind, pick by the index's type, falling back to whichever
         // protocol method the class declares.
         // The variable may hold the object through a `:=`-bound cell, or as the
         // `Proxy` an rw accessor / subscript handed back (`my $t := $d<a><b>`,
@@ -544,10 +545,13 @@ impl Interpreter {
             } else {
                 self.resolve_whatever_index_for_target(idx.clone(), Some(&target))
             };
-            let (primary, secondary) = if matches!(idx.view(), ValueView::Int(_)) {
-                ("DELETE-POS", "DELETE-KEY")
-            } else {
-                ("DELETE-KEY", "DELETE-POS")
+            let (primary, secondary) = match kind {
+                SubscriptKind::Positional => ("DELETE-POS", None),
+                SubscriptKind::Associative => ("DELETE-KEY", None),
+                SubscriptKind::Unknown if matches!(idx.view(), ValueView::Int(_)) => {
+                    ("DELETE-POS", Some("DELETE-KEY"))
+                }
+                SubscriptKind::Unknown => ("DELETE-KEY", Some("DELETE-POS")),
             };
             // A punned role that supplies the protocol itself is a `Mixin`, not an
             // `Instance` (`role R does Associative { method DELETE-KEY($k) {...} }`),
@@ -560,11 +564,16 @@ impl Interpreter {
             };
             let method = if declares(self, primary) {
                 Some(primary)
-            } else if declares(self, secondary) {
+            } else if let Some(secondary) = secondary
+                && declares(self, secondary)
+            {
                 Some(secondary)
             } else {
                 None
             };
+            if method.is_none() {
+                self.refuse_object_delete(&target, kind)?;
+            }
             // An `is Array` instance's elements are its storage's.
             if method.is_none()
                 && let Some(mut storage) =
@@ -983,6 +992,7 @@ impl Interpreter {
             self.stack.push(answer);
             return Ok(());
         }
+        self.refuse_object_delete(&target, kind)?;
         // An `is Array` / `is Hash` instance (`$b.items[*-1]:delete`): its
         // elements are its storage's.
         let positional = kind == SubscriptKind::Positional;

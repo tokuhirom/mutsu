@@ -497,6 +497,7 @@ impl RuntimeError {
 
     /// X::Bind - Cannot bind to a thing
     pub fn bind(target: &str) -> Self {
+        let target = super::display::user_facing_type_name(target);
         let msg = format!("Cannot bind to {}", target);
         let mut attrs = ValueMap::default();
         attrs.insert("target".to_string(), Value::str(target.to_string()));

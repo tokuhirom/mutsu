@@ -170,6 +170,20 @@ impl Interpreter {
             && !self.type_matches_value("Iterable", v)
     }
 
+    /// The elements of the hyper operand `value`, as a List, when `is_object`
+    /// says that it is `Positional` and not `Iterable`; else `value`.
+    // Cost: O(1), or the `.list` call.
+    fn positional_object_list(
+        &mut self,
+        value: Value,
+        is_object: bool,
+    ) -> Result<Value, RuntimeError> {
+        Ok(match is_object {
+            true => self.hyper_unary_object_list(&value)?.unwrap_or(value),
+            false => value,
+        })
+    }
+
     /// The hyper operands with any `Positional`-but-not-`Iterable` instance
     /// resolved: `X::Multi::Ambiguous` when the other operand is listy too (or
     /// is such an instance), else its `.list`.
@@ -185,12 +199,14 @@ impl Interpreter {
             return Ok((left, right));
         }
         if (lp && (rp || is_listy(&right))) || (rp && is_listy(&left)) {
+            let shown =
+                |class: Symbol| crate::value::user_facing_type_name(class.as_str()).into_owned();
             let name = |v: &Value| {
                 let v = v.deref_container();
                 match v.view() {
-                    ValueView::Instance { class_name, .. } => class_name.resolve().to_string(),
+                    ValueView::Instance { class_name, .. } => shown(class_name),
                     ValueView::Mixin(inner, _) => match inner.view() {
-                        ValueView::Instance { class_name, .. } => class_name.resolve().to_string(),
+                        ValueView::Instance { class_name, .. } => shown(class_name),
                         _ => crate::value::types::what_type_name(&v),
                     },
                     _ => crate::value::types::what_type_name(&v),
@@ -213,16 +229,8 @@ impl Interpreter {
             )));
             return Err(err);
         }
-        let left = if lp {
-            self.try_compiled_method_or_interpret(left.deref_container(), "list", vec![])?
-        } else {
-            left
-        };
-        let right = if rp {
-            self.try_compiled_method_or_interpret(right.deref_container(), "list", vec![])?
-        } else {
-            right
-        };
+        let left = self.positional_object_list(left, lp)?;
+        let right = self.positional_object_list(right, rp)?;
         Ok((left, right))
     }
 
@@ -281,14 +289,17 @@ impl Interpreter {
         } else {
             crate::compiled_operator::InfixShape::lower(op.as_str())
         };
-        if let Some(result) =
-            self.hyper_numeric_lists(op_shape.as_ref(), &left, &right, dwim_left, dwim_right)
+        let object = Self::hyper_class_donor(&left, &right);
+        if object.is_none()
+            && let Some(result) =
+                self.hyper_numeric_lists(op_shape.as_ref(), &left, &right, dwim_left, dwim_right)
         {
             self.stack.push(result);
             return Ok(());
         }
-        if let Some(result) =
-            self.hyper_numeric_items(op_shape.as_ref(), &left, &right, dwim_left, dwim_right)
+        if object.is_none()
+            && let Some(result) =
+                self.hyper_numeric_items(op_shape.as_ref(), &left, &right, dwim_left, dwim_right)
         {
             self.stack.push(result);
             return Ok(());
@@ -377,6 +388,10 @@ impl Interpreter {
             _ => (left, right),
         };
         let result = self.hyper_op_pair(op_shape.as_ref(), &left, &right, dwim_left, dwim_right)?;
+        let result = match object {
+            Some(object) => self.hyper_answer_of_class(&object, result, false),
+            None => result,
+        };
         if let Some(class) = buf_class {
             let items = crate::runtime::value_to_list(&result);
             self.stack
@@ -469,10 +484,41 @@ impl Interpreter {
         }
     }
 
+    /// The operand whose class the answer of a hyper operator has: the one that
+    /// gives it its structure, when its class is derived from a container.
+    // Cost: O(1).
+    fn hyper_class_donor(left: &Value, right: &Value) -> Option<Value> {
+        Self::hyper_container_object(left).or_else(|| {
+            Self::hyper_container_object(right)
+                .filter(|_| !is_listy(&deitemize_hyper_operand(left)))
+        })
+    }
+
     /// Apply a hyper binary op to a pair of values, recursing into nested
     /// Iterables so that e.g. `(1, {a=>2}, 4) <<~>> <a b c>` distributes the
     /// op into the hash element, yielding `("1a", {a=>"2b"}, "4c")`.
+    ///
+    /// The operand that gives the answer its structure, the left one unless
+    /// only the right one is a list, gives it its class too, when that is one
+    /// derived from a container (`vm_hyper_own_class`).
     pub(super) fn hyper_op_pair(
+        &mut self,
+        op: crate::compiled_operator::InfixRef<'_>,
+        left: &Value,
+        right: &Value,
+        dwim_left: bool,
+        dwim_right: bool,
+    ) -> Result<Value, RuntimeError> {
+        let object = Self::hyper_class_donor(left, right);
+        let answer = self.hyper_op_pair_elements(op, left, right, dwim_left, dwim_right)?;
+        Ok(match object {
+            Some(object) => self.hyper_answer_of_class(&object, answer, false),
+            None => answer,
+        })
+    }
+
+    // Cost: as `hyper_op_pair`.
+    fn hyper_op_pair_elements(
         &mut self,
         op: crate::compiled_operator::InfixRef<'_>,
         left: &Value,
@@ -947,14 +993,8 @@ pub(super) fn deitemize_hyper_operand(v: &Value) -> Value {
         // An `is Array` subclass instance hypers as its backing array
         // elements (`self »-« @vec` inside a Vector method): unwrap it to
         // the `__mutsu_array_storage` list so both sides line up by length.
-        ValueView::Instance { attributes, .. }
-            if attributes.contains_key(crate::symbol::wk::array_storage()) =>
-        {
-            attributes
-                .as_map()
-                .get(crate::symbol::wk::array_storage())
-                .cloned()
-                .unwrap_or_else(|| Value::real_array(Vec::new()))
+        ValueView::Instance { .. } => {
+            crate::vm::vm_storage_backed_instance::backing_container(v).unwrap_or_else(|| v.clone())
         }
         _ => v.clone(),
     }
@@ -971,6 +1011,7 @@ pub(super) fn is_itemized_operand(v: &Value) -> bool {
             v.deref_container().view(),
             ValueView::Array(..) | ValueView::Hash(_)
         ),
+        ValueView::Instance { .. } => v.instance_is_itemized(),
         _ => false,
     }
 }

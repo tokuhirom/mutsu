@@ -645,6 +645,12 @@ impl Interpreter {
         if args[0].as_str() == Some("|") {
             return Ok(hyper_slip(&args[1]));
         }
+        if let Some(object) = Self::hyper_container_object(&args[1])
+            && let Some(elements) = self.hyper_container_elements(&object)
+        {
+            let answer = self.builtin_hyper_prefix(&[args[0].clone(), elements])?;
+            return Ok(self.hyper_answer_of_class(&object, answer, false));
+        }
         // A `Positional`-but-not-`Iterable` object (a NativeCall `CArray`) hypers as
         // its `.list`: a unary hyper has no second operand for the candidates to tie on.
         // A `Buf`/`Blob` rebuilds the result with its own type (#21538).
@@ -657,8 +663,10 @@ impl Interpreter {
             return Ok(crate::value::value_buf::buf_hyper_result(class, results));
         }
         let mut expanded;
-        let args = if self.is_positional_non_iterable_instance(&args[1])
-            || crate::builtins::method_table::receiver_step::is_supply(&args[1])
+        let args = if let Some(list) = self.hyper_unary_object_list(&args[1])? {
+            expanded = vec![args[0].clone(), list];
+            &expanded[..]
+        } else if crate::builtins::method_table::receiver_step::is_supply(&args[1])
             || args[1].is_match_instance()
         {
             expanded = args.to_vec();
@@ -699,6 +707,12 @@ impl Interpreter {
             {
                 return apply_hyper_prefix(interp, routine, value.deref_container());
             }
+            if let Some(object) = Interpreter::hyper_container_object(&value)
+                && let Some(elements) = interp.hyper_container_elements(&object)
+            {
+                let answer = apply_hyper_prefix(interp, routine, elements)?;
+                return Ok(interp.hyper_answer_of_class(&object, answer, false));
+            }
             match value.view() {
                 ValueView::Array(items, kind) => {
                     let mut mapped = Vec::with_capacity(items.len());
@@ -730,7 +744,10 @@ impl Interpreter {
                 }
                 _ => match interp.wrapped_builtin_operator(routine) {
                     Some(wrapped) => interp.call_sub_value(wrapped, vec![value.clone()]),
-                    None => interp.call_function(routine, vec![value.clone()]),
+                    None => {
+                        let value = interp.hyper_prefix_item(routine, value.clone())?;
+                        interp.call_function(routine, vec![value])
+                    }
                 },
             }
         }
