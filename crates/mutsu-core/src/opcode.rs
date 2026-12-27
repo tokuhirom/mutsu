@@ -6238,6 +6238,12 @@ pub enum OpCode {
     /// declared (unqualified) name. A no-op unless the runtime package is an
     /// export stash.
     PublishExportStashVar { name_idx: u32 },
+    /// Store a constant of the package that hides an outer constant of the
+    /// same name (`constant c = 1; { constant c = 2 }`) in the package alone:
+    /// `OUR::c` is the last one that ran, `c` stays the one of its scope.
+    /// Stack: `[value] → []`. `name_idx` is the constant-pool index of the
+    /// package's store key.
+    PublishHidingConstant { name_idx: u32 },
     /// Before an untyped `our @a = EXPR` or `our %h = EXPR` duplicates its
     /// initializer for the local slot and the package store. A `Seq` is taken
     /// over (consumed) into one that both stores can read. For `@`, a raw lazy

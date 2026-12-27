@@ -516,7 +516,9 @@ impl Interpreter {
             // `Symbol`, so a miss -- the common outcome, a bareword type name
             // such as `Bool` probed under every enclosing package -- does not
             // re-intern its text in each store it asks.
-            if let Some(v) = self.get_our_var_sym(candidate) {
+            if !(term_candidate && self.lexicals.our_table().is_repeated_term(candidate))
+                && let Some(v) = self.get_our_var_sym(candidate)
+            {
                 return Some(v);
             }
             let env_hit = if term_candidate {
@@ -1448,8 +1450,14 @@ impl Interpreter {
             return None;
         }
         // A sigil-less name whose final segment starts uppercase is a package
-        // or type (`OUR::A36`), not a variable — resolved elsewhere.
-        if sigil.is_empty() {
+        // or type (`OUR::A36`), not a variable — resolved elsewhere. A
+        // `constant $C` of several scopes is known to be one.
+        if sigil.is_empty()
+            && !self
+                .lexicals
+                .our_table()
+                .is_repeated_term(Symbol::intern(bare))
+        {
             // `name` carries `OUR::`, so it always splits; the last segment
             // is memoized per symbol.
             let last = crate::qualified::split_qualified_var(Symbol::intern(name))

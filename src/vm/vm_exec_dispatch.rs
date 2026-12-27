@@ -8731,6 +8731,14 @@ impl Interpreter {
                 self.exec_publish_export_stash_var_op(code, *name_idx);
                 *ip += 1;
             }
+            // Cost: O(n), n = length of the name.
+            OpCode::PublishHidingConstant { name_idx } => {
+                let key = crate::vm::vm_value_helpers::const_str(code, *name_idx).to_string();
+                if let Some(value) = self.stack.pop() {
+                    self.our_table_insert_repeated_term(key, value);
+                }
+                *ip += 1;
+            }
             // Cost: O(1) (one lazy-list header clone; the generation cache is shared lazily); a Seq held elsewhere too costs its pull.
             OpCode::ShareLazyArrayInit { name_idx } => {
                 self.exec_share_lazy_array_init_op(code, *name_idx)?;

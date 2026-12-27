@@ -1261,6 +1261,7 @@ pub use hoist_nested_types::{is_plain_value, nested_type_decls};
 pub use method_sub_forms::is_method_sub_form_mark;
 pub use module_variable::{resolve_module_variable, undeclared_scope_variable};
 pub use package_runtime_body::CLASS_LEXICAL;
+pub use repeated_constants::make_repeated_constants_lexical;
 mod late_hoists;
 pub(crate) mod late_writes;
 mod own_list_routines;
@@ -1268,6 +1269,7 @@ mod param_chunks;
 mod readonly_scalar_binds;
 mod rebound_scalars;
 mod regex_qq_thunks;
+mod repeated_constants;
 mod retry_scan;
 mod static_call_args;
 mod stmt;
@@ -7053,6 +7055,8 @@ impl Compiler {
         let stmts = lexical.as_deref().unwrap_or(stmts);
         let resolved = module_variable::with_module_variable(stmts);
         let stmts = resolved.as_deref().unwrap_or(stmts);
+        let repeated = repeated_constants::as_lexical(stmts);
+        let stmts = repeated.as_deref().unwrap_or(stmts);
         // A unit's own descriptor is minted inside its session, so a cached
         // module's `<unit>` keeps the id a fresh compile gives it
         // (ADR-21159). A nested chunk compiler keeps the descriptor its

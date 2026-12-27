@@ -742,7 +742,7 @@ impl Compiler {
         false
     }
 
-    fn compile_stmt_inner(&mut self, stmt: &Stmt) {
+    pub(super) fn compile_stmt_inner(&mut self, stmt: &Stmt) {
         if self.compile_typed_scalar_container(stmt, false) {
             return;
         }
@@ -1052,6 +1052,10 @@ impl Compiler {
                 where_constraint,
                 anonymous: _,
             } => {
+                if marks.in_package_too {
+                    self.compile_repeated_constant(stmt, name, *constant);
+                    return;
+                }
                 // `my ::T $x` declares the type `T` too. The declaration of `T`
                 // itself is spelled `::T T` and has no constraint.
                 let captured = type_constraint
@@ -2329,15 +2333,11 @@ impl Compiler {
                             self.code.emit(OpCode::MarkScalarBindContext);
                         }
                         self.code.emit(OpCode::SetLocal(slot));
-                        // A `constant` that shadows an outer constant of the same name
-                        // (in an enclosing block or closure) is a fresh lexical binding,
-                        // not a reassignment of the outer package symbol. Compile it as
-                        // a pure `my` lexical: it lives only in its own local slot and
-                        // never touches the shared package store (`our_locals` /
-                        // `SetGlobalRaw`). Writing the package store would clobber the
-                        // outer constant for sibling scopes, and the writeback merge for
-                        // an `our` var declared inside a closure leaks the shadowing
-                        // value back to the caller.
+                        // Of the constants several scopes of one package declare,
+                        // only an exported one gets here as an `our`
+                        // (`repeated_constants`). It keeps out of the package's
+                        // store, where it would clobber the outer one. Any other
+                        // constant that hides an outer one is another package's.
                         if *is_our
                             && (scalar_bind_decont || is_bound_container_vardecl)
                             && self.qualify_our_storage_name(spelled, name) == *name
@@ -2349,7 +2349,7 @@ impl Compiler {
                             // binding just made (#23620).
                             debug_assert!(our_dup);
                             self.code.emit(OpCode::Pop);
-                        } else if *is_our && !shadows_outer_constant {
+                        } else if *is_our && !(shadows_outer_constant && *is_export) {
                             let qualified = self.qualify_our_storage_name(spelled, name);
                             // Track this slot as `our`-scoped so BlockScope restoration
                             // can sync the local from its global after block exit.

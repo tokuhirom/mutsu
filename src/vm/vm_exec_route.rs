@@ -488,6 +488,7 @@ impl Interpreter {
             | OpCode::LocalHoldsContainer(..)
             | OpCode::MarkSigillessBindSource
             | OpCode::PublishExportStashVar { .. }
+            | OpCode::PublishHidingConstant { .. }
             | OpCode::ReactScope { .. }
             | OpCode::RedeclareOurContainer { .. }
             | OpCode::RegisterSubset { .. }
