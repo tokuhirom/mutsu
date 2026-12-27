@@ -187,68 +187,6 @@ impl Interpreter {
         {
             return Ok(res);
         }
-        if let ValueView::Array(items, ..) = right.view()
-            && items.len() > 1
-        {
-            // Parenthesized chained syntax `(a ... b, c, d ... e, f, g ... h)`
-            // lowers to RHS waypoint items where nested `...` terms are already
-            // evaluated (finite Arrays or infinite LazyLists). Reconstruct
-            // segment seeds as:
-            //   prev-endpoint + accumulated scalars + next-seq-start.
-            let seq_bounds = |value: &Value| -> Option<(Value, Value)> {
-                match value.view() {
-                    ValueView::Array(inner, ..) if !inner.is_empty() => {
-                        Some((inner[0].clone(), inner[inner.len() - 1].clone()))
-                    }
-                    ValueView::LazyList(ll) => ll
-                        .cache
-                        .lock()
-                        .ok()
-                        .and_then(|c| c.as_ref().and_then(|v| v.first().cloned()))
-                        .map(|start| (start, Value::WHATEVER)),
-                    _ => None,
-                }
-            };
-
-            if let Some((mut prev_endpoint, _)) =
-                seq_bounds(&items[0]).or_else(|| Some((items[0].clone(), items[0].clone())))
-            {
-                let mut saw_seq_waypoint = false;
-                let mut pending_scalars: Vec<Value> = Vec::new();
-                let mut chain_args: Vec<Value> = vec![left.clone()];
-
-                for item in items.iter().skip(1) {
-                    if let Some((seq_start, seq_end)) = seq_bounds(item) {
-                        saw_seq_waypoint = true;
-                        let mut seeds = vec![prev_endpoint.clone()];
-                        seeds.append(&mut pending_scalars);
-                        seeds.push(seq_start);
-                        chain_args.push(Value::array(seeds));
-                        prev_endpoint = seq_end;
-                    } else {
-                        pending_scalars.push(item.clone());
-                    }
-                }
-
-                if saw_seq_waypoint {
-                    let final_endpoint = if pending_scalars.is_empty() {
-                        prev_endpoint
-                    } else {
-                        if pending_scalars.len() > 1 {
-                            let mut seeds = vec![prev_endpoint];
-                            seeds.extend(
-                                pending_scalars[..pending_scalars.len() - 1].iter().cloned(),
-                            );
-                            chain_args.push(Value::array(seeds));
-                        }
-                        pending_scalars[pending_scalars.len() - 1].clone()
-                    };
-                    chain_args.push(final_endpoint);
-                    return self.eval_chained_sequence(&chain_args, exclusive);
-                }
-            }
-        }
-
         let seeds_raw = Self::value_to_list(&left);
         if seeds_raw.is_empty() {
             return Err(sequence_empty_error(
@@ -324,7 +262,8 @@ impl Interpreter {
                     return Err(sequence_empty_endpoint_error());
                 }
                 let first = &items[0];
-                let rest: Vec<Value> = items[1..].to_vec();
+                // Listed as they are after the end: `1 ... 3, (7, 8)` is `(1 2 3 (7 8))`.
+                let rest: Vec<Value> = items[1..].iter().cloned().map(nil_as_any).collect();
                 match first.view() {
                     ValueView::Num(f) if f == f64::INFINITY => (None, None, rest),
                     ValueView::Whatever => (None, None, rest),
