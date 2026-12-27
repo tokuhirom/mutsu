@@ -1,4 +1,5 @@
 use super::block_imported_vars::ImportedVarSource;
+use super::const_fold::scalar_constant_key;
 use super::type_redeclaration::TypeDeclKind;
 use super::*;
 use crate::ast::var_marks::TermMark;
@@ -1290,9 +1291,15 @@ impl Compiler {
                 // shadow *before* inserting this decl into the in-scope set — a
                 // same-scope duplicate errors as X::Redeclaration below, so a hit
                 // here is always an outer shadow.
+                // `constant $z` is another name than `constant z`: both are
+                // spelled `z` here, and the sigil tells them apart.
+                let constant_key = match constant {
+                    Some(crate::ast::ConstantSigil::Scalar) => scalar_constant_key(spelled),
+                    _ => spelled.clone(),
+                };
                 let shadows_outer_constant = is_constant_decl
-                    && (self.constant_vars_in_scope.contains(spelled.as_str())
-                        || self.outer_constant_names.contains(spelled.as_str()));
+                    && (self.constant_vars_in_scope.contains(&constant_key)
+                        || self.outer_constant_names.contains(&constant_key));
                 if is_constant_decl {
                     // X::Redeclaration on a duplicate same-scope `constant` is only
                     // fired when the *sigil* matches. mutsu's AST strips the `$`
@@ -1318,13 +1325,13 @@ impl Compiler {
                         return;
                     }
                     self.constant_vars.insert(spelled.clone());
-                    self.constant_vars_in_scope.insert(spelled.clone());
                     // An inner constant shadows an enclosing `my class` of the
                     // same spelling in turn.
                     self.lexical_type_shadows.remove(spelled.as_str());
                     // A `constant` with a compile-time-constant scalar value is
                     // inlined at its read sites (ADR-0006 §2.2).
-                    self.note_constant_decl(spelled, expr);
+                    self.note_constant_decl(&constant_key, expr);
+                    self.constant_vars_in_scope.insert(constant_key);
                 } else if !self
                     .local_map
                     .contains_key(crate::term_names::term_key(name).as_str())
@@ -1337,6 +1344,7 @@ impl Compiler {
                     // conservatively forgotten, which only costs the inlining —
                     // the bareword still resolves to the term at run time.
                     self.forget_constant(name);
+                    self.forget_constant(&scalar_constant_key(name));
                 }
                 // X::ParametricConstant: typed @/% constants are forbidden
                 if is_constant_decl
@@ -2505,8 +2513,12 @@ impl Compiler {
                     } else {
                         crate::ast::ReadonlyKind::ImmutableValue
                     };
+                    // A variable the constant hides has the same name.
+                    let slot = constant
+                        .filter(|sigil| !sigil.as_str().is_empty())
+                        .and_then(|_| self.local_map.get(name.as_str()).copied());
                     self.code
-                        .emit(OpCode::MarkVarReadonly(name_idx, kind, None));
+                        .emit(OpCode::MarkVarReadonly(name_idx, kind, slot));
                 }
             }
             Stmt::Assign {
@@ -3148,16 +3160,7 @@ impl Compiler {
                     self.compile_stmt(&rewritten);
                     return;
                 }
-                // `-> |c` / `-> $a, |c`: the capture is declared in the body
-                // (#22777), the loop binds the positionals.
-                if let Some(desugared) = crate::rakuast::for_capture::desugar(stmt) {
-                    self.unsunk_tail = self.stmt_unsunk;
-                    self.compile_stmt(&desugared);
-                    return;
-                }
-                // Everything below is position-independent and lives in
-                // `control_for.rs`, shared with the expression form.
-                self.compile_for_construct(crate::compiler::control_for::ForParts {
+                let parts = crate::compiler::control_for::ForParts {
                     iterable,
                     param,
                     param_def: param_def.as_ref(),
@@ -3171,7 +3174,26 @@ impl Compiler {
                     is_statement_modifier: *is_statement_modifier,
                     uses_block_magic: *uses_block_magic,
                     collect: false,
-                });
+                };
+                // `-> |c` / `-> $a, |c`: the capture is declared in the body
+                // (#22777), the loop binds the positionals.
+                if let Some(mut desugared) = crate::rakuast::for_capture::desugar(stmt) {
+                    self.unsunk_tail = self.stmt_unsunk;
+                    if self.loop_may_call_own_map(&parts) {
+                        self.compile_for_or_own_map(parts, |c, parts| {
+                            if let Stmt::For { iterable, .. } = &mut desugared {
+                                *iterable = parts.iterable.clone();
+                            }
+                            c.compile_stmt(&desugared);
+                        });
+                    } else {
+                        self.compile_stmt(&desugared);
+                    }
+                    return;
+                }
+                // Everything below is position-independent and lives in
+                // `control_for.rs`, shared with the expression form.
+                self.compile_for_construct(parts);
             }
             // ADR-0048 Phase 2: `loop {}` (headerless and C-style) does not
             // take a signature in raku. `repeat: true` (`repeat {}
@@ -4894,9 +4916,17 @@ impl Compiler {
                     && let Some(pos) = self
                         .hoisted_sub_plans
                         .iter()
-                        .position(|(n, k, _)| *n == *name && *k == key)
+                        .position(|(n, k, ..)| *n == *name && *k == key)
                 {
-                    let (_, _, hoisted_idx) = self.hoisted_sub_plans.remove(pos);
+                    let (_, _, hoisted_idx, at_entry) = self.hoisted_sub_plans.remove(pos);
+                    // An `our sub` of a nested block has a plan ahead of the
+                    // unit, and may have one at the entry of its block.
+                    let entered = at_entry
+                        || self
+                            .hoisted_sub_plans
+                            .iter()
+                            .any(|(n, k, _, at_entry)| *at_entry && *n == *name && *k == key);
+                    self.code.set_sub_decl_entered(idx, entered);
                     if self.code.sub_decl_plan_fingerprint(hoisted_idx)
                         != self.code.sub_decl_plan_fingerprint(idx)
                     {

@@ -90,7 +90,6 @@ impl Compiler {
             // `__mutsu_*` names resolve through their own stores. A `&` code
             // variable is aliased like any other lexical (mutsu#10483).
             if !crate::env::is_plain_user_lexical(&var_name)
-                || self.constant_vars.contains(&var_name)
                 || self.sigilless_locals.contains(&var_name)
                 || self.enclosing_sigilless.contains(&var_name)
             {
@@ -165,7 +164,6 @@ impl Compiler {
             .filter(|sym| {
                 sym.with_str(|name| {
                     crate::env::is_plain_user_lexical(name)
-                        && !self.constant_vars.contains(name)
                         && !self.sigilless_locals.contains(name)
                         && !self.enclosing_sigilless.contains(name)
                 })

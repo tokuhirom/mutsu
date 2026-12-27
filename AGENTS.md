@@ -101,6 +101,7 @@ These are absolute; if a task seems to require breaking one, stop and ask the us
   signature verification; widening what untrusted code or input can reach. Ask *before*
   implementing it. A note in the PR body or a report after the merge is not approval:
   #11104 shipped a non-PIE `mutsu` for ~0.5-1 ms of startup, and #11158 had to revert it.
+  Giving up ASLR is ruled out for good (user decision, 2026-12-27): do not propose it or ask again.
 - **Keep the trust boundaries in [docs/security.md](docs/security.md)** (user decision,
   2026-10-03). Running a script is trusted; nothing less may turn into it, and nothing may break
   memory safety. Concretely, never add:

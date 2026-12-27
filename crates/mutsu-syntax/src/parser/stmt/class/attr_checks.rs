@@ -207,8 +207,29 @@ fn split_also_groups(body: &mut Vec<Stmt>) {
 /// its written-trait record keeps them, in source order. An `also` with
 /// several traits becomes a statement for each of them.
 // Cost: O(s + a), s = statements of the body, a = size of the arguments.
+///
+/// A trait that may be the user's leaves a mark of its place, where the
+/// registration of the type runs it.
 pub fn written_also_traits(body: &mut Vec<Stmt>) -> Vec<RoutineTrait> {
     split_also_groups(body);
+    let written = also_traits_of(body);
+    if !written.is_empty() {
+        for stmt in std::mem::take(body) {
+            let place = stmt_also_is(&stmt)
+                .filter(|(name, _)| !matches!(name.as_str(), "rw" | "hidden"))
+                .and_then(|_| also_traits_of(std::slice::from_ref(&stmt)).pop());
+            body.push(stmt);
+            if let Some(RoutineTrait::Also(item)) = place {
+                body.push(routine_trait::type_also_place(*item));
+            }
+        }
+    }
+    written
+}
+
+/// The traits the `also` statements of `body` apply.
+// Cost: O(s + a), s = statements of the body, a = size of the arguments.
+fn also_traits_of(body: &[Stmt]) -> Vec<RoutineTrait> {
     body.iter()
         .filter_map(|stmt| {
             if also_clause(stmt, "hides").is_some() {

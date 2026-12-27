@@ -112,13 +112,24 @@ pub(crate) fn install_thread_alt_stack() -> Option<()> {
     None
 }
 
+/// Remember that the calling thread runs the program on a stack of `size`
+/// bytes that starts here, so that the report of a fault just below it says
+/// that the stack ran out. `std` knows only the stacks it made itself.
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+pub(crate) fn note_program_stack(size: usize) {
+    #[cfg(unix)]
+    handler::note_program_stack(size);
+    #[cfg(not(unix))]
+    let _ = size;
+}
+
 /// Deliberately crash when `MUTSU_CRASH_SELFTEST` asks for it, so the report
 /// pipeline itself can be tested end to end (`tests/crash_report.rs`).
 ///
 /// `segv` dereferences a null pointer (a real fault, with a real `si_addr`),
 /// `abort` calls `abort()`. The `-thread` variants do the same thing on a
 /// worker spawned exactly the way `start` blocks and Supply taps are, which is
-/// what pins the per-thread half of the mechanism.
+/// what pins the per-thread half of the mechanism. `overflow` runs out of stack.
 pub fn selftest_if_requested() {
     #[cfg(all(unix, feature = "native"))]
     handler::selftest_if_requested();

@@ -261,9 +261,69 @@ impl Interpreter {
         if !source.reads(method) && !payload_reads_iterator {
             return None;
         }
+        self.redispatch_on_elements(target, &source, method, args)
+    }
+
+    /// `Any`'s `method` as the last candidate behind a method of that name the
+    /// class of `target` declares (`method map(|c) { nextsame }`): it reads the
+    /// class's own `iterator` or `list` as if the class had no `method`.
+    /// `None` when it reads neither.
+    // Cost: O(m) name scan plus memoized method probes, m = names in the two
+    // sets; then that of `method` on the elements.
+    pub(super) fn own_iteration_base(
+        &mut self,
+        target: &Value,
+        method: &str,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        if method == "list" || !VIA_ITERATOR.contains(&method) && !VIA_LIST.contains(&method) {
+            return None;
+        }
+        if target.is_lazy_match_value() || crate::builtins::native_base::has_iterable_payload(target)
+        {
+            return None;
+        }
+        let ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } = target.view()
+        else {
+            return None;
+        };
+        if attributes.contains_key(crate::symbol::wk::array_storage())
+            || attributes.contains_key(crate::symbol::wk::baggy_data())
+            || crate::value::value_buf::buf_target(target).is_some()
+        {
+            return None;
+        }
+        let class = class_name.resolve();
+        let source = if VIA_ITERATOR.contains(&method) && self.has_user_method(&class, "iterator") {
+            Source::Iterator {
+                iterable: self.class_does_role(&class, "Iterable"),
+            }
+        } else {
+            self.class_source(&class)?
+        };
+        if !source.reads(method) {
+            return None;
+        }
+        self.redispatch_on_elements(target, &source, method, args)
+    }
+
+    /// `method` called on the elements `source` gives for `target`.
+    // Cost: O(1) for an `iterator` source, which the method pulls, O(n), n =
+    // elements, for a `list` source; plus the method on them.
+    fn redispatch_on_elements(
+        &mut self,
+        target: &Value,
+        source: &Source,
+        method: &str,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
         let elements = match self.buf_callback_elements(target, method, args) {
             Some(elements) => Ok(elements),
-            None => self.own_elements(target, &source),
+            None => self.own_elements(target, source),
         };
         let elements = match elements {
             Ok(elements) => elements,

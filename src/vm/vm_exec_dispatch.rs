@@ -1268,6 +1268,14 @@ impl Interpreter {
                 // is stripped.
                 let bind_source_slot = raw_val.varref_slot();
                 let (raw_val, bind_source) = match raw_val.as_varref() {
+                    // `$x := my $ = 4` binds the anonymous container itself, as
+                    // `SetLocal` does.
+                    Some((source_name, inner, _))
+                        if source_name.as_str().starts_with("__ANON_STATE") =>
+                    {
+                        let held = inner.clone();
+                        (self.anon_state_cell(source_name.as_str(), held), None)
+                    }
                     Some((source_name, inner, _)) => (inner.clone(), Some(source_name.resolve())),
                     None => (raw_val, None),
                 };

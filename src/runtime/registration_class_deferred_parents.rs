@@ -60,7 +60,7 @@ impl Interpreter {
     /// is `UC2::Inner`), and inside the body that is what the bare name refers
     /// to -- exactly the scoping the header form already gets for a sibling
     /// (`class Outer { class Inner { }; class Sub is Inner { } }`).
-    fn resolve_deferred_body_parent(&self, class_name: &str, parent: &str) -> Option<String> {
+    pub(crate) fn resolve_deferred_body_parent(&self, class_name: &str, parent: &str) -> Option<String> {
         let user_facing = crate::value::user_facing_type_name(class_name);
         let inner = if crate::qualified::is_qualified_str(parent) {
             // The parser spells a body-declared type `Short::Inner`

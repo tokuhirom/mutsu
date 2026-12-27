@@ -525,9 +525,15 @@ impl Compiler {
         {
             let mut targets = Vec::with_capacity(stmts.len());
             for stmt in stmts {
-                let Stmt::VarDecl { name, .. } = stmt else {
+                let name = match stmt {
+                    Stmt::VarDecl { name, .. } => name,
+                    // The read of a variable declared ahead of the statement.
+                    Stmt::Expr(read) => {
+                        targets.push(read.clone());
+                        continue;
+                    }
                     // The expansion's source-form record emits nothing.
-                    continue;
+                    _ => continue,
                 };
                 self.compile_stmt(stmt);
                 targets.push(if let Some(name) = name.strip_prefix('@') {

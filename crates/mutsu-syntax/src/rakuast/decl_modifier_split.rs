@@ -85,6 +85,24 @@ pub fn topical_declaration(
     Ok(Some(expanded))
 }
 
+/// Split a variable declaration under `for` / `while` / `until` / `given` into
+/// its declaration and the assignment the modifier runs (`None` without an
+/// initializer). `None` for every other statement: the list, compound and
+/// bind groups are split by `ast::modifier_decl_hoist`.
+// Cost: O(n), n = declaration nodes.
+pub fn repeated_declaration(stmt: &Stmt) -> Result<Option<(Stmt, Option<Stmt>)>, ParseFailure> {
+    // A constant has its value at compile time, whatever the modifier says.
+    if matches!(stmt, Stmt::VarDecl { constant, .. } if constant.is_some()) {
+        return Ok(Some((stmt.clone(), None)));
+    }
+    if matches!(stmt, Stmt::VarDecl { .. }) || written_signature_declaration(stmt).is_some() {
+        return split_decl_for_topic_modifier(stmt);
+    }
+    // `my \x = $_ given T`: the modifier runs the bind.
+    Ok(crate::parser::later_vars::split_sigilless(stmt, |_| true)
+        .map(|(declaration, bind)| (declaration, Some(bind))))
+}
+
 /// The declaration of a signature declaration the parser holds as written
 /// (`rakuast::signature_expand::pending`).
 // Cost: O(1).
