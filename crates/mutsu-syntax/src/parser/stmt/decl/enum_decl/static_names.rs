@@ -195,7 +195,12 @@ impl<'ast> Visit<'ast> for StaticNameVisitor {
             // `<a b> Z=> ...` and `<a b> X=> ...` name the keys on the left;
             // a shorter right side of `Z=>` leaves some of them out, which only
             // makes the list of names too long.
-            Expr::MetaOp { meta, op, left, right } if (meta == "Z" || meta == "X") && op == "=>" => {
+            Expr::MetaOp {
+                meta,
+                op,
+                left,
+                right,
+            } if (meta == "Z" || meta == "X") && op == "=>" => {
                 self.take(right);
                 self.take(left)
             }
