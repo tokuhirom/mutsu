@@ -734,10 +734,19 @@ impl Compiler {
         let capture_var = result_var.clone().or(post_topic_var.clone()).or(value_var);
         let guarded = exit_guard.is_some();
         loop_body.extend(exit_guard);
+        // A body that ends in a variable answers its container, which is read
+        // where it stands.
+        let tail_var = match body_main.last() {
+            Some(Stmt::Expr(Expr::Var(name))) => Some(name.clone()),
+            Some(Stmt::Assign { name, .. }) if !name.starts_with(['@', '%']) => Some(name.clone()),
+            _ => None,
+        };
         let body_taken = matches!(
             body_main.last(),
             Some(Stmt::Take(_, TakeKind::Take | TakeKind::LoopValue)) if capture_var.is_some()
         );
+        // The temp is bound to the value, not assigned it: the loop collects
+        // what the body answered, a list unitemized and a variable's container.
         if let Some(cap_var) = capture_var.clone() {
             if let Some((last, prefix)) = body_main.split_last() {
                 loop_body.extend(prefix.iter().cloned());
@@ -745,7 +754,7 @@ impl Compiler {
                     Stmt::Expr(expr) => loop_body.push(Stmt::Assign {
                         name: cap_var,
                         expr: expr.clone(),
-                        op: AssignOp::Assign,
+                        op: AssignOp::Bind,
                         target_is_sigilless: false,
                     }),
                     // A trailing `take <expr>` (the gather-lowered loop
@@ -756,7 +765,7 @@ impl Compiler {
                         loop_body.push(Stmt::Assign {
                             name: cap_var.clone(),
                             expr: expr.clone(),
-                            op: AssignOp::Assign,
+                            op: AssignOp::Bind,
                             target_is_sigilless: false,
                         });
                         loop_body.push(Stmt::Take(Expr::Var(cap_var), *kind));
@@ -768,7 +777,7 @@ impl Compiler {
                         loop_body.push(Stmt::Assign {
                             name: cap_var,
                             expr: Expr::Literal(crate::ast::Literal::TRUE),
-                            op: AssignOp::Assign,
+                            op: AssignOp::Bind,
                             target_is_sigilless: false,
                         });
                     }
@@ -777,16 +786,15 @@ impl Compiler {
                     // post-assignment value, not an undefined `Nil`.
                     Stmt::Assign { name, .. } | Stmt::VarDecl { name, .. } => {
                         loop_body.push(last.clone());
-                        // An aggregate target is a defined container, not a value to read back.
-                        let value = if name.starts_with(['@', '%']) {
-                            Expr::Literal(crate::ast::Literal::TRUE)
-                        } else {
-                            Expr::Var(name.clone())
+                        let value = match (name.strip_prefix('@'), name.strip_prefix('%')) {
+                            (Some(array), _) => Expr::ArrayVar(array.to_string()),
+                            (_, Some(hash)) => Expr::HashVar(hash.to_string()),
+                            _ => Expr::Var(name.clone()),
                         };
                         loop_body.push(Stmt::Assign {
                             name: cap_var,
                             expr: value,
-                            op: AssignOp::Assign,
+                            op: AssignOp::Bind,
                             target_is_sigilless: false,
                         });
                     }
@@ -795,7 +803,7 @@ impl Compiler {
                     block if Self::is_plain_block_stmt(block) => loop_body.push(Stmt::Assign {
                         name: cap_var,
                         expr: Expr::DoStmt(Box::new(block.clone())),
-                        op: AssignOp::Assign,
+                        op: AssignOp::Bind,
                         target_is_sigilless: false,
                     }),
                     other => {
@@ -803,7 +811,7 @@ impl Compiler {
                         loop_body.push(Stmt::Assign {
                             name: cap_var,
                             expr: Expr::Literal(crate::ast::Literal::NIL),
-                            op: AssignOp::Assign,
+                            op: AssignOp::Bind,
                             target_is_sigilless: false,
                         });
                     }
@@ -812,7 +820,7 @@ impl Compiler {
                 loop_body.push(Stmt::Assign {
                     name: cap_var,
                     expr: Expr::Literal(crate::ast::Literal::NIL),
-                    op: AssignOp::Assign,
+                    op: AssignOp::Bind,
                     target_is_sigilless: false,
                 });
             }
@@ -824,7 +832,7 @@ impl Compiler {
                     loop_body.push(Stmt::Assign {
                         name: pv,
                         expr: Expr::Var(rv),
-                        op: AssignOp::Assign,
+                        op: AssignOp::Bind,
                         target_is_sigilless: false,
                     });
                 }
@@ -898,9 +906,9 @@ impl Compiler {
         // body's value was already `take`n into the enclosing gather.
         if let Some(capture_var) = capture_var
             && !body_taken
-            && (wants_value || result_var.is_some())
+            && wants_value
         {
-            loop_body.push(Stmt::Expr(Expr::Var(capture_var)));
+            loop_body.push(Stmt::Expr(Expr::Var(tail_var.unwrap_or(capture_var))));
         }
 
         // Leave the original declarations visible to the tail-value lowering

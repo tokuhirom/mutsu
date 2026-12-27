@@ -5,7 +5,7 @@ use Test;
 # and `with`, the order of LEAVE and NEXT, UNDO of a block that a `return`
 # leaves, and comparators.
 
-plan 48;
+plan 52;
 
 my @log;
 sub log(&code) { @log = (); code(); @log.join(' ') }
@@ -101,3 +101,11 @@ is log({ given 2 { KEEP @log.push: 'K'; UNDO @log.push: 'U'; $_ + 1 }; 1 }), 'K'
 is log({ given 2 { KEEP @log.push: 'K'; (1..2).map({ @log.push: $_ }) }; 1 }), 'K', '... which is not sunk then';
 is log({ if 2 { LEAVE @log.push: 'L'; (1..2).map({ @log.push: $_ }) }; 1 }), '1 2 L', 'an if with LEAVE sinks its value first';
 is log({ { LEAVE @log.push: 'L'; (1..2).map({ @log.push: $_ }) }; 1 }), '1 2 L', '... and so does a bare block';
+
+{
+    my @l;
+    is (do for 1..2 { NEXT { }; @l.push($_) }).raku, '([1, 2], [1, 2])', 'a loop with a phaser collects a list unitemized';
+    is (do for 1..2 { KEEP { }; $_, 5 }).flat.elems, 4, '... which .flat takes apart';
+    is (do for 1..2 { LEAVE { }; @l = $_, 3 }).raku, '([2, 3], [2, 3])', '... from an assignment to an array';
+    is (do for 1..2 { POST { $_ }; (1..3).map(* + 1) }).flat.elems, 6, '... and a Seq';
+}

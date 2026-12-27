@@ -17,6 +17,8 @@
   `NEXT`, as at the normal end of an iteration.
 - A `return` out of an `if`, `given` or bare block runs that block's `UNDO`; it ran
   its `KEEP`.
+- `(do for @a { NEXT ...; $_, 5 })` collects the lists its body answers as they
+  are; a loop with a phaser put each into an item, which `.flat` left alone.
 - `.max`, `.min`, `.minmax`, `.maxpairs` and `.minpairs` look for an `Order` in what
   their comparator answers: `(3, 1, 2).max({ $^a.Str lt $^b.Str })` is 3.
 - `.sort({ $^a <=> $^b })` compares strings as numbers: `<3 10 2>` as plain strings
