@@ -6974,6 +6974,9 @@ pub struct EvalScope {
     /// The terms among [`Self::names`] that name a type there, sorted: an
     /// imported role, a `constant` of a type (`Compiler::bareword_names_type`).
     pub type_terms: Vec<String>,
+    /// The native types' names (`int8`) that mean a type of the program's own
+    /// there, sorted (`Compiler::own_native_named_types`).
+    pub own_native_names: Vec<String>,
     /// The routines the blocks and routine bodies among them declare, which
     /// the code of the unit reaches through their `&name` bindings.
     pub routines: Vec<Symbol>,

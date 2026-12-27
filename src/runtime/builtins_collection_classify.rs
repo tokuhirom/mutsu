@@ -75,6 +75,18 @@ impl Interpreter {
             Value::package(crate::symbol::wk::any())
         }
 
+        /// The text a bucket is filed under until `classify_finish_hash` files
+        /// it by identity: that of the key itself for a `Str`, and with
+        /// `by_object` its `.WHICH` for any other key, so that `1` and `"1"`
+        /// stay apart.
+        fn bucket_key(key: &Value, by_object: bool) -> String {
+            if by_object && !matches!(key.view(), ValueView::Str(_)) {
+                format!("\0{}", crate::runtime::utils::value_which_key(key))
+            } else {
+                key.to_string_value()
+            }
+        }
+
         /// Returns (paths, is_multi_level).
         /// `is_multi_level` is true when the mapper returned a list whose
         /// elements are themselves lists (multi-level paths), as opposed to
@@ -123,6 +135,7 @@ impl Interpreter {
             path: &[Value],
             item: Value,
             name: &str,
+            by_object: bool,
         ) -> Result<(), RuntimeError> {
             if path.is_empty() {
                 return Ok(());
@@ -138,7 +151,7 @@ impl Interpreter {
                 entry.with_array_mut(|values, _| crate::gc::Gc::make_mut(values).push(item));
                 return Ok(());
             }
-            let key = path[0].to_string_value();
+            let key = bucket_key(&path[0], by_object);
             if path.len() == 1 {
                 let entry = buckets
                     .entry(key)
@@ -171,9 +184,9 @@ impl Interpreter {
                     if !matches!(path[1].view(), ValueView::Str(_)) {
                         data.original_keys
                             .get_or_insert_with(ValueMap::default)
-                            .insert(path[1].to_string_value(), path[1].clone());
+                            .insert(bucket_key(&path[1], by_object), path[1].clone());
                     }
-                    insert_nested_bucket(&mut data.map, &path[1..], item, name)
+                    insert_nested_bucket(&mut data.map, &path[1..], item, name, by_object)
                 };
                 if is_hash {
                     entry
@@ -321,7 +334,7 @@ impl Interpreter {
                     let mut seeded = crate::value::user_key_map::with_capacity(map.len());
                     for (k, v) in map.iter() {
                         let obj = map.typed_key(k);
-                        let str_key = obj.to_string_value();
+                        let str_key = bucket_key(&obj, keep_object_keys);
                         if !matches!(obj.view(), ValueView::Str(_)) {
                             object_keys.insert(str_key.clone(), obj);
                         }
@@ -516,10 +529,16 @@ impl Interpreter {
                     && !matches!(first.view(), ValueView::Str(_))
                 {
                     object_keys
-                        .entry(first.to_string_value())
+                        .entry(bucket_key(first, true))
                         .or_insert_with(|| first.clone());
                 }
-                insert_nested_bucket(&mut buckets, path, mapped_item.clone(), name)?;
+                insert_nested_bucket(
+                    &mut buckets,
+                    path,
+                    mapped_item.clone(),
+                    name,
+                    keep_object_keys,
+                )?;
             }
         }
 

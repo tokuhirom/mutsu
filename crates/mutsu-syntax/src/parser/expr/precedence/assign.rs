@@ -277,11 +277,28 @@ pub fn parse_compound_assign_rhs_mode(
     }
 }
 
-/// The right-hand side of an item assignment, or one operand of a list infix.
-/// `=>` is an item assignment itself, and right-associative: `$c.h = 1 => 2`
-/// assigns the pair, and `1 X 2 => 3` crosses with it.
+/// The right-hand side of an item assignment. `=>` is an item assignment
+/// itself, and right-associative: `$c.h = 1 => 2` assigns the pair. An infix
+/// declared at the level of the `=` or looser is not part of it.
 // Cost: O(n), n = length of the operand.
 pub(super) fn item_assignment_rhs(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
+    use crate::parser::stmt::simple::{PREC_CONDITIONAL, PREC_ITEM_ASSIGNMENT};
+    with_declared_between(input, PREC_ITEM_ASSIGNMENT, PREC_CONDITIONAL, &|s| {
+        item_with_pair(s, mode)
+    })
+}
+
+/// One operand of a list infix, or an element of a comma list: `1 X 2 => 3`
+/// crosses with the pair.
+// Cost: O(n), n = length of the operand.
+pub(super) fn list_infix_operand(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
+    let (rest, expr) = item_with_pair(input, mode)?;
+    item_infixes_after(input, rest, expr, &|s| item_with_pair(s, mode))
+}
+
+/// An item-level expression, or the pair it is the key of.
+// Cost: O(n), n = length of the operand.
+pub(super) fn item_with_pair(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
     let (rest, expr) = item_expr(input, mode)?;
     with_fat_arrow(input, rest, expr)
 }

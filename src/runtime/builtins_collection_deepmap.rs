@@ -55,7 +55,7 @@ fn slip_as_list(target: &Value) -> Option<Value> {
 
 /// A mapped List as the `Slip` its source was.
 // Cost: O(n), n = elements.
-fn list_as_slip(mapped: Value) -> Value {
+pub(crate) fn list_as_slip(mapped: Value) -> Value {
     Value::slip(crate::runtime::value_to_list(&mapped))
 }
 

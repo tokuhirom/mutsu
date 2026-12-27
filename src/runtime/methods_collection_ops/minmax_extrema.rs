@@ -23,6 +23,7 @@ impl Interpreter {
         if setty {
             return self.call_method_with_values(target, "pairs", Vec::new());
         }
+        // A lazy list that ends is read (`lazy_pull_whole`).
         if crate::builtins::methods_0arg::is_value_lazy(&target) {
             return Err(RuntimeError::cannot_lazy(method));
         }
