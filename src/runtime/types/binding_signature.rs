@@ -651,7 +651,7 @@ impl Interpreter {
     /// candidate (`CallSite::skip_constraint_recheck`): a user `subset`
     /// constraint is then trusted instead of running its predicate a second
     /// time (#10986).
-    pub(super) fn check_and_coerce_param_type(
+    pub(crate) fn check_and_coerce_param_type(
         &mut self,
         pd: &ParamDef,
         mut value: Value,
