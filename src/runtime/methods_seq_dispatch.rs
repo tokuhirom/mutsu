@@ -123,7 +123,7 @@ impl Interpreter {
             &from_loop.label,
         );
         while left > 0 && !attributes.as_map().get("done").is_some_and(Value::truthy) {
-            let item = match self.from_loop_turn(&from_loop, &attributes)? {
+            let item = match self.sequence_from_loop_turn(&from_loop, &attributes)? {
                 Step::Item(item) => item,
                 Step::Skipped => continue,
                 Step::Ended => {
@@ -145,7 +145,7 @@ impl Interpreter {
 
     /// One turn of the loop.
     // Cost: that of the loop's own code.
-    fn from_loop_turn(
+    fn sequence_from_loop_turn(
         &mut self,
         from_loop: &FromLoop,
         attributes: &InstanceAttrs,
