@@ -346,6 +346,9 @@ impl Interpreter {
                     kernel_hash_node_id(self, e.slot),
                 )
             } else {
+                if let Some(word) = self.locals.get(e.slot as usize) {
+                    super::vm_element_cell::settle_array_cells(word);
+                }
                 (
                     kernel_elem_entry_ok(self, code, e.slot, e.name_idx, e.store),
                     kernel_elem_node_id(self, e.slot),

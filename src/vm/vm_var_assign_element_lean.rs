@@ -41,6 +41,7 @@
 //! the unchanged general store, which stays the authority on semantics.
 
 use super::vm_container_lane::LeanLane;
+use super::vm_element_cell::{hash_entry_takes_store, lean_element_cell};
 pub(super) use super::vm_lean_store_value::{
     lean_store_value_is_aggregate, lean_store_value_is_object, lean_store_value_is_plain,
     stores_itself,
@@ -379,14 +380,13 @@ impl Interpreter {
         {
             return None;
         }
-        // An entry the store writes THROUGH or replaces by a rule of its own
-        // (a `:=`-bound cell, an `=`-shared cell, a deferred bind token) is the
-        // general store's.
+        // An entry the store replaces by a rule of its own (a typed or
+        // readonly cell, a deferred bind token) is the general store's; one
+        // some Seq or loop shares is written through its cell by the commit.
         let present = match hash.map.get(key) {
             Some(entry) => {
-                if entry.is_container_ref()
-                    || entry.is_hash_entry_ref_value()
-                    || entry.is_proxy_value()
+                if !hash_entry_takes_store(entry)
+                    || (ops.constraint.is_some() && entry.is_container_ref())
                 {
                     return None;
                 }
@@ -643,27 +643,6 @@ pub(super) fn lean_hash_commit(
     drop(guard);
     drop(displaced);
     crate::runtime::Interpreter::itemize_value(val)
-}
-
-/// The cell of an element a plain store writes through: a writable one with
-/// no type of its own, holding a plain value. `None` once a second mutator
-/// thread exists, whose stores the general path guards per cell.
-// Cost: O(1), one cell lock.
-fn lean_element_cell(element: &Value) -> Option<crate::gc::Gc<crate::value::ContainerCell>> {
-    if !element.is_container_ref()
-        || element.container_ref_is_itemized()
-        || crate::value::container_lock::multi_mutator_threads_live()
-    {
-        return None;
-    }
-    let ValueView::ContainerRef(cell) = element.view() else {
-        return None;
-    };
-    let plain = cell.readonly_kind().is_none()
-        && crate::value::lookup_cell_constraint_unless_trivial(&cell).is_none()
-        && !crate::value::cell_descriptor_hook::is_hooked(&cell)
-        && cell.lock().ok()?.is_plain_scalar_store_slot();
-    plain.then(|| crate::gc::Gc::clone(&cell))
 }
 
 /// Whether the container's element type and the variable's constraint let

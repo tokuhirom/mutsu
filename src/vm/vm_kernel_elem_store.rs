@@ -30,8 +30,9 @@
 //! takes every [`STRETCH_ITERATIONS`] iterations. The poll and the end of the
 //! run release it ([`StoreTable::release`]).
 
+use super::vm_element_cell::array_node_served;
 use super::vm_kernel_elem::{ELEM_VIEWS, KERNEL_ELEM_DECLINE, KERNEL_ELEM_OK};
-use super::vm_kernel_elem_node::{ArrayLane, array_lane, array_node_served};
+use super::vm_kernel_elem_node::{ArrayLane, array_lane};
 use super::vm_loop_kernel_undo::UndoLog;
 use super::*;
 use crate::gc::Gc;
