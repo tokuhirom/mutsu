@@ -597,7 +597,10 @@ impl Interpreter {
         {
             let table = self.lexicals.our_table();
             if let Some(value) = table.get(key) {
-                return match self.unmerged_our_var_key(key) {
+                let redirected = self
+                    .lexical_key_over_global(key)
+                    .or_else(|| self.unmerged_our_var_key(key));
+                return match redirected {
                     None => Some(value.clone()),
                     Some(redirected) => table.get(redirected.as_str()).cloned(),
                 };
@@ -653,6 +656,9 @@ impl Interpreter {
             {
                 return None;
             }
+            if let Some(global) = self.global_key_beside_lexical(key) {
+                return Some(Some(global.as_str().to_string()));
+            }
             if crate::qualified::is_qualified(key_sym) && self.unmerged_store_entry_exists(key_sym)
             {
                 return Some(
@@ -668,7 +674,8 @@ impl Interpreter {
                 .map(|real| Some(real.as_str().to_string()));
         }
         Some(
-            self.unmerged_our_var_key(key)
+            self.lexical_key_over_global(key)
+                .or_else(|| self.unmerged_our_var_key(key))
                 .map(|redirected| redirected.as_str().to_string()),
         )
     }
@@ -677,6 +684,20 @@ impl Interpreter {
     /// [`Self::get_our_var`]), when the store holds it.
     // Cost: see `get_our_var`.
     pub(crate) fn our_var_mut_key<'k>(&self, key: &'k str) -> Option<&'k str> {
+        if let Some(global) = self.global_key_beside_lexical(key) {
+            return self
+                .lexicals
+                .our_table()
+                .contains_key(global.as_str())
+                .then_some(global.as_str());
+        }
+        if let Some(own) = self.lexical_key_over_global(key) {
+            return self
+                .lexicals
+                .our_table()
+                .contains_key(own.as_str())
+                .then_some(own.as_str());
+        }
         let stored = self.lexicals.our_table().contains_key(key);
         if stored && self.unmerged_our_var_key(key).is_none() {
             return Some(key);
@@ -706,6 +727,14 @@ impl Interpreter {
 
 
     pub(crate) fn set_our_var(&mut self, key: String, value: Value) {
+        if let Some(global) = self.global_key_beside_lexical(&key) {
+            self.set_our_var_exact(global.as_str().to_string(), value);
+            return;
+        }
+        if let Some(own) = self.lexical_key_over_global(&key) {
+            self.set_our_var_exact(own.as_str().to_string(), value);
+            return;
+        }
         let key = match self.unmerged_our_var_key(&key) {
             Some(redirected) => redirected.as_str().to_string(),
             None if !self.lexicals.our_table().contains_key(&key)

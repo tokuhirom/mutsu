@@ -144,7 +144,8 @@ pub(super) fn collect_nested_list_quantified_names(
                 | RegexQuant::OneOrMore
                 | RegexQuant::Repeat(..)
                 | RegexQuant::RepeatCode(_)
-        ) || tok.separator.is_some();
+        ) || tok.separator.is_some()
+            || tok.force_list_capture;
         if is_list {
             out.extend(collect_quantified_names_for_token(tok));
         } else {
@@ -332,5 +333,8 @@ pub(super) fn store_apply_named_capture(
                 ..Default::default()
             }),
         );
+        if token.force_list_capture {
+            store.insert_named_quantified(secondary.clone());
+        }
     }
 }

@@ -455,6 +455,40 @@ impl CapStore {
         super::regex_helpers::reserve_nil_capture_slots(&mut self.caps, flags);
     }
 
+    /// Whether a slot from `base_len` on that `flags` marks as a list is
+    /// still a single capture.
+    // Cost: O(s), s = the entries of `flags`.
+    pub(super) fn has_unlisted_slot(&self, base_len: usize, flags: &[bool]) -> bool {
+        self.caps.positional[base_len..]
+            .iter()
+            .zip(flags)
+            .any(|(slot, &list)| list && slot.quantified.is_none())
+    }
+
+    /// Trailed: make a list of every slot from `base_len` on that `flags`
+    /// marks as one: of its capture, or empty for one that did not match.
+    // Cost: O(s), s = the slots from `base_len` on.
+    pub(super) fn list_slots(&mut self, base_len: usize, flags: &[bool]) {
+        let slots = split_off_clamped(&mut self.caps.positional, base_len);
+        let rec = PosTailRec {
+            at: self.caps.positional.len(),
+            slots,
+        };
+        for (i, slot) in rec.slots.iter().enumerate() {
+            let list = flags.get(i) == Some(&true) && slot.quantified.is_none();
+            self.caps.positional.push(if list {
+                let mut entries = Vec::new();
+                if !slot.nil {
+                    slot.push_entries_to(&mut entries);
+                }
+                PosSlot::folded(entries)
+            } else {
+                slot.clone()
+            });
+        }
+        self.trail.push(Undo::PosTail(Box::new(rec)));
+    }
+
     /// Trailed `fold_quantified_captures`: save the unfolded tail, then fold.
     pub(super) fn fold_quantified(&mut self, base_len: usize, stride: usize, fold_single: bool) {
         if stride == 0 {

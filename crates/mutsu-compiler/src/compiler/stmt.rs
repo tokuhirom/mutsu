@@ -293,7 +293,7 @@ impl Compiler {
             && !Self::is_desugar_temp_name(var_name)
             && !self.decont_scalar_params.contains(var_name)
         {
-            let name_idx = self.code.add_constant(Value::str(var_name.clone()));
+            let name_idx = self.variable_name_constant(var_name);
             let slot = self.local_map.get(var_name).copied();
             self.code.emit(OpCode::ItemizeVar { name_idx, slot });
         }
@@ -3526,7 +3526,7 @@ impl Compiler {
                 let topic_readonly;
                 let tagged_source;
                 if let Some((container, root, path)) = element_source {
-                    let container_idx = self.code.add_constant(Value::str(container));
+                    let container_idx = self.variable_name_constant(&container);
                     let observed = !topic_container::attribute_topic_unobservable(body);
                     if path.len() == 1 {
                         let (index, is_positional) = path[0];

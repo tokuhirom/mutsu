@@ -441,7 +441,7 @@ impl Compiler {
         {
             self.code.emit(OpCode::AssignExprLocal(slot));
         } else {
-            let name_idx = self.code.add_constant(Value::str(name.to_string()));
+            let name_idx = self.variable_name_constant(name);
             self.code.emit(OpCode::AssignExpr(name_idx, false));
         }
     }
@@ -1015,7 +1015,7 @@ impl Compiler {
             //    slot position.
             let var_name = var_name.clone();
             if is_state || var_name.starts_with('@') || var_name.starts_with('%') {
-                let name_idx = self.code.add_constant(Value::str(var_name));
+                let name_idx = self.variable_name_constant(&var_name);
                 self.code.emit(OpCode::AssignExpr(name_idx, false));
             } else {
                 self.emit_assign_local_or_name(&var_name);
@@ -1971,7 +1971,7 @@ impl Compiler {
                     self.compile_stmt(&let_stmt);
                     // Then undefine the variable (assign Nil)
                     if vname.starts_with('@') || vname.starts_with('%') {
-                        let name_idx = self.code.add_constant(Value::str(vname));
+                        let name_idx = self.variable_name_constant(&vname);
                         self.code.emit(OpCode::UndefineAggregate(name_idx));
                     } else {
                         self.code.emit(OpCode::LoadNil);
@@ -2006,7 +2006,7 @@ impl Compiler {
                         is_bind: false,
                     });
                 } else if vname.starts_with('@') || vname.starts_with('%') {
-                    let name_idx = self.code.add_constant(Value::str(vname));
+                    let name_idx = self.variable_name_constant(&vname);
                     self.code.emit(OpCode::UndefineAggregate(name_idx));
                 } else {
                     self.code.emit(OpCode::LoadNil);

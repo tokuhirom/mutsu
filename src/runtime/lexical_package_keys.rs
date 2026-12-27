@@ -13,7 +13,7 @@
 
 use super::Interpreter;
 use crate::symbol::Symbol;
-use crate::value::ValueView;
+use crate::value::{Value, ValueView};
 
 /// The package `name` as the program writes it: without the declaration ids of
 /// the lexical packages in it (`P\0<id>::R` is `P::R`).
@@ -55,6 +55,70 @@ impl Interpreter {
         Some(crate::qualified::qualified_var(package, member))
     }
 
+    /// The store key (`P::q`) of the global package variable that `name`
+    /// (`$GLOBAL::P::q`) means where `P` alone is a lexical package (#24689).
+    /// `None` for any other name, whose head needs no telling apart.
+    // Cost: O(1) for a name without `GLOBAL::`; else as `lexical_package_storage`.
+    pub(crate) fn global_key_beside_lexical(&self, name: &str) -> Option<Symbol> {
+        let sigil = usize::from(name.starts_with(['$', '@', '%', '&']));
+        let (sigil, rest) = name.split_at(sigil);
+        let global = rest.strip_prefix("GLOBAL::")?;
+        let key = Symbol::intern(&[sigil, global].concat());
+        let var = crate::qualified::split_qualified_var(key)?;
+        let &head = crate::qualified::segments(Symbol::intern(var.pkg)).first()?;
+        self.lexical_package_storage(head).map(|_| key)
+    }
+
+    /// The store key of the lexical `P`'s `q` for a name `P::q` that the store
+    /// also holds as spelled, for a global `P` (#24689). `None` where `P` is
+    /// no lexical package.
+    // Cost: O(1) for an unqualified name and for a head no lexical package is
+    // called; else as `lexical_package_storage`.
+    pub(crate) fn lexical_key_over_global(&self, key: &str) -> Option<Symbol> {
+        if !crate::qualified::is_qualified_str(key) {
+            return None;
+        }
+        let var = crate::qualified::split_qualified_var(Symbol::intern(key))?;
+        let &head = crate::qualified::segments(Symbol::intern(var.pkg)).first()?;
+        if !crate::symbol::may_have_lexical_storage(head) {
+            return None;
+        }
+        self.lexical_package_storage(head)?;
+        self.lexical_package_key(key)
+    }
+
+    /// Whether the sigil-less `word` of the stash `OUR` or `GLOBAL` is only
+    /// the bare name the store keeps an `our $word` under.
+    // Cost: O(n), n = length of the names.
+    pub(crate) fn names_our_scalar_only(&self, stash: &str, word: &str) -> bool {
+        let package = match stash {
+            "OUR" => self.current_package_sym(),
+            "GLOBAL" => crate::symbol::wk::global_package(),
+            _ => return false,
+        };
+        self.lexicals
+            .is_our_scalar_key(&Self::qualify_stash_name(package.as_str(), word))
+    }
+
+    /// The constant `P::c` of the lexical package `P` here, or the
+    /// `GLOBAL::P::c` that its name hides: the store holds the global one
+    /// under the plain spelling of both (#24689).
+    // Cost: O(1) for an unqualified name; else as `lexical_package_key`.
+    pub(crate) fn term_beside_lexical_package(&self, name: Symbol) -> Option<Value> {
+        if !crate::qualified::is_qualified(name) {
+            return None;
+        }
+        let name = name.as_str();
+        let key = self
+            .global_key_beside_lexical(name)
+            .or_else(|| self.lexical_package_key(name))?;
+        let table = self.lexicals.our_table();
+        (!table.is_scalar_key(key))
+            .then(|| table.get(key.as_str()).cloned())
+            .flatten()
+            .map(Value::into_deref)
+    }
+
     /// The name that the routine `name` (`X::f`) is registered under when `X`
     /// is a lexical class or package in the running scope, or in the module the
     /// running code was loaded with; `None` when that is `name` itself.
@@ -65,6 +129,11 @@ impl Interpreter {
             .or_else(|| {
                 let (pkg, short) =
                     crate::qualified::split_qualified(crate::qualified::known_symbol(name))?;
+                // The code was written where `X` is the global one; the env may
+                // show the lexical `X` of the scope that calls it.
+                if self.written_package(pkg) == Some(pkg) {
+                    return None;
+                }
                 // A class of a `unit module M` is stored under `M::X`.
                 // `M::A::f` does not reach the `my class A` of `M` from outside.
                 let storage = (!crate::qualified::is_qualified(pkg))
@@ -78,14 +147,20 @@ impl Interpreter {
     }
 
     /// The full name of the variable a store to `name` means, when `name`
-    /// starts with a package nested in the running one and the store holds the
-    /// variable: `Foo::In::v` for `In::v` in `module Foo` (#24694). Stored as
+    /// starts with a lexical package, or with a package nested in the running
+    /// one and the store holds the variable: `Foo::In::v` for `In::v` in
+    /// `module Foo` (#24694). Stored as
     /// spelled, it would stay behind for another unit's `In`.
     // Cost: O(1) for an unqualified name, in `GLOBAL`, and for a name the store
     // holds as spelled; else as `lexical_package_key`.
     pub(crate) fn nested_package_var_key(&self, name: Symbol) -> Option<Symbol> {
-        if !crate::qualified::is_qualified(name)
-            || crate::qualified::is_global_package(self.current_package_sym())
+        if !crate::qualified::is_qualified(name) {
+            return None;
+        }
+        if let Some(own) = self.lexical_key_over_global(name.as_str()) {
+            return Some(own).filter(|own| *own != name);
+        }
+        if crate::qualified::is_global_package(self.current_package_sym())
             || self.lexicals.our_table().contains_key(name.as_str())
         {
             return None;

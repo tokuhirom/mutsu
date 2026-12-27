@@ -249,6 +249,13 @@ impl<'a> NfaBuilder<'a> {
         }
         let (min, max) = match token.quant {
             RegexQuant::One if token.separator.is_none() => {
+                if calls_core_method(token) {
+                    return self.fate();
+                }
+                if let Some([first, more]) = plain_ident_call(token) {
+                    let more = self.build_token(more, pkg, ic, false, next);
+                    return self.build_atom(&first.atom, pkg, ic, false, more);
+                }
                 let open = open && token_keeps_open(token);
                 return self.build_atom(&token.atom, pkg, ic, open, next);
             }
@@ -354,7 +361,14 @@ impl<'a> NfaBuilder<'a> {
         next: u32,
     ) -> u32 {
         // A quantified atom is never open (`method quant`).
-        let atom = self.build_atom(&token.atom, pkg, ic, false, next);
+        let atom = if calls_core_method(token) {
+            self.fate()
+        } else if let Some([first, more]) = plain_ident_call(token) {
+            let more = self.build_token(more, pkg, ic, false, next);
+            self.build_atom(&first.atom, pkg, ic, false, more)
+        } else {
+            self.build_atom(&token.atom, pkg, ic, false, next)
+        };
         match (unit, token.separator.as_ref()) {
             (Unit::SepAtom, Some(sep)) => self.build_pattern(&sep.pattern, pkg, false, false, atom),
             _ => atom,
@@ -535,7 +549,8 @@ impl<'a> NfaBuilder<'a> {
                 .user_method_overloads(pkg.as_str(), &spec.lookup_name)
                 .is_some();
             record_method_overload(pkg, &spec.lookup_name, overloads);
-            if overloads {
+            let core_method = matches!(spec.lookup_name.as_str(), "alpha" | "ident");
+            if overloads || (core_method && *name != spec.lookup_name.as_str()) {
                 return self.fate();
             }
             return self.push(NfaNode::Leaf {
@@ -583,6 +598,39 @@ impl<'a> NfaBuilder<'a> {
             .collect();
         self.nodes[entry as usize] = NfaNode::Split(bodies);
         entry
+    }
+}
+
+/// Whether `token` calls the built-in `alpha` as a method: `<.alpha>`,
+/// `<x=alpha>`, `$<x>=<alpha>`. Only the plain `<alpha>` and `<ident>` have an
+/// edge in Rakudo's NFA; the other built-in classes have one in any spelling.
+/// (`<x=alpha>` and a token of the grammar by that name are
+/// [`RegexAtom::Named`], see `build_subrule`. `<.ident>` is a group that starts
+/// with an `<.alpha>`.)
+// Cost: O(1).
+fn calls_core_method(token: &RegexToken) -> bool {
+    let RegexAtom::CharClass(class) = &token.atom else {
+        return false;
+    };
+    let plain = token.named_capture.as_deref() == Some("alpha");
+    !class.negated
+        && matches!(&class.items[..], [ClassItem::NamedBuiltin(n)] if n == "alpha")
+        && (!plain || token.secondary_named_capture.is_some())
+}
+
+/// The two tokens, an alpha and the rest, that the plain call `<ident>` of the
+/// built-in stands for.
+// Cost: O(1).
+fn plain_ident_call(token: &RegexToken) -> Option<[&RegexToken; 2]> {
+    let RegexAtom::Group(pattern) = &token.atom else {
+        return None;
+    };
+    let plain = token.subrule_call_capture
+        && token.named_capture.as_deref() == Some("ident")
+        && token.secondary_named_capture.is_none();
+    match &pattern.tokens[..] {
+        [first, more] if plain => Some([first, more]),
+        _ => None,
     }
 }
 
