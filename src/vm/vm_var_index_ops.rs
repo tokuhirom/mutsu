@@ -2262,6 +2262,8 @@ impl Interpreter {
                             | ValueView::Seq(..)
                             | ValueView::Slip(..)
                             | ValueView::LazyList(..)
+                            // `@a[(*, 1)]`: all elements, as one list.
+                            | ValueView::Whatever
                     ) {
                         self.stack.push(target.clone());
                         self.stack.push(effective_idx.clone());

@@ -125,6 +125,10 @@ struct Survey<'ast> {
     imports: bool,
     /// Names declared as a type anywhere in the unit.
     type_decls: HashSet<String>,
+    /// The classes of the unit without a written parent, role or trait: such a
+    /// class is a kind of `Any` and nothing else. `false` for one that is
+    /// augmented.
+    plain_classes: HashMap<&'ast str, bool>,
     /// The base type of every `subset` of the unit.
     subsets: HashMap<&'ast str, &'ast str>,
     /// How often each variable name (without its sigil) is declared, at any
@@ -211,6 +215,12 @@ impl<'ast> Visit<'ast> for Survey<'ast> {
             }
             Stmt::SubsetDecl { name, base, .. } => {
                 self.subsets.insert(name.as_str(), base);
+            }
+            Stmt::ClassDecl { name, .. } if args::is_plain_class(stmt) => {
+                self.plain_classes.entry(name.as_str()).or_insert(true);
+            }
+            Stmt::AugmentClass { name, .. } => {
+                self.plain_classes.insert(name.as_str(), false);
             }
             Stmt::MethodDecl { name, .. } => {
                 *self.methods.entry(name.to_string()).or_insert(0) += 1;
@@ -380,7 +390,7 @@ impl Interpreter {
             let Some(args) = site
                 .args
                 .iter()
-                .map(|arg| static_arg(arg, &typed_vars))
+                .map(|arg| static_arg(arg, &typed_vars, &survey))
                 .collect::<Option<Vec<Value>>>()
             else {
                 continue;
@@ -389,7 +399,8 @@ impl Interpreter {
             // is not the core one.
             let redeclared = args.iter().any(|arg| {
                 matches!(arg.view(), ValueView::Package(name)
-                    if survey.decls.contains_key(name.as_str()))
+                    if survey.decls.contains_key(name.as_str())
+                        && !survey.is_plain_class(name.as_str()))
             });
             if redeclared {
                 continue;
