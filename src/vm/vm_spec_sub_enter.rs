@@ -6,7 +6,8 @@
 use super::vm_call_eligibility::LightBindTrust;
 use super::vm_call_light::arg_binding_value;
 use super::vm_spec_body::SOp;
-use super::vm_spec_exec::SpecStack;
+use super::vm_spec_exec::{SpecRun, SpecStack, Step};
+use super::vm_spec_run::SpecStores;
 use super::vm_spec_sub_call::{consuming_call, sub_call_op};
 use super::*;
 use std::borrow::Cow;

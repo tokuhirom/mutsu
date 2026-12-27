@@ -33,7 +33,9 @@ impl Interpreter {
         arity: u32,
         site: &CallSite,
     ) -> Option<Result<Value, RuntimeError>> {
-        if site.arg_kinds.named || site.arg_kinds.slip || !self.site_is_plain_builtin(code, name_idx)
+        if site.arg_kinds.named
+            || site.arg_kinds.slip
+            || !self.site_is_plain_builtin(code, name_idx)
         {
             return None;
         }
@@ -49,6 +51,7 @@ impl Interpreter {
             plain_builtin_answer(name, &self.stack[start..])?
         };
         self.stack.truncate(start);
+        crate::vm::vm_stats::record_dispatch_entry_outcome("callfunc", "plain-builtin");
         Some(answer)
     }
 
@@ -107,7 +110,8 @@ impl Interpreter {
 /// the built-in routine `name` takes them.
 // Cost: O(a * c), a = arguments, c = its candidates.
 pub(super) fn plain_builtin_takes(name: Symbol, args: &[Value]) -> bool {
-    args.iter().all(super::vm_native_call_site::is_plain_scalar_arg)
+    args.iter()
+        .all(super::vm_native_call_site::is_plain_scalar_arg)
         && crate::runtime::core_sub_candidates_fit::surely_taken(name, args)
 }
 
