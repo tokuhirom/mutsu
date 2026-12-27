@@ -200,7 +200,7 @@ impl Interpreter {
                         // Shaped arrays join their rows with a newline, like
                         // the pure fast path (`say my @a[2,2]` is one row per
                         // line even when cells are type objects).
-                        let sep = if kind == ArrayKind::Shaped
+                        let sep = if kind.is_shaped()
                             && crate::runtime::utils::shaped_array_has_rows(value)
                         {
                             "\n "

@@ -176,10 +176,7 @@ pub fn gist_head(v: &Value) -> Value {
     let _guard = crate::value::container_lock::ContainerStructGuard::acquire_for(None, v);
     match v.view() {
         ValueView::Array(data, kind)
-            if data.len() > KEEP
-                && kind != crate::value::ArrayKind::Shaped
-                && !kind.is_lazy()
-                && !contains_cycle(v) =>
+            if data.len() > KEEP && !kind.is_shaped() && !kind.is_lazy() && !contains_cycle(v) =>
         {
             let mut head = crate::value::ArrayData::new(data.as_slice()[..KEEP].to_vec());
             head.value_type = data.value_type.clone();
@@ -261,9 +258,7 @@ fn gist_array_into(
     // default at the STORE); plain element gists are correct for every
     // element. Shaped arrays join their rows with a newline (`say my @a[2,2]`
     // prints one row per line), matching the fast-path gist.
-    let sep = if kind == crate::value::ArrayKind::Shaped
-        && crate::value::shaped_array::shaped_array_has_rows(value)
-    {
+    let sep = if kind.is_shaped() && crate::value::shaped_array::shaped_array_has_rows(value) {
         "\n "
     } else {
         " "

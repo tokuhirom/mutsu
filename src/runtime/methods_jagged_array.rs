@@ -251,7 +251,7 @@ impl Interpreter {
         }
         let hole = Value::package(Symbol::intern(crate::runtime::types::strip_type_smiley(of).0));
         row.with_array_mut(|items, kind| {
-            if *kind == crate::value::ArrayKind::Shaped {
+            if kind.is_shaped() {
                 return;
             }
             let items = crate::value::gc_data_mut(items);

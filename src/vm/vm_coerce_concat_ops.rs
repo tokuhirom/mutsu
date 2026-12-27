@@ -271,7 +271,7 @@ impl Interpreter {
         let ValueView::Array(items, kind) = val.view() else {
             return None;
         };
-        if kind == crate::value::ArrayKind::Shaped
+        if kind.is_shaped()
             || items.lazy_tail.is_some()
             || crate::value::container_lock::multi_mutator_threads_live()
         {

@@ -32,7 +32,11 @@ impl Interpreter {
         // the accessor did not hand out.
         if matches!(
             held.view(),
-            ValueView::Scalar(_) | ValueView::Array(_, crate::value::ArrayKind::ItemArray)
+            ValueView::Scalar(_)
+                | ValueView::Array(
+                    _,
+                    crate::value::ArrayKind::ItemArray | crate::value::ArrayKind::ItemShaped
+                )
         ) {
             return Err(self.assignment_ro_error_for(held.clone()).refusing(held));
         }

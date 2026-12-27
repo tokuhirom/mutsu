@@ -444,9 +444,7 @@ pub(crate) fn collection_gist(target: &Value) -> Option<Option<Result<Value, Run
             let items = items.items_with_default(kind);
             // Only an actual multidimensional shape has rows. A 1-D shaped
             // array may hold an Array as one of its leaf values.
-            if kind == crate::value::ArrayKind::Shaped
-                && runtime::utils::shaped_array_has_rows(target)
-            {
+            if kind.is_shaped() && runtime::utils::shaped_array_has_rows(target) {
                 let rows: Vec<String> = items.iter().map(elem_render).collect();
                 return Some(Some(Ok(Value::str(format!("[{}]", rows.join("\n "))))));
             }

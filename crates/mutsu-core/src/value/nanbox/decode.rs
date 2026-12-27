@@ -253,6 +253,7 @@ unsafe fn decode_kind(kind: Kind, bits: u64) -> ValueRepr {
         | Kind::ArrayItemList
         | Kind::ArrayItemArray
         | Kind::ArrayShaped
+        | Kind::ArrayItemShaped
         | Kind::ArrayLazy => {
             let data = unsafe { take_gc::<ArrayData>(bits) };
             let kind = data.held_kind(match kind {
@@ -261,6 +262,7 @@ unsafe fn decode_kind(kind: Kind, bits: u64) -> ValueRepr {
                 Kind::ArrayItemList => ArrayKind::ItemList,
                 Kind::ArrayItemArray => ArrayKind::ItemArray,
                 Kind::ArrayShaped => ArrayKind::Shaped,
+                Kind::ArrayItemShaped => ArrayKind::ItemShaped,
                 _ => ArrayKind::Lazy,
             });
             ValueRepr::Array(data, kind)

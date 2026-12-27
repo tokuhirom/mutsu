@@ -81,7 +81,7 @@ fn positional_store(
         )));
     }
     // A shaped array keeps its shape, as in `@a = ...`.
-    if kind == crate::value::ArrayKind::Shaped {
+    if kind.is_shaped() {
         match interp.refill_shaped_array(&target, &args[0].deref_container()) {
             Ok(None) => {}
             Ok(Some(filled)) => {

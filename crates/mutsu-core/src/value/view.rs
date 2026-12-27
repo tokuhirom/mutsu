@@ -1458,7 +1458,7 @@ impl Value {
         // declaration (`my @a[3]`) made, never an element-by-element copy.
         let shared = matches!(
             self.view(),
-            ValueView::Array(gc, kind) if gc.strong_count() > 1 && kind != ArrayKind::Shaped
+            ValueView::Array(gc, kind) if gc.strong_count() > 1 && !kind.is_shaped()
         );
         let mut detached = self.detach_shared_container();
         if shared {
@@ -1524,9 +1524,7 @@ impl Value {
     pub fn into_list_assignment_container(self) -> Value {
         let mut detached = self.copy_for_list_assignment();
         detached.with_array_mut(|items, kind| {
-            if *kind != ArrayKind::Shaped
-                && (items.initialized.is_some() || items.default.is_some())
-            {
+            if !kind.is_shaped() && (items.initialized.is_some() || items.default.is_some()) {
                 Gc::make_mut(items).settle_for_list_assignment(*kind);
             }
         });

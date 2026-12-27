@@ -165,6 +165,7 @@ fn array_kind_and_container_flags_travel_in_the_tag() {
         ArrayKind::ItemList,
         ArrayKind::ItemArray,
         ArrayKind::Shaped,
+        ArrayKind::ItemShaped,
         ArrayKind::Lazy,
     ] {
         match roundtrip(ValueRepr::Array(Gc::new(ArrayData::default()), kind)) {

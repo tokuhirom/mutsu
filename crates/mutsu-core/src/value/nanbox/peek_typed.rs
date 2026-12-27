@@ -56,7 +56,7 @@ const _: () = assert!(
         && Kind::ContainerRefBoundItemized as u8 == Kind::ContainerRef as u8 + 2
         && Kind::ContainerRefItemized as u8 == Kind::ContainerRef as u8 + 1
 );
-const _: () = assert!(Kind::ArrayLazy as u8 == Kind::ArrayList as u8 + 5);
+const _: () = assert!(Kind::ArrayLazy as u8 == Kind::ArrayList as u8 + 6);
 
 /// The [`ValueView::Instance`] fields, without the rest of the enum.
 pub struct InstancePeek<'a> {
@@ -145,6 +145,7 @@ impl NanBox {
             Classified::Kind(Kind::ArrayItemList) => ArrayKind::ItemList,
             Classified::Kind(Kind::ArrayItemArray) => ArrayKind::ItemArray,
             Classified::Kind(Kind::ArrayShaped) => ArrayKind::Shaped,
+            Classified::Kind(Kind::ArrayItemShaped) => ArrayKind::ItemShaped,
             Classified::Kind(Kind::ArrayLazy) => ArrayKind::Lazy,
             _ => return None,
         };

@@ -157,7 +157,7 @@ impl Interpreter {
 fn is_unassigned_shape(value: &Value, dims: &[usize]) -> bool {
     fn unassigned(level: &Value) -> bool {
         level.with_deref(|level| match level.view() {
-            ValueView::Array(items, ArrayKind::Shaped) => {
+            ValueView::Array(items, ArrayKind::Shaped | ArrayKind::ItemShaped) => {
                 (0..items.len()).all(|i| items.hole_at(i) || unassigned(&items[i]))
             }
             _ => false,

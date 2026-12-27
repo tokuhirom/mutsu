@@ -525,7 +525,7 @@ impl Interpreter {
             // and the cells a short initializer list left unset
             // (`my Int @a[3] = 1, 2`, #20966), which are still holes. A
             // user-supplied `Any` element must still fail the type check.
-            if kind == crate::value::ArrayKind::Shaped
+            if kind.is_shaped()
                 && item.is_any_type_object()
                 && (!explicit_initializer || items.hole_at(idx))
             {
@@ -557,8 +557,7 @@ impl Interpreter {
             // kind. Recognize either side so those rows are not type-checked as
             // scalar elements.
             if let ValueView::Array(sub_items, sub_kind) = item.view()
-                && (kind == crate::value::ArrayKind::Shaped
-                    || sub_kind == crate::value::ArrayKind::Shaped)
+                && (kind.is_shaped() || sub_kind.is_shaped())
             {
                 let sub_coerced = self.coerce_typed_array_elements(
                     var_name,

@@ -262,7 +262,7 @@ pub(crate) fn batch(target: &Value, args: &[Value]) -> Option<Result<Value, Runt
     let cells = viewed.as_ref().is_some_and(|(_, cells)| *cells);
     let target = viewed.as_ref().map_or(target, |(array, _)| array);
     if let ValueView::Array(_, kind) = target.view()
-        && kind != crate::value::ArrayKind::Shaped
+        && !kind.is_shaped()
     {
         return Some(Ok(Value::seq_list_gen(
             crate::value::ListGen::batch(target.clone(), n, cells),

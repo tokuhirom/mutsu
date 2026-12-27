@@ -30,8 +30,7 @@ impl Interpreter {
     pub(crate) fn is_sigilless_assignable_aggregate(value: &Value) -> bool {
         match value.view() {
             ValueView::Array(_, kind) => {
-                !kind.is_itemized()
-                    && (kind.is_real_array() || kind == crate::value::ArrayKind::Shaped)
+                !kind.is_itemized() && (kind.is_real_array() || kind.is_shaped())
             }
             ValueView::Hash(_) => !value.hash_is_itemized() && !value.is_immutable_map(),
             _ => false,

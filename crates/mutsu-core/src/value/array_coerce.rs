@@ -45,9 +45,10 @@ pub const MAX_LAZY_RANGE_PREFIX: i64 = 100_000;
 /// most once per aggregate, at the point it first enters a real container.
 pub fn itemize_real_array_elements(mut value: Value) -> Value {
     let needs = match value.view() {
-        ValueView::Array(items, ArrayKind::Array | ArrayKind::Shaped | ArrayKind::ItemArray) => {
-            items.iter().any(Value::needs_element_itemization)
-        }
+        ValueView::Array(
+            items,
+            ArrayKind::Array | ArrayKind::Shaped | ArrayKind::ItemShaped | ArrayKind::ItemArray,
+        ) => items.iter().any(Value::needs_element_itemization),
         _ => false,
     };
     if !needs {
@@ -144,7 +145,7 @@ fn coerce_to_array_inner(value: Value) -> Value {
                 // Itemized arrays (from `$` scalar containers) are treated as
                 // a single item when assigned to an `@` variable.
                 Value::real_array(vec![Value::array_with_kind(items, kind)])
-            } else if kind == ArrayKind::Shaped {
+            } else if kind.is_shaped() {
                 Value::array_with_kind(items, kind)
             } else if let Some(shape) = metadata_shape_for_items(&items) {
                 let value = Value::array_with_kind(items, ArrayKind::Shaped);

@@ -136,7 +136,7 @@ impl Interpreter {
                 // says False -- while the 1D form and the untyped 2D form were
                 // both already right, because only the top-level array is
                 // tagged here.
-                if *kind == crate::value::ArrayKind::Shaped
+                if kind.is_shaped()
                     && shaped_rows_need_value_type(arc)
                     && let Some(vt) = arc.value_type.clone()
                 {
@@ -532,7 +532,7 @@ impl Interpreter {
         value: Value,
     ) -> Result<Value, RuntimeError> {
         // `shaped_attr_value` has checked and typed a shaped array already.
-        if let ValueView::Array(items, crate::value::ArrayKind::Shaped) = value.view()
+        if let ValueView::Array(items, crate::value::ArrayKind::Shaped | crate::value::ArrayKind::ItemShaped) = value.view()
             && items.value_type.as_deref() == Some(elem_type)
         {
             return Ok(value);
@@ -615,7 +615,7 @@ impl Interpreter {
             fn collect_leaves(v: &Value, descend: bool, out: &mut Vec<Value>) {
                 match v.view() {
                     ValueView::Array(items, kind)
-                        if descend || matches!(kind, ArrayKind::Shaped) =>
+                        if descend || matches!(kind, ArrayKind::Shaped | ArrayKind::ItemShaped) =>
                     {
                         for it in items.iter() {
                             collect_leaves(it, true, out);
@@ -660,7 +660,7 @@ impl Interpreter {
             let value = match value.view() {
                 ValueView::Array(items, kind)
                     if sigil == '@'
-                        && kind != ArrayKind::Shaped
+                        && !kind.is_shaped()
                         && crate::runtime::native_types::is_native_int_type(elem_type) =>
                 {
                     let wrapped = items
@@ -674,7 +674,7 @@ impl Interpreter {
                 }
                 _ => value,
             };
-            let value = if matches!(value.view(), ValueView::Array(_, ArrayKind::Shaped)) {
+            let value = if matches!(value.view(), ValueView::Array(_, ArrayKind::Shaped | ArrayKind::ItemShaped)) {
                 let elem = Value::package(crate::symbol::Symbol::intern(elem_type));
                 let shape = crate::runtime::utils::shaped_array_shape(&value);
                 let reseeded = reseed_shaped_cells(&value, &elem);
@@ -685,7 +685,7 @@ impl Interpreter {
             };
             let mut elems: Vec<Value> = Vec::new();
             match value.view() {
-                ValueView::Array(items, ArrayKind::Shaped) => {
+                ValueView::Array(items, ArrayKind::Shaped | ArrayKind::ItemShaped) => {
                     for it in items.iter() {
                         collect_leaves(it, true, &mut elems);
                     }
@@ -780,7 +780,7 @@ fn shaped_rows_need_value_type(arr: &crate::gc::Gc<crate::value::ArrayData>) -> 
     };
     // The rows of one array are all typed or all untyped.
     arr.items().first().is_some_and(|item| match item.view() {
-        ValueView::Array(row, crate::value::ArrayKind::Shaped) => {
+        ValueView::Array(row, crate::value::ArrayKind::Shaped | crate::value::ArrayKind::ItemShaped) => {
             row.value_type.as_deref() != Some(want)
         }
         _ => false,
@@ -800,7 +800,7 @@ fn tag_shaped_rows_value_type(data: &mut crate::value::ArrayData, value_type: &s
     data.rewrite_items_raw(|_, item| {
         if !matches!(
             item.view(),
-            ValueView::Array(_, crate::value::ArrayKind::Shaped)
+            ValueView::Array(_, crate::value::ArrayKind::Shaped | crate::value::ArrayKind::ItemShaped)
         ) {
             return;
         }
