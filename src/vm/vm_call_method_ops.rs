@@ -1644,6 +1644,24 @@ impl Interpreter {
         }
     }
 
+    /// Which arguments of the call site `arg_sources_idx` describes are native
+    /// values, `shift` positions further on. `None` when none is, or when a
+    /// `|EXPR` argument moves the positions.
+    // Cost: O(1) without a native argument, else O(a), a = arguments.
+    pub(super) fn native_call_args(
+        &mut self,
+        code: &CompiledCode,
+        arg_sources_idx: Option<u32>,
+        shift: u32,
+    ) -> Option<std::sync::Arc<crate::opcode::ArgSourceNames>> {
+        arg_sources_idx?;
+        let (sources, has_slip) = self.decode_arg_sources_shared(code, arg_sources_idx)?;
+        if has_slip {
+            return None;
+        }
+        sources.natives_alone(shift).map(std::sync::Arc::new)
+    }
+
     /// `Mu.perl` is `self.raku` (ADR-11276 §9.152): the name a `CallMethod` or
     /// `CallMethodMut` dispatches, read off the receiver below the `arity`
     /// arguments on the stack. A modified call (`.^perl`, `.+perl`) keeps its

@@ -2203,7 +2203,12 @@ impl Compiler {
             // one does, so a variable it hands to a call is a shared cell.
             let escaping = self.escaping_position || Self::is_closure_literal_arg(target);
             self.with_escape(escaping, |c| c.compile_expr(target));
-            let arg_sources_idx = self.add_arg_sources_constant(&source_args);
+            // A method object (`$x.$m($i)`, `$m($x, $i)`) ranks a native
+            // argument behind its invocant as one; any other call keeps its
+            // sources plain, which the closure kernels ask for.
+            let may_pass_invocant = matches!(source_args.as_slice(), [first, _, ..]
+                if !matches!(first, Expr::Literal(_)) && self.native_arg_type(first).is_none());
+            let arg_sources_idx = self.add_arg_sources(&source_args, may_pass_invocant);
             let positional_indices = Self::arg_positional_indices(args);
             let deferred_slips = Self::deferred_slips(args);
             self.expect_late_writes_in(args);

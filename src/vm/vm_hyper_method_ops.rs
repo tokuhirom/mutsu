@@ -1105,6 +1105,7 @@ impl Interpreter {
                                     "hypermethodcall",
                                     "user",
                                 );
+                                self.note_native_method_args(&name, item_args.len());
                                 let (v, updated) = self.call_method_mut_with_temp_target(
                                     item, &method, item_args, idx,
                                 )?;
@@ -1131,6 +1132,7 @@ impl Interpreter {
                             } else {
                                 None
                             };
+                            self.note_native_method_args(&name, item_args.len());
                             match planned {
                                 Some(result) => result?,
                                 None => self.try_compiled_method_or_interpret_sym(
@@ -1144,6 +1146,7 @@ impl Interpreter {
                                 "hypermethodcall",
                                 "user",
                             );
+                            self.note_native_method_args(&name, item_args.len());
                             let (v, updated) = self
                                 .call_method_mut_with_temp_target(item, &method, item_args, idx)?;
                             *item = updated;
