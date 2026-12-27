@@ -250,6 +250,12 @@ impl Interpreter {
         if let Some(ValueView::ContainerRef(arc)) = raw_source.as_ref().map(Value::view) {
             arc.lock().unwrap().clone_from(&updated_value);
         } else {
+            // Into the array itself: a closure's own `env` entry is only one of
+            // its holders (`my &f = { $_ = 4 for @c.values }`).
+            let updated_value = raw_source
+                .as_ref()
+                .and_then(|current| Self::container_rebuild_in_place(current, &updated_value))
+                .unwrap_or(updated_value);
             // §1.4: prefer the compile-time-baked slot under the shadow-slot
             // gate (a shadowed source name occupies several slots and the
             // by-name `position` search hits the outer one); OFF passes `None`
