@@ -113,7 +113,7 @@ fn failure(error: RuntimeError) -> Value {
         attrs.insert("exception".to_string(), *exception);
     }
     attrs.insert("handled".to_string(), Value::FALSE);
-    Value::make_instance(crate::sym!("Failure"), attrs)
+    crate::value::failure_class::new_failure(attrs)
 }
 
 fn read(s: &str, radix: i64) -> Result<Value, RuntimeError> {
