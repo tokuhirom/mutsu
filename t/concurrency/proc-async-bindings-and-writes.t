@@ -95,7 +95,7 @@ is output(Proc::Async.new("printf", 'a\xe9b', :enc<latin-1>)), "aéb", ':enc of 
     my $late = $p.print("x");
     try await $late;
     is $late.status, Broken, 'a write after close-stdin breaks its promise';
-    like $!.message, /'close-stdin'/, 'and says why';
+    like $!.message, /'Cannot write to process'/, 'and says why';
     await $done;
     is $out, "é\nab\ncd\nabc[1 2]\n", 'what the process got';
 }
