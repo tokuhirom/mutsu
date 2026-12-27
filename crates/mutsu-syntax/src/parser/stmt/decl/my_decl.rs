@@ -561,29 +561,16 @@ fn my_decl_hoisting<'a>(
 
     // A colonpair adverb directly on a declaration (`my $x :a`) is illegal —
     // you can't adverb a variable. `:=` (bind) and `::` are not adverbs.
-    if let Some(after_colon) = rest.strip_prefix(':')
-        && !after_colon.starts_with('=')
-        && !after_colon.starts_with(':')
-        && after_colon
-            .chars()
-            .next()
-            .is_some_and(|c| c.is_alphabetic() || c == '_' || c == '!')
+    if crate::parser::primary::container::looks_like_colonpair_start(rest)
+        && let Ok((after, _)) = crate::parser::primary::misc::colonpair_expr(rest)
     {
-        let sigil = if is_array {
-            "@"
-        } else if is_hash {
-            "%"
-        } else if is_code {
-            "&"
-        } else {
-            "$"
-        };
-        let what = format!("{}{}", sigil, name);
+        let consumed = crate::parser::primary::consumed_len(input, rest);
+        let what = input.get(..consumed).unwrap_or(input).trim();
         return Err(refusal(
             "X::Syntax::Adverb",
-            &format!("You can't adverb {}", what),
-            &[("what", &what)],
-            rest,
+            &format!("You can't adverb {what}"),
+            &[("what", what)],
+            after,
         ));
     }
 

@@ -71,6 +71,7 @@ pub fn not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
 pub fn flipflop_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
     let (rest, expr) = flipflop_chain(input, mode)?;
     let expr = super::operator_adverb::give_to_operator(input, rest, expr)?;
+    super::term_adverb::refuse_on_term(input, rest, &expr)?;
     Ok((rest, expr))
 }
 

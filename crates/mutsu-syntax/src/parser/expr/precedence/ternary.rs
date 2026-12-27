@@ -430,25 +430,27 @@ pub fn call_arg_ternary_expr(input: &str) -> PResult<'_, Expr> {
 // Cost: O(n), n = length of the argument.
 fn call_arg_ternary(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
     use super::operator_adverb::{give_to_operator, reject_in_else, reject_in_then};
+    use super::term_adverb::{as_conditional_part, refuse_on_term};
     let (rest, cond) = conditional_operand(input, mode)?;
     let cond = give_to_operator(input, rest, cond)?;
     let (r, _) = ws(rest)?;
     let Ok((r, _)) = ternary_question(r) else {
+        refuse_on_term(input, rest, &cond)?;
         return Ok((rest, cond));
     };
     let (r, _) = ws(r)?;
     let then_src = r;
-    let (r, then_expr) = as_ternary_then_branch(|| call_arg_ternary(r, then_branch_mode(mode)))
-        .map_err(|err| {
-            enrich_expected_error(err, "expected then-expression after '??'", r.len())
-        })?;
+    let (r, then_expr) = as_ternary_then_branch(|| {
+        as_conditional_part(r, || call_arg_ternary(r, then_branch_mode(mode)))
+    })
+    .map_err(|err| enrich_expected_error(err, "expected then-expression after '??'", r.len()))?;
     reject_in_then(then_src, r, &then_expr)?;
     let then_text = &then_src[..then_src.len() - r.len()];
     let (r, _) = ws(r)?;
     let (r, _) = ternary_bang(r).map_err(|err| missing_second_part(r, err, r.len()))?;
     let (r, _) = ws(r)?;
     let else_src = r;
-    let (r, else_expr) = call_arg_ternary(r, mode).map_err(|err| {
+    let (r, else_expr) = as_conditional_part(r, || call_arg_ternary(r, mode)).map_err(|err| {
         enrich_expected_error(err, "expected else-expression after '!!'", r.len())
     })?;
     reject_in_else(then_text, else_src, r, &else_expr)?;
@@ -596,14 +598,18 @@ pub fn conditional_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         // Parse then-expr at ternary precedence (stops before `!!`)
         let (input, then_expr) = if mode == ExprMode::Full {
             as_ternary_then_branch(|| {
-                super::list_infix_top::item_expr(input, then_branch_mode(mode))
+                super::term_adverb::as_conditional_part(input, || {
+                    super::list_infix_top::item_expr(input, then_branch_mode(mode))
+                })
             })
             .map_err(|err| {
                 enrich_expected_error(err, "expected then-expression after '??'", input.len())
             })?
         } else {
             as_ternary_then_branch(|| {
-                super::list_infix_top::item_expr(input, then_branch_mode(mode))
+                super::term_adverb::as_conditional_part(input, || {
+                    super::list_infix_top::item_expr(input, then_branch_mode(mode))
+                })
             })?
         };
         let then_end = input;
@@ -661,11 +667,12 @@ pub fn conditional_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
             !matches!(mode, ExprMode::NoSequenceNoFeed | ExprMode::ListopArg);
         let else_src = input;
         let (input, else_expr) = if handles_trailing_assign {
-            conditional_no_assign(input, mode).map_err(|err| {
-                enrich_expected_error(err, "expected else-expression after '!!'", input.len())
-            })?
+            super::term_adverb::as_conditional_part(input, || conditional_no_assign(input, mode))
+                .map_err(|err| {
+                    enrich_expected_error(err, "expected else-expression after '!!'", input.len())
+                })?
         } else {
-            conditional_mode(input, mode)?
+            super::term_adverb::as_conditional_part(input, || conditional_mode(input, mode))?
         };
         let then_text = &then_src[..then_src.len() - then_end.len()];
         super::operator_adverb::reject_in_else(then_text, else_src, input, &else_expr)?;

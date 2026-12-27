@@ -1,4 +1,5 @@
 use super::list_infix::{attach_trailing_adverbs, sequence_operator_node};
+use super::term_adverb::as_conditional_part;
 use super::ternary::{
     assign_operator_is_tight, is_assignment_expr, spelled_assign_operator,
     ternary_missing_bang_bang_error,
@@ -89,7 +90,9 @@ fn item_expr_inner(input: &str, mode: ExprMode, allow_assign: bool) -> PResult<'
     let cond = left;
     let (after_q, _) = ws(after_q)?;
     let (after_then, then_expr) = super::ternary::as_ternary_then_branch(|| {
-        item_expr(after_q, super::ternary::then_branch_mode(mode))
+        as_conditional_part(after_q, || {
+            item_expr(after_q, super::ternary::then_branch_mode(mode))
+        })
     })
     .map_err(|err| {
         enrich_expected_error(err, "expected then-expression after '??'", after_q.len())
@@ -114,9 +117,19 @@ fn item_expr_inner(input: &str, mode: ExprMode, allow_assign: bool) -> PResult<'
     let (after_bang, _) = super::ternary::ternary_bang(after_then)
         .map_err(|err| ternary_missing_bang_bang_error(after_then, err, after_then.len()))?;
     let (after_bang, _) = ws(after_bang)?;
-    let (rest, else_expr) = item_expr_inner(after_bang, mode, false).map_err(|err| {
-        enrich_expected_error(err, "expected else-expression after '!!'", after_bang.len())
-    })?;
+    let (rest, else_expr) =
+        as_conditional_part(after_bang, || item_expr_inner(after_bang, mode, false)).map_err(
+            |err| {
+                enrich_expected_error(err, "expected else-expression after '!!'", after_bang.len())
+            },
+        )?;
+    let then_text = after_q.get(..crate::parser::primary::consumed_len(after_q, after_then));
+    super::operator_adverb::reject_in_else(
+        then_text.unwrap_or_default(),
+        after_bang,
+        rest,
+        &else_expr,
+    )?;
     // Only a LOOSE assignment is an error here; the mutating method call `.=` is
     // at method-postfix precedence and is legal inside `?? !!` (see
     // `assign_operator_is_tight`).

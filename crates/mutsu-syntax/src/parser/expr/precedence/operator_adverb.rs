@@ -384,6 +384,11 @@ pub(super) fn reject_in_else(
     rest: &str,
     expr: &Expr,
 ) -> Result<(), PError> {
+    if super::term_adverb::follows_term(rest, expr)? {
+        let mut error = adverb_not_allowed_error(&format!("?? {} !!", then.trim()));
+        error.remaining_len = Some(rest.len());
+        return Err(error);
+    }
     // An operator of the last part may have taken it already.
     let taken = matches!(expr, Expr::InfixFunc { right, .. }
         if right.last().is_some_and(|last| pair_key(last).is_some()));
