@@ -491,7 +491,7 @@ impl Interpreter {
     }
 
     /// Whether `name`'s `proto` in the current package was declared
-    /// `our`-scoped (see `register_proto_decl`'s `mark_our_scoped_package_item`
+    /// `our`-scoped (see `register_proto_decl`'s `mark_our_scoped_routine`
     /// call). `pub(crate)`: consulted by `vm_register_sub_ops.rs`, a
     /// different module tree, so a later bare `multi sub` candidate can tell
     /// whether its proto already made this name part of an export stash's
@@ -503,7 +503,7 @@ impl Interpreter {
         );
         let fq_name = fq_name.as_str();
         self.types.routines().proto_subs_contains(fq_name)
-            && self.types.our_scoped_package_items.contains(fq_name)
+            && self.types.our_scoped_routines.contains(fq_name)
     }
 
     /// Hide the candidate family already visible at `target_single` before an
@@ -777,6 +777,9 @@ impl Interpreter {
                 crate::symbol::Symbol::intern(module),
                 crate::symbol::Symbol::intern(spelled),
             );
+            if let Some(term) = self.lexicals.our_table().term_beside_scalar(qualified) {
+                return Some(term.clone());
+            }
             // The qualified env key also binds a same-named nested TYPE
             // (`Syndicate::Atom`), whose entry is that type object itself. A
             // constant exported under the short name (`my constant Atom is

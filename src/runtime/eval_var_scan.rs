@@ -193,6 +193,13 @@ struct UndeclaredVars<'a> {
 
 impl UndeclaredVars<'_> {
     pub(super) fn declare(&mut self, name: &str) {
+        self.spellings.note_other(name);
+        self.declare_variable(name);
+    }
+
+    /// [`Self::declare`] for a variable declaration, which
+    /// `ScalarSpellings::note_declaration` notes.
+    fn declare_variable(&mut self, name: &str) {
         let scope = self.scopes.last_mut().expect("the unit scope");
         // A sigiled term (`constant term:<$box>`) is used by its whole name.
         if name.starts_with('$') {
@@ -308,8 +315,9 @@ impl UndeclaredVars<'_> {
         if let Some(verdict) = self.undeclared_type_var(name) {
             return verdict;
         }
+        // A term `x` declares no `$x`.
         if is_exempt(name)
-            || self.is_declared(name)
+            || (self.is_declared(name) && !self.spellings.is_only_term(name))
             || self.caller_scope_declares(name)
         {
             return None;
@@ -340,13 +348,23 @@ impl UndeclaredVars<'_> {
         // the caller, `my $Out = []` in a saved REPL context, #17087).
         if (self.env_declares(name) || self.unit_lexical_declares(name))
             && (bare_holds_variable
-                || (!self.interp.types.registry().classes.contains_key(name)
-                    && !self.interp.has_function(name)))
+                || (!self.names_a_type(name) && !self.interp.has_function(name)))
         {
             return None;
         }
         let suggestions = self.variable_suggestions(&sigiled);
         Some(("$", name.to_string(), suggestions))
+    }
+
+    /// Whether `name` is the registered name of a type or package.
+    // Cost: O(1) expected.
+    fn names_a_type(&self, name: &str) -> bool {
+        let registry = self.interp.types.registry();
+        registry.classes.contains_key(name)
+            || registry.roles.contains_key(name)
+            || registry.subsets.contains_key(name)
+            || registry.enum_types.contains_key(name)
+            || registry.package_kinds.contains_key(name)
     }
 
     fn undeclared_container(&self, sigil: &'static str, name: &str) -> Option<Undeclared> {
@@ -472,6 +490,16 @@ impl UndeclaredVars<'_> {
         } else {
             Expr::Var(name.trim_start_matches('$').to_string())
         };
+        // `foo .= new` assigns to a type of the unit, `v = 4` to a term.
+        if target_is_sigilless
+            && (self.spellings.is_term(name)
+                || self
+                    .forward
+                    .as_ref()
+                    .is_some_and(|forward| forward.type_names.contains(name)))
+        {
+            return;
+        }
         let judged_before = self.found.is_some();
         self.check_var(&lhs);
         // No term has the name `f` of `f = 3`, so rakudo reads a call of a
@@ -522,7 +550,10 @@ impl UndeclaredVars<'_> {
                                 v.declare(&attr);
                             }
                         }
-                        Stmt::VarDecl { name, .. } => v.declare(name),
+                        Stmt::VarDecl { name, .. } => {
+                            v.spellings.note_declaration(s);
+                            v.declare_variable(name);
+                        }
                         crate::ast::sequence!(inner) => pending.push(inner),
                         _ => {}
                     }
@@ -564,7 +595,7 @@ impl<'ast> Visit<'ast> for UndeclaredVars<'_> {
             // undeclared); its own initializer already does (`my $x = $x`).
             Stmt::VarDecl { name, .. } => {
                 self.spellings.note_declaration(stmt);
-                self.declare(name);
+                self.declare_variable(name);
                 self.judging(false, |v| walk_stmt(v, stmt));
             }
             Stmt::Assign {
