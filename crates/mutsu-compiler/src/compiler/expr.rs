@@ -769,6 +769,25 @@ impl Compiler {
                         None => self.code.add_constant(Value::str(name.clone())),
                     };
                     self.emit_bare_word_over_scalar(name_idx);
+                } else if !crate::compile_shared::is_builtin_type(name)
+                    && self
+                        .local_map
+                        .contains_key(crate::symbol::amp_sym(Symbol::intern(name)).as_str())
+                {
+                    // The `&name` of a block that has ended (a visible one was
+                    // called above): the word is undeclared unless it names
+                    // something else (`{ my &f = {1} }; enum E <f>; f`).
+                    let routine = Symbol::intern(name);
+                    if self.lexical_import_chain_idx(routine).is_some() {
+                        self.compile_expr(&Expr::Call {
+                            name: routine,
+                            args: Vec::new(),
+                            listop: true,
+                        });
+                    } else {
+                        let name_idx = self.code.add_constant(Value::str(name.clone()));
+                        self.emit_bare_word_over_scalar(name_idx);
+                    }
                 } else if !self.closed_code_vars.is_empty()
                     && !crate::compile_shared::is_builtin_type(name)
                     && self

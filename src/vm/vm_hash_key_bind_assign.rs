@@ -65,8 +65,8 @@ impl Interpreter {
         install: &mut Option<(String, Value)>,
     ) -> crate::gc::Gc<crate::value::ContainerCell> {
         if let Some(var_name) = source_var {
-            if let Some(ValueView::ContainerRef(cell)) = self.env().get(var_name).map(Value::view) {
-                return cell.clone();
+            if let Some(cell) = self.bind_source_container(var_name) {
+                return cell;
             }
             if !self.name_is_readonly_binding(var_name) {
                 let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(value.clone()));
@@ -78,6 +78,27 @@ impl Interpreter {
             return cell.clone();
         }
         crate::gc::Gc::new(crate::value::ContainerCell::new_readonly(value.clone()))
+    }
+
+    /// The container a `:=` element bind of the variable `source_name` takes
+    /// when the variable is boxed already: the one the variable is bound to,
+    /// not the binding cell its frame shares with the routines that use it,
+    /// which a later `$y := ...` reseats (#25162).
+    ///
+    // Cost: O(c), c = binding cells chained in front of the value cell, plus
+    // one env probe.
+    pub(crate) fn bind_source_container(
+        &self,
+        source_name: &str,
+    ) -> Option<crate::gc::Gc<crate::value::ContainerCell>> {
+        let source = self.env().get(source_name)?;
+        let ValueView::ContainerRef(cell) = source.view() else {
+            return None;
+        };
+        Some(match Self::binding_cell_of(source) {
+            Some(_) => Self::value_cell_of(&cell),
+            None => cell.clone(),
+        })
     }
 
     /// The fresh cell a `:=` element bind (`%h<k> := $y`, `@a[0] := $y`)
