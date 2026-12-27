@@ -92,7 +92,10 @@ pub(super) fn kernel_hash_node_id(interp: &Interpreter, slot: u32) -> Option<usi
 pub(super) fn kernel_hash_kind_hint(interp: &Interpreter, slot: u32) -> Option<SlotKind> {
     let hash = plain_hash_node(interp, slot, false)?;
     let first = hash.map.values().next()?;
-    match first.view() {
+    if !super::vm_element_cell::kernel_takes_hash_entry(first) {
+        return None;
+    }
+    match first.deref_container().view() {
         ValueView::Int(_) => Some(SlotKind::Int),
         ValueView::Num(_) => Some(SlotKind::Num),
         _ => None,
@@ -198,7 +201,19 @@ impl std::ops::Deref for HashNode<'_> {
 #[inline(always)]
 fn read_value(interp: &Interpreter, slot: u32, key: i64) -> Option<Value> {
     let hash = plain_hash_node(interp, slot, false)?;
-    hash.plain_key_read(DecimalKey::of(key).as_str())
+    kernel_key_read(&hash, DecimalKey::of(key).as_str())
+}
+
+/// [`crate::value::HashData::plain_key_read`] for a kernel, which declines an
+/// entry in a cell something else holds too (`kernel_takes_hash_entry`).
+// Cost: O(1) expected, one probe (two for an entry in a cell).
+#[inline(always)]
+fn kernel_key_read(hash: &crate::value::HashData, key: &str) -> Option<Value> {
+    let entry = hash.map.get(key)?;
+    if entry.is_container_ref() && !super::vm_element_cell::kernel_takes_hash_entry(entry) {
+        return None;
+    }
+    hash.plain_key_read(key)
 }
 
 /// `%h{$int}` for a value that is a plain `Int`.
@@ -252,8 +267,8 @@ pub(super) unsafe extern "C" fn kernel_hash_read_num(
 }
 
 /// Write `value` under `%h{$key}` when the lean store would: the entry is
-/// absent or holds a plain value (not a bound cell, a deferred entry or a
-/// `Proxy`, which the store writes through). Nothing is written on a decline.
+/// absent or holds a plain value, bare or in a cell of its own (not a cell a
+/// variable shares, a deferred entry or a `Proxy`). Nothing is written on a decline.
 // Cost: O(1) expected, plus O(d) to copy a new key, d <= 20 digits.
 #[inline(always)]
 fn store_value(interp: &Interpreter, slot: u32, key: i64, value: Value) -> u32 {
@@ -269,7 +284,7 @@ pub(super) fn store_value_keyed(interp: &Interpreter, slot: u32, key: &str, valu
         return KERNEL_ELEM_DECLINE;
     };
     if let Some(entry) = hash.map.get(key)
-        && (entry.is_container_ref() || entry.is_hash_entry_ref_value() || entry.is_proxy_value())
+        && !super::vm_element_cell::kernel_takes_hash_entry(entry)
     {
         return KERNEL_ELEM_DECLINE;
     }
@@ -313,11 +328,7 @@ fn store_value_prefixed(
     text.push_str(prefix);
     text.push_str(digits.as_str());
     let present = match hash.map.get(text.as_str()) {
-        Some(entry)
-            if entry.is_container_ref()
-                || entry.is_hash_entry_ref_value()
-                || entry.is_proxy_value() =>
-        {
+        Some(entry) if !super::vm_element_cell::kernel_takes_hash_entry(entry) => {
             return KERNEL_ELEM_DECLINE;
         }
         Some(_) => true,
@@ -557,7 +568,7 @@ fn read_value_prefixed(
     key: i64,
 ) -> Option<Value> {
     let hash = plain_hash_node(interp, slot, false)?;
-    with_prefixed_key(code, prefix, key, |text| hash.plain_key_read(text))
+    with_prefixed_key(code, prefix, key, |text| kernel_key_read(&hash, text))
 }
 
 /// `%h{"prefix$int"}` for a value that is a plain `Int`.

@@ -209,6 +209,9 @@ impl Walker<'_> {
             for sym in &scan.free {
                 self.resolve_free_name(*sym, scope, &mut deps, &mut pending)?;
             }
+            for word in &scan.words {
+                self.add_term_constant(*word, scope, &mut deps);
+            }
             // A multi read as `&name` is its proto object, which the code may
             // change (`&p.add_dispatchee(...)`, or `foo(&p)` handing it on); a
             // change to the copy would be lost, as for a type
@@ -287,6 +290,26 @@ impl Walker<'_> {
             }
         }
         Some(())
+    }
+
+    /// Supply the `constant word` of the innermost scope that declares one, if
+    /// it can be declared again.
+    // Cost: O(b), b = the bindings `scope` sees.
+    fn add_term_constant(
+        &self,
+        word: crate::symbol::Symbol,
+        scope: Option<Scope>,
+        deps: &mut Dependencies,
+    ) {
+        let is_term = |&(f, b): &(usize, usize)| {
+            matches!(&self.frames[f].bindings[b].kind, BindingKind::Constant(decl)
+                if matches!(&**decl, Stmt::VarDecl { constant: Some(crate::ast::ConstantSigil::Term), .. }))
+        };
+        if let Some((f, b)) = self.find_binding(word.as_str(), scope).filter(is_term)
+            && let Some(access) = self.access_of(f, b)
+        {
+            deps.bindings.entry((f, b)).or_insert(access);
+        }
     }
 
     fn resolve_free_name(
@@ -371,7 +394,7 @@ impl Walker<'_> {
             BindingKind::Param(type_constraint) => Access::CopyIn(Box::new(
                 super::cell_ast::unbound_decl(&binding.name, type_constraint.as_deref()),
             )),
-            BindingKind::Our(decl) => Access::CopyIn(decl.clone()),
+            BindingKind::Our(decl) | BindingKind::Constant(decl) => Access::CopyIn(decl.clone()),
             BindingKind::Local { .. } => Access::Cell,
             BindingKind::Opaque | BindingKind::PackageLexical => return None,
         })

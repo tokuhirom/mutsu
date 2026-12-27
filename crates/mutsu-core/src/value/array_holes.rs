@@ -72,9 +72,17 @@ impl ArrayData {
     /// Hole-ness itself is recorded by `initialized` ([`Self::hole_at`]).
     // Cost: O(1).
     pub fn gap_fill(&self, marker: Value) -> Value {
-        match self.stored_default() {
-            Some(d) => d.clone(),
-            None => marker,
+        match (self.stored_default(), self.value_type.as_deref()) {
+            (Some(d), _) => d.clone(),
+            // A store that did not see the element type (`my Array[Int] $a;
+            // $a[2] = 5` declares none for `$a`) leaves it to the array.
+            (None, Some(ty))
+                if marker.is_any_type_object()
+                    && !crate::native_types::is_native_array_element_type(ty) =>
+            {
+                self.array_hole_value()
+            }
+            _ => marker,
         }
     }
 

@@ -38,6 +38,7 @@ impl<'ast> Visit<'ast> for AttrTwigilScan {
         match stmt {
             _ if self.found.is_some() => {}
             Stmt::SetLine(line, _) => self.line = *line,
+            _ if super::method_sub_form::is_sub_form(stmt) => {}
             // A nested method has its own `self` (rakudo accepts
             // `sub f { my method m { $!a } }`); a nested type declares and
             // checks its own attributes; a regex body is diagnosed by the regex

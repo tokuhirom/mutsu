@@ -705,13 +705,14 @@ pub(super) fn named_param_fast_eligible(
 ) -> bool {
     // A plain `:@x`/`:%x` is bound to the supplied `Array`/`Hash` itself, as
     // a plain positional `@x`/`%x` is (`light_aggregate_arg_admitted`): an
-    // in-place store reaches the caller's container with no writeback. A
+    // in-place store reaches the caller's container with no writeback. An
+    // omitted one binds a container of the call's own. A
     // required one (`:@x!`) is admitted only when the call supplies the key
     // (the lookup below), so the general binder still raises the error for
-    // a call that omits it.
+    // a call that omits it. So is one with a default, which only the default
+    // prologue makes (`MethodDef::default_prologue`).
     if let Some((sigil, key)) = plain_aggregate_named_key(pd) {
         return named_traits_fast_ok(pd)
-            && pd.default.is_none()
             && pd.type_constraint.is_none()
             && pd.where_constraint.is_none()
             && pd.sub_signature.is_none()
@@ -728,7 +729,16 @@ pub(super) fn named_param_fast_eligible(
                     ),
                     _ => None,
                 })
-                == Some(true);
+                .unwrap_or(!pd.required && pd.default.is_none());
+    }
+    // A plain `:&x` binds the code object it is given, or `Callable`. Another
+    // value (a type object, an object that does `Callable`) is the general
+    // binder's to check.
+    if crate::opcode::FastParamCheck::plain_named_sigil(pd) == Some('&') {
+        return match named_arg_value(pd, args) {
+            Some(v) => v.is_sub_value(),
+            None => !pd.required && pd.default.is_none(),
+        };
     }
     // A typed parameter, or an unsupplied one with a constant default, is
     // admitted by its precomputed plan (`MethodDef::named_fast`) alone.

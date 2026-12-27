@@ -275,7 +275,7 @@ pub(super) fn try_dot_twigil_attr<'a>(
     type_constraint: &Option<String>,
     apply_modifier: bool,
 ) -> Result<Option<(&'a str, Stmt)>, PError> {
-    if (sigil == b'$' || is_array || is_hash)
+    if (matches!(sigil, b'$' | b'&') || is_array || is_hash)
         && rest.len() > 2
         && rest.as_bytes()[1] == b'.'
         && rest[2..]

@@ -257,7 +257,10 @@ mod regex_variable_alias;
 mod regex_view;
 pub mod render;
 pub mod resolve;
-pub use resolve::{regex_with_declarations, resolve_lexical, resolve_node_in};
+pub use resolve::{
+    DECLARED_BY, FULL_NAME, declared_lookup, regex_with_declarations, resolve_lexical,
+    resolve_node_in,
+};
 mod colon_pairs;
 mod constant_decl;
 mod indirect_bind;
@@ -2214,7 +2217,7 @@ pub fn compile_time_compunit(
         return Ok(cu);
     };
     let mut node = RakuAstNode::clone(node);
-    resolve::annotate(&mut node, imported, imported_type, false);
+    resolve::annotate(&mut node, imported, imported_type, &|_| false, false);
     Ok(Item::rakuast(Box::new(node)))
 }
 
@@ -2226,20 +2229,26 @@ pub(crate) fn resolve_unit_tree(tree: Item) -> Item {
         return tree;
     };
     let mut node = RakuAstNode::clone(node);
-    resolve::annotate(&mut node, &|_| false, &|_| false, false);
+    resolve::annotate(&mut node, &|_| false, &|_| false, &|_| false, false);
     Item::rakuast(Box::new(node))
 }
 
 /// Resolve the lookups of a tree `Str.AST` built, as rakudo's `.AST` hands
 /// out a resolved tree: `resolved-value` answers from it (#24873), and Red's
 /// regex compiler inlines a `my regex` it finds this way (#17501).
+///
+/// `outer` answers whether the calling scope declares a name (with its sigil).
 // Cost: O(n * d), n = nodes of the tree, d = scope depth.
-pub fn annotate_str_ast(tree: Item, imported: &dyn Fn(&str) -> bool) -> Item {
+pub fn annotate_str_ast(
+    tree: Item,
+    imported: &dyn Fn(&str) -> bool,
+    outer: &dyn Fn(&str) -> bool,
+) -> Item {
     let ItemView::RakuAst(node) = tree.view() else {
         return tree;
     };
     let mut node = RakuAstNode::clone(node);
-    resolve::annotate(&mut node, imported, &|_| false, true);
+    resolve::annotate(&mut node, imported, &|_| false, outer, true);
     Item::rakuast(Box::new(node))
 }
 
@@ -2303,7 +2312,7 @@ pub fn compunit_of_tree(
         return cu;
     };
     let mut node = RakuAstNode::clone(node);
-    resolve::annotate(&mut node, imported, imported_type, false);
+    resolve::annotate(&mut node, imported, imported_type, &|_| false, false);
     Item::rakuast(Box::new(node))
 }
 

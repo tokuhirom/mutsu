@@ -23,6 +23,8 @@ pub(super) struct Scan {
     /// (`1 plus 2` calls `infix:<plus>`): a word operator's routine, which is
     /// core only if the setting has one of that name.
     pub(super) operator_callees: HashSet<crate::symbol::Symbol>,
+    /// The bare words it reads: types, and terms such as a `constant c`.
+    pub(super) words: HashSet<crate::symbol::Symbol>,
 }
 
 impl Scan {
@@ -45,6 +47,7 @@ impl Scan {
             code_uses: super::code_uses::CodeUses::of(stmts),
             reflective: false,
             operator_callees: HashSet::new(),
+            words: HashSet::new(),
         };
         scan.absorb_code(&code);
         scan.absorb(&fns);
@@ -69,6 +72,7 @@ impl Scan {
         self.callees.extend(other.callees);
         self.code_reads.extend(other.code_reads);
         self.operator_callees.extend(other.operator_callees);
+        self.words.extend(other.words);
         self.reflective |= other.reflective;
     }
 
@@ -100,6 +104,12 @@ impl Scan {
         for op in &code.ops {
             let read = CompiledCode::op_code_var_read_const_idx(op);
             let called = CompiledCode::op_callee_name_const_idx(op);
+            if let crate::opcode::OpCode::GetBareWord(word, _)
+            | crate::opcode::OpCode::GetBareWordOverScalar(word, _) = op
+                && let Some(word) = const_str(*word)
+            {
+                self.words.insert(crate::symbol::Symbol::intern(&word));
+            }
             if let Some(name) = read.and_then(const_str) {
                 self.code_reads.insert(crate::symbol::Symbol::intern(&name));
             }
@@ -136,7 +146,8 @@ impl Scan {
                 }
                 crate::opcode::OpCode::MetaOp { op, .. }
                 | crate::opcode::OpCode::MetaOpAssign { op, .. }
-                | crate::opcode::OpCode::MetaOpNary { op, .. } => Some(*op),
+                | crate::opcode::OpCode::MetaOpNary { op, .. }
+                | crate::opcode::OpCode::HyperOp { op, .. } => Some(*op),
                 _ => None,
             };
             if let Some(base) = meta_base
@@ -149,6 +160,12 @@ impl Scan {
                     self.operator_callees.insert(routine);
                 }
             }
+            // `@a»pp` calls `postfix:<pp>` as a method of each element.
+            if let crate::opcode::OpCode::HyperMethodCall { name_idx, .. } = op
+                && let Some(name) = const_str(*name_idx).filter(|name| name.starts_with("postfix:<"))
+            {
+                self.callees.insert(crate::symbol::Symbol::intern(&name));
+            }
             // `::($name)` finds a routine as readily as a type, which no scan
             // of the names in the code can list.
             self.reflective |= matches!(
@@ -158,6 +175,23 @@ impl Scan {
                     | crate::opcode::OpCode::IndirectSymbolBind(_)
             );
         }
+        // `neg« @a` names its operator in an argument of the lowering's helper.
+        if self.callees.contains(&crate::sym!("__mutsu_hyper_prefix")) {
+            for symbol in code.constants.iter() {
+                if let ValueView::Str(symbol) = symbol.view() {
+                    self.callees.insert(crate::symbol::Symbol::intern(&format!("prefix:<{}>", symbol.as_str())));
+                }
+            }
+        }
+        // The routine of a metaoperator (`&infix:<Rxy>`, `&prefix:<[xy]>`)
+        // calls that of the operator it is made of.
+        let made_of: Vec<_> = self
+            .callees
+            .iter()
+            .flat_map(|callee| crate::runtime::undeclared_routines::operator_bases(callee.as_str()))
+            .map(|base| crate::symbol::Symbol::intern(&base))
+            .collect();
+        self.callees.extend(made_of);
         for nested in &code.closure_compiled_codes {
             self.absorb_ops(nested);
         }

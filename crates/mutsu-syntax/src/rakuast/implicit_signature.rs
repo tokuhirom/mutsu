@@ -79,7 +79,7 @@ fn invocant_type(package: &str, resolved: bool) -> Item {
     };
     if resolved {
         type_node.origin.2 = if package == "$?CLASS" {
-            Some(node(RakuAstClass::TypeCapture, vec![field(None, name())]))
+            Some(generic_class())
         } else if crate::qualified::is_qualified_str(package) {
             Some(node(
                 RakuAstClass::VarDeclarationImplicitConstant,
@@ -96,6 +96,13 @@ fn invocant_type(package: &str, resolved: bool) -> Item {
         };
     }
     Item::rakuast(Box::new(type_node))
+}
+
+/// The `Type::Capture` of `$?CLASS` in a role: the class it is composed into.
+// Cost: O(1).
+pub(super) fn generic_class() -> Item {
+    let name = Item::rakuast(Box::new(super::view::name_from_identifier("$?CLASS")));
+    node(RakuAstClass::TypeCapture, vec![field(None, name)])
 }
 
 /// The `Signature` a `Method` / `Submethod` visits: the written one (or an

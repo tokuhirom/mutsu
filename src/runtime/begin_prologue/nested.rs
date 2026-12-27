@@ -61,7 +61,8 @@
 //!   routines, is run at BEGIN time (#10328);
 //! - it reads a name that resolves to nothing the unit declares (for example
 //!   an EVAL's caller lexical);
-//! - it reads a `state`, `constant` or group-declared inner lexical.
+//! - it reads a `state` or group-declared inner lexical, or a `constant` whose
+//!   value the parse did not compute.
 
 mod body_imports;
 mod cell_ast;
@@ -254,6 +255,9 @@ enum BindingKind {
     Param(Option<String>),
     /// An `our` declaration. Re-declaring it binds the same package variable.
     Our(Box<Stmt>),
+    /// A `constant` whose value the declaration already holds: a lifted body
+    /// declares it again, with the same value ([`constant_copy`]).
+    Constant(Box<Stmt>),
     Local {
         index: usize,
         static_decl: Box<Stmt>,
@@ -278,6 +282,33 @@ enum Edit {
         head: Box<Stmt>,
         assign: Option<Box<Stmt>>,
     },
+}
+
+/// The declaration of the constant `stmt` for a lifted body, lexical there: the
+/// one in place still declares the package symbol and exports it. `None` when
+/// `stmt` is no constant, or when its initializer would run code once more.
+// Cost: O(n), n = size of the initializer (cloned).
+fn constant_copy(stmt: &Stmt) -> Option<Stmt> {
+    let Stmt::VarDecl {
+        constant: Some(_),
+        expr,
+        custom_traits,
+        where_constraint: None,
+        ..
+    } = stmt
+    else {
+        return None;
+    };
+    if !(expr.constant_literal().is_some() || cell_ast::is_slot_read(expr) || crate::compiler::is_plain_value(expr)) || custom_traits.iter().any(|(t, _)| !t.starts_with("__")) {
+        return None;
+    }
+    let mut copy = stmt.clone();
+    if let Stmt::VarDecl { is_our, is_export, export_tags, .. } = &mut copy {
+        *is_our = false;
+        *is_export = false;
+        export_tags.clear();
+    }
+    Some(copy)
 }
 
 /// A fresh block id for the BEGINs of one scope (`Frame::scope_id`).
@@ -346,6 +377,7 @@ impl Walker<'_> {
                 .last()
                 .is_some_and(|f| f.role.is_some() && f.package.is_none());
         let kind = match (split, index) {
+            _ if let Some(copy) = constant_copy(stmt) => BindingKind::Constant(Box::new(copy)),
             _ if detached_our => BindingKind::Opaque,
             (Some((static_decl, _)), _) if *is_our => BindingKind::Our(Box::new(static_decl)),
             // A `state` one gets a cell too: its head initializes it from
@@ -367,52 +399,64 @@ impl Walker<'_> {
         self.current_frame().bindings.push(Binding { name, kind });
     }
 
-    /// A `constant` initializer is a BEGIN-time effect. One nested in a scope
-    /// is lifted when it reads an inner lexical that a lifted BEGIN gave a
-    /// static cell, since only the cell holds the value it must see. One of an
-    /// `EVAL`ed program is lifted unless it is built from literals alone: no slice 3
-    /// handling computes it ahead, so its initializer would run each time its
-    /// block does. That excludes one that reads a sigilless name of an inner
-    /// scope (`{ constant A = 3; constant B = A * 60 }`): the lifted body has no
-    /// such name. Any other nested constant is left to the constant handling of
-    /// slice 3.
+    /// A `constant` initializer is a BEGIN-time effect. One the parse did not
+    /// compute is lifted, so that it runs once, ahead of the program, and its
+    /// value is there for every later one. One that cannot be lifted stays as
+    /// it is and holds back no other effect.
+    ///
+    /// Three kinds stay in place unless they read a variable that a lifted
+    /// BEGIN gave a static cell, which alone holds the value they must see: a
+    /// name, which may be an alias of a type or of a container; a code object,
+    /// which may call itself by the constant's name; and one that reads a
+    /// sigilless variable of an inner scope, a name the lifted body lacks.
+    // Cost: O(n * b), n = size of `expr`, b = bindings in scope.
     fn lift_constant_initializer(&mut self, expr: &mut Expr) {
-        if self.frames.is_empty() {
+        if self.frames.is_empty() || expr.constant_literal().is_some() {
             return;
         }
         let body = [Stmt::Expr(expr.clone())];
-        let reads_cell = Scan::of(&body).free().iter().any(|sym| {
-            self.find_binding(sym.as_str(), None)
-                .is_some_and(|(f, b)| {
+        let stays = matches!(
+            expr,
+            Expr::BareWord(_) | Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_)
+        ) || crate::ast::scope_scan::is_code_object(expr)
+            || self.reads_inner_term(&body);
+        let reads_cell = || {
+            Scan::of(&body).free().iter().any(|sym| {
+                self.find_binding(sym.as_str(), None).is_some_and(|(f, b)| {
                     matches!(
                         self.frames[f].bindings[b].kind,
                         BindingKind::Local { cell: Some(_), .. }
                     )
                 })
-        });
-        if !reads_cell
-            && (!self.unit.is_eval
-                || crate::compiler::is_plain_value(expr)
-                || self.reads_inner_term(&body))
-        {
+            })
+        };
+        if stays && !reads_cell() {
             return;
         }
+        let halted = self.lifted.halted;
         let slot = next_slot(crate::anon_names::BEGIN_VALUE_SLOT_PREFIX);
         self.lifting_constant = true;
         let lifted = self.lift(&body, Some(&slot), &PhaserKind::Begin);
         self.lifting_constant = false;
         if lifted {
             *expr = slot_read(slot);
+        } else {
+            self.lifted.halted = halted;
         }
     }
 
-    /// Whether `body` has a bare term or a call spelled like a variable or
-    /// constant of a scope around it. A binding is recorded without its `$`, so
+    /// Whether `body` has a bare term or a call spelled like a variable of a
+    /// scope around it, or a constant that a lifted body cannot declare again. A binding is recorded without its `$`, so
     /// a term spelled like a `$` variable answers yes too.
     // Cost: O(m * b), m = names `body` mentions, b = bindings in scope.
     fn reads_inner_term(&self, body: &[Stmt]) -> bool {
         mentions::Mentions::of(body).names.iter().any(|(name, kind)| {
-            matches!(kind, NameKind::Term | NameKind::Call | NameKind::UserRoutineCall) && self.find_binding(name, None).is_some()
+            matches!(
+                kind,
+                NameKind::Term | NameKind::Call | NameKind::UserRoutineCall
+            ) && self.find_binding(name, None).is_some_and(|(f, b)| {
+                !matches!(self.frames[f].bindings[b].kind, BindingKind::Constant(_))
+            })
         })
     }
 
