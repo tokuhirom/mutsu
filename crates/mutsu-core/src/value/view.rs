@@ -525,13 +525,16 @@ impl Value {
         Value::Seq(body.as_list_view())
     }
 
-    /// Listify a repetition of `xx`. A gather, and a `.map` / `.grep` nothing
-    /// has read yet, keep their producer and cache through the shared Seq body
+    /// Listify a repetition of `xx`. A gather, and a `.map` / `.grep` or a
+    /// `Seq.new($iterator)` nothing has read yet, keep their producer and cache through the shared Seq body
     /// as each element is requested.
     // Cost: O(1) for such a Seq or a non-Seq, O(n) for a Seq with n stored elements.
     pub fn listify_repeat_operand(self) -> Self {
         if let ValueView::Seq(body) = self.view() {
-            if body.is_gather_source() || body.is_map_grep_source() {
+            if body.is_gather_source()
+                || body.is_map_grep_source()
+                || body.unpulled_iterator().is_some()
+            {
                 body.mark_cache_requested();
                 return Self::seq_list_view(&body);
             }

@@ -188,7 +188,7 @@ pub(crate) fn sole_supply(args: &[Value]) -> Option<Value> {
 
 /// `merge` / `zip` / `zip-latest` (`kind`) over `sources` plus the
 /// named `:with` / `:initial` in `args`, as a per-tap recipe
-/// (ADR-18443), when a source is live or a recipe and none is backed by a
+/// (ADR-18443), when a source is live, a recipe or, for `merge`, on demand, and none is backed by a
 /// native event channel (those keep their pump). `None` otherwise, and
 /// for anything but Supply instances, which the eager paths report.
 // Cost: O(n), n = the arguments.
@@ -215,6 +215,7 @@ pub(crate) fn multi_source_recipe(kind: &str, args: &[Value]) -> Option<Value> {
         }
     }
     let mut any_live = false;
+    let mut any_cold = false;
     for source in &sources {
         let ValueView::Instance { attributes, .. } = source.view() else {
             return None;
@@ -224,6 +225,9 @@ pub(crate) fn multi_source_recipe(kind: &str, args: &[Value]) -> Option<Value> {
             return None;
         }
         any_live |= crate::runtime::Interpreter::stage_is_live_recipe(&attrs);
+        // A `supply { }` or `Supply.on-demand` has no values until its tap.
+        any_cold |= attrs.contains_key("on_demand_callback");
     }
-    any_live.then(|| crate::runtime::Interpreter::make_multi_source_recipe(kind, sources, with_fn, initial))
+    (any_live || any_cold && kind == "merge")
+        .then(|| crate::runtime::Interpreter::make_multi_source_recipe(kind, sources, with_fn, initial, any_live))
 }

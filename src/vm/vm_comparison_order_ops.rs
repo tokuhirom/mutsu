@@ -915,6 +915,13 @@ impl Interpreter {
             (Some(_), None) | (None, Some(_)) => return Ok(Value::FALSE),
             (None, None) => {}
         }
+        // `$seq eqv (1, 2)`: the types differ, so neither side is read and the
+        // Seq stays usable, a used-up one included.
+        if let (Some(l), Some(r)) = (iterable_eqv_type(&left), iterable_eqv_type(&right))
+            && l != r
+        {
+            return Ok(Value::FALSE);
+        }
         // Both walks below run user code (a Proxy FETCH, an element's `eqv`)
         // over the operands, so a shared Array/Hash is compared as a snapshot
         // (ADR-0068 §20).
@@ -1325,6 +1332,28 @@ fn lazy_eqv_type(v: &Value) -> Option<&'static str> {
             Some(if ll.in_list_context() { "List" } else { "Seq" })
         }
         ValueView::Array(_, kind) if kind.is_lazy() => Some("Array"),
+        _ => None,
+    }
+}
+
+/// Which of the core list types `v` is, itemized or not: a `.cache` or `.List`
+/// handle on a Seq is a List. `None` for every other value.
+// Cost: O(1).
+fn iterable_eqv_type(v: &Value) -> Option<&'static str> {
+    use crate::value::SeqView;
+    match v.view() {
+        ValueView::Scalar(inner) => iterable_eqv_type(inner),
+        ValueView::LazyList(ll) => Some(if ll.in_list_context() { "List" } else { "Seq" }),
+        ValueView::Seq(body) => Some(match body.view() {
+            SeqView::List | SeqView::ItemList => "List",
+            SeqView::Seq | SeqView::ItemSeq => "Seq",
+        }),
+        ValueView::Array(_, kind) => Some(if kind.is_real_array() {
+            "Array"
+        } else {
+            "List"
+        }),
+        ValueView::Hash(..) => Some("Hash"),
         _ => None,
     }
 }
