@@ -473,6 +473,12 @@ impl Interpreter {
             {
                 Some(self.call_method_with_values(plain, method_name, args.to_vec()))
             }
+            // The text of an `is Pair` object is that of its pair.
+            "gist" | "raku" | "Str"
+                if let Some(pair) = crate::builtins::native_base::pair_of(&invocant) =>
+            {
+                Some(self.call_method_with_values(pair, method_name, args.to_vec()))
+            }
             // Every other name is `Mu`'s base row of it, if the table has one
             // (`BUILDALL`, `POPULATE`, `CREATE`, `clone`, `new`, `defined`,
             // `gist`, `say`, ...; §9.56, §9.57, §9.223).

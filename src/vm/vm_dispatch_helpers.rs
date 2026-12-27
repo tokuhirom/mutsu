@@ -598,7 +598,7 @@ impl Interpreter {
         // (pre-#9791, out of this ticket's scope) type-mismatch-is-unequal
         // fallback rather than erroring on the still-uninvoked WhateverCode.
         self.require_infix_operands(op, &left, &right)?;
-        crate::vm::vm_comparison_ops::check_numeric_operand_pair(&left, &right, "Numeric")?;
+        self.check_numeric_operand_pair(&left, &right, "Numeric")?;
         if let Some(failure) = crate::runtime::utils::operand_pair_failure(&left, &right) {
             return Ok(Err(failure));
         }

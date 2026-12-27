@@ -38,11 +38,18 @@ pub(crate) fn mu_coercion_no_match_error_named(
 /// The `X::Constructor::BadType` of `.new` on an enum (or on `Bool`).
 // Cost: O(|name|).
 pub(crate) fn enum_not_instantiable_error(name: &str) -> RuntimeError {
+    not_instantiable_error("Enum", name)
+}
+
+/// The `X::Constructor::BadType` of `.new` on a type of the kind `what`
+/// (`Enum`, `Class`) that makes no objects.
+// Cost: O(|name|).
+pub(crate) fn not_instantiable_error(what: &str, name: &str) -> RuntimeError {
     RuntimeError::typed_msg(
         "X::Constructor::BadType",
         crate::runtime::did_you_mean::naive_word_wrap(
             &format!(
-                "Enum '{}' is insufficiently type-like to be instantiated.  Did you mean 'class'?",
+                "{what} '{}' is insufficiently type-like to be instantiated.  Did you mean 'class'?",
                 crate::value::user_facing_type_name(name)
             ),
             72,
