@@ -794,6 +794,11 @@ pub(in crate::runtime::regex) fn escape_for_double_quoted(text: &str) -> String 
 }
 
 pub(super) fn value_to_raku_literal(value: &Value) -> Option<String> {
+    // `make $x` of a Pair is no named argument.
+    let held = value.clone().into_deref().into_descalarized();
+    if held.is_any_pair_value() && !super::regex_dynparams::regex_param_value_is_opaque(value) {
+        return Some(format!("({})", crate::builtins::methods_0arg::raku_repr::raku_value(&held)));
+    }
     match value.view() {
         ValueView::Int(n) => Some(n.to_string()),
         ValueView::Num(n) => Some(format!("{n}e0")),
