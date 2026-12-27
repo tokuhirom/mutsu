@@ -240,3 +240,13 @@ pub struct DocComment {
     #[serde(default)]
     pub param: Option<Box<DocParam>>,
 }
+
+impl DocComment {
+    /// The key of the routine a documented parameter belongs to; empty for a
+    /// variable of a declared list.
+    // Cost: O(n), n = length of the key.
+    pub fn owner_key(&self) -> Option<&str> {
+        let owner = self.key.strip_suffix(self.wherefore_name.as_str())?;
+        Some(owner.strip_suffix("::").unwrap_or(owner))
+    }
+}

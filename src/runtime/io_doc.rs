@@ -7,10 +7,9 @@ fn declared_param(dc: &DocComment) -> Option<Value> {
     use crate::value::signature::{SigHome, make_parameter_value_for_owner, param_def_to_sig_param};
     let param = dc.param.as_deref()?;
     let home = if param.in_block { SigHome::Block } else { SigHome::Routine };
-    let owner = dc.key.strip_suffix(dc.wherefore_name.as_str())?;
     Some(make_parameter_value_for_owner(
         &param_def_to_sig_param(&param.def, home),
-        owner.strip_suffix("::").unwrap_or(owner),
+        dc.owner_key()?,
         None,
     ))
 }

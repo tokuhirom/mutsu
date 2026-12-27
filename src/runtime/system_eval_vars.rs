@@ -164,6 +164,11 @@ impl Interpreter {
                 .map(|undeclared| place_undeclared_variable(undeclared, Some(source)))
                 .unwrap_or(failure);
         };
+        // rakudo finds an undeclared term that a signature literal binds when
+        // it runs, which the unit does not.
+        if undeclared.exception.is_none() {
+            return failure;
+        }
         let undeclared = place_undeclared_variable(undeclared, Some(source));
         let char_at = |err: &RuntimeError| {
             err.parse_pos().or_else(|| {
@@ -238,6 +243,13 @@ fn undeclared_var_error(
 ) -> RuntimeError {
     if sigil == super::eval_var_scan::CALL_BEFORE_ASSIGNMENT {
         return crate::parser::infix_after_routine_error("=", line).into();
+    }
+    if sigil == super::eval_var_scan::UNBOUND_TERM {
+        let mut err = RuntimeError::new(format!(
+            "Lexical with name '{var_name}' does not exist in this frame"
+        ));
+        err.set_line(usize::try_from(line).ok().filter(|line| *line > 0));
+        return err;
     }
     // A placeholder whose plain name its block has used before it.
     if let Some(plain) = var_name.strip_prefix(['^', ':']) {

@@ -11,3 +11,6 @@ because `$y` "is not declared".
 An undeclared variable inside a block is reported ahead of a syntax error later
 in that block. Mistakes in a signature are named: `sub f(5 6)` has two type
 constraints, `-> $y, -> $x { }` a malformed parameter, `-> -> $x { }` no block.
+
+`:(\a) := \(4)` binds the term `a` that is declared around it, as `:($a) := \(4)`
+does for a scalar.
