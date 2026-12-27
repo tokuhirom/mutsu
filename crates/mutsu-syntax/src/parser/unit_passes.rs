@@ -266,7 +266,13 @@ impl UnitSink {
                 sink_warn::skip_statement();
                 sink_bodies::walk_value_stmt(stmt, &self.line);
             } else if self.value_tail {
-                sink_warn::walk_stmt(stmt, false, &self.line);
+                // A `when` that is not last still leaves the unit with its value.
+                if let Some(clause) = sink_bodies::when_clause(stmt) {
+                    sink_warn::skip_statement();
+                    sink_bodies::walk_value_body(clause, &self.line);
+                } else {
+                    sink_warn::walk_stmt(stmt, false, &self.line);
+                }
             } else {
                 self.walk_listed(stmt);
             }

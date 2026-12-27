@@ -477,8 +477,21 @@ pub(crate) fn invoke_mut(
     } else {
         mutating::owners_of(place.value()).unwrap_or(&[])
     };
+    // `Cool.subst-mutate` is a list's, a hash's and a match's too.
+    let cool: &[&str] = if method == crate::sym!("subst-mutate")
+        && !matches!(
+            place.value().descalarize().view(),
+            crate::value::ValueView::Package(_)
+        )
+        && interp.type_matches_value("Cool", place.value().descalarize())
+    {
+        &["Cool"]
+    } else {
+        &[]
+    };
     let id = owners
         .iter()
+        .chain(cool)
         .chain(&["Any"])
         .find_map(|owner| super::owner_row(Symbol::intern(owner), method, arity))?;
     let row = row(id);

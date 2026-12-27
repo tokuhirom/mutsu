@@ -66,8 +66,12 @@ impl Interpreter {
                     result.extend(exception_attribute_objects());
                 }
                 if let Some(cd) = self.types.registry().classes.get(cn) {
+                    // Every class of a hierarchy has its own attribute of a
+                    // name; the catalogue's Pod classes repeat what they
+                    // inherit to give the order.
+                    let repeats = cn.starts_with("Pod::");
                     for attr in &cd.attributes {
-                        if seen_names.insert((attr.name.clone(), attr.sigil)) {
+                        if seen_names.insert((attr.name.clone(), attr.sigil)) || !repeats {
                             result.push(self.make_attribute_object(attr, cn));
                         }
                     }
@@ -388,6 +392,7 @@ impl Interpreter {
                     id: crate::value::next_instance_id(),
                     is_direct_code: false,
                     is_rebuilt: false,
+                    loop_label: None,
                     empty_sig: false,
                     is_bare_block: false,
                     compiled_code,

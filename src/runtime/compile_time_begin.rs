@@ -946,6 +946,14 @@ impl Interpreter {
                     // captures is the variable the program writes.
                     left.unwrap_or_else(|| crate::runtime::compile_time_begin_pad::unit_pad_container(name))
                 };
+                // It is a new variable: the type of one the calling code
+                // declared by its name is not its own.
+                if declares_run.contains(name)
+                    && let Some(record) = self.var_type_constraint_record_key(name)
+                {
+                    let previous = self.env.insert(record.clone(), Value::NIL);
+                    stash_aliases.push((record, previous));
+                }
                 // An `our` scalar's container is its stash entry too, which
                 // the run reaches as `$GLOBAL::x` (ADR-20414 B1).
                 if !nested
