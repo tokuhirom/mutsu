@@ -360,20 +360,11 @@ impl Interpreter {
                                 ),
                             ));
                         }
-                        let fmt = args
-                            .first()
-                            .map(|v| v.to_string_value())
-                            .unwrap_or_default();
-                        let rest = &args[1..];
-                        if let Err(e) =
-                            crate::runtime::sprintf::validate_sprintf_directives(&fmt, rest.len())
-                        {
-                            return Some(Err(e));
-                        }
-                        (
-                            crate::runtime::sprintf::format_sprintf_args(&fmt, rest),
-                            false,
-                        )
+                        let text = match loan_env!(self, printf_text(args)) {
+                            Ok(text) => text,
+                            Err(e) => return Some(Err(e)),
+                        };
+                        (text, false)
                     }
                     "print-nl" => (String::new(), true),
                     _ => break 'write,

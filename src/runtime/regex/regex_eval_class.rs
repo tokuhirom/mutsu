@@ -83,6 +83,14 @@ pub(super) fn class_matches_crlf(class: &CharClass, ignore_case: bool) -> bool {
         // (CR for CRLF), while `\n` remains a logical newline class.
         return class_matches_ignorecase(class, '\r', ignore_case);
     }
+    // `<[\V]>`: the pair is none of the characters `\v` lists.
+    if class
+        .items
+        .iter()
+        .any(|item| matches!(item, ClassItem::NegVertSpace))
+    {
+        return !class.negated;
+    }
     let logical_items = class
         .items
         .iter()

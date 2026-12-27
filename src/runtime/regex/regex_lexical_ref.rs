@@ -248,7 +248,8 @@ impl Interpreter {
         }
         self.run_regex_sub_eval(env, None, |interp| {
             let names: Vec<String> = param_defs.iter().map(|pd| pd.name.clone()).collect();
-            if let Err(err) = interp.bind_function_args_values(param_defs, &names, arg_values) {
+            let accepted = super::regex_rule_nameds::accepted_args(param_defs, arg_values);
+            if let Err(err) = interp.bind_function_args_values(param_defs, &names, &accepted) {
                 super::regex_arg_purity::note_opaque_read();
                 super::super::regex_parse::PENDING_REGEX_ERROR.with(|slot| {
                     *slot.borrow_mut() = Some(err);
@@ -259,7 +260,9 @@ impl Interpreter {
                 .iter()
                 // A slurpy `*@x` is baked too, as the named-rule path does
                 // (`resolve_one_token_pattern_with_args`).
-                .filter(|pd| !pd.name.is_empty())
+                .filter(|pd| {
+                    !pd.name.is_empty() && !super::regex_rule_nameds::is_slurpy_hash(pd)
+                })
                 .map(|pd| {
                     pd.name
                         .trim_start_matches([':', '@', '%', '&', '!', '.', '*'])

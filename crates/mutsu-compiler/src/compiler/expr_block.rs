@@ -684,7 +684,7 @@ impl Compiler {
                     // itemized like a plain `my $x = EXPR` — see the
                     // `is_constant_decl` comment above.
                     self.keep_my_and_our_slots_apart(name, false);
-                    Some(self.declare_local(name))
+                    Some(self.declare_marked_local(name, marks))
                 } else {
                     None
                 };
@@ -779,11 +779,7 @@ impl Compiler {
                     // state declaration in the initializer needs its own
                     // `StateVarInit` to run every time.
                     let state_guard = if preapply_default || !Self::expr_has_state_decl(expr) {
-                        let key_sym = super::compile_session::state_key(
-                            &self.current_package,
-                            name,
-                            self.code.ops.len(),
-                        );
+                        let key_sym = self.state_var_key(name, marks, self.code.ops.len());
                         let guard_idx = self.code.emit(OpCode::StateVarInitGuard(key_sym, 0));
                         Some((guard_idx, key_sym))
                     } else {
@@ -834,7 +830,7 @@ impl Compiler {
                         self.code.ops[guard_idx] = OpCode::StateVarInitGuard(key_sym, ip as u32);
                         key_sym
                     } else {
-                        super::compile_session::state_key(&self.current_package, name, ip)
+                        self.state_var_key(name, marks, ip)
                     };
                     self.code.state_locals.push((slot as usize, key_sym));
                     self.code.emit(OpCode::StateVarInit(slot, key_sym));
@@ -1658,9 +1654,11 @@ impl Compiler {
                 body,
                 label,
                 is_until,
+                is_statement_modifier,
                 ..
             } => {
-                self.compile_do_while_expr(cond, body, label, *is_until);
+                let modifier = *is_statement_modifier;
+                self.compile_do_while_expr(cond, body, label, *is_until, modifier);
             }
             Stmt::Loop { .. } => self.compile_do_loop_expr(stmt),
             Stmt::ClassDecl { .. }

@@ -725,7 +725,7 @@ impl Interpreter {
         self.lexicals
             .scope_method_state(method_name, receiver_class_name, owner_sym);
         // Load persisted state variable values
-        for (slot, key) in &cc.state_locals {
+        for (slot, key) in cc.frame_state_locals() {
             if let Some(val) = self
                 .lexicals
                 .get_state_var(self.lexicals.scoped_state_key(*key))
@@ -915,7 +915,7 @@ impl Interpreter {
             .map(|spec| self.method_effective_return_spec_in(cc, owner_sym, spec));
 
         // Sync state variables back
-        for (slot, key) in &cc.state_locals {
+        for (slot, key) in cc.frame_state_locals() {
             let local_name = &cc.locals[*slot];
             let val = self
                 .env()
@@ -1834,7 +1834,7 @@ impl Interpreter {
                 // (admitted per call by `method_aggregate_args_light`),
                 // de-itemized like the general binder's `@`/`%` bind.
                 if pd.is_some_and(|pd| {
-                    crate::opcode::FastParamCheck::light_aggregate_sigil(pd).is_some()
+                    crate::opcode::FastParamCheck::shared_aggregate_sigil(pd).is_some()
                 }) {
                     val = self.dispatch.light_aggregate_param_value(
                         val,
@@ -1856,6 +1856,38 @@ impl Interpreter {
                             return Err(error);
                         }
                     };
+                    param_values.push_at(
+                        idx,
+                        (
+                            binding_name,
+                            binding_sym,
+                            self.itemize_method_param(method_def, idx, val),
+                        ),
+                    );
+                    arg_idx += 1;
+                    continue;
+                }
+                // `Str() $x`: the gate admitted an argument that already is a
+                // `Str`. A plan replayed for another one converts it here.
+                if let Some(pd) = pd
+                    .filter(|pd| super::vm_method_identity_coercion::is_identity_coercion_param(pd))
+                {
+                    if !self.identity_coercion_admits(pd, &val) {
+                        match self.check_and_coerce_param_type(
+                            pd,
+                            val,
+                            None,
+                            None,
+                            skip_constraint_recheck,
+                            false,
+                        ) {
+                            Ok(coerced) => val = coerced,
+                            Err(error) => {
+                                unwind_fast_bind!();
+                                return Err(error);
+                            }
+                        }
+                    }
                     param_values.push_at(
                         idx,
                         (
@@ -2386,7 +2418,7 @@ impl Interpreter {
         self.lexicals
             .scope_method_state(method_name, receiver_class_name, owner_sym);
         // Load persisted state variable values
-        for (slot, key) in &cc.state_locals {
+        for (slot, key) in cc.frame_state_locals() {
             // `state_scope_id` is `None` here (cleared just above), so this
             // resolves the raw, unscoped key.
             if let Some(val) = self
@@ -2551,7 +2583,7 @@ impl Interpreter {
             .map(|spec| self.method_effective_return_spec_in(cc, owner_sym, spec));
 
         // Sync state variables
-        for (slot, key) in &cc.state_locals {
+        for (slot, key) in cc.frame_state_locals() {
             let val = self.locals[*slot].clone();
             let scoped_key = self.lexicals.scoped_state_key(*key);
             loan_env!(self, sync_state_var(scoped_key, val));

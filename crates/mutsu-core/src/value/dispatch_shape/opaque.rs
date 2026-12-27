@@ -164,13 +164,20 @@ pub(super) const fn opaque(
             "RakuAST::Declaration::LexicalPackage",
             &["RakuAST::Declaration::LexicalPackage"],
         ),
+        S::RakuAstImplicitDeclaration => (
+            "RakuAST::VarDeclaration::Implicit::Special",
+            &[
+                "RakuAST::VarDeclaration::Implicit::Special",
+                "RakuAST::VarDeclaration::Implicit",
+            ],
+        ),
         _ => return None,
     })
 }
 
 /// The built-in classes whose instances have an opaque shape, beyond the one
 /// each shape is named after: `Lock::Soft` is answered by `Lock`'s methods.
-pub(super) const ALIASES: [(&str, DispatchShape); 8] = [
+pub(super) const ALIASES: [(&str, DispatchShape); 12] = [
     // An archetypes instance reports rakudo's NQP class name.
     ("Metamodel::Archetypes", DispatchShape::Archetypes),
     ("Lock::Soft", DispatchShape::Lock),
@@ -183,6 +190,23 @@ pub(super) const ALIASES: [(&str, DispatchShape); 8] = [
     // scan (#9929).
     ("RegexCombIterator", DispatchShape::Iterator),
     ("Perl", DispatchShape::RakuSystemic),
+    // The declarations a scope makes by itself; the rows tell them apart.
+    (
+        "RakuAST::VarDeclaration::Implicit::BlockTopic",
+        DispatchShape::RakuAstImplicitDeclaration,
+    ),
+    (
+        "RakuAST::VarDeclaration::Implicit::Outer",
+        DispatchShape::RakuAstImplicitDeclaration,
+    ),
+    (
+        "RakuAST::VarDeclaration::Implicit::Routine",
+        DispatchShape::RakuAstImplicitDeclaration,
+    ),
+    (
+        "RakuAST::VarDeclaration::Implicit::EnumValue",
+        DispatchShape::RakuAstImplicitDeclaration,
+    ),
     // `$*ARGFILES` / `IO::ArgFiles.new(@files)`: a cat handle over the
     // program's arguments, answered by `IO::CatHandle`'s rows (#17754).
     ("IO::ArgFiles", DispatchShape::CatHandle),

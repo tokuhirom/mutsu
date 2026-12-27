@@ -177,6 +177,12 @@ pub fn promise_raku_repr(status: &str) -> String {
 pub fn enum_raku_repr(enum_type: &str, key: &str) -> String {
     // A package-scoped enum's identity is qualified, its `.raku` is not (#9654).
     let enum_type = crate::value::user_facing_type_name(enum_type);
+    // An anonymous enum has the empty name.
+    let enum_type = if enum_type == "__ANON_ENUM__" {
+        "".into()
+    } else {
+        enum_type
+    };
     // rakudo leaves a name bare only when every character is a word
     // character: a hyphenated name (`At-least-once`), a quote or a dot is
     // quoted, while `1x` is not.

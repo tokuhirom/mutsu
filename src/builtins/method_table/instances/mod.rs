@@ -195,6 +195,7 @@ pub(super) static FAMILIES: &[&[MethodRow]] = &[
     rakuast_finish::ROWS,
     rakuast_diagnostics::ROWS,
     rakuast_compile_state::ROWS,
+    rakuast_external_value::ROWS,
     rakuast_parameter_queries::ROWS,
     compunit::ROWS,
     temporal_shift::ROWS,

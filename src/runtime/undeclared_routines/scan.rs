@@ -903,7 +903,7 @@ impl<'ast> Visit<'ast> for Scan<'_> {
     fn visit_param(&mut self, param: &'ast ParamDef) {
         // A type capture (`::T`, `role R[::T]`, `method m(::T:)`) declares
         // the type name `T` for the rest of its scope.
-        if let Some(capture) = &param.type_capture {
+        if let Some(capture) = param.captured_type_name() {
             self.declare(capture);
         }
         if param.sigilless || param.name.starts_with('&') {

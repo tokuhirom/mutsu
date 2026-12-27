@@ -125,6 +125,14 @@ pub fn is_enter_hoistable_decl(stmt: &Stmt) -> bool {
             custom_traits,
             ..
         } => custom_traits.iter().all(is_fixed_default),
+        // The variable of a `$`, which an `ENTER` may count with.
+        Stmt::VarDecl {
+            anonymous: true,
+            is_state: true,
+            has_initializer: false,
+            custom_traits,
+            ..
+        } => custom_traits.is_empty(),
         Stmt::VarDecl {
             constant: Some(super::ConstantSigil::Code),
             expr: Expr::Literal(_) | Expr::Host(_),

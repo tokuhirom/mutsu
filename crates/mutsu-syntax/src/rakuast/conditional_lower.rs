@@ -429,11 +429,7 @@ fn lower_loop(l: crate::ast::parsed::LoopStmt) -> Result<Stmt, ParseFailure> {
     let (init, step) = super::loop_bind::repeat_param_clause(param, collecting);
     let cond = l.condition.map(|cond| {
         if until {
-            Expr::Unary {
-                op: crate::token_kind::TokenKind::Bang,
-                expr: Box::new(cond),
-                word: false,
-            }
+            cond.negated_condition()
         } else {
             cond
         }

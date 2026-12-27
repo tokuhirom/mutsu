@@ -151,6 +151,19 @@ pub const LOOKAROUND_PREFIXES: [&str; 10] = [
     ".after ",
 ];
 
+/// Whether the assertion `<name>` is a boundary `|c`, `|foo`, ... other than
+/// the word boundary `|w`.
+// Cost: O(n), n = length of the name.
+fn is_other_boundary(name: &str) -> bool {
+    name.strip_prefix('|').is_some_and(|name| {
+        name != "w"
+            && name.starts_with(|c: char| c.is_alphabetic() || c == '_')
+            && name
+                .chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '\''))
+    })
+}
+
 impl RegexParser<'_> {
     /// Whether a sequence term under `:sigspace` is followed by significant
     /// whitespace (and not by a `%` separator), which leaves it backtrackable
@@ -3550,6 +3563,10 @@ impl RegexParser<'_> {
                                     } else if trimmed.starts_with(".@") {
                                         // `<.@x>`: `<@x>` has no capture to drop.
                                         &trimmed[1..]
+                                    } else if trimmed.starts_with("?|") || trimmed.starts_with(".|")
+                                    {
+                                        // `<|w>` has no width and no capture.
+                                        &trimmed[1..]
                                     } else {
                                         trimmed
                                     };
@@ -3739,7 +3756,7 @@ impl RegexParser<'_> {
                                             // <!wb> / <!|w> — zero-width assertion: NOT at a word
                                             // boundary
                                             RegexAtom::WordBoundary { negated: true }
-                                        } else if matches!(negated_name, "|b" | "|c" | "|g") {
+                                        } else if is_other_boundary(negated_name) {
                                             // Every position is such a boundary, so the
                                             // negation never holds: the `<!>` always-fail.
                                             RegexAtom::Named("!".into())
@@ -4490,10 +4507,11 @@ impl RegexParser<'_> {
                                         // word (`\w`) character class, i.e. `\b`. (YAMLish's
                                         // `Schema::JSON` uses it to terminate a numeric token.)
                                         RegexAtom::WordBoundary { negated: false }
-                                    } else if matches!(trimmed, "|b" | "|c" | "|g") {
-                                        // <|b> / <|c> / <|g> — at a (byte / codepoint /
-                                        // grapheme) boundary, which every match
-                                        // position is (Badger's `<.qualified-name> <|b>`).
+                                    } else if is_other_boundary(trimmed) {
+                                        // <|c> — at a codepoint boundary, which every
+                                        // match position is. Any other name holds
+                                        // everywhere too (Badger's `<.qualified-name>
+                                        // <|b>`); from 6.e on the parser refuses it.
                                         RegexAtom::ZeroWidth
                                     } else if let Some(pos) = at_position(trimmed)
                                         .filter(|_| !self.regex_name_is_grammar_token("at"))

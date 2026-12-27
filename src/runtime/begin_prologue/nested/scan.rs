@@ -136,7 +136,8 @@ impl Scan {
                 }
                 crate::opcode::OpCode::MetaOp { op, .. }
                 | crate::opcode::OpCode::MetaOpAssign { op, .. }
-                | crate::opcode::OpCode::MetaOpNary { op, .. } => Some(*op),
+                | crate::opcode::OpCode::MetaOpNary { op, .. }
+                | crate::opcode::OpCode::HyperOp { op, .. } => Some(*op),
                 _ => None,
             };
             if let Some(base) = meta_base
@@ -149,6 +150,12 @@ impl Scan {
                     self.operator_callees.insert(routine);
                 }
             }
+            // `@a»pp` calls `postfix:<pp>` as a method of each element.
+            if let crate::opcode::OpCode::HyperMethodCall { name_idx, .. } = op
+                && let Some(name) = const_str(*name_idx).filter(|name| name.starts_with("postfix:<"))
+            {
+                self.callees.insert(crate::symbol::Symbol::intern(&name));
+            }
             // `::($name)` finds a routine as readily as a type, which no scan
             // of the names in the code can list.
             self.reflective |= matches!(
@@ -158,6 +165,23 @@ impl Scan {
                     | crate::opcode::OpCode::IndirectSymbolBind(_)
             );
         }
+        // `neg« @a` names its operator in an argument of the lowering's helper.
+        if self.callees.contains(&crate::sym!("__mutsu_hyper_prefix")) {
+            for symbol in code.constants.iter() {
+                if let ValueView::Str(symbol) = symbol.view() {
+                    self.callees.insert(crate::symbol::Symbol::intern(&format!("prefix:<{}>", symbol.as_str())));
+                }
+            }
+        }
+        // The routine of a metaoperator (`&infix:<Rxy>`, `&prefix:<[xy]>`)
+        // calls that of the operator it is made of.
+        let made_of: Vec<_> = self
+            .callees
+            .iter()
+            .flat_map(|callee| crate::runtime::undeclared_routines::operator_bases(callee.as_str()))
+            .map(|base| crate::symbol::Symbol::intern(&base))
+            .collect();
+        self.callees.extend(made_of);
         for nested in &code.closure_compiled_codes {
             self.absorb_ops(nested);
         }

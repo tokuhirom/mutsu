@@ -303,3 +303,13 @@ into the full local matrix; `--quick` remains accepted to make the choice explic
 notes. As before, quick runs the focused debug checks locally and CI supplies the remaining full
 matrix. The report records the selected profile, so the distinction remains visible when reporting
 a gate result.
+
+### Amendment (2026-12-27): the quick profile checks the doc links
+
+CI runs rustdoc with `-D warnings` on `main` only (#22079, 2026-12-14), and the quick profile left it
+to CI, so nothing saw a broken `` [`item`] `` link before its merge. Of 28 scheduled runs of `main`
+from 2026-12-19 to 2026-12-27, 8 failed on that step.
+
+The quick profile now has a `rustdoc` stage after `clippy`, with the command `make lint` runs. It
+does not block: a broken link fails the gate, and the tests still run and report. Pull request CI
+stays without the step (user decision, 2026-12-27: the gate is the place for it).

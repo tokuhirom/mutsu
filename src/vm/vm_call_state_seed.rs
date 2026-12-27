@@ -111,7 +111,7 @@ impl Interpreter {
     // Cost: O(s), s = state slots of `code`, on a call whose state is
     // initialized; plus O(s^2 + env-chain depth) per uninitialized slot.
     pub(super) fn load_routine_state_locals(&mut self, code: &CompiledCode, seeded: bool) {
-        for (slot, key) in &code.state_locals {
+        for (slot, key) in code.frame_state_locals() {
             let scoped_key = self.lexicals.scoped_state_key(*key);
             if let Some(val) = self.lexicals.get_state_var(scoped_key) {
                 self.locals[*slot] = val.clone();
@@ -153,7 +153,7 @@ impl Interpreter {
         }
         let scope = self.callable_state_scope(data);
         let guard = crate::vm::vm_call_state_guard::StateScopeGuard::new(self, Some(scope));
-        for (slot, key) in &code.state_locals {
+        for (slot, key) in code.frame_state_locals() {
             let scoped_key = self.lexicals.scoped_state_key(*key);
             if let Some(val) = self.lexicals.get_state_var(scoped_key) {
                 self.locals[*slot] = val.clone();
@@ -167,7 +167,7 @@ impl Interpreter {
     /// variable whose declaration has not run keeps none.
     // Cost: O(s), s = state slots of `code`.
     pub(super) fn sync_closure_state_locals(&mut self, code: &CompiledCode) {
-        for (slot, key) in &code.state_locals {
+        for (slot, key) in code.frame_state_locals() {
             let scoped_key = self.lexicals.scoped_state_key(*key);
             let Some(held) = self.locals.get(*slot) else {
                 continue;
@@ -195,7 +195,7 @@ impl Interpreter {
     // Cost: O(s * d), s = state slots of `code`, d = env-chain depth of a
     // by-name probe (none for an env-free slot).
     pub(super) fn sync_routine_state_locals(&mut self, code: &CompiledCode) {
-        for (slot, key) in &code.state_locals {
+        for (slot, key) in code.frame_state_locals() {
             let scoped_key = self.lexicals.scoped_state_key(*key);
             // The declaration has not run yet (the call returned before it):
             // what the slot or the env holds is another variable of the name.

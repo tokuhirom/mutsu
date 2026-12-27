@@ -9,7 +9,9 @@ use crate::ast_visit::{NameKind, Visit, walk_expr};
 use crate::param_code::ParamCode;
 
 /// Whether `pd`'s shape is one the default prologue binds: a `$` scalar
-/// (positional or named, never an alias or an attributive one) with a
+/// (positional or named, never an alias or an attributive one), a plain
+/// positional `@`/`%` ([`crate::opcode::FastParamCheck::defaulted_aggregate_sigil`]) or a plain
+/// named `@`/`%`/`&` ([`crate::opcode::FastParamCheck::plain_named_sigil`]), with a
 /// precompiled or constant default, no trait but `is copy` / `is raw`, and no
 /// constraint the default's binding would have to do more than type-check
 /// and coerce.
@@ -22,7 +24,9 @@ pub fn default_prologue_shape_ok(pd: &ParamDef) -> bool {
             || crate::opcode::CompiledFunction::constant_default_value(default).is_some()
     }) && !pd.named_alias
         && pd.sub_signature.is_none()
-        && deferrable_param_shape_ok(pd)
+        && (deferrable_param_shape_ok(pd)
+            || crate::opcode::FastParamCheck::defaulted_aggregate_sigil(pd).is_some()
+            || (!pd.required && crate::opcode::FastParamCheck::plain_named_sigil(pd).is_some()))
 }
 
 /// [`default_prologue_shape_ok`] without its two parts that differ between
@@ -105,6 +109,9 @@ pub fn light_named_default_deferrable(param_defs: &[ParamDef]) -> Box<[bool]> {
     deferral_scan(param_defs, |pd| {
         pd.named
             && (deferrable_param_shape_ok(pd)
+                || (pd.default.is_some()
+                    && !pd.required
+                    && crate::opcode::FastParamCheck::plain_named_sigil(pd).is_some())
                 || (pd.default.is_some() && named_where_shape_ok(pd) && !pd.required))
             && match pd.sub_signature.as_deref() {
                 None => !pd.named_alias,

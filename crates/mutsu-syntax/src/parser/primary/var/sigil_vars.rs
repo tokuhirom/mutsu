@@ -1042,6 +1042,11 @@ fn code_var_name(input: &str) -> PResult<'_, Expr> {
     }
 
     let (rest, name) = parse_ident_with_hyphens(rest)?;
+    if twigil.is_empty()
+        && let Some(error) = crate::parser::stmt::sub::interpolated_bracket_error(rest)
+    {
+        return Err(error);
+    }
     // Check for operator reference:
     // &infix:<OP>, &infix:<<OP>>, &infix:«OP», &[op], ...
     if twigil.is_empty()

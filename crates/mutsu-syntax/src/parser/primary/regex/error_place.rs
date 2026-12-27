@@ -25,6 +25,12 @@ pub(super) fn offset(failure: &ParseFailure, written: &str) -> Option<usize> {
         let modifier = format!(":{}", exception.attr_str("modifier")?);
         return written.find(&modifier).map(|at| at + modifier.len());
     }
+    if class == "X::Syntax::Regex::UnrecognizedBoundary" {
+        let boundary = format!("|{}", exception.attr_str("boundary")?);
+        return written
+            .find(&format!("{boundary}>"))
+            .map(|at| at + boundary.len());
+    }
     let message = &failure.message;
     // `\q` alone; `\x[` and the like are reported elsewhere.
     let after_backslash = message.starts_with("Unrecognized backslash sequence");

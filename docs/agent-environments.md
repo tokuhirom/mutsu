@@ -152,7 +152,7 @@ the roast suite's wall-clock are 12-core numbers, so budget more on a smaller co
 the specific tests your change touches while you iterate. The pre-publication gate is the same in
 both environments: `scripts/dev gate` defaults to the **quick profile** everywhere
 (ADR-0126, amendments 2026-10-02 and 2026-10-19). That profile runs the static checks, the default
-clippy and the debug `cargo test`, then `prove` on the debug binary over the `t/`/`roast/` files
+clippy, rustdoc and the debug `cargo test`, then `prove` on the debug binary over the `t/`/`roast/` files
 the branch touches and any `--focus PATH...`. It compiles the crate twice instead of about seven
 times and builds no release binary; CI covers the other lint configurations and the full suites.
 `scripts/dev gate --full` still runs everything when a change warrants it.

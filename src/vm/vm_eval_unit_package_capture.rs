@@ -12,7 +12,7 @@ use super::*;
 
 impl Interpreter {
     /// The cell the running package routine captured for `name` from the
-    /// EVAL unit that declared it, or `None` when the running routine is not
+    /// EVAL unit or the scope around the class that declared it, or `None` when the running routine is not
     /// such a routine or captured no `name`.
     // Cost: O(1) expected: the `active_unit_lexical_entry` probes plus one
     // bucket lookup; a program with no captured unit lexicals pays one
@@ -26,7 +26,7 @@ impl Interpreter {
             return None;
         }
         let (key, cells) = self.active_unit_lexical_entry()?;
-        if !key.starts_with(crate::runtime::EVAL_UNIT_CAPTURE_PREFIX) {
+        if !crate::runtime::is_package_capture_key(key) {
             return None;
         }
         cells.get(name).cloned()

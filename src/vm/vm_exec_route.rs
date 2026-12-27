@@ -99,6 +99,7 @@ impl Interpreter {
             OpCode::ApproxEq
             | OpCode::AssignedAccessorContainer(..)
             | OpCode::AttrContainerRef(..)
+            | OpCode::BindsWithoutScalar(..)
             | OpCode::BoolCoerce
             | OpCode::CaptureRwArgCell
             | OpCode::CaptureVarCell

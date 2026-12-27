@@ -253,6 +253,8 @@ pub fn register_parse_affecting_traits(
     {
         let level = super::super::simple::declared_level(name, trait_name, ref_op, ref_level);
         super::super::simple::register_op_precedence(name, level);
+    } else if super::prec_traits::has_no_level(name, traits) {
+        super::super::simple::register_op_precedence(name, super::super::simple::PREC_MISSING);
     }
     declared_op_prec(name, traits)
 }
@@ -356,6 +358,22 @@ pub fn sub_decl_body(
     allow_main_semicolon_decl: bool,
 ) -> PResult<'_, Stmt> {
     let parsed = sub_decl_body_parsed(input, multi, supersede, allow_main_semicolon_decl);
+    if let Ok((
+        rest,
+        Stmt::SubDecl {
+            return_type,
+            custom_traits,
+            ..
+        },
+    )) = &parsed
+    {
+        crate::parser::heredoc_timing::check_routine(
+            input,
+            rest,
+            return_type.as_deref(),
+            custom_traits,
+        )?;
+    }
     if multi {
         super::install_order::note_multi_installed(parsed)
     } else {

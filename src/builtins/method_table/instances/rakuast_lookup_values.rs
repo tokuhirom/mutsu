@@ -8,7 +8,7 @@
 //! Measured on rakudo 2026.09 (`RAKUDO_RAKUAST=1`), in `$*CU` at CHECK time:
 //! `Str` answers the type object `Str`, a unit's `class Foo` answers `Foo`;
 //! `$x` of `my Int $x` answers `Int` (its container's type object), an untyped
-//! variable, a parameter or `$_` answers `Any`, `&say` the routine. A node
+//! variable, a parameter or `$_` of a file answers `Any`, `&say` the routine. A node
 //! built by hand is not resolved: a type name dies with `'Int' has not been
 //! resolved.`, a variable with `This element has not been resolved.`.
 
@@ -34,10 +34,20 @@ pub(super) fn resolution_value(
             | "RakuAST::Declaration::LexicalPackage" => {
                 super::rakuast_node::external_value(interp, resolution, &[], Named::NONE)
             }
-            // `$_`, `$/`, `$!`, `$?PACKAGE`, `&?ROUTINE`: nothing is known yet.
-            "RakuAST::VarDeclaration::Implicit::Special"
+            "RakuAST::VarDeclaration::Implicit::EnumValue"
+            | "RakuAST::VarDeclaration::Implicit::Special"
+            | "RakuAST::VarDeclaration::Implicit::Outer" => {
+                super::rakuast_external_value::implicit_value(interp, resolution, &[], Named::NONE)
+            }
+            // A block's topic, `&?ROUTINE`, a name of the scope around an
+            // `EVAL`: rakudo's class has no such method, and says so.
+            "RakuAST::VarDeclaration::Implicit::BlockTopic"
             | "RakuAST::VarDeclaration::Implicit::Routine"
-            | "RakuAST::Declaration::External" => Some(Ok(Value::package(crate::sym!("Any")))),
+            | "RakuAST::Declaration::External" => Some(interp.call_method_with_values(
+                resolution.clone(),
+                "compile-time-value",
+                Vec::new(),
+            )),
             _ => None,
         },
         ValueView::RakuAst(node) => match node.class {
@@ -49,7 +59,8 @@ pub(super) fn resolution_value(
             }
             // A multi-part core type name: the type object it holds.
             RakuAstClass::DeclarationResolvedConstant => {
-                crate::value::node_accessor_value(node, "compile-time-value").map(Ok)
+                let value = crate::value::node_accessor_value(node, "compile-time-value")?;
+                Some(super::rakuast_external_value::held_value(interp, value))
             }
             RakuAstClass::DeclarationImport => {
                 super::rakuast_compile_state::built_import_field(resolution, "compile-time-value")
@@ -267,6 +278,14 @@ fn maybe_value(
             node, false,
         )
         .unwrap_or(Value::NIL)));
+    }
+    if matches!(
+        node.class,
+        RakuAstClass::VarDeclarationImplicitConstant
+            | RakuAstClass::DeclarationResolvedConstant
+            | RakuAstClass::TypeCapture
+    ) {
+        return resolution_value(interp, &target);
     }
     if let Some(answer) = lookup_value(interp, &target) {
         return Some(answer);

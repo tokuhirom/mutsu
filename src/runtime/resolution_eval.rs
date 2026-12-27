@@ -1160,7 +1160,7 @@ impl Interpreter {
         self.block_scope_depth += 1;
         // CP-3 collapse: run the precompiled block re-entrantly in place.
         let result = self.run_nested(code, compiled_fns);
-        for (slot, key) in &code.state_locals {
+        for (slot, key) in code.frame_state_locals() {
             if let Some(name) = code.locals.get(*slot)
                 && let Some(val) = self.env().get(name).cloned()
             {
@@ -1188,7 +1188,7 @@ impl Interpreter {
         // CP-3 collapse: run the compiled block re-entrantly in place.
         let result = self.run_nested(code, compiled_fns);
         // Persist state variables for top-level compiled blocks too.
-        for (slot, key) in &code.state_locals {
+        for (slot, key) in code.frame_state_locals() {
             if let Some(name) = code.locals.get(*slot)
                 && let Some(val) = self.env().get(name).cloned()
             {

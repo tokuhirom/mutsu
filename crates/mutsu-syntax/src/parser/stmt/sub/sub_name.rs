@@ -149,22 +149,10 @@ pub fn operator_name_extension_error(
     rest: &str,
     allow_dispatch: bool,
 ) -> Option<PError> {
-    if let Some(after) = rest.strip_prefix(":[") {
+    if rest.starts_with(":[") {
         // `parse_bracket_op_name` already declined this bracket (otherwise it
         // would have been consumed), so whatever is inside cannot spell a name.
-        let end = super::op_name::find_closing_bracket(after)?;
-        let value = after[..end].trim();
-        let message = format!("Colon pair value '{value}' too complex to use in name");
-        let mut attrs = crate::ast::compile_error::ErrAttrs::new();
-        attrs.insert(
-            "message",
-            crate::ast::compile_error::ErrAttr::str(message.clone()),
-        );
-        let ex = crate::ast::compile_error::CompileError::make_instance(
-            Symbol::intern("X::Syntax::Extension::TooComplex"),
-            attrs,
-        );
-        return Some(PError::fatal_with_exception(message, Box::new(ex)));
+        return super::op_name::too_complex_bracket(rest);
     }
     if !rest.starts_with(":<") && !rest.starts_with(":\u{ab}") {
         return None;
@@ -415,6 +403,9 @@ pub fn parse_sub_name_inner(input: &str, allow_dispatch: bool, decl: bool) -> PR
                         rest = r2;
                         continue;
                     }
+                } else if decl && let Some(error) = super::colonpair_value::awaited_value_error(r2)
+                {
+                    return Err(error);
                 } else if decl
                     && r2.starts_with(['(', '['])
                     && let Some((r3, text)) =

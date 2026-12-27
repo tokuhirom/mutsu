@@ -20,6 +20,7 @@ use crate::ast::{BinaryForm, Expr};
 use crate::ast_visit::{VisitMut, walk_expr_mut};
 use crate::parser::is_whatever;
 use crate::rakuast::compound::expand_compound_assign_expr;
+use crate::rakuast::compound::expansion::reversed_assign_base;
 use crate::token_kind::TokenKind;
 
 /// Replace Whatever expressions with numbered parameter variables.
@@ -91,6 +92,17 @@ impl VisitMut for Replacer<'_> {
             // expansion rebuilt with the substituted RHS. This also covers
             // index and method lvalues, whose stored expansion is a desugared
             // block rather than an AssignExpr.
+            Expr::CompoundAssign {
+                target, op, rhs, ..
+            } if let Some(base) = reversed_assign_base(op) => {
+                self.visit_expr_mut(target);
+                self.visit_expr_mut(rhs);
+                *e = crate::parser::build_compound_assign_target_expr(
+                    (**rhs).clone(),
+                    base,
+                    (**target).clone(),
+                );
+            }
             Expr::CompoundAssign {
                 target, op, rhs, ..
             } => {
