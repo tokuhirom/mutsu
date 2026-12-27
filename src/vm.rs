@@ -475,6 +475,7 @@ mod vm_hoist_capture_cells;
 pub(crate) mod vm_hyper_func;
 mod vm_hyper_iterable_instance;
 mod vm_hyper_method_ops;
+mod vm_hyper_modified_call;
 mod vm_hyper_numeric;
 pub(crate) mod vm_hyper_ops;
 mod vm_hyper_own_class;
@@ -844,6 +845,8 @@ mod vm_index_capture;
 mod vm_index_from_end;
 mod vm_index_range_slice;
 mod vm_index_var_ref;
+#[cfg(feature = "jit")]
+mod vm_int_leaf;
 mod vm_iterbuf_raw_args;
 mod vm_keyless_subscript;
 #[cfg(feature = "jit")]

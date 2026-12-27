@@ -111,9 +111,19 @@ impl Interpreter {
             )));
         }
         let got = args.len();
-        // `&infix:<Zxy>` of an operator the program declares.
-        if got >= 2
+        // `&infix:<RZ+>` of anything but two operands.
+        if got != 2
             && !core_only
+            && let Some(inner) = op.strip_prefix('R')
+            && inner.starts_with(['R', 'Z', 'X'])
+            && inner.len() > 1
+            && !self.user_infix_override(&format!("infix:<{op}>"))
+        {
+            let reversed: Vec<Value> = args.iter().rev().cloned().collect();
+            return self.call_infix_routine(inner, &reversed).map(Some);
+        }
+        // `&infix:<Zxy>`, also of an operator the program declares.
+        if !core_only
             && let Some(inner) = op.strip_prefix(['Z', 'X']).filter(|inner| !inner.is_empty())
             && let Some(meta) = self.list_meta_of_reduction(op)
         {
@@ -121,9 +131,23 @@ impl Interpreter {
                 .strip_prefix('[')
                 .and_then(|inner| inner.strip_suffix(']'))
                 .unwrap_or(inner);
-            return self
-                .meta_op_value(meta, Symbol::intern(inner), args.to_vec())
-                .map(Some);
+            // The routine's `+lol`: a lone list is the list of operands.
+            let operands = if got == 1 {
+                let lists = self.one_arg_rule_list(args)?;
+                self.listed_operands(&lists)?
+            } else {
+                args.to_vec()
+            };
+            return match operands.as_slice() {
+                [] => Ok(Some(Value::seq(Vec::new()))),
+                [only] => {
+                    let elements = self.listed_operands(&deitemize_flat_operand(only))?;
+                    Ok(Some(Value::seq(elements)))
+                }
+                _ => self
+                    .meta_op_value(meta, Symbol::intern(inner), operands)
+                    .map(Some),
+            };
         }
         if let [left, right] = args {
             return match op {

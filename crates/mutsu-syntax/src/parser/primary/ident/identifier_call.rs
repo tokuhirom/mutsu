@@ -1086,7 +1086,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                     }
                 };
                 if starts_with_control_statement(r)
-                    && let Some((r_after, stmt)) = control_statement_term(control(r))?
+                    && let Some((r_after, stmt)) = control_statement_term(r, control(r))?
                 {
                     let r_after = restore_statement_terminator(r, r_after);
                     return Ok((
@@ -1150,7 +1150,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         "with" | "without" if !super::lone_keyword::names_declared_routine(&name, input) => {
             if ws1(rest).is_ok()
                 && let Some((r, stmt)) =
-                    control_statement_term(crate::parser::stmt::with_stmt_pub(input))?
+                    control_statement_term(input, crate::parser::stmt::with_stmt_pub(input))?
             {
                 super::lone_keyword::refuse_statement_as_term(&name, input)?;
                 return Ok((r, Expr::DoStmt(Box::new(stmt))));
@@ -1159,7 +1159,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         "given" if !super::lone_keyword::names_declared_routine(&name, input) => {
             if ws1(rest).is_ok()
                 && let Some((r, stmt)) =
-                    control_statement_term(crate::parser::stmt::given_stmt_pub(input))?
+                    control_statement_term(input, crate::parser::stmt::given_stmt_pub(input))?
             {
                 super::lone_keyword::refuse_statement_as_term(&name, input)?;
                 return Ok((r, Expr::DoStmt(Box::new(stmt))));
@@ -1175,7 +1175,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         "when" if !super::lone_keyword::names_declared_routine(&name, input) => {
             if ws1(rest).is_ok()
                 && let Some((r, stmt)) =
-                    control_statement_term(crate::parser::stmt::when_stmt_pub(input))?
+                    control_statement_term(input, crate::parser::stmt::when_stmt_pub(input))?
             {
                 super::lone_keyword::refuse_statement_as_term(&name, input)?;
                 return Ok((r, Expr::DoStmt(Box::new(stmt))));
@@ -3526,14 +3526,32 @@ fn is_unshadowed_keyword(name: &str) -> bool {
 }
 
 /// A control statement read as a term: its own fatal error is the diagnosis
-/// (`do given 5 { when 3 { } when 4 { } }`: "Strange text after block"), any
-/// other failure lets the word be read as something else.
-// Cost: O(1).
-fn control_statement_term(read: PResult<'_, Stmt>) -> Result<Option<(&str, Stmt)>, PError> {
+/// (`do given 5 { when 3 { } when 4 { } }`: "Strange text after block"), and so
+/// is one of the code in its block (`do given 5 { say 1 2 }`); any other failure
+/// lets the word at `input` be read as something else.
+// Cost: O(n), n = length of the text before the error.
+fn control_statement_term<'a>(
+    input: &str,
+    read: PResult<'a, Stmt>,
+) -> Result<Option<(&'a str, Stmt)>, PError> {
     match read {
         Ok(found) => Ok(Some(found)),
         Err(error) if error.is_fatal() => Err(error),
-        Err(_) => Ok(None),
+        Err(error) => {
+            let failed_at = error
+                .remaining_len
+                .and_then(|left| input.len().checked_sub(left))
+                .and_then(|read| input.split_at_checked(read))
+                .filter(|(read, _)| read.contains(" {"));
+            let Some((_, tail)) = failed_at else {
+                return Ok(None);
+            };
+            match crate::parser::unclosed::error_at(tail) {
+                Some(unclosed) => Err(unclosed),
+                None if error.names_exception() => Err(error.hardened()),
+                None => Ok(None),
+            }
+        }
     }
 }
 

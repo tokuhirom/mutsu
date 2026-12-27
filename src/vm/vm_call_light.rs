@@ -267,6 +267,13 @@ impl Interpreter {
         // when `caller_code` is `None` (see `is_positional_light_call_eligible`).
         caller_code: Option<&CompiledCode>,
     ) -> Result<Value, RuntimeError> {
+        // A body that only computes on machine integers needs no frame.
+        #[cfg(feature = "jit")]
+        if !matches!(cf.code.jit.leaf.int.get(), Some(None))
+            && let Some(value) = self.try_int_leaf_sub(cf, args_base)
+        {
+            return Ok(value);
+        }
         // ADR-0100: refuse the call while there is still stack left to raise
         // with, so deep recursion becomes a catchable exception instead of a
         // guard-page abort. Same boundary as this path's `Call` GC safepoint.

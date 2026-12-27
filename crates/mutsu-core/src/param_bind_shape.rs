@@ -271,6 +271,21 @@ impl LightDefParam {
             && !self.callable
     }
 
+    /// Whether binding a plain `Int` does nothing but name it: an untyped,
+    /// `Mu` or `Int` `$x` the body only reads, without a `where`.
+    // Cost: O(1).
+    pub fn names_an_int(&self) -> bool {
+        !self.aliases_arg()
+            && !self.callable()
+            && !self.sigilless()
+            && !self.capture
+            && !self.copy
+            && !self.checked
+            && self.aggregate.is_none()
+            && self.user_type.is_none()
+            && self.nominal.is_none_or(|n| n.name() == "Int")
+    }
+
     /// Whether the parameter is a plain `&f`.
     // Cost: O(1).
     pub fn callable(&self) -> bool {

@@ -51,6 +51,7 @@ pub(super) fn parse_sigilless_decl(
     let (r, source_name) = parse_sigilless_decl_name(input)?;
     register_term_symbol_from_decl_name(&source_name);
     let name = source_name.clone();
+    let after_name = r;
     let (r, _) = ws(r)?;
     if let Some(r) = r.strip_prefix("::=").or_else(|| r.strip_prefix(":=")) {
         let (r, _) = ws(r)?;
@@ -156,7 +157,8 @@ pub(super) fn parse_sigilless_decl(
     Err(PError::fatal_with_exception(
         "Term definition requires an initializer".to_string(),
         Box::new(ex),
-    ))
+    )
+    .or_at(after_name))
 }
 
 /// Parse optional type constraint before a variable sigil.

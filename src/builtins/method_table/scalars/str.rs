@@ -222,6 +222,14 @@ pub(crate) fn trim_trailing(target: &Value, _args: &[Value]) -> Result<Value, Ru
 /// ends in it (rakudo's own `RakuAST::Deparse` dedents with it).
 // Cost: O(n + m), n = chars of the invocant, m = chars of the needle.
 fn chomp_needle(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+    // An allomorph's own `chomp` takes no needle.
+    if let Some(err) = crate::runtime::type_object_refusal::core_arity_refusal(
+        &crate::value::what_type_name(target),
+        "chomp",
+        args,
+    ) {
+        return Some(Err(err));
+    }
     let needle = args.first()?.to_string_value();
     Some(Ok(with_str(target, |s| {
         match s.strip_suffix(needle.as_str()) {

@@ -796,6 +796,7 @@ impl Interpreter {
             .then(|| self.enter_package_guarded_sym(data.package));
             // Armed right before the bind, which takes it at its entry.
             self.dispatch.pending_nominal_verified = nominal_verified;
+            self.preset_function_invocant(&data.param_defs, &data.params, &args);
             // The binder reads the caller's argument sources by name (a `|c`
             // capture's cells, an `is rw` alias), so it runs with static links
             // suppressed, as a named routine's bind does: the closure frame's

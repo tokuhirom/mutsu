@@ -124,7 +124,6 @@ pub(in crate::parser::stmt) fn constant_decl(input: &str) -> PResult<'_, Stmt> {
             ));
         }
         is_export = true;
-        crate::parser::stmt::class::reject_export_value(r2)?;
         let (r3, tags) = parse_export_trait_tags(r2)?;
         if tags.is_empty() {
             if !export_tags.iter().any(|t| t == "DEFAULT") {
@@ -463,7 +462,6 @@ pub(super) fn subset_decl_scoped(input: &str, is_my: bool) -> PResult<'_, Stmt> 
                 is_export = true;
                 spans.order.export = clauses;
                 clauses = clauses.saturating_add(1);
-                crate::parser::stmt::class::reject_export_value(r)?;
                 let (r2, tags) = parse_export_trait_tags(r)?;
                 let end = &is_start[is_start[..is_start.len() - r2.len()].trim_end().len()..];
                 spans.export = crate::ast::parsed::TraitSpans {
