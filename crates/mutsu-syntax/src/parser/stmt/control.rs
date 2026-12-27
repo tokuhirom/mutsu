@@ -57,7 +57,7 @@ pub fn block_with_pointy_params<'a>(input: &'a str, params: &[ParamDef]) -> PRes
         super::simple::register_user_sub(name);
     }
     for name in term_names {
-        super::simple::register_user_term_symbol(name);
+        super::simple::register_sigilless_variable(name);
     }
     let mut result = block_inner(rest);
     super::simple::finish_block_anon_states(&mut result);

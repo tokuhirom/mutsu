@@ -3,7 +3,7 @@ use Test;
 # The ops of a compiled body that only move values run in one loop; an operand
 # that loop does not take goes back to the op's own code, with the same answer.
 
-plan 14;
+plan 17;
 
 # `$A` changes its kind after the body was compiled for a List.
 sub walk($n, @more) {
@@ -102,3 +102,28 @@ sub fact-list($n) {
 }
 is fact-list(20), [*] 1..20;
 is fact-list(25), [*] 1..25;
+
+# Elements, spans and new lists in one body, with operands that change kind.
+sub rounds($n, *@last) {
+    my &f = -> $A, $j {
+        $A[2], $A[0] + $A[1], (BEGIN [10, 20])[$j mod 2], $A[1]
+    };
+    my $h = (1, 2, 3, 4);
+    $h = f($h, $_) for ^$n;
+    $h.list, |@last.map({ f($_, 1) })
+}
+is-deeply rounds(300, $(1, 2, 3), $[4, 5, 6], $(1.5, 2, 'x')),
+    ((10, 4476, 20, 4456), (3, 3, 20, 2), (6, 9, 20, 5), ('x', 3.5, 20, 2)),
+    'a List, an Array and mixed elements';
+
+# A user's subscript operator takes over a body that was compiled before it.
+{
+    my &f = -> $A, $i { $A[$i] + $A[0] };
+    f((1, 2), 1) for ^300;
+    class Shifted { has @.items }
+    multi sub postcircumfix:<[ ]>(Shifted $s, $i) { $s.items[$i + 1] }
+    my &g = -> $A, $i { $A[$i] + $A[0] };
+    g((1, 2), 1) for ^300;
+    is g(Shifted.new(items => (5, 6, 7)), 1), 13, 'the operator of the scope';
+    is f((1, 2), 1), 3, 'a plain list is not its business';
+}

@@ -2383,16 +2383,25 @@ impl Interpreter {
                 if values.is_empty() {
                     return Ok(Value::NIL);
                 }
-                let candidates = self.are_candidate_type_names(&values);
-                for candidate in candidates {
-                    if values
-                        .iter()
-                        .all(|value| self.type_matches_value(&candidate, value))
-                    {
-                        return Ok(Value::package(Symbol::intern(&candidate)));
+                // The first of the types and roles of the first value that
+                // every value is of. `Nil` shares none but `Mu`.
+                let first = values[0].deref_container();
+                let nils = values.iter().filter(|value| value.is_nil()).count();
+                if nils == 0 || nils == values.len() {
+                    for candidate in self.classhow_mro_with_roles(&first, false)? {
+                        let name = match candidate.view() {
+                            ValueView::Package(name) => name.resolve(),
+                            _ => crate::value::what_type_name(&candidate),
+                        };
+                        if values
+                            .iter()
+                            .all(|value| self.type_matches_value(&name, value))
+                        {
+                            return Ok(candidate);
+                        }
                     }
                 }
-                Ok(Value::package(crate::symbol::wk::any()))
+                Ok(Value::package(crate::sym!("Mu")))
             }
             [expected] => {
                 let expected_type = self.are_expected_type_name(expected);
@@ -2422,44 +2431,6 @@ impl Interpreter {
             _ => Err(RuntimeError::new(
                 "Method 'are' accepts zero or one argument",
             )),
-        }
-    }
-
-    fn are_candidate_type_names(&mut self, values: &[Value]) -> Vec<String> {
-        let mut names = Vec::new();
-        for value in values {
-            for candidate in self.are_specific_candidate_type_names(value) {
-                if !names.contains(&candidate) {
-                    names.push(candidate);
-                }
-            }
-        }
-        for fallback in ["Dateish", "Real", "Numeric", "Cool", "Any"] {
-            let fallback = fallback.to_string();
-            if !names.contains(&fallback) {
-                names.push(fallback);
-            }
-        }
-        names
-    }
-
-    fn are_specific_candidate_type_names(&mut self, value: &Value) -> Vec<String> {
-        match value.view() {
-            // The `Cool`/`Any`/`Mu` that close the MRO of a value or a type object (as opposed
-            // to being its own type, `Mu.new`) are the LAST resort:
-            // they must not outrank the shared-role fallbacks the caller
-            // appends (`(DateTime.now, Date.today).are` is `Dateish`,
-            // `(Int, Num).are` is `Real`).
-            ValueView::Instance { class_name, .. } | ValueView::Package(class_name) => self
-                .types.class_mro(class_name.as_str())
-                .iter()
-                .enumerate()
-                .filter(|(i, s)| *i == 0 || !matches!(s.as_str(), "Cool" | "Any" | "Mu"))
-                .map(|(_, s)| s.resolve())
-                .collect(),
-            // ADR-0019 E1b: authoritative TypeId classifier owner (was
-            // `value_type_name`) — see `Interpreter::dispatch_owner_name`.
-            _ => vec![self.dispatch_owner_name(value).to_string()],
         }
     }
 
