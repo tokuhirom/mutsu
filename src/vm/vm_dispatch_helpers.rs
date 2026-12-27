@@ -861,6 +861,11 @@ impl Interpreter {
     /// topic.
     // Cost: O(1) for a plain scalar; otherwise as `eval_truthy`.
     pub(crate) fn eval_predicate_truthy(&mut self, val: &Value) -> Result<bool, RuntimeError> {
+        // A lazy `Match` (`{ $_ ~~ /x/ }`) answers without its captures,
+        // which the views below would build.
+        if val.is_lazy_match_value() {
+            return self.eval_truthy_result(val);
+        }
         // A plain `Bool`, `Int`, `Num` or `Str` -- what a grep predicate
         // almost always returns -- has no Seq to pull, is no regex and has no
         // user `Bool` to dispatch to: `eval_truthy` answers it with
