@@ -151,9 +151,10 @@ impl Interpreter {
             // when it is empty (`(a => ())`).
             match current_value.as_ref().view() {
                 ValueView::Array(_, kind) if crate::runtime::methods_mut_method_lvalue::array_kind_is_mutable(kind) => {
-                    let src = crate::runtime::coerce_to_array(value.clone());
-                    if current_value.as_ref().replace_container_contents(&src) {
-                        return Ok(Some(value));
+                    if let Some(stored) =
+                        self.store_into_aggregate_lvalue(&current_value, value.clone())?
+                    {
+                        return Ok(Some(stored));
                     }
                 }
                 ValueView::Array(list_items, _) => {
@@ -166,10 +167,11 @@ impl Interpreter {
                         &first.to_string_value(),
                     ));
                 }
-                ValueView::Hash(..) => {
-                    let src = crate::runtime::utils::coerce_to_hash(value.clone());
-                    if current_value.as_ref().replace_container_contents(&src) {
-                        return Ok(Some(value));
+                ValueView::Hash(map) if map.declared_type.as_deref() != Some("Map") => {
+                    if let Some(stored) =
+                        self.store_into_aggregate_lvalue(&current_value, value.clone())?
+                    {
+                        return Ok(Some(stored));
                     }
                 }
                 _ => {}

@@ -1692,7 +1692,7 @@ impl Interpreter {
                 if !raw_mode
                     && !is_bind_ctx
                     && !is_rebind
-                    && (name.starts_with("@!") || name.starts_with("%!"))
+                    && (name.starts_with(['@', '%']) && name[1..].starts_with(['!', '.']))
                     // After a twiddled `clone` the slot shares its container
                     // with the other object: this store detaches it (#19617).
                     && !self.self_attr_store_detaches(&name)
@@ -3399,7 +3399,15 @@ impl Interpreter {
             // Cost: O(1).
             OpCode::ItemizeArg => {
                 let binds = self.item_arg_container().take();
-                if !self.stack.last().is_some_and(Value::is_container_ref) {
+                let held = self.stack.last().filter(|v| v.is_container_ref());
+                // What can be iterated is an item of its own (`$(1, 2)`).
+                let own_item = held
+                    .map(Value::deref_container)
+                    .filter(|held| crate::vm::vm_item_arg_container::is_iterable_item(held));
+                if let Some(item) = own_item {
+                    self.stack.pop();
+                    self.stack.push(Self::itemize_value(item));
+                } else if held.is_none() {
                     let item = Self::itemize_value(self.stack.pop().unwrap_or(Value::NIL));
                     // `$.attr` is `$(self.attr)`: a value the accessor
                     // returned is in a container of the item's own.
