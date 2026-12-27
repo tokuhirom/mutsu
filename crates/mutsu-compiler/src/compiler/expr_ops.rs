@@ -318,13 +318,7 @@ impl Compiler {
         // These need to compute with the base op and then assign back.
         // `»=»` is one of them: its base op IS `=`, which yields its right
         // operand, so the distributed list is what gets stored back.
-        let is_assign_op = op == "="
-            || (op.ends_with('=')
-                && op.len() > 1
-                && !matches!(
-                    op,
-                    "==" | "!=" | "<=" | ">=" | "===" | "!==" | "<=>" | "=~=" | "=:="
-                ));
+        let is_assign_op = op == "=" || crate::rakuast::function_meta::is_assignment_op(op);
         // The base op of `»+=»` is `+`; the base op of `»=»` is `=` itself.
         // Only computed for an assignment hyper-op: slicing off a trailing byte
         // is safe there (every such op ends in the ASCII `=`), but not for an

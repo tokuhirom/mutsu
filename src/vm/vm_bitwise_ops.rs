@@ -116,7 +116,7 @@ impl Interpreter {
         let Some((left, right)) = self.pop_int_bitop_operands("infix:<+<>")? else {
             return Ok(());
         };
-        let result = crate::builtins::int_shift_left(&left, &right);
+        let result = crate::builtins::int_shift_left(&left, &right)?;
         self.stack.push(result);
         Ok(())
     }
@@ -129,7 +129,7 @@ impl Interpreter {
         let Some((left, right)) = self.pop_int_bitop_operands("infix:<+>>")? else {
             return Ok(());
         };
-        let result = crate::builtins::int_shift_right(&left, &right);
+        let result = crate::builtins::int_shift_right(&left, &right)?;
         self.stack.push(result);
         Ok(())
     }

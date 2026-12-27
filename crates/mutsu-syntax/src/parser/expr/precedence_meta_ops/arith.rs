@@ -12,8 +12,7 @@ use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
 
 use super::meta_bracket::{
-    BracketInfix, block_newline_terminates, op_str_to_token_kind, parse_bracket_infix_op,
-    parse_meta_op,
+    BracketInfix, block_newline_terminates, bracketed_infix, parse_bracket_infix_op, parse_meta_op,
 };
 use super::reverse_assoc::{ReverseLevel, Shifted, declared_after, reversed_infix};
 use crate::parser::expr::precedence::with_declared_between;
@@ -300,14 +299,7 @@ pub fn additive_expr(input: &str) -> PResult<'_, Expr> {
             })?;
             if meta.is_empty() {
                 // Plain bracket infix: [+] or [-]
-                if let Some(tk) = op_str_to_token_kind(&op) {
-                    left = Expr::Binary {
-                        left: Box::new(left),
-                        op: tk,
-                        right: Box::new(right),
-                        form: Default::default(),
-                    };
-                }
+                left = bracketed_infix(op, left, right);
             } else {
                 left = Expr::MetaOp {
                     meta,
@@ -534,14 +526,7 @@ pub fn multiplicative_expr(input: &str) -> PResult<'_, Expr> {
                 )
             })?;
             if meta.is_empty() {
-                if let Some(tk) = op_str_to_token_kind(&op) {
-                    left = Expr::Binary {
-                        left: Box::new(left),
-                        op: tk,
-                        right: Box::new(right),
-                        form: Default::default(),
-                    };
-                }
+                left = bracketed_infix(op, left, right);
             } else {
                 left = Expr::MetaOp {
                     meta,

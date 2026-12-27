@@ -230,6 +230,11 @@ impl Interpreter {
         slot: Option<u32>,
         kind: SubscriptKind,
     ) -> Result<(), RuntimeError> {
+        if kind == SubscriptKind::Positional
+            && let Some(index) = self.stack.last()
+        {
+            self.refuse_no_int_index(index)?;
+        }
         // A user `postcircumfix` candidate takes `:delete` itself (#14538).
         if kind != SubscriptKind::Unknown
             && let Some(index) = self.stack.last().cloned()

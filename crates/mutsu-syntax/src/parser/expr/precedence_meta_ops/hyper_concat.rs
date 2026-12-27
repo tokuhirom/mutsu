@@ -9,10 +9,12 @@ use crate::parser::helpers::ws;
 use crate::parser::parse_result::PResult;
 use crate::parser::stmt::simple::{PREC_ADDITIVE, PREC_CONCAT, PREC_REPLICATION};
 
-use super::arith::{OpPrecedence, additive_expr, classify_base_op, try_custom_infix_at_level};
+use super::arith::{additive_expr, try_custom_infix_at_level};
 use super::hyper_spelling::{parse_hyper_op, parse_hyper_routine_op};
 use super::meta_bracket::block_newline_terminates;
-use super::reverse_assoc::{ReverseLevel, Shifted, declared_after, reversed_infix};
+use super::reverse_assoc::{
+    ReverseLevel, Shifted, declared_after, is_tight_hyper_base, reversed_infix,
+};
 
 /// `TARGET »=» VALUE` as written: kept in its RakuAST shape for the conversion
 /// when the target is a literal list of lvalues, lowered at once otherwise
@@ -46,7 +48,7 @@ pub fn hyper_assignment_after(input: &str, target: Expr) -> Option<PResult<'_, E
     let r = &r[len..];
     Some((|| {
         let (r, _) = ws(r)?;
-        let (r, value) = parse_hyper_source(r, &op, false).map_err(|err| {
+        let (r, value) = parse_hyper_source(r, &op, false, &replication_expr).map_err(|err| {
             enrich_expected_error(err, "expected expression after hyper operator", r.len())
         })?;
         Ok((
@@ -72,79 +74,65 @@ fn parse_hyper_infix(input: &str) -> Option<(String, bool, bool, usize, bool)> {
     Some((op, dwim_left, dwim_right, len, false))
 }
 
-/// The right-hand side of the hyper operator `op`. An assignment, `»=»` or the
+/// The right side of the hyper operator `op`. An assignment, `»=»` or the
 /// metaoperator over the hyper (`«+»=`), takes what an item assignment takes
 /// (`@a »=» $c = 3`, `@a »=» 1 + 2`); any other hyper operator binds as its
 /// base operator does.
 // Cost: O(n), n = size of the expression.
-fn parse_hyper_source<'a>(input: &'a str, op: &str, assigns: bool) -> PResult<'a, Expr> {
+fn parse_hyper_source<'a>(
+    input: &'a str,
+    op: &str,
+    assigns: bool,
+    operand: &dyn for<'b> Fn(&'b str) -> PResult<'b, Expr>,
+) -> PResult<'a, Expr> {
     if assigns || op == "=" {
         return crate::parser::expr::precedence::item_expr(
             input,
             crate::parser::expr::operators::ExprMode::Full,
         );
     }
-    parse_hyper_rhs(input, hyper_op_prec(op))
+    operand(input)
 }
 
-/// Numeric precedence ordering for a hyper operator's base op.
-/// Hyper operators inherit the precedence of the operator they are based on,
-/// so `(1,2,3) »+« (10,20,30) »*« (2,3,4)` multiplies before adding.
-fn hyper_op_prec(op: &str) -> i32 {
-    match classify_base_op(op) {
-        OpPrecedence::Multiplicative => 50,
-        OpPrecedence::Additive => 40,
-        OpPrecedence::Concatenation => 30,
-        OpPrecedence::Comparison => 20,
-        OpPrecedence::Other => 10,
-    }
-}
-
-/// Parse the right-hand side of a hyper operator, folding in any following
-/// hyper operators whose base precedence is *tighter* than `parent_prec`.
-/// This makes hyper operators honour their base operator's precedence while
-/// keeping equal-precedence chains left-associative (the outer `concat_expr`
-/// loop combines those).
-///
-/// The right-hand side of a hyper assignment is an item assignment's instead
-/// ([`parse_hyper_source`]).
-fn parse_hyper_rhs(input: &str, parent_prec: i32) -> PResult<'_, Expr> {
-    let (mut rest, mut left) = replication_expr(input)?;
+/// The hyper operators whose base operator is looser than `||` (`»=>»`, `»,»`,
+/// `»=»`, `»+=»`), after the expression `left` that ends at `rest`. The tighter
+/// ones are read by the layer of their base operator
+/// ([`super::reverse_assoc`]).
+// Cost: O(n), n = size of the expression read.
+pub fn loose_hyper_tail<'a>(
+    input: &str,
+    mut rest: &'a str,
+    mut left: Expr,
+    operand: &dyn for<'b> Fn(&'b str) -> PResult<'b, Expr>,
+) -> PResult<'a, Expr> {
     loop {
         let (r, _) = ws(rest)?;
-        // No operator of this level, which is tighter than item assignment,
-        // can start here (ADR-19807 stage 1).
-        if crate::parser::expr::no_tight_infix_at(r) {
+        if crate::parser::expr::no_tight_infix_at(r)
+            || block_newline_terminates(input, rest, r, &left)
+        {
             break;
         }
-        if block_newline_terminates(input, rest, r, &left) {
+        let Some((op, dwim_left, dwim_right, len, assigns)) =
+            parse_hyper_infix(r).filter(|(op, .., assigns)| *assigns || !is_tight_hyper_base(op))
+        else {
             break;
-        }
-        if let Some((op, dwim_left, dwim_right, len, assigns)) = parse_hyper_infix(r) {
-            let prec = hyper_op_prec(&op);
-            if prec <= parent_prec || assigns {
-                break;
+        };
+        let (r, _) = ws(&r[len..])?;
+        let (r, right) = parse_hyper_source(r, &op, assigns, operand).map_err(|err| {
+            enrich_expected_error(err, "expected expression after hyper operator", r.len())
+        })?;
+        left = if op == "=" {
+            written_hyper_assignment(left, right, dwim_left, dwim_right)
+        } else {
+            Expr::HyperOp {
+                op,
+                left: Box::new(left),
+                right: Box::new(right),
+                dwim_left,
+                dwim_right,
             }
-            let r = &r[len..];
-            let (r, _) = ws(r)?;
-            let (r, right) = parse_hyper_source(r, &op, assigns).map_err(|err| {
-                enrich_expected_error(err, "expected expression after hyper operator", r.len())
-            })?;
-            left = if op == "=" {
-                written_hyper_assignment(left, right, dwim_left, dwim_right)
-            } else {
-                Expr::HyperOp {
-                    op,
-                    left: Box::new(left),
-                    right: Box::new(right),
-                    dwim_left,
-                    dwim_right,
-                }
-            };
-            rest = r;
-            continue;
-        }
-        break;
+        };
+        rest = r;
     }
     Ok((rest, left))
 }
@@ -184,7 +172,7 @@ pub fn concat_expr(input: &str) -> PResult<'_, Expr> {
         if let Some(op) = parse_hyper_routine_op(r) {
             let (r, _) = ws(&r[op.len..])?;
             let (r, right) = if op.assigns {
-                parse_hyper_source(r, "[&]=", true)
+                parse_hyper_source(r, "[&]=", true, &replication_expr)
             } else {
                 replication_expr(r)
             }
@@ -213,27 +201,6 @@ pub fn concat_expr(input: &str) -> PResult<'_, Expr> {
                     right,
                     dwim_left: op.dwim_left,
                     dwim_right: op.dwim_right,
-                }
-            };
-            rest = r;
-            continue;
-        }
-        // Hyper operators: >>op<<, >>op>>, <<op<<, <<op>>
-        if let Some((op, dwim_left, dwim_right, len, assigns)) = parse_hyper_infix(r) {
-            let r = &r[len..];
-            let (r, _) = ws(r)?;
-            let (r, right) = parse_hyper_source(r, &op, assigns).map_err(|err| {
-                enrich_expected_error(err, "expected expression after hyper operator", r.len())
-            })?;
-            left = if op == "=" {
-                written_hyper_assignment(left, right, dwim_left, dwim_right)
-            } else {
-                Expr::HyperOp {
-                    op,
-                    left: Box::new(left),
-                    right: Box::new(right),
-                    dwim_left,
-                    dwim_right,
                 }
             };
             rest = r;
