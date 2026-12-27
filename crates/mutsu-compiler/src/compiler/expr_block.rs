@@ -617,6 +617,7 @@ impl Compiler {
                 // reduce accumulator is exactly such a constant).
                 let is_constant_decl = constant.is_some();
                 let shadows_outer = self.enclosing_local_names.contains(name)
+                    || self.enclosing_scope_may_declare(name)
                     || self.local_scopes.len() >= 2
                         && self.local_scopes[..self.local_scopes.len() - 1]
                             .iter()

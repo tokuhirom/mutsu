@@ -5015,7 +5015,9 @@ impl Compiler {
         for (name, prev) in frame {
             if let Some(outer_slot) = prev {
                 if outer_slot == u32::MAX {
-                    self.local_map.remove(&name);
+                    if let Some(slot) = self.local_map.remove(&name) {
+                        self.code.hiding_block_slots.insert(slot);
+                    }
                     if name.starts_with('&') {
                         self.closed_code_vars.insert(name);
                     }

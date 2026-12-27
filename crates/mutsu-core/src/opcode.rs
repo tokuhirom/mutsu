@@ -6233,7 +6233,8 @@ pub enum OpCode {
         /// must not be replaced with a type-object seed.
         bind_declaration: bool,
         /// The name is bound, in the enclosing scope, only by name in env (an
-        /// enclosing `for`'s single loop parameter has no slot), so the
+        /// enclosing `for`'s single loop parameter has no slot, nor has a
+        /// variable of a frame around this code), so the
         /// shadowed value is recoverable only from env: the loop-exit
         /// restore must record it although no slot is coherent with it.
         shadows_by_name: bool,
@@ -9229,6 +9230,10 @@ pub struct CompiledCode {
     /// be the capturing scope's own: the hoisted pass's seed, or a slot that
     /// scope's `my` already filled (`CompiledSubDeclPlan::own_scope_decl_slots`).
     pub multi_scope_slots: std::collections::HashSet<u32>,
+    /// The slots of variables that a nested block declares and that hide one
+    /// of the scopes around this code. The enclosing variable has no slot
+    /// here: it is the env entry of the name, and never this slot's.
+    pub hiding_block_slots: std::collections::HashSet<u32>,
     /// `(slot, shadowed)` for every slot of a declaration that shadows a
     /// variable of an enclosing scope of this chunk: `shadowed` is the slot the
     /// name denotes around that scope. In ascending order of `slot`.
@@ -11330,6 +11335,7 @@ impl CompiledCode {
             dup_named_locals: Vec::new(),
             has_dup_named_locals: false,
             multi_scope_slots: std::collections::HashSet::new(),
+            hiding_block_slots: std::collections::HashSet::new(),
             shadowed_slots: Vec::new(),
             block_scope_protected_slots: rustc_hash::FxHashMap::default(),
             is_supply_block_body: false,
