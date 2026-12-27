@@ -448,6 +448,10 @@ pub(super) enum SOp {
     /// Before `|@args` of the `CallAttrCode` at body op `at`: a failure when
     /// that callee binds the elements' containers (`vm_spec_slip_call`).
     SlipCallee(u16),
+    /// `MarkRwArgRefContextCallee` (body op `mark`) of an argument of the
+    /// `CallAttrCode` at body op `call`: a failure when that callee binds the
+    /// argument to the caller's container (`vm_spec_slip_call`).
+    AttrCodeArg { mark: u16, call: u16 },
     /// `|@args`: the top Array as the Slip of its elements.
     SlipArg,
     /// An op with nothing to do in a compiled body.

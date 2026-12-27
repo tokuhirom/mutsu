@@ -985,6 +985,7 @@ impl Interpreter {
             SOp::SlipCallee(at) => {
                 self.spec_attr_code_callee(run, at)?;
             }
+            SOp::AttrCodeArg { mark, call } => self.spec_attr_code_arg(run, mark, call)?,
             SOp::SlipArg => Self::spec_slip_arg(stack)?,
             SOp::Nop => {}
             SOp::MatchValue(k) => {
