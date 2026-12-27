@@ -791,7 +791,7 @@ impl Interpreter {
                     let applied: Result<Vec<Value>, RuntimeError> = if let Some(value) = native {
                         if !is_grep {
                             Ok(vec![value])
-                        } else if matches!(value.view(), ValueView::Bool(true)) {
+                        } else if value.truthy() {
                             Ok(vec![elem])
                         } else {
                             Ok(Vec::new())

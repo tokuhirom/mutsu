@@ -33,41 +33,102 @@ pub(crate) enum BaseDigits {
 }
 
 /// Convert a rational number n/d to a string in the given base.
+// Cost: O(k), k = digits produced.
 pub(crate) fn rat_to_base(n: i64, d: i64, radix: u32, digits_mode: BaseDigits) -> String {
-    rat_to_base_wide(i128::from(n), i128::from(d), radix, digits_mode)
+    let negative = (n < 0) != (d < 0);
+    let (num, den) = (n.unsigned_abs(), d.unsigned_abs());
+    fraction_to_base(
+        negative,
+        u128::from(num),
+        u128::from(den),
+        radix,
+        digits_mode,
+    )
 }
 
-/// [`rat_to_base`] over 128-bit components, for a `Rat`/`FatRat` whose
-/// numerator or denominator no longer fits a machine word (`"0.3333...".FatRat`
-/// with twenty digits). Callers keep both below 2**100 so that scaling the
-/// remainder by the radix cannot overflow.
-// Cost: as `rat_to_base`.
-pub(crate) fn rat_to_base_wide(n: i128, d: i128, radix: u32, digits_mode: BaseDigits) -> String {
-    if d == 0 {
-        return if n > 0 {
-            "Inf".to_string()
-        } else if n < 0 {
-            "-Inf".to_string()
-        } else {
-            "NaN".to_string()
-        };
+/// The digits of a rational `target` in `radix`: `None` for any other value,
+/// the error Rakudo's `.floor` raises for a zero denominator.
+// Cost: as `rat_to_base` / `big_rat_to_base`.
+pub(crate) fn rational_to_base(
+    target: &Value,
+    radix: u32,
+    digits_mode: BaseDigits,
+) -> Option<Result<String, RuntimeError>> {
+    let zero_denominator = || Some(Err(RuntimeError::round_by_zero(None)));
+    match target.view() {
+        ValueView::Rat(_, 0) | ValueView::FatRat(_, 0) => zero_denominator(),
+        ValueView::BigRat(_, d) if num_traits::Zero::is_zero(d) => zero_denominator(),
+        ValueView::Rat(n, d) | ValueView::FatRat(n, d) => {
+            Some(Ok(rat_to_base(n, d, radix, digits_mode)))
+        }
+        ValueView::BigRat(n, d) => Some(Ok(big_rat_to_base(n, d, radix, digits_mode))),
+        _ => None,
     }
-    let negative = (n < 0) != (d < 0);
-    let mut num = n.unsigned_abs();
-    let den = d.unsigned_abs();
-    let radix = radix as u128;
+}
 
-    let int_part = num / den;
-    num %= den;
+/// [`rat_to_base`] over components of any size, for a `Rat`/`FatRat` whose
+/// numerator or denominator no longer fits a machine word.
+// Cost: O(k * m), k = digits produced, m = limbs of the denominator, plus
+// O(m^2) for the integer part.
+fn big_rat_to_base(
+    n: &num_bigint::BigInt,
+    d: &num_bigint::BigInt,
+    radix: u32,
+    digits_mode: BaseDigits,
+) -> String {
+    let negative = (n.sign() == num_bigint::Sign::Minus) != (d.sign() == num_bigint::Sign::Minus);
+    let (num, den) = (n.magnitude().clone(), d.magnitude().clone());
+    fraction_to_base(negative, num, den, radix, digits_mode)
+}
+
+/// `den.log(radix)` rounded up. A denominator past the range of an `f64` is
+/// measured by its bits.
+// Cost: O(m), m = limbs of `den`.
+fn log_ceiling<T: num_traits::ToPrimitive + Clone + Into<num_bigint::BigUint>>(
+    den: &T,
+    radix: u32,
+) -> u32 {
+    match den.to_f64() {
+        Some(den) if den.is_finite() => den.log(f64::from(radix)).ceil() as u32,
+        _ => {
+            let bits: num_bigint::BigUint = den.clone().into();
+            (bits.bits() as f64 / f64::from(radix).log2()).ceil() as u32
+        }
+    }
+}
+
+/// The digits of `num / den` in `radix`, for word-sized (`u128`) and big
+/// components alike. The caller has refused a zero denominator; `u128`
+/// components come from `u64`s, so scaling a remainder by the radix fits.
+// Cost: as the callers'.
+fn fraction_to_base<T>(
+    negative: bool,
+    mut num: T,
+    den: T,
+    radix: u32,
+    digits_mode: BaseDigits,
+) -> String
+where
+    T: num_integer::Integer
+        + Clone
+        + From<u32>
+        + num_traits::ToPrimitive
+        + Into<num_bigint::BigUint>,
+{
+    let whole_text = |whole: T| whole.into().to_str_radix(radix).to_uppercase();
+    let base = T::from(radix);
+    let two = T::from(2);
+    let (int_part, rest) = num.div_rem(&den);
+    num = rest;
 
     let mut result = if negative {
         "-".to_string()
     } else {
         String::new()
     };
-    result.push_str(&int_to_base(int_part as u64, radix as u32));
+    result.push_str(&whole_text(int_part.clone()));
 
-    if num == 0 {
+    if num.is_zero() {
         if let BaseDigits::Fixed(digits) = digits_mode
             && digits > 0
         {
@@ -85,11 +146,10 @@ pub(crate) fn rat_to_base_wide(n: i128, d: i128, radix: u32, digits_mode: BaseDi
         let digit_chars = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
         // Safety limit to prevent infinite loops for non-terminating fractions
         for _ in 0..100000 {
-            num *= radix;
-            let digit = num / den;
-            result.push(digit_chars[digit as usize] as char);
-            num %= den;
-            if num == 0 {
+            let (digit, rest) = (num * base.clone()).div_rem(&den);
+            result.push(digit_chars[digit.to_usize().unwrap_or(0)] as char);
+            num = rest;
+            if num.is_zero() {
                 break;
             }
         }
@@ -100,22 +160,22 @@ pub(crate) fn rat_to_base_wide(n: i128, d: i128, radix: u32, digits_mode: BaseDi
         BaseDigits::Fixed(d) => d,
         BaseDigits::Auto => {
             // For Rat without explicit digits, scale to denominator size with minimum of 6
-            let log_den = (den as f64).log(radix as f64).ceil() as u32;
+            let log_den = log_ceiling(&den, radix);
             std::cmp::max(6, log_den)
         }
         BaseDigits::Whatever => unreachable!(),
     };
     if limit == 0 {
         // Round integer part: if fractional part >= 0.5, round up
-        if num * 2 >= den {
+        if num.clone() * two.clone() >= den {
             // Increment the integer part and rebuild
-            let rounded_int = int_part + 1;
+            let rounded_int = int_part + T::one();
             let mut rounded_result = if negative {
                 "-".to_string()
             } else {
                 String::new()
             };
-            rounded_result.push_str(&int_to_base(rounded_int as u64, radix as u32));
+            rounded_result.push_str(&whole_text(rounded_int));
             return rounded_result;
         }
         return result;
@@ -126,17 +186,16 @@ pub(crate) fn rat_to_base_wide(n: i128, d: i128, radix: u32, digits_mode: BaseDi
     let mut frac_digits = Vec::new();
     let is_auto = matches!(digits_mode, BaseDigits::Auto);
     for _ in 0..limit {
-        num *= radix;
-        let digit = num / den;
-        frac_digits.push(digit as u8);
-        num %= den;
-        if num == 0 && is_auto {
+        let (digit, rest) = (num * base.clone()).div_rem(&den);
+        frac_digits.push(digit.to_u8().unwrap_or(0));
+        num = rest;
+        if num.is_zero() && is_auto {
             break;
         }
     }
     // Round last digit if we have a remainder
     let mut int_carry = false;
-    if num > 0 && !frac_digits.is_empty() && num * 2 >= den {
+    if !num.is_zero() && !frac_digits.is_empty() && num.clone() * two.clone() >= den {
         let mut carry = true;
         for d in frac_digits.iter_mut().rev() {
             if carry {
@@ -155,12 +214,12 @@ pub(crate) fn rat_to_base_wide(n: i128, d: i128, radix: u32, digits_mode: BaseDi
     }
     if int_carry {
         // Rebuild result with incremented integer part
-        let rounded_int = int_part + 1;
+        let rounded_int = int_part + T::one();
         result.clear();
         if negative {
             result.push('-');
         }
-        result.push_str(&int_to_base(rounded_int as u64, radix as u32));
+        result.push_str(&whole_text(rounded_int));
         result.push('.');
         for _ in 0..frac_digits.len() {
             result.push('0');
@@ -225,9 +284,8 @@ pub(crate) fn native_base_with_options(
     }
     // Only a Rational honours the adverb; everything else keeps the plain
     // answer, which is what the ordinary arms already produce.
-    let (n, d, rational) = match target.view() {
-        ValueView::Rat(n, d) | ValueView::FatRat(n, d) => (n, d, true),
-        ValueView::Int(i) => (i, 1, false),
+    let (n, d) = match target.view() {
+        ValueView::Int(i) => (i, 1),
         ValueView::Num(f) if f.is_finite() => {
             let digits = match digits_mode {
                 BaseDigits::Fixed(d) => Some(d),
@@ -235,17 +293,17 @@ pub(crate) fn native_base_with_options(
             };
             return Some(Ok(Value::str(num_to_base(f, radix, digits))));
         }
-        ValueView::Num(f) => {
-            let (n, d) = f64_to_rat(f);
-            (n, d, false)
+        _ => {
+            return Some(rational_to_base(target, radix, digits_mode)?.map(|text| {
+                Value::str(if strip {
+                    strip_trailing_base_zeroes(&text)
+                } else {
+                    text
+                })
+            }));
         }
-        _ => return None,
     };
-    let rendered = rat_to_base(n, d, radix, digits_mode);
-    if !(strip && rational) {
-        return Some(Ok(Value::str(rendered)));
-    }
-    Some(Ok(Value::str(strip_trailing_base_zeroes(&rendered))))
+    Some(Ok(Value::str(rat_to_base(n, d, radix, digits_mode))))
 }
 
 /// Drop the trailing zero digits of a base-rendered fraction, and the radix
@@ -260,20 +318,6 @@ fn strip_trailing_base_zeroes(rendered: &str) -> String {
     } else {
         format!("{}.{}", &rendered[..point], trimmed)
     }
-}
-
-fn int_to_base(mut n: u64, radix: u32) -> String {
-    if n == 0 {
-        return "0".to_string();
-    }
-    let digits = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-    let mut buf = Vec::new();
-    while n > 0 {
-        buf.push(digits[(n % radix as u64) as usize]);
-        n /= radix as u64;
-    }
-    buf.reverse();
-    String::from_utf8(buf).unwrap()
 }
 
 /// `Num.base($radix, $digits)`: the digits of a finite `f64`, the way rakudo's
@@ -374,7 +418,8 @@ fn gcd_u64(mut a: u64, mut b: u64) -> u64 {
 
 /// `Rational.base-repeating`: the digits of `n / d` in `radix` before the
 /// repeating part, and the repeating part. One implementation for `Rat` and
-/// `FatRat` (whose parts may be big integers).
+/// `FatRat` (whose parts may be big integers). The caller has refused a zero
+/// denominator.
 // Cost: O(k * m), k = fraction digits until a remainder repeats (at most `d`),
 // m = the size of the integers.
 pub(crate) fn rat_base_repeating(
@@ -386,16 +431,6 @@ pub(crate) fn rat_base_repeating(
     use num_traits::{Signed, ToPrimitive, Zero};
     use std::collections::HashMap;
 
-    if d.is_zero() {
-        let text = if n.is_positive() {
-            "Inf"
-        } else if n.is_negative() {
-            "-Inf"
-        } else {
-            "NaN"
-        };
-        return (text.to_string(), String::new());
-    }
     // An integral value is its decimal `Str` in any radix, as Rakudo's
     // `~self` for a denominator of 1 (`(10/1).base-repeating(16)` is `10`).
     if d.abs() == BigInt::from(1) {

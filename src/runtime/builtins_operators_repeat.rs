@@ -7,6 +7,21 @@ use num_traits::{Signed, ToPrimitive, Zero};
 use crate::core_ext::LazyListLazyPipeCtorsExt;
 
 impl Interpreter {
+    /// `'a' x 1/0`: `x` takes the `.Int` of its count, which a Rational with a
+    /// zero denominator has none of. (`xx` reads it as `Inf`.)
+    // Cost: O(1).
+    pub(crate) fn refuse_zero_denominator_count(count: &Value) -> Result<(), RuntimeError> {
+        let refused = match count.view() {
+            ValueView::Rat(_, d) | ValueView::FatRat(_, d) => d == 0,
+            ValueView::BigRat(_, d) => d.is_zero(),
+            _ => false,
+        };
+        if refused {
+            return Err(RuntimeError::rational_method_divide_by_zero("Int"));
+        }
+        Ok(())
+    }
+
 
     pub(crate) fn parse_repeat_count(value: &Value) -> Result<Option<i64>, RuntimeError> {
         // The count of `"ab" x $obj.rw-accessor` arrives as the accessor's
@@ -354,11 +369,12 @@ impl Interpreter {
     }
 
     /// Read the Seq `value` that nothing has read yet (`.map`, `.grep`,
-    /// `gather`), for an operator that looks at its elements through pure code:
+    /// `gather`, `Seq.new($iterator)`), for an operator that looks at its elements through pure code:
     /// before it is read, it holds none. A no-op for any other value.
     // Cost: O(1) for any other value, else reads the whole Seq.
     pub(crate) fn read_unread_seq(&mut self, value: &Value) -> Result<(), RuntimeError> {
         self.reify_gather_seq(value)?;
+        self.reify_map_grep_seq(value)?;
         self.reify_map_grep_seq_args(std::slice::from_ref(value))
     }
 
@@ -390,6 +406,7 @@ impl Interpreter {
                     }
                     let rhs = self.undefined_repeat_count("x", &acc, rhs.clone())?;
                     let rhs = self.repeat_count_operand(rhs)?;
+                    crate::runtime::Interpreter::refuse_zero_denominator_count(&rhs)?;
                     let Some(n_raw) = Self::parse_repeat_count(&rhs)? else {
                         // `'a' x Inf` is a Failure, not an exception (a lazy
                         // `Cat` would be needed to repeat without bound).

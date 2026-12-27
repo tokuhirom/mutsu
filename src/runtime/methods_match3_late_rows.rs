@@ -20,8 +20,10 @@ impl Interpreter {
         let ValueView::Seq(items) = target.view() else {
             return None;
         };
-        let seq_id = items.identity();
-        if let Some(iter) = self.types.predictive_seq_iter_for(seq_id) {
+        // An iterator that was read to its end has no elements left to count.
+        if items.unpulled_iterator().is_some()
+            && let Some(iter) = self.types.predictive_seq_iter_for(items.identity())
+        {
             return Some(self.call_method_with_values(iter, "count-only", vec![]));
         }
         Some(Ok(Value::int(items.len() as i64)))

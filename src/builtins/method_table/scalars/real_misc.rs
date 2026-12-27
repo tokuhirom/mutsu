@@ -373,6 +373,9 @@ fn chr(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
                 // `NaN.chr`: the conversion to an `Int` has failed.
                 crate::runtime::Interpreter::unhandled_failure_error(int)?;
             }
+            if let Some(ValueView::BigInt(n)) = int.as_ref().map(Value::view) {
+                return Err(out_of_bounds(n.to_string(), format!("{:X}", &**n)));
+            }
             int.and_then(|v| v.as_int()).unwrap_or_default()
         }
     };

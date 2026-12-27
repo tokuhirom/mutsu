@@ -236,7 +236,7 @@ pub(crate) fn computes_with_elements(method: &str) -> bool {
 // Cost: O(1) unless the name is one of these; else O(e), e = elements (nested
 // ones too for a renderer).
 #[inline]
-pub(crate) fn row_owes_element_fetch(facts: u8, target: &Value) -> bool {
+pub(crate) fn row_owes_element_fetch(facts: u16, target: &Value) -> bool {
     use crate::builtins::method_table::name_fact::{COMPUTES_ELEMENTS, RENDERS_ELEMENTS};
     (facts & RENDERS_ELEMENTS != 0 && Interpreter::holds_nested_proxy(target))
         || (facts & COMPUTES_ELEMENTS != 0

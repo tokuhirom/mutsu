@@ -30,7 +30,15 @@ impl SeqBody {
     }
 
     /// Whether a pure reader may run this unread body to its end: a `.map` /
-    /// `.grep`, or a list method's stage over one (`$seq.map({...}).unique`).
+    /// `.grep`, a list method's stage over one (`$seq.map({...}).unique`), or
+    /// an iterator that does not call itself lazy (`Seq.new($iterator)`).
+    // Cost: O(1), three lock reads.
+    pub fn is_unread_whole(&self) -> bool {
+        self.is_map_grep_or_stage() || (!self.is_lazy() && self.unpulled_iterator().is_some())
+    }
+
+    /// Whether this unread body is a `.map` / `.grep`, or a list method's stage
+    /// over one (`$seq.map({...}).unique`).
     // Cost: O(1), two lock reads.
     pub fn is_map_grep_or_stage(&self) -> bool {
         self.is_map_grep_source()

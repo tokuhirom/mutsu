@@ -272,6 +272,7 @@ impl Interpreter {
                 break;
             };
             let (from, to) = (caps.from, caps.to);
+            search_from = caps.resume_pos();
             let segment = Piece::Range(bytes.byte_of(pos), bytes.byte_of(from));
             let match_obj = want_matches.then(|| self.split_separator_match(caps, text));
             sink.push(
@@ -288,15 +289,7 @@ impl Interpreter {
                 }),
             );
             splits_done += 1;
-            if from == to {
-                // Zero-width match: next segment starts at from,
-                // but search for next match from from+1
-                pos = from;
-                search_from = from + 1;
-            } else {
-                pos = to;
-                search_from = to;
-            }
+            pos = to;
         }
 
         if pos <= n_chars {
@@ -431,8 +424,12 @@ impl Interpreter {
                         }),
                     ));
                     pos = to;
-                    search = SplitCursor { char_pos: to, byte_pos: byte_to };
-                    if to == from {
+                    // Where the match ended, which a `)>` moves `to` before.
+                    let end = caps.as_ref().map_or(to, |caps| caps.cursor_pos());
+                    let past: usize = chars[to..end].iter().map(|c| c.len_utf8()).sum();
+                    search = SplitCursor { char_pos: end, byte_pos: byte_to + past };
+                    let empty = caps.as_ref().map_or(to == from, |caps| end == caps.cursor_from());
+                    if empty {
                         let here = grapheme_index.grapheme_at(text, byte_to);
                         let after = grapheme_index.byte_at(text, here + 1);
                         search = SplitCursor {

@@ -18,6 +18,7 @@
 //! difference.
 
 use super::*;
+use crate::core_ext::RegexCapturesRegexSpanFinishExt;
 use crate::value::Value;
 
 impl Interpreter {
@@ -134,7 +135,7 @@ impl Interpreter {
             self,
             regex_find_first_from_with_all_captures_in_value(pattern, &target, pos)
         ) {
-            pos = if end > start { end } else { start + 1 };
+            pos = spans.resume_pos();
             matches.push((start, end, caps, spans));
             // A non-global `.subst` replaces only the first match, so scanning
             // on is pure waste -- and not harmless: a `{ ... }` block in the
