@@ -35,6 +35,36 @@ pub(super) fn bracketed_assign_base(input: &str, loose: bool) -> Option<usize> {
     Some(end + 1)
 }
 
+/// `r` at the `=` of the assignment it starts with under metaoperators that
+/// change nothing (`$x S= 2`, `$x RR= 2`); any other text as it is.
+// Cost: O(1), plus O(s) for `s` enclosing parser scopes at such a spelling.
+pub fn plain_assign_at(r: &str) -> &str {
+    let Some(inner) = r.strip_prefix("RR").or_else(|| r.strip_prefix('S')) else {
+        return r;
+    };
+    let at = plain_assign_at(inner);
+    let own_word = &r[..r.len() - at.len()];
+    if assign_sign_len(at).is_some()
+        && !crate::parser::stmt::simple::is_user_defined_infix(own_word)
+    {
+        at
+    } else {
+        r
+    }
+}
+
+/// What follows an `=` that assigns to one item, whatever its target: under a
+/// metaoperator that changes nothing (`@a S= 1, 2`) or in brackets
+/// (`@a [=] 1, 2`). `None` for a plain `=`.
+// Cost: that of `plain_assign_at`.
+pub fn after_item_assign(r: &str) -> Option<&str> {
+    if let Some(after) = r.strip_prefix("[=]") {
+        return Some(after);
+    }
+    let at = plain_assign_at(r);
+    (at.len() != r.len()).then(|| &at[1..])
+}
+
 /// `XR-=` at the start of `input`: `X` or `Z`, the operator under it with its
 /// `R`s and its `=` (`R-=`), and the length of the whole.
 // Cost: O(n), n = length of the operator.

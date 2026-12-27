@@ -103,6 +103,16 @@ fn mark_expr_after_plant(expr: &mut Expr) {
             mark_expr(left);
             mark_value_leaf(right);
         }
+        // Under `S` every operand primes: `1 S.. *`, `1 Sxx *`.
+        Expr::Binary {
+            left,
+            right,
+            form: crate::ast::BinaryForm::Sequential,
+            ..
+        } => {
+            mark_expr(left);
+            mark_expr(right);
+        }
         Expr::Binary {
             left, op, right, ..
         } => match op {

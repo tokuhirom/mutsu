@@ -1491,6 +1491,7 @@ impl Compiler {
                 }
             }
         }
+        self.box_copied_params(param_def.iter().chain(params_def), &loop_body);
         // The bind statements declare the parameters untyped (their type
         // travels in `ForLoopSpec`), which drops each name's `local_types`
         // entry (#21120); the body still reads a typed parameter as typed.

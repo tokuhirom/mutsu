@@ -30,6 +30,7 @@ use crate::ast_visit::{
     NameKind, Visit, walk_call_arg, walk_expr, walk_param, walk_regex_node, walk_regex_tree,
     walk_stmt, walk_stmts,
 };
+use crate::ast_visit::require_targets::is_prefix_try_body;
 use crate::regex_tree::{RegexExtension, RegexNode};
 use crate::symbol::Symbol;
 use std::collections::{HashMap, HashSet};
@@ -889,6 +890,13 @@ impl<'ast> Visit<'ast> for Scan<'_> {
         {
             walk_regex_tree(self, tree);
         }
+        // Nor does `try STMT`: `try my \x = 5` declares `x` where it stands.
+        if let Expr::Try { body, catch: None } = expr
+            && is_prefix_try_body(body)
+        {
+            walk_stmts(self, body);
+            return;
+        }
         // A phaser written without a block opens no scope.
         if let Expr::PhaserExpr { body, .. } = expr
             && matches!(body.as_slice(), [Stmt::Expr(_)])
@@ -1001,10 +1009,10 @@ impl<'ast> Visit<'ast> for Scan<'_> {
             NameKind::BlockParam => {
                 self.block_params.insert(bare_name(name).to_string());
             }
-            NameKind::Decl
-            // A label (`L: for ...`) is a term in its scope (`last L`,
-            // `:label(L)`).
-            | NameKind::Label => self.declare(name),
+            // A loop's label is a term too, but the parser has made the uses
+            // in its scope the label itself: a word left of that name is
+            // another scope's (`{ L: for 1 { } }; say L`).
+            NameKind::Decl => self.declare(name),
             _ => {}
         }
     }

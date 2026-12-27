@@ -3072,6 +3072,10 @@ pub enum Stmt {
         /// The `our`-scoped sigilless `constant`s the declaration's body
         /// declares, as spelled: a bare word here means the package's.
         constants: Vec<String>,
+        /// The plain `sub`s and `proto`s the declaration's body declares, which
+        /// hide the imported routines of their names in `body`.
+        #[serde(default)]
+        routines: Vec<Symbol>,
         /// Which declaration the body belongs to, so the package name is
         /// qualified the way that declaration's own registration qualifies it.
         decl: PackageRuntimeDecl,
@@ -4327,6 +4331,7 @@ pub(crate) mod element_writes;
 mod enter_state;
 pub mod first_tail;
 pub mod flip_flop;
+pub mod hash_type_arguments;
 pub mod immediate_call;
 pub mod inline_subset_term;
 pub mod keyed_hash;
@@ -5000,6 +5005,9 @@ pub struct PackageMarks {
     /// when the name is a trait instead (`is foo`) it is dispatched as written
     /// (#11349).
     pub parent_spellings: Vec<(String, String)>,
+    /// The representation a role's `is repr<...>` names, which its puns have.
+    #[serde(default)]
+    pub role_repr: Option<String>,
 }
 
 #[cfg(test)]

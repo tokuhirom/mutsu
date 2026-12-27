@@ -326,11 +326,7 @@ impl CompileError {
         } else {
             (
                 "X::Placeholder::Block",
-                format!(
-                    "Placeholder variable '{}' may not be used here because the \
-                     surrounding block does not take a signature.",
-                    placeholder
-                ),
+                crate::ast::stray_placeholders::signatureless_block_message(placeholder),
             )
         };
         let mut attrs = ErrAttrs::new();

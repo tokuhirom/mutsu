@@ -4156,9 +4156,13 @@ impl Interpreter {
                     })
                     .collect::<Vec<_>>()
                     .join(",");
-                let spelled = format!("{}[{}]", name, args);
-                self.types.register_written_parameterized_subclass(&spelled);
-                Value::package(Symbol::intern(&spelled))
+                if args.is_empty() && name == crate::sym!("Hash") {
+                    target.clone()
+                } else {
+                    let spelled = format!("{}[{}]", name, args);
+                    self.types.register_written_parameterized_subclass(&spelled);
+                    Value::package(Symbol::intern(&spelled))
+                }
             }
             // Pair subscript: $pair<key> returns value if key matches, Nil otherwise
             (ValueView::Pair(key, value), ValueView::Str(idx)) => {

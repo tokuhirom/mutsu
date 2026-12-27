@@ -602,7 +602,14 @@ pub(crate) struct Registry {
     /// Roles whose declaration is running a method's `trait_mod:<is>` right
     /// now. The role is not in `roles` yet, so `.HOW` on its `Package` would
     /// fall through to `ClassHOW`; rakudo reports `ParametricRoleHOW`.
-    pub(crate) roles_in_trait_dispatch: Vec<String>,
+    /// The definition is the role as far as its body has been read: a trait
+    /// that lists the role's methods sees the ones declared before its own.
+    pub(crate) roles_in_trait_dispatch: Vec<(String, std::sync::Arc<super::decl_types::RoleDef>)>,
+    /// Methods of a class whose traits are running, by class, name and place
+    /// among the candidates. Such a method is in its class already, but a
+    /// trait that lists the class's methods must not see it
+    /// (`Interpreter::without_method_in_traits`).
+    pub(crate) methods_in_trait_dispatch: Vec<(Symbol, Symbol, usize)>,
     /// Type name -> the NATIVE `Metamodel::*HOW` metaclass that type
     /// reports from `.HOW`. Populated when a type is minted at runtime through
     /// `Metamodel::<X>HOW.new_type(...)`: the metaclass the call was made on is
@@ -1871,6 +1878,23 @@ impl Registry {
             return Some(class_def.mro.clone());
         }
         None
+    }
+
+    /// Record the representation the role declaration `role_id` of `name`
+    /// names with `is repr`.
+    // Cost: O(c), c = candidates of the role.
+    pub(crate) fn set_role_repr(&mut self, name: &str, role_id: u64, repr: &str) {
+        if let Some(role) = self.roles.get_mut(name).filter(|r| r.role_id == role_id) {
+            role.repr = Some(repr.to_string());
+        }
+        let Some(candidates) = self.role_candidates.get_mut(name) else {
+            return;
+        };
+        for candidate in candidates.iter_mut() {
+            if candidate.role_def.role_id == role_id {
+                candidate.role_def.repr = Some(repr.to_string());
+            }
+        }
     }
 
     /// The MRO of an unregistered role name that has class parents (`role R is

@@ -53,15 +53,15 @@ impl Interpreter {
         };
         // The chunk is the WhateverCode's body, so its value IS the
         // verdict. Answer with a Bool, which every caller's smartmatch
-        // passes through unchanged. A throw inside the body rejects the
-        // value, as smartmatching against the closure did (rakudo agrees:
-        // `sub f($x where * < 100) { }; f("abc")` is a binding failure,
-        // not X::Str::Numeric).
-        Ok(if value.is_ok_and(|v| self.eval_truthy(&v)) {
-            Value::TRUE
-        } else {
-            Value::FALSE
-        })
+        // passes through unchanged. A comparison that answers a Failure
+        // rejects the value (`where * < 100` with `"abc"`); an exception the
+        // body throws leaves the call, as one from a block does. A control
+        // signal is a non-match.
+        match value.and_then(|v| self.eval_truthy_result(&v)) {
+            Ok(holds) => Ok(Value::truth(holds)),
+            Err(e) if e.control.is_some() => Ok(Value::FALSE),
+            Err(e) => Err(e),
+        }
     }
 
     /// The value of `pd`'s default expression `default_expr` (which is

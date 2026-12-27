@@ -1946,8 +1946,9 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         return Err(PError::expected("expression"));
     }
 
-    // Labeled loop in expression context, e.g. `MEOW: for ^10 { ... }`
-    if is_loop_label_name(&name) {
+    // Labeled loop in expression context, e.g. `MEOW: for ^10 { ... }`. A
+    // declared type is the invocant of a call there: `f(A: 1, 2)`.
+    if is_loop_label_name(&name) && !crate::parser::stmt::simple::is_user_declared_type(&name) {
         let (r_ws, _) = ws(rest)?;
         if r_ws.starts_with(':')
             && let Ok((r, stmt)) = crate::parser::stmt::labeled_loop_stmt_pub(input)
@@ -3370,7 +3371,8 @@ fn start_block_placeholder_error(placeholder: &str) -> PError {
     // rebuilds the error keeps the class (see
     // `placeholder_overrides_signature_error`).
     let message = format!(
-        "X::Placeholder::Block: Placeholder variable '{placeholder}' may not be used here because the surrounding block does not take a signature."
+        "X::Placeholder::Block: {}",
+        crate::ast::stray_placeholders::signatureless_block_message(placeholder)
     );
     PError::fatal_with_exception(message, Box::new(exception))
 }

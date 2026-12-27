@@ -170,12 +170,20 @@ fn judgeable_proto(stmt: &Stmt) -> Option<(Declared<'_>, bool)> {
 impl Interpreter {
     /// Whether `args` can never bind to a proto with the parameters `params`.
     // Cost: as `only_refutes`.
-    pub(crate) fn proto_refutes(
+    pub(super) fn proto_refutes(
         &mut self,
         params: &[ParamDef],
         args: &[Value],
-        user_types: &std::collections::HashSet<String>,
+        user_types: &super::args::UnitTypes<'_>,
     ) -> bool {
         self.only_refutes(params, args, user_types)
+    }
+
+    /// [`Self::proto_refutes`] by the core types alone, for a call judged as it
+    /// runs.
+    // Cost: as `only_refutes`.
+    pub(crate) fn proto_refutes_literals(&mut self, params: &[ParamDef], args: &[Value]) -> bool {
+        let declared = std::collections::HashSet::new();
+        self.only_refutes(params, args, &super::args::UnitTypes::none_judged(&declared))
     }
 }

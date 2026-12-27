@@ -8,14 +8,13 @@ use crate::token_kind::TokenKind;
 /// The parameter of the generated block; no source can spell it.
 const TARGET: &str = "__mutsu_undefined";
 
-/// The call of a block that empties an Array or Hash and gives any other
-/// container its default back.
-// Cost: O(s), s = size of `operand` (cloned).
-pub(super) fn undefine_call(operand: &Expr) -> Expr {
-    let target = || Box::new(Expr::BareWord(TARGET.to_string()));
+/// Empties the Array or Hash that `target`, a read of the variable `name`,
+/// holds, and gives any other container its default back.
+// Cost: O(s), s = size of `target` (cloned).
+pub(super) fn undefine_variable(target: &Expr, name: &str) -> Expr {
     let is_a = |ty: &str| {
         Box::new(Expr::Binary {
-            left: target(),
+            left: Box::new(target.clone()),
             op: TokenKind::SmartMatch,
             right: Box::new(Expr::BareWord(ty.to_string())),
             form: BinaryForm::Infix,
@@ -23,12 +22,12 @@ pub(super) fn undefine_call(operand: &Expr) -> Expr {
     };
     let assign = |value: Literal| {
         Box::new(Expr::AssignExpr {
-            name: crate::term_names::term_key(TARGET),
+            name: name.to_string(),
             expr: Box::new(Expr::Literal(value)),
             is_bind: false,
         })
     };
-    let body = Expr::Ternary {
+    Expr::Ternary {
         cond: Box::new(Expr::Binary {
             left: is_a("Array"),
             op: TokenKind::OrOr,
@@ -37,7 +36,16 @@ pub(super) fn undefine_call(operand: &Expr) -> Expr {
         }),
         then_expr: assign(Literal::empty_slip()),
         else_expr: assign(Literal::NIL),
-    };
+    }
+}
+
+/// The call of a block that undefines what `operand` answers.
+// Cost: O(s), s = size of `operand` (cloned).
+pub(super) fn undefine_call(operand: &Expr) -> Expr {
+    let body = undefine_variable(
+        &Expr::BareWord(TARGET.to_string()),
+        &crate::term_names::term_key(TARGET),
+    );
     let mut param = ParamDef::blank(TARGET.to_string());
     param.sigilless = true;
     param.block_param = true;

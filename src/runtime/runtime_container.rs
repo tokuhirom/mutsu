@@ -1,4 +1,5 @@
 use super::*;
+use crate::ast::hash_type_arguments::HashTypeArguments;
 
 impl Interpreter {
     /// Autovivify a typed array element when a mutating array method (push/append/
@@ -834,22 +835,34 @@ fn same_declared_type(
     value_type: Option<&str>,
     key_type: Option<&str>,
 ) -> bool {
+    // Whether `spelled` is the declared type the element types alone give.
+    let names_type_of = |spelled: &str| {
+        let of = |class: &str| {
+            spelled
+                .strip_prefix(class)
+                .and_then(|rest| rest.strip_prefix('['))
+                .and_then(|rest| rest.strip_suffix(']'))
+        };
+        match key_type {
+            Some(key) => of("Hash") == Some(&format!("{},{key}", value_type.unwrap_or("Any"))),
+            None => value_type.is_some_and(|ty| [of("Array"), of("Hash")].contains(&Some(ty))),
+        }
+    };
     match (existing, new) {
         (a, b) if a == b => true,
-        (None, Some(spelled)) | (Some(spelled), None) => {
-            let of = |class: &str| {
-                spelled
-                    .strip_prefix(class)
-                    .and_then(|rest| rest.strip_prefix('['))
-                    .and_then(|rest| rest.strip_suffix(']'))
-            };
-            match key_type {
-                Some(key) => of("Hash") == Some(&format!("{},{key}", value_type.unwrap_or("Any"))),
-                None => {
-                    value_type.is_some_and(|ty| [of("Array"), of("Hash")].contains(&Some(ty)))
-                }
-            }
-        }
+        (Some(spelled), None) if names_type_of(spelled) => true,
+        // The default type a hash was made with stays its own under a
+        // constraint that names none.
+        (Some(spelled), new) => HashTypeArguments::of_type(spelled).is_some_and(|args| {
+            let names_none = new.is_none_or(|new| {
+                HashTypeArguments::of_type(new).is_some_and(|new| new.default.is_none())
+            });
+            names_none
+                && (args.default.is_some() || (new.is_none() && key_type.is_some()))
+                && args.value == value_type.unwrap_or("Any")
+                && args.key == key_type
+        }),
+        (None, Some(spelled)) => names_type_of(spelled),
         _ => false,
     }
 }

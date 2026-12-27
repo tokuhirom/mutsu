@@ -27,13 +27,26 @@ pub fn make_chain_cmp(left: Expr, op: TokenKind, right: Expr, negated: bool) -> 
 /// - A left operand with a `*` in it primes on its own (`*.abs ~~ Code`), and
 ///   with `!~~` primes the whole match.
 /// - A bare `*` on either side primes the match. `(*)` is a Whatever value.
-/// - Any other right operand with a `*` is a matcher of its own.
+/// - Any other right operand with a `*` is a matcher of its own, except under
+///   the `S` metaoperator, whose operands all prime the match.
 // Cost: O(n), n = nodes of the operands.
 pub(super) fn prime_smartmatch(
     mut left: Expr,
     op: ComparisonOp,
     right: Expr,
+    form: crate::ast::BinaryForm,
 ) -> Result<Expr, Box<(Expr, Expr)>> {
+    // Under the `S` metaoperator either operand primes the whole match.
+    if form == crate::ast::BinaryForm::Sequential
+        && (contains_whatever(&left) || contains_whatever(&right))
+    {
+        return Ok(Expr::curry(Expr::Binary {
+            left: Box::new(left),
+            op: op.token_kind(),
+            right: Box::new(right),
+            form,
+        }));
+    }
     let right = wrap_smartmatch_rhs(right);
     let mut primed = matches!(left, Expr::Whatever) || matches!(right, Expr::Whatever);
     if crate::parser::expr::should_wrap_whatevercode(&left) {
@@ -57,7 +70,7 @@ pub(super) fn prime_smartmatch(
 /// The match of a bracketed `[~~]` or `[!~~]`, primed as the bare operator is.
 // Cost: O(n), n = nodes of the operands.
 pub(super) fn smartmatch(left: Expr, op: ComparisonOp, right: Expr) -> Expr {
-    prime_smartmatch(left, op, right)
+    prime_smartmatch(left, op, right, crate::ast::BinaryForm::Infix)
         .unwrap_or_else(|operands| make_chain_cmp(operands.0, op.token_kind(), operands.1, false))
 }
 
@@ -244,6 +257,13 @@ fn parse_comparison_op_plain(r: &str) -> Option<(ComparisonOp, usize)> {
 pub(in crate::parser::expr) fn parse_negated_meta_comparison_op(
     r: &str,
 ) -> Option<(ComparisonOp, usize)> {
+    // `1 S!eq 2`: the sequential metaoperator over the negation.
+    if r.starts_with('S') {
+        return crate::parser::expr::operators::sequential_meta(
+            r,
+            parse_negated_meta_comparison_op,
+        );
+    }
     let inner = r.strip_prefix('!')?;
     let (op, len) = parse_comparison_op(inner)?;
     // Operators that already have their own !-prefixed spelling are not meta-negated forms.

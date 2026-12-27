@@ -175,7 +175,7 @@ impl VisitMut for Replacer<'_> {
                 left,
                 op: TokenKind::SmartMatch | TokenKind::BangTilde,
                 right,
-                ..
+                form: BinaryForm::Infix,
             } => {
                 self.visit_expr_mut(left);
                 if is_whatever(right) {
@@ -201,6 +201,11 @@ impl VisitMut for Replacer<'_> {
                     }
                 }
             }
+            // Under `S` every operand of the infix primes: `1 Sxx *`.
+            Expr::Binary {
+                form: BinaryForm::Sequential,
+                ..
+            } => walk_expr_mut(self, e),
             Expr::Binary {
                 left, op, right, ..
             } if super::build::is_repeated_value(op, left) => self.visit_expr_mut(right),

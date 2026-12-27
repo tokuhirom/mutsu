@@ -491,12 +491,27 @@ impl Interpreter {
     /// candidates that redispatch can actually reach (at or below the
     /// proto's owner), not an ancestor's candidates beyond it. Ordinary
     /// (non-proto) dispatch passes `None`.
+    // Cost: O(m), m = candidates across the class's MRO.
     pub(crate) fn format_method_candidate_signatures(
         &self,
         receiver_class_name: &str,
         method_name: &str,
         boundary_owner: Option<Symbol>,
     ) -> Vec<String> {
+        self.listed_method_candidates(receiver_class_name, method_name, boundary_owner)
+            .into_iter()
+            .map(|(signature, _)| signature)
+            .collect()
+    }
+
+    /// [`Self::format_method_candidate_signatures`], each with its candidate.
+    // Cost: O(m), m = candidates across the class's MRO.
+    pub(crate) fn listed_method_candidates(
+        &self,
+        receiver_class_name: &str,
+        method_name: &str,
+        boundary_owner: Option<Symbol>,
+    ) -> Vec<(String, MethodDef)> {
         let mro = self.types.mro_readonly(receiver_class_name);
         let truncate_at =
             boundary_owner.and_then(|owner| mro.iter().position(|cn| Symbol::intern(cn) == owner));
@@ -506,7 +521,7 @@ impl Interpreter {
         };
         // Rakudo lists the candidates of the ancestors first, each under its own
         // class, up to the nearest one whose method is no `multi`.
-        let mut by_class: Vec<Vec<String>> = Vec::new();
+        let mut by_class: Vec<Vec<(String, MethodDef)>> = Vec::new();
         for cn in mro {
             let is_ancestor = cn.as_str() != receiver_class_name;
             let registry = self.types.registry();
@@ -525,7 +540,7 @@ impl Interpreter {
                 own.into_iter()
                     .chain(composed)
                     .filter(|def| !(def.is_private || (def.is_my && is_ancestor)))
-                    .map(|def| format_method_def_signature(def, cn, Some(self)))
+                    .map(|def| (format_method_def_signature(def, cn, Some(self)), def.clone()))
                     .collect(),
             );
         }

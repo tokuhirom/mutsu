@@ -769,6 +769,25 @@ impl Compiler {
                         None => self.code.add_constant(Value::str(name.clone())),
                     };
                     self.emit_bare_word_over_scalar(name_idx);
+                } else if !crate::compile_shared::is_builtin_type(name)
+                    && self
+                        .local_map
+                        .contains_key(crate::symbol::amp_sym(Symbol::intern(name)).as_str())
+                {
+                    // The `&name` of a block that has ended (a visible one was
+                    // called above): the word is undeclared unless it names
+                    // something else (`{ my &f = {1} }; enum E <f>; f`).
+                    let routine = Symbol::intern(name);
+                    if self.lexical_import_chain_idx(routine).is_some() {
+                        self.compile_expr(&Expr::Call {
+                            name: routine,
+                            args: Vec::new(),
+                            listop: true,
+                        });
+                    } else {
+                        let name_idx = self.code.add_constant(Value::str(name.clone()));
+                        self.emit_bare_word_over_scalar(name_idx);
+                    }
                 } else if !self.closed_code_vars.is_empty()
                     && !crate::compile_shared::is_builtin_type(name)
                     && self
@@ -1175,6 +1194,23 @@ impl Compiler {
                     listop: *listop,
                 });
             }
+            // `slip($a, $b)` is the Slip of the List `($a, $b)`, which holds
+            // the variables' containers.
+            Expr::Call { name, args, listop }
+                if *name == crate::sym!("slip")
+                    && args.len() > 1
+                    && !self.routine_name_taken(*name, "slip")
+                    && !args.iter().any(|arg| {
+                        super::deferred_slip::slip_operand(arg).is_none()
+                            && Self::is_named_arg_expr(arg)
+                    }) =>
+            {
+                self.compile_expr(&Expr::Call {
+                    name: *name,
+                    args: vec![Expr::ArrayLiteral(args.clone())],
+                    listop: *listop,
+                });
+            }
             Expr::Call { .. } if super::list_item_cells::kept_slice(expr).is_some() => {
                 if let Some(slice) = super::list_item_cells::kept_slice(expr) {
                     self.compile_expr(slice);
@@ -1311,6 +1347,7 @@ impl Compiler {
             // existing typed aggregate constructor path.
             Expr::CallOn { target, args }
                 if Self::is_parameterized_aggregate_type_expr(target)
+                    && !args.iter().all(Self::is_callsite_line_marker)
                     && !self.sole_arg_names_a_type(args) =>
             {
                 self.compile_expr(&Expr::MethodCall {
