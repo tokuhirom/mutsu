@@ -3,7 +3,7 @@ use Test;
 # The value of an `EVAL` is the value of its own text: code that ends in a loop
 # has none, and a `when` of the text leaves the text, not the block around it.
 
-plan 23;
+plan 28;
 
 for 8 {
     is-deeply EVAL('for 1 { }'), Nil, 'a `for` at the end';
@@ -74,4 +74,19 @@ is worries('when 8 { 1; 2 }; 5').elems, 1, '... what is before it is';
     $_ = 'ab';
     nok $_ ~~ / a <?{ $x = 0 }> /, 'an assertion takes the value it assigns: false';
     ok $_ ~~ / a <?{ $x = 1 }> /, '... and true';
+}
+
+{
+    my $t = '';
+    sub in-order(:$a where { $t ~= 'a' }, :$b where { $t ~= 'b' }) { $t }
+    is in-order(b => 1, a => 2), 'ab', 'a `where` that ends in an assignment';
+    my @seen;
+    sub collects($x where { @seen = $x, 1 }) { @seen.elems }
+    is collects(5), 2, '... to an array';
+    my $n;
+    sub refused($x where { $n = 0 }) { 1 }
+    dies-ok { refused(5) }, '... goes by the assigned value';
+    is $n, 0, '... which is stored';
+    subset Never of Int where { $n = 0 };
+    nok 5 ~~ Never, '... and so does a subset';
 }
