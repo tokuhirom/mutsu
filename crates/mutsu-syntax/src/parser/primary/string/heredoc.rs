@@ -194,6 +194,7 @@ pub fn parse_to_heredoc_with_flags<'a>(
                 .ok()
                 .map(Box::new);
             note_heredoc_body(&content);
+            crate::parser::heredoc_hoist::note_body(closes_blocks, body.as_deref());
             Expr::HeredocInterpolation(content, closes_blocks, body)
         } else if flags.has_interpolation() || flags.words || flags.backslash {
             // Use flags-based processing for heredoc with adverbs

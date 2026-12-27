@@ -55,7 +55,8 @@ impl UnitPasses {
 
     /// Run the passes on each of the unit's top-level statements, in order.
     // Cost: O(n·d), n = size of the unit, d = its lexical scope depth.
-    pub(super) fn commit_all(&mut self, stmts: &mut [Stmt]) {
+    pub(super) fn commit_all(&mut self, stmts: &mut Vec<Stmt>) {
+        super::heredoc_hoist::hoist(stmts);
         // An `EVAL` unit's value statement is known up front: its mainline
         // sink walk would only build warnings to drop (#22586).
         let tail = self

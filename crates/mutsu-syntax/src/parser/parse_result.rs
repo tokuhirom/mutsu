@@ -245,6 +245,26 @@ impl PError {
         self
     }
 
+    /// Whether this error is a diagnosis (`X::Syntax::Missing: ...`), not a
+    /// description of what could have followed.
+    // Cost: O(1).
+    pub fn names_exception(&self) -> bool {
+        self.messages
+            .first()
+            .is_some_and(|message| message.starts_with("X::") || message.starts_with("Confused."))
+    }
+
+    /// This error as the diagnosis, where no other reading can succeed.
+    // Cost: O(n), n = length of the message.
+    pub fn hardened(mut self) -> Self {
+        if !self.is_fatal() {
+            let first = self.messages.first().map_or("", |message| &**message);
+            let message = format!("{FATAL_PREFIX}{first}");
+            self.messages = super::expected_list::Expected::one(message.into());
+        }
+        self
+    }
+
     /// This error at `input`, the unconsumed rest there, unless it already has a
     /// position. A soft error is left as it is.
     // Cost: O(1).
