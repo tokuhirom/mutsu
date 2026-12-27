@@ -127,7 +127,7 @@ pub(super) const ROWS: &[MethodRow] = &[
     row!("RakuAST::VarDeclaration::Signature", "signature"),
     row!("RakuAST::VarDeclaration::Signature", "traits"),
     row!("RakuAST::VarDeclaration::Signature", "type"),
-    row!("RakuAST::VarDeclaration::Simple", "compile-time-value"),
+    interp_row!("RakuAST::VarDeclaration::Simple", "compile-time-value", compiled_value),
     row!("RakuAST::VarDeclaration::Simple", "container-type"),
     row!("RakuAST::VarDeclaration::Simple", "default-scope"),
     row!("RakuAST::VarDeclaration::Simple", "desigilname"),
