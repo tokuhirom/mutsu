@@ -25,6 +25,17 @@ pub(crate) fn global_exit_requested() -> Option<i64> {
 /// report of an uncaught one is the message alone.
 pub(crate) const WITHOUT_BACKTRACE_ROLE: &str = "X::AdHoc::without-backtrace";
 
+/// `args`, each read out of the container a call may have answered it in
+/// (`die f($x)`).
+// Cost: O(n), n = arguments; copies only when one is a container.
+fn read_containers(args: &[Value]) -> std::borrow::Cow<'_, [Value]> {
+    if args.iter().any(Value::is_container_ref) {
+        args.iter().map(Value::deref_container).collect()
+    } else {
+        args.into()
+    }
+}
+
 impl Interpreter {
     /// The payload of `die LIST` with ONE list argument (`die <x y>`,
     /// `die @a`, `die (1, 2)`): an `X::AdHoc` whose payload is the list and
@@ -56,6 +67,7 @@ impl Interpreter {
     }
 
     pub(super) fn builtin_die(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
+        let args = &read_containers(args)[..];
         // Of the named arguments, `:without-backtrace` alone gets this far
         // (`core_named_refusal`).
         let without_backtrace = args
@@ -133,6 +145,7 @@ impl Interpreter {
     }
 
     pub(super) fn builtin_fail_signal(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
+        let args = &read_containers(args)[..];
         // `fail "a", "b"`: one exception with the text of them all.
         if args.len() > 1 {
             let exception = self.dispatch_adhoc_from_slurpy(args)?;
@@ -408,6 +421,7 @@ impl Interpreter {
 
 
     pub(super) fn builtin_warn(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
+        let args = &read_containers(args)[..];
         let mut message = String::new();
         // The messages are a slurpy: a list among them is its elements.
         let spread;

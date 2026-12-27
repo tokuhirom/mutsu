@@ -15,7 +15,8 @@ use super::meta_bracket::{
     BracketInfix, block_newline_terminates, op_str_to_token_kind, parse_bracket_infix_op,
     parse_meta_op,
 };
-use super::reverse_assoc::{ReverseLevel, Shifted, reversed_infix};
+use super::reverse_assoc::{ReverseLevel, Shifted, declared_after, reversed_infix};
+use crate::parser::expr::precedence::with_declared_between;
 
 /// Try to parse a custom infix word operator at a given precedence range.
 /// Returns Some(remaining_input) if a custom infix was parsed, None otherwise.
@@ -133,9 +134,21 @@ pub(super) fn try_bracket_op_at_level(
     None
 }
 
+/// The operand of `+`: a product, and the infixes declared between the two.
+// Cost: O(n), n = length of the expression.
+fn additive_operand(input: &str) -> PResult<'_, Expr> {
+    use crate::parser::stmt::simple::{PREC_ADDITIVE, PREC_MULTIPLICATIVE};
+    with_declared_between(
+        input,
+        PREC_ADDITIVE,
+        PREC_MULTIPLICATIVE,
+        &multiplicative_expr,
+    )
+}
+
 /// Addition/subtraction: + -
 pub fn additive_expr(input: &str) -> PResult<'_, Expr> {
-    let (mut rest, mut left) = multiplicative_expr(input)?;
+    let (mut rest, mut left) = additive_operand(input)?;
     // Whether `left` is an application this loop built (#18907).
     let mut built_here = false;
     let mut shifted = Shifted::default();
@@ -173,7 +186,7 @@ pub fn additive_expr(input: &str) -> PResult<'_, Expr> {
             if user_symbol_wins(r, ulen, builtin_len) && is_additive_level {
                 let r2 = &r[ulen..];
                 let (r2, _) = ws(r2)?;
-                let (r2, right) = multiplicative_expr(r2).map_err(|err| {
+                let (r2, right) = additive_operand(r2).map_err(|err| {
                     enrich_expected_error(err, "expected expression after infix operator", r2.len())
                 })?;
                 left = Expr::InfixFunc {
@@ -197,7 +210,7 @@ pub fn additive_expr(input: &str) -> PResult<'_, Expr> {
             let form = crate::parser::expr::operators::sequential_form(r);
             let r = &r[len..];
             let (r, _) = ws(r)?;
-            let (r, right) = multiplicative_expr(r).map_err(|err| {
+            let (r, right) = additive_operand(r).map_err(|err| {
                 enrich_expected_error(err, "expected expression after additive operator", r.len())
             })?;
             left = Expr::Binary {
@@ -207,6 +220,17 @@ pub fn additive_expr(input: &str) -> PResult<'_, Expr> {
                 form,
             };
             rest = r;
+            continue;
+        }
+        if let Some(new_rest) = declared_after(
+            r,
+            &mut left,
+            built_here_before,
+            &mut shifted,
+            ReverseLevel::Additive,
+            &additive_operand,
+        )? {
+            rest = new_rest;
             continue;
         }
         // Custom infix ops at additive level: `is equiv(&infix:<+>)` and — the
@@ -229,7 +253,7 @@ pub fn additive_expr(input: &str) -> PResult<'_, Expr> {
                     &mut left,
                     PREC_ADDITIVE - 1,
                     PREC_ADDITIVE,
-                    &multiplicative_expr,
+                    &additive_operand,
                 )?
             {
                 rest = new_rest;
@@ -253,14 +277,12 @@ pub fn additive_expr(input: &str) -> PResult<'_, Expr> {
             built_here_before,
             &mut shifted,
             ReverseLevel::Additive,
-            &multiplicative_expr,
+            &additive_operand,
         )? {
             rest = new_rest;
             continue;
         }
-        if let Some(new_rest) =
-            super::infix_term::call_infix_run(r, &mut left, multiplicative_expr)?
-        {
+        if let Some(new_rest) = super::infix_term::call_infix_run(r, &mut left, additive_operand)? {
             rest = new_rest;
             continue;
         }
@@ -268,7 +290,7 @@ pub fn additive_expr(input: &str) -> PResult<'_, Expr> {
         if let Some((meta, op, len)) = try_bracket_op_at_level(r, &OpPrecedence::Additive) {
             let r = &r[len..];
             let (r, _) = ws(r)?;
-            let (r, right) = multiplicative_expr(r).map_err(|err| {
+            let (r, right) = additive_operand(r).map_err(|err| {
                 enrich_expected_error(
                     err,
                     "expected expression after bracket additive operator",
@@ -338,27 +360,12 @@ fn prefix_expr_with_ws_dot(input: &str) -> PResult<'_, Expr> {
 // Cost: O(n), n = length of the operand.
 fn multiplicative_operand(input: &str) -> PResult<'_, Expr> {
     use crate::parser::stmt::simple::{PREC_MULTIPLICATIVE, PREC_TIGHTER_THAN_MULTIPLICATIVE};
-    let (mut rest, mut left) = prefix_expr_with_ws_dot(input)?;
-    loop {
-        let (r, _) = ws(rest)?;
-        if crate::parser::expr::no_tight_infix_at(r)
-            || block_newline_terminates(input, rest, r, &left)
-        {
-            break;
-        }
-        let Some(new_rest) = try_custom_infix_at_level(
-            r,
-            &mut left,
-            PREC_MULTIPLICATIVE,
-            PREC_TIGHTER_THAN_MULTIPLICATIVE,
-            prefix_expr_with_ws_dot,
-        )?
-        else {
-            break;
-        };
-        rest = new_rest;
-    }
-    Ok((rest, left))
+    with_declared_between(
+        input,
+        PREC_MULTIPLICATIVE,
+        PREC_TIGHTER_THAN_MULTIPLICATIVE,
+        &prefix_expr_with_ws_dot,
+    )
 }
 
 /// Multiplication/division: * / % div mod gcd lcm
@@ -470,20 +477,27 @@ pub fn multiplicative_expr(input: &str) -> PResult<'_, Expr> {
             rest = r2;
             continue;
         }
-        // Custom infix ops at multiplicative level (between additive and multiplicative inclusive)
-        // (covers is equiv<*>, is tighter<+>, is looser<*>)
-        {
-            use crate::parser::stmt::simple::{PREC_ADDITIVE, PREC_MULTIPLICATIVE};
-            if let Some(new_rest) = try_custom_infix_at_level(
-                r,
-                &mut left,
-                PREC_ADDITIVE,
-                PREC_MULTIPLICATIVE,
-                multiplicative_operand,
-            )? {
-                rest = new_rest;
-                continue;
-            }
+        // The infixes declared at this level.
+        if let Some(new_rest) = declared_after(
+            r,
+            &mut left,
+            built_here_before,
+            &mut shifted,
+            ReverseLevel::Multiplicative,
+            &multiplicative_operand,
+        )? {
+            rest = new_rest;
+            continue;
+        }
+        if let Some(new_rest) = try_custom_infix_at_level(
+            r,
+            &mut left,
+            crate::parser::stmt::simple::PREC_MULTIPLICATIVE - 1,
+            crate::parser::stmt::simple::PREC_MULTIPLICATIVE,
+            multiplicative_operand,
+        )? {
+            rest = new_rest;
+            continue;
         }
         // `$a RR+= 2` is an assignment.
         if r.starts_with("RR") && parse_compound_assign_op(r).is_some() {
@@ -697,6 +711,10 @@ fn power_expr_loop<'a>(
     // re-associate `base` for right-associativity; a parenthesized group must
     // stay an opaque single operand for a following `** exp`.
     let mut base_is_own_chain = false;
+    // Whether `base` is the application of an infix declared at the level of
+    // `**` that this loop built. A `**` after it takes its right operand:
+    // `2 op 3 ** 2` is `2 op (3 ** 2)`.
+    let mut base_is_declared = false;
     // Check for custom infixes at power level (tighter than multiplicative)
     loop {
         let (r, _) = ws(rest)?;
@@ -722,6 +740,14 @@ fn power_expr_loop<'a>(
                 PREC_PREFIX - 1,
                 postfix_expr_tight_pub,
             )?;
+            base_is_declared = taken.is_some()
+                && crate::parser::expr::precedence::parse_custom_infix_word(r).is_some_and(
+                    |(name, _)| {
+                        crate::parser::stmt::simple::lookup_custom_infix_precedence(&name)
+                            == Some(PREC_POWER)
+                    },
+                )
+                || taken.is_none() && base_is_declared;
             if taken.is_none() && !exponent {
                 taken = try_custom_infix_at_level(
                     r,
@@ -793,6 +819,19 @@ fn power_expr_loop<'a>(
             let (r, exp) = exponent_expr(r).map_err(|err| {
                 enrich_expected_error(err, "expected exponent expression after '**'", r.len())
             })?; // right-associative, allow prefix on RHS
+            if std::mem::take(&mut base_is_declared)
+                && let Some(nearest) = super::reverse_assoc::right_operand(&mut base)
+            {
+                let left = std::mem::replace(nearest, Expr::Literal(crate::ast::Literal::NIL));
+                *nearest = Expr::Binary {
+                    left: Box::new(left),
+                    op: TokenKind::StarStar,
+                    right: Box::new(exp),
+                    form: Default::default(),
+                };
+                rest = r;
+                continue;
+            }
             base = match base {
                 Expr::Binary {
                     left,

@@ -562,6 +562,29 @@ impl Interpreter {
         }
     }
 
+    /// The container of the anonymous state scalar `name` (a bare `$`), for a
+    /// holder that outlives the expression: a shared cell that holds `held`, the
+    /// value the scalar has now.
+    // Cost: O(d), d = env tiers written through.
+    pub(super) fn anon_state_cell(&mut self, name: &str, held: Value) -> Value {
+        let cell = match self.anon_state_value(name) {
+            Some(cell) if cell.is_container_ref() => {
+                // `$ = 4` run again stores by name, beside the cell.
+                if let ValueView::ContainerRef(inner) = cell.view()
+                    && !held.is_container_ref()
+                {
+                    Value::store_through_cell(&inner, &held);
+                }
+                cell
+            }
+            _ if held.is_container_ref() => held,
+            _ => held.into_container_ref(),
+        };
+        self.sync_anon_state_value(name, &cell);
+        self.set_env_with_main_alias(name, cell.clone());
+        cell
+    }
+
     pub(crate) fn term_symbol_from_name(name: &str) -> Option<&str> {
         crate::compile_shared::term_symbol_from_name(name)
     }

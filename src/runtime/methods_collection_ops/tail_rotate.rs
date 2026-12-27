@@ -111,11 +111,46 @@ impl Interpreter {
         }
 
         let len = crate::runtime::utils::list_items_len(&target);
-        let tail_count = self.resolve_supply_tail_count(args.first(), len)?;
+        let tail_count = match args.first() {
+            Some(code) if matches!(code.view(), ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. }) => {
+                self.tail_count_of_code(&target, code, len)?
+            }
+            count => self.resolve_supply_tail_count(count, len)?,
+        };
         Ok(Value::seq(crate::runtime::utils::with_list_items(
             &target,
             |items| items[items.len().saturating_sub(tail_count)..].to_vec(),
         )))
+    }
+
+    /// How many elements `.tail(&code)` keeps of the `len` ones of `target`:
+    /// the code is called with 0, and its negated answer is the number of
+    /// elements to skip (`* - 3` skips three). An answer that skips nothing
+    /// keeps a list whole, and an `Array` reads the code as a number then.
+    // Cost: the call of the code.
+    fn tail_count_of_code(
+        &mut self,
+        target: &Value,
+        code: &Value,
+        len: usize,
+    ) -> Result<usize, RuntimeError> {
+        if len == 0 {
+            return Ok(0);
+        }
+        let answer = self.eval_call_on_value(code.clone(), vec![Value::int(0)])?;
+        let answer = self.call_method_with_values(answer, "Int", Vec::new())?;
+        let skip = answer.to_f64();
+        if skip < 0.0 {
+            return Ok(len.saturating_sub((-skip) as usize));
+        }
+        if matches!(target.view(), ValueView::Array(_, kind) if kind.is_real_array()) {
+            return Err(crate::runtime::methods_signature_errors::builtin_method_no_match(
+                code,
+                "Numeric",
+                &[],
+            ));
+        }
+        Ok(len)
     }
 
     /// Handle `.head(&callable)` / `.head(*)` where the argument is a

@@ -60,7 +60,7 @@ impl Interpreter {
             .map(|slot| slot as usize)
             .or_else(|| self.find_local_slot(code, &name))
             .and_then(|slot| self.locals.get(slot).cloned())
-            .or_else(|| self.get_env_with_main_alias(&name));
+            .or_else(|| self.free_scalar_binding(&name, crate::symbol::Symbol::intern(&name)));
         let is_item = |v: &Value| match v.view() {
             ValueView::Scalar(_) => true,
             ValueView::Array(_, kind) => kind.is_itemized(),
@@ -86,8 +86,15 @@ impl Interpreter {
             }
             // A capture boxes the binding of `my \x = @a` too: that cell is no
             // Scalar of the program, and its aggregate is not itemized.
-            if !is_aggregate(&held) || is_item(&value) {
+            // So is that of an object which takes a store itself (`class A is
+            // Array`), which nothing decided to be a container.
+            let bare =
+                is_aggregate(&held) || super::vm_check_read_only_binding::boxes_bare_object(&cell);
+            if !bare || is_item(&value) {
                 return Value::array(vec![cell]);
+            }
+            if value.is_container_ref() {
+                return element_loop_source(held);
             }
         }
         element_loop_source(value)

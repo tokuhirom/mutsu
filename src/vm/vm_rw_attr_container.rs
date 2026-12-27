@@ -90,6 +90,14 @@ impl Interpreter {
             self.stack.push(fetched);
             return Ok(());
         }
+        // The item of a value that can be iterated is an object of its own.
+        if self
+            .stack
+            .last()
+            .is_some_and(super::vm_item_arg_container::is_iterable_item)
+        {
+            return Ok(());
+        }
         let attr = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
         let Some(base) = self.frame_self_value(code) else {
             return Ok(());
@@ -98,10 +106,41 @@ impl Interpreter {
             return Ok(());
         };
         let cn = class_name.resolve();
-        if let Some(cell_val) = self.rw_accessor_container(&base, &cn, &attr) {
+        // A method the class declares under that name is what `$.w` calls.
+        if !self.has_user_method(&cn, &attr)
+            && let Some(cell_val) = self.rw_accessor_container(&base, &cn, &attr)
+        {
             self.stack.pop();
             self.stack.push(cell_val);
         }
+        Ok(())
+    }
+
+    /// [`crate::opcode::OpCode::ForAccessorItem`]'s handler.
+    // Cost: O(a + m), a = the class's attributes, m = its MRO length.
+    pub(super) fn exec_for_accessor_item_op(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+    ) -> Result<(), crate::value::RuntimeError> {
+        let iterable = self
+            .stack
+            .last()
+            .is_some_and(super::vm_item_arg_container::is_iterable_item);
+        if !iterable {
+            self.exec_public_rw_attr_container_ref_op(code, name_idx)?;
+        }
+        let item = self.stack.pop().unwrap_or(Value::NIL);
+        let item = if iterable || item.is_container_ref() || item.is_proxy_value() {
+            item
+        } else {
+            let held = crate::value::ContainerCell::new(item.into_descalarized());
+            Value::container_ref(crate::gc::Gc::new(held))
+        };
+        self.stack.push(Value::array_with_kind(
+            crate::gc::Gc::new(crate::value::ArrayData::new(vec![item])),
+            crate::value::ArrayKind::List,
+        ));
         Ok(())
     }
 

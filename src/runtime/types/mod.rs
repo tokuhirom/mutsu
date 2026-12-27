@@ -165,7 +165,7 @@ pub(crate) use crate::value::missing_param::strip_type_smiley;
 // Cost: O(1).
 pub(crate) fn binds_through_positional_failover(constraint: &str) -> bool {
     matches!(
-        strip_type_smiley(constraint),
+        strip_type_smiley(constraint.strip_prefix("CORE::").unwrap_or(constraint)),
         ("Positional", None | Some(":D") | Some(":_"))
     )
 }
@@ -472,6 +472,9 @@ impl Interpreter {
                 .and_then(|code| self.light_sigilless_sym_mark(code, sym))
         }) {
             return verdict;
+        }
+        if let Some(is_value) = self.free_term_is_value(name) {
+            return is_value;
         }
         if !crate::env::sigilless_readonly_keys_possible() {
             return false;

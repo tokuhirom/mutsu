@@ -652,6 +652,18 @@ pub fn code_var(input: &str) -> PResult<'_, Expr> {
     // A bare `&` is an anonymous `state` callable, as a bare `$` is a scalar
     // (`{ say & }` says `(Callable)`, #22962). A `&` with a term after it is the
     // all-junction infix (`Int & Str`), whose left operand's parser may ask.
+    // `&& 1` is a bare `&&`, the callable, ahead of a second term.
+    if let Some(after) = input.strip_prefix('&')
+        && let Ok((next, _)) = crate::parser::helpers::ws(after)
+        && next.len() < after.len()
+        && next.starts_with(|c: char| c.is_alphanumeric() || matches!(c, '$' | '@' | '"' | '\''))
+        && !crate::parser::stmt::modifier::is_stmt_modifier_keyword(next)
+    {
+        return Err(PError::fatal_at(
+            "Confused. Two terms in a row".to_string(),
+            after,
+        ));
+    }
     if bare_code_sigil_ends(input) {
         let name = crate::ast::anon_state::fresh_code_name();
         crate::parser::stmt::simple::record_anon_state_name(&format!("&{name}"));

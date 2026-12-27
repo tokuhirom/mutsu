@@ -88,7 +88,7 @@ impl CompiledCode {
             p = p.checked_sub(1)?;
             match self.ops.get(p)? {
                 // Consumes and pushes one value: part of the operand before it.
-                OpCode::DerefContainer => continue,
+                OpCode::DerefContainer | OpCode::DerefResult => continue,
                 OpCode::LoadConst(idx) => first = Some(*idx),
                 OpCode::GetLocal(_)
                 | OpCode::GetGlobal(..)

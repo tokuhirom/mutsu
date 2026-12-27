@@ -190,6 +190,7 @@ impl Compiler {
                 self.code.emit(OpCode::MarkSigillessBind {
                     name_idx,
                     from_stack,
+                    slot: slot.unwrap_or(u32::MAX),
                 });
             }
         }

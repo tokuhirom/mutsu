@@ -765,6 +765,8 @@ impl Interpreter {
         // as the invocant it would thread.
         let target = if positional.len() == 1
             && Self::extract_junction_from_arg(&positional[0]).is_none()
+            // So is an object, whose own method is not asked.
+            && (!positional[0].is_instance_value() || positional[0].is_iterable_instance())
         {
             positional.pop().unwrap_or(Value::NIL)
         } else {

@@ -2362,6 +2362,9 @@ pub struct Compiler {
     /// (`my $f = 10`) does run the assignment. Tracked here so the VarDecl
     /// compiler can suppress the reset for the bare-redeclaration case.
     my_vars_current_scope: std::collections::HashSet<String>,
+    /// Names the current scope's own `my` declares by binding (`my $x := …`,
+    /// `my \x = …`), which are not in `my_vars_current_scope`.
+    bound_vars_current_scope: std::collections::HashSet<String>,
     /// The part of `my_vars_current_scope` whose own declaration, written with
     /// no `:=`, has been compiled: a second `my` of the name in this scope is
     /// an assignment to that same variable.
@@ -2999,6 +3002,7 @@ impl Compiler {
             lexical_types_in_scope: std::collections::HashSet::new(),
             constant_vars_current_scope: std::collections::HashSet::new(),
             my_vars_current_scope: std::collections::HashSet::new(),
+            bound_vars_current_scope: std::collections::HashSet::new(),
             assigned_my_vars: std::collections::HashSet::new(),
             class_names_current_scope: std::collections::HashSet::new(),
             type_names_current_scope: std::collections::HashMap::new(),
@@ -3666,15 +3670,26 @@ impl Compiler {
     /// scope the sub itself is declared in, whose top its hoisted registration
     /// runs at. A parameter of that scope (`for 1..4 -> $a, $b`) is bound
     /// before the hoist by no declaration store, so it is not one of them.
+    /// With `bound`, also a name a `my` binds: such a declaration adopts no
+    /// seeded cell, but a sub below it captures what it bound.
     /// See `CompiledSubDeclPlan::hoist_seed_slots`.
-    pub(super) fn own_scope_decl_slots(&self, baked: &[(crate::symbol::Symbol, u32)]) -> Vec<u32> {
+    // Cost: O(b), b = `baked`.
+    pub(super) fn own_scope_decl_slots(
+        &self,
+        baked: &[(crate::symbol::Symbol, u32)],
+        bound: bool,
+    ) -> Vec<u32> {
         let Some(own) = self.local_scopes.last() else {
             return Vec::new();
         };
         baked
             .iter()
             .filter(|(sym, _)| {
-                sym.with_str(|s| own.contains_key(s) && self.my_vars_current_scope.contains(s))
+                sym.with_str(|s| {
+                    own.contains_key(s)
+                        && (self.my_vars_current_scope.contains(s)
+                            || (bound && self.bound_vars_current_scope.contains(s)))
+                })
             })
             .map(|(_, slot)| *slot)
             .collect()
@@ -5361,8 +5376,24 @@ impl Compiler {
     /// `$name`, or a later `my $name` -- and bound its unset value:
     /// `for %h.kv -> $name, $v { C.new(:value($name)) }` built `C` with
     /// `Any` (Alma).
-    // Cost: O(1) -- one `local_map` probe.
+    ///
+    /// `$OUR::x` is the package variable it stands for here (`$GLOBAL::x`,
+    /// `$P::x`): a routine that stores through the tag runs in a package of
+    /// its own (#24833).
+    // Cost: O(1) -- one `local_map` probe; O(n) for an `OUR::` name of length n.
     pub(super) fn slot_spelling<'n>(&self, name: &'n str) -> std::borrow::Cow<'n, str> {
+        let sigil = usize::from(name.starts_with(['@', '%']));
+        if let Some(rest) = name[sigil..].strip_prefix("OUR::")
+            && !rest.is_empty()
+        {
+            let package = self.runtime_current_package();
+            // `$OUR::P::x` of a file is `$P::x`.
+            let package = match package == "GLOBAL" && rest.contains("::") {
+                true => String::new(),
+                false => format!("{package}::"),
+            };
+            return std::borrow::Cow::Owned(format!("{}{package}{rest}", &name[..sigil]));
+        }
         if let Some(&slot) = self.local_map.get(name)
             && let Some(hidden) = self.code.locals.get(slot as usize)
             && hidden != name
@@ -5451,7 +5482,14 @@ impl Compiler {
             Expr::AssignExpr { is_bind: false, .. } | Expr::CompoundAssign { .. } => {
                 self.lvalue_root_key(expr, crate::ast::LvaluePeel::ASSIGN)
             }
-            other => other.peel_parens().var_key(),
+            other => {
+                let name = other.peel_parens().var_key()?;
+                // `$LEXICAL::x` and `$MY::x` are the `$x` they name.
+                Some(match self.my_pad_store_name(&name) {
+                    Some(plain) => plain.to_string(),
+                    None => name,
+                })
+            }
         }
     }
 

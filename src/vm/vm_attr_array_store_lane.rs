@@ -169,6 +169,9 @@ impl Interpreter {
             return Ok(None);
         };
         self.stack.pop();
+        // The container was refilled in place, not stored into the slot: the
+        // slot counts as initialized all the same (`AttrMap::is_inited`).
+        let _ = attributes.as_map().slot_vivify(slot);
         self.types.record_build_attr_write(attributes, key);
         Ok(Some(stored))
     }

@@ -115,9 +115,11 @@ pub fn apply_loaded_exports(exports: Vec<crate::compile_time_loader::LoadedExpor
 
 /// The parser's numeric precedence level and associativity for a loaded
 /// operator's `Routine.prec` hash: the level of the built-in operator it was
-/// derived from, moved by five per `is tighter` / `is looser` step.
+/// derived from, moved by one step per `is tighter` / `is looser` step.
 // Cost: O(n), n = built-in operator count.
-fn parser_precedence(prec: Option<&crate::op_prec::OpPrec>) -> (Option<i32>, Option<String>) {
+pub(in crate::parser::stmt::simple) fn parser_precedence(
+    prec: Option<&crate::op_prec::OpPrec>,
+) -> (Option<i32>, Option<String>) {
     let Some(prec) = prec else {
         return (None, None);
     };
@@ -130,7 +132,7 @@ fn parser_precedence(prec: Option<&crate::op_prec::OpPrec>) -> (Option<i32>, Opt
         let (base, steps) = crate::op_prec::split_prec_marks(&level);
         crate::op_prec::infix_symbols_with_prec(&base)
             .find_map(super::super::registry::resolve_op_precedence)
-            .map(|anchor| anchor + 5 * steps)
+            .map(|anchor| anchor + super::super::registry::PREC_STEP * steps)
     });
     let assoc = field("assoc").filter(|assoc| assoc != "left");
     (level, assoc)

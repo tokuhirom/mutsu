@@ -286,7 +286,7 @@ impl Interpreter {
         // node an in-place overwrite would rewrite (`t/hyper-postfix-quanthash.t`
         // "returns the original").
         if var.starts_with(['@', '%'])
-            && let Some(current) = self.get_env_with_main_alias(var)
+            && let Some(current) = self.loop_source_aggregate(code, var)
             && Self::container_rebuild_in_place(&current.into_deref(), &new_val).is_some()
         {
             return;

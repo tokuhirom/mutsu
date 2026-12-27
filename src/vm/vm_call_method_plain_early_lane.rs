@@ -33,10 +33,11 @@ impl Interpreter {
     /// The stretch also *transforms* the arguments before the late gate keys
     /// them. A call whose arguments it would change is refused, so the key
     /// computed here from the arguments as they stand is the late gate's key:
-    /// a `|` spread at the call site, a `VarRef`, a value `hllize_for_binding`
+    /// a `VarRef`, a value `hllize_for_binding`
     /// rewrites, and the `AT-KEY` family (`coerce_assoc_key_arg` stringifies an
     /// object key through user code). The two non-probe effects it has on
-    /// arguments that pass are reproduced on a hit: the call's argument sources
+    /// arguments that pass, like the spreading of a `|` argument before the
+    /// key is made, are reproduced on a hit: the call's argument sources
     /// are published, and a deferred `.map`/`.grep` argument is reified.
     ///
     /// Also refused: any program with a user `^find_method` or a wrapped
@@ -145,12 +146,30 @@ impl Interpreter {
         {
             return None;
         }
-        // The stretch's own decode: `true` means a `|` spread at the call site.
+        // The stretch's own decode: `true` means a `|` spread at the call site,
+        // which it spreads before the late gate keys the arguments.
         let decoded = self.decode_arg_sources_shared(code, arg_sources_idx);
-        if decoded.as_ref().is_some_and(|(_, spread)| *spread) {
-            return None;
-        }
+        let slips = decoded.as_ref().is_some_and(|(_, spread)| *spread);
         let args = self.stack.split_off(target_idx + 1);
+        let (args, sources, unspread) = if slips {
+            let (spread, sources) = super::vm_call_helpers::spread_call_args_by_syntax_shared(
+                code,
+                args.clone(),
+                arg_sources_idx,
+                decoded,
+            );
+            if spread.is_empty()
+                || spread
+                    .iter()
+                    .any(|a| a.is_varref() || a.needs_hllize_for_binding())
+            {
+                self.stack.extend(args);
+                return None;
+            }
+            (spread, sources, Some(args))
+        } else {
+            (args, decoded.map(|(names, _)| names), None)
+        };
         self.refresh_method_caches_for_generation();
         let mut arg_keys = std::mem::take(&mut self.caches.plain_method_lane_scratch);
         let mut plan = None;
@@ -178,7 +197,7 @@ impl Interpreter {
         arg_keys.clear();
         self.caches.plain_method_lane_scratch = arg_keys;
         if !hit {
-            self.stack.extend(args);
+            self.stack.extend(unspread.unwrap_or(args));
             return None;
         }
         self.accessor_ref().set(false);
@@ -186,13 +205,17 @@ impl Interpreter {
         // What the stretch leaves behind for a call with these arguments.
         self.caches.ctor_lane_candidate = None;
         self.caches.plain_method_lane_candidate = None;
-        self.dispatch
-            .set_pending_call_arg_sources_shared(decoded.map(|(names, _)| names));
+        self.dispatch.set_pending_call_arg_sources_shared(sources);
         if let Err(e) = self.reify_map_grep_seq_method_args(&target, method_sym, &args) {
             return Some(Err(e));
         }
         if let Some(plan) = plan {
-            if !want_ref && let ValueView::Instance { class_name, .. } = target.view() {
+            // The site's inline cache reads the arguments as they lie on the
+            // stack, a slip unspread.
+            if !want_ref
+                && unspread.is_none()
+                && let ValueView::Instance { class_name, .. } = target.view()
+            {
                 let mut arg_keys = Vec::with_capacity(args.len());
                 if self.plain_lane_arg_keys_into(&args, &mut arg_keys) {
                     self.install_method_site_ic(

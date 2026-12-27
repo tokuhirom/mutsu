@@ -3,12 +3,9 @@ plan 2;
 
 grammar G {
     proto token word { * }
-    multi token word { /ab/ }
-    multi token word { /a/ }
+    token word:sym<short> { a }
+    token word:sym<long> { ab }
 }
 
-$_ = "ab";
-ok($_ ~~ G::word(), 'LTM picks longest match');
-
-$_ = "a";
-ok($_ ~~ G::word(), 'LTM picks shorter match');
+is G.subparse("ab", :rule<word>), 'ab', 'LTM picks longest match';
+is G.subparse("a", :rule<word>), 'a', 'LTM picks shorter match';

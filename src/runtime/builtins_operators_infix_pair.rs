@@ -324,7 +324,10 @@ impl Interpreter {
             // The pure table below only knows `.gist` for an object.
             if matches!(op, "eq" | "ne" | "lt" | "gt" | "le" | "ge" | "leg") {
                 (lhs, rhs) = self.coerce_str_compare_operands(lhs, rhs)?;
-            } else if matches!(op, "~" | "~|" | "~^" | "~&") {
+            } else if op == "~" {
+                lhs = self.concat_operand(lhs)?;
+                rhs = self.concat_operand(rhs)?;
+            } else if matches!(op, "~|" | "~^" | "~&") {
                 lhs = self.coerce_stringy_operand(lhs)?;
                 rhs = self.coerce_stringy_operand(rhs)?;
             }

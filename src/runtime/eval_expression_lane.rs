@@ -76,12 +76,12 @@ impl Interpreter {
         }
         self.materialize_all_pending();
         let op_names = self.collect_operator_sub_names();
-        let op_assoc = self.dispatch.collect_operator_assoc_map();
+        let caller_operators = self.caller_operators();
         let (user_types, _) = self.eval_world_names();
         let parsed = crate::parser::parse_program_with_operators_and_user_subs(
             src,
             &op_names,
-            &op_assoc,
+            &caller_operators,
             &[],
             &user_types,
             &[],
