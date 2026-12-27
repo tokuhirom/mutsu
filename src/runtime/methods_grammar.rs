@@ -747,6 +747,7 @@ impl Interpreter {
         // remain live through reduction and its own action, then be restored
         // before the parse returns to the caller.
         let mut active_start_dynvars = None;
+        let mut start_rule_params = None;
         if !is_method_start_rule {
             let def_file = self.rule_def_file_cached(
                 Symbol::intern(package_name),
@@ -848,14 +849,9 @@ impl Interpreter {
             };
             let failure_pattern = candidates.first().map(|(pattern, ..)| pattern.clone());
 
-            // Bind rule args to the env so code assertions { ... } can access them
-            if !rule_args.is_empty()
-                && let Some(def) = self
-                    .resolve_token_defs(&start_rule)
-                    .and_then(|defs| defs.into_iter().next())
-            {
-                let _ = self.bind_function_args_values(&def.param_defs, &def.params, &rule_args);
-            }
+            // The code of the rule's pattern reads its parameters from the
+            // env. One without an argument has its default there.
+            start_rule_params = self.bind_start_rule_params(&start_rule, &rule_args);
 
             // When `.parse` fails because the start rule matched only a PREFIX,
             // that prefix's match tree is still what Rakudo dispatched actions
@@ -1106,6 +1102,9 @@ impl Interpreter {
             let _ = self.exit_grammar_rule_dynvars(frame);
         }
 
+        if let Some(saved) = start_rule_params {
+            self.restore_subrule_dynamic_params(saved);
+        }
         // Tear down the start rule's dynamically-scoped parameters.
         if let Some(saved) = saved_start_rule_dynvars {
             self.restore_subrule_dynamic_params(saved);

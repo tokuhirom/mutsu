@@ -62,6 +62,7 @@ impl Interpreter {
         let saved_depth = self.stack.len();
         let let_mark = self.control.let_saves_len();
         let try_ip = *ip;
+        let keeps_failure = Self::try_keeps_failure(code, try_ip);
         let body_start = try_ip + 1;
         // A lazy-gather pull that suspended inside this body re-enters here:
         // continue where it stopped instead of replaying the body.
@@ -109,7 +110,8 @@ impl Interpreter {
         // further out. Only a resume-capable CATCH carries the bytecode needed to
         // run inline; everything else is a cheap blocking marker.
         let has_catch = catch_begin < control_begin;
-        let registers_catch = has_catch || traps;
+        // A block that holds only a `CONTROL` stops no exception.
+        let registers_catch = (has_catch && explicit_catch) || traps;
         let catch_token = if registers_catch {
             let token = match control_token {
                 Some(control) => crate::runtime::control_state::catch_token_beside(control),
@@ -181,6 +183,34 @@ impl Interpreter {
                 || (control_token.is_some() && e.raised_by_control() == control_token)
         };
         let stops_own_errors = traps && !explicit_catch;
+        if let Err(e) = &body_result
+            && catch_token.is_some()
+            && e.raised_by_catch() == catch_token
+            && let Some(caught) = self.control.take_caught_by(catch_token)
+        {
+            self.env_mut().assign_error_var(caught);
+        }
+        // `fail` is a `return` of a Failure, and a `CONTROL` sees it as one.
+        if let Err(e) = &body_result
+            && e.is_fail()
+            && has_control
+            && (!traps || keeps_failure)
+            && !self.module.fatal_mode
+            && !self.module.lexical_fatal_mode
+            && !raised_by_own_handler(e)
+        {
+            match self.offer_return_to_control(code, e, (control_begin, end), compiled_fns) {
+                ReturnOffer::Declined => {}
+                ReturnOffer::Handled => {
+                    self.control.discard_let_saves(let_mark);
+                    self.stack.truncate(saved_depth);
+                    self.stack.push(Value::NIL);
+                    *ip = end;
+                    return Ok(());
+                }
+                ReturnOffer::Raised(raised) => return Err(raised),
+            }
+        }
         match body_result {
             // A lazy-gather take-limit suspension is not an exception: CATCH
             // never sees it and the region does not end (#9585).
@@ -199,12 +229,10 @@ impl Interpreter {
             // CATCH). Only `try`, which is fatal, and `use fatal` turn it into
             // the exception CATCH handles, and so does a `fail` with no routine
             // to return from (`{ fail "x"; CATCH {...} }` in a mainline).
-            // (A CONTROL block, which would see
-            // it as the `CX::Return` it is, keeps the older routing.)
+            // A CONTROL block has seen it by now, and declined it.
             Err(e)
                 if e.is_fail()
-                    && (!traps || Self::try_keeps_failure(code, try_ip))
-                    && control_begin >= end
+                    && (!traps || keeps_failure)
                     && !self.module.fatal_mode
                     && !self.module.lexical_fatal_mode
                     && self.fail_returns_past_catch(&e) =>
@@ -272,46 +300,15 @@ impl Interpreter {
             Err(e) if e.is_return() => {
                 if control_begin < end && !raised_by_own_handler(&e) {
                     self.stack.truncate(saved_depth);
-                    let saved_topic = self.env().get("_").cloned();
-                    let signal_topic = self.control_signal_topic(&e);
-                    if let Some(topic) = signal_topic.clone() {
-                        self.env_mut().insert("_".to_string(), topic);
-                    }
-                    let saved_when = self.topic_state.when_matched();
-                    loan_env!(self, topic_state.set_when_matched(false));
-                    let control_result = self.run_handler_range(
-                        code,
-                        control_begin,
-                        end,
-                        compiled_fns,
-                        signal_topic,
-                    );
-                    // A CONTROL block always *runs*, but — exactly like the
-                    // last/next/warn/etc. arm below — it only **handles** the
-                    // return when a `when`/`default` inside it matched.
-                    // Unconditionally absorbing every `return` that merely
-                    // passed through a CONTROL block's scope (regardless of
-                    // whether anything in it matched) silently turned every
-                    // such `return`'s value into Nil.
-                    let handled = match &control_result {
-                        Ok(()) => self.topic_state.when_matched(),
-                        Err(control_err) => control_err.is_succeed(),
-                    };
-                    loan_env!(self, topic_state.set_when_matched(saved_when));
-                    if let Some(v) = saved_topic {
-                        self.env_mut().insert("_".to_string(), v);
-                    } else {
-                        self.env_mut().remove("_");
-                    }
-                    if let Err(control_err) = control_result
-                        && !control_err.is_succeed()
+                    match self.offer_return_to_control(code, &e, (control_begin, end), compiled_fns)
                     {
-                        if stops_own_errors
-                            && !super::vm_try_region::signal_passes_try(&control_err)
+                        ReturnOffer::Raised(raised)
+                            if stops_own_errors
+                                && !super::vm_try_region::signal_passes_try(&raised) =>
                         {
                             return self.dispatch_to_catch_handler(
                                 code,
-                                control_err,
+                                raised,
                                 catch_begin,
                                 control_begin,
                                 end,
@@ -324,14 +321,15 @@ impl Interpreter {
                                 compiled_fns,
                             );
                         }
-                        return Err(control_err);
-                    }
-                    if handled {
-                        self.control.discard_let_saves(let_mark);
-                        self.stack.truncate(saved_depth);
-                        self.stack.push(Value::NIL);
-                        *ip = end;
-                        return Ok(());
+                        ReturnOffer::Raised(raised) => return Err(raised),
+                        ReturnOffer::Handled => {
+                            self.control.discard_let_saves(let_mark);
+                            self.stack.truncate(saved_depth);
+                            self.stack.push(Value::NIL);
+                            *ip = end;
+                            return Ok(());
+                        }
+                        ReturnOffer::Declined => {}
                     }
                     // Not handled: fall through to the same treatment as "no
                     // CONTROL block at all" below.
@@ -725,6 +723,41 @@ impl Interpreter {
         }
     }
 
+    /// Run a region's `CONTROL` range for `signal`, a `return` or a `fail`.
+    ///
+    /// The block always runs, but it only handles the signal when a `when` or
+    /// `default` in it matched, as for every other control signal.
+    // Cost: O(1) plus the handler.
+    fn offer_return_to_control(
+        &mut self,
+        code: &CompiledCode,
+        signal: &RuntimeError,
+        (control_begin, end): (usize, usize),
+        compiled_fns: &CompiledFns,
+    ) -> ReturnOffer {
+        let saved_topic = self.env().get("_").cloned();
+        let signal_topic = self.control_signal_topic(signal);
+        if let Some(topic) = signal_topic.clone() {
+            self.env_mut().insert("_".to_string(), topic);
+        }
+        let saved_when = self.topic_state.when_matched();
+        loan_env!(self, topic_state.set_when_matched(false));
+        let result = self.run_handler_range(code, control_begin, end, compiled_fns, signal_topic);
+        let matched = self.topic_state.when_matched();
+        loan_env!(self, topic_state.set_when_matched(saved_when));
+        if let Some(v) = saved_topic {
+            self.env_mut().insert("_".to_string(), v);
+        } else {
+            self.env_mut().remove("_");
+        }
+        match result {
+            Ok(()) if matched => ReturnOffer::Handled,
+            Ok(()) => ReturnOffer::Declined,
+            Err(e) if e.is_succeed() => ReturnOffer::Handled,
+            Err(e) => ReturnOffer::Raised(e),
+        }
+    }
+
     /// Whether the region at `at` is a `try` whose block says `no fatal`.
     // Cost: O(1).
     fn try_keeps_failure(code: &CompiledCode, at: usize) -> bool {
@@ -840,4 +873,12 @@ impl Interpreter {
             None => e.fail_in_routine_body(),
         }
     }
+}
+
+/// What a `CONTROL` block did with a `return` or a `fail`.
+enum ReturnOffer {
+    Handled,
+    Declined,
+    /// The block raised something of its own.
+    Raised(RuntimeError),
 }

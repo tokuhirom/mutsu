@@ -644,5 +644,5 @@ pub(crate) fn native_split_function(args: &[Value]) -> Option<Result<Value, Runt
     };
 
     let result = apply_split_opts(parts, &opts, &base);
-    Some(Ok(Value::seq(result)))
+    Some(Ok(Value::seq_bare_values(result)))
 }

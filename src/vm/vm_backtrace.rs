@@ -12,7 +12,9 @@ use super::vm_backtrace_text::{Outer, described, is_eval_unit, is_unit_frame, ro
 use crate::runtime::routine_stack::FrameNode;
 use crate::runtime::side_frames::{SideFrame, SideFrames};
 use crate::runtime::{Interpreter, RoutineFrame};
+use crate::symbol::Symbol;
 use crate::value::{Value, ValueView};
+use mutsu_core::routine_frame::FrameDisplay;
 use std::sync::Arc;
 
 /// The call stack at the moment of a throw, with everything its rendering
@@ -107,7 +109,8 @@ impl Interpreter {
     /// frame alone, as rakudo's default `CONTROL` handler prints it.
     // Cost: O(s), s = routine-stack depth.
     pub(crate) fn warning_location(&self) -> String {
-        self.capture_backtrace().render_innermost()
+        self.capture_backtrace()
+            .render_innermost(self.io.program_path_sym)
     }
 
     /// Build a structured Backtrace Value from the interpreter's routine stack.
@@ -202,16 +205,24 @@ fn frame_file_value(frames: &[Value]) -> Value {
 
 impl BacktraceCapture {
     /// The innermost visible frame as a backtrace line. A block that is called
-    /// (`.map({ ... })`) is a frame of its own (`in block  at ...`); one that
-    /// runs in place (`for`, `if`) is not.
+    /// (`.map({ ... })`) and a `do` block are frames of their own (`in block  at
+    /// ...`); one that runs in place (`for`, `if`) is not, nor is the expression
+    /// of a `WhateverCode`. `program` is the file of the main unit.
     // Cost: O(s), s = the captured stack's depth.
-    fn render_innermost(&self) -> String {
+    fn render_innermost(&self, program: Option<Symbol>) -> String {
         let stack = SideFrames::splice(FrameNode::frames(self.top.as_ref()), &self.side);
         let mut line = self.current_line;
         let mut file = self.executing_file.clone();
         for frame in stack.iter().rev() {
-            let own_file = frame.def_file.map(|s| s.resolve()).or(file);
-            if !frame.is_hidden_from_backtrace && !frame.is_inlined_block {
+            // The frame of a pulled `gather` names its unit, not a file.
+            let def_file = match frame.def_file {
+                Some(unit) if unit == crate::runtime::main_unit() => program,
+                def_file => def_file,
+            };
+            let own_file = def_file.map(|s| s.resolve()).or(file);
+            let is_thunk = frame.display == FrameDisplay::Thunk;
+            let runs_in_place = frame.is_inlined_block && frame.display != FrameDisplay::Block;
+            if !frame.is_hidden_from_backtrace && !is_thunk && !runs_in_place {
                 return format!(
                     "  in {}{}",
                     if is_anonymous_block(frame) {
@@ -223,7 +234,7 @@ impl BacktraceCapture {
                 );
             }
             // An inlined block's lines are those of the frame it runs in.
-            if frame.is_hidden_from_backtrace {
+            if frame.is_hidden_from_backtrace || is_thunk {
                 line = frame.line;
             }
             file = frame.file.map(|s| s.resolve());
