@@ -299,6 +299,9 @@ impl Interpreter {
         // A plain gather argument is read the way Rakudo's routine reads it:
         // streamed, consumed or cached (ADR-11678 §8).
         if Self::has_builtin_seq_read(&args) {
+            if let Some(result) = self.unread_routine_as_method(name, &args) {
+                return result;
+            }
             args = self.builtin_gather_args(name, &args)?.into_owned();
         }
         if let Some(leaves) = Self::shaped_routine_args(name, &args) {

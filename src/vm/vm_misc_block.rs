@@ -267,8 +267,9 @@ impl Interpreter {
                     .unwrap_or(Value::NIL),
             },
         };
-        if !name.starts_with(['@', '%', '&', '!', '.', '*', '$'])
-            && self.holds_no_container(&name, &old_val)
+        if (!name.starts_with(['@', '%', '&', '!', '.', '*', '$'])
+            && self.holds_no_container(&name, &old_val))
+            || (name.starts_with(['@', '%']) && stores_no_list(&old_val))
         {
             return Err(RuntimeError::localizer_no_container(if is_temp {
                 "temp"
@@ -287,6 +288,10 @@ impl Interpreter {
             ValueView::ContainerRef(arc) => arc.load(),
             _ => old_val.clone(),
         };
+        // What a Proxy fetches is saved, and stored back through it.
+        if old_val.is_proxy_value() {
+            return self.save_referenced_elements(&old_val, is_temp);
+        }
         // Copy an Array/Hash one level deep so the snapshot is independent of
         // future element writes: those go through the shared backing node
         // (container identity §3), so sharing it would observe every later
@@ -423,6 +428,19 @@ pub(super) fn should_run_success_queue(
     }
 }
 
+/// Whether `value`, bound to an `@` or `%` variable, is no Array or Hash: a
+/// List, a Map, a QuantHash or a Buf (`temp @a` after `my @a := (1, 2)`).
+// Cost: O(1).
+fn stores_no_list(value: &Value) -> bool {
+    let value = value.deref_container();
+    match value.view() {
+        ValueView::Array(_, kind) => !kind.is_real_array(),
+        ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..) => true,
+        ValueView::Hash(_) => value.is_immutable_map(),
+        _ => crate::runtime::buf_elements::is_buffer_with_elements(&value),
+    }
+}
+
 /// Snapshot an Array/Hash for `temp`/`let`: a fresh backing node holding
 /// the container's element CONTAINERS as they are, and preserving its
 /// embedded metadata (type parameters, defaults, shape, object-hash keys)
@@ -435,7 +453,7 @@ pub(super) fn should_run_success_queue(
 /// must not reach `$x`, and after it the restore puts the bound element
 /// back, so `$x` and `@a[0]` are one container again -- both as in raku
 /// (#9435).
-fn snapshot_container_for_temp(val: &Value) -> Value {
+pub(crate) fn snapshot_container_for_temp(val: &Value) -> Value {
     fn decont(v: &mut Value) {
         let inner = match v.view() {
             ValueView::ContainerRef(arc) => match arc.lock() {

@@ -410,8 +410,32 @@ impl Walker<'_> {
     /// which may call itself by the constant's name; and one that reads a
     /// sigilless variable of an inner scope, a name the lifted body lacks.
     // Cost: O(n * b), n = size of `expr`, b = bindings in scope.
-    fn lift_constant_initializer(&mut self, expr: &mut Expr) {
+    fn lift_constant_initializer(&mut self, expr: &mut Expr, name: &str) {
         if self.frames.is_empty() || expr.constant_literal().is_some() {
+            return;
+        }
+        // A variable the initializer declares belongs to the scope around it,
+        // and the constant aliases it there. An anonymous one is the
+        // constant's alone: it is made once, and the slot holds its container.
+        let sigil = |name: &str| name.chars().next().filter(|c| matches!(c, '@' | '%'));
+        if let Some(own) = crate::compiler::Compiler::declared_source(expr)
+            && (sigil(name).is_none() || sigil(name) == sigil(&own.name))
+        {
+            if !own.anonymous {
+                return;
+            }
+            let read = crate::ast::temporize::variable_expr(&own.name);
+            let body = vec![own.decl, Stmt::Expr(read)];
+            let halted = self.lifted.halted;
+            let slot = next_slot(crate::anon_names::BEGIN_VALUE_SLOT_PREFIX);
+            self.lifting_constant = true;
+            let lifted = self.lift(&body, Some(&slot), &PhaserKind::Begin);
+            self.lifting_constant = false;
+            if lifted {
+                *expr = crate::compiler::Compiler::slot_of_declared_source(slot);
+            } else {
+                self.lifted.halted = halted;
+            }
             return;
         }
         let body = [Stmt::Expr(expr.clone())];

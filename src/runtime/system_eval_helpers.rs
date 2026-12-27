@@ -80,7 +80,7 @@ impl Interpreter {
         let mut names: Vec<String> = self
             .types.collect_eval_user_type_names()
             .into_iter()
-            .map(|n| n.split('\u{0}').next().unwrap_or(&n).to_string())
+            .map(|n| super::lexical_package_keys::written_package_name(&n).into_owned())
             .collect();
         names.extend(self.eval_caller_scope_type_names());
         names
@@ -125,14 +125,23 @@ impl Interpreter {
         let mut names = self.collect_eval_user_value_term_names();
         for (owner, variants) in &self.types.registry().enum_types {
             // As the source spells a `my enum` (`E\0<id>`).
-            let owner = owner.split_once('\u{0}').map_or(owner.as_str(), |(name, _)| name);
+            // The enum's package holds its values too, but not a `my enum`'s.
+            let package = crate::qualified::split_qualified(Symbol::intern(owner))
+                .filter(|(_, name)| !name.as_str().contains('\u{0}'))
+                .map(|(package, _)| {
+                    super::lexical_package_keys::written_package_name(package.as_str()).into_owned()
+                });
+            let owner = super::lexical_package_keys::written_package_name(owner).into_owned();
+            let holders: Vec<Symbol> = package
+                .iter()
+                .chain([&owner])
+                .map(|holder| Symbol::intern(holder))
+                .collect();
             for (variant, _) in variants {
                 names.push(variant.clone());
-                names.push(
-                    crate::qualified::qualified(Symbol::intern(owner), Symbol::intern(variant))
-                        .resolve()
-                        .to_string(),
-                );
+                names.extend(holders.iter().map(|holder| {
+                    crate::qualified::qualified(*holder, Symbol::intern(variant)).resolve()
+                }));
             }
         }
         names

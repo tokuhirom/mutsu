@@ -74,6 +74,27 @@ pub(super) fn value_of(name: &str, declaration: &Item) -> Option<Item> {
     declared_by(ENUM_VALUE, name, declaration)
 }
 
+/// [`value_of`] for the type the `enum` or `subset` `held` declares in
+/// `package`: a subset is called by its full name, an enum is not.
+// Cost: O(k), k = length of the names.
+pub(super) fn type_value(
+    name: &str,
+    package: &str,
+    declaration: &Item,
+    held: &RakuAstNode,
+) -> Option<Item> {
+    if held.class != C::TypeSubset || package.is_empty() {
+        return value_of(name, declaration);
+    }
+    let full = format!("{package}::{name}");
+    let mut subset = RakuAstNode::clone(held);
+    let field = subset.fields.iter_mut().find(|f| f.name == Some("name"))?;
+    field.value = RakuAstFieldValue::Node(Item::rakuast(Box::new(
+        super::super::name_parts::qualified_name(&full),
+    )));
+    value_of(&full, &Item::rakuast(Box::new(subset)))
+}
+
 /// The members of the enum `held`, where they can be read off its body: not
 /// those of one that has to run (`(a => 1, slip <b>)`).
 // Cost: O(v), v = members written.
@@ -114,7 +135,7 @@ pub(super) fn declare_enum_or_subset(child: &Item, held: &RakuAstNode, scopes: &
     let name = type_node_name(held).filter(|name| !name.is_empty());
     let scope = leaf(held, "scope").unwrap_or_else(|| "our".to_string());
     if let Some(name) = &name
-        && let Some(value) = value_of(name, child)
+        && let Some(value) = type_value(name, &scopes.packages.join("::"), child, held)
     {
         scopes.declare(name.clone(), constant(name, &scope, value));
     }
@@ -170,11 +191,13 @@ fn node(class: C, fields: Vec<RakuAstField>) -> Item {
 }
 
 /// The routine `name` (`&ok`) no scope of the tree declares: `Str.AST` finds it
-/// in the calling scope, a unit among its imports.
+/// in the calling scope (not a qualified `M::f`), a unit among its imports.
 // Cost: O(k), k = length of the name.
 pub(super) fn imported_routine(name: &str, scopes: &Scopes) -> Option<Item> {
-    if scopes.keep_shape && !crate::qualified::is_qualified_str(name) {
-        external("RakuAST::Declaration::External", name)
+    if scopes.keep_shape {
+        (!crate::qualified::is_qualified_str(name))
+            .then(|| external("RakuAST::Declaration::External", name))
+            .flatten()
     } else {
         external("RakuAST::Declaration::Import", name)
     }
@@ -199,6 +222,21 @@ pub(super) fn outer_name(name: &str, scopes: &Scopes) -> Option<Item> {
         return outer_type(name);
     }
     external("RakuAST::Declaration::External", name)
+}
+
+/// The package `package` whose stash a name asks for (`C::`, `C::D::`).
+// Cost: O(d), d = scope depth, plus the probes of `outer_name`.
+pub(super) fn stash_owner(package: &str, scopes: &Scopes) -> Option<Item> {
+    if let Some(declared) = scopes.find(package) {
+        return Some(declared.clone());
+    }
+    if let Some(member) = super::installed::find(package, scopes) {
+        return Some(member);
+    }
+    if crate::core_type_names::contains(package) {
+        return external("RakuAST::Declaration::External::Setting", package);
+    }
+    outer_name(package, scopes)
 }
 
 /// The type `name` of the calling scope.

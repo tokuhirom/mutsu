@@ -5002,7 +5002,8 @@ impl Interpreter {
                     )?;
                     if let Some(captured_name) = pd.captured_type_name() {
                         self.bind_type_capture(captured_name, &value);
-                    } else if !pd.name.is_empty() {
+                    }
+                    if !pd.name.is_empty() && !pd.is_bare_type_capture() {
                         // A `$` parameter's default is an item binding, like a
                         // supplied argument: `sub f($a = [])` binds `$[]`, a
                         // single subscript key rather than a slice.
@@ -5039,6 +5040,9 @@ impl Interpreter {
                         false,
                         true,
                     )?;
+                    if let Some(captured_name) = pd.captured_type_name() {
+                        self.bind_type_capture(captured_name, &value);
+                    }
                     if !pd.name.is_empty() {
                         let assigned = self.attributive_omitted_value(binding_name, value)?;
                         self.bind_pd_value_sym(pd, binding_name, pd_name_sym(), assigned);
