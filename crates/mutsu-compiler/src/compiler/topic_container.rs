@@ -163,7 +163,7 @@ impl Compiler {
             return false;
         }
         let slot = self.local_map.get(source).copied();
-        let name_idx = self.code.add_constant(Value::str(source.to_string()));
+        let name_idx = self.variable_name_constant(source);
         self.code.emit(OpCode::TagContainerRef(name_idx, slot));
         true
     }

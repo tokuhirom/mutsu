@@ -9,6 +9,7 @@
 //! reaches the `Any` candidate, and a candidate that cannot bind the new
 //! arguments dies.
 
+use super::multi_declared_order::DeclaredShape;
 use super::types::strip_type_smiley;
 use super::*;
 use crate::symbol::Symbol;
@@ -40,11 +41,7 @@ impl Interpreter {
                 continue;
             }
             let first_args = selected_by.as_deref().map_or(call_args, |args| args.as_slice());
-            let mut yields = false;
-            for other in candidates.family() {
-                yields = yields || self.yields_to_default(cand, other, first_args)?;
-            }
-            if yields {
+            if self.out_of_chain(cand, candidates.family(), first_args)? {
                 continue;
             }
             if self.args_match_multi_candidate_in_scope(call_args, cand, &CallSite::none())? {
@@ -58,95 +55,75 @@ impl Interpreter {
         Ok(None)
     }
 
-    /// Put the candidates of a deferral chain in the order it visits them:
-    /// [`Self::sort_candidates_by_specificity`], and within that no candidate
-    /// before one that is narrower by its declared types. The specificity
-    /// key counts typed parameters and falls back to declaration order, so
-    /// `Cool` declared before `Int` stood before it, and a `nextwith` from the
-    /// `Int` candidate took `Cool` for one the call had refused.
-    // Cost: as `narrower_first`; the by-name chains are memoized per registry
+    /// Put the candidates of a deferral chain in the order it visits them: by
+    /// the tiers their declared types give ([`Self::declared_tiers`]), and
+    /// within one in declaration order. Candidates without a declaration stamp
+    /// keep the order of [`Self::sort_candidates_by_specificity`].
+    // Cost: as `declared_tiers`; the by-name chains are memoized per registry
     // generation.
     pub(super) fn sort_deferral_chain(
         &self,
         candidates: &mut Vec<(String, std::sync::Arc<FunctionDef>)>,
     ) {
         self.sort_candidates_by_specificity(candidates);
-        let slots: Vec<_> = candidates
-            .iter()
-            .map(|(_, def)| {
-                self.deferral_slots(&crate::runtime::dispatch::dispatch_visible_params(def))
-            })
-            .collect();
-        if let Some(order) = self.narrower_first(&slots) {
-            *candidates = order.into_iter().map(|i| candidates[i].clone()).collect();
-        }
+        let shapes: Vec<_> = candidates.iter().map(|(_, def)| self.def_shape(def)).collect();
+        let tiers = self.declared_tiers(&shapes);
+        let mut order: Vec<usize> = (0..candidates.len()).collect();
+        order.sort_by_key(|&i| (tiers[i], candidates[i].1.decl_order));
+        *candidates = order.into_iter().map(|i| candidates[i].clone()).collect();
     }
 
-    /// The order that puts no candidate before one narrower by its declared
-    /// types, and otherwise keeps the given one: the indices into `slots`,
-    /// or `None` when they stand so already.
-    // Cost: O(c^3) reads for c candidates over O(c^2 * p * r) type
-    // comparisons; O(c^2 * p * r) when the order holds.
-    pub(super) fn narrower_first(
-        &self,
-        slots: &[Option<Vec<DeferralSlot>>],
-    ) -> Option<Vec<usize>> {
-        let _scope = self.conformance_scope();
-        let n = slots.len();
-        let narrower: Vec<Vec<usize>> = (0..n)
-            .map(|i| (0..n).filter(|&j| j != i && self.declared_narrower(&slots[j], &slots[i])).collect())
-            .collect();
-        if narrower.iter().enumerate().all(|(i, before)| before.iter().all(|&j| j < i)) {
-            return None;
-        }
-        let mut placed = vec![false; n];
-        let mut left: Vec<usize> = (0..n).collect();
-        let mut order = Vec::with_capacity(n);
-        while !left.is_empty() {
-            // The first candidate nothing left is narrower than. A cycle
-            // cannot come from the type order; take the first one then.
-            let at = left
-                .iter()
-                .position(|&i| narrower[i].iter().all(|&j| placed[j]))
-                .unwrap_or(0);
-            let next = left.remove(at);
-            placed[next] = true;
-            order.push(next);
-        }
-        Some(order)
+    /// The [`DeclaredShape`] of a multi sub's candidate.
+    // Cost: O(p), p = parameters.
+    fn def_shape(&self, def: &FunctionDef) -> DeclaredShape {
+        self.declared_shape(&crate::runtime::dispatch::dispatch_visible_params(def), None)
     }
 
-    /// Whether `cand` is no candidate of the chain a call with `args` started
-    /// because `default`, declared `is default`, takes its place: the call
-    /// accepts it, the two tie, and nothing but the trait decides between
-    /// them. Rakudo keeps the default alone then, so its `nextsame` goes past
-    /// the other one. The same for a `default` that `is item` picks out of the
-    /// tie (`dispatch_item_traits`).
-    // Cost: O(p * a) plus one signature match, p = parameters, a = arguments;
-    // O(p) unless `default` carries the trait or a candidate has an `is item`.
-    pub(super) fn yields_to_default(
+    /// Whether `cand` is no candidate of the chain a call with `args` started:
+    /// another one of `family` takes its place ([`Self::yields_in_tier`],
+    /// [`Self::yields_to_item`]).
+    // Cost: O(c * p) plus a signature match per rival, c = candidates, p =
+    // parameters.
+    pub(super) fn out_of_chain(
+        &mut self,
+        cand: &std::sync::Arc<FunctionDef>,
+        family: &[std::sync::Arc<FunctionDef>],
+        args: &[Value],
+    ) -> Result<bool, RuntimeError> {
+        for other in family {
+            if self.yields_to_item(cand, other, args)? {
+                return Ok(true);
+            }
+        }
+        let Some(at) = family.iter().position(|def| std::sync::Arc::ptr_eq(def, cand)) else {
+            return Ok(false);
+        };
+        let shapes: Vec<_> = family.iter().map(|def| self.def_shape(def)).collect();
+        let defaults: Vec<bool> = family.iter().map(|def| def.is_default).collect();
+        self.yields_in_tier(&shapes, &defaults, at, &mut |this, i| {
+            this.accepts_nominally(args, &family[i])
+        })
+    }
+
+    /// Whether `other`, whose `is item` parameter fits `args` better, takes the
+    /// place of `cand`: the two tie, and nothing but the trait decides
+    /// between them (`dispatch_item_traits`).
+    // Cost: O(p) unless a candidate has an `is item`, then O(p * a) plus one
+    // signature match, p = parameters, a = arguments.
+    fn yields_to_item(
         &mut self,
         cand: &FunctionDef,
-        default: &std::sync::Arc<FunctionDef>,
+        other: &std::sync::Arc<FunctionDef>,
         args: &[Value],
     ) -> Result<bool, RuntimeError> {
         use crate::runtime::dispatch::dispatch_visible_params;
-        let picked = if default.is_default {
-            !cand.is_default
-        } else {
-            !cand.is_default
-                && self.item_traits_pick(
-                    &dispatch_visible_params(default),
-                    &dispatch_visible_params(cand),
-                    args,
-                )
-        };
-        Ok(picked
-            && self.tie_without_conditions(
-                &dispatch_visible_params(cand),
-                &dispatch_visible_params(default),
-            )
-            && self.accepts_nominally(args, default)?)
+        if cand.is_default || other.is_default {
+            return Ok(false);
+        }
+        let (one, two) = (dispatch_visible_params(other), dispatch_visible_params(cand));
+        Ok(self.item_traits_pick(&one, &two, args)
+            && self.tie_without_conditions(&two, &one)
+            && self.accepts_nominally(args, other)?)
     }
 
     /// Whether two signatures declare the same types position by position and
@@ -178,21 +155,19 @@ impl Interpreter {
             })
     }
 
-    /// The declared nominal type of each positional of `params`, and whether it
-    /// carries a condition on top. `None` for a signature whose order the
-    /// types alone do not say: an optional or slurpy positional, a coercion.
-    // Cost: O(p), p = parameters.
-    pub(super) fn deferral_slots(&self, params: &[&ParamDef]) -> Option<Vec<DeferralSlot>> {
-        params
-            .iter()
-            .filter(|pd| !pd.named && !is_named_slurpy(pd))
-            .map(|pd| {
-                if pd.is_variadic() || pd.optional_marker || pd.default.is_some() {
-                    return None;
-                }
-                self.nominal_slot(pd)
-            })
-            .collect()
+    /// The [`DeferralSlot`] of one positional and whether it coerces; a
+    /// coercion's type is the one it accepts.
+    // Cost: O(n), n = length of the type name.
+    pub(super) fn declared_slot(&self, pd: &ParamDef) -> (DeferralSlot, bool) {
+        if let Some(slot) = self.nominal_slot(pd) {
+            return (slot, false);
+        }
+        let accepted = pd
+            .type_constraint
+            .as_deref()
+            .and_then(super::dispatch_candidates::coercion_accepted_constraint)
+            .map_or("Any", |tc| strip_type_smiley(tc).0);
+        ((Symbol::intern(accepted), pd.where_constraint.is_some()), true)
     }
 
     /// The [`DeferralSlot`] of one positional, `None` for a coercion.
@@ -219,38 +194,6 @@ impl Interpreter {
             },
         };
         Some((nominal, refined))
-    }
-
-    /// Whether the candidate of the slots `a` is narrower than that of `b`: at
-    /// least as narrow on every positional and narrower on one.
-    // Cost: O(p * r), p = positionals, r = one type comparison.
-    fn declared_narrower(
-        &self,
-        a: &Option<Vec<DeferralSlot>>,
-        b: &Option<Vec<DeferralSlot>>,
-    ) -> bool {
-        let (Some(a), Some(b)) = (a, b) else {
-            return false;
-        };
-        if a.len() != b.len() {
-            return false;
-        }
-        let mut narrower = false;
-        for (&(type_a, refined_a), &(type_b, refined_b)) in a.iter().zip(b) {
-            if type_a == type_b {
-                if refined_b && !refined_a {
-                    return false;
-                }
-                narrower |= refined_a && !refined_b;
-            } else if self.nominal_type_conforms(type_a, type_b)
-                && !self.nominal_type_conforms(type_b, type_a)
-            {
-                narrower = true;
-            } else {
-                return false;
-            }
-        }
-        narrower
     }
 
     /// Whether the parameters of `cand` accept `args` by arity, names and

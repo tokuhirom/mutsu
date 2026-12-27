@@ -172,17 +172,10 @@ impl Interpreter {
             && self.has_user_method(class.as_str(), method)
         {
             let class_name = class.resolve();
-            let (candidates, _) = self.resolve_methods_per_mro_level(&class_name, method, &args)?;
-            for (owner, def) in candidates {
-                let (result, _) = self.run_resolved_method_compiled_or_treewalk(
-                    &class_name,
-                    owner.as_str(),
-                    method,
-                    def,
-                    crate::value::AttrMap::default(),
-                    args.clone(),
-                    Some(target.clone()),
-                )?;
+            for level in self.resolve_methods_per_mro_level(&class_name, method, &args, target)? {
+                let attrs = crate::value::AttrMap::default();
+                let (result, _) =
+                    self.run_mro_level(&class_name, level, method, attrs, args.clone(), target.clone())?;
                 out.push(result);
             }
             return Ok(Some(out));
@@ -248,7 +241,7 @@ impl Interpreter {
 
 /// Whether `owner` is a role this mixin composes (`__mutsu_role__<owner>`).
 // Cost: O(1), one hash probe.
-fn mixin_composes_role(mixins: &crate::value::MixinOverrides, owner: &str) -> bool {
+pub(super) fn mixin_composes_role(mixins: &crate::value::MixinOverrides, owner: &str) -> bool {
     mixins
         .get(MetaNs::Role.str_key_for_str(owner))
         .is_some_and(Value::truthy)

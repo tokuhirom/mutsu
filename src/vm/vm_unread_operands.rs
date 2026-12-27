@@ -34,6 +34,34 @@ fn unread_body(value: &Value) -> Option<std::sync::Arc<SeqBody>> {
 }
 
 impl Interpreter {
+    /// `value`, a gather nothing has run to its end or a `.map` / `.grep`
+    /// nothing has read whose callback can be seen running, as a pipe that
+    /// pulls it an element at a time. The Seq is consumed. `None` for every
+    /// other body, which is left alone.
+    // Cost: O(b), b = bytecode of the callback.
+    pub(crate) fn unread_stream(&self, value: &Value, body: &SeqBody) -> Option<Value> {
+        if body.is_gather_source() {
+            let stream = self.gather_stream(value.clone());
+            return stream.is_lazy_list_value().then_some(stream);
+        }
+        if !matches!(body.view(), SeqView::Seq | SeqView::ItemSeq) || body.is_hyper_stage() {
+            return None;
+        }
+        self.map_grep_stream(body)
+    }
+
+    /// The first `n` elements of the unread `value` as a Seq that reads them
+    /// when it is read, for `.head($n)`. `None` as for [`Self::unread_stream`].
+    // Cost: O(b), b = bytecode of the callback.
+    pub(super) fn unread_head(&self, value: &Value, body: &SeqBody, n: usize) -> Option<Value> {
+        let source = self.unread_stream(value, body)?;
+        let taken = LazyList::new_adaptor_pipe(source, Value::NIL, PipeAdaptor::Take { n });
+        super::vm_map_grep_silent::note_source(&taken);
+        Some(Value::seq_deferred(SeqSource::Gather(Value::lazy_list(
+            crate::gc::Gc::new(taken),
+        ))))
+    }
+
     /// Whether the operators here read `value` as their result is read: a
     /// `.map` / `.grep` whose callback can be seen running, or an iterator of
     /// the program.
@@ -162,7 +190,7 @@ impl Interpreter {
             // The method form, over the pipe.
             "unique" | "squish" | "repeated" if listed.len() == 1 => {
                 let args = self.streamed_args(&listed)?;
-                Ok(self.lazy_stream(&args[0], name, &named))
+                self.lazy_stream(&args[0], name, &named)
             }
             _ => Ok(None),
         }

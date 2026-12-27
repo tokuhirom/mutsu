@@ -1150,6 +1150,10 @@ impl Interpreter {
             }
             index = inner;
         }
+        // An object's own `AT-POS` is handed an `Int` as it was written.
+        let as_written = (is_positional
+            && crate::vm::vm_positional_index_key::is_int_as_written(&index))
+        .then(|| index.clone());
         // A positional subscript numifies an allomorph (`@a[<1>]`, an `IntStr`
         // from `:top<1>` or a `<...>` word list): its numeric part addresses
         // the slot, as it does for a hash key's Str part below.
@@ -1669,7 +1673,7 @@ impl Interpreter {
                 .as_ref()
                 .map(Value::view)
             && skip >= 0
-            && let Some(rest) = self.lazy_stream(&target, "skip", &[Value::int(skip)])
+            && let Some(rest) = self.lazy_stream(&target, "skip", &[Value::int(skip)])?
         {
             self.stack.push(rest);
             return Ok(());
@@ -2181,81 +2185,59 @@ impl Interpreter {
                 }
             }
             (ValueView::Array(..), ValueView::Array(indices, ..)) => {
-                // A comma-list index (`@a[0,1]`) is a positional slice, EXCEPT on
-                // a MULTI-dimensional shaped array where it is partial-dimension
-                // access (`@a[0;1]` true multidim uses MultiDimIndex, a separate
-                // opcode). On a *1-dim* shaped array `@a[0,1]` is an ordinary
-                // slice (raku: `array[str].new(:shape(4),...)[0,2]` is `("m","a")`),
-                // and a plain array-of-arrays is not shaped at all — both slice.
-                let is_shaped =
-                    crate::runtime::utils::shaped_array_shape(&target).is_some_and(|s| s.len() > 1);
-                if !is_shaped {
-                    // Positional slice: @a[0,1,2] returns (@a[0], @a[1], @a[2]).
-                    // An array-valued subscript is ALWAYS a slice, so a single
-                    // element (`@a[@b]`, `@a[(1,)]`) still yields a 1-list, not a
-                    // scalar (raku: `@a[(1,)]` is `(20,)`, not `20`).
-                    let ValueView::Array(items, kind) = target.view() else {
-                        unreachable!()
-                    };
-                    let mut out = Vec::with_capacity(indices.len());
-                    let len = items.len() as i64;
-                    for idx in indices.iter() {
-                        // A range that comes in its variable's container; one in a
-                        // `$` is one index, its number of elements.
-                        let held_range = held_range_index(idx)?;
-                        let idx = held_range.as_ref().unwrap_or(idx);
-                        // Resolve WhateverCode indices (e.g. *-1, *-3)
-                        let resolved_idx = self.eval_whatever_code_index(idx, len);
-                        let effective_idx = resolved_idx.as_ref().unwrap_or(idx);
-                        // Nested list index: @a[0,(1,2)] => (a[0], (a[1], a[2]))
-                        // A `LazyList` sublist (`@a[1,(lazy 3,4,5)]`) recurses too,
-                        // so the nested slice gets the lazy stop-at-boundary
-                        // semantics via the top-level `is_lazy_index` normalization.
-                        if matches!(
-                            effective_idx.view(),
-                            ValueView::Array(..)
-                                | ValueView::Seq(..)
-                                | ValueView::Slip(..)
-                                | ValueView::LazyList(..)
-                        ) {
-                            self.stack.push(target.clone());
-                            self.stack.push(effective_idx.clone());
-                            self.exec_index_op_with_positional(is_positional)?;
-                            out.push(self.stack.pop().unwrap_or(Value::NIL));
-                        // Range index in a multi-index context produces a sublist
-                        } else if let Some(range_items) =
-                            resolve_range_index_slice(effective_idx, &items, kind, len, self)
-                        {
-                            out.push(Value::array(range_items));
-                        } else if let Some(i) = slice_position(effective_idx).filter(|i| *i < 0) {
-                            return Err(position_error(i));
-                        } else if let Some(i) =
-                            crate::vm::vm_var_multidim_helpers::index_to_usize(effective_idx)
-                        {
-                            if is_lazy_index && i >= items.len() {
-                                // Lazy index: stop at array boundary
-                                break;
-                            }
-                            let def = self.typed_container_default(&target);
-                            out.push(self.slice_array_entry(&items, kind, i, def));
-                        } else if !is_lazy_index {
-                            out.push(self.typed_container_default(&target));
+                // Positional slice: @a[0,1,2] returns (@a[0], @a[1], @a[2]).
+                // An array-valued subscript is ALWAYS a slice, so a single
+                // element (`@a[@b]`, `@a[(1,)]`) still yields a 1-list, not a
+                // scalar (raku: `@a[(1,)]` is `(20,)`, not `20`).
+                let ValueView::Array(items, kind) = target.view() else {
+                    unreachable!()
+                };
+                let mut out = Vec::with_capacity(indices.len());
+                let len = items.len() as i64;
+                for idx in indices.iter() {
+                    // A range that comes in its variable's container; one in a
+                    // `$` is one index, its number of elements.
+                    let held_range = held_range_index(idx)?;
+                    let idx = held_range.as_ref().unwrap_or(idx);
+                    // Resolve WhateverCode indices (e.g. *-1, *-3)
+                    let resolved_idx = self.eval_whatever_code_index(idx, len);
+                    let effective_idx = resolved_idx.as_ref().unwrap_or(idx);
+                    // Nested list index: @a[0,(1,2)] => (a[0], (a[1], a[2]))
+                    // A `LazyList` sublist (`@a[1,(lazy 3,4,5)]`) recurses too,
+                    // so the nested slice gets the lazy stop-at-boundary
+                    // semantics via the top-level `is_lazy_index` normalization.
+                    if matches!(
+                        effective_idx.view(),
+                        ValueView::Array(..)
+                            | ValueView::Seq(..)
+                            | ValueView::Slip(..)
+                            | ValueView::LazyList(..)
+                    ) {
+                        self.stack.push(target.clone());
+                        self.stack.push(effective_idx.clone());
+                        self.exec_index_op_with_positional(is_positional)?;
+                        out.push(self.stack.pop().unwrap_or(Value::NIL));
+                    // Range index in a multi-index context produces a sublist
+                    } else if let Some(range_items) =
+                        resolve_range_index_slice(effective_idx, &items, kind, len, self)
+                    {
+                        out.push(Value::array(range_items));
+                    } else if let Some(i) = slice_position(effective_idx).filter(|i| *i < 0) {
+                        return Err(position_error(i));
+                    } else if let Some(i) =
+                        crate::vm::vm_var_multidim_helpers::index_to_usize(effective_idx)
+                    {
+                        if is_lazy_index && i >= items.len() {
+                            // Lazy index: stop at array boundary
+                            break;
                         }
-                    }
-                    self.slice_result_value(&target, out)
-                } else {
-                    let strict_oob = indices.len() > 1;
-                    let indexed = crate::vm::vm_var_multidim_helpers::index_array_multidim(
-                        &target,
-                        indices.as_ref(),
-                        strict_oob,
-                    )?;
-                    if indexed.is_nil() {
-                        self.typed_container_default(&target)
-                    } else {
-                        indexed
+                        let def = self.typed_container_default(&target);
+                        out.push(self.slice_array_entry(&items, kind, i, def));
+                    } else if !is_lazy_index {
+                        out.push(self.typed_container_default(&target));
                     }
                 }
+                self.slice_result_value(&target, out)
             }
             // `a ^.. b` addresses the same window as `a+1 .. b`, and `a ^..^ b`
             // the same as `a+1 ..^ b`: `range_params` folds the excluded start
@@ -2814,7 +2796,7 @@ impl Interpreter {
                     self.try_compiled_method_or_interpret(
                         target.clone(),
                         "AT-POS",
-                        vec![Value::int(i)],
+                        vec![as_written.unwrap_or(Value::int(i))],
                     )?
                 } else if is_positional && has_typed_positional_default {
                     // A parameterized Array subclass stores its element type
@@ -3019,6 +3001,8 @@ impl Interpreter {
                 },
                 ValueView::Whatever,
             ) if is_positional
+                // An object with its own `AT-POS` answers its `.list`, below.
+                && !self.has_user_method_including_role(class_name.as_str(), "AT-POS")
                 && (attributes.contains_key(crate::symbol::wk::array_storage())
                     || (self.type_matches_value("Positional", &target)
                         && self.has_user_method_including_role(class_name.as_str(), "keys"))) =>
@@ -3097,12 +3081,37 @@ impl Interpreter {
             {
                 Value::array(buf_elems(&attributes).unwrap_or_default())
             }
-            (ValueView::Instance { class_name, .. }, ValueView::Whatever)
+            (
+                ValueView::Instance {
+                    class_name,
+                    attributes,
+                    ..
+                },
+                ValueView::Whatever,
+            ) if is_positional
+                && class_name.as_str() != "IO::Path::Parts"
+                && self.has_user_method_including_role(class_name.as_str(), "AT-POS") =>
+            {
+                // The `.list` of an `is Array` instance is its storage.
+                if let Some(elements) = attributes.as_map().get(crate::symbol::wk::array_storage())
+                    && !self.has_user_method_including_role(class_name.as_str(), "list")
+                {
+                    self.stack.push(elements.deref_container());
+                    self.stack.push(index);
+                    return self.exec_index_op_with_positional(is_positional);
+                }
+                self.try_compiled_method_or_interpret(target.clone(), "list", vec![])?
+            }
+            // `$obj[**]`: the object is one leaf.
+            // Cost: O(1).
+            (ValueView::Instance { class_name, .. }, ValueView::HyperWhatever)
                 if is_positional
-                    && class_name.as_str() != "IO::Path::Parts"
                     && self.has_user_method_including_role(class_name.as_str(), "AT-POS") =>
             {
-                self.try_compiled_method_or_interpret(target.clone(), "list", vec![])?
+                Value::array_with_kind(
+                    crate::gc::Gc::new(crate::value::ArrayData::new(vec![target.clone()])),
+                    crate::value::ArrayKind::List,
+                )
             }
             (ValueView::Instance { class_name, .. }, ValueView::Whatever)
                 if self.has_user_method(class_name.as_str(), "keys") =>
@@ -3463,7 +3472,7 @@ impl Interpreter {
             {
                 let default = self.typed_container_default(&target);
                 let result = self
-                    .read_role_at_pos(target.clone(), index.clone())?
+                    .read_role_at_pos(target.clone(), as_written.unwrap_or_else(|| index.clone()))?
                     .deref_container();
                 if result.is_nil() { default } else { result }
             }
@@ -3587,6 +3596,14 @@ impl Interpreter {
                             self.stack.pop().unwrap_or(Value::NIL)
                         }
                         _ => match k.view() {
+                            _ if is_positional
+                                && crate::vm::vm_positional_index_key::is_int_as_written(&k) =>
+                            {
+                                self.stack.push(target.clone());
+                                self.stack.push(k);
+                                self.exec_index_op_with_positional(true)?;
+                                self.stack.pop().unwrap_or(Value::NIL)
+                            }
                             ValueView::Int(_)
                             | ValueView::Num(_)
                             | ValueView::Range(_, _)

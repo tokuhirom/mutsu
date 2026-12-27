@@ -88,24 +88,6 @@ impl IsTraits {
     }
 }
 
-/// Whether `reference` is the `&infix:<+>` spelling of an operator sub.
-fn is_operator_reference(reference: &str) -> bool {
-    reference.strip_prefix('&').is_some_and(|rest| {
-        rest.split_once(":<").is_some_and(|(category, op)| {
-            !category.is_empty()
-                && category.chars().all(|c| c.is_ascii_alphabetic())
-                && op.ends_with('>')
-                && !op[..op.len() - 1].is_empty()
-                // `>` is a valid operator character (`&infix:<|>>`); a `<`
-                // would start a second subscript.
-                && !op[..op.len() - 1].contains('<')
-                // Only a bracketing operator's name holds a space
-                // (`&postcircumfix:<[ ]>`); `<a b>` is not an operator.
-                && (!op.contains(' ') || category.ends_with("circumfix"))
-        })
-    })
-}
-
 /// The word of an `is assoc<word>` argument (`QuotedString(<words val>)`).
 fn assoc_value(names: &NameScope, argument: &RakuAstNode) -> Result<Option<String>, ParseFailure> {
     if argument.class == RakuAstClass::CircumfixParentheses {
@@ -155,7 +137,7 @@ fn precedence_reference(
     match positional_leaf(variable)?.view() {
         ItemView::Str(reference) => {
             let reference = canonical_operator_reference(reference);
-            Ok(is_operator_reference(&reference).then_some(reference))
+            Ok(reference.starts_with('&').then_some(reference))
         }
         _ => Ok(None),
     }

@@ -113,11 +113,8 @@ impl Interpreter {
         // A builtin with no arm of its own in `try_native_function` (see
         // `ROUTE_PLAIN`), called with defined plain scalars that a candidate takes: every arm there
         // declines for such arguments, so the routine itself answers.
-        let plain = if route == ROUTE_PLAIN
-            && args.iter().all(is_plain_scalar_arg)
-            && crate::runtime::core_sub_candidates_fit::surely_taken(name_sym, &args)
-        {
-            crate::builtins::native_function(name_sym, &args)
+        let plain = if route == ROUTE_PLAIN {
+            super::vm_plain_builtin_call::plain_builtin_answer(name_sym, &args)
         } else {
             None
         };
@@ -224,7 +221,7 @@ fn native_name_has_own_arm(name: &str) -> bool {
 /// Whether `arg` is a defined plain scalar: an Int, a Num, a Str, a Bool
 /// or a Rat, which no special arm of `try_native_function` acts on.
 // Cost: O(1).
-fn is_plain_scalar_arg(arg: &Value) -> bool {
+pub(super) fn is_plain_scalar_arg(arg: &Value) -> bool {
     matches!(
         arg.view(),
         ValueView::Int(_)
@@ -244,4 +241,4 @@ pub(super) const ROUTE_MAKE: u32 = 3;
 const ROUTE_NATIVE: u32 = 1;
 /// The native arm of a name with no arm of its own in `try_native_function`,
 /// which a call with plain scalar arguments skips.
-const ROUTE_PLAIN: u32 = 2;
+pub(super) const ROUTE_PLAIN: u32 = 2;

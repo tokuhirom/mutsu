@@ -168,6 +168,9 @@ impl Interpreter {
             let values = evaluated?;
             Some(self.mark_rw_regex_args(spec, pkg, values))
         };
+        let args = self
+            .rule_args_with_defaults(spec, pkg, args.as_deref().unwrap_or(&[]), (chars, pos))
+            .or(args);
         // A planned argument-less site (ADR-22757 R1) knows its target and
         // whether the callee needs a window.
         let planned = match (&args, site) {

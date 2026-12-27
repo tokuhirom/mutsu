@@ -175,7 +175,7 @@ impl Interpreter {
                 let combined = self.call_supply_callback(wf.clone(), tuple)?;
                 zipped.push(combined);
             } else {
-                zipped.push(Value::array(tuple));
+                zipped.push(Value::array(tuple).item());
             }
         }
         let mut attrs = HashMap::new();
@@ -263,6 +263,11 @@ impl Interpreter {
             }
             values
         };
+        // The values are the elements of an array (`+@values`), emitted from it.
+        let values: Vec<Value> = values
+            .into_iter()
+            .map(Value::itemize_for_element_store)
+            .collect();
         let mut attrs = HashMap::new();
         attrs.insert("values".to_string(), Value::array(values));
         attrs.insert("taps".to_string(), Value::array(Vec::new()));
@@ -373,7 +378,23 @@ impl Interpreter {
             ValueView::Whatever => return Some(Ok(target.clone())),
             ValueView::Num(n) if n == f64::INFINITY => return Some(Ok(target.clone())),
             ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. } => {}
-            _ => return None,
+            ValueView::Int(_) => return None,
+            // Any other limit (`1.5`, `"2"`, `-Inf`) counts as the whole
+            // number of values it stands for.
+            _ => {
+                let number = match self.call_method_with_values(limit.clone(), "Num", Vec::new()) {
+                    Ok(number) => number,
+                    Err(err) => return Some(Err(err)),
+                };
+                if let Some(err) = self.failure_to_runtime_error_if_unhandled(&number) {
+                    return Some(Err(err));
+                }
+                let number = number.to_f64();
+                if number == f64::INFINITY {
+                    return Some(Ok(target.clone()));
+                }
+                return self.supply_call(target, op, vec![Value::int(number.max(0.0) as i64)]);
+            }
         }
         let lose = match self.call_sub_value(limit.clone(), vec![Value::int(0)]) {
             Ok(n) => -(n.to_f64() as i64),
@@ -858,7 +879,7 @@ fn create_channel_zip_supply(supplies: &[Value]) -> Result<Value, RuntimeError> 
             while buffers.iter().all(|b| !b.is_empty()) {
                 let tuple: Vec<Value> =
                     buffers.iter_mut().map(|b| b.pop_front().unwrap()).collect();
-                if zip_tx.send(SupplyEvent::Emit(Value::array(tuple))).is_err() {
+                if zip_tx.send(SupplyEvent::Emit(Value::array(tuple).item())).is_err() {
                     return;
                 }
             }

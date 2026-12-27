@@ -203,6 +203,33 @@ pub(super) fn binary_value_may_user_sink(left: &Expr, op: &TokenKind, right: &Ex
     }
 }
 
+/// The code object whose call makes the value of the statement `expr`: that of
+/// `$c()`, also behind `do` and as the right operand of a short-circuiting
+/// operator.
+// Cost: O(d), d = nesting depth of `expr`.
+// ast-walkers: allow -- a spine: follows the expression that makes the value
+pub(super) fn called_code_object(expr: &Expr) -> Option<&Expr> {
+    match expr {
+        Expr::CallOn { target, .. } => Some(target),
+        Expr::DoStmt(inner) => match inner.as_ref() {
+            Stmt::Expr(inner) => called_code_object(inner),
+            _ => None,
+        },
+        Expr::Binary {
+            op: TokenKind::AndAnd | TokenKind::AndWord | TokenKind::AndThen,
+            right,
+            ..
+        } => called_code_object(right),
+        Expr::Binary {
+            left,
+            op: TokenKind::OrOr | TokenKind::OrWord | TokenKind::SlashSlash | TokenKind::OrElse,
+            right,
+            ..
+        } if matches!(left.as_ref(), Expr::Literal(_)) => called_code_object(right),
+        _ => None,
+    }
+}
+
 /// Whether an operator that answers `a` or `b` answers a value whose user
 /// `sink` method runs. Not where one of the two may be a container (`$x`),
 /// which is not sunk: the answer does not say which it was.

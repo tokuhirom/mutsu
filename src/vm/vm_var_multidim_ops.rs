@@ -20,6 +20,11 @@ impl Interpreter {
         if crate::runtime::utils::shaped_array_shape(&target.deref_container()).is_none() {
             return Ok(false);
         }
+        if let Some(refusal) =
+            super::vm_shaped_bounds::slot_refusal(&target.deref_container(), true, dims.len())
+        {
+            return Err(refusal);
+        }
         let indices = self.resolve_multidim_indices_for_assign(&target, dims)?;
         let value = bind_cell
             .map(|cell| Value::container_ref_bound_itemized(cell.clone()))
@@ -51,6 +56,10 @@ impl Interpreter {
         // empty seed and `@a.map({ $_ })[*;*]` would answer nothing
         // (docs/adr/0058 §8.2's read-path family; `t/seq-multidim-flatten.t`).
         self.reify_map_grep_seq(&target)?;
+        // A buffer is one dimension of numbers.
+        let target = Self::buf_as_byte_items(&target.deref_container())
+            .filter(|_| is_positional)
+            .map_or(target, Value::array);
 
         // It gets the indices as they are written.
         if let Some(result) = self.try_user_multidim_subscript(&target, &dims, is_positional)? {
@@ -1351,7 +1360,20 @@ impl Interpreter {
         }
 
         if is_shaped {
-            self.shaped_subscript(&target_val.deref_container(), &dims)?;
+            let array = target_val.deref_container();
+            if super::vm_shaped_bounds::is_native_array(&array)
+                && let Some(shape) = crate::runtime::utils::shaped_array_shape(&array)
+                && dims.len() > shape.len()
+                && let Some(refusal) = super::vm_shaped_bounds::dimension_refusal(
+                    "assign to",
+                    &shape,
+                    true,
+                    dims.len(),
+                )
+            {
+                return Err(refusal);
+            }
+            self.shaped_subscript(&array, &dims)?;
             self.shaped_store_type_check(&target_val, &value, &dims, is_positional)?;
         }
         let assign_value = value.clone();

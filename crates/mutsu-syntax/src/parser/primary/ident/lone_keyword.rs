@@ -48,6 +48,30 @@ fn is_glued(rest: &str) -> bool {
         c.is_whitespace() || c.is_alphanumeric() || matches!(c, '(' | '_' | '-' | '\'' | '\\' | '#')
     }) && !rest.starts_with("=>")
         && !rest.starts_with("::")
+        && !is_label_colon(rest)
+}
+
+/// Whether `rest` is the `:` of a label (`default: say 1`).
+// Cost: O(1).
+fn is_label_colon(rest: &str) -> bool {
+    rest.strip_prefix(':')
+        .is_some_and(|after| after.is_empty() || after.starts_with(char::is_whitespace))
+}
+
+/// Whether the word at `at` is the first of a statement, or of an item behind a
+/// comma, where a statement modifier can stand.
+// Cost: O(1), a fixed number of characters is read.
+fn opens_statement(at: &str) -> bool {
+    crate::parser::primary::source_chars_before(at, 20)
+        .trim_end()
+        .ends_with(['(', '[', '{', ';', ','])
+}
+
+/// Whether `name` is, or may be, a symbol of the program and no keyword.
+// Cost: O(s), s = the open scopes.
+fn is_symbol(name: &str) -> bool {
+    crate::parser::stmt::simple::is_declared_symbol_name(name)
+        || crate::parser::stmt::simple::has_unknown_imports()
 }
 
 /// Whether the keyword `name` with a glued `-` behind it is no keyword but a
@@ -57,7 +81,7 @@ pub(super) fn is_minuend(name: &str, rest: &str) -> bool {
     rest.starts_with('-')
         && !rest.starts_with("->")
         && operand_of(name).is_some()
-        && !crate::parser::stmt::simple::is_declared_symbol_name(name)
+        && !is_symbol(name)
 }
 
 /// Refuses the keyword `name` of a statement, a statement prefix or a statement
@@ -65,10 +89,7 @@ pub(super) fn is_minuend(name: &str, rest: &str) -> bool {
 /// no keyword.
 // Cost: O(1); O(d) for a refusal, d = the open scopes.
 pub(in crate::parser) fn refuse_glued(name: &str, rest: &str) -> Result<(), PError> {
-    if !is_glued(rest)
-        || !leads_statement(name)
-        || crate::parser::stmt::simple::is_declared_symbol_name(name)
-    {
+    if !is_glued(rest) || !leads_statement(name) || is_symbol(name) {
         return Ok(());
     }
     let message = format!("Whitespace required after keyword '{name}'");
@@ -79,9 +100,14 @@ pub(in crate::parser) fn refuse_glued(name: &str, rest: &str) -> Result<(), PErr
 /// statement, or the bracket around it, ends at `rest`. A declared symbol of
 /// that name is no keyword.
 // Cost: O(w + d), w = white space at `rest`, d = the open scopes.
-pub(in crate::parser) fn refuse(name: &str, rest: &str) -> Result<(), PError> {
-    refuse_glued(name, rest)?;
-    let Some(operand) = operand_of(name) else {
+pub(in crate::parser) fn refuse(name: &str, at: &str, rest: &str) -> Result<(), PError> {
+    let operand = operand_of(name);
+    // `my $x = default;`: a word that only starts a statement is a routine's
+    // name in a term. Behind a bracket it does start one: `(default)`.
+    if operand.is_some() || is_glued(rest) && leads_statement(name) && opens_statement(at) {
+        refuse_glued(name, rest)?;
+    }
+    let Some(operand) = operand else {
         return Ok(());
     };
     let next = rest.trim_start();
@@ -91,14 +117,12 @@ pub(in crate::parser) fn refuse(name: &str, rest: &str) -> Result<(), PError> {
         && !next.is_empty()
         && !next.starts_with(['{', '(', '#', ';', ')', ']', '}'])
         && !next.starts_with("=>")
-        && !(name == "repeat" && next.starts_with(['w', 'u']))
-        && !crate::parser::stmt::simple::is_declared_symbol_name(name)
+        && !(name == "repeat" && next.starts_with(['w', 'u', '-', '<']))
+        && !is_symbol(name)
     {
         return Err(missing(operand, rest));
     }
-    if !(next.is_empty() || next.starts_with([';', ')', ']', '}']))
-        || crate::parser::stmt::simple::is_declared_symbol_name(name)
-    {
+    if !(next.is_empty() || next.starts_with([';', ')', ']', '}'])) || is_symbol(name) {
         return Ok(());
     }
     if next.len() == rest.len() {

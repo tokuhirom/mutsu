@@ -237,3 +237,49 @@ M.new.total;
         "only {lists} of 100 `.list` calls took the lane"
     );
 }
+
+/// `$k = @a.sort` runs on the containers of the elements, answered from the
+/// Array, and leaves `.max` and `max()` of the Array on their short ways.
+#[test]
+fn sorting_held_elements_reads_the_array_itself() {
+    let code = r#"
+my @a = 3, 1, 2;
+my $k;
+for ^100 { $k = @a.sort; $k = reverse(@a); $k = @a.max; $k = max(@a) }
+"#;
+    let sorts = outcome(code, "held-cells:sort");
+    assert!(sorts >= 100, "only {sorts} of 100 sorts took the lane");
+    let reversals = outcome(code, "held-cells:reverse");
+    assert!(
+        reversals >= 95,
+        "only {reversals} of 100 reversals took the lane"
+    );
+    let calls = outcome(code, "callfunc:plain-builtin");
+    assert!(calls >= 95, "only {calls} of 100 `max(@a)` took the lane");
+}
+
+#[test]
+fn a_built_in_routine_on_plain_values_answers_from_the_stack() {
+    let code = r#"
+my $n = 0;
+for ^300 -> $i { $n += abs($i); $n++ if defined $i; $n += chars("a$i") }
+"#;
+    let calls = outcome(code, "callfunc:plain-builtin");
+    assert!(calls >= 890, "only {calls} of 900 calls took the short way");
+}
+
+#[test]
+#[cfg(feature = "jit")]
+fn a_compiled_method_calls_string_functions_itself() {
+    let code = r#"
+class M {
+    has $.a;
+    method m($s) { my $t = substr($s, 1); my $u = uc($t); return $u if defined $!a; $t }
+}
+my $m = M.new(a => 1);
+for ^400 { die unless $m.m('xab') eq 'AB' }
+"#;
+    let (entries, stops) = tier_outcomes(code);
+    assert!(entries >= 180, "only {entries} of 400 calls ran compiled");
+    assert!(stops <= 5, "{stops} runs left it early");
+}

@@ -38,7 +38,7 @@ impl Compiler {
                 self.with_stmt_root(|c| c.compile_expr(expr));
                 if let Expr::Var(name) = expr {
                     let source_slot = self.local_map.get(name.as_str()).copied();
-                    let name_idx = self.code.add_constant(Value::str(name.clone()));
+                    let name_idx = self.variable_name_constant(name);
                     self.code
                         .emit(OpCode::TagContainerRef(name_idx, source_slot));
                 }

@@ -225,7 +225,7 @@ impl Compiler {
     /// name keeps the by-name lookup, which is right for a name this chunk does
     /// not declare.
     pub(super) fn emit_atomic_target(&mut self, name: &str) {
-        let name_idx = self.code.add_constant(Value::str(name.to_string()));
+        let name_idx = self.variable_name_constant(name);
         self.code.emit(OpCode::LoadConst(name_idx));
         if let Some(slot) = self.atomic_target_slot(name) {
             self.code.emit(OpCode::wrap_var_ref(name_idx, slot));

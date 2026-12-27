@@ -293,7 +293,7 @@ impl Compiler {
             && !Self::is_desugar_temp_name(var_name)
             && !self.decont_scalar_params.contains(var_name)
         {
-            let name_idx = self.code.add_constant(Value::str(var_name.clone()));
+            let name_idx = self.variable_name_constant(var_name);
             let slot = self.local_map.get(var_name).copied();
             self.code.emit(OpCode::ItemizeVar { name_idx, slot });
         }
@@ -400,7 +400,7 @@ impl Compiler {
     // ast-walkers: allow -- a spine: follows the statement that makes the value
     pub(super) fn stmt_value_may_user_sink(expr: &Expr) -> bool {
         match expr {
-            Expr::MethodCall { .. } => true,
+            Expr::MethodCall { .. } | Expr::DynamicMethodCall { .. } | Expr::CallOn { .. } => true,
             // A user-declared infix (`a |> b`) is a routine call whose result is
             // a fresh value, sunk like a method call's (Shell::DSL's pipeline
             // runs from its `sink` method).
@@ -442,6 +442,24 @@ impl Compiler {
             return;
         }
         let name_idx = self.code.add_constant(Value::str(name.resolve()));
+        self.code.emit(OpCode::SinkPopCall(name_idx));
+    }
+
+    /// Sink the value of a statement that calls the code object `target`
+    /// holds (`$c();`, `&c();`, `@c[0]();`). The constant names the variable
+    /// with its sigil, or is a lone `$` for any other target.
+    // Cost: O(1).
+    pub(super) fn emit_sink_pop_call_on(&mut self, target: &Expr) {
+        if self.stmt_unsunk {
+            self.code.emit(OpCode::Pop);
+            return;
+        }
+        let callee = match target {
+            Expr::Var(name) => format!("${name}"),
+            Expr::CodeVar(name) => format!("&{name}"),
+            _ => "$".to_string(),
+        };
+        let name_idx = self.code.add_constant(Value::str(callee));
         self.code.emit(OpCode::SinkPopCall(name_idx));
     }
 
@@ -630,6 +648,14 @@ impl Compiler {
     }
 
     fn compile_stmt_body(&mut self, stmt: &Stmt) {
+        if let Some(again) = self.redeclared_variable(stmt) {
+            self.compile_redeclaration(again);
+            return;
+        }
+        if let Some(own) = self.native_redeclaration(stmt) {
+            self.compile_stmt_body(&own);
+            return;
+        }
         if let Some((bare, block)) = crate::ast::will_complain::split(stmt) {
             self.compile_complaining_decl(&bare, &block);
             return;
@@ -867,6 +893,10 @@ impl Compiler {
                     // FETCHed, and a fresh value it answers runs its user
                     // `sink` (#17500).
                     self.code.emit(OpCode::SinkPopKeepProxy(true, true));
+                } else if std::mem::take(&mut self.for_modifier_call) {
+                    self.code.emit(OpCode::SinkPop(true, true));
+                } else if let Some(target) = super::sunk_tail::called_code_object(expr) {
+                    self.emit_sink_pop_call_on(target);
                 } else if matches!(expr, Expr::MethodCall { .. }) {
                     // A sunk method call's Proxy is not FETCHed: a plain
                     // method already FETCHed what it returned, and an
@@ -3373,6 +3403,9 @@ impl Compiler {
                     ));
                 }
             }
+            Stmt::Die(expr) if let Some(call) = fatalize::call_of_several_args("die", expr) => {
+                self.compile_stmt(&Stmt::Expr(call));
+            }
             Stmt::Die(expr) => {
                 self.compile_expr(expr);
                 // A bare comma list is several arguments; anything else is one.
@@ -3396,6 +3429,9 @@ impl Compiler {
                     Some(call) => self.compile_stmt(&Stmt::Expr(call)),
                     None => self.compile_stmt(&Stmt::Die(expr.clone())),
                 }
+            }
+            Stmt::Fail(expr) if let Some(call) = fatalize::call_of_several_args("fail", expr) => {
+                self.compile_stmt(&Stmt::Expr(call));
             }
             Stmt::Fail(expr) => {
                 // A failed value is stored/propagated -> closure escapes.
@@ -3498,7 +3534,7 @@ impl Compiler {
                 let topic_readonly;
                 let tagged_source;
                 if let Some((container, root, path)) = element_source {
-                    let container_idx = self.code.add_constant(Value::str(container));
+                    let container_idx = self.variable_name_constant(&container);
                     let observed = !topic_container::attribute_topic_unobservable(body);
                     if path.len() == 1 {
                         let (index, is_positional) = path[0];

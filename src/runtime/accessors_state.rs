@@ -597,7 +597,10 @@ impl Interpreter {
         {
             let table = self.lexicals.our_table();
             if let Some(value) = table.get(key) {
-                return match self.unmerged_our_var_key(key) {
+                let redirected = self
+                    .lexical_key_over_global(key)
+                    .or_else(|| self.unmerged_our_var_key(key));
+                return match redirected {
                     None => Some(value.clone()),
                     Some(redirected) => table.get(redirected.as_str()).cloned(),
                 };
@@ -653,6 +656,9 @@ impl Interpreter {
             {
                 return None;
             }
+            if let Some(global) = self.global_key_beside_lexical(key) {
+                return Some(Some(global.as_str().to_string()));
+            }
             if crate::qualified::is_qualified(key_sym) && self.unmerged_store_entry_exists(key_sym)
             {
                 return Some(
@@ -668,7 +674,8 @@ impl Interpreter {
                 .map(|real| Some(real.as_str().to_string()));
         }
         Some(
-            self.unmerged_our_var_key(key)
+            self.lexical_key_over_global(key)
+                .or_else(|| self.unmerged_our_var_key(key))
                 .map(|redirected| redirected.as_str().to_string()),
         )
     }
@@ -677,6 +684,20 @@ impl Interpreter {
     /// [`Self::get_our_var`]), when the store holds it.
     // Cost: see `get_our_var`.
     pub(crate) fn our_var_mut_key<'k>(&self, key: &'k str) -> Option<&'k str> {
+        if let Some(global) = self.global_key_beside_lexical(key) {
+            return self
+                .lexicals
+                .our_table()
+                .contains_key(global.as_str())
+                .then_some(global.as_str());
+        }
+        if let Some(own) = self.lexical_key_over_global(key) {
+            return self
+                .lexicals
+                .our_table()
+                .contains_key(own.as_str())
+                .then_some(own.as_str());
+        }
         let stored = self.lexicals.our_table().contains_key(key);
         if stored && self.unmerged_our_var_key(key).is_none() {
             return Some(key);
@@ -706,6 +727,14 @@ impl Interpreter {
 
 
     pub(crate) fn set_our_var(&mut self, key: String, value: Value) {
+        if let Some(global) = self.global_key_beside_lexical(&key) {
+            self.set_our_var_exact(global.as_str().to_string(), value);
+            return;
+        }
+        if let Some(own) = self.lexical_key_over_global(&key) {
+            self.set_our_var_exact(own.as_str().to_string(), value);
+            return;
+        }
         let key = match self.unmerged_our_var_key(&key) {
             Some(redirected) => redirected.as_str().to_string(),
             None if !self.lexicals.our_table().contains_key(&key)
@@ -1576,40 +1605,21 @@ impl Interpreter {
             });
             let takes = !def.is_multi
                 || is_winner
-                || self.types.deferral_match_runs_predicate(def)
-                || self.method_args_match_for_invocant(
-                    receiver_class,
-                    def,
-                    args,
-                    role_bindings.as_ref(),
-                    Some(invocant),
-                )?;
+                || self.method_joins_chain(receiver_class, def, args, role_bindings.as_ref(), invocant)?;
             if takes {
                 called.get_or_insert((owner, def.is_multi));
             }
             matched.push(takes);
         }
-        let defaults: Vec<usize> = (0..matched.len())
-            .filter(|&i| matched[i] && expansion[i].1.is_default)
-            .collect();
+        let yielding = self.yielding_methods(Symbol::intern(method_name), &expansion, &matched)?;
         let mut unmatched: Vec<Symbol> = Vec::new();
         let mut all_candidates = Vec::with_capacity(expansion.len());
         // A class below the one that answered had its turn before the call.
         let mut below = true;
-        for ((owner, def), takes) in expansion.iter().zip(&matched) {
-            // A candidate that ties with an `is default` one of its class is
-            // out of the chain (`yields_to_default` is the same for subs).
+        for (((owner, def), takes), yields) in expansion.iter().zip(&matched).zip(yielding) {
+            // Another candidate of its dispatcher stands before it.
             use super::resolution_method_rank::method_rank_params;
-            if !def.is_default
-                && defaults.iter().any(|&i| {
-                    let (at, default) = &expansion[i];
-                    at == owner
-                        && self.tie_without_conditions(
-                            &method_rank_params(def),
-                            &method_rank_params(default),
-                        )
-                })
-            {
+            if yields {
                 continue;
             }
             // So is one that ties with the candidate its `is item` picks.
@@ -1618,6 +1628,7 @@ impl Interpreter {
                 *takes
                     && at == owner
                     && !def.is_default
+                    && !other.is_default
                     && self.item_traits_pick(&one, &two, args)
                     && self.tie_without_conditions(&one, &two)
             });

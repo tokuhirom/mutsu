@@ -180,6 +180,68 @@ impl Interpreter {
         ))
     }
 
+    /// `.tail($n)` streamed: the source runs when the result is read.
+    /// `None` for a source without an end, which the call refuses, and for a
+    /// count only the eager implementation reads.
+    // Cost: O(1).
+    pub(crate) fn stream_tail(&mut self, target: &Value, args: &[Value]) -> Option<Value> {
+        let n = counted_from_an_end(target, args)?;
+        Some(adaptor_pipe_value(
+            target.clone(),
+            Value::NIL,
+            PipeAdaptor::Last { n },
+        ))
+    }
+
+    /// `.head(*-$n)` streamed, its count already read as `-$n`. `None` for
+    /// every other count: `.head($n)` is a prefix read (`seq_prefix`).
+    // Cost: O(1).
+    pub(crate) fn stream_head(&mut self, target: &Value, args: &[Value]) -> Option<Value> {
+        let [count] = args else {
+            return None;
+        };
+        let ValueView::Int(n) = count.view() else {
+            return None;
+        };
+        if n >= 0 {
+            return None;
+        }
+        Some(adaptor_pipe_value(
+            target.clone(),
+            Value::NIL,
+            PipeAdaptor::ButLast {
+                n: usize::try_from(n.unsigned_abs()).ok()?,
+            },
+        ))
+    }
+
+    /// `.rotate($n)` streamed: the first `$n` elements, which the call itself
+    /// reads (`pulled_at_the_call`), come after the rest. `None` for a source
+    /// without an end or with fewer elements, and for a rotation to the right.
+    // Cost: O(n), n = the count.
+    pub(crate) fn stream_rotate(&mut self, target: &Value, args: &[Value]) -> Option<Value> {
+        let n = match args {
+            [] => 1,
+            _ => counted_from_an_end(target, args)?,
+        };
+        if has_no_end(target) {
+            return None;
+        }
+        let ValueView::LazyList(list) = target.view() else {
+            return None;
+        };
+        let first = list.cache_window(0, n);
+        if first.len() < n {
+            return None;
+        }
+        let rest = adaptor_pipe_value(
+            target.clone(),
+            Value::NIL,
+            PipeAdaptor::Skip { remaining: n },
+        );
+        Some(Self::lazy_concat_pipe(vec![rest, Value::array(first)]))
+    }
+
     /// `.pairup` streamed: the stream of `Any.pairup` over an endless range,
     /// and its pull on an endless lazy list.
     // Cost: O(1).
@@ -408,4 +470,29 @@ pub(crate) fn rotor_stage(source: Value, cycle: RotorCycle, partial: bool) -> Va
             window: RotorWindow::default(),
         },
     )
+}
+
+/// Whether `target` is a lazy list the program can see to be without an end.
+// Cost: O(1).
+fn has_no_end(target: &Value) -> bool {
+    match target.view() {
+        ValueView::LazyList(list) => list.is_genuinely_lazy(),
+        _ => target.is_range(),
+    }
+}
+
+/// The count of a `.tail($n)` or `.rotate($n)` a stage over `target` answers:
+/// a plain number that is not negative, on a source that may end.
+// Cost: O(1).
+fn counted_from_an_end(target: &Value, args: &[Value]) -> Option<usize> {
+    let [count] = args else {
+        return None;
+    };
+    if has_no_end(target) {
+        return None;
+    }
+    match count.view() {
+        ValueView::Int(n) => usize::try_from(n).ok(),
+        _ => None,
+    }
 }

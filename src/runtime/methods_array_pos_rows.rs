@@ -4,11 +4,11 @@
 //! refusals. They were an `Array` block of `call_method_with_values`.
 
 use super::methods::{
-    make_not_enough_dimensions_error, multidim_assign_pos,
+    multidim_assign_pos,
     multidim_at_pos, multidim_bind_pos, multidim_delete_pos, multidim_exists_pos,
     shaped_multidim_exists_pos,
 };
-use crate::vm::vm_shaped_bounds::check_shaped_bounds;
+use crate::vm::vm_shaped_bounds::{check_shaped_bounds, dimension_refusal, slot_refusal};
 use super::*;
 use crate::value::ValueView;
 
@@ -44,21 +44,24 @@ pub(crate) fn array_pos_late(
         .as_deref()
         .is_some_and(crate::runtime::native_types::is_native_array_element_type);
 
-    // For shaped arrays, validate dimension counts for ASSIGN-POS and DELETE-POS
-    if let Some(ref shape) = shape {
-        let needed_dims = shape.len();
-        let (action, got_dims) = match method {
-            ArrayPosMethod::Assign if args.len() >= 2 => ("assign to", args.len() - 1),
-            ArrayPosMethod::Delete => ("delete from", args.len()),
-            _ => ("", needed_dims),
-        };
-        if got_dims < needed_dims {
-            return Some(Err(make_not_enough_dimensions_error(
-                action,
-                got_dims,
-                needed_dims,
-            )));
+    let refusal = match (method, &shape) {
+        (ArrayPosMethod::Bind, _) => slot_refusal(target, true, args.len().saturating_sub(1)),
+        (ArrayPosMethod::Delete, _) => slot_refusal(target, false, args.len()),
+        (ArrayPosMethod::Assign, Some(shape)) if args.len() >= 2 => {
+            let got = args.len() - 1;
+            dimension_refusal("assign to", shape, is_native, got)
+                .filter(|_| is_native || got < shape.len())
         }
+        (ArrayPosMethod::At, Some(shape)) if is_native && args.len() > shape.len() => {
+            dimension_refusal("access", shape, true, args.len())
+        }
+        (ArrayPosMethod::At, Some(shape)) if shape.len() == 1 && args.len() == 1 => {
+            check_shaped_bounds(shape, args).err()
+        }
+        _ => None,
+    };
+    if let Some(refusal) = refusal {
+        return Some(Err(refusal));
     }
 
     // Multi-arg *-POS methods on arrays: dig into nested arrays.
@@ -95,11 +98,6 @@ pub(crate) fn array_pos_late(
                     .map(|_| value[0].clone())
             }
             ArrayPosMethod::Bind => {
-                if is_native {
-                    return Some(Err(RuntimeError::new(
-                        "Cannot bind to a natively typed array",
-                    )));
-                }
                 let (indices, value) = args.split_at(args.len() - 1);
                 shape
                     .as_ref()
@@ -108,11 +106,6 @@ pub(crate) fn array_pos_late(
                     .map(|_| value[0].clone())
             }
             ArrayPosMethod::Delete => {
-                if is_native {
-                    return Some(Err(RuntimeError::new(
-                        "Cannot delete from a natively typed array",
-                    )));
-                }
                 shape
                     .as_ref()
                     .map_or(Ok(()), |shape| check_shaped_bounds(shape, args))
@@ -138,9 +131,6 @@ pub(crate) fn array_pos_late(
         }
         // Cost: O(1) amortized, in place through the shared node (as ASSIGN-POS).
         (ArrayPosMethod::Bind, [idx, value]) => {
-            if is_native {
-                return Some(Err(RuntimeError::new("Cannot bind to a natively typed array")));
-            }
             let index = super::methods::pos_index(idx);
             let Some(index) = index else {
                 return Some(Err(RuntimeError::new("Cannot BIND-POS with a negative index")));

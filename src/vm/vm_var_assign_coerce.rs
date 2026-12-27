@@ -674,6 +674,10 @@ impl Interpreter {
             Err(value) => value,
         };
         let hash_val = match value.view() {
+            // A shaped array fills the hash with its leaves.
+            ValueView::Array(_, crate::value::ArrayKind::Shaped) => {
+                build_items(self, runtime::utils::value_to_list(&value), nil_value)?
+            }
             ValueView::Array(items, _) => {
                 // `build_hash_from_items` flattens a bare `%h` element into its
                 // pairs (`%m = %h, a => 42` and the single-element `%m = (%h,)`),
@@ -798,9 +802,8 @@ impl Interpreter {
                     Ok(value)
                 } else {
                     // Call .Map on non-Associative to coerce.
-                    // Skip native methods so user-defined .Map is called.
-                    let mapped = self.call_method_all_with_fallback(&value, "Map", &[], true)?;
-                    let mapped_val = mapped.into_iter().next().unwrap_or(Value::NIL);
+                    let mapped_val =
+                        self.try_compiled_method_or_interpret(value.clone(), "Map", vec![])?;
                     // Check that .Map returned an Associative
                     let is_assoc = matches!(
                         mapped_val.view(),

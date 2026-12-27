@@ -713,8 +713,7 @@ impl Interpreter {
         // wrapped through their `.candidates[N]` entries instead. `.package`
         // shares the same gate: a real Rakudo multi *dispatcher*'s own
         // `.package` is an internal synthetic type (`(Dummy)`), not the
-        // declaring class, so it is deliberately left unset here rather than
-        // guessed -- but each individual (non-dispatcher) candidate's
+        // declaring class, so it is left unset here -- but each individual (non-dispatcher) candidate's
         // `.package` is `owner_class`, or the role a composed method was
         // written in (#23800).
         //
@@ -745,6 +744,18 @@ impl Interpreter {
                     method_def,
                     self.types.has_role(owner),
                 ),
+            );
+        }
+
+        // The `proto` a class writes is its own method; the one Rakudo
+        // generates for a family without it says `Dummy`, and has none here.
+        if let Some(owner) = owner_class
+            && is_dispatcher
+            && self.types.registry().method_entry_proto(owner, name).is_some()
+        {
+            attrs.insert(
+                "package".to_string(),
+                Value::package(Symbol::intern(owner)),
             );
         }
 

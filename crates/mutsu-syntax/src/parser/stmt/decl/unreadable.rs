@@ -66,10 +66,12 @@ pub(super) fn unreadable_declaration(scope: &str, declared: &str) -> PError {
 
 /// Refuses `my foo ($a)`, whose type `foo` nothing declares. `declared` starts
 /// with the type.
-// Cost: O(n), n = length of the name.
+// Cost: O(n + s), n = length of the name, s = the open scopes.
 pub(super) fn refuse_undeclared_type(scope: &str, declared: &str) -> Result<(), PError> {
     match qualified_ident(declared) {
-        Ok((after, name)) if !is_type(&name) => Err(undeclared_type(scope, &name, after)),
+        Ok((after, name)) if !is_type(&name) && !simple::has_unknown_imports() => {
+            Err(undeclared_type(scope, &name, after))
+        }
         _ => Ok(()),
     }
 }

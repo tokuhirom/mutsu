@@ -712,7 +712,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
     if super::lone_keyword::is_minuend(&name, rest) {
         return Ok((rest, Expr::BareWord(name)));
     }
-    super::lone_keyword::refuse(&name, rest)?;
+    super::lone_keyword::refuse(&name, input, rest)?;
     // `try for 1`: what the statement after the prefix misses.
     if matches!(
         name.as_str(),
@@ -2979,6 +2979,9 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             || (next == '(' && (!is_type_like_name || unknown_qualified_call_paren))
             || (next == '\\' && r.starts_with("\\("))
             || next.is_ascii_digit()
+            // `color .5, .01`: a number, where `color .5` of a type name is a
+            // malformed method call (#24891).
+            || (!is_type_like_name && starts_dotted_number(r))
             // A Unicode numeric literal (vulgar fraction `⅔`, superscript, ...)
             // also starts a term, so `atan2 ⅔, ⅓` parses as a call rather than
             // stranding the fraction as a separate statement.
@@ -3224,6 +3227,14 @@ pub fn slipped_control_stmt(name: &str, slip: Expr, flow: Stmt) -> Stmt {
         is_unless: false,
         with_kind: None,
     }
+}
+
+/// Whether `input` starts with a number that has no digits before its dot.
+// Cost: O(1).
+fn starts_dotted_number(input: &str) -> bool {
+    input
+        .strip_prefix('.')
+        .is_some_and(|digits| digits.starts_with(|c: char| c.is_ascii_digit()))
 }
 
 fn slip_arg_count(slip: Expr) -> Expr {

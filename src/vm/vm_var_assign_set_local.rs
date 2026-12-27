@@ -1307,7 +1307,7 @@ impl Interpreter {
                 .with_deref(crate::runtime::utils::shaped_array_shape)
                 .is_some()
         {
-            raw_popped = crate::vm::vm_var_assign_ops::shaped_store_source(raw_popped);
+            raw_popped = crate::vm::vm_var_assign_ops::shaped_store_source(raw_popped)?;
         }
         // ADR-0040's store boundary, Proxy half: `=` reads its RHS in value
         // context, so a `Proxy` assigned INTO a container is FETCHed and the
@@ -2175,14 +2175,11 @@ impl Interpreter {
                             raw_popped.clone()
                         } else {
                             // Call .cache on non-Positional to coerce.
-                            // Skip native methods so user-defined .cache is called.
-                            let cached = self.call_method_all_with_fallback(
-                                &raw_popped,
+                            let cached_val = self.try_compiled_method_or_interpret(
+                                raw_popped.clone(),
                                 "cache",
-                                &[],
-                                true,
+                                vec![],
                             )?;
-                            let cached_val = cached.into_iter().next().unwrap_or(Value::NIL);
                             // Check that .cache returned a Positional
                             let is_pos = matches!(
                                 cached_val.view(),
@@ -2266,10 +2263,14 @@ impl Interpreter {
                         // pipe / `lazy`-marked) survives `@`-assign as the
                         // lazy tail of the Array (ADR-19760). A plain finite
                         // gather (or a pipe over one) is `.is-lazy` False and
-                        // materializes eagerly.
-                        if list.preserve_lazy_on_array_assign() {
-                            if crate::vm::vm_var_assign_nil_decay::is_destructure_staging_temp(name)
-                            {
+                        // materializes eagerly, but for the staging temp of a
+                        // destructuring: each target pulls what it takes.
+                        let staging =
+                            crate::vm::vm_var_assign_nil_decay::is_destructure_staging_temp(name);
+                        if list.preserve_lazy_on_array_assign()
+                            || (staging && list.draws_on_open_source())
+                        {
+                            if staging {
                                 // The destructuring staging temp is the RHS list
                                 // itself, not a user Array.
                                 raw_popped.clone()
@@ -2357,7 +2358,7 @@ impl Interpreter {
                         if crate::vm::vm_var_assign_nil_decay::is_destructure_staging_temp(name) {
                             runtime::utils::coerce_to_staging_array(other)
                         } else {
-                            crate::vm::vm_var_assign_ops::array_for_target(&current, other)
+                            crate::vm::vm_var_assign_ops::array_for_target(&current, other)?
                         }
                     }
                 }
@@ -2452,65 +2453,17 @@ impl Interpreter {
             // silently turned the next whole assignment into an unshaped,
             // truncated array (`my @a[4]; peek(@a); @a = "x","y"` gave 2 elems).
             let lhs_shape = self.locals[idx].with_deref(crate::runtime::utils::shaped_array_shape);
-            // A jagged array (`my @a[2;*]`, #19282) keeps its shape too: the
-            // assigned rows are taken as its declaration takes them.
-            let lhs_jagged = if lhs_shape.is_none() && !is_bind && !is_shaped_decl {
-                self.locals[idx].with_deref(crate::value::shaped_array::jagged_array_shape)
-            } else {
-                None
-            };
-            if let Some(shape) = lhs_jagged
-                && !crate::value::shaped_array::jagged_array_shape(&assigned).is_some()
-            {
-                assigned = self.refill_jagged_array(
-                    &self.locals[idx].deref_container(),
-                    &shape,
-                    assigned,
-                )?;
-            } else if let Some(shape) = &lhs_shape
-                && shape.len() == 1
-                && !assigned_has_own_shape
-            {
-                let lhs_current = self.locals[idx].deref_container();
-                let items = crate::vm::vm_var_assign_ops::shaped_source_items(&assigned);
-                let item_count = items.len();
-                let mut shaped_items: Vec<Value> =
-                    crate::vm::vm_var_assign_ops::shaped_assign_items(items, shape[0])?;
-                if item_count < shape[0] {
-                    // Pad with the element type's default (native arrays: int->0,
-                    // num->0e0, str->""), not Nil, so clearing a shaped num array
-                    // yields `0 0 0 0` rather than empty slots.
-                    let default = self.typed_container_default(&lhs_current);
-                    Self::autoviv_resize(&mut shaped_items, shape[0], default)?;
-                }
-                assigned = Value::array_with_kind(
-                    crate::gc::Gc::new(crate::value::ArrayData::new(shaped_items)),
-                    crate::value::ArrayKind::Shaped,
-                );
-                crate::runtime::utils::mark_shaped_array(&assigned, Some(shape));
-                // Preserve container type metadata
-                if let Some(info) = self.types.container_type_metadata(&lhs_current) {
-                    assigned = self.tag_container_metadata(assigned, info);
-                }
-            } else if let Some(shape) = lhs_shape.as_ref().filter(|shape| shape.len() > 1)
-                && !assigned_has_own_shape
-                && !is_bind
+            // An array with a shape (a jagged `my @a[2;*]` too, #19282) keeps
+            // it: the assigned list is taken as its declaration takes it.
+            if !is_bind
                 && !is_shaped_decl
+                && !assigned_has_own_shape
+                && let Some(refilled) = {
+                    let current = self.locals[idx].clone();
+                    self.refill_shaped_array(&current, &assigned)?
+                }
             {
-                // `@d = (5,6;7,8)` on a multi-dimensional shaped array: the
-                // array keeps its shape and takes the rows elementwise, exactly
-                // as its declaration's initializer was built (`Array.new(
-                // :shape(...), ...)`, with the same X::Assignment checks).
-                let dims = Value::array(shape.iter().map(|&d| Value::int(d as i64)).collect());
-                assigned = self.try_native_array_construct(
-                    crate::sym!("Array"),
-                    "Array",
-                    &None,
-                    &[
-                        Value::pair("shape".to_string(), dims),
-                        Value::pair("data".to_string(), assigned),
-                    ],
-                )?;
+                assigned = refilled;
             } else if !is_bind
                 && !is_shaped_decl
                 && (has_explicit_initializer || !is_vardecl)

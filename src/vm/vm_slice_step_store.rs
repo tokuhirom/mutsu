@@ -1,0 +1,216 @@
+//! A chained store with a slice before its last subscript:
+//! `%h<a b>[1]<x> = 5`, `%h<a b><x> = 5` (#24736).
+//!
+//! A slice answers a List of the containers of the elements it names. So a
+//! `[ ]` after it picks some of those keys, and the store goes on from the
+//! picked element: `%h<a b>[1]<x> = 5` is `%h<b><x> = 5`. A `{ }` after it is
+//! refused, since a List has no keys. This file turns such a chain into the
+//! chain without the slice. A Junction there stores once per value.
+
+use super::vm_one_item_chain::{ReducedChain, Step};
+use super::vm_var_assign_index_named::finite_int_range_as_list;
+use super::*;
+
+/// The keys or positions `index` lists; `None` for one that names a single
+/// element, and for one with no end.
+// Cost: O(k), k = keys.
+fn listed_keys(index: &Value, positional: bool) -> Option<Vec<Value>> {
+    let range = positional
+        .then(|| finite_int_range_as_list(index))
+        .flatten();
+    match range.as_ref().unwrap_or(index).view() {
+        ValueView::Array(keys, _) => Some(keys.items().to_vec()),
+        _ => None,
+    }
+}
+
+/// `index` is a slice, whatever it names.
+// Cost: O(1).
+fn is_slice(index: &Value, positional: bool) -> bool {
+    matches!(index.view(), ValueView::Array(..) | ValueView::Whatever)
+        || positional && index.is_range()
+}
+
+fn key_list(keys: Vec<Value>) -> Value {
+    Value::array_with_kind(
+        crate::gc::Gc::new(crate::value::ArrayData::new(keys)),
+        crate::value::ArrayKind::List,
+    )
+}
+
+impl Interpreter {
+    /// Store `value` through `variable[indices[0]][indices[1]]...` (root level
+    /// first) when a subscript before the last is a slice or a Junction.
+    /// `None` when there is none, or one this file does not look into; else
+    /// the stored value is left on the stack.
+    // Cost: O(d * k), d = subscripts, k = keys of a slice, plus the store of
+    // the chain without the slice (one per value of a Junction).
+    pub(super) fn store_past_slice_steps(
+        &mut self,
+        code: &CompiledCode,
+        variable: (u32, Option<u32>),
+        root: &Value,
+        (indices, positional): (&[Value], &[bool]),
+        value: &Value,
+    ) -> Option<Result<(), RuntimeError>> {
+        let last = indices.len().checked_sub(1)?;
+        if indices.len() != positional.len() || Self::is_bind_index_value(value) {
+            return None;
+        }
+        if let Some(at) =
+            (0..last).find(|at| matches!(indices[*at].view(), ValueView::Junction { .. }))
+            && let ValueView::Junction { values, .. } = indices[at].view()
+        {
+            let values = values.as_ref().clone();
+            for one in values {
+                let mut indices = indices.to_vec();
+                indices[at] = one;
+                let chain = ReducedChain {
+                    is_prefix: false,
+                    through_values: false,
+                    positional: positional.to_vec(),
+                    value: value.clone(),
+                    indices,
+                };
+                if let Err(err) =
+                    self.store_reduced_chain(code, variable, root.clone(), None, chain)
+                {
+                    return Some(Err(err));
+                }
+                self.stack.pop();
+            }
+            self.stack.push(value.clone());
+            return Some(Ok(()));
+        }
+        if !(0..last).any(|at| is_slice(&indices[at], positional[at])) {
+            return None;
+        }
+        let chain = match self.chain_past_slices(root, indices, positional, value) {
+            Ok(chain) => chain?,
+            Err(err) => return Some(Err(err)),
+        };
+        Some(self.store_reduced_chain(code, variable, root.clone(), None, chain))
+    }
+
+    /// The chain without the slices before its last subscript.
+    // Cost: O(d * k), d = subscripts, k = keys of a slice.
+    fn chain_past_slices(
+        &mut self,
+        root: &Value,
+        indices: &[Value],
+        positional: &[bool],
+        value: &Value,
+    ) -> Result<Option<ReducedChain>, RuntimeError> {
+        let last = indices.len() - 1;
+        let mut kept: Vec<(Value, bool)> = Vec::with_capacity(indices.len());
+        for (level, index) in indices.iter().enumerate() {
+            let sliced = kept
+                .last()
+                .is_some_and(|(index, kind)| is_slice(index, *kind));
+            if !sliced {
+                kept.push((index.clone(), positional[level]));
+                continue;
+            }
+            if !positional[level] {
+                return Err(RuntimeError::new(
+                    "Type List does not support associative indexing.",
+                ));
+            }
+            let Some((slice, kind)) = kept.pop() else {
+                return Ok(None);
+            };
+            let keys = match listed_keys(&slice, kind) {
+                Some(keys) => keys,
+                None => match self.keys_of_all(root, &kept, &slice)? {
+                    Some(keys) => keys,
+                    None => return Ok(None),
+                },
+            };
+            let picked = match index.view() {
+                ValueView::Whatever => key_list(keys),
+                ValueView::Sub(_) => {
+                    let all = key_list(keys.clone());
+                    let at = self.resolve_whatever_index_for_target(index.clone(), Some(&all));
+                    match at.view() {
+                        ValueView::Int(at) => {
+                            match usize::try_from(at).ok().and_then(|at| keys.get(at)) {
+                                Some(key) => key.clone(),
+                                None => return Ok(None),
+                            }
+                        }
+                        _ => return Ok(None),
+                    }
+                }
+                ValueView::Int(at) => {
+                    match usize::try_from(at).ok().and_then(|at| keys.get(at)) {
+                        Some(key) => key.clone(),
+                        // The store of the last subscript has its own error.
+                        None if level == last && level == 1 => return Ok(None),
+                        None => return Err(RuntimeError::assignment_ro_nil()),
+                    }
+                }
+                _ => {
+                    let Some(positions) = listed_keys(index, true) else {
+                        return Ok(None);
+                    };
+                    let picked: Option<Vec<Value>> = positions
+                        .iter()
+                        .map(|at| match at.view() {
+                            ValueView::Int(at) => usize::try_from(at)
+                                .ok()
+                                .and_then(|at| keys.get(at))
+                                .cloned(),
+                            _ => None,
+                        })
+                        .collect();
+                    match picked {
+                        Some(picked) => key_list(picked),
+                        None => return Ok(None),
+                    }
+                }
+            };
+            kept.push((picked, kind));
+        }
+        let (indices, positional) = kept.into_iter().unzip();
+        Ok(Some(ReducedChain {
+            indices,
+            positional,
+            is_prefix: false,
+            through_values: false,
+            value: value.clone(),
+        }))
+    }
+
+    /// What `*` lists in the container that the subscripts `before` it lead
+    /// to; `None` for another subscript or a container of another kind.
+    // Cost: O(d + e), d = subscripts before it, e = elements.
+    fn keys_of_all(
+        &mut self,
+        root: &Value,
+        before: &[(Value, bool)],
+        index: &Value,
+    ) -> Result<Option<Vec<Value>>, RuntimeError> {
+        if !matches!(index.view(), ValueView::Whatever) {
+            return Ok(None);
+        }
+        let mut container = root.deref_container().descalarize().clone();
+        for (index, positional) in before {
+            container = match self.chain_step(&container, index, *positional)? {
+                Step::Value(value) => value.deref_container().descalarize().clone(),
+                Step::Undefined => return Ok(Some(Vec::new())),
+                Step::Unknown => return Ok(None),
+            };
+        }
+        Ok(match container.view() {
+            ValueView::Array(items, _) => {
+                Some((0..items.items().len() as i64).map(Value::int).collect())
+            }
+            ValueView::Hash(map) if map.key_type.is_none() => Some(
+                map.keys()
+                    .map(|key| Value::str_from(key.as_str()))
+                    .collect(),
+            ),
+            _ => None,
+        })
+    }
+}

@@ -177,10 +177,17 @@ pub fn lookaround_body_start(chars: &[char], start: usize) -> Option<usize> {
 // Cost: O(n), n = length of the pattern.
 pub fn lookaround_end(chars: &[char], start: usize) -> Option<usize> {
     let mut i = start;
+    let mut open_parens = 0;
     while let Some(&c) = chars.get(i) {
+        let rest = chars[i + 1..].iter().copied();
+        if let Some(len) =
+            crate::regex_code_nested::angle_metachar_len(c, rest, 1, &mut open_parens)
+        {
+            i += len;
+            continue;
+        }
         i = match c {
             '>' => return Some(i),
-            '{' => group_end(chars, i, '}'),
             '#' => i + chars[i..].iter().take_while(|c| **c != '\n').count(),
             _ => atom_end(chars, i),
         };
