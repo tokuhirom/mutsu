@@ -88,6 +88,9 @@ pub fn interpolate_var<'a>(
     parts: &mut Vec<Expr>,
     current: &mut String,
 ) -> Result<Option<&'a str>, PError> {
+    if let Some(error) = crate::parser::primary::var::perl5_var_in_string(rest) {
+        return Err(error);
+    }
     let outer = REFUSED.take();
     let read = try_interpolate_var(rest, parts, current);
     match REFUSED.replace(outer) {
