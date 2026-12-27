@@ -76,7 +76,7 @@ fn parse_one_constraint(input: &str) -> PResult<'_, Expr> {
     // Parse the constraint without consuming a trailing `=` default value: in a
     // signature `$x where <constraint> = <default>`, the `=` introduces the
     // parameter default, not an assignment to the constraint expression.
-    crate::parser::expr::tighter_than_assignment(input)
+    crate::parser::expr::tighter_than_assignment(r)
 }
 
 /// Whether an operator or a postfix follows a block, on its line.
