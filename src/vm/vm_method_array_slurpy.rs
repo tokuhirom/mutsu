@@ -233,7 +233,12 @@ impl Interpreter {
     /// values, and the body may observe it (`ParamDef::elems_exposed`).
     pub(crate) fn bind_array_slurpy(&mut self, args: &[Value], bare: bool) -> Value {
         let bare = bare && crate::runtime::callback_containers::all_bare_scalars(args);
-        let mut items = Vec::with_capacity(args.len());
+        let held = |arg: &Value| {
+            arg.unwrap_varref()
+                .as_array()
+                .map_or(1, |(data, _)| data.len())
+        };
+        let mut items = Vec::with_capacity(args.iter().map(held).sum());
         for arg in args {
             let arg = arg.unwrap_varref();
             if !arg.is_string_pair_value() {

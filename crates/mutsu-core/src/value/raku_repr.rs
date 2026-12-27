@@ -1436,7 +1436,15 @@ fn raku_value_node(v: &Value) -> String {
             } else if let ValueView::Enum { key, .. } = inner.view() {
                 enum_raku_repr(&crate::value::types::what_type_name(v), key.as_str())
             } else {
-                raku_value(inner)
+                let rendered = raku_value(inner);
+                let is_map = matches!(inner.view(), ValueView::Hash(map)
+                    if map.declared_type.as_deref() == Some("Map"));
+                let suffix = crate::value::types::role_mixin_suffix(mixins).filter(|_| is_map);
+                // `Map+{R}.new((:a(1)))`; a Hash shows no type.
+                match (rendered.strip_prefix("Map"), suffix) {
+                    (Some(rest), Some(suffix)) => format!("Map{suffix}{rest}"),
+                    _ => rendered,
+                }
             }
         }
         // A Junction renders as its constructor call over its `.raku`-rendered

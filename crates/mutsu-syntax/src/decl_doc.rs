@@ -99,8 +99,9 @@ impl DeclDoc {
 /// long before that. So the parser gives the node an empty slot, keeps a
 /// handle to it, and fills it exactly once when the unit's parse completes
 /// (`parser::decl_doc::finish_unit`); every clone of the node shares the one
-/// slot. Nothing reads a slot before then: the unit is compiled after it is
-/// parsed. It serializes, hashes and compares as its content.
+/// slot, and so does the code compiled from it: the value of a `constant` is
+/// compiled during the parse. Nothing reads a slot before the parse ends. It
+/// serializes, hashes and compares as its content.
 #[derive(Clone, Debug, Default)]
 pub struct DocSlot(Option<std::sync::Arc<std::sync::OnceLock<DeclDoc>>>);
 

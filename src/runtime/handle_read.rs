@@ -70,7 +70,7 @@ impl Interpreter {
             if !state.read_attempted {
                 state.skip_leading_bom()?;
             }
-            state.read_attempted = true;
+            state.start_reading()?;
             let needs_decode = !state.encoding.is_empty()
                 && state.encoding != "utf-8"
                 && state.encoding != "utf8"
@@ -154,7 +154,12 @@ impl Interpreter {
         let line = match outcome {
             LineOutcome::Done(line) => line,
             LineOutcome::NeedsDecode(bytes, encoding) => {
-                Some(self.decode_with_encoding(&bytes, &encoding)?)
+                let text = self.decode_with_encoding(&bytes, &encoding)?;
+                Some(if encoding == "utf8-c8" {
+                    text
+                } else {
+                    crate::runtime::utils::translate_nl_in(text)
+                })
             }
         };
         if line.is_none() {
@@ -187,7 +192,23 @@ impl Interpreter {
             {
                 return Ok(Some(word));
             }
-            match self.read_line_from_handle_value(handle_value)? {
+            // A word ends at white space, whatever `nl-in` says a line ends at.
+            let line_ends = self.with_handle_mut(handle_value, |state| {
+                Ok(state.given_nl_in.is_some().then(|| {
+                    std::mem::replace(
+                        &mut state.line_separators,
+                        vec![b"\r\n".to_vec(), b"\n".to_vec()],
+                    )
+                }))
+            })?;
+            let line = self.read_line_from_handle_value(handle_value);
+            if let Some(line_ends) = line_ends {
+                self.with_handle_mut(handle_value, |state| {
+                    state.line_separators = line_ends;
+                    Ok(())
+                })?;
+            }
+            match line? {
                 Some(line) => {
                     let words: Vec<String> =
                         line.split_whitespace().map(|s| s.to_string()).collect();
@@ -215,7 +236,7 @@ impl Interpreter {
             if state.closed {
                 return Err(RuntimeError::io_closed("get"));
             }
-            state.read_attempted = true;
+            state.start_reading()?;
             Ok(())
         })?;
         let table = std::sync::Arc::clone(&self.io.io_handles);

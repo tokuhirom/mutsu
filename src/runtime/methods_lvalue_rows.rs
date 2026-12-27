@@ -57,14 +57,9 @@ impl Interpreter {
                 attributes.as_map().get(crate::sym!("handle")).map(Value::view)
         {
             let id = handle_id as usize;
-            let new_seps = match call.value.view() {
-                ValueView::Str(s) => vec![s.as_bytes().to_vec()],
-                ValueView::Array(items, ..) => items
-                    .iter()
-                    .map(|v| v.to_string_value().into_bytes())
-                    .collect(),
-                _ => vec![call.value.to_string_value().into_bytes()],
-            };
+            let new_seps = super::handle_io::normalize_line_separators(
+                super::handle_io::parse_nl_in_value(call.value),
+            );
             self.io.io_handles()
                 .with_mut(id, |state| {
                     state.line_separators = new_seps;
@@ -186,8 +181,7 @@ impl Interpreter {
                 return Err(RuntimeError::assignment_ro_value(Value::NIL));
             };
             check_list_slot_writable(kind, &items[idx])?;
-            self.write_array_slot_lvalue(call.target_var, call.target, kind, idx, call.value.clone());
-            Ok(call.value.clone())
+            self.store_list_slot(call, kind, idx)
         })())
     }
 
@@ -261,8 +255,34 @@ impl Interpreter {
         if let Err(err) = check_list_slot_writable(kind, &items[idx]) {
             return Some(Err(err));
         }
+        Some(self.store_list_slot(call, kind, idx))
+    }
+
+    /// Assign the call's value to element `idx` of its receiver, as `@a[idx] =`
+    /// does: checked against the element type, `Nil` giving the default.
+    // Cost: as [`Self::lvalue_head`], plus the type check.
+    fn store_list_slot(
+        &mut self,
+        call: &LvalueCall<'_>,
+        kind: crate::value::ArrayKind,
+        idx: usize,
+    ) -> Result<Value, RuntimeError> {
+        let declares = |data: &crate::value::ArrayData| {
+            data.default.is_some()
+                || data.value_type.as_deref().is_some_and(|ty| {
+                    !crate::runtime::native_types::is_native_array_element_type(ty)
+                })
+        };
+        if (call.value.is_nil()
+            || call.target.with_array_inplace(|data, _| declares(data)).unwrap_or(false))
+            && crate::runtime::methods_mut_method_lvalue::array_kind_is_mutable(kind)
+            && let Some(element) = call.target.array_slot_ref(idx, true)
+            && let Some(stored) = self.assign_lvalue_container(&element, call.value.clone())
+        {
+            return stored;
+        }
         self.write_array_slot_lvalue(call.target_var, call.target, kind, idx, call.value.clone());
-        Some(Ok(call.value.clone()))
+        Ok(call.value.clone())
     }
 
 
@@ -287,14 +307,7 @@ impl Interpreter {
                 .is_some()
             {
                 check_list_slot_writable(kind, &item)?;
-                self.write_array_slot_lvalue(
-                    call.target_var,
-                    call.target,
-                    kind,
-                    idx,
-                    call.value.clone(),
-                );
-                return Ok(call.value.clone());
+                return self.store_list_slot(call, kind, idx);
             }
             idx += 1;
         }

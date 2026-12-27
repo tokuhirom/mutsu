@@ -234,6 +234,9 @@ impl Ctx {
                 site,
                 numeric,
             };
+            if self.has_lexical_term(written) {
+                self.refuse_term_and_type(written);
+            }
             if self.type_name_taken(written, now, lexical) && self.found.is_none() {
                 self.found = Some(ScopeDiagnostic::RedeclaredSymbol(
                     written.to_string(),
@@ -297,7 +300,7 @@ impl Ctx {
     /// Whether the innermost scope has the value `name` of an enum, or a label
     /// of that name.
     // Cost: O(1) expected.
-    pub(super) fn has_fixed_name(&self, name: &str) -> bool {
+    pub(super) fn has_fixed_name(&self, name: &str, types: bool) -> bool {
         let scope = self
             .scopes
             .iter()
@@ -305,7 +308,52 @@ impl Ctx {
             .find(|s| s.kind != super::ScopeKind::Header);
         scope
             .and_then(|scope| scope.types.get(name))
-            .is_some_and(|declared| matches!(declared.kind, Kind::EnumValue | Kind::Label))
+            .is_some_and(|declared| types || matches!(declared.kind, Kind::EnumValue | Kind::Label))
+    }
+
+    /// Whether the innermost scope declares the term `name`, which is no
+    /// package's (`our \\x`).
+    // Cost: O(1) expected.
+    fn has_lexical_term(&self, name: &str) -> bool {
+        self.scopes
+            .iter()
+            .rev()
+            .find(|s| s.kind != super::ScopeKind::Header)
+            .is_some_and(|scope| {
+                scope.symbols.contains_key(format!("\\{name}").as_str())
+                    && !scope.package_terms.contains(name)
+            })
+    }
+
+    /// Notes that the innermost scope declares `our \\NAME`.
+    // Cost: O(|name|).
+    pub(super) fn note_package_term(&mut self, name: &str) {
+        let scope = self
+            .scopes
+            .iter_mut()
+            .rev()
+            .find(|s| s.kind != super::ScopeKind::Header);
+        if let Some(scope) = scope {
+            scope.package_terms.insert(name.to_string());
+        }
+    }
+
+    /// Reports that a scope declares `name` both as a term and as a type,
+    /// where rakudo does: at the start of the scope.
+    // Cost: O(|name|).
+    pub(super) fn refuse_term_and_type(&mut self, name: &str) {
+        if self.found.is_some() {
+            return;
+        }
+        let (line, at) = match self.scopes.len() {
+            1 => (1, Some(0)),
+            _ => (self.line, None),
+        };
+        self.found = Some(ScopeDiagnostic::RedeclaredSymbol(
+            name.to_string(),
+            line,
+            at,
+        ));
     }
 
     /// Checks the values of an enum, declared at `site`, against each other

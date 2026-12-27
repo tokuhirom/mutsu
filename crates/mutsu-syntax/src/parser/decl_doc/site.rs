@@ -53,16 +53,29 @@ pub(super) fn stmt_ident(stmt: &Stmt) -> Option<(SiteIdent, bool)> {
             initialized: default.is_some(),
         },
         Stmt::VarDecl {
-            has_initializer, ..
-        } => SiteIdent::Variable {
-            initialized: *has_initializer,
-        },
+            has_initializer,
+            constant,
+            marks,
+            ..
+        } => {
+            let behind = constant.is_some() || marks.sigilless_decl;
+            SiteIdent::Variable {
+                initialized: *has_initializer && !behind,
+                behind,
+            }
+        }
         // A declaration a `.AST` parse keeps as written (its header, a binding).
         Stmt::Ast(node) => {
             return match node.inner_stmt().and_then(stmt_ident) {
                 Some(found) => Some(found),
-                None => declares_variable(node)
-                    .then_some((SiteIdent::Variable { initialized: true }, false)),
+                None => declares_variable(node).then(|| {
+                    let behind = matches!(node.as_ref(), ParsedStmt::SigillessDecl(_));
+                    let ident = SiteIdent::Variable {
+                        initialized: !behind,
+                        behind,
+                    };
+                    (ident, false)
+                }),
             };
         }
         _ => return None,

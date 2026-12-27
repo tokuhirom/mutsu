@@ -201,7 +201,7 @@ impl Interpreter {
                     method_cell.clone(),
                 ))
             }),
-            syms: Default::default(),
+            syms: super::method_def_syms::MethodDefSyms::of_method(&resolved_method_name),
             lexical_package: crate::symbol::Symbol::intern(&cx.saved_package),
             lexical_import_chain: Default::default(),
             params: (effective_params.clone()).into(),

@@ -323,7 +323,7 @@ impl Compiler {
         } else {
             (params, param_defs)
         };
-        let declarator_doc = self.pending_declarator_doc.take().map(std::sync::Arc::new);
+        let declarator_doc = std::mem::take(&mut self.pending_declarator_doc);
         // The parser synthesizes `*%_` for a signature-less block that reads
         // `%_`. Inside a method, however, an ordinary nested block captures
         // the method's implicit `%_`; it does not shadow it with a new empty

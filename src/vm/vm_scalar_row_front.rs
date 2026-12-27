@@ -168,7 +168,7 @@ impl Interpreter {
         }
         // The pure half of a row that may need the interpreter, as the VM's
         // call-site lane asks it.
-        let answer = match method_table::row(row).handler {
+        let answer = match method_table::row(row).handler() {
             method_table::Handler::InterpPureFirst(pure_first, _) if target.is_str_value() => {
                 pure_first(target, args)
             }

@@ -101,6 +101,23 @@ impl Interpreter {
             self.positional_store_index_on_top(None)?;
         }
         if !is_positional && vivify {
+            // `%h{*}.push(7)`: the slice, which is a List, not an element.
+            if self
+                .stack
+                .last()
+                .is_some_and(|key| matches!(key.view(), ValueView::Whatever))
+                && let Some(at) = self.stack.len().checked_sub(2)
+                && self.stack[at].with_deref(|held| held.descalarize().as_hash().is_some())
+            {
+                self.stack.pop();
+                let hash = self.stack.pop().unwrap_or(Value::NIL).into_deref();
+                let elements = match hash.descalarize().view() {
+                    ValueView::Hash(map) => map.values().map(Value::deref_container).collect(),
+                    _ => Vec::new(),
+                };
+                self.stack.push(Value::array(elements));
+                return Ok(());
+            }
             self.store_key_on_top()?;
         }
         // `$p[1].push(3)` on an empty `Proxy` stores the Array it indexes.
@@ -651,6 +668,8 @@ impl Interpreter {
             let index = self
                 .eval_whatever_code_index(index, len as i64)
                 .unwrap_or_else(|| index.clone());
+            // `@a[1.7]` and `@a[True]` name the element their `Int` does.
+            let index = super::vm_positional_index_key::positional_index_as_int(index);
             let ValueView::Int(i) = index.view() else {
                 return None;
             };
@@ -887,6 +906,56 @@ impl Interpreter {
             });
         }
         Some(cells)
+    }
+
+    /// The containers a slice of a mutable hash by a flat list of keys selects,
+    /// the deferred token of each missing one included, or those of all its
+    /// values for `*`. `None` for any other receiver or subscript, a key that
+    /// the declared key type refuses included.
+    // Cost: O(k), k = keys (all of them for `*`), plus a type check of each for
+    // a hash with a declared key type.
+    pub(super) fn hash_slice_cells(&mut self, hash: &Value, index: &Value) -> Option<Vec<Value>> {
+        let ValueView::Hash(map) = hash.view() else {
+            return None;
+        };
+        if hash.is_immutable_map() {
+            return None;
+        }
+        if matches!(index.view(), ValueView::Whatever) {
+            return hash.hash_element_cells(|_, cell| cell);
+        }
+        let ValueView::Array(keys, _) = index.view() else {
+            return None;
+        };
+        let key_type = map.key_type.as_ref().map(ToString::to_string);
+        keys.iter()
+            .map(|key| {
+                let key = key.deref_container();
+                if !matches!(key.view(), ValueView::Str(_) | ValueView::Int(_)) {
+                    return None;
+                }
+                let stored = match &key_type {
+                    Some(key_type) => {
+                        if !self.type_matches_value(key_type, &key) {
+                            return None;
+                        }
+                        let which = crate::runtime::utils::value_which_key(&key);
+                        if !map.map.contains_key(&which) {
+                            hash.hash_record_original_key(&which, &key);
+                        }
+                        which
+                    }
+                    None => Value::hash_key_encode(&key),
+                };
+                let slot = hash.hash_slot_ref(&stored, true)?;
+                // The container of a missing entry, as an array's slice holds one.
+                Some(if matches!(slot.view(), ValueView::HashEntryRef { .. }) {
+                    slot.into_container_ref()
+                } else {
+                    slot
+                })
+            })
+            .collect()
     }
 
     /// A slice argument (`f(@a[0, 2])`, `f(%h<a c>)`) toward a callee that

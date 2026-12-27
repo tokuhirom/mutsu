@@ -2828,6 +2828,7 @@ impl Compiler {
                     for mark in deferred_bind_marks {
                         self.code.emit(mark);
                     }
+                    self.emit_param_rebind_check(effective_name);
                 } else {
                     if self.compile_call_result_store(effective_name, execution_expr) {
                         self.code.emit(OpCode::Pop);
@@ -4141,20 +4142,9 @@ impl Compiler {
             Stmt::DocPhaser(_) => {}
             // HasDecl outside class context.
             Stmt::HasDecl { is_our, is_my, .. } => {
-                // `our $.x` / `my $.x` in the mainline is not a fatal error in
-                // Raku; it merely warns that generating an accessor method here
-                // is useless (there is no package to attach it to). Only the
-                // `has $.x` form (no `our`/`my`) is fatal.
+                // `our $.x` / `my $.x` in the mainline declares nothing; the
+                // parser gave the worry. Only `has $.x` is fatal.
                 if *is_our || *is_my {
-                    let warn_call = Expr::Call {
-                        name: Symbol::intern("warn"),
-                        args: vec![Expr::Literal(crate::ast::Literal::str(
-                            "Useless generation of accessor method in mainline".to_string(),
-                        ))],
-                        listop: false,
-                    };
-                    self.compile_expr(&warn_call);
-                    self.code.emit(OpCode::Pop);
                     return;
                 }
                 // `Stmt::HasDecl::name` is already the bare (twigil-free) name

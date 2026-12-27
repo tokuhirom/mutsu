@@ -187,15 +187,15 @@ fn parse_list_infix_loop_impl<'a>(
             match bracket_infix {
                 BracketInfix::PlainOp(op, len) => {
                     let r = &r[1 + len..];
-                    let (r, _) = ws(r)?;
-                    let (r, right) = structural_expr(r).map_err(|err| {
+                    let (operand, _) = ws(r)?;
+                    let (r, right) = structural_expr(operand).map_err(|err| {
                         enrich_expected_error(
                             err,
                             "expected expression after negated bracket infix op",
                             r.len(),
                         )
                     })?;
-                    super::operator_adverb::reject_adverb_of(&op, r)?;
+                    super::operator_adverb::reject_adverb_of(&op, operand, r)?;
                     // An operand with a `*` primes the whole negated match.
                     if op == "~~" && (contains_whatever(left) || contains_whatever(&right)) {
                         *left = Expr::MetaOp {
@@ -317,15 +317,15 @@ fn parse_list_infix_loop_impl<'a>(
             match bracket_infix {
                 BracketInfix::PlainOp(op, len) => {
                     let r = &r[len..];
-                    let (r, _) = ws(r)?;
-                    let (r, right) = structural_expr(r).map_err(|err| {
+                    let (operand, _) = ws(r)?;
+                    let (r, right) = structural_expr(operand).map_err(|err| {
                         enrich_expected_error(
                             err,
                             "expected expression after bracket infix op",
                             r.len(),
                         )
                     })?;
-                    super::operator_adverb::reject_adverb_of(&op, r)?;
+                    super::operator_adverb::reject_adverb_of(&op, operand, r)?;
                     if op == "~~" {
                         *left = super::chain_cmp::smartmatch(
                             left.clone(),
@@ -460,8 +460,8 @@ fn parse_list_infix_loop_impl<'a>(
                     }
                     super::custom_infix::refuse_missing_level(&name, &r[len..])?;
                     let r = &r[len..];
-                    let (r, _) = ws(r)?;
-                    let (r, right) = structural_expr(r).map_err(|err| {
+                    let (operand, _) = ws(r)?;
+                    let (r, right) = structural_expr(operand).map_err(|err| {
                         if !crate::parser::stmt::simple::is_user_defined_infix(&name) {
                             return missing_infix_inside_brackets(bracket);
                         }
@@ -471,6 +471,9 @@ fn parse_list_infix_loop_impl<'a>(
                             r.len(),
                         )
                     })?;
+                    if !crate::parser::stmt::simple::is_user_defined_infix(&name) {
+                        super::operator_adverb::reject_adverb_behind(&name, operand, r)?;
+                    }
                     *left = Expr::InfixFunc {
                         name,
                         left: Box::new(left.clone()),

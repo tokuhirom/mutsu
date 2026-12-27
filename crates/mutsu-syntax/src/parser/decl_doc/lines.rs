@@ -75,6 +75,12 @@ impl SiteLines {
         }
     }
 
+    /// The line the declaration starts on.
+    // Cost: O(1).
+    pub(super) fn start_line(&self) -> i64 {
+        self.start_line
+    }
+
     /// The source offset just past the declaration's own text.
     // Cost: O(1).
     pub(super) fn text_end(&self) -> usize {

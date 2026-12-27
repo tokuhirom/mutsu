@@ -491,7 +491,7 @@ fn list_kernel_spec(code: &CompiledCode, spec: &ForLoopSpec) -> bool {
             || spec.body_declares_routines
             || spec.param_type_constraint.is_some()
             || !spec.multi_param_names.is_empty()
-            || spec.autothread_junctions
+            || spec.autothread_params != 0
             || spec.fatal_items
             || spec.param_sigilless
             || spec.param_raw
