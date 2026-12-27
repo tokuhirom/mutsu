@@ -3444,6 +3444,11 @@ pub enum OpCode {
     /// (`RoutineBodyFacts::result_is_decontainerized`). The callee is
     /// resolved only once a value with a user `sink` is in hand. Otherwise as
     /// `SinkPop(false, true)`.
+    ///
+    /// A name with a sigil is the variable whose code object the statement
+    /// calls (`$c();`, `&c();`), a lone `$` any other expression that answers
+    /// one. That call's value is sunk also when a block hands back a variable
+    /// (#24885); only a routine can hand back a container that is not.
     SinkPopCall(u32),
     /// [`OpCode::SinkPop`] for a statement that calls the topic
     /// (`.(args);`, `.(Type) for @blocks`): a Proxy the call hands back is

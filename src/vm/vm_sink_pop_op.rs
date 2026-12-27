@@ -37,6 +37,18 @@ impl Interpreter {
             | OpCode::SinkPopKeepProxy(user_sink, may_explode_failure) => {
                 (*user_sink, *may_explode_failure, None)
             }
+            OpCode::SinkPopCall(name_idx)
+                if crate::vm::vm_value_helpers::const_str(code, *name_idx)
+                    .starts_with(['$', '&']) =>
+            {
+                let callee = crate::vm::vm_value_helpers::const_str(code, *name_idx);
+                if !self.unwrap_sunk_code_call_result(code, callee) {
+                    self.stack.pop();
+                    *ip += 1;
+                    return Ok(());
+                }
+                (true, true, Some(*name_idx))
+            }
             OpCode::SinkPopCall(name_idx) => (
                 self.sunk_call_result_runs_sink(code, *ip, *name_idx),
                 true,

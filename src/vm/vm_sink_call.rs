@@ -66,18 +66,7 @@ impl Interpreter {
             return match binding {
                 crate::runtime::lexical_imports::LexicalImport::Code(callable) => {
                     match callable.view() {
-                        ValueView::Sub(data) => {
-                            !data.is_rw
-                                && !crate::opcode::body_uses_return_rw(&data.body)
-                                && if data.is_raw {
-                                    crate::ast::result_decont::raw_result_is_fresh_call(&data.body)
-                                } else {
-                                    crate::ast::result_decont::result_is_decontainerized(
-                                        &data.param_defs,
-                                        &data.body,
-                                    )
-                                }
-                        }
+                        ValueView::Sub(_) => sinks_code_object_result(&callable, true),
                         _ => false,
                     }
                 }
@@ -93,7 +82,54 @@ impl Interpreter {
         // sunk when every candidate hands back a fresh value. A mixed set (one
         // `is rw` candidate) stays unsunk, the conservative answer.
         let candidates = self.resolve_all_multi_candidates(&name);
-        !candidates.is_empty() && candidates.iter().all(|def| sinks_declared_result(def))
+        if candidates.is_empty() {
+            // A code variable (`my &c = { S.new }; c();`).
+            return self
+                .lexical_amp_var_callable(Some(code), &name)
+                .is_some_and(|callable| sinks_code_object_result(&callable, true));
+        }
+        candidates.iter().all(|def| sinks_declared_result(def))
+    }
+
+    /// The sink of a statement that calls the code object of the variable
+    /// `callee` (its name with the sigil; a lone `$` for any other expression):
+    /// whether the value on the stack top, taken out of the container a block
+    /// hands back, may be sunk. A routine that hands back a container keeps
+    /// it (#24885).
+    // Cost: O(1), plus one variable lookup by name for a container or a value
+    // that is an object.
+    pub(crate) fn unwrap_sunk_code_call_result(
+        &mut self,
+        code: &CompiledCode,
+        callee: &str,
+    ) -> bool {
+        let Some(value) = self.stack.last() else {
+            return false;
+        };
+        let held = value.clone().into_deref();
+        if !value.is_container_ref()
+            && !matches!(held.view(), ValueView::Instance { .. })
+            && !held.is_mixin_value()
+        {
+            return true;
+        }
+        let (sigil, name) = callee.split_at(1);
+        let callable = match (sigil, name) {
+            (_, "") => None,
+            ("&", _) => self
+                .locals_get_by_name(code, callee)
+                .or_else(|| self.env().get(callee).cloned()),
+            _ => self
+                .locals_get_by_name(code, name)
+                .or_else(|| self.env().get(name).cloned()),
+        };
+        if callable.is_some_and(|c| !sinks_code_object_result(&c.into_deref(), false)) {
+            return false;
+        }
+        if let Some(top) = self.stack.last_mut() {
+            *top = held;
+        }
+        true
     }
 }
 
@@ -108,6 +144,26 @@ fn value_is_itemized_aggregate(value: &crate::value::Value) -> bool {
         ValueView::Instance { .. } => value.instance_is_itemized(),
         _ => false,
     }
+}
+
+/// Whether a statement that calls the code object `callable` sinks the value.
+/// A routine answers as its declaration does. A block hands back the container
+/// of its last statement, which only a call by name (`c();`) leaves alone.
+// Cost: O(n), n = size of a routine's body, or the tail of a block's.
+fn sinks_code_object_result(callable: &crate::value::Value, by_name: bool) -> bool {
+    let ValueView::Sub(data) = callable.view() else {
+        return !by_name;
+    };
+    if crate::runtime::utils::value_type_name(callable) == "Block" {
+        return !by_name || !crate::ast::result_decont::block_result_may_be_container(&data.body);
+    }
+    !data.is_rw
+        && !crate::opcode::body_uses_return_rw(&data.body)
+        && if data.is_raw {
+            crate::ast::result_decont::raw_result_is_fresh_call(&data.body)
+        } else {
+            crate::ast::result_decont::result_is_decontainerized(&data.param_defs, &data.body)
+        }
 }
 
 /// Whether a call of `def` hands its caller a fresh value (not a
@@ -142,6 +198,14 @@ impl Interpreter {
     ) -> bool {
         match sink_call {
             None => true,
+            // `$c();`: `unwrap_sunk_code_call_result` answered already.
+            Some(name_idx)
+                if code.constants[name_idx as usize]
+                    .as_str()
+                    .is_some_and(|name| name.starts_with(['$', '&'])) =>
+            {
+                true
+            }
             Some(name_idx) => {
                 self.module.lexical_fatal_mode
                     || (!sunk_require_is_quiet(code, name_idx)
