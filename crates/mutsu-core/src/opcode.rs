@@ -1425,6 +1425,9 @@ impl StaticArgTypes {
 pub enum ThroughSource {
     /// `[targets, result] → [result]`: a hyper operator.
     Hyper,
+    /// `[targets, result] → [value]`: a hyper method assignment (`$a».=m`),
+    /// whose value is what the targets hold then. Holds the method's name.
+    HyperMethod(Symbol),
     /// `[targets, result, right] → [slots]`: a compound hyper operator whose
     /// right side sets the length (`«+=«`) and may cycle the targets, each
     /// step applying the operator to the updated slot.
@@ -18712,10 +18715,23 @@ impl FastParamCheck {
     /// its traits and its default.
     // Cost: O(1).
     fn plain_aggregate_sigil(pd: &ParamDef) -> Option<char> {
+        Self::plain_sigil(pd).filter(|sigil| !pd.named && *sigil != '&')
+    }
+
+    /// The sigil of a named `:@x`/`:%x`/`:&x` (no alias), with a default or
+    /// without, that is plain in every other respect.
+    // Cost: O(1).
+    pub fn plain_named_sigil(pd: &ParamDef) -> Option<char> {
+        Self::plain_sigil(pd).filter(|_| pd.named && !pd.named_alias && pd.no_traits())
+    }
+
+    /// The sigil of an `@x`/`%x`/`&x` parameter that is plain but for its
+    /// traits, its default and whether it is named.
+    // Cost: O(1).
+    fn plain_sigil(pd: &ParamDef) -> Option<char> {
         let mut chars = pd.name.chars();
-        let sigil = chars.next().filter(|c| matches!(c, '@' | '%'))?;
+        let sigil = chars.next().filter(|c| matches!(c, '@' | '%' | '&'))?;
         let plain = chars.next().is_some_and(|c| c.is_alphabetic())
-            && !pd.named
             && !pd.slurpy
             && !pd.double_slurpy
             && !pd.onearg

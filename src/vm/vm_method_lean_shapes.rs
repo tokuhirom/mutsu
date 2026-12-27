@@ -190,6 +190,10 @@ pub(super) fn lean_plain_named_ok(
     // per-call check admits it (`named_param_fast_eligible`). A required one
     // (`:@x!`) too: that check admits a call only when it supplies the key,
     // and the general binder raises the error for one that does not.
+    // A plain `:&x` likewise.
+    if crate::opcode::FastParamCheck::plain_named_sigil(pd) == Some('&') {
+        return pd.default.is_none();
+    }
     if crate::vm::vm_call_eligibility::plain_aggregate_named_key(pd).is_some() {
         return !pd.is_invocant
             && pd.default.is_none()
