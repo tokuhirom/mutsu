@@ -1992,7 +1992,14 @@ impl Compiler {
                 // For @/% variables, clear in-place so references see the change.
                 // A scalar is assigned `Nil`, which leaves its default: its type
                 // object, or the value of `is default`.
-                if vname.starts_with('@') || vname.starts_with('%') {
+                if vname.starts_with("@!") || vname.starts_with("%!") {
+                    // An attribute lives in its object, not under a name.
+                    self.compile_expr(&Expr::AssignExpr {
+                        name: vname,
+                        expr: Box::new(Expr::ArrayLiteral(Vec::new())),
+                        is_bind: false,
+                    });
+                } else if vname.starts_with('@') || vname.starts_with('%') {
                     let name_idx = self.code.add_constant(Value::str(vname));
                     self.code.emit(OpCode::UndefineAggregate(name_idx));
                 } else {

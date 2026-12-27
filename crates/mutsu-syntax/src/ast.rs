@@ -66,6 +66,12 @@ pub const SUBSCRIPT_LEXICAL_CHAIN_MARKER: &str = "__subscript_lexchain__";
 /// fatal`): a slice one of whose elements is a Failure throws it.
 pub const SUBSCRIPT_FATAL_MARKER: &str = "__subscript_fatal__";
 
+/// Marker argument appended to a `__mutsu_subscript_adverb` call whose key is
+/// written as words that may be numbers (`%h<1>:k`): such a word is read as
+/// `val` does, so the key reported is the `IntStr` `1`, where `%h{"1"}:k`
+/// reports the string.
+pub const SUBSCRIPT_WORDS_MARKER: &str = "__subscript_words__";
+
 /// A process-global counter assigning each `my class`/lexical `ClassDecl`
 /// declaration site a stable id at parse time. Two distinct source
 /// declarations get distinct ids; a single declaration inside a loop keeps one

@@ -10892,6 +10892,7 @@ impl CompiledCode {
                 | OpCode::PreDecrement(idx, _)
                 | OpCode::GetArrayVar(idx)
                 | OpCode::GetHashVar(idx)
+                | OpCode::UndefineAggregate(idx)
                 | OpCode::AssignExpr(idx, _)
                 | OpCode::TopicDotAssign(idx)
                 | OpCode::IndexAssignExprNested { name_idx: idx, .. }
@@ -12075,7 +12076,8 @@ impl CompiledCode {
                 | OpCode::PreIncrement(idx, _)
                 | OpCode::PreDecrement(idx, _)
                 | OpCode::GetArrayVar(idx)
-                | OpCode::GetHashVar(idx) => Some(*idx),
+                | OpCode::GetHashVar(idx)
+                | OpCode::UndefineAggregate(idx) => Some(*idx),
                 OpCode::AssignExpr(idx, _) | OpCode::TopicDotAssign(idx) => Some(*idx),
                 _ => None,
             };
@@ -13130,6 +13132,7 @@ impl CompiledCode {
                 | OpCode::PreDecrement(idx, None)
                 | OpCode::GetArrayVar(idx)
                 | OpCode::GetHashVar(idx)
+                | OpCode::UndefineAggregate(idx)
                 | OpCode::AssignExpr(idx, _)
                 | OpCode::TopicDotAssign(idx)
                 | OpCode::IndexAssignExprNested { name_idx: idx, .. }
@@ -14149,6 +14152,7 @@ impl CompiledCode {
             | OpCode::PreDecrement(idx, _)
             | OpCode::GetArrayVar(idx)
             | OpCode::GetHashVar(idx)
+            | OpCode::UndefineAggregate(idx)
             | OpCode::AssignExpr(idx, _)
             | OpCode::TopicDotAssign(idx)
             | OpCode::AtomicCompoundVar { name_idx: idx, .. }

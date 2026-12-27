@@ -6124,6 +6124,13 @@ impl Interpreter {
                     .find_local_slot(code, name)
                     .map(|slot| self.locals[slot].clone())
                     .or_else(|| self.get_env_with_main_alias(name));
+                // Nor a Map or a quant hash.
+                if let Some(refusal) = held
+                    .as_ref()
+                    .and_then(|held| crate::vm::vm_check_read_only::undefine_refusal(name, held))
+                {
+                    return Err(refusal);
+                }
                 if held.is_some_and(|held| {
                     held.with_deref(crate::runtime::utils::shaped_array_shape)
                         .is_some()

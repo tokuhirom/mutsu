@@ -642,12 +642,33 @@ pub(super) fn immutable_associative_assignment(
         _ if current.is_immutable_map() => "Map",
         _ => return None,
     };
-    Some(RuntimeError::assignment_ro_typename(
+    Some(immutable_value_refusal(type_name, &current))
+}
+
+/// `Cannot modify an immutable Map (Map.new((a => 1)))`, naming `current` as
+/// `type_name`.
+// Cost: O(g), g = length of the gist.
+fn immutable_value_refusal(type_name: &str, current: &Value) -> RuntimeError {
+    RuntimeError::assignment_ro_typename(
         type_name,
         &crate::value::exception_message::shorten_assignment_ro_gist(
-            &crate::value::gist::gist_value(&current),
+            &crate::value::gist::gist_value(current),
         ),
-    ))
+    )
+}
+
+/// Rakudo's refusal of `undefine %h` where the `%` variable `name` holds a Map
+/// or a quant hash, mutable or not: only a `Hash` is emptied.
+// Cost: O(1) (O(g) for a refusal, g = length of the gist).
+pub(super) fn undefine_refusal(name: &str, current: &Value) -> Option<RuntimeError> {
+    let held = current.deref_container();
+    if name.starts_with('%') && held.is_quanthash() {
+        return Some(immutable_value_refusal(
+            &crate::runtime::value_type_name(&held),
+            &held,
+        ));
+    }
+    immutable_associative_assignment(name, current)
 }
 
 /// Whether `name` is this chunk's own readonly sigilless term, readonly by
