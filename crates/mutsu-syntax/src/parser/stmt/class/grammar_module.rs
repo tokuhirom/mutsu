@@ -341,8 +341,10 @@ fn grammar_decl_inner(input: &str, is_lexical: bool) -> PResult<'_, Stmt> {
     super::package_syntax::require_definition(name_start, r, "grammar")?;
     super::package_syntax::require_block(r, "grammar")?;
     let (rest, mut body) = {
-        let _pkg =
-            super::super::simple::push_package_path(&name, super::super::simple::PackageBody::Type);
+        let _pkg = super::super::simple::push_package_path(
+            &name,
+            super::super::simple::PackageBody::Grammar,
+        );
         package_body_block(r)?
     };
     let spans = crate::parser::stmt::sub::package_spans(name_span, r, rest, &body);

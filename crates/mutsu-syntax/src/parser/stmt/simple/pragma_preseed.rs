@@ -399,7 +399,7 @@ pub(in crate::parser) fn note_unit_declared() {
 /// Note that the rest of the unit is the body of its `unit role`.
 // Cost: O(1).
 pub(in crate::parser) fn note_unit_role() {
-    UNIT_PACKAGE_BODY.with(|current| *current.borrow_mut() = Some(PackageBody::Type));
+    UNIT_PACKAGE_BODY.with(|current| *current.borrow_mut() = Some(PackageBody::Role));
     note_unit_declared();
 }
 
@@ -410,7 +410,7 @@ pub(in crate::parser) fn note_unit_role() {
 pub(in crate::parser) fn in_unit_module_body() -> bool {
     !in_package_body()
         && UNIT_PACKAGE.with(|p| p.borrow().is_some())
-        && UNIT_PACKAGE_BODY.with(|body| !matches!(*body.borrow(), None | Some(PackageBody::Type)))
+        && UNIT_PACKAGE_BODY.with(|body| body.borrow().is_some_and(|body| !body.is_type()))
 }
 
 /// The package a statement at the parse position stands in: the enclosing

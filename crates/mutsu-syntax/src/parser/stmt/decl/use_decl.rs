@@ -382,6 +382,12 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
     {
         return Err(error);
     }
+    if module == "lib"
+        && let Some(package) = crate::parser::stmt::simple::innermost_package_body()
+    {
+        let message = format!("Cannot 'use lib' inside a {}", package.declarator());
+        return Err(PError::comp_adhoc_at(message, input));
+    }
     if module == "lib" && arg.is_none() && use_tags.is_empty() {
         return Err(super::pragma_args::lib_none_error());
     }

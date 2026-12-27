@@ -1756,6 +1756,19 @@ impl Interpreter {
                     false
                 }
             }
+            // An object of a subclass of a numeric type compares as its number.
+            (
+                ValueView::Instance { .. },
+                ValueView::Int(_)
+                | ValueView::BigInt(_)
+                | ValueView::Num(_)
+                | ValueView::Rat(..)
+                | ValueView::FatRat(..)
+                | ValueView::Complex(..)
+                | ValueView::Str(_),
+            ) if let Some(number) = crate::value::numeric_payload::numeric_subclass_payload(left) => {
+                self.smart_match_inner(&number, right, err)
+            }
             // `Numeric.ACCEPTS(Any:D \a)` is `a == self`: an instance of a
             // user class composing `Real` compares through the operator,
             // which bridges it, whether it is the topic (`$r ~~ 3`) or the
