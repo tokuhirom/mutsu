@@ -279,7 +279,7 @@ pub(crate) fn is_native_return_type(declared: &str) -> bool {
 /// `val` is already unboxed, `Nil` or a `Failure`.
 // Cost: O(1).
 #[inline]
-pub(crate) fn native_return_value(
+fn native_return_value(
     declared: &str,
     val: &Value,
 ) -> Option<Result<Value, RuntimeError>> {
@@ -319,6 +319,46 @@ fn unboxed_return_value(what: &str, val: &Value) -> Option<Result<Value, Runtime
             "an unsigned int" => super::nqp_native_operand::nqp_native_uint_operand(val),
             _ => super::nqp_native_operand::nqp_native_int_operand(val),
         }),
+    }
+}
+
+impl Interpreter {
+    /// The number or string in the `is box_target` attribute of the object
+    /// `val`, which a routine with the native return type `declared` answers
+    /// for it. `None` when `declared` is no plain native type or `val` boxes
+    /// no value of its kind.
+    // Cost: O(1) for a value that is no object or while no `is box_target`
+    // attribute exists; else see `box_target_attr_name`.
+    pub(crate) fn box_target_returned(&mut self, declared: &str, val: &Value) -> Option<Value> {
+        if !matches!(val.view(), ValueView::Instance { .. }) {
+            return None;
+        }
+        let what = native_unbox_target(declared)?;
+        let attr = self.box_target_attr_name(val)?;
+        let held = crate::runtime::nqp_ops_builtin::nqp_attr_value(val, &attr)
+            .map(|v| crate::runtime::types::unwrap_varref_value(v).deref_container())?;
+        let fits = match held.view() {
+            ValueView::Int(_) | ValueView::BigInt(_) => what.ends_with("int"),
+            ValueView::Num(_) => what == "a num",
+            ValueView::Str(_) => what == "a str",
+            _ => false,
+        };
+        fits.then_some(held)
+    }
+
+    /// [`native_return_value`], and the boxed value of an object with a box
+    /// target.
+    // Cost: as `native_return_value`, plus `box_target_returned` for an object.
+    #[inline]
+    pub(crate) fn native_return(
+        &mut self,
+        declared: &str,
+        val: &Value,
+    ) -> Option<Result<Value, RuntimeError>> {
+        if let Some(held) = self.box_target_returned(declared, val) {
+            return Some(Ok(held));
+        }
+        native_return_value(declared, val)
     }
 }
 

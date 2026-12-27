@@ -59,7 +59,8 @@ impl Compiler {
         }
     }
 
-    /// `'n'` for `+`, `-` or `*` over an `int` and a `num`.
+    /// What `+`, `-` or `*` over two native numbers answers: `'n'` when one is
+    /// a `num`.
     // Cost: O(n), n = operands of the expression.
     // ast-walkers: allow -- it reads the static type of one operator tree
     fn mixed_arithmetic_kind(&self, value: &Expr) -> Option<char> {
@@ -79,7 +80,11 @@ impl Compiler {
             self.stored_native_kind(left)?,
             self.stored_native_kind(right)?,
         );
-        matches!(kinds, ('i', 'n') | ('n', 'i')).then_some('n')
+        match kinds {
+            ('i', 'n') | ('n', 'i') | ('n', 'n') => Some('n'),
+            ('i', 'i') => Some('i'),
+            _ => None,
+        }
     }
 
     /// Emit the conversion `coerce` of the value on the stack.
@@ -91,14 +96,19 @@ impl Compiler {
     }
 
     /// Record whether a call of the routine `name`, declared here, answers a
-    /// native value.
+    /// native value. A `multi` does when every candidate so far returns the
+    /// same native type; the empty type stands for candidates that differ.
     // Cost: O(1).
-    pub(super) fn note_native_return(&mut self, name: &str, returns: Option<&str>) {
-        let native = returns.filter(|spec| native_kind_of_type(spec).is_some());
-        if native.is_none() && self.native_views.is_empty() {
+    pub(super) fn note_native_return(&mut self, name: &str, returns: Option<&str>, multi: bool) {
+        let mut native = returns.filter(|spec| native_kind_of_type(spec).is_some());
+        if native.is_none() && !multi && self.native_views.is_empty() {
             return;
         }
         let key = format!("&{name}");
+        if multi && self.native_views.get(&key).map(String::as_str) != native {
+            let first = !self.native_views.contains_key(&key);
+            native = native.filter(|_| first).or(Some(""));
+        }
         match native {
             Some(spec) => self.native_views.insert(key, spec.to_string()),
             None => self.native_views.remove(&key),

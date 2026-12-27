@@ -40,6 +40,8 @@ fn has_decl_list<'a>(
         let (r, _) = ws(r)?;
         rest = match r.strip_prefix(',') {
             Some(after) => after,
+            // `has ($.a; $.b)`: a signature's other separator.
+            None if r.starts_with(';') && !r.starts_with(";;") => &r[1..],
             None if r.starts_with(')') => r,
             None => return Err(PError::expected_at("',' or ')' in has list", r)),
         };
@@ -521,6 +523,14 @@ fn attribute<'a>(
     // space after the colon, which no colonpair starts with.
     let (rest, name) = crate::parser::stmt::declared_name_colonpairs(rest, name.to_string())?;
 
+    // A list of attributes is a signature: `has ($.a!, $.b?)`.
+    let (rest, marked_required) = match rest.as_bytes().first() {
+        Some(mark @ (b'!' | b'?')) if matches!(place, Place::Member(_)) => {
+            (&rest[1..], *mark == b'!')
+        }
+        _ => (rest, false),
+    };
+
     // `has $.x: ARGLIST` -- see `parse_colon_arglist`. When present, the rest
     // of this declaration is parsed from an empty statement (`;`) and the real
     // remainder is returned at the end.
@@ -607,7 +617,7 @@ fn attribute<'a>(
     let traits_start = rest;
     let mut is_rw = false;
     let mut is_readonly = false;
-    let mut is_required: Option<Option<String>> = None;
+    let mut is_required: Option<Option<String>> = marked_required.then_some(None);
     let mut required_reason: Option<Box<Expr>> = None;
     let mut is_default_trait: Option<Expr> = None;
     let mut is_type: Option<String> = None;

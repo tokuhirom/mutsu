@@ -727,6 +727,9 @@ impl Interpreter {
             None => self.type_matches_value_checked(spec, &checked)?,
         };
         if !matched {
+            if let Some(held) = self.box_target_returned(spec, &checked) {
+                return Ok(held);
+            }
             let declared = if spec.contains('[') {
                 Some(self.resolve_declared_type_name(spec))
             } else {
@@ -753,7 +756,7 @@ impl Interpreter {
         }
         // A returned container stays one, so the caller can write to it.
         if !value.is_container_ref()
-            && let Some(unboxed) = super::box_native::native_return_value(spec, &value)
+            && let Some(unboxed) = self.native_return(spec, &value)
         {
             return unboxed;
         }

@@ -1007,8 +1007,7 @@ impl Compiler {
             param_defs.len(),
             cf.trir.is_some().then_some((key, fingerprint)),
         );
-        let native_return = (!multi).then_some(cf.return_type.as_deref()).flatten();
-        self.note_native_return(name, native_return);
+        self.note_native_return(name, cf.return_type.as_deref(), multi);
         self.compiled_functions.insert(key, cf);
         Some(key)
     }

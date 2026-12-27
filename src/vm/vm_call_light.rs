@@ -1754,8 +1754,7 @@ impl Interpreter {
             self.light_check_return_type(rt, cf.return_fast_type, cf.return_smiley, check_val)?;
             if !fail_bypass
                 && !cf.returns_container()
-                && let Some(unboxed) =
-                    crate::runtime::box_native::native_return_value(rt, check_val)
+                && let Some(unboxed) = self.native_return(rt, check_val)
             {
                 return unboxed.map(Some);
             }
@@ -1834,11 +1833,13 @@ impl Interpreter {
             ),
             _ => light_return_type_check(check_val, rt),
         };
-        // An object of a class that is an `Int` unboxes too.
+        // An object of a class that is an `Int`, or that has a box target,
+        // unboxes too.
         let passed = passed
             || (matches!(check_val.view(), ValueView::Instance { .. })
                 && crate::native_types::is_native_array_element_type(rt)
-                && self.type_matches_value(rt, check_val));
+                && (self.type_matches_value(rt, check_val)
+                    || self.box_target_returned(rt, check_val).is_some()));
         if !passed {
             // The SAME typed `X::TypeCheck::Return` the general return-value
             // path raises. A bare `RuntimeError` here was invisible to

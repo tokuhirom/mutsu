@@ -248,7 +248,11 @@ pub(crate) fn open_start_index_failure(index: &Value) -> Option<Value> {
 pub(crate) fn range_sum(range_val: &Value) -> Option<Value> {
     let (start, end, excl_start, excl_end) = arith_bounds(range_val)?;
     let infinity = |v: &Value, f: f64| matches!(v.view(), ValueView::Num(n) if n == f);
-    let ends_nowhere = infinity(&end, f64::INFINITY);
+    // `<1/0>` is as far away as `Inf`.
+    let ends_nowhere = match end.view() {
+        ValueView::Rat(n, 0) | ValueView::FatRat(n, 0) => n > 0,
+        _ => infinity(&end, f64::INFINITY),
+    };
     if infinity(&start, f64::NEG_INFINITY) {
         let sum = if ends_nowhere {
             f64::NAN
