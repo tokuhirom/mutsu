@@ -115,7 +115,7 @@ impl Interpreter {
     /// `Some` is what a coercion element type binds in place of `val`.
     // Cost: O(1) for an untyped container; else one type check, plus the
     // coercion.
-    pub(super) fn check_bound_element(
+    pub(crate) fn check_bound_element(
         &mut self,
         container: &Value,
         val: &Value,
