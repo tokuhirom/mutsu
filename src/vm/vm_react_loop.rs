@@ -527,7 +527,7 @@ impl Interpreter {
                                 .get(stream_idx)
                                 .map(|c| c.done)
                                 .unwrap_or(false);
-                            if let Err(od_err) = od_res
+                            if let Err(mut od_err) = od_res
                                 && !od_err.is_react_done()
                             {
                                 // The body died (or a Rust panic in it was
@@ -546,7 +546,7 @@ impl Interpreter {
                                     .get(3)
                                     .and_then(crate::runtime::react_whenever::value_array_items)
                                     .unwrap_or_default();
-                                if self.deliver_supply_body_quit(&quit_cbs, &od_err)? {
+                                if self.deliver_supply_body_quit(&quit_cbs, &mut od_err)? {
                                     continue;
                                 }
                                 self.async_state
@@ -594,6 +594,7 @@ impl Interpreter {
                                 .unwrap_or_default();
                             let mut tagged_live = false;
                             let subs_before = react_subs.len();
+                            let pending_before = self.async_state.pending_react_subscriptions.len();
                             // The block's CLOSE phasers run when its live
                             // `whenever`s end, which only an emitter-tagged
                             // subscription reports (#21825).
@@ -684,7 +685,7 @@ impl Interpreter {
                             // A static inner `whenever` of the body died: that is
                             // this supply's quit, handled as the body's own die
                             // above is. The body's live subscriptions go with it.
-                            if let Some(quit) = body_quit {
+                            if let Some(mut quit) = body_quit {
                                 react_subs.truncate(subs_before);
                                 self.async_state
                                     .supply_stream_consumers
@@ -693,7 +694,7 @@ impl Interpreter {
                                     .get(3)
                                     .and_then(crate::runtime::react_whenever::value_array_items)
                                     .unwrap_or_default();
-                                if self.deliver_supply_body_quit(&quit_cbs, &quit)? {
+                                if self.deliver_supply_body_quit(&quit_cbs, &mut quit)? {
                                     continue;
                                 }
                                 self.async_state
@@ -739,6 +740,15 @@ impl Interpreter {
                             // rather than never.
                             if react_subs.len() == subs_before {
                                 self.run_supply_close_callbacks(emitter_supplier_id)?;
+                                // Nothing else says so to the source-less
+                                // subscription below.
+                                if self.async_state.pending_react_subscriptions.len()
+                                    == pending_before
+                                {
+                                    crate::runtime::native_methods::supplier_done(
+                                        emitter_supplier_id,
+                                    );
+                                }
                             }
                             // Supply.on-demand(..., closing => { ... }): the
                             // `closing` callback runs when the supply is closed.
@@ -830,6 +840,9 @@ impl Interpreter {
                         for last_cb in &last_cbs {
                             match self.call_react_callback(&last_cb.clone(), Vec::new()) {
                                 Err(e) if e.is_react_done() => return Ok(true),
+                                Err(e) if e.control.is_none() => {
+                                    return Err(self.wrap_react_died(e));
+                                }
                                 _ => {}
                             }
                         }

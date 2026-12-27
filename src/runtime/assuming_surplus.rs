@@ -13,12 +13,12 @@ use std::collections::{HashMap, HashSet};
 /// parameter to the call.
 // Cost: O(1).
 pub(super) fn is_assumed_placeholder(value: &Value) -> bool {
-    match value.view() {
+    value.with_deref(|value| match value.view() {
         ValueView::Whatever => true,
         ValueView::Num(number) => number.is_infinite(),
         ValueView::Rat(_, denominator) => denominator == 0,
         _ => false,
-    }
+    })
 }
 
 /// The indexes of the parameters that `assumed` leaves to the call.

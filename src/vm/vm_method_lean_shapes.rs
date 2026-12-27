@@ -123,7 +123,9 @@ pub(super) fn lean_param_ok_where(
         && ((!pd.optional_marker && pd.default.is_none())
             || (fills && CompiledFunction::const_fill_for_param(pd).is_some()))
         && pd.type_constraint.as_deref().is_none_or(|tc| {
-            lean_type_ok(tc) || plain_class_name(tc.strip_suffix(":D").unwrap_or(tc))
+            lean_type_ok(tc)
+                || plain_class_name(tc.strip_suffix(":D").unwrap_or(tc))
+                || super::vm_method_identity_coercion::is_identity_coercion_param(pd)
         })
         && !pd.is_type_only()
         && pd.type_capture.is_none()

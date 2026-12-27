@@ -1834,7 +1834,7 @@ impl Interpreter {
                 // (admitted per call by `method_aggregate_args_light`),
                 // de-itemized like the general binder's `@`/`%` bind.
                 if pd.is_some_and(|pd| {
-                    crate::opcode::FastParamCheck::light_aggregate_sigil(pd).is_some()
+                    crate::opcode::FastParamCheck::shared_aggregate_sigil(pd).is_some()
                 }) {
                     val = self.dispatch.light_aggregate_param_value(
                         val,
@@ -1856,6 +1856,38 @@ impl Interpreter {
                             return Err(error);
                         }
                     };
+                    param_values.push_at(
+                        idx,
+                        (
+                            binding_name,
+                            binding_sym,
+                            self.itemize_method_param(method_def, idx, val),
+                        ),
+                    );
+                    arg_idx += 1;
+                    continue;
+                }
+                // `Str() $x`: the gate admitted an argument that already is a
+                // `Str`. A plan replayed for another one converts it here.
+                if let Some(pd) = pd
+                    .filter(|pd| super::vm_method_identity_coercion::is_identity_coercion_param(pd))
+                {
+                    if !self.identity_coercion_admits(pd, &val) {
+                        match self.check_and_coerce_param_type(
+                            pd,
+                            val,
+                            None,
+                            None,
+                            skip_constraint_recheck,
+                            false,
+                        ) {
+                            Ok(coerced) => val = coerced,
+                            Err(error) => {
+                                unwind_fast_bind!();
+                                return Err(error);
+                            }
+                        }
+                    }
                     param_values.push_at(
                         idx,
                         (

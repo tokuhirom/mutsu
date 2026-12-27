@@ -951,7 +951,7 @@ impl Interpreter {
                 {
                     sanitized_args
                 } else {
-                    let merged = Self::merge_assumed_args(&data, sanitized_args);
+                    let merged = self.merge_assumed_args(&data, sanitized_args);
                     let unprimed = crate::gc::Gc::make_mut(&mut data);
                     unprimed.assumed_positional.clear();
                     unprimed.assumed_named.clear();
@@ -987,7 +987,8 @@ impl Interpreter {
             // (`call_compiled_closure`) merges them itself, so it is handed the
             // call's own arguments: merging twice passed an assumed argument
             // twice (`@a.first(&f.assuming(*, 2))`, #20308).
-            let call_args = Self::merge_assumed_args(&data, sanitized_args.clone());
+            let own_sources = self.dispatch.pending_call_arg_sources_handle();
+            let call_args = self.merge_assumed_args(&data, sanitized_args.clone());
             // A `.assuming`-primed `Method` object: the merged arguments
             // (invocant first) go to the object's own `CALL-ME`.
             if let Some(callee) = data
@@ -1144,6 +1145,8 @@ impl Interpreter {
                 let left_args = crate::runtime::resolution_eval::composed_result_to_args(right_result, left_expects_single);
                 return self.call_sub_value(left, left_args);
             }
+            // The compiled bodies below merge the primers themselves.
+            self.dispatch.set_pending_call_arg_sources_shared(own_sources);
             // Reject arguments for blocks with explicitly empty signatures
             // (e.g. `-> { ... }` which takes 0 parameters).
             if data.empty_sig && !call_args.is_empty() {

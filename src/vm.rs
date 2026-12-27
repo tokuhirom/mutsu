@@ -708,6 +708,7 @@ pub(crate) mod vm_method_dispatch;
 pub(crate) mod vm_method_fast_gate;
 mod vm_method_finalize;
 pub(crate) mod vm_method_frame_plan;
+mod vm_method_identity_coercion;
 pub(crate) mod vm_method_kernel;
 mod vm_method_kernel_ctor;
 mod vm_method_kernel_num;
