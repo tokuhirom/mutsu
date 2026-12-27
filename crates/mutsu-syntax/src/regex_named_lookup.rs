@@ -155,6 +155,15 @@ pub struct NamedRegexLookupSpec {
     pub splices_captures: bool,
 }
 
+impl NamedRegexLookupSpec {
+    /// Whether the call is a method of the cursor: `<.name>` or
+    /// `<alias=.name>`. rakudo never looks for a lexical regex then.
+    // Cost: O(1).
+    pub fn is_method_call(&self) -> bool {
+        !self.token_lookup && (self.silent || self.alias_replaces_original)
+    }
+}
+
 /// The rule name an action is dispatched under for a call spelled
 /// `lookup_name`: `Pkg::rule` reduces as `rule`, since the action belongs to the
 /// rule, not to the package the call reached it through.

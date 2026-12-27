@@ -242,6 +242,13 @@ impl Interpreter {
         Some(Self::lazy_concat_pipe(vec![rest, Value::array(first)]))
     }
 
+    /// `.pairup` streamed: the stream of `Any.pairup` over an endless range,
+    /// and its pull on an endless lazy list.
+    // Cost: O(1).
+    pub(crate) fn pairup_stage(target: &Value) -> Value {
+        adaptor_pipe_value(target.clone(), Value::NIL, PipeAdaptor::Pairup)
+    }
+
     /// `.rotor(...)` streamed: the stream of `Any.rotor`.
     // Cost: O(a), a = arguments.
     pub(crate) fn stream_rotor(&mut self, target: &Value, args: &[Value]) -> Option<Value> {

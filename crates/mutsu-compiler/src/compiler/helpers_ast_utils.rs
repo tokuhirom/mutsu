@@ -897,6 +897,7 @@ impl Compiler {
             .collect();
         let site = crate::opcode::EvalScope {
             type_terms,
+            own_native_names: self.own_native_named_types(),
             code_vars: self.code_vars_called_by_name(&names),
             names,
             routines: self.lexsubs_in_scope(),

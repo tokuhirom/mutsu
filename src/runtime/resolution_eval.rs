@@ -359,6 +359,7 @@ impl Interpreter {
                     .collect();
                 compiler.seed_enclosing_sigilless(&sigilless);
                 compiler.seed_enclosing_type_terms(&scope.type_terms);
+                compiler.seed_own_native_named_types(&scope.own_native_names);
             }
             // An `EVAL`'s own top-level `use` is lexical to the EVAL'd unit,
             // as a block's is to the block: it binds in an import set too.

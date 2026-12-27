@@ -81,9 +81,12 @@ impl Interpreter {
                         Ok(msg) => msg.to_string_value(),
                         Err(_) if method == "gist" => {
                             if attributes.as_map().contains_key(crate::sym!("backtrace")) {
-                                format!("Died with {cn}")
+                                format!("Died with {}", crate::value::user_facing_type_name(&cn))
                             } else {
-                                format!("Unthrown {cn} with no message")
+                                format!(
+                                    "Unthrown {} with no message",
+                                    crate::value::user_facing_type_name(&cn)
+                                )
                             }
                         }
                         Err(_) => crate::builtins::method_table::exception_no_message_text(&cn),
@@ -147,10 +150,13 @@ impl Interpreter {
                 // (`X::AdHoc`'s payload and the class-specific formatted
                 // messages were already tried above.)
                 let thrown = attributes.as_map().contains_key(crate::sym!("backtrace"));
-                let msg = if thrown {
-                    format!("Died with {}", cn)
+                let shown = crate::value::user_facing_type_name(&cn);
+                let msg = if method != "gist" {
+                    crate::builtins::method_table::exception_no_message_text(&shown)
+                } else if thrown {
+                    format!("Died with {shown}")
                 } else {
-                    format!("Unthrown {} with no message", cn)
+                    format!("Unthrown {shown} with no message")
                 };
                 return Some(Ok(with_backtrace(&target, msg)));
             }

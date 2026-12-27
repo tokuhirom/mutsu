@@ -936,6 +936,7 @@ impl Compiler {
             }
             Stmt::LoopExitGuard {
                 label,
+                body_handles,
                 next_ph,
                 exit_ph,
             } => {
@@ -944,6 +945,7 @@ impl Compiler {
                     exit_start: 0,
                     end: 0,
                     label: label.clone(),
+                    body_handles: *body_handles,
                 });
                 self.loop_exit_guards
                     .push((idx, next_ph.clone(), exit_ph.clone()));
@@ -5777,7 +5779,16 @@ impl Compiler {
             }
             Stmt::Block(body) => {
                 self.rw_tail_branch = rw_branch;
-                self.compile_block_inline(body);
+                if Self::needs_phaser_block_scope(body) {
+                    self.compile_phaser_block_literal_inline(body);
+                } else {
+                    self.compile_block_inline(body);
+                }
+            }
+            // A loop that nobody collects has no value.
+            Stmt::For { .. } | Stmt::While { .. } | Stmt::Loop { .. } => {
+                self.compile_stmt(stmt);
+                self.code.emit(OpCode::LoadNil);
             }
             s if self.compile_type_decl_value(s) => {}
             crate::ast::sequence!(_) => {
@@ -5851,6 +5862,10 @@ impl Compiler {
             Stmt::Die(_) => {
                 self.compile_stmt(stmt);
                 self.code.emit(OpCode::LoadNil);
+            }
+            // `take` answers what it takes.
+            Stmt::Take(expr, kind) if *kind != crate::ast::TakeKind::LoopValue => {
+                self.compile_take(expr, *kind, true);
             }
             _ => {
                 // For genuinely valueless statements (loops, say, etc.),

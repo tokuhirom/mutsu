@@ -305,6 +305,12 @@ impl Interpreter {
             args[0] = elements;
             return self.builtin_subscript_adverb(&args);
         }
+        // A Slip has the elements of a List.
+        if let ValueView::Slip(items) = args[0].deref_container().descalarize().view() {
+            let mut args = args.to_vec();
+            args[0] = Value::array(items.to_vec());
+            return self.builtin_subscript_adverb(&args);
+        }
         // An element that holds a Hash or an Array may arrive in its container
         // (`$h<a><b>:p` with an `is Hash` `$h`).
         if args.get(3).is_none_or(|name| name.is_nil())

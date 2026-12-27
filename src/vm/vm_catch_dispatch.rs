@@ -74,10 +74,6 @@ impl Interpreter {
                 Err(e)
             }
             V::Handled => {
-                // Mirror the non-inline path's `set_when_matched(saved_when ||
-                // when_handled)`, so an enclosing CATCH region can still see that
-                // a nested one handled the exception.
-                self.topic_state.set_when_matched(true);
                 // A handled exception ends the region with `Nil`, the same value
                 // the non-inline path leaves (the compiled CATCH range ends in
                 // `LoadNil`). `$!` was already restored to its pre-throw value by
@@ -165,6 +161,11 @@ impl Interpreter {
                 ip,
             );
         }
+        // A region that stops no exception was not offered this one.
+        if catch_token.is_none() && e.catch_inline_verdict().is_some() {
+            self.stack.truncate(saved_depth);
+            return Err(e);
+        }
         if catch_begin >= control_begin {
             return Err(e);
         }
@@ -244,13 +245,17 @@ impl Interpreter {
                 *ip = end;
                 return Ok(());
             }
-            Err(catch_err) => return Err(catch_err),
+            Err(catch_err) => {
+                // Left by `next`, `last`, `return`: the exception is dealt with.
+                if !Self::is_inline_catchable(&catch_err) {
+                    self.env_mut().assign_error_var(err_val);
+                }
+                return Err(catch_err);
+            }
         };
-        // Propagate when_handled upward so an enclosing CATCH region
-        // can detect that this nested CATCH (e.g., a CATCH inside a
-        // CATCH) handled the exception.
-        self.topic_state
-            .set_when_matched(saved_when || when_handled);
+        // The clause that matched is the handler's: an enclosing `given` goes on
+        // with its next statement.
+        self.topic_state.set_when_matched(saved_when);
         if let Some(v) = saved_topic {
             self.env_mut().insert("_".to_string(), v);
         } else {

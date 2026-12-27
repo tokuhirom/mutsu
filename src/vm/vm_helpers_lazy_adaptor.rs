@@ -323,7 +323,7 @@ impl Interpreter {
             Ok(step) => step,
             Err(e) => {
                 // A callback may end the sequence (`last`) like it does a map.
-                if e.is_last() {
+                if e.is_own_last() {
                     spec.done = true;
                     return Ok(());
                 }
@@ -476,7 +476,7 @@ impl Interpreter {
                     return match verdict {
                         Ok(true) => Ok(one(vec![Value::array(args)], next)),
                         Ok(false) => Ok(one(Vec::new(), next)),
-                        Err(e) if e.is_next() => Ok(one(Vec::new(), next)),
+                        Err(e) if e.is_own_next() => Ok(one(Vec::new(), next)),
                         Err(e) => Err(e),
                     };
                 }
@@ -495,7 +495,7 @@ impl Interpreter {
                         },
                         next,
                     )),
-                    Err(e) if e.is_next() => Ok(one(Vec::new(), next)),
+                    Err(e) if e.is_own_next() => Ok(one(Vec::new(), next)),
                     Err(e) => Err(e),
                 }
             }
@@ -553,6 +553,18 @@ impl Interpreter {
                 let keep = self.distinct_admit(state, &elem)?;
                 Ok(one(if keep { vec![elem] } else { Vec::new() }, idx + 1))
             }
+            PipeAdaptor::Pairup => {
+                let Some(key) = self.pull_source_element(source, idx)? else {
+                    return Ok(AdaptorStep::finished(idx));
+                };
+                if matches!(key.view(), ValueView::Pair(..) | ValueView::ValuePair(..)) {
+                    return Ok(one(vec![key], idx + 1));
+                }
+                let Some(value) = self.pull_source_element(source, idx + 1)? else {
+                    return Err(crate::builtins::method_table::odd_pairup_error());
+                };
+                Ok(one(vec![Value::value_pair(key, value)], idx + 2))
+            }
             PipeAdaptor::Produce { op, acc } => {
                 // Rakudo's one-behind emit order (see `eval_produce_over_items`):
                 // a running value is emitted only once the NEXT reducer call
@@ -574,8 +586,8 @@ impl Interpreter {
                         *acc = Some(new_acc);
                         Ok(one(vec![prev], idx + 1))
                     }
-                    Err(e) if e.is_last() => Ok(AdaptorStep::finished(idx + 1)),
-                    Err(e) if e.is_next() => {
+                    Err(e) if e.is_own_last() => Ok(AdaptorStep::finished(idx + 1)),
+                    Err(e) if e.is_own_next() => {
                         *acc = Some(prev);
                         Ok(one(Vec::new(), idx + 1))
                     }

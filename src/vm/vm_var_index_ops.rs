@@ -1668,6 +1668,7 @@ impl Interpreter {
         if is_positional
             && let ValueView::LazyList(ll) = target.view()
             && ll.is_genuinely_lazy()
+            && !ends_when_read(&ll)
             && let Some(ValueView::Int(skip)) = crate::runtime::unbounded_range::first(&index)
                 .as_ref()
                 .map(Value::view)
@@ -4540,6 +4541,15 @@ pub(super) fn hash_fast_path_element(target: &Value, index: &Value) -> Option<Va
         };
         items.plain_key_read(key)
     })
+}
+
+/// Whether the lazy `list` is known to end: one marked `.lazy` over elements
+/// it has, or stages over a finite source (`(1..4).lazy.kv`).
+// Cost: O(p), p = pipe stages of the list.
+fn ends_when_read(list: &crate::value::LazyList) -> bool {
+    !list.is_lazy_infinite()
+        && !list.draws_on_open_source()
+        && (list.lazy_pipe.is_some() || list.is_cache_only())
 }
 
 /// How many leading elements a subscript into a not-yet-reified `Seq`

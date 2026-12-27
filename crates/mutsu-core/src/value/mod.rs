@@ -4055,10 +4055,11 @@ pub struct MapGrepSpec {
     pub source_idx: usize,
     /// `true` once `source` reported exhaustion (finite source ran out).
     pub done: bool,
-    /// When set, this stage ignores `func`/`is_grep` and emits an index-based
-    /// transform of each source element (`.pairs`/`.antipairs`/`.kv`), using
+    /// When set on a stage that is no `grep`, it ignores `func` and emits an
+    /// index-based transform of each source element (`.pairs`/`.antipairs`/`.kv`), using
     /// `source_idx` as the positional key. Lets these methods stay lazy over a
-    /// lazy source instead of materializing it.
+    /// lazy source instead of materializing it. On a `grep` stage it is the
+    /// form of an accepted element (`:k`, `:kv`, `:p`).
     pub index_transform: Option<IndexTransform>,
     /// When set, this stage ignores `func`/`is_grep`/`index_transform` and is
     /// driven by a stateful list adaptor (`.skip`, `.rotor`, `.unique`, `Z`,
@@ -4123,6 +4124,8 @@ pub enum PipeAdaptor {
     },
     /// `.unique` / `.repeated` / `.squish`.
     Distinct(Box<DistinctState>),
+    /// `.pairup`: a `Pair` as it is, any other element with the next one.
+    Pairup,
     /// `.produce(&op)`: running fold, emitting every intermediate value.
     Produce { op: Value, acc: Option<Value> },
     /// `.toggle(*@conditions, :$off)`: `tests` holds the conditions, read as

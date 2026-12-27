@@ -1571,6 +1571,7 @@ impl Interpreter {
                             | "any"
                             | "none"
                             | "one"
+                            | "Capture"
                     );
                     if is_array_method
                         && !self.has_user_method(cn, method)
@@ -1581,9 +1582,10 @@ impl Interpreter {
                             .iter()
                             .any(|n| Self::is_positional_base(n))
                     {
-                        if let Some(own) = Self::positional_subclass_as_list(&target, method, &args)
+                        if let Some(own) =
+                            self.positional_subclass_own_answer(&target, method, &args)
                         {
-                            self.stack.push(own);
+                            self.stack.push(own?);
                             return Ok(());
                         }
                         if let Some(number) = self.number_by_own_elems(&target, cn, method, &args) {

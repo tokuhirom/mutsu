@@ -66,6 +66,7 @@ pub(crate) static STREAMS: &[LazyStream] = streams![
     "Any"."antipairs" => antipairs,
     "Any"."kv" => kv,
     "Any"."keys" => keys,
+    "Any"."pairup" => pairup,
 ];
 
 /// The owners `target`'s streams are looked up on, if it is a receiver a
@@ -87,7 +88,10 @@ fn streamed_owners(target: &Value) -> Option<&'static [&'static str]> {
         // its stages stream too, as Rakudo's iterators do (#22017). So may a
         // closure sequence that steps over its end (#24400).
         ValueView::LazyList(ll) => ((ll.is_genuinely_lazy() || ll.draws_on_open_source())
-            && (ll.lazy_pipe.is_some() || ll.needs_vm_lazy_dispatch()))
+            && (ll.lazy_pipe.is_some()
+                || ll.needs_vm_lazy_dispatch()
+                // `(1..4).lazy`: a stage over it is lazy as it is.
+                || ll.is_cache_only() && ll.is_lazy_marked()))
         .then(|| super::lazy_pull::owners_of(target)),
         // An untouched `IO::Handle.lines` / `.words` Seq: its stages pull the
         // handle a line at a time (#16065), as the `Seq` it is.
@@ -174,6 +178,12 @@ fn antipairs(_: &mut Interpreter, target: &Value, args: &[Value]) -> Option<Valu
 // Cost: O(1).
 fn kv(_: &mut Interpreter, target: &Value, args: &[Value]) -> Option<Value> {
     index_pipe(target, args, IndexTransform::Kv)
+}
+
+/// `pairup` of an endless range; a lazy list has its pull.
+// Cost: O(1).
+fn pairup(_: &mut Interpreter, target: &Value, args: &[Value]) -> Option<Value> {
+    (args.is_empty() && target.is_range()).then(|| Interpreter::pairup_stage(target))
 }
 
 // Cost: O(1).

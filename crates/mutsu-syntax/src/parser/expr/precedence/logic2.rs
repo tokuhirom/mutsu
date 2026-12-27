@@ -107,8 +107,10 @@ pub fn flipflop_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
 /// the infixes declared looser than `||`.
 // Cost: O(n), n = length of the expression.
 pub fn conditional_operand(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
-    use crate::parser::stmt::simple::{PREC_COMMA, PREC_OR_OR};
-    with_declared_between(input, PREC_COMMA, PREC_OR_OR, &|s| or_or_expr_mode(s, mode))
+    use crate::parser::stmt::simple::{PREC_CONDITIONAL, PREC_OR_OR};
+    with_declared_between(input, PREC_CONDITIONAL, PREC_OR_OR, &|s| {
+        or_or_expr_mode(s, mode)
+    })
 }
 
 /// The operand of `||`: `&&`, and the infixes declared between the two.

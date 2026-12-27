@@ -16,6 +16,7 @@ pub enum OuterStash {
 
 /// Snapshot of the compiler's lexical-scope-sensitive state, saved on block
 /// entry and restored on block exit.
+#[derive(Clone)]
 pub(super) struct LexicalScopeSnapshot {
     dynamic_scope_all: bool,
     /// Whether this push raised `Compiler::decl_scope_depth`.
