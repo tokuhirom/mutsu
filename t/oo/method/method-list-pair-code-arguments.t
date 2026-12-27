@@ -19,6 +19,10 @@ subtest 'categorize: a list names several categories' => {
     my %c := (1, 2).categorize({ ($_, "x") });
     is-deeply %c<x>, $[1, 2], 'each value is filed under every category';
     is-deeply %c{2}, $[2], 'and under its own';
+    throws-like { (1, 2).categorize({ $_ == 1 ?? (("a",),) !! "b" }) }, X::Invalid::ComputedValue,
+        'a plain category after a nested one', message => /'Mixed-level classification'/;
+    is-deeply (1, 2).classify({ $_ == 1 ?? ("a",) !! "b" }).{"a"}, $[1],
+        'classify takes a plain answer for a path of one key';
 }
 
 subtest 'deepmap and nodemap' => {

@@ -120,6 +120,10 @@ impl<'a> BucketPaths<'a> {
         }
         match self.levels {
             None => self.levels = Some(is_list.then(|| depth(leading))),
+            // `classify` takes an answer that is no list for one level.
+            Some(Some(_)) if !is_list && self.name == "categorize" => {
+                return Err(self.mixed_levels());
+            }
             Some(Some(levels)) if depth(leading) != levels => return Err(self.mixed_levels()),
             Some(None) if is_list => return Err(self.mixed_levels()),
             Some(_) => {}
