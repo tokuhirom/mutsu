@@ -896,11 +896,7 @@ fn qualified_literal_as_shown(p: &ParamDef) -> Option<ParamDef> {
     Some(shown)
 }
 
-/// Whether `p` is a capture parameter (`|c`, `|`).
-// Cost: O(1).
-pub fn is_capture_param(p: &ParamDef) -> bool {
-    p.slurpy && !p.onearg && (p.name == "_capture" || p.sigilless)
-}
+pub use crate::ast::method_params::is_capture_param;
 
 /// Convert a ParamDef (from the parser) to a SigParam (for runtime).
 pub fn param_def_to_sig_param(p: &ParamDef, home: SigHome) -> SigParam {

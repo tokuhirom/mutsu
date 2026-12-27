@@ -158,34 +158,16 @@ impl Interpreter {
                             }
                         }
                     }
+                    let owner = sub.emitter_supplier_id;
+                    sub.done = true;
+                    if let Some(sid) = owner {
+                        crate::runtime::native_methods::supplier_note_whenever_end(sid, false);
+                    }
                     for callback in sub.last_callbacks.clone() {
                         if let Err(err) = self.call_react_callback(&callback, Vec::new()) {
-                            // A LAST-phaser die on a subscription flattened out
-                            // of an on-demand `supply { ... }` body quits that
-                            // supply, as on the supplier path
-                            // (`vm_react_subscriptions.rs`, `SinkEvent::Done`).
-                            let Some(sid) = sub.emitter_supplier_id else {
-                                return Err(err);
-                            };
-                            let cause = err
-                                .exception
-                                .as_deref()
-                                .cloned()
-                                .unwrap_or_else(|| Value::str(err.message.to_string()));
-                            crate::runtime::native_methods::supplier_quit(sid, cause);
-                            sub.done = true;
-                            return Ok(ReceiverFlow::Continue);
+                            self.fail_block(err, owner)?;
+                            break;
                         }
-                    }
-                    sub.done = true;
-                    // This source finishing is the owning on-demand supply's
-                    // own completion: a socket's or a channel's `done` ends
-                    // `supply { whenever $conn { ... } }` as a `Supplier`'s
-                    // does, so the subscriber's `LAST` runs and its `react`
-                    // can end. `supplier_done` is a no-op on an emitter that
-                    // is already done or quit.
-                    if let Some(sid) = sub.emitter_supplier_id {
-                        crate::runtime::native_methods::supplier_done(sid);
                     }
                 }
             }
@@ -217,20 +199,11 @@ impl Interpreter {
                         return Ok(ReceiverFlow::Return);
                     }
                 } else {
-                    let mut handled = false;
-                    for quit_cb in sub.quit_callbacks.clone() {
-                        if let Err(err) = self.call_whenever_quit_phaser(quit_cb, error.clone()) {
-                            sub.done = true;
-                            self.whenever_quit_failed(err, policy)?;
-                            return Ok(ReceiverFlow::Return);
-                        }
-                        handled = true;
-                    }
                     sub.done = true;
-                    if !handled {
-                        let ch_quit_err =
-                            crate::runtime::Interpreter::runtime_error_from_supply_reason(error);
-                        return Err(self.wrap_react_died(ch_quit_err));
+                    let owner = sub.emitter_supplier_id;
+                    let quit_cbs = sub.quit_callbacks.clone();
+                    if self.deliver_block_quit(&quit_cbs, error, owner, policy)? {
+                        return Ok(ReceiverFlow::Return);
                     }
                 }
             }

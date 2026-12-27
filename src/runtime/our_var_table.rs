@@ -93,9 +93,8 @@ pub(crate) struct OurVarTable {
     /// The stash entries whose key spells no symbol
     /// ([`crate::qualified::is_literal_stash_key`]), by [`literal_member`].
     literal_members: ShardedMap<String, Value>,
-    /// Whether a constant was stored under its term key (`P::\x`), because its
-    /// package has an `our $x` too. Never reset.
-    has_terms_beside_scalars: bool,
+    /// Whether a package's constant was stored (`P::\x`). Never reset.
+    has_package_terms: bool,
 }
 
 /// The prefix of a key of `OurVarTable::deleted_variables`; no name starts so.
@@ -220,16 +219,21 @@ impl OurVarTable {
         self.scalar_keys.contains(&key)
     }
 
-    /// The constant `name` (`P::x`) of a package that has an `our $x` too,
-    /// stored under its term key.
-    // Cost: O(1) in a program without one, else O(|name|).
-    pub(crate) fn term_beside_scalar(&self, name: Symbol) -> Option<&Value> {
-        if !self.has_terms_beside_scalars {
+    /// The key (`P::\x`) that holds the constant `name` (`P::x`), when there is
+    /// one.
+    // Cost: O(1) in a program whose packages declare no constant, else O(|name|).
+    pub(crate) fn package_term_key(&self, name: Symbol) -> Option<Symbol> {
+        if !self.has_package_terms {
             return None;
         }
         let (package, bare) = crate::qualified::split_qualified(name)?;
-        let key = crate::qualified::qualified(package, crate::term_names::term_key_sym(bare));
-        self.get(key.as_str())
+        Some(crate::qualified::qualified(package, crate::term_names::term_key_sym(bare)))
+    }
+
+    /// The constant `name` (`P::x`), whether or not the running code sees `P`.
+    // Cost: as `package_term_key`, plus one probe.
+    pub(crate) fn package_term(&self, name: Symbol) -> Option<&Value> {
+        self.get(self.package_term_key(name)?.as_str())
     }
 
     // Cost: O(1).
@@ -277,7 +281,7 @@ impl OurVarTable {
         self.undelete(&key);
         let key_sym = Symbol::intern(&key);
         let unqualified = crate::qualified::unqualified_part(key_sym);
-        self.has_terms_beside_scalars |= unqualified != key_sym
+        self.has_package_terms |= unqualified != key_sym
             && unqualified
                 .as_str()
                 .starts_with(crate::term_names::TERM_PREFIX);

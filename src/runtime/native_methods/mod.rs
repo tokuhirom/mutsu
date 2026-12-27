@@ -72,8 +72,8 @@ pub(in crate::runtime) use supply_derive_buffer::batch_stage_params;
 // re-exported `pub(crate)` below for the VM-side react/supply drive loop
 // (`crate::vm::vm_react_loop`): the supplier registry accessors it polls.
 pub(in crate::runtime) use state::{
-    supplier_block_is_closed, supplier_closes_first, supplier_has_one_whenever, supplier_mark_block_closed, supplier_mark_closes_first,
-    supplier_note_whenever_end, supplier_mark_block_terminated,
+    supplier_block_is_closed, supplier_has_one_whenever, supplier_mark_block_closed, supplier_mark_closes_first,
+    supplier_mark_block_terminated,
     discard_supply_channel, get_supply_collected_output, get_supply_enc,
     get_tcp_stream, register_tcp_stream, remove_tcp_stream,
     get_supply_done_taps, get_supply_quit_taps, get_supply_taps, is_supply_live_tapped,
@@ -94,6 +94,7 @@ pub(crate) use state::{
     unless_supplier_done,
     supplier_done, supplier_quit, supplier_register_promise, supplier_remove_setup_hold,
     supplier_sink_register, supplier_sink_unregister, supplier_sinks_register_batch,
+    supplier_closes_first, supplier_note_whenever_end,
     supplier_last_emitted, supplier_snapshot, supplier_status, take_promise_combinator_sources,
 };
 pub(in crate::runtime) use state_lock::next_lock_id;
@@ -125,7 +126,7 @@ pub(in crate::runtime) use state_supplier::{
     supplier_done_call_count, emit_gate, supplier_emit_callbacks, supplier_emit_collect,
     register_supplier_tap_if_drained, supplier_produce_update_acc,
     supplier_serialize_group, supplier_tap_count, supplier_unique_get_seen,
-    supplier_has_close_callbacks, supplier_unique_mark_seen, take_supplier_close_callbacks, take_supplier_done_callbacks,
+    supplier_unique_mark_seen, take_supplier_close_callbacks, take_supplier_done_callbacks,
     take_supplier_quit_callbacks_via_group, take_supplier_reduce_results,
     take_supplier_tail_results,
     take_supplier_whenever_quit_callbacks, thread_supplier_done_count, update_classify_state,

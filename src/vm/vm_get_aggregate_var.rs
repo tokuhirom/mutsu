@@ -86,9 +86,10 @@ impl Interpreter {
             .or_else(|| {
                 // Fallback: check bare name in env (for closures capturing params)
                 name.strip_prefix('@')
-                    // `$*x` is another variable than `@*x`.
+                    // `$*x` is another variable than `@*x`, `P::x` than `@P::x`.
                     .filter(|bare| {
-                        !bare.starts_with('*') || runtime::utils::is_builtin_dynamic_var(name)
+                        (!bare.starts_with('*') || runtime::utils::is_builtin_dynamic_var(name))
+                            && !crate::qualified::is_package_array(code.const_sym(name_idx))
                     })
                     .and_then(|bare| self.env().get(bare).cloned())
             })
@@ -283,9 +284,10 @@ impl Interpreter {
             .or_else(|| self.get_local_by_bare_name(code, name))
             .or_else(|| {
                 name.strip_prefix('%')
-                    // `$*x` is another variable than `%*x`.
+                    // `$*x` is another variable than `%*x`, `P::x` than `%P::x`.
                     .filter(|bare| {
-                        !bare.starts_with('*') || runtime::utils::is_builtin_dynamic_var(name)
+                        (!bare.starts_with('*') || runtime::utils::is_builtin_dynamic_var(name))
+                            && !crate::qualified::is_package_hash(name_sym)
                     })
                     .and_then(|bare| self.env().get(bare).cloned())
             })

@@ -1,0 +1,226 @@
+//! How long a `state` variable of a phaser's own block lives (#24982).
+//!
+//! A block's `state` starts afresh with each clone of the block. rakudo clones
+//! the block of a `LEAVE`, `KEEP`, `UNDO`, `PRE` or `POST` each time it runs,
+//! that of a loop's `NEXT` once per loop, and that of an `ENTER` never. The
+//! first are compiled as any nested block, which resets its variables on entry.
+//! The variables of the other two carry a [`StateSite`]: their block does not
+//! reset them, and all copies of one `NEXT` body share them.
+//!
+//! A phaser written over a bare statement has no block: its `state` variables
+//! belong to the scope around it.
+
+use super::*;
+use crate::ast::DoBlockOrigin;
+use crate::ast::var_marks::{StateSite, VarMarks};
+use crate::ast_visit::{VisitMut, walk_expr_mut, walk_stmt_mut};
+
+impl Compiler {
+    /// The statements of `body`, the body of an `ENTER` (`per_loop` unset) or
+    /// of a loop's `NEXT` (`per_loop` set). Its block's own `state` variables
+    /// are marked, and a `once` in it becomes one.
+    // Cost: O(n), n = size of `body`.
+    pub(super) fn mark_phaser_state(
+        &mut self,
+        body: &[Stmt],
+        bare: bool,
+        per_loop: bool,
+    ) -> Vec<Stmt> {
+        let mut body = body.to_vec();
+        if bare {
+            return body;
+        }
+        // An `ENTER` written as a term assigns its block's value to a slot
+        // (`prefix_phaser_decls::enter_ahead`).
+        let (own, is_term) = match body.as_mut_slice() {
+            [
+                Stmt::Assign {
+                    expr:
+                        Expr::DoBlock {
+                            body,
+                            origin: DoBlockOrigin::SourceBlock,
+                            ..
+                        },
+                    op: AssignOp::Bind,
+                    ..
+                },
+            ] => (body, true),
+            _ => (&mut body, false),
+        };
+        if Self::stmts_declare_state(own) {
+            let mut marker = MarkSites {
+                next: &mut self.tmp_counter,
+                per_loop,
+                guarded: false,
+            };
+            for stmt in own.iter_mut() {
+                marker.visit_stmt_mut(stmt);
+            }
+        }
+        // An `ENTER` runs before the statements around it: a variable of its
+        // block that shares its name with one of theirs is gone when it ends,
+        // as that of a `do` block is.
+        if !per_loop && !is_term && Self::declares_own_variable(&body) {
+            return vec![Stmt::Expr(Expr::DoBlock {
+                body,
+                label: None,
+                origin: DoBlockOrigin::SourceBlock,
+            })];
+        }
+        body
+    }
+
+    /// Whether a block with the statements `body` declares a `my` or `state`
+    /// variable at its own level.
+    // Cost: O(s), s = statements of `body`.
+    // ast-walkers: allow -- asks about one scope level: only the wrappers that
+    // open no scope are entered, never an expression or a nested block.
+    fn declares_own_variable(body: &[Stmt]) -> bool {
+        body.iter().any(|stmt| match stmt {
+            Stmt::VarDecl { is_our, .. } => !is_our,
+            Stmt::SyntheticBlock(inner)
+            | Stmt::GroupDecl(inner)
+            | Stmt::DestructureGroup(inner) => Self::declares_own_variable(inner),
+            _ => false,
+        })
+    }
+
+    /// Start the `state` variables of a phaser's block afresh each time it
+    /// runs; the marked ones are left alone.
+    // Cost: O(n), n = size of `body`.
+    pub(super) fn emit_phaser_state_reset(&mut self, body: &[Stmt], bare: bool) -> Option<usize> {
+        (!bare)
+            .then(|| self.emit_nested_block_state_reset(body))
+            .flatten()
+    }
+
+    /// The slot of the variable `name` declared here. That of a marked `state`
+    /// variable is its own: a phaser that runs again finds the variable in it,
+    /// where a variable of the same name around it must not have been.
+    /// One that a statement modifier guards outlives the modifier's scope and
+    /// takes its slot as any other declaration does.
+    // Cost: O(d), d = enclosing scopes.
+    pub(super) fn declare_marked_local(&mut self, name: &str, marks: &VarMarks) -> u32 {
+        if marks.state_site.is_none_or(|site| site.guarded)
+            || self
+                .local_scopes
+                .iter()
+                .any(|scope| scope.contains_key(name))
+        {
+            return self.declare_local(name);
+        }
+        let sibling = self.local_map.remove(name);
+        let slot = self.declare_local(name);
+        if let Some(scope) = self.local_scopes.last_mut().map(std::rc::Rc::make_mut) {
+            // `u32::MAX`: the name has no slot after this scope.
+            scope.insert(name.to_string(), Some(sibling.unwrap_or(u32::MAX)));
+        }
+        slot
+    }
+
+    /// The key of the `state` variable `name` declared at op `offset`.
+    // Cost: O(p + n), p = length of the package's name, n = that of `name`.
+    pub(super) fn state_var_key(&self, name: &str, marks: &VarMarks, offset: usize) -> Symbol {
+        match marks.state_site {
+            None => super::compile_session::state_key(
+                &self.current_package,
+                name,
+                offset,
+                marks.declared_at,
+            ),
+            Some(StateSite { id, per_loop, .. }) => {
+                super::compile_session::phaser_state_key(&self.current_package, name, id, per_loop)
+            }
+        }
+    }
+}
+
+/// Marks the `state` variables at the walked block's own level.
+struct MarkSites<'a> {
+    next: &'a mut usize,
+    per_loop: bool,
+    /// Whether the walk is under a statement modifier.
+    guarded: bool,
+}
+
+impl MarkSites<'_> {
+    // Cost: O(1).
+    fn site(&mut self) -> StateSite {
+        let id = *self.next as u32;
+        *self.next += 1;
+        StateSite {
+            id,
+            per_loop: self.per_loop,
+            guarded: self.guarded,
+        }
+    }
+}
+
+impl VisitMut for MarkSites<'_> {
+    // A nested statement list is a block with `state` variables of its own.
+    fn visit_stmts_mut(&mut self, _: &mut Vec<Stmt>) {}
+
+    // ast-walkers: allow -- `visit_stmts_mut` stops the walk at nested statement
+    // lists, so the wrappers that open no scope are entered here.
+    fn visit_stmt_mut(&mut self, stmt: &mut Stmt) {
+        match stmt {
+            Stmt::VarDecl {
+                is_state: true,
+                marks,
+                ..
+            } => marks.state_site = Some(self.site()),
+            // Neither opens a scope.
+            Stmt::SyntheticBlock(body) | Stmt::GroupDecl(body) | Stmt::DestructureGroup(body) => {
+                for stmt in body {
+                    self.visit_stmt_mut(stmt);
+                }
+            }
+            Stmt::If {
+                then_branch: body,
+                is_statement_modifier: true,
+                ..
+            } => {
+                let outer = std::mem::replace(&mut self.guarded, true);
+                for stmt in body {
+                    self.visit_stmt_mut(stmt);
+                }
+                self.guarded = outer;
+            }
+            _ => {}
+        }
+        walk_stmt_mut(self, stmt);
+    }
+
+    fn visit_expr_mut(&mut self, expr: &mut Expr) {
+        let Expr::Once { body } = expr else {
+            return walk_expr_mut(self, expr);
+        };
+        // `once EXPR` is `state $once = do EXPR` under a name of its own.
+        let site = self.site();
+        let value = Expr::DoBlock {
+            body: std::mem::take(body),
+            label: None,
+            origin: DoBlockOrigin::Desugar,
+        };
+        *expr = Expr::DoStmt(Box::new(Stmt::VarDecl {
+            name: format!("__mutsu_once_{}", site.id),
+            anonymous: true,
+            expr: value,
+            type_constraint: None,
+            is_state: true,
+            is_our: false,
+            is_dynamic: false,
+            is_export: false,
+            export_tags: Vec::new(),
+            custom_traits: Vec::new(),
+            has_initializer: true,
+            constant: None,
+            bind: None,
+            marks: VarMarks {
+                state_site: Some(site),
+                ..Default::default()
+            },
+            where_constraint: None,
+        }));
+    }
+}

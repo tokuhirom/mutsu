@@ -117,7 +117,12 @@ impl<'ast> Visit<'ast> for StateScan {
             return;
         }
         match stmt {
-            Stmt::VarDecl { is_state: true, .. } => self.found = true,
+            // One with a site outlives the block (`phaser_state`).
+            Stmt::VarDecl {
+                is_state: true,
+                marks,
+                ..
+            } if marks.state_site.is_none() => self.found = true,
             // A phaser over a statement makes a thunk, not a scope.
             Stmt::Phaser { body, .. }
                 if !matches!(body.first(), None | Some(Stmt::SetLine(..))) =>

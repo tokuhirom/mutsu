@@ -185,6 +185,7 @@ pub fn finish_unit_in(names: &NameScope, stmts: Vec<Stmt>) -> Result<Vec<Stmt>, 
     crate::parser::later_vars::declare_early(&mut stmts);
     crate::rakuast::inline_block_var::lower_program(&mut stmts);
     crate::parser::p6_frame_state::lower_program(&mut stmts);
+    crate::ast::method_sub_form::lower_program(&mut stmts);
     Ok(stmts)
 }
 

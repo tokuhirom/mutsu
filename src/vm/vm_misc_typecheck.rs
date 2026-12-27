@@ -159,6 +159,24 @@ impl Interpreter {
                 }
                 return Ok(());
             }
+            // A bind converts nothing: the variable of a coercion type is bound
+            // to a value of its source type as it is.
+            if let Some(coercion) = self.types.coercion_of(base_constraint)
+                && let Some((target, source)) = crate::type_smiley::split_coercion(&coercion)
+            {
+                let held = bound.deref_container();
+                let source = if source.is_empty() { "Any" } else { source };
+                // A subset of a coercion type (`subset C of Int() where ...`)
+                // has a clause of its own.
+                let is_subset = coercion != base_constraint;
+                if !self.type_matches_value_checked(target, &held)?
+                    && !self.type_matches_value_checked(source, &held)?
+                    || is_subset && !self.type_matches_value_checked(base_constraint, &held)?
+                {
+                    return Err(self.type_check_binding_failure(constraint, &held));
+                }
+                return Ok(());
+            }
         }
         // A *non-lazy* lazy-positional RHS (e.g. a plain `gather` coroutine, whose
         // view is `LazyList`, not `Array`/`Seq`) is reified here so both native and

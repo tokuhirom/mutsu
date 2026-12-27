@@ -56,6 +56,24 @@ pub fn state_key(
         "__state_{package}::{name}@{session}/{offset}+{at}"
     ))
 }
+
+/// The key of the `state` variable `name` of an `ENTER` or `NEXT` phaser's block
+/// (`ast::var_marks::StateSite`). `op_scan_index::PhaserState` of mutsu-core
+/// reads the phaser back from it.
+// Cost: O(p + n), p = package length, n = variable name length.
+pub fn phaser_state_key(
+    package: &str,
+    name: &str,
+    id: u32,
+    per_loop: bool,
+) -> crate::symbol::Symbol {
+    let session = SESSIONS
+        .with(|sessions| sessions.borrow().last().map(|session| session.id))
+        .unwrap_or_else(counter_session);
+    let kind = if per_loop { "next" } else { "enter" };
+    crate::symbol::Symbol::intern(&format!("__state_{package}::{name}@{session}/{kind}/{id}"))
+}
+
 /// The reserved half of the session space for content-addressed sessions.
 /// Counter sessions stay below it.
 pub const CONTENT_SESSION_BIT: u64 = 1 << (SESSION_BITS - 1);

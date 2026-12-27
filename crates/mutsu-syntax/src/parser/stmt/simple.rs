@@ -797,6 +797,9 @@ pub(in crate::parser) const PREC_CONCAT: i32 = 11_000;
 /// `x` / `xx`: looser than the additive level, tighter than concatenation.
 pub(in crate::parser) const PREC_REPLICATION: i32 = 12_000;
 pub(in crate::parser) const PREC_ADDITIVE: i32 = 13_000;
+/// The level of an infix declared `is equiv(&f)` of a routine that is no
+/// operator, read where a trait-less infix is: using it is an error.
+pub(in crate::parser) const PREC_MISSING: i32 = PREC_ADDITIVE - 1;
 pub(in crate::parser) const PREC_MULTIPLICATIVE: i32 = 14_000;
 /// The tightest an infix declared `is tighter(&infix:<*>)` can get by further
 /// steps. From here to [`PREC_POWER`] the levels are those just looser than
