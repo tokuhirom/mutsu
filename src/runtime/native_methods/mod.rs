@@ -467,7 +467,7 @@ impl Interpreter {
                 | "Perl"
                 | "Raku"
                 | "Compiler"
-                | "Perl6::SysConfig"
+                | "Raku::SysConfig"
                 | "Promise"
                 | "Promise::Vow"
                 | "Channel"
@@ -520,7 +520,7 @@ impl Interpreter {
                             | "Perl"
                             | "Raku"
                             | "Compiler"
-                            | "Perl6::SysConfig"
+                            | "Raku::SysConfig"
                             | "Promise"
                             | "Promise::Vow"
                             | "Channel"
@@ -635,7 +635,7 @@ impl Interpreter {
                     Err(crate::runtime::did_you_mean::method_not_found(method, class_name))
                 })
             }
-            "Perl6::SysConfig" => crate::runtime::native_methods::compiler_config::native_sys_config(method),
+            "Raku::SysConfig" => crate::runtime::native_methods::compiler_config::native_sys_config(method),
             class @ ("Promise" | "Channel") => {
                 self.native_promise_channel_payload(attributes, class, method, args)
             }

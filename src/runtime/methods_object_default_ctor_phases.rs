@@ -96,6 +96,12 @@ impl Interpreter {
                 Ok(Err(failure)) => return Some(Ok(failure)),
                 Err(e) => return Some(Err(e)),
             }
+            // BUILD may set a required attribute; an initializer is not asked.
+            if let Err(e) =
+                self.enforce_required_attributes_after_build(class_name, &inv, args, &build_writes)
+            {
+                return Some(Err(e));
+            }
             if !deferred.is_empty()
                 && let Err(e) = self.apply_post_build_attr_defaults(
                     cn_resolved,
@@ -111,24 +117,6 @@ impl Interpreter {
             let attrs = Self::self_instance_attrs(&inv)
                 .map(|c| c.to_map())
                 .unwrap_or_default();
-            // Enforce required attributes after BUILD ran (BUILD may set them),
-            // exactly where the full constructor does its post-BUILD required
-            // check. A still-unset attribute (`None` or `Nil`) raises
-            // `X::Attribute::Required` with the same message and reason.
-            for attr in class_attrs.iter() {
-                let attr_name = &attr.name;
-                if let Some(reason) = &attr.is_required {
-                    let storage_key =
-                        super::attribute_storage_key(class_attrs, attr_name, attr.sigil);
-                    if self.types.required_attr_unset_after_build(cn_resolved, &attrs, attr_name, storage_key, &build_writes) {
-                        let attr_full_name = format!("{}!{}", attr.sigil, attr_name);
-                        return Some(Err(RuntimeError::attribute_required(
-                            &attr_full_name,
-                            reason.as_deref(),
-                        )));
-                    }
-                }
-            }
             // Re-check smileys after BUILD but BEFORE TWEAK, exactly where the full
             // constructor does (its post-BUILD pass) — a BUILD that mutates a
             // `:D`/`:U` attribute into a definedness violation is rejected

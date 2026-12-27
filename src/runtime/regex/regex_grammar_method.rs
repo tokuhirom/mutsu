@@ -7,8 +7,65 @@
 //! cursor of the frame making the call (ADR-0135 §8, Slice E, eighteenth part).
 
 use super::super::*;
+use std::sync::RwLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Whether a rule named like a core method was ever registered: the one test
+/// a method call pays in a program without such a rule.
+static ANY_CORE_NAMED_RULE: AtomicBool = AtomicBool::new(false);
+
+/// The names of the registered rules that a class every match inherits from
+/// also has as a method (`token one`, `token first`). Names only join it.
+static CORE_NAMED_RULES: RwLock<Vec<Symbol>> = RwLock::new(Vec::new());
+
+/// Note the registration of the rule `name`. A candidate `term:sym<x>` counts
+/// under the name it is called by, `term`.
+// Cost: O(1) row lookups; O(n) once per new core name, n = the names held.
+pub(in crate::runtime) fn note_rule_name(name: &str) {
+    let name = Symbol::intern(name.split(':').next().unwrap_or(name));
+    let core = ["Match", "Capture", "Cool", "Any", "Mu"]
+        .iter()
+        .any(|owner| crate::builtins::method_table::owner_declares(owner, name));
+    if !core {
+        return;
+    }
+    let mut names = CORE_NAMED_RULES
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if !names.contains(&name) {
+        names.push(name);
+    }
+    ANY_CORE_NAMED_RULE.store(true, Ordering::Release);
+}
+
+/// Whether some registered rule has the core method name `method`.
+// Cost: O(1) without such a rule; otherwise O(n), n = the names held.
+#[inline]
+pub(crate) fn is_core_named_rule(method: Symbol) -> bool {
+    ANY_CORE_NAMED_RULE.load(Ordering::Acquire)
+        && CORE_NAMED_RULES
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .contains(&method)
+}
 
 impl Interpreter {
+    /// Whether the class of the grammar instance `target` has a rule `method`,
+    /// which then takes the call from the core method of that name: the rule
+    /// is a method of the grammar, the core one is inherited.
+    // Cost: O(1) unless a rule has a core method's name; then one memoized
+    // rule resolution.
+    pub(crate) fn rule_shadows_core_method(&self, target: &Value, method: Symbol) -> bool {
+        is_core_named_rule(method)
+            && target
+                .match_lazy_class_sym()
+                .or_else(|| target.plain_instance_class())
+                .is_some_and(|class| {
+                    self.resolve_token_defs(crate::qualified::qualified(class, method).as_str())
+                        .is_some_and(|defs| !defs.is_empty())
+                })
+    }
+
     /// Invoke a token or rule as a method on a grammar instance. A live
     /// cursor supplies its subject and position. A fresh instance starts on
     /// an empty subject. A type object has no position, and an object that is

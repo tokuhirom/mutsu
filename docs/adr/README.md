@@ -30,6 +30,19 @@ The role of an ADR is to preserve the *context of the judgment* — something th
   PRs appending progress to one ADR made it a conflict hotspot and buried its decisions
   (ADR-11276 reached ~5,800 lines). Existing "Implementation status" / "Outcome" sections are
   frozen history: do not extend them.
+- **A performance ADR states its effect on memory, not only on time** (user decision,
+  2026-12-27). An ADR whose purpose is speed (a cache, a memo, an index, a specialized or
+  compiled body, a wider value or object layout, a GC or reference-counting change) says in its
+  consequences:
+  - what it makes the process hold that it did not hold before (or no longer holds): how large
+    one entry or object is, how many there can be, and what bounds or frees them;
+  - the measured or estimated change of peak memory on a workload it targets, next to the time
+    or instruction numbers, and which of the two (measured or estimated) it is;
+  - when the decision trades memory for speed, why the trade is worth it, and how the rejected
+    alternatives compare in memory.
+
+  "No effect on memory" is a valid answer, with the reason. ADRs written before this rule are not
+  rewritten for it.
 - Written in English (repo-wide English-only documentation rule).
 
 ## Index
