@@ -255,9 +255,9 @@ impl Interpreter {
         // fell to its outer grammar CSS::Specification's `token ws`).
         if !site.invokes_type
             && !(self.has_multi_function(name) || self.has_proto(name))
-            && let Some(pattern) = self.eval_token_call_values(name, args, false)?
+            && let Some(result) = self.call_declared_regex(name, args)
         {
-            return Ok(Value::regex(pattern));
+            return result;
         }
         // An enum declared inside a module is stored by its bare declarator
         // name, while calls in that module may use the package-qualified name

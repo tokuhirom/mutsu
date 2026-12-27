@@ -260,18 +260,34 @@ fn is_code(value: &Value) -> bool {
 
 /// The error of calling a regex as a routine on `args`, which hold no cursor:
 /// `/x/("a")`, `(1, 2).toggle(/x/)`.
-// Cost: O(1) plus the message's length.
+// Cost: O(a) plus the message's length, a = arguments.
 pub(crate) fn regex_called_directly(args: &[Value]) -> RuntimeError {
+    regex_with_parameters_called_directly(args, 0, Some(0))
+}
+
+/// [`regex_called_directly`] for a regex that declares parameters, of which
+/// `required` must be given and `most` can be (`None`: any number). The cursor
+/// comes before them.
+// Cost: O(a) plus the message's length, a = arguments.
+pub(crate) fn regex_with_parameters_called_directly(
+    args: &[Value],
+    required: usize,
+    most: Option<usize>,
+) -> RuntimeError {
     use crate::runtime::types::arity_message::{too_few_positionals, too_many_positionals};
     let given = args.iter().filter(|arg| !arg.is_string_pair_value());
     let mut given = given.collect::<Vec<_>>().into_iter();
     let count = given.len();
-    let Some(first) = given.next() else {
-        return RuntimeError::new(too_few_positionals(1, Some(1), 0));
-    };
-    if count > 1 {
-        return RuntimeError::new(too_many_positionals(1, 1, count));
+    let (required, most) = (required + 1, most.map(|most| most + 1));
+    if let Some(most) = most
+        && count > most
+    {
+        return RuntimeError::new(too_many_positionals(required, most, count));
     }
+    let first = given.next();
+    let Some(first) = first.filter(|_| count >= required) else {
+        return RuntimeError::new(too_few_positionals(required, most, count));
+    };
     let first = first.deref_container();
     let (invocant, typename) = match first.view() {
         ValueView::Str(text) => (format!("string '{}'", *text), "Str".to_string()),
