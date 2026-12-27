@@ -1714,6 +1714,7 @@ impl Interpreter {
             // When RHS is NaN, check if LHS is also NaN
             (_, ValueView::Num(b)) if b.is_nan() => Self::value_is_nan(left),
             (ValueView::Num(a), _) if a.is_nan() => Self::value_is_nan(right),
+            (_, ValueView::Rat(0, 0) | ValueView::FatRat(0, 0)) => Self::value_is_nan(left),
             // Complex comparison (NaN-aware: any NaN component means NaN smartmatch)
             (ValueView::Complex(ar, ai), ValueView::Complex(br, bi)) => {
                 let a_nan = ar.is_nan() || ai.is_nan();
