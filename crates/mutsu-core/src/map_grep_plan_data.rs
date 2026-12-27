@@ -54,6 +54,9 @@ pub struct InlineLoopPlan {
     pub param_syms: Vec<Symbol>,
     /// See `block_keeps_outer_topic`.
     pub keeps_outer_topic: bool,
+    /// Whether the callback has a block, which is a frame in a backtrace; the
+    /// expression of a `WhateverCode` has none.
+    pub has_block_frame: bool,
     /// See `CompiledCode::immutable_topic` / `set_loop_topic_readonly`.
     pub immutable_topic: bool,
     /// The topic's writability is decided per ELEMENT
