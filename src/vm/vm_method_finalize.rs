@@ -46,6 +46,20 @@ impl Interpreter {
         has_return_check: bool,
     ) -> Result<Value, RuntimeError> {
         result?;
+        // `method m($p --> int) { $p }` answers the unboxed value of `$p`.
+        let drops_container = method_def
+            .return_type
+            .as_deref()
+            .is_some_and(crate::runtime::box_native::is_native_return_type)
+            && !method_returns_unfetched_proxy(method_def);
+        let held = |value: Value| {
+            if drops_container && value.is_container_ref() {
+                value.deref_container()
+            } else {
+                value
+            }
+        };
+        let (explicit_return, ret_val) = (explicit_return.map(held), held(ret_val));
         // A plain method decontainerizes its result as a plain `sub` does: a
         // Proxy it hands back is FETCHed here, on every method path, so a
         // caller (and a sunk call) never sees it. An rw-capable method
@@ -158,6 +172,7 @@ impl Interpreter {
             && !v.is_container_ref()
             && !v.is_proxy_value()
             && self.light_return_check(v, kind, name_sym)
+            && (!kind.is_native() || crate::vm::vm_call_light::is_unboxed_value(v))
         {
             return outcome;
         }

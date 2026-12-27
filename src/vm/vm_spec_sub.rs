@@ -41,6 +41,9 @@ pub(super) struct SubEntry {
     closure: bool,
     pub(super) cell: SpecCell,
     pub(super) atomic_names: crate::local_read_names::NameMask,
+    /// Per parameter: its default is computed before the body starts
+    /// (`vm_spec_sub_default`).
+    pub(super) arithmetic_defaults: Box<[bool]>,
 }
 
 impl SubSpec {
@@ -351,6 +354,7 @@ impl Interpreter {
                     closure: false,
                     cell: SpecCell::default(),
                     atomic_names: super::vm_method_slot_frame::slot_frame_atomic_names(&cf.code),
+                    arithmetic_defaults: super::vm_spec_sub_default::arithmetic_defaults(cf),
                 }),
         });
         self.caches.spec_subs.insert(generation, key, made.clone());
@@ -380,6 +384,7 @@ impl Interpreter {
                 closure: true,
                 cell: SpecCell::default(),
                 atomic_names: super::vm_method_slot_frame::slot_frame_atomic_names(cc),
+                arithmetic_defaults: Box::default(),
             }),
         });
         self.caches.spec_subs.insert(generation, key, made.clone());
@@ -441,6 +446,29 @@ impl Interpreter {
         run: &SpecRun<'_>,
         stores: &mut SpecStores,
     ) -> RunEnd {
+        self.in_sub_frame(cf, func_name_sym, value_only_result, |vm| {
+            if run.spec.frees.is_empty() {
+                return vm.run_spec_body(run, stores);
+            }
+            let upvalues = vm.spec_free_bindings(run.body, &run.spec.frees);
+            let run = SpecRun {
+                upvalues: &upvalues,
+                ..*run
+            };
+            vm.run_spec_body(&run, stores)
+        })
+    }
+
+    /// `run` under the unit, package, pragma and routine frame of `cf`, all
+    /// put back afterwards.
+    // Cost: O(1) beyond `run`.
+    pub(super) fn in_sub_frame<T>(
+        &mut self,
+        cf: &CompiledFunction,
+        func_name_sym: Symbol,
+        value_only_result: bool,
+        run: impl FnOnce(&mut Self) -> T,
+    ) -> T {
         let saved_unit = self.enter_compilation_unit(cf);
         let saved_line = self.cur_source_line;
         let saved_package = self.enter_routine_package(cf);
@@ -463,17 +491,7 @@ impl Interpreter {
         }
         // As the light frame: a panic in the body restores the caller's
         // state before it unwinds to an enclosing `try`.
-        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            if run.spec.frees.is_empty() {
-                return self.run_spec_body(run, stores);
-            }
-            let upvalues = self.spec_free_bindings(run.body, &run.spec.frees);
-            let run = SpecRun {
-                upvalues: &upvalues,
-                ..*run
-            };
-            self.run_spec_body(&run, stores)
-        }));
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(self)));
         self.pop_routine();
         self.restore_pragma_state(saved_pragmas);
         self.leave_routine_package(saved_package);

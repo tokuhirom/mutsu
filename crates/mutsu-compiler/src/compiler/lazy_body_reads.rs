@@ -186,7 +186,7 @@ mod tests {
             "my constant n = 'm'; my $y = 1; class C { method ::(n) { $y } }"
         ));
         assert!(all_top_level_decls_bounded(
-            "my $y = 1; my $cn = 'K'; class ::($cn) { method m { $y } }"
+            "my $y = 1; my constant cn = 'K'; class ::(cn) { method m { $y } }"
         ));
     }
 

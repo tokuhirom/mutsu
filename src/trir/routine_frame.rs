@@ -153,6 +153,10 @@ impl Interpreter {
                 }
                 Some(check) => {
                     self.light_check_return_type(&check.spec, check.fast, check.smiley, &v)?;
+                    let v = match self.native_return(&check.spec, &v) {
+                        Some(unboxed) => unboxed?,
+                        None => v,
+                    };
                     Ok(TrOutcome::Value(v))
                 }
                 None => Ok(TrOutcome::Value(v)),

@@ -113,15 +113,27 @@ pub fn should_wrap_whatevercode(expr: &Expr) -> bool {
         // `(*, *)`; `1 xx *` is the infinite-repeat form. Neither wraps into a
         // WhateverCode. (A compound operand like `(*+1) xx 2` is already wrapped at
         // the parenthesis, so its `left` is a Lambda, not a bare Whatever. String
-        // replication (`* x 2`, `"a" x *`) curries like any other infix.)
+        // replication (`* x 2`, `"a" x *`) curries like any other infix.) The
+        // other operand still may: `* xx * - 1` repeats a `*`.
         Expr::Binary {
             op: TokenKind::Ident(name),
             left,
             right,
             ..
-        } if name == "xx" && (is_whatever(left) || is_whatever(right)) => false,
+        } if name == "xx" && is_literal_repetition(left, right) => false,
         _ => true,
     }
+}
+
+/// Whether `left xx right` repeats a bare `*`, or repeats without end
+/// (`1 xx *`), and nothing in the other operand primes it.
+// Cost: O(n), n = size of the operands' curry spine.
+fn is_literal_repetition(left: &Expr, right: &Expr) -> bool {
+    let primes = |operand: &Expr| {
+        !is_whatever(operand)
+            && (matches!(operand, Expr::WhateverCurry(..)) || contains_whatever(operand))
+    };
+    (is_whatever(left) || is_whatever(right)) && !primes(left) && !primes(right)
 }
 
 /// Whether a non-bareword `=>` pair with these operands should Whatever-curry
@@ -168,7 +180,7 @@ pub fn contains_xx_with_bare_whatever(expr: &Expr) -> bool {
             // point — so an enclosing postfix (`(* xx 3).elems`) must not wrap the
             // whole chain into a WhateverCode either. (String
             // replication curries on both sides.)
-            (name == "xx" && (is_whatever(left) || is_whatever(right)))
+            (name == "xx" && is_literal_repetition(left, right))
                 || contains_xx_with_bare_whatever(left)
                 || contains_xx_with_bare_whatever(right)
         }

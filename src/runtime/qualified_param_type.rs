@@ -74,5 +74,6 @@ impl Interpreter {
             || self.term_value(tc).is_some()
             // An enum value (`Order::Less`).
             || self.enum_param_value(tc).is_some()
+            || super::undeclared_decl_type::is_setting_only_type(tc)
     }
 }

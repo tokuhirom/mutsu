@@ -57,6 +57,30 @@ pub(super) fn substitute_type_param_tokens(name: &str, subs: &[(String, String)]
     result
 }
 
+/// The type of a role's attribute written `name`, its type parameters replaced
+/// as [`substitute_type_param_tokens`] does. An attribute whose type a native
+/// argument gives (`role R[::T] { has T $.x }`, `R[int]`) is an ordinary one
+/// of the boxed type, as in rakudo: it starts as `Int`, not as `0`.
+// Cost: O(n * s), n = length of `name`, s = substitutions.
+pub(super) fn substitute_attribute_type(name: &str, subs: &[(String, String)]) -> String {
+    let boxed = |argument: &str| crate::runtime::box_native::boxed_type_name(argument);
+    // `has Array[T] $.x` stays an `Array[int]`.
+    if name.contains(['[', '(', '{']) {
+        return substitute_type_param_tokens(name, subs);
+    }
+    if !subs.iter().any(|(_, argument)| boxed(argument).is_some()) {
+        return substitute_type_param_tokens(name, subs);
+    }
+    let subs: Vec<(String, String)> = subs
+        .iter()
+        .map(|(param, argument)| {
+            let argument = boxed(argument).unwrap_or(argument);
+            (param.clone(), argument.to_string())
+        })
+        .collect();
+    substitute_type_param_tokens(name, &subs)
+}
+
 /// Everything the role-composition walk over the class-header parents
 /// produces besides the mutations to the `ClassDef` itself. Consumed by the
 /// binding store, the pun installer, and the composed-role recorder that run
@@ -569,6 +593,17 @@ impl Interpreter {
                 }
                 let mut attr = attr.clone();
                 attr.role_param_bindings = member_bindings(&attr.role_param_bindings);
+                if let Some(constraint) = attr.type_constraint.take() {
+                    let boxed = substitute_attribute_type(&constraint, &type_subs);
+                    let native = boxed != substitute_type_param_tokens(&constraint, &type_subs);
+                    if native && attr.default_is_seed {
+                        // The type object that `T` names is the native one.
+                        attr.default = Some(crate::opcode::DeclTraitArg::Literal(
+                            Value::package(Symbol::intern(&boxed)),
+                        ));
+                    }
+                    attr.type_constraint = Some(if native { boxed } else { constraint });
+                }
                 cx.class_def.attributes.insert(place, attr);
                 place += 1;
             }
@@ -690,7 +725,7 @@ impl Interpreter {
             .map(|((_, attr), tc)| {
                 (
                     attr.clone(),
-                    substitute_type_param_tokens(&tc.replace("::?CLASS", cx.name), &type_subs),
+                    substitute_attribute_type(&tc.replace("::?CLASS", cx.name), &type_subs),
                 )
             })
             .collect();

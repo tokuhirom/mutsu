@@ -2631,7 +2631,9 @@ impl Compiler {
                     custom_traits,
                     *is_whatever_code,
                     *declarator,
-                    crate::symbol::well_known::anon(),
+                    custom_traits
+                        .routine_name()
+                        .unwrap_or_else(crate::symbol::well_known::anon),
                     None,
                 );
             }

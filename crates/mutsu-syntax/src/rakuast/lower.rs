@@ -574,7 +574,7 @@ pub(super) fn lower_stmt_kept(names: &NameScope, node: &RakuAstNode) -> Result<S
         }
         RakuAstClass::Method if super::proto::is_proto(node) => super::proto::lower(names, node),
         RakuAstClass::Method | RakuAstClass::Submethod
-            if !node.fields.iter().any(|f| f.name == Some("name")) =>
+            if super::routine_source::is_method_literal(node) =>
         {
             Ok(Stmt::Expr(lower_method_literal(names, node)?))
         }
@@ -2842,7 +2842,8 @@ pub(super) fn with_block_scope<T>(
     })
 }
 
-/// A nameless `Method` / `Submethod` -> `parser::anon_method_expr` over its
+/// A `Method` / `Submethod` that is a value (`is_method_literal`) ->
+/// `parser::anon_method_expr` over its
 /// written parameters. A declared invocant is folded into the receiver by the
 /// parser, so a signature naming one stays the boundary.
 // Cost: O(n), n = size of the node.
@@ -2907,6 +2908,9 @@ fn lower_method_literal(names: &NameScope, node: &RakuAstNode) -> Result<Expr, P
         *is_rw = flags.is_rw;
         *is_raw = flags.is_raw;
         *traits = custom_traits.into();
+        if node.fields.iter().any(|f| f.name == Some("name")) {
+            traits.set_routine_name(crate::symbol::Symbol::intern(&call_name_str(node)?));
+        }
     }
     Ok(literal)
 }
@@ -4973,7 +4977,7 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
         // A nameless `Method` / `Submethod` is a method literal; the parser's
         // own builder puts the synthetic receiver back in front.
         RakuAstClass::Method | RakuAstClass::Submethod
-            if !node.fields.iter().any(|f| f.name == Some("name")) =>
+            if super::routine_source::is_method_literal(node) =>
         {
             lower_method_literal(names, node)
         }
