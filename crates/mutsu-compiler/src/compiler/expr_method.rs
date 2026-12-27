@@ -1132,11 +1132,11 @@ impl Compiler {
             }
             // `S.AT-KEY(k)` on a sigilless binding (`\SELF`) holding a
             // missing element's deferred token: the token itself is the
-            // receiver, so `AT-KEY` extends its path (`deferred_token_at_key`)
+            // receiver, so `AT-KEY` extends its path (`deferred_token_below`)
             // instead of reading `Any` (Rakudo::Slippy::Semilist's recursive
             // `SELF.AT-KEY(idx)` descent, #21875).
             Expr::BareWord(bare)
-                if *name == crate::sym!("AT-KEY")
+                if crate::sym_in!(*name, "AT-KEY" | "AT-POS")
                     && args.len() == 1
                     && modifier.is_none()
                     && self.sigilless_locals.contains(bare.as_str()) =>
@@ -1559,14 +1559,13 @@ impl Compiler {
         });
     }
 
-    /// `%h<a b c>»++`, `@a[f]»--`: bind what the subscript names to a
-    /// sigilless temporary, which keeps the elements' containers and evaluates
-    /// the subscript once, and step that.
-    // Cost: O(n), n = nodes of `target`.
-    fn compile_hyper_step_of_subscript(&mut self, target: &Expr, step: Symbol) {
+    /// The binding of what `source` answers, containers kept, to a sigilless
+    /// variable of a name that begins with `prefix`, and the term that reads it.
+    // Cost: O(n), n = nodes of `source`.
+    fn hidden_term(&self, prefix: &str, source: &Expr) -> (Stmt, Expr) {
         // No program can spell the name: a digit follows the hyphen. A name
         // that starts with `__` would not alias the containers.
-        let tmp = format!("hyper-step-src-{}", self.code.constants.len());
+        let tmp = format!("{prefix}-{}", self.code.constants.len());
         let bind = Stmt::VarDecl {
             marks: crate::ast::var_marks::VarMarks {
                 sigilless_decl: true,
@@ -1576,7 +1575,7 @@ impl Compiler {
             },
             anonymous: false,
             name: tmp.clone(),
-            expr: target.clone(),
+            expr: source.clone(),
             type_constraint: None,
             is_state: false,
             is_our: false,
@@ -1589,17 +1588,34 @@ impl Compiler {
             bind: None,
             where_constraint: None,
         };
+        (
+            crate::ast::var_marks::bind_group(vec![bind]),
+            Expr::BareWord(tmp),
+        )
+    }
+
+    /// Compile the binding of [`Self::hidden_term`]; answers the term.
+    // Cost: O(n), n = nodes of `source`.
+    pub(super) fn bind_hidden_term(&mut self, prefix: &str, source: &Expr) -> Expr {
+        let (bind, term) = self.hidden_term(prefix, source);
+        self.compile_stmt(&bind);
+        term
+    }
+
+    /// `%h<a b c>»++`, `@a[f]»--`: bind what the subscript names to a
+    /// sigilless temporary, which keeps the elements' containers and evaluates
+    /// the subscript once, and step that.
+    // Cost: O(n), n = nodes of `target`.
+    fn compile_hyper_step_of_subscript(&mut self, target: &Expr, step: Symbol) {
+        let (bind, tmp) = self.hidden_term("hyper-step-src", target);
         let stepped = Expr::HyperMethodCall {
-            target: Box::new(Expr::BareWord(tmp)),
+            target: Box::new(tmp),
             name: step,
             args: Vec::new(),
             modifier: None,
             quoted: false,
         };
-        self.compile_expr(&Expr::desugar_block(vec![
-            crate::ast::var_marks::bind_group(vec![bind]),
-            Stmt::Expr(stepped),
-        ]));
+        self.compile_expr(&Expr::desugar_block(vec![bind, Stmt::Expr(stepped)]));
     }
 
     /// Compile hyper method call with dynamic name.

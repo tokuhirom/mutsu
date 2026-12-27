@@ -204,7 +204,10 @@ pub fn finish_unit_in(names: &NameScope, stmts: Vec<Stmt>) -> Result<Vec<Stmt>, 
     for stmt in stmts.iter_mut() {
         unit.commit(stmt);
     }
-    unit.finish(&mut stmts)?;
+    if let Err(refused) = unit.finish(&mut stmts) {
+        crate::parser::unit_prefix::put(stmts, true);
+        return Err(refused);
+    }
     crate::parser::forward_code_vars::hoist_nested(&mut stmts);
     crate::rakuast::pattern_declarations::lower_program(&mut stmts);
     crate::parser::later_vars::declare_early(&mut stmts);

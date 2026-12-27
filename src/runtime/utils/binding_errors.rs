@@ -17,11 +17,12 @@ use crate::value::{RuntimeError, Value, ValueMap};
 /// is the offending value itself — raku renders it with `.gist`, not
 /// `.raku`, so a `Str` shows unquoted (`but got 'a' (Str)`).
 pub(crate) fn parameter_rw_not_container(symbol: &str, got: &Value) -> RuntimeError {
+    let got = got.unwrap_varref();
     let msg = format!(
         "Parameter '{}' expects a writable container (variable) as an argument,\n\
 but got '{}' ({}) as a value without a container.",
         symbol,
-        crate::runtime::utils::gist_value(got),
+        crate::value::gist::gist_value(got),
         crate::runtime::utils::got_type_name(got),
     );
     let mut attrs = ValueMap::default();

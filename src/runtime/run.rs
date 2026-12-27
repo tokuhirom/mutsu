@@ -668,6 +668,10 @@ impl Interpreter {
             Ok(parsed) => parsed,
             Err(e) => {
                 let e = super::type_name_place::place_type_name(e, Some(&preprocessed));
+                let e = self.undeclared_ahead_of_failure(e, &preprocessed, |interp, stmts| {
+                    interp.check_scope_variables(stmts, false)?;
+                    interp.check_routine_forward_vars(stmts)
+                });
                 let e = super::unit_worries::join(e, unit_warnings);
                 // A module the parse already loaded registered its END phasers
                 // (ADR-17558), and rakudo runs them when the compile fails

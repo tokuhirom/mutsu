@@ -75,13 +75,15 @@ pub fn split(stmt: Stmt) -> (Option<Stmt>, Stmt) {
     (Some(declaration), Stmt::SyntheticBlock(stmts))
 }
 
-/// The hoisted declaration, then the loop.
-// Cost: O(1).
-pub fn around_loop(declaration: Option<Stmt>, loop_stmt: Stmt) -> Stmt {
-    match declaration {
-        Some(declaration) => Stmt::SyntheticBlock(vec![declaration, loop_stmt]),
-        None => loop_stmt,
+/// The hoisted declarations, then the loop.
+// Cost: O(d), d = declarations.
+pub fn around_loop(declarations: impl IntoIterator<Item = Stmt>, loop_stmt: Stmt) -> Stmt {
+    let mut stmts: Vec<Stmt> = declarations.into_iter().collect();
+    if stmts.is_empty() {
+        return loop_stmt;
     }
+    stmts.push(loop_stmt);
+    Stmt::SyntheticBlock(stmts)
 }
 
 #[cfg(test)]

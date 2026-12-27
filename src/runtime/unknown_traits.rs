@@ -189,6 +189,8 @@ struct UnknownTraits<'a> {
     /// For the code of an `EVAL`: the handlers the code around it can reach,
     /// gathered when a trait is not one of the unit's.
     outer: Option<std::cell::OnceCell<Handlers>>,
+    /// The `trait_mod:<will>` candidates declared ahead.
+    will_declared: Handlers,
     /// The types the unit declares.
     own_types: HashSet<String>,
     line: i64,
@@ -261,6 +263,15 @@ impl UnknownTraits<'_> {
         let native =
             || NATIVE_TRAITS.contains(&name) && self.interp.may_name_declaration_type("CArray");
         outer.open || outer.taken.contains(name) || native()
+    }
+
+    /// Whether a `trait_mod:<will>` of the program may take `will NAME`.
+    // Cost: O(1), plus O(f) in an `EVAL`, f = registered routines.
+    fn takes_will(&self, name: &str) -> bool {
+        let takes = |handlers: &Handlers| handlers.open || handlers.taken.contains(name);
+        takes(&self.will_declared)
+            || self.outer.is_some()
+                && takes(&self.interp.reachable_handlers(crate::sym!("trait_mod:<will>")))
     }
 
     /// An unknown trait of a type is taken for a parent.
@@ -366,6 +377,13 @@ impl<'ast> Visit<'ast> for UnknownTraits<'_> {
         {
             self.declared.add(param_defs);
         }
+        if let Stmt::SubDecl {
+            name, param_defs, ..
+        } = stmt
+            && name.resolve() == "trait_mod:<will>"
+        {
+            self.will_declared.add(param_defs);
+        }
         match stmt {
             Stmt::SetLine(n, _) => self.line = *n,
             Stmt::SubDecl { custom_traits, .. } => {
@@ -407,6 +425,12 @@ impl<'ast> Visit<'ast> for UnknownTraits<'_> {
                         && !matches!(name.as_str(), "box_target" | "leading_docs")
                         && self.is_unknown(name) {
                         self.report(unknown_trait_error("is", name, "an attribute"));
+                    }
+                    if kind == "will"
+                        && name != crate::ast::will_complain::COMPLAIN
+                        && !self.takes_will(name)
+                    {
+                        self.report(unknown_trait_error("will", name, "an attribute"));
                     }
                 }
             }
@@ -554,7 +578,12 @@ impl Interpreter {
     /// `sub EXPORT`) may take any.
     // Cost: O(f), f = registered routines.
     fn reachable_is_handlers(&self) -> Handlers {
-        let family = crate::sym!("trait_mod:<is>");
+        self.reachable_handlers(crate::sym!("trait_mod:<is>"))
+    }
+
+    /// The candidates of the trait handler `family` registered or imported now.
+    // Cost: O(f), f = registered routines.
+    fn reachable_handlers(&self, family: Symbol) -> Handlers {
         let mut handlers = Handlers {
             open: self.imported_trait_dispatcher(family.as_str()).is_some()
                 || self.lexical_trait_dispatcher(family).is_some(),
@@ -604,6 +633,7 @@ impl Interpreter {
             handlers,
             declared: Handlers::default(),
             outer: in_eval.then(Default::default),
+            will_declared: Handlers::default(),
             own_types: crate::runtime::eval_check::unit_declared_types(stmts).types,
             line: 0,
             found: None,

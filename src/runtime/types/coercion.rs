@@ -293,7 +293,8 @@ impl Interpreter {
         if matches!(
             value.view(),
             ValueView::Scalar(_) | ValueView::Array(..) | ValueView::Seq(..) | ValueView::Hash(..)
-        ) && self.matches_coercion_target(base_target, value.descalarize())
+        ) && self.holds_declared_elements(base_target, value.descalarize())
+            && self.matches_coercion_target(base_target, value.descalarize())
         {
             return Ok(value);
         }
@@ -657,18 +658,35 @@ impl Interpreter {
         // `subset Names of Array[Name]` target's refinee (Physics::Unit's
         // `method names(--> Names())`). An element outside `T` fails its own
         // typed-array check.
-        if base_target.starts_with("Array[")
-            && base_target.ends_with(']')
-            && let ValueView::Seq(..) | ValueView::Array(..) | ValueView::LazyList(..) =
-                value.view()
-        {
+        // `Hash[T]()` likewise, from a Hash or a list of pairs.
+        let builds = match value.descalarize().view() {
+            ValueView::Seq(..)
+            | ValueView::Array(..)
+            | ValueView::LazyList(..)
+            | ValueView::Hash(..) => is_typed_aggregate(base_target),
+            ValueView::Nil | ValueView::Package(_) => false,
+            _ => is_typed_aggregate(base_target) && base_target.starts_with("Array["),
+        };
+        if builds {
             let type_object = Value::package(Symbol::intern(base_target));
-            let built = self.call_method_with_values(type_object, "new", vec![value.clone()])?;
+            let built = self.call_method_with_values(type_object, "new", vec![value.clone().deitemize_for_sigil_bind()])?;
             if self.matches_coercion_target(base_target, &built) {
                 return Ok(built);
             }
         }
         Err(coerce_impossible_error(target, &value))
+    }
+
+    /// Whether `value` may be of the type `target` as far as its elements go: an
+    /// `Array[T]` or `Hash[T]` is a container that was declared with a type,
+    /// whatever an untyped one happens to hold.
+    // Cost: O(1).
+    fn holds_declared_elements(&self, target: &str, value: &Value) -> bool {
+        !is_typed_aggregate(target)
+            || self
+                .types
+                .container_type_metadata(value)
+                .is_some_and(|info| !info.value_type.is_empty())
     }
 
     /// Coerce into a role that INHERITS a built-in type (`role Markup is Str
@@ -904,6 +922,12 @@ impl Interpreter {
         }
         Ok(value)
     }
+}
+
+/// Whether `target` names an `Array[...]` or a `Hash[...]`.
+// Cost: O(1).
+fn is_typed_aggregate(target: &str) -> bool {
+    target.ends_with(']') && (target.starts_with("Array[") || target.starts_with("Hash["))
 }
 
 /// Whether `err` says the `COERCE` method has no candidate for the value (or

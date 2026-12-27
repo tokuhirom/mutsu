@@ -34,7 +34,8 @@ pub(super) fn parse_if_binding_params(input: &str) -> PResult<'_, Option<Vec<Par
             crate::parser::stmt::sub_param::fold_parenthesised_pointy_params(params),
         )
     } else {
-        super::super::parse_param_list_pub(rest)?
+        super::super::parse_param_list_pub(rest)
+            .map_err(|err| crate::parser::primary::misc::arrow_without_block(input, err))?
     };
     let (rest, _) = ws(rest)?;
     let (rest, _) = if let Some(after_arrow) = rest.strip_prefix("-->") {

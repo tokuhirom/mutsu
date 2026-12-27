@@ -1606,6 +1606,14 @@ impl Interpreter {
                         *class_name, declared, base, type_args.as_deref(), &args,
                     );
                 }
+                // `Mu.new` is `bless`, which calls the class's own `POPULATE`;
+                // a container's `new` allocates without it.
+                if self.native_ctor_plan(declared).user_populate
+                    && args.iter().all(|a| matches!(a.view(), ValueView::Pair(..)))
+                    && !default_new_accepts_positionals(&self.types.class_mro(class_key))
+                {
+                    return self.dispatch_bless(&Value::package(declared), args);
+                }
                 // Laid out like every other construction path (ADR-0121 D2):
                 // the slots also record which attributes hold only their seed
                 // (`nqp::attrinited`, D4).
@@ -2432,16 +2440,6 @@ impl Interpreter {
                 // the live cell and return the SAME instance BUILD/TWEAK saw.
                 inv_cell.commit_attrs(attrs);
                 let instance = inv;
-                // A user BUILDALL/POPULATE (typically installed through a
-                // custom HOW's `add_method` — OO::Monitors seeds the monitor
-                // lock there) runs after the native build; its `callsame`
-                // resolves to the already-built instance as the base
-                // candidate (`native_mu_base`).
-                // TODO: Rakudo's BUILDALL *replaces* the build plan (a user
-                // BUILDALL that never calls back skips attribute
-                // initialization entirely); running it post-build is an
-                // additive approximation.
-                self.run_user_buildall_hook(crate::symbol::Symbol::intern(class_key), &instance, &args)?;
                 return Ok(instance);
             }
         }
@@ -2625,6 +2623,11 @@ impl Interpreter {
                             "new", &type_name,
                         ))
                     })
+            }
+            // `<42>.new(2, "2")` constructs another `IntStr`.
+            ValueView::Mixin(..) if crate::value::types::is_plain_allomorph(&target) => {
+                let class = crate::value::what_type_name(&target);
+                self.dispatch_new(Value::package(Symbol::intern(&class)), args)
             }
             _ => Err(super::methods_signature_errors::method_not_found_for_value(
                 "new", &target,

@@ -150,12 +150,12 @@ pub(super) fn classify_deferred_key_call(
     method: Symbol,
     args: &[Value],
 ) -> Option<Value> {
-    if method == crate::sym!("AT-KEY")
-        && let [key] = args
-    {
-        return crate::runtime::Interpreter::deferred_token_at_key(target, key);
+    let [key] = args else { return None };
+    let is_positional = method == crate::sym!("AT-POS");
+    if !is_positional && method != crate::sym!("AT-KEY") {
+        return None;
     }
-    None
+    crate::runtime::Interpreter::deferred_token_below(target, key, is_positional)
 }
 
 /// The receiver a `CallMethodMut` call is made on: a `.VAR` view keeps

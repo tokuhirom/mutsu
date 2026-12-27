@@ -555,6 +555,10 @@ impl Interpreter {
                 let keep = self.distinct_admit(state, &elem)?;
                 Ok(one(if keep { vec![elem] } else { Vec::new() }, idx + 1))
             }
+            PipeAdaptor::Fails { exception } => match self.pull_source_element(source, idx)? {
+                Some(elem) => Ok(one(vec![elem], idx + 1)),
+                None => Err(RuntimeError::from_exception_value(exception.clone())),
+            },
             PipeAdaptor::Pairup => {
                 let Some(key) = self.pull_source_element(source, idx)? else {
                     return Ok(AdaptorStep::finished(idx));

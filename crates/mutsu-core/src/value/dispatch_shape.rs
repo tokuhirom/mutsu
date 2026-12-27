@@ -895,7 +895,7 @@ pub fn cool_numeric_method(name: &str) -> bool {
 /// ([`DispatchShape::reaches_audited`]), and every receiver with no shape
 /// that is a `Cool` (`method_table::answer_shapeless`). Each reads the
 /// receiver's string form; the last four take an argument (§9.90).
-pub const COOL_TEXT_FOR_CLOSED_SHAPES: [&str; 35] = [
+pub const COOL_TEXT_FOR_CLOSED_SHAPES: [&str; 37] = [
     "words",
     "codes",
     "lines",
@@ -931,6 +931,8 @@ pub const COOL_TEXT_FOR_CLOSED_SHAPES: [&str; 35] = [
     "samespace",
     "samemark",
     "indent",
+    "uniparse",
+    "parse-names",
 ];
 
 /// The `Cool` text methods with arguments a `Match` reaches besides

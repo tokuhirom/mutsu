@@ -1286,6 +1286,7 @@ impl Compiler {
                     self.note_subscript_key(index, is_positional);
                     let index_at = self.code.ops.len();
                     self.code.emit(OpCode::Index { is_positional });
+                    self.subscript_read = single_read.then_some((index_at, read_at));
                     if !is_positional && single_read {
                         self.code
                             .upvalue_index_candidates
@@ -1360,6 +1361,7 @@ impl Compiler {
                 self.note_subscript_key(index, is_positional);
                 let index_at = self.code.ops.len();
                 self.code.emit(OpCode::Index { is_positional });
+                self.subscript_read = single_read.then_some((index_at, read_at));
                 if let Some(kind) = target_kind {
                     self.code.note_subscript_target(index_at, kind);
                 }
