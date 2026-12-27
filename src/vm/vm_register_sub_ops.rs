@@ -631,7 +631,7 @@ impl Interpreter {
                     .collect::<Vec<_>>()
             });
             let outcome = if let Some(multi_keys) = reused_twin {
-                self.note_registration_callable_id(&self.current_package(), &resolved_name);
+                self.note_declared_callable_id(&self.current_package(), &resolved_name, *pass);
                 crate::runtime::registration_sub::SubRegisterOutcome::Installed { multi_keys }
             } else {
                 self.loan_env_for(|i| {
@@ -1220,7 +1220,16 @@ impl Interpreter {
                     // rebinds the alias the declaring frame reads, not the
                     // package variable (#17508).
                     let our_alias = !code.my_declared_sym.contains(&sym);
+                    // So is a `constant $x` of the sub's own scope, whose
+                    // value the package has too.
+                    let own_constant = our_alias
+                        && free_var_decl_slots.iter().any(|(s, slot)| {
+                            *s == sym
+                                && (hoist_seed_slots.contains(slot)
+                                    || own_scope_decl_slots.contains(slot))
+                        });
                     if our_alias
+                        && !own_constant
                         && !crate::vm::vm_package_containers::our_alias_of_frame(code, &name)
                     {
                         continue;
@@ -1304,7 +1313,7 @@ impl Interpreter {
                     // An `our` alias is never seeded: its container is the
                     // package variable's, which its declaration installs.
                     let seeded = if is_hoisted_pass
-                        && !our_alias
+                        && (!our_alias || own_constant)
                         && baked.is_some()
                         && *scope != crate::ast::SubScope::Our
                         && hoist_seed_slots.contains(&(slot_idx as u32))
@@ -1346,6 +1355,13 @@ impl Interpreter {
                     } else {
                         let boxed = cur.into_container_ref();
                         let boxed = self.cell_of_captured_local(Some(code), slot_idx, &name, boxed);
+                        // The sub asks the cell whether it may be written to.
+                        if own_constant
+                            && !name.starts_with(['@', '%', '&'])
+                            && let ValueView::ContainerRef(cell) = boxed.view()
+                        {
+                            cell.set_binding_decision(Some(crate::ast::ReadonlyKind::Immutable));
+                        }
                         self.locals[slot_idx] = boxed.clone();
                         self.env_mut().insert(name.clone(), boxed.clone());
                         crate::vm::vm_stats::record_mainline_lexical_box();

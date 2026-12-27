@@ -17629,6 +17629,15 @@ impl CompiledCode {
         pass.hoisted_twin_body = Some(body);
     }
 
+    /// Say on the source-order plan `decl_idx` whether the scope's entry
+    /// registers the declaration ([`crate::ast::DeclPass::entered`]).
+    // Cost: O(1).
+    pub fn set_sub_decl_entered(&mut self, decl_idx: u32, entered: bool) {
+        if let Some(CompiledDeclPlanRef::Sub(plan)) = self.decl_plans.get(decl_idx as usize) {
+            self.sub_decl_plans[*plan as usize].pass.entered = entered;
+        }
+    }
+
     pub fn set_sub_decl_compiled_routine_keys(&mut self, decl_idx: u32, keys: Vec<Symbol>) {
         let Some(CompiledDeclPlanRef::Sub(plan_idx)) = self.decl_plans.get(decl_idx as usize)
         else {

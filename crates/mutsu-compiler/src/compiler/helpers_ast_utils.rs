@@ -618,7 +618,7 @@ impl Compiler {
             // forever (ADR-0019 C6e-3c: `CompiledSubDeclPlan` no longer has
             // an AST body to fall back to when that happens).
             if let Some(key) = Self::sub_decl_site_key(decl) {
-                self.hoisted_sub_plans.push((name, key, idx));
+                self.hoisted_sub_plans.push((name, key, idx, false));
             }
         }
     }
@@ -1040,7 +1040,7 @@ impl Compiler {
         if let Stmt::SubDecl { name, .. } = stmt
             && let Some(key) = Self::sub_decl_site_key(stmt)
         {
-            self.hoisted_sub_plans.push((*name, key, idx));
+            self.hoisted_sub_plans.push((*name, key, idx, true));
         }
     }
 

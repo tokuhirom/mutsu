@@ -1621,7 +1621,10 @@ pub struct Compiler {
     /// hoisted candidate survives and answers calls. The source-order site
     /// therefore back-fills its keys into the matching hoisted plan (same name
     /// and same `sub_registration_fingerprint`, i.e. the same declaration).
-    hoisted_sub_plans: Vec<(crate::symbol::Symbol, u64, u32)>,
+    ///
+    /// The flag says that the plan runs at the entry of the declaring scope
+    /// ([`crate::ast::DeclPass::entered`]), not ahead of the unit.
+    hoisted_sub_plans: Vec<(crate::symbol::Symbol, u64, u32, bool)>,
     /// The `proto`s a scope's entry registered ahead of its `multi`s
     /// (`hoist_protos`, #20907), by name and name position: their
     /// in-sequence compile registers nothing.
@@ -3776,11 +3779,26 @@ impl Compiler {
                 sym.with_str(|s| {
                     own.contains_key(s)
                         && (self.my_vars_current_scope.contains(s)
+                            || self.declares_constant_variable_here(s)
                             || (bound && self.bound_vars_current_scope.contains(s)))
                 })
             })
             .map(|(_, slot)| *slot)
             .collect()
+    }
+
+    /// Whether the innermost scope declares the variable `name` (a scalar
+    /// without its sigil) as a `constant $name`, `@name` or `%name`.
+    // Cost: O(|name|).
+    fn declares_constant_variable_here(&self, name: &str) -> bool {
+        if name.starts_with(['@', '%']) {
+            // Keyed by the sigil and the name, which has its sigil itself.
+            self.constant_vars_current_scope
+                .contains(&format!("{}{name}", &name[..1]))
+        } else {
+            self.constant_vars_current_scope
+                .contains(&const_fold::scalar_constant_key(name))
+        }
     }
 
     pub(super) fn add_closure_code_baked(&mut self, mut compiled: CompiledCode, esc: bool) -> u32 {

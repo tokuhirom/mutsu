@@ -197,6 +197,22 @@ impl Interpreter {
     }
 
 
+    /// [`Self::note_registration_callable_id`] for the declaration `pass`
+    /// describes: one that its scope's entry registered keeps the id it got
+    /// there, and with it its `state` variables.
+    // Cost: as `note_registration_callable_id`.
+    pub(crate) fn note_declared_callable_id(
+        &mut self,
+        package: &str,
+        name: &str,
+        pass: crate::ast::DeclPass,
+    ) {
+        let key = MetaNs::CallableId.key_pair_for_strs(package, name);
+        if !pass.entered || self.registration_callable_id(key).is_none() {
+            self.note_registration_callable_id(package, name);
+        }
+    }
+
     /// Whether the executing code is a loaded module's mainline, directly at
     /// the depths it started at (see [`Self::run_module_mainline`]).
     // Cost: O(1).

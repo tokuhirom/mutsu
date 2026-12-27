@@ -828,6 +828,7 @@ impl Compiler {
                     Some((package_name, is_hidden)),
                 );
                 sub_compiler.unit_subs_prehoisted = true;
+                sub_compiler.next_sub_decl_pass.entered = true;
                 *chunk = Some(Self::compile_decl_chunk(
                     sub_compiler,
                     std::slice::from_ref(raw),

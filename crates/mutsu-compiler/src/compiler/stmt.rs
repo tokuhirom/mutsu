@@ -2502,8 +2502,12 @@ impl Compiler {
                     } else {
                         crate::ast::ReadonlyKind::ImmutableValue
                     };
+                    // A variable the constant hides has the same name.
+                    let slot = constant
+                        .filter(|sigil| !sigil.as_str().is_empty())
+                        .and_then(|_| self.local_map.get(name.as_str()).copied());
                     self.code
-                        .emit(OpCode::MarkVarReadonly(name_idx, kind, None));
+                        .emit(OpCode::MarkVarReadonly(name_idx, kind, slot));
                 }
             }
             Stmt::Assign {
@@ -4885,9 +4889,17 @@ impl Compiler {
                     && let Some(pos) = self
                         .hoisted_sub_plans
                         .iter()
-                        .position(|(n, k, _)| *n == *name && *k == key)
+                        .position(|(n, k, ..)| *n == *name && *k == key)
                 {
-                    let (_, _, hoisted_idx) = self.hoisted_sub_plans.remove(pos);
+                    let (_, _, hoisted_idx, at_entry) = self.hoisted_sub_plans.remove(pos);
+                    // An `our sub` of a nested block has a plan ahead of the
+                    // unit, and may have one at the entry of its block.
+                    let entered = at_entry
+                        || self
+                            .hoisted_sub_plans
+                            .iter()
+                            .any(|(n, k, _, at_entry)| *at_entry && *n == *name && *k == key);
+                    self.code.set_sub_decl_entered(idx, entered);
                     if self.code.sub_decl_plan_fingerprint(hoisted_idx)
                         != self.code.sub_decl_plan_fingerprint(idx)
                     {

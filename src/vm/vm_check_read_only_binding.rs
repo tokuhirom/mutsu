@@ -237,13 +237,23 @@ impl Interpreter {
         {
             return true;
         }
-        crate::value::readonly_binding_cells_possible()
-            && self.running_code().is_some_and(|code| {
-                matches!(
-                    self.free_var_binding_decision(code, name, sym),
-                    Some(FreeVarBinding::Writable)
-                )
-            })
+        self.running_code().is_some_and(|code| {
+            // The capture of a sub says on the cell whether the variable is
+            // read-only: without that it is writable, and the registry's mark
+            // is another variable's.
+            code.local_slots_of(sym).is_empty()
+                && self
+                    .unit_lexical_slot(name, Some(sym))
+                    .filter(Value::is_container_ref)
+                    .is_some_and(|cell| {
+                        !matches!(Self::binding_chain_readonly_kind(&cell), Some(Some(_)))
+                    })
+                || crate::value::readonly_binding_cells_possible()
+                    && matches!(
+                        self.free_var_binding_decision(code, name, sym),
+                        Some(FreeVarBinding::Writable)
+                    )
+        })
     }
 
     /// [`Self::readonly_mark_is_a_callers`] for a `my` variable of a package

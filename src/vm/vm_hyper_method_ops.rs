@@ -750,9 +750,11 @@ impl Interpreter {
             // Instead of method dispatch, invoke the item directly as a callable.
             // A Junction of callables is called as `$j(args)` is: the call
             // autothreads over it (#20447).
+            // An element that a loop bound its variable to is a cell.
             if method == "CALL-ME"
+                && let callee = item.deref_container()
                 && matches!(
-                    item.view(),
+                    callee.view(),
                     ValueView::Sub(..)
                         | ValueView::WeakSub(..)
                         | ValueView::Routine { .. }
@@ -761,7 +763,7 @@ impl Interpreter {
                 )
             {
                 crate::vm::vm_stats::record_dispatch_entry_intercept("hypermethodcall", "call-me");
-                let val = self.vm_call_on_value(item.clone(), args.clone(), None)?;
+                let val = self.vm_call_on_value(callee, args.clone(), None)?;
                 results.push(val);
                 continue;
             }
