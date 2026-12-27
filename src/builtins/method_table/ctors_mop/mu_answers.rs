@@ -66,11 +66,23 @@ pub(crate) fn not(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError
     Ok(Value::truth(!target.truthy()))
 }
 
+/// Whether the truth of `target` is the one that `eval_truthy` finds: an
+/// object of an `is Proc` or `is Seq` class carries what decides it.
+// Cost: O(1).
+fn carries_its_truth(target: &Value) -> bool {
+    matches!(target.view(), ValueView::Instance { class_name, attributes, .. }
+        if class_name != crate::sym!("Proc")
+            && (attributes.contains_key("exitcode")
+                || attributes.contains_key(crate::symbol::wk::seq_payload())))
+}
+
 /// The pure half of `Mu.so`: every receiver but a regex, whose truth is a
-/// match against its topic and needs the interpreter (`Regex.Bool`).
+/// match against its topic and needs the interpreter (`Regex.Bool`), and an
+/// object that carries its truth.
 // Cost: O(1).
 fn so_pure(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
-    (!crate::runtime::Interpreter::is_boolifying_regex(target)).then(|| so(target, args))
+    (!crate::runtime::Interpreter::is_boolifying_regex(target) && !carries_its_truth(target))
+        .then(|| so(target, args))
 }
 
 /// The interpreter half of `Mu.so`: a regex asks `Regex.Bool`'s routine.
@@ -84,13 +96,17 @@ fn so_interp(
     if crate::runtime::Interpreter::is_boolifying_regex(target) {
         return Some(interp.regex_bool(target, true).map(Value::truth));
     }
+    if carries_its_truth(target) {
+        return Some(interp.eval_truthy_result(target).map(Value::truth));
+    }
     Some(so(target, args))
 }
 
 /// The pure half of `Mu.not`, as [`so_pure`].
 // Cost: O(1).
 fn not_pure(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
-    (!crate::runtime::Interpreter::is_boolifying_regex(target)).then(|| not(target, args))
+    (!crate::runtime::Interpreter::is_boolifying_regex(target) && !carries_its_truth(target))
+        .then(|| not(target, args))
 }
 
 /// The interpreter half of `Mu.not`, as [`so_interp`].
@@ -103,6 +119,9 @@ fn not_interp(
 ) -> Option<Result<Value, RuntimeError>> {
     if crate::runtime::Interpreter::is_boolifying_regex(target) {
         return Some(interp.regex_bool(target, true).map(|b| Value::truth(!b)));
+    }
+    if carries_its_truth(target) {
+        return Some(interp.eval_truthy_result(target).map(|b| Value::truth(!b)));
     }
     Some(not(target, args))
 }

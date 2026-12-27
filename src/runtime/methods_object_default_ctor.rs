@@ -25,7 +25,7 @@ impl Interpreter {
         let class_attrs = &*plan.class_attrs;
         let type_constraints = &*plan.type_constraints;
 
-        let defers = plan.defers_initializers() && !plan.new_skips_phases;
+        let defers = plan.defers_initializers();
         let mut attrs = match self.native_ctor_named_attrs(cn_resolved, args, plan)? {
             Ok(attrs) => attrs,
             Err(error) => return Some(Err(error)),
