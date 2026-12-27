@@ -52,5 +52,5 @@ is CT.new(n => 'z').seen, 'str z', 'Str TWEAK candidate';
 
 # No candidate binding is X::Multi::NoMatch naming the role's candidates.
 throws-like { C.new(address => 1.5) }, X::Multi::NoMatch,
-    message => /'none of these signatures matches'/,
+    message => /'none of these signatures match'/,
     'no matching BUILD candidate';
