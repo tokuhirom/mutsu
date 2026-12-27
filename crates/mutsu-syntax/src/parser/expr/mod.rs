@@ -582,6 +582,11 @@ pub(in crate::parser) fn fat_arrow_pair<'a>(
     expr: &Expr,
 ) -> Result<Option<(&'a str, Expr)>, super::parse_result::PError> {
     let (r, _) = ws(rest)?;
+    // `5 S=> 3`: `S` over the pair constructor, which quotes no word.
+    let sequential = (r.starts_with("S=>") && !matches!(expr, Expr::BareWord(_)))
+        .then(|| operators::sequential_meta(r, |inner| inner.starts_with("=>").then_some(((), 0))))
+        .flatten();
+    let r = sequential.map_or(r, |(_, len)| &r[len..]);
     if !r.starts_with("=>") || r.starts_with("==>") {
         return Ok(None);
     }

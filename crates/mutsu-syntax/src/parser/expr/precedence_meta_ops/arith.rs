@@ -773,8 +773,12 @@ fn power_expr_loop<'a>(
         // Leave the compound-assignment form `**=` for the assignment parser so
         // an indexed lvalue (`@a[0] **= 2`) reaches it as the bare operand
         // instead of the `**` here eating the base op and stranding the `=`.
-        if !r.starts_with("**=")
-            && let Some(stripped) = r.strip_prefix("**")
+        let power = crate::parser::expr::operators::sequential_meta(r, |inner| {
+            inner.starts_with("**").then_some(((), 0))
+        })
+        .map_or(r, |(_, len)| &r[len..]);
+        if !power.starts_with("**=")
+            && let Some(stripped) = power.strip_prefix("**")
         {
             let (r, _) = ws(stripped)?;
             let (r, exp) = exponent_expr(r).map_err(|err| {

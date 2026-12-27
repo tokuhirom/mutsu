@@ -35,6 +35,14 @@ fn strip_hyper_left(input: &str) -> Option<(bool, usize, &str)> {
 /// Also supports Unicode variants: \u{00BB}op\u{00AB}, \u{00BB}op\u{00BB}, \u{00AB}op\u{00AB}, \u{00AB}op\u{00BB}
 /// and mixed forms like >>op\u{00AB}, \u{00BB}op<<, etc.
 pub(super) fn parse_hyper_op(input: &str) -> Option<(String, bool, bool, usize)> {
+    // `S»+«`: the sequential metaoperator changes nothing here.
+    if input.starts_with('S') {
+        return crate::parser::expr::operators::sequential_meta(input, |inner| {
+            parse_hyper_op(inner)
+                .map(|(op, dwim_left, dwim_right, len)| ((op, dwim_left, dwim_right), len))
+        })
+        .map(|((op, dwim_left, dwim_right), len)| (op, dwim_left, dwim_right, len));
+    }
     // A user-declared infix spelled with hyper markers (OneSeq's
     // `infix:«>>>»`) wins over a hyper reading: that reading is either
     // shorter, or spans whitespace (`>>` + `> @b ` + `>>`), which no hyper
@@ -45,7 +53,12 @@ pub(super) fn parse_hyper_op(input: &str) -> Option<(String, bool, bool, usize)>
     {
         return None;
     }
-    Some(hyper)
+    let (op, dwim_left, dwim_right, len) = hyper;
+    // `»S+«`: `S` under the hyper changes nothing either.
+    let op = super::meta_bracket::without_leading_sequential(&op)
+        .map(str::to_string)
+        .unwrap_or(op);
+    Some((op, dwim_left, dwim_right, len))
 }
 
 fn parse_hyper_op_spelling(input: &str) -> Option<(String, bool, bool, usize)> {

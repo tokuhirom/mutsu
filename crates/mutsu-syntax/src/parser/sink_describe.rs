@@ -324,6 +324,27 @@ pub(super) fn is_operator_expr(expr: &Expr) -> bool {
     )
 }
 
+/// Whether `expr` is a compound assignment an operand primes (`$x += *`,
+/// `$x R//= *`): it makes a routine and assigns nothing.
+// Cost: O(n), n = nodes of the operands.
+pub(super) fn is_curried_assign(expr: &Expr) -> bool {
+    use crate::ast::parsed::{CompoundMeta, ParsedExpr};
+    use crate::parser::{compound_source_primes, contains_whatever};
+    let Expr::Ast(node) = expr else {
+        return false;
+    };
+    let ParsedExpr::CompoundAssign(assign) = node.as_ref() else {
+        return false;
+    };
+    match assign.meta {
+        CompoundMeta::Reverse => {
+            contains_whatever(&assign.target) || contains_whatever(&assign.source)
+        }
+        CompoundMeta::Dotty | CompoundMeta::TopicDotty => false,
+        _ => compound_source_primes(&assign.op, &assign.source),
+    }
+}
+
 /// Whether `arg` is the call-site marker the parser stamps onto a call
 /// (`crate::parser::callsite_line_arg`), which the source never wrote.
 // Cost: O(1).

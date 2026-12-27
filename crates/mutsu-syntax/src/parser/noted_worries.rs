@@ -13,10 +13,10 @@ thread_local! {
     static NOTED: RefCell<Vec<(Option<String>, Worry)>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Note `message` about the construct at `start`. `false` when the place is
+/// Note `message`, a worry of `kind` about the construct at `start`. `false` when the place is
 /// not one of the unit's text, and the worry stays the caller's.
 // Cost: O(1) plus the line lookup.
-pub(super) fn note(start: &str, message: String) -> bool {
+pub(super) fn note(start: &str, message: String, kind: Kind) -> bool {
     let at = super::primary::source_span(start, start).from;
     if at == u32::MAX {
         return false;
@@ -25,7 +25,7 @@ pub(super) fn note(start: &str, message: String) -> bool {
         message,
         line: super::primary::current_line_number(start),
         at,
-        kind: Kind::Plain,
+        kind,
     };
     let file = super::stmt::simple::parser_source_file();
     NOTED.with(|noted| noted.borrow_mut().push((file, worry)));

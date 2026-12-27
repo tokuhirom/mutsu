@@ -119,8 +119,13 @@ pub fn should_wrap_whatevercode(expr: &Expr) -> bool {
             op: TokenKind::Ident(name),
             left,
             right,
-            ..
-        } if name == "xx" && is_literal_repetition(left, right) => false,
+            form,
+        } if name == "xx"
+            && *form != crate::ast::BinaryForm::Sequential
+            && is_literal_repetition(left, right) =>
+        {
+            false
+        }
         _ => true,
     }
 }
@@ -173,14 +178,17 @@ pub fn contains_xx_with_bare_whatever(expr: &Expr) -> bool {
             left,
             op: TokenKind::Ident(name),
             right,
-            ..
+            form,
         } => {
             // `xx` with a *bare* `*` on either side is a literal repetition of the
             // Whatever value (`* xx 2` → `(*, *)`, `1 xx *` → infinite), not a curry
             // point — so an enclosing postfix (`(* xx 3).elems`) must not wrap the
             // whole chain into a WhateverCode either. (String
             // replication curries on both sides.)
-            (name == "xx" && is_literal_repetition(left, right))
+            // Under `S` both operands prime (`1 Sxx *`).
+            (name == "xx"
+                && *form != crate::ast::BinaryForm::Sequential
+                && is_literal_repetition(left, right))
                 || contains_xx_with_bare_whatever(left)
                 || contains_xx_with_bare_whatever(right)
         }
