@@ -12,7 +12,7 @@ use num_traits::{ToPrimitive, Zero};
 // Cost: O(1).
 fn num_pow(a: f64, b: f64) -> Value {
     let result = a.powf(b);
-    if result == 0.0 && a != 0.0 && a.is_finite() && b.is_finite() {
+    if result == 0.0 && a != 0.0 && b.is_finite() {
         RuntimeError::numeric_underflow_failure()
     } else {
         Value::num(result)

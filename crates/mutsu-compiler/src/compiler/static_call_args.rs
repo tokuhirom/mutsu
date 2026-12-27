@@ -26,6 +26,8 @@ impl Compiler {
     /// rakudo (`raku -e 'sub f(Str $) {}; f(1 + 1)'` dies at run time with
     /// `X::TypeCheck::Binding::Parameter`, while `f(2)` is a compile error).
     ///
+    /// `True` is a name, so a call with it is a run-time one too.
+    ///
     /// Known gap: the parser folds `pi`/`e`/`tau` into numeric literals, so
     /// `f(pi)` is treated as static here where rakudo checks it at run time.
     ///
@@ -402,7 +404,6 @@ impl Compiler {
                     | crate::ast::LitView::Num(_)
                     | crate::ast::LitView::Rat(..)
                     | crate::ast::LitView::Str(_)
-                    | crate::ast::LitView::Bool(_)
                     | crate::ast::LitView::Nil
             ),
             // A type object (`F`). A bareword is also how a no-paren

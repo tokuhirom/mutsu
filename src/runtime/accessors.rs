@@ -827,7 +827,7 @@ impl Interpreter {
         };
 
         // Try to coerce the value
-        let coerced = self.try_coerce_value_for_return(base_target, value.clone())?;
+        let coerced = self.try_coerce_value_for_return(full_target, value.clone())?;
         // A conversion that answers a Failure returns it (`--> E(Int)` given a
         // value the enum has not).
         if super::types::is_failure_value(&coerced) {
@@ -859,18 +859,12 @@ impl Interpreter {
     }
 
     /// Try to coerce a value for a return type constraint.
-    /// For subset types, coerces to the subset's base type first.
+    /// A subset coerces to its base type and checks the answer.
     fn try_coerce_value_for_return(
         &mut self,
         target: &str,
         value: Value,
     ) -> Result<Value, RuntimeError> {
-        // If target is a subset, coerce to the subset's base type
-        let subset = self.types.registry().subsets.get(target).cloned();
-        if let Some(subset) = subset {
-            let (base, _) = super::types::strip_type_smiley(&subset.base);
-            return self.try_coerce_value_for_constraint(&format!("{}()", base), value);
-        }
         self.try_coerce_value_for_constraint(&format!("{}()", target), value)
     }
 

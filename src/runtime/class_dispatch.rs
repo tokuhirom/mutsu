@@ -410,57 +410,16 @@ impl Interpreter {
             return result.map(|v| (v, None));
         }
         let invocant_for_dispatch = make_invocant_for_dispatch(&invocant, attributes);
-        // A user-overridden grammar `parse`/`subparse`/`parsefile` still needs an MRO
-        // frame even with no further USER candidate, so a `nextsame`/`nextwith` inside
-        // it can defer to the NATIVE grammar parse — the base candidate that is not a
-        // `MethodDef` and so never appears in `remaining` (YAMLish's `method parse`
-        // does `nextwith($input, :actions(Actions))`).
-        let grammar_parse = super::GrammarParse::of(method_name).is_some()
-            && self.class_is_grammar(receiver_class_name);
-        // A lazy tail removes its frame again when it is built empty, which
-        // is what not pushing one means (see `method_dispatch_lazy_tail`).
-        let (remaining, lazy_tail) = match self.plan_deferral_tail(
+        // The frame a method call always gets: what `callsame` in the candidate
+        // reaches ends in the built-in method of `Mu`, of a grammar or of the
+        // storage, also for a candidate that a proto's `{*}` picked (#25130).
+        let pushed_dispatch = self.push_method_dispatch_frame(
             receiver_class_name,
             method_name,
             &args,
-            method_def,
-            &inv_value,
-            !grammar_parse,
-        )? {
-            super::method_dispatch_lazy_tail::DeferralTail::Empty => (Vec::new(), None),
-            super::method_dispatch_lazy_tail::DeferralTail::Lazy(lazy) => (Vec::new(), Some(lazy)),
-            super::method_dispatch_lazy_tail::DeferralTail::Eager(tail) => (tail, None),
-        };
-        let grammar_parse_fallback = remaining.is_empty() && grammar_parse;
-        let pushed_dispatch =
-            !remaining.is_empty() || lazy_tail.is_some() || grammar_parse_fallback;
-        let mut pushed_token = 0;
-        self.push_method_samewith_context(
-            receiver_class_name,
-            method_name,
-            &args,
-            Some(invocant_for_dispatch.clone()),
-        );
-        if pushed_dispatch {
-            let rw_params =
-                super::builtins_dispatch_next::rw_scalar_positional_params(&method_def.param_defs);
-            let dispatch_token = self.dispatch.next_dispatch_token();
-            pushed_token = dispatch_token;
-            self.dispatch
-                .method_dispatch_stack
-                .push(MethodDispatchFrame {
-                    receiver_class: receiver_class_name.to_string(),
-                    invocant: invocant_for_dispatch,
-                    args: args.clone(),
-                    remaining,
-                    rw_params,
-                    dispatch_token,
-                    arg_sources: None,
-                    in_wrapper: false,
-                    lazy_tail,
-                    exhausted_falls_through: false,
-                });
-        }
+            invocant_for_dispatch,
+            Some((owner_class, method_def)),
+        )?;
         // Check for `is DEPRECATED` trait on the method
         if let Some(ref msg) = method_def.deprecated_message {
             let cl = self.test_pending_callsite_line;
@@ -489,7 +448,7 @@ impl Interpreter {
         );
         self.dispatch.pop_method_samewith_context();
         if pushed_dispatch {
-            self.dispatch.pop_method_dispatch_frame_with_token(pushed_token);
+            self.dispatch.pop_method_dispatch();
         }
         result
     }
