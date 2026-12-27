@@ -93,6 +93,9 @@ pub(crate) struct OurVarTable {
     /// The stash entries whose key spells no symbol
     /// ([`crate::qualified::is_literal_stash_key`]), by [`literal_member`].
     literal_members: ShardedMap<String, Value>,
+    /// Whether a constant was stored under its term key (`P::\x`), because its
+    /// package has an `our $x` too. Never reset.
+    has_terms_beside_scalars: bool,
 }
 
 /// The prefix of a key of `OurVarTable::deleted_variables`; no name starts so.
@@ -217,6 +220,18 @@ impl OurVarTable {
         self.scalar_keys.contains(&key)
     }
 
+    /// The constant `name` (`P::x`) of a package that has an `our $x` too,
+    /// stored under its term key.
+    // Cost: O(1) in a program without one, else O(|name|).
+    pub(crate) fn term_beside_scalar(&self, name: Symbol) -> Option<&Value> {
+        if !self.has_terms_beside_scalars {
+            return None;
+        }
+        let (package, bare) = crate::qualified::split_qualified(name)?;
+        let key = crate::qualified::qualified(package, crate::term_names::term_key_sym(bare));
+        self.get(key.as_str())
+    }
+
     // Cost: O(1).
     pub(crate) fn has_deleted_members(&self) -> bool {
         !self.deleted_members.is_empty()
@@ -262,6 +277,10 @@ impl OurVarTable {
         self.undelete(&key);
         let key_sym = Symbol::intern(&key);
         let unqualified = crate::qualified::unqualified_part(key_sym);
+        self.has_terms_beside_scalars |= unqualified != key_sym
+            && unqualified
+                .as_str()
+                .starts_with(crate::term_names::TERM_PREFIX);
         if !self.unqualified.contains(&unqualified) {
             Arc::make_mut(&mut self.unqualified).insert(unqualified);
         }

@@ -363,6 +363,17 @@ impl Interpreter {
         target_name_idx: Option<u32>,
         arg_sources_idx: Option<u32>,
     ) -> Result<(), RuntimeError> {
+        if let Some(at) = self.stack.len().checked_sub(arity as usize + 1)
+            && self.stack[at].is_junction_value()
+        {
+            return self.hyper_method_call_on_eigenstates(
+                code,
+                name,
+                arity,
+                modifier_idx,
+                arg_sources_idx,
+            );
+        }
         let of_slip = self.stack_operand_is_slip(arity as usize);
         let object = self.take_hyper_object(arity as usize);
         let nodal = object.is_some() && hyper_name_is_nodal(name);
@@ -379,6 +390,40 @@ impl Interpreter {
         if of_slip {
             self.result_as_slip();
         }
+        Ok(())
+    }
+
+    /// `$junction».method`: the hyper call on each eigenstate, and a junction
+    /// of the Lists they answer. Stack as [`Self::hyper_method_call_on_items`].
+    // Cost: O(e) hyper calls, e = eigenstates.
+    fn hyper_method_call_on_eigenstates(
+        &mut self,
+        code: &CompiledCode,
+        name: MethodName<'_>,
+        arity: u32,
+        modifier_idx: Option<u32>,
+        arg_sources_idx: Option<u32>,
+    ) -> Result<(), RuntimeError> {
+        let args = self.stack.split_off(self.stack.len() - arity as usize);
+        let target = self.stack.pop().unwrap_or(Value::NIL);
+        let ValueView::Junction { kind, values } = target.view() else {
+            return Err(RuntimeError::new("hyper call on no junction"));
+        };
+        let mut results = Vec::with_capacity(values.len());
+        for eigenstate in values.iter() {
+            self.stack.push(eigenstate.clone());
+            self.stack.extend(args.iter().cloned());
+            self.exec_hyper_method_call_named_op(
+                code,
+                name,
+                arity,
+                modifier_idx,
+                None,
+                arg_sources_idx,
+            )?;
+            results.extend(self.stack.pop());
+        }
+        self.stack.push(Value::junction(kind, results));
         Ok(())
     }
 
@@ -1816,6 +1861,26 @@ impl Interpreter {
             ));
         }
         let start = self.stack.len() - arity;
+        // A junction threads the call, as `».method` on one does.
+        if let ValueView::Junction { kind, values } = self.stack[start - 2].clone().view() {
+            let operands = self.stack.split_off(start - 1);
+            self.stack.pop();
+            let mut results = Vec::with_capacity(values.len());
+            for eigenstate in values.iter() {
+                self.stack.push(eigenstate.clone());
+                self.stack.extend(operands.iter().cloned());
+                self.exec_hyper_callable_call(
+                    code,
+                    callable_name.clone(),
+                    arity as u32,
+                    modifier_idx,
+                    arg_sources_idx,
+                )?;
+                results.extend(self.stack.pop());
+            }
+            self.stack.push(Value::junction(kind, results));
+            return Ok(());
+        }
         let raw_args: Vec<Value> = self.stack.drain(start..).collect();
         // ADR-0054 S3: spread only the `|EXPR` positions (see the matching
         // comment in `exec_hyper_method_call_op`). Previously this opcode

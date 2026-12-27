@@ -448,6 +448,40 @@ impl Em<'_, '_> {
     }
 }
 
+/// Whether `op` is a call.
+// Cost: O(1).
+pub(super) fn op_calls(op: &OpCode) -> bool {
+    matches!(
+        op,
+        OpCode::CallTrir { .. }
+            | OpCode::CallDefined
+            | OpCode::CallFunc { .. }
+            | OpCode::CallFuncNamed { .. }
+            | OpCode::CallMethod { .. }
+            | OpCode::CallMethodMut { .. }
+            | OpCode::CallMethodDynamic { .. }
+            | OpCode::CallMethodDynamicMut { .. }
+            | OpCode::CallOnValue { .. }
+            | OpCode::CallOnCodeVar { .. }
+    )
+}
+
+/// Whether `op` stores into an array or a hash, whose element may be a
+/// container something else holds too.
+// Cost: O(1).
+pub(super) fn op_stores_element(op: &OpCode) -> bool {
+    matches!(
+        op,
+        OpCode::IndexAssignLocal { .. }
+            | OpCode::DeleteIndexNamed(..)
+            | OpCode::PreIncrementIndex(..)
+            | OpCode::PreDecrementIndex(..)
+            | OpCode::PostIncrementIndex(..)
+            | OpCode::PostDecrementIndex(..)
+            | OpCode::ArrayPush { .. }
+    )
+}
+
 /// The `getattr` and `atkey` value-slot stores of the region whose answer
 /// cannot change
 /// while the kernel runs, by producer ip, each with a "computed this run"
@@ -521,24 +555,7 @@ pub(super) fn val_memo_ok(
                     stored.push(*s);
                     true
                 }
-                OpCode::CallTrir { .. }
-                | OpCode::CallDefined
-                | OpCode::CallFunc { .. }
-                | OpCode::CallFuncNamed { .. }
-                | OpCode::CallMethod { .. }
-                | OpCode::CallMethodMut { .. }
-                | OpCode::CallMethodDynamic { .. }
-                | OpCode::CallMethodDynamicMut { .. }
-                | OpCode::CallOnValue { .. }
-                | OpCode::CallOnCodeVar { .. }
-                | OpCode::IndexAssignLocal { .. }
-                | OpCode::DeleteIndexNamed(..)
-                | OpCode::PreIncrementIndex(..)
-                | OpCode::PreDecrementIndex(..)
-                | OpCode::PostIncrementIndex(..)
-                | OpCode::PostDecrementIndex(..)
-                | OpCode::ArrayPush { .. } => false,
-                _ => true,
+                op => !op_calls(op) && !op_stores_element(op),
             };
             if !pure {
                 return out;

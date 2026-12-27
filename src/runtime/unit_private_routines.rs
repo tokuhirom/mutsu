@@ -41,7 +41,7 @@
 //! - **`our sub name {...}`**, which in a package-less compunit really IS a
 //!   `GLOBAL` stash entry and is legitimately reachable by bare name from the
 //!   loading scope (`roast/6.c/MISC/bug-coverage.t`'s `our sub
-//!   module-transform`). The `my_scoped_package_items` marker the registration
+//!   module-transform`). The `my_scoped_routines` marker the registration
 //!   path already maintains is exactly this distinction -- see
 //!   `qualified_name_hidden_here` -- so it is the positive test, not a guess.
 //! - **exported routines** of any kind -- the very thing that is *supposed* to
@@ -198,9 +198,9 @@ impl Interpreter {
             // entry, which the loading scope legitimately reaches by bare name
             // (`roast/6.c/MISC/bug-coverage.t`'s `our sub module-transform`).
             // Only a lexical `sub`/`my sub` is compunit-private -- exactly the
-            // distinction `my_scoped_package_items` already records at
+            // distinction `my_scoped_routines` already records at
             // registration time (see `qualified_name_hidden_here`).
-            if !self.types.is_my_scoped_package_item(key.as_str()) {
+            if !self.types.is_my_scoped_routine(key.as_str()) {
                 continue;
             }
             let name_sym = Symbol::intern(&name);

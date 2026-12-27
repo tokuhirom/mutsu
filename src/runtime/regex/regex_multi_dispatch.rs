@@ -63,7 +63,7 @@ impl Interpreter {
 
     /// `X::Multi::NoMatch` for a protoless multi call no candidate accepts, in
     /// the shape of rakudo's message (`Cannot resolve caller t(G:D: Int:D);
-    /// none of these signatures match: ...`).
+    /// none of these signatures matches: ...`).
     // Cost: O(c * p) to render c candidate signatures of p parameters; only on
     // the error path.
     fn protoless_no_match_error(

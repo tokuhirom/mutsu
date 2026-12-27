@@ -1,7 +1,7 @@
 //! The candidate signatures of rakudo's multi methods on core types, for the
 //! candidate list of an `X::Multi::NoMatch` raised by a built-in method
 //! ("Cannot resolve caller skip(Seq:D: Int:D, Int:D, Int:D); none of these
-//! signatures match:" followed by one line per candidate).
+//! signatures matches:" followed by one line per candidate).
 //!
 //! Built-in methods are rows of the method table, not user-visible
 //! `Signature`s, so the lists come from `builtin_method_sigs.tsv`, which

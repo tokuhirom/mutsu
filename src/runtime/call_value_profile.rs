@@ -85,7 +85,7 @@ impl Interpreter {
         let values = self.call_values_profile(args);
         let sigs: String = sigs.iter().map(|sig| format!("\n    {sig}")).collect();
         Some(super::methods_signature_errors::make_no_match_error_with_message(format!(
-            "Cannot resolve caller {method_name}({invocant}: {values}); none of these signatures match:{sigs}"
+            "Cannot resolve caller {method_name}({invocant}: {values}); none of these signatures matches:{sigs}"
         )))
     }
 }

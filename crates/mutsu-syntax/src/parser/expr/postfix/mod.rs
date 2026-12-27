@@ -26,6 +26,7 @@ pub use call_method::{
 pub use dot_assign::{
     atomic_elem_update, is_atomic_elem_target, parse_dot_assign, parse_trailing_call_adverbs,
 };
+pub(in crate::parser) use helpers::arrow_postfix_error;
 pub(in crate::parser) use helpers::is_angle_subscript_key_char;
 pub(in crate::parser) use helpers::is_conservative_angle_key_char;
 pub(in crate::parser) use helpers::is_subscript_expr;

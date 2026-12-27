@@ -240,7 +240,7 @@ pub(crate) fn argument_types<'a>(args: impl IntoIterator<Item = &'a Value>) -> S
 ///
 /// (Two spaces before "Is", as rakudo prints it.) This is what a method the
 /// invocant's type simply does not have produces, as distinct from
-/// [`builtin_method_no_match`]'s "none of these signatures match", which is
+/// [`builtin_method_no_match`]'s "none of these signatures matches", which is
 /// for a routine that HAS candidates and none of them bound.
 ///
 /// The signature lists the invocant first and then each argument, each rendered
@@ -282,7 +282,7 @@ pub(crate) fn make_no_match_error_with_message(msg: String) -> RuntimeError {
 // Cost: O(1).
 pub(crate) fn multi_no_match_signal(method_name: &str) -> RuntimeError {
     make_no_match_error_with_message(format!(
-        "Cannot resolve caller {method_name}; none of these signatures match"
+        "Cannot resolve caller {method_name}; none of these signatures matches"
     ))
 }
 
@@ -353,7 +353,7 @@ pub(crate) fn builtin_method_no_match(
 ///
 /// ```text
 /// Cannot resolve caller has_tie(WorkingTie:D: Array:D); none of these
-/// signatures match: ...
+/// signatures matches: ...
 /// ```
 /// A type minted under a name another type already held is registered as
 /// `Name\0<id>` (ADR-0047); a message names the declared one.
@@ -495,7 +495,7 @@ pub(crate) fn make_multi_no_match_error_detailed(
     };
     let smiley = if invocant_concrete { ":D" } else { ":U" };
     let msg = format!(
-        "Cannot resolve caller {}({}{}: {}); none of these signatures match:{}",
+        "Cannot resolve caller {}({}{}: {}); none of these signatures matches:{}",
         method_name,
         declared_class_name(invocant_type),
         smiley,

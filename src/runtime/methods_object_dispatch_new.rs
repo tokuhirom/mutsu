@@ -1164,6 +1164,22 @@ impl Interpreter {
                 let seq = self.dispatch_new(Value::package(crate::sym!("Seq")), args)?;
                 return Ok(self.box_payload(*class_name, crate::builtins::native_base::SEQ_PAYLOAD, seq));
             }
+            // A user subclass of Signature carries the signature its
+            // arguments describe; `Signature`'s methods answer on it.
+            if cn_resolved != "Signature"
+                && (skip_user_new || !self.has_user_method(class_key, "new"))
+                && self.types.class_mro(class_key).contains(&crate::sym!("Signature"))
+            {
+                let signature = self.dispatch_new(Value::package(crate::sym!("Signature")), args)?;
+                return Ok(self.box_payload(*class_name, crate::builtins::native_base::SIGNATURE_PAYLOAD, signature));
+            }
+            // `Enumeration` and what does it are no classes to instantiate.
+            if cn_resolved == "Enumeration"
+                || (self.types.user_declared_classes.contains(&cn_resolved)
+                    && self.types.class_mro(class_key).contains(&crate::sym!("Enumeration")))
+            {
+                return Err(crate::runtime::not_instantiable_error("Class", &cn_resolved));
+            }
             // `Junction.new` makes a Junction, whatever class it is called on.
             if (skip_user_new || !self.has_user_method(class_key, "new"))
                 && self.types.user_declared_classes.contains(&cn_resolved)

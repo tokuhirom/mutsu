@@ -2830,7 +2830,7 @@ fn assign_pos_no_match(target: &Value, dims: &[Value], value: &Value) -> Runtime
         .collect::<Vec<_>>()
         .join(", ");
     let name = format!("ASSIGN-POS({invocant}:U: {args})");
-    let msg = format!("Cannot resolve caller {name}; none of these signatures match:");
+    let msg = format!("Cannot resolve caller {name}; none of these signatures matches:");
     let mut attrs = std::collections::HashMap::new();
     attrs.insert("name".to_string(), Value::str(name));
     attrs.insert("message".to_string(), Value::str(msg.clone()));

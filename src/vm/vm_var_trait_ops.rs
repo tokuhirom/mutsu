@@ -1374,7 +1374,7 @@ impl Interpreter {
         }
     }
 
-    /// Whether `e` is the "none of these signatures match" verdict for
+    /// Whether `e` is the "none of these signatures matches" verdict for
     /// `trait_mod:<is>` itself, rather than an error from inside a handler.
     pub(crate) fn is_trait_mod_no_candidate(e: &RuntimeError) -> bool {
         let msg = &e.message;
