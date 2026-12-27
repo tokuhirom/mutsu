@@ -2222,7 +2222,8 @@ impl Interpreter {
                 // The value the slots past the end of the RHS get -- see
                 // `slice_pad_value`. Computed once here, before the `&mut
                 // self.env` borrows below.
-                let pad = if bind_mode {
+                // `:=` leaves `Nil` in an array, and the default in a hash.
+                let pad = if bind_mode && is_positional {
                     Value::NIL
                 } else {
                     self.slice_pad_value(decl, place, &var_name, var_sym)
@@ -2756,7 +2757,7 @@ impl Interpreter {
                                 key.to_string_value()
                             };
                             let v = if bind_mode {
-                                vals.get(i).cloned().unwrap_or(Value::NIL)
+                                vals.get(i).cloned().unwrap_or_else(|| pad.clone())
                             } else {
                                 // A slice assignment ZIPS: a slot past the end
                                 // of the RHS gets the container's undefined

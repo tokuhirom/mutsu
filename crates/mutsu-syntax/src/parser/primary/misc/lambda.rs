@@ -660,7 +660,7 @@ pub fn parse_block_body_routine_with_params<'a>(
     crate::parser::stmt::simple::push_scope();
     crate::parser::stmt::simple::mark_current_scope_routine_body();
     for name in term_names {
-        crate::parser::stmt::simple::register_user_term_symbol(name);
+        crate::parser::stmt::simple::register_sigilless_variable(name);
     }
     for name in code_names {
         crate::parser::stmt::simple::register_user_sub(name);
@@ -756,7 +756,7 @@ fn has_sigilless_param(param_defs: &[crate::ast::ParamDef]) -> bool {
 fn register_sigilless_params(param_defs: &[crate::ast::ParamDef]) {
     for pd in param_defs {
         if pd.sigilless {
-            crate::parser::stmt::simple::register_user_term_symbol(&pd.name);
+            crate::parser::stmt::simple::register_sigilless_variable(&pd.name);
         }
         if let Some(sub) = pd.sub_signature.as_deref() {
             register_sigilless_params(sub);

@@ -1314,7 +1314,11 @@ impl Value {
             }
             ValueView::CustomTypeInstance(d) => format!("{}()", d.type_name),
             ValueView::Scalar(inner) => inner.to_string_value(),
-            ValueView::ContainerRef(_) => self.with_deref(Value::to_string_value),
+            // An aggregate is read out of its cell first: its elements may lead
+            // back to the cell, whose lock is held below.
+            ValueView::ContainerRef(_) => self
+                .with_deref(|held| (!held.is_list_or_hash()).then(|| held.to_string_value()))
+                .unwrap_or_else(|| self.deref_container().to_string_value()),
             ValueView::ContainerView(_) => self.with_deref(Value::to_string_value),
             ValueView::LazyThunk(thunk_data) => {
                 // If already forced, display the cached value

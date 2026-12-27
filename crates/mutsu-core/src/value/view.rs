@@ -1152,14 +1152,25 @@ impl Value {
     /// holding one at any depth.
     // Cost: O(1) for a non-list, else O(n), n = nested elements.
     pub fn holds_unread_list(&self) -> bool {
-        if self.is_container_ref() {
-            return self.deref_container().holds_unread_list();
+        /// Lists nested deeper than this are remembered: a list may hold
+        /// itself.
+        const UNTRACKED_DEPTH: usize = 4;
+        fn search(
+            value: &Value,
+            depth: usize,
+            seen: &mut std::collections::HashSet<*const Value>,
+        ) -> bool {
+            if value.is_container_ref() {
+                return search(&value.deref_container(), depth, seen);
+            }
+            let value = value.descalarize();
+            value.is_unread_list()
+                || value.as_list_items().is_some_and(|items| {
+                    (depth < UNTRACKED_DEPTH || seen.insert(items.as_ptr()))
+                        && items.iter().any(|item| search(item, depth + 1, seen))
+                })
         }
-        let value = self.descalarize();
-        value.is_unread_list()
-            || value
-                .as_list_items()
-                .is_some_and(|items| items.iter().any(Self::holds_unread_list))
+        search(self, 0, &mut std::collections::HashSet::new())
     }
 
     /// Whether this is a read-only cell: an element bound to a bare value

@@ -117,5 +117,17 @@ fn assign_pos(i: &mut Interpreter, t: &Value, args: &[Value], named: Named<'_>) 
     }
     crate::runtime::methods_array_pos_rows::array_pos_late(t, ArrayPosMethod::Assign, &all)
 }
-handler!(bind_pos, ArrayPosMethod::Bind);
+// Cost: O(d), d = indices of the call or dimensions of a shaped invocant, plus
+// a type check for a typed array.
+fn bind_pos(i: &mut Interpreter, t: &Value, args: &[Value], named: Named<'_>) -> Answer {
+    // An element type refuses the bind, as it does `@a[0] := "x"`.
+    if let [_, value] = args
+        && !crate::builtins::method_table::is_native_array(t)
+        && let Err(refusal) = i.check_bound_element(t, value)
+    {
+        return Some(Err(refusal));
+    }
+    let all = indices(args, named);
+    crate::runtime::methods_array_pos_rows::array_pos_late(t, ArrayPosMethod::Bind, &all)
+}
 handler!(delete_pos, ArrayPosMethod::Delete);

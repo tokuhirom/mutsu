@@ -85,12 +85,14 @@ fn enclosed(written: &str) -> Option<&str> {
     (!inner.contains(['(', ')'])).then_some(inner)
 }
 
-/// Whether `name` is a constant with a literal value (`constant X = 5`) or the
-/// value of an enum.
+/// Whether `name` is a constant with a literal value (`constant X = 5`), the
+/// value of an enum, or a sigilless variable or parameter.
 // Cost: O(s), s = open scopes.
 fn names_a_value(name: &str) -> bool {
     use crate::parser::stmt::simple;
-    simple::lookup_literal_constant(name).is_some() || simple::is_user_declared_enum_value(name)
+    simple::lookup_literal_constant(name).is_some()
+        || simple::is_user_declared_enum_value(name)
+        || simple::names_a_run_time_term(name)
 }
 
 /// Whether one dimension of a hash shape is written as a type, or declares one.

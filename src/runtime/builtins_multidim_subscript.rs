@@ -1080,7 +1080,9 @@ impl Interpreter {
                 for idx in &indices {
                     let word = if is_object_hash {
                         // The key as written is the one reported.
-                        self.coerced_hash_index(&target, idx.clone())?
+                        let key = self.coerced_hash_index(&target, idx.clone())?;
+                        self.require_hash_key_type(&map, &key)?;
+                        key
                     } else {
                         self.hash_key_through_user_str(&target, idx.clone())?
                     };

@@ -23,6 +23,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 /// kind of temporary draw from it too, so the names stay unique.
 pub static TMP_INDEX_COUNTER: AtomicUsize = AtomicUsize::new(0);
 
+pub use expansion::settled_star;
 use expansion::*;
 pub(super) use expansion::{hoist_dimensions, hoist_inner_subscripts, subscript_declaration};
 use op::*;
