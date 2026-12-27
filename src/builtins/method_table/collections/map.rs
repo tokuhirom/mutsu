@@ -235,7 +235,7 @@ pub(crate) fn antipairs(target: &Value, _args: &[Value]) -> Result<Value, Runtim
         map.iter()
             .map(|(key, value)| {
                 Value::value_pair(
-                    value.deref_container(),
+                    value.deref_container().deitemize_element(),
                     crate::runtime::utils::hash_typed_key(target, key),
                 )
             })

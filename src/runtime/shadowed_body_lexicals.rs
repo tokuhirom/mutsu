@@ -27,7 +27,7 @@ impl Interpreter {
         for &name in &code.shadowed_body_lexicals {
             let bare = name.as_str();
             // An `our` variable is read from the package's own variables.
-            if self.has_our_var(
+            if self.bare_name_is_our_var(
                 crate::qualified::qualified_var(self.current_package_sym(), name).as_str(),
             ) {
                 continue;

@@ -1275,6 +1275,8 @@ impl Interpreter {
                         // `path` method: rakudo's `Distribution::Resource` is not an
                         // `IO::Path` (#16206).
                         && !(cn == "Distribution::Resource" && method == "path")
+                        // The seconds of a moment are no method of it.
+                        && !(method == "value" && matches!(cn.as_str(), "Instant" | "Duration"))
                         && let Some(val) = attributes.as_map().get(method)
                     {
                         // Check for deprecated attribute accessor
@@ -1868,12 +1870,12 @@ impl Interpreter {
                     ValueView::Nil => Ok(Value::NIL),
                     // `Array`/`Hash` answer with their container descriptor's
                     // name: the variable they were declared as, else "element".
-                    ValueView::Hash(data) if crate::value::what_type_name(&target) != "Map" => Ok(Value::str(
+                    ValueView::Hash(data) if super::methods_signature_errors::invocant_type_name(&target) != "Map" => Ok(Value::str(
                         data.descriptor_name.as_deref().unwrap_or("element").to_string(),
                     )),
                     ValueView::Array(data, _)
-                        if crate::runtime::value_type_name(&target) == "Array"
-                            && !crate::value::what_type_name(&target).starts_with("array[") =>
+                        if super::methods_subscript_protocol::refused_class_name(&target)
+                            .starts_with("Array") =>
                     {
                         Ok(Value::str(
                             data.descriptor_name.as_deref().unwrap_or("element").to_string(),
@@ -2466,6 +2468,7 @@ impl Interpreter {
             ValueView::Package(name) => name.resolve(),
             ValueView::Str(name) => name.to_string(),
             ValueView::Instance { class_name, .. } => class_name.resolve(),
+            ValueView::Nil => "Nil".to_string(),
             _ => value.to_string_value(),
         }
     }

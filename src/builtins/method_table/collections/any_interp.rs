@@ -451,10 +451,17 @@ handler!(iterator, "iterator", |interp, target, args| args
     .is_empty()
     .then(|| interp.dispatch_iterator_method(target)));
 // Cost: O(e), e = elements of the invocant.
-handler!(eager, "eager", |interp, target, args| args
-    .is_empty()
-    .then(|| interp.dispatch_eager_row(target))
-    .flatten());
+handler!(eager, "eager", |interp, target, args| {
+    if !args.is_empty() {
+        None
+    } else if let Some(err) =
+        crate::runtime::type_object_refusal::undefined_list_call(&target, crate::sym!("eager"))
+    {
+        Some(Err(err))
+    } else {
+        interp.dispatch_eager_row(target)
+    }
+});
 // Cost: O(e) comparisons, e = elements of the invocant.
 handler!(flatmap, "flatmap", |interp, target, args| Some(
     interp.dispatch_flatmap_method(target, args)

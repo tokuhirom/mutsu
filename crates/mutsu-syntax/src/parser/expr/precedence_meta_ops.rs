@@ -10,6 +10,7 @@
 //! - `arith`:        additive, multiplicative, power expression parsers
 
 mod arith;
+mod autoincrement_chain;
 mod hyper_concat;
 mod hyper_spelling;
 mod infix_term;

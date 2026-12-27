@@ -380,7 +380,12 @@ fn reorder_at_level(
                     continue;
                 }
                 PhaserKind::Check => {
-                    check.push(body.clone());
+                    let mut body = body.clone();
+                    // Its errors name the line it is written on.
+                    if let Some(line @ Stmt::SetLine(..)) = rest.last() {
+                        body.insert(0, line.clone());
+                    }
+                    check.push(body);
                     continue;
                 }
                 PhaserKind::Init => {

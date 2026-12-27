@@ -48,7 +48,7 @@ fn thread_turn(turn: &[Value], spec: &ForLoopSpec, spread: &mut Vec<Value>) -> T
             .enumerate()
             .filter_map(|(at, item)| match item.view() {
                 ValueView::Junction { kind, values } if spec.autothreads(at) => {
-                    Some((at, kind.clone(), values.clone()))
+                    Some((at, kind, values.clone()))
                 }
                 _ => None,
             })
@@ -89,7 +89,7 @@ pub(super) fn gather_answers(answers: Vec<Value>, turns: &[Turn]) -> Vec<Value> 
                     .iter()
                     .map(|turn| answer(turn, answers))
                     .collect::<Option<_>>()?;
-                Some(Value::junction(kind.clone(), states))
+                Some(Value::junction(*kind, states))
             }
         }
     }

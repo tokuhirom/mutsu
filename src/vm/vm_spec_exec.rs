@@ -1004,6 +1004,9 @@ impl Interpreter {
                 stack.push(v)?;
             }
             SOp::ValueArg(at) => self.spec_value_arg(run, at)?,
+            SOp::ListElem | SOp::SpanSlip { .. } | SOp::BeginValue(_) | SOp::CallSpread(_) => {
+                return self.spec_list_elem(run, op, stack, stores, effected);
+            }
             SOp::CallValue { at, arity } => {
                 return self.spec_call_value(run, (at, arity), stack, stores, effected);
             }

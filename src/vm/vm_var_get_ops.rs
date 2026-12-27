@@ -554,8 +554,11 @@ impl Interpreter {
         // than under the qualified spelling the lookups below ask for (#11518).
         let name_sym = Symbol::intern(name);
         if crate::qualified::package_parent(name_sym) == Some(crate::symbol::wk::global_package())
-            && let Some(v) =
-                self.term_binding(crate::qualified::unqualified_part(name_sym).as_str())
+            && let Some(v) = {
+                let bare = crate::qualified::unqualified_part(name_sym).as_str();
+                self.repeated_file_scope_term(bare)
+                    .or_else(|| self.term_binding(bare))
+            }
         {
             self.stack.push(v);
             return Ok(());
@@ -565,7 +568,9 @@ impl Interpreter {
         if let Some(bare) = name.strip_prefix("OUR::")
             && !crate::qualified::is_qualified_str(bare)
             && crate::qualified::is_global_package(self.current_package_sym())
-            && let Some(v) = self.term_binding(bare)
+            && let Some(v) = self
+                .repeated_file_scope_term(bare)
+                .or_else(|| self.term_binding(bare))
         {
             self.stack.push(v);
             return Ok(());
@@ -1730,7 +1735,11 @@ impl Interpreter {
                 let key = crate::qualified::qualified(pkg, name_sym);
                 // The bare word is not the package's `our $x`.
                 let table = self.lexicals.our_table();
-                if let Some(term) = table.package_term(key) {
+                if let Some(term) = table.package_term(key)
+                    && !table
+                        .package_term_key(key)
+                        .is_some_and(|key| table.is_repeated_term(key))
+                {
                     return Some(term.clone());
                 }
                 if table.is_scalar_key(key) {

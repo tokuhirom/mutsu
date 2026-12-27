@@ -272,7 +272,7 @@ impl Interpreter {
             && class_name == crate::sym!("Seq")
         {
             self.dispatch.method_dispatch_pure = true;
-            return Ok(self.try_native_seq_construct(&args));
+            return self.native_seq_new(&args);
         }
         // Native IO::Socket::INET construction: `IO::Socket::INET.new(...)` —
         // the real bind/connect writes only VM-owned `io_handles` state (same
