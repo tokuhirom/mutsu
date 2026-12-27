@@ -752,7 +752,7 @@ impl Interpreter {
                 stack.set_top(v)?;
             }
             SOp::HyperScalar(name) => {
-                let v = self.spec_hyper_scalar(run, body.const_sym(name), stack.peek(0)?)?;
+                let v = self.spec_hyper_scalar(run, name, stack.peek(0)?)?;
                 stack.set_top(v)?;
             }
             SOp::ReduceSlip { op, import } => {
