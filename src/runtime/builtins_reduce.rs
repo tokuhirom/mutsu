@@ -107,8 +107,8 @@ impl Interpreter {
                             out.push(acc);
                             acc = new_acc;
                         }
-                        Err(e) if e.is_last() => return Ok(out),
-                        Err(e) if e.is_next() => {}
+                        Err(e) if e.is_own_last() => return Ok(out),
+                        Err(e) if e.is_own_next() => {}
                         Err(e) => return Err(e),
                     }
                     right_edge = start;
@@ -128,8 +128,8 @@ impl Interpreter {
                             out.push(acc);
                             acc = new_acc;
                         }
-                        Err(e) if e.is_last() => return Ok(out),
-                        Err(e) if e.is_next() => {}
+                        Err(e) if e.is_own_last() => return Ok(out),
+                        Err(e) if e.is_own_next() => {}
                         Err(e) => return Err(e),
                     }
                     idx += step;
@@ -370,8 +370,8 @@ impl Interpreter {
                                 v
                             };
                         }
-                        Err(e) if e.is_last() => break,
-                        Err(e) if e.is_next() => continue,
+                        Err(e) if e.is_own_last() => break,
+                        Err(e) if e.is_own_next() => continue,
                         Err(e) => {
                             out = Err(e);
                             break;
@@ -450,8 +450,8 @@ impl Interpreter {
                                 v
                             };
                         }
-                        Err(e) if e.is_last() => break,
-                        Err(e) if e.is_next() => continue,
+                        Err(e) if e.is_own_last() => break,
+                        Err(e) if e.is_own_next() => continue,
                         Err(e) => {
                             out = Err(e);
                             break;

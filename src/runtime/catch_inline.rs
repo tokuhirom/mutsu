@@ -202,10 +202,10 @@ impl Interpreter {
                 // A `die` inside the handler already offered its exception to
                 // the outer handlers at its own throw site, and one of them
                 // stamped it: it belongs to that region now.
-                CatchRunOutcome::Raised(e) if e.catch_inline_verdict().is_some() => {
+                CatchRunOutcome::Raised(e, _) if e.catch_inline_verdict().is_some() => {
                     return Err(e);
                 }
-                CatchRunOutcome::Raised(e) if Self::is_inline_catchable(&e) => {
+                CatchRunOutcome::Raised(e, _) if Self::is_inline_catchable(&e) => {
                     passed = Some((token, CatchInlineVerdict::Rethrown));
                     err = e;
                 }
@@ -214,7 +214,7 @@ impl Interpreter {
                 // a handler reaches the loop innermost at the *throw*.
                 // A `return` still targets the routine that installed the
                 // handler, not the first routine it meets on the way out.
-                CatchRunOutcome::Raised(mut signal) => {
+                CatchRunOutcome::Raised(mut signal, caught) => {
                     // A `fail` in the handler leaves the routine that installed
                     // it too, not the first routine between it and the throw
                     // (`thrower` in `map({ thrower() })`), which would answer
@@ -242,6 +242,7 @@ impl Interpreter {
                         signal.set_fail_target_callable_id(return_target);
                     }
                     signal.set_raised_by_catch(Some(token));
+                    self.control.left_catch = Some((token, caught));
                     if signal.is_return() && !same_routine && signal.catch_return_depth().is_none() {
                         signal.set_catch_return_depth(Some(routine_depth));
                     }
@@ -369,7 +370,7 @@ impl Interpreter {
             Ok(()) => CatchRunOutcome::Declined(err),
             // The handler itself threw (an explicit `die`, a `.rethrow`, or a
             // control signal such as `return`).
-            Err(ce) => CatchRunOutcome::Raised(ce),
+            Err(ce) => CatchRunOutcome::Raised(ce, err_val),
         }
     }
 }
@@ -384,6 +385,7 @@ enum CatchRunOutcome {
     /// No arm matched: the exception is still live.
     Declined(RuntimeError),
     /// The handler raised something (a new or re-thrown exception, or a
-    /// control signal); it replaces the original.
-    Raised(RuntimeError),
+    /// control signal); it replaces the original, whose exception object is
+    /// the second field.
+    Raised(RuntimeError, Value),
 }
