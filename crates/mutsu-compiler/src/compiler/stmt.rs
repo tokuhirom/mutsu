@@ -4490,11 +4490,13 @@ impl Compiler {
                 kind: kind @ (PhaserKind::Init | PhaserKind::Enter),
                 body,
                 bare,
+                spans,
                 ..
             } => {
                 let marked;
                 let body = if *kind == PhaserKind::Enter {
-                    marked = self.mark_phaser_state(body, *bare, false);
+                    let at = Self::phaser_block_start(spans.as_deref());
+                    marked = self.mark_phaser_state(body, *bare, false, at);
                     &marked
                 } else {
                     body

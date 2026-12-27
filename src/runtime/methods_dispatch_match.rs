@@ -618,6 +618,13 @@ impl Interpreter {
             {
                 return None;
             }
+            if let Some(err) = super::type_object_refusal::core_arity_refusal(
+                class_name.as_str(),
+                method,
+                &args,
+            ) {
+                return Some(Err(err));
+            }
             // An `Int` subclass's `.Numeric` is the instance itself, so it
             // takes its `Int` payload instead of re-entering this dispatch.
             let coerced = if let Some(payload) =
@@ -625,7 +632,17 @@ impl Interpreter {
             {
                 payload
             } else if let Ok(v) = self.call_method_with_values(target.clone(), "Numeric", vec![]) {
-                v
+                // A `Duration` or an `Instant` is its own `.Numeric`: only its
+                // `Num` gets out of this dispatch.
+                if matches!(v.view(), ValueView::Instance { .. }) {
+                    match self.call_method_with_values(target, "Num", vec![]) {
+                        Ok(num) if !matches!(num.view(), ValueView::Instance { .. }) => num,
+                        Ok(_) => return None,
+                        Err(e) => return Some(Err(e)),
+                    }
+                } else {
+                    v
+                }
             } else if let Ok(v) = self.call_method_with_values(target, "Bridge", vec![]) {
                 v
             } else {

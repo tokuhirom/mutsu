@@ -90,10 +90,11 @@ fn main() {
     // malloc arenas so they cannot eat the address space the heap and the
     // worker stacks share (ADR-0123 §5).
     mutsu::cap_malloc_arenas();
-    // A program that runs for more than a moment gets its code on 2 MiB pages.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    huge_text::spawn();
 
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    let end = huge_text::ProgramEnd::new();
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    let over = end.flag();
     // Spawn the real entry point on a thread with a larger stack to avoid
     // stack overflows during deeply-recursive grammar matching and deep user
     // recursion (each Raku-level call consumes a sizeable native frame, so
@@ -103,8 +104,15 @@ fn main() {
         .name("mutsu-main".to_string())
         .stack_size(MAIN_THREAD_STACK_SIZE);
     let handler = builder
-        .spawn(run_main)
+        .spawn(move || {
+            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            let _end = end;
+            run_main()
+        })
         .expect("failed to spawn main thread");
+    // A program that runs for more than a moment gets its code on 2 MiB pages.
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    huge_text::wait_and_move(&over);
     match handler.join() {
         Ok(()) => {}
         Err(payload) => std::panic::resume_unwind(payload),

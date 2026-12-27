@@ -31,6 +31,7 @@ mod traits;
 // --- Re-exports preserving each function's original visibility. ---
 
 pub(in crate::parser) use bodiless::{is_declarator_of, require_routine_block, unit_scoped_sub};
+pub use export_trait::parse_export_trait_tags;
 pub use install_order::{is_operator_routine_name, note_proto_installed};
 
 // Signature/parameter validation (param_validate.rs).

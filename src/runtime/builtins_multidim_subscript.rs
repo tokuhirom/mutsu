@@ -374,6 +374,7 @@ impl Interpreter {
         let index =
             self.itemized_as_single_subscript(index, subscript_is_positional == Some(true))?;
         if subscript_is_positional == Some(true) {
+            self.refuse_no_int_index(&index)?;
             let spelled = match args.get(3).map(Value::view) {
                 Some(ValueView::Str(name)) => Some(name.to_string()),
                 _ => None,

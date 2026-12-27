@@ -1088,11 +1088,11 @@ impl Interpreter {
         failure.map_or(Ok(()), Err)
     }
 
-    /// Throw for a positional subscript whose Range starts at `-Inf`: there is
-    /// no first index to read (`@a[*..2]`).
-    // Cost: O(1).
-    pub(crate) fn refuse_open_start_index(&self, index: &Value) -> Result<(), RuntimeError> {
-        crate::builtins::range_bounds_int::open_start_index_failure(index)
+    /// Throw for a positional subscript that is no `Int`: `@a[Inf]`, or a Range
+    /// that starts at `-Inf` and so has no first index (`@a[*..2]`).
+    // Cost: O(1), O(k) for a list of k indices.
+    pub(crate) fn refuse_no_int_index(&self, index: &Value) -> Result<(), RuntimeError> {
+        crate::builtins::range_bounds_int::no_int_index_failure(index)
             .and_then(|failure| self.failure_to_runtime_error(&failure, true))
             .map_or(Ok(()), Err)
     }
@@ -1167,7 +1167,7 @@ impl Interpreter {
                     let target = self.stack.last().cloned();
                     self.refuse_undefined_index(&index, target.as_ref(), None)?;
                 }
-                self.refuse_open_start_index(&index)?;
+                self.refuse_no_int_index(&index)?;
                 self.converted_subscript(index)?
             } else {
                 crate::vm::vm_positional_index_key::hash_key_slice(index)

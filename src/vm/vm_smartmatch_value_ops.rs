@@ -25,7 +25,11 @@ impl Interpreter {
     /// then test the remainder for zero. A zero divisor is a soft `Failure`
     /// (dividend and `infix:<%%>`, matching Rakudo) — it is returned, not
     /// thrown, so `grep: 10 %% *` treats it as false instead of dying.
-    fn divisible_by_values(&mut self, left: Value, right: Value) -> Result<Value, RuntimeError> {
+    pub(super) fn divisible_by_values(
+        &mut self,
+        left: Value,
+        right: Value,
+    ) -> Result<Value, RuntimeError> {
         if let Some(value) = self.try_user_infix("infix:<%%>", &left, &right)? {
             return Ok(value);
         }

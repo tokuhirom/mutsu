@@ -44,6 +44,23 @@ pub fn comparison_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
                     has_reversed = true;
                     from_chain(link)
                 }
+                // `»==»`: a value of its own, not a link of the chain.
+                Err(Expr::HyperOp {
+                    op,
+                    right,
+                    dwim_left,
+                    dwim_right,
+                    ..
+                }) => {
+                    has_reversed = false;
+                    Expr::HyperOp {
+                        op,
+                        left: Box::new(before),
+                        right,
+                        dwim_left,
+                        dwim_right,
+                    }
+                }
                 Err(other) => other,
             });
             rest = r2;

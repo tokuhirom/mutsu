@@ -251,7 +251,8 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
         return Err(PError::fatal_with_exception(
             "Term definition requires an initializer".to_string(),
             Box::new(ex),
-        ));
+        )
+        .or_at(input));
     }
     // No assignment. A loose word-logical (`my ($a, $b) andthen ...`) binds
     // looser than the declaration, with the declared variables, as a list, as
