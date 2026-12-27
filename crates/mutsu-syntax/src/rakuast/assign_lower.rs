@@ -96,10 +96,18 @@ pub fn is_callable_lvalue_target(target: &Expr) -> bool {
         | Expr::AnonSubParams { .. }
         // `(do { $x }) = 1`: the block's last statement answers a container.
         | Expr::DoBlock { .. }
-        | Expr::Try { .. } => true,
+        | Expr::Try { .. }
+        // `gather { … } = 1`, `eager { … } = 1`, `once { … } = 1`: what the
+        // block answers.
+        | Expr::Gather(..)
+        | Expr::Eager(_)
+        | Expr::Once { .. }
+        | Expr::PhaserExpr { .. } => true,
         Expr::DoStmt(stmt) => match stmt.as_ref() {
             Stmt::VarDecl { .. } | Stmt::ReadonlyBindGroup(_) => true,
             Stmt::If { .. } | Stmt::Given { .. } | Stmt::Expr(_) | Stmt::Assign { .. } => true,
+            // `react { … } = 1`, `BEGIN { … } = 1`: what the block answers.
+            Stmt::React { .. } | Stmt::Phaser { .. } => true,
             // `(my $x += 1) = 2`, as parsed or expanded.
             Stmt::Ast(node) => {
                 matches!(
@@ -123,6 +131,29 @@ pub fn is_callable_lvalue_target(target: &Expr) -> bool {
         // `($c := $d) = 2` writes to what was just bound.
         Expr::AssignExpr { .. } | Expr::CompoundAssign { .. } => true,
         Expr::IndexAssign { .. } | Expr::MultiDimIndexAssign { .. } => true,
+        _ => false,
+    }
+}
+
+/// Whether `target` is a block, a routine or a declared type as written, or what
+/// `start { }` and `supply { }` make: a value that no call answers.
+// Cost: O(1).
+pub fn is_written_value(target: &Expr) -> bool {
+    match target {
+        Expr::AnonSub { .. } | Expr::AnonSubParams { .. } | Expr::Lambda { .. } => true,
+        Expr::DoStmt(stmt) => matches!(
+            stmt.as_ref(),
+            Stmt::SubDecl { .. } | Stmt::ClassDecl { .. } | Stmt::RoleDecl { .. }
+        ),
+        Expr::Call { name, args, .. } => {
+            *name == crate::sym!("start")
+                && matches!(args.as_slice(), [Expr::AnonSub { is_block: true, .. }])
+        }
+        Expr::MethodCall { name, args, .. } => {
+            *name == crate::sym!("on-demand")
+                && matches!(args.as_slice(), [Expr::Lambda { param, .. }]
+                    if param.starts_with("__mutsu_supply_emitter"))
+        }
         _ => false,
     }
 }
@@ -176,8 +207,8 @@ pub fn lower_expression(node: Assign) -> Expr {
             is_bind: false,
         },
         Expr::ArrayLiteral(items) => super::assign_target::assign_to_list(items, source),
-        // `sub { } = 3`: a code object, which is not called.
-        code @ Expr::AnonSub { .. } => super::literal_assign_ro_expr(code, source),
+        // `sub { } = 3`, `start { } = 3`: a value, which is not called.
+        value if is_written_value(&value) => super::literal_assign_ro_expr(value, source),
         // `-$x = 5`, `c ?? $a !! $b = 1`, `$<c> = $0`, `($a || $b) = 1`,
         // `(my $v) = 1, 2`: write through the expression's result. But
         // `(my $c := @b) = 1, 2`: a binding answers the container it bound,

@@ -28,7 +28,7 @@ impl IoHandleState {
         let stream = self
             .socket
             .as_mut()
-            .ok_or_else(|| RuntimeError::new("Socket not connected"))?;
+            .ok_or_else(super::socket_inet::socket_not_available)?;
         let mut chunk = vec![0u8; limit];
         if !wait && let Err(e) = stream.set_nonblocking(true) {
             return Ok(Err(e));
@@ -69,7 +69,10 @@ impl Interpreter {
         let handle = self.socket_handle(handle_id)?;
         let mut guard = io_handles::write(&handle);
         let limit = limit.unwrap_or(SOCKET_CHUNK);
-        let failed = |e: std::io::Error| RuntimeError::new(format!("recv failed: {e}"));
+        let failed = |e: std::io::Error| {
+            let reason = crate::runtime::native_io::fs_errors::strerror_text(&e);
+            RuntimeError::new(format!("Could not receive data from socket: {reason}"))
+        };
         if bin_mode {
             if guard.read_ahead.is_empty() {
                 guard.fill_from_socket(true, limit)?.map_err(failed)?;

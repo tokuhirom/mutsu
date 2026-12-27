@@ -352,7 +352,7 @@ impl Interpreter {
                         self.stack.push(stored);
                         return Ok(());
                     }
-                    None => return Err(RuntimeError::assignment_ro(None)),
+                    None => return Err(self.assignment_ro_error_for(current)),
                 }
             }
             self.stack

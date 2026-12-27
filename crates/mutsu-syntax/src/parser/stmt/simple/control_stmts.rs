@@ -921,6 +921,8 @@ pub(in crate::parser::stmt) fn block_is_operand(rest: &str) -> bool {
         || keyword("but", r).is_some()
         || keyword("does", r).is_some()
         || (r.starts_with('.') && !r.starts_with(".."))
+        // `{ 1 } = 3` is refused when it runs.
+        || (r.starts_with('=') && !r.starts_with("=>"))
         || crate::core_infix_names::longest_core_symbolic_infix(r).is_some()
 }
 

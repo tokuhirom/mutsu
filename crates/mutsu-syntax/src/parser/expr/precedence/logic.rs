@@ -598,8 +598,21 @@ pub fn assign_not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         if matches!(
             &expr,
             Expr::Literal(_) | Expr::LiteralSrc(..) | Expr::Whatever | Expr::HyperWhatever
-        ) {
+        ) || crate::rakuast::is_written_value(&expr)
+        {
             let (r, rhs) = item_expr(after_equals, mode)?;
+            return Ok((
+                r,
+                crate::parser::stmt::assign::written_assignment(expr, rhs),
+            ));
+        }
+        // `my $z = do { $x } = 5`, `say -$x = 5`. With a comma or a list infix
+        // behind the source the reader of the statement or the parentheses
+        // decides whose it is.
+        if crate::rakuast::is_callable_lvalue_assign_target(&expr)
+            && let Ok((r, rhs)) = item_expr(after_equals, mode)
+            && ends_item_assignment(ws(r)?.0)
+        {
             return Ok((
                 r,
                 crate::parser::stmt::assign::written_assignment(expr, rhs),
@@ -619,6 +632,19 @@ pub fn assign_not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         r,
         Expr::Ast(Box::new(crate::ast::parsed::ParsedExpr::Assign(node))),
     ))
+}
+
+/// Whether nothing at the start of `text`, which stands behind the source of an
+/// item assignment, could belong to a list assignment's source.
+// Cost: O(1).
+fn ends_item_assignment(text: &str) -> bool {
+    const LOOSE: [&str; 6] = ["or", "and", "xor", "orelse", "andthen", "notandthen"];
+    text.is_empty()
+        || text.starts_with([';', ')', ']', '}', '{'])
+        || crate::parser::primary::ident::predicates::is_stmt_modifier_ahead(text)
+        || LOOSE
+            .iter()
+            .any(|word| crate::parser::stmt::keyword(word, text).is_some())
 }
 
 /// Whether an expression-context `TARGET[INDEX] := v` may bind into `target`:

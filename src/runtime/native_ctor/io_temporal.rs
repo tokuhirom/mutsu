@@ -59,6 +59,20 @@ impl Interpreter {
             self.dispatch_socket_inet_new(&args)
     }
 
+    /// `IO::Socket::Async`: its class methods make the sockets.
+    // Cost: O(1).
+    pub(super) fn ctor_io_socket_async(
+        &mut self,
+        _c: &CtorCall<'_>,
+        _args: Vec<Value>,
+    ) -> Result<Value, RuntimeError> {
+        Err(RuntimeError::new(
+            "Cannot create an asynchronous socket directly; please use\n\
+             IO::Socket::Async.connect, IO::Socket::Async.listen,\n\
+             IO::Socket::Async.udp, or IO::Socket::Async.bind-udp",
+        ))
+    }
+
     /// `Proc::Async`.
     pub(super) fn ctor_proc_async(
         &mut self,

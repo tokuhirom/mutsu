@@ -65,6 +65,32 @@ pub fn names_core_routine(name: &str) -> bool {
         && !crate::parser::term_keywords_shadowable()
 }
 
+/// The error of the bare word `name` in front of an operator: a word that
+/// wants arguments with an `=` glued to it (`say=3`), and any routine with a
+/// comma behind white space (`abs , 3`), where its first argument should be.
+// Cost: O(log r + s) in the core routine names and the open scopes, for a word
+// that such an operator follows; O(1) otherwise.
+pub(super) fn error_before_operator(name: &str, rest: &str) -> Option<PError> {
+    if rest.starts_with('=') {
+        let glued = !rest.starts_with("=>") && !rest.starts_with("==>");
+        return (glued && names_core_routine(name))
+            .then(|| bare_routine_error(name, rest))
+            .flatten();
+    }
+    let after = rest.trim_start().strip_prefix(',')?;
+    (names_core_routine(name) && !is_term(name))
+        .then(|| PError::fatal_infix_in_term_position(",", after))
+}
+
+/// Whether a routine's name is a term of the core too (`rand`).
+// Cost: O(1).
+fn is_term(name: &str) -> bool {
+    matches!(
+        name,
+        "rand" | "now" | "time" | "pi" | "tau" | "e" | "i" | "self"
+    )
+}
+
 /// The compile-time error of the bare word `name`, or `None` where rakudo calls
 /// the routine without arguments, as it does with `say;` under `use isms`.
 // Cost: O(message).
@@ -101,5 +127,8 @@ pub fn bare_routine_error(name: &str, rest: &str) -> Option<PError> {
             message,
         ));
     }
-    Some(PError::from_typed(complaint))
+    Some(PError {
+        remaining_len: Some(rest.len()),
+        ..PError::from_typed(complaint)
+    })
 }

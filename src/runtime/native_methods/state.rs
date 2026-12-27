@@ -485,6 +485,9 @@ struct SupplierRuntimeState {
     /// On-demand taps still wiring themselves to this emitter
     /// ([`TapSetupHold`]); a reset waits for them.
     tap_setups: usize,
+    /// Its one subscriber has not registered yet
+    /// ([`supplier_keep_until_subscribed`]); a reset waits for it.
+    awaits_subscriber: bool,
 }
 
 impl SupplierRuntimeState {
@@ -492,7 +495,7 @@ impl SupplierRuntimeState {
     /// reused, unless a react still has to replay them at sink registration.
     // Cost: O(e), e = buffered emits.
     fn reset_terminal(&mut self) {
-        if !self.setup_holds.is_empty() || self.tap_setups > 0 {
+        if !self.setup_holds.is_empty() || self.tap_setups > 0 || self.awaits_subscriber {
             self.reset_deferred = true;
             return;
         }
@@ -508,6 +511,14 @@ impl SupplierRuntimeState {
         self.replay_from = 0;
         self.preserved_consumed = 0;
         self.hold_starts.clear();
+    }
+
+    /// A sink has registered and replayed what was kept for it.
+    // Cost: O(1), or O(e) for a reset that waited, e = buffered emits.
+    fn subscribed(&mut self) {
+        if std::mem::take(&mut self.awaits_subscriber) && self.reset_deferred {
+            self.reset_terminal();
+        }
     }
 
     /// Where a sink for `waker_id` starts replaying `emitted`: after what an
@@ -627,6 +638,16 @@ impl Drop for TapSetupHold {
     }
 }
 
+/// `supplier_id` was made for one subscriber, a react's `whenever`, and its
+/// source is about to be tapped. The source may emit and finish on another
+/// thread before the react subscribes: keep both until then.
+// Cost: O(1).
+pub(crate) fn supplier_keep_until_subscribed(supplier_id: u64) {
+    if let Ok(mut map) = supplier_state_map().lock() {
+        map.entry(supplier_id).or_default().awaits_subscriber = true;
+    }
+}
+
 /// Does the emitter of an on-demand supply whose body has returned still have
 /// something to deliver: values or a quit from another thread, or an end that
 /// has not come yet?
@@ -735,6 +756,7 @@ pub(crate) fn supplier_sink_register(
         } else if state.done {
             waker.push_at(key, crate::value::waker::SinkEvent::Done, terminal_seq);
         }
+        state.subscribed();
         state.release_setup_hold(waker.id(), None);
         state.sinks.push(SupplierSink {
             sink_id,
@@ -801,10 +823,11 @@ pub(crate) fn supplier_sinks_register_batch(
         // Only now: a hold pins the history that a later entry of `regs` on the
         // same supplier still replays, and its terminal event.
         for &(supplier_id, _, whenever_id) in regs {
-            if let Some(state) = map.get_mut(&supplier_id)
-                && let Some(whenever_id) = whenever_id
-            {
-                state.release_setup_hold(waker.id(), Some(whenever_id));
+            if let Some(state) = map.get_mut(&supplier_id) {
+                state.subscribed();
+                if let Some(whenever_id) = whenever_id {
+                    state.release_setup_hold(waker.id(), Some(whenever_id));
+                }
             }
         }
         // Stable sort keeps same-sequence ties in registration order.
