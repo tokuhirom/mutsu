@@ -14,6 +14,14 @@ pub(super) fn ws_bol(input: &str) -> PResult<'_, ()> {
     ws_inner_with_bol(input, true)
 }
 
+/// [`ws`] before a statement: `input` is at the start of a line only where it
+/// is written there, not behind a `;` or a `{`.
+// Cost: O(n), n = length of the white space, comments and Pod.
+pub(super) fn ws_statement(input: &str) -> PResult<'_, ()> {
+    let bol = super::primary::opens_line(input).unwrap_or(true);
+    ws_inner_with_bol(input, bol)
+}
+
 /// The length of the whitespace (`char::is_whitespace`) `s` starts with, and
 /// the offset of the last `\n` in it.
 ///
@@ -174,9 +182,14 @@ fn ws_inner_with_bol(input: &str, bol: bool) -> PResult<'_, ()> {
         }
         // Pod blocks only appear at the start of a line
         if at_line_start {
+            if let Some(end) = super::unit_layout::skip_finish(margin, r) {
+                rest = end;
+                break;
+            }
             match pod_block(r, margin) {
                 Ok((after, _)) => {
                     super::pod_delimited::check_block(margin, r, after)?;
+                    super::unit_layout::note_pod(margin, r);
                     rest = after;
                     at_line_start = true;
                     saw_comment = true;
@@ -224,18 +237,8 @@ pub(super) fn skip_declarator_doc_comment(input: &str) -> Option<&str> {
 /// `$!.filename` had no method to read it with (see the `.filename` 0-arg
 /// accessor added alongside `.line`/`.file`).
 ///
-/// Deliberately anchored at the construct's OWN start rather than at the
-/// (empty, or all-trailing-whitespace) remainder *after* it: rakudo reports
-/// this diagnosis on the line `=begin` itself sits on (verified: `EVAL
-/// "=begin\nfoo\n=end\n"` still answers `.line == 1`, not the line of
-/// `foo`), but `parse_program`'s shared position math always skips forward
-/// over any *trailing* whitespace looking for "the next real token" --
-/// which, when the remainder is pure whitespace up to the next real content
-/// (or end of input), walks straight across the newline that ends this
-/// line and lands one line too far down. Anchoring at `=` instead makes the
-/// skip-forward a no-op (a `=` is never whitespace), so the reported line
-/// is always this construct's own, regardless of what follows.
-fn pod_begin_without_identifier_error(construct: &str) -> PError {
+/// `after` is the text behind the directive, where rakudo reports it.
+pub(super) fn pod_begin_without_identifier_error(after: &str) -> PError {
     let msg =
         "=begin must be followed by an identifier; (did you mean \"=begin pod\"?)".to_string();
     let mut attrs = crate::ast::compile_error::ErrAttrs::new();
@@ -248,7 +251,7 @@ fn pod_begin_without_identifier_error(construct: &str) -> PError {
         attrs,
     );
     let mut err = PError::fatal_with_exception(msg, Box::new(ex));
-    err.remaining_len = Some(construct.len());
+    err.remaining_len = Some(after.len());
     err
 }
 
@@ -282,20 +285,13 @@ fn pod_block<'a>(input: &'a str, margin: &str) -> PResult<'a, &'a str> {
         .strip_prefix('=')
         .ok_or_else(|| PError::expected("="))?;
 
-    // Pod keywords must start with a letter
-    if rest.is_empty() || !rest.as_bytes()[0].is_ascii_alphabetic() {
-        return Err(PError::expected("pod directive"));
-    }
-
-    // Read the directive keyword
-    let (rest, keyword) = take_while1(rest, |c: char| {
-        c.is_ascii_alphanumeric() || c == '-' || c == '_'
-    })?;
+    let name = pod_name_len(rest).ok_or_else(|| PError::expected("pod directive"))?;
+    let (keyword, rest) = rest.split_at(name);
     if let Some(ch) = rest.chars().next() {
         if !ch.is_whitespace() {
             return Err(PError::expected("pod directive"));
         }
-    } else if keyword == "begin" {
+    } else if matches!(keyword, "begin" | "for") {
         // `=begin` as the very last thing in the source has no identifier
         // either, so it is the same compile error as `=begin\n`. This arm
         // exists because EVAL trims its argument: `EVAL "=begin\n"` reaches the
@@ -307,9 +303,16 @@ fn pod_block<'a>(input: &'a str, margin: &str) -> PResult<'a, &'a str> {
         // position — but mutsu cannot, because the trim has already erased the
         // difference by the time the parser runs. Matching the newline form is
         // the useful half: it is the one real source ever contains.
-        return Err(pod_begin_without_identifier_error(input));
-    } else {
+        return Err(pod_begin_without_identifier_error(rest));
+    } else if keyword != "end" {
         return Err(PError::expected("pod directive"));
+    }
+
+    // The line that ends the unit holds nothing else (`unit_layout`), and no other
+    // directive opens with that word.
+    let longer = keyword.strip_prefix("finish");
+    if longer.is_some_and(|more| more.is_empty() || more.starts_with(['-', '\''])) {
+        return Err(PError::fatal_infix_in_term_position("=", &input[1..]));
     }
 
     if keyword == "begin" || keyword == "for" {
@@ -319,11 +322,13 @@ fn pod_block<'a>(input: &'a str, margin: &str) -> PResult<'a, &'a str> {
             .find(|c: char| c.is_whitespace())
             .unwrap_or(named.len());
         let word = &named[..word_end];
+        if word.is_empty() {
+            return Err(pod_begin_without_identifier_error(rest));
+        }
         if names_a_directive(word) {
             return Err(pod_begin_with_directive_error(input, keyword, word));
         }
-        if !word.is_empty() && crate::rakuast::pod_unit::header_end(keyword, rest, margin).is_none()
-        {
+        if crate::rakuast::pod_unit::header_end(keyword, rest, margin).is_none() {
             return Err(super::pod_delimited::header_error(input, keyword, named));
         }
     }
@@ -333,13 +338,12 @@ fn pod_block<'a>(input: &'a str, margin: &str) -> PResult<'a, &'a str> {
     }
 
     // An `=end` no `=begin` opened (#18369).
-    if keyword == "end"
-        && let Some(target) = rest
-            .lines()
-            .next()
-            .and_then(|l| l.split_whitespace().next())
-    {
-        return Err(super::pod_delimited::orphan_end_error(input, target));
+    if keyword == "end" {
+        let target = rest.lines().next().unwrap_or_default().split_whitespace();
+        return Err(match target.into_iter().next() {
+            Some(target) => super::pod_delimited::orphan_end_error(input, target),
+            None => super::pod_delimited::nameless_error(input),
+        });
     }
     if keyword == "begin" {
         // =begin IDENTIFIER ... =end IDENTIFIER
@@ -347,10 +351,6 @@ fn pod_block<'a>(input: &'a str, margin: &str) -> PResult<'a, &'a str> {
         let begin_line_end = rest.find('\n').unwrap_or(rest.len());
         let begin_line = &rest[..begin_line_end];
         let target = begin_line.split_whitespace().next().unwrap_or("");
-        // `=begin` must be followed by an identifier (the block name).
-        if target.is_empty() {
-            return Err(pod_begin_without_identifier_error(input));
-        }
         let body = rest.get(begin_line_end + 1..).unwrap_or_default();
         super::pod_delimited::skip_body(input, body, target, margin)
     } else {
@@ -358,7 +358,7 @@ fn pod_block<'a>(input: &'a str, margin: &str) -> PResult<'a, &'a str> {
         if matches!(keyword, "alias" | "config" | "counter" | "place") {
             return match crate::rakuast::pod_unit::header_end(keyword, rest, margin) {
                 Some(end) => Ok((&rest[end..], "")),
-                None => Err(PError::infix_in_term_position("=", input)),
+                None => Err(PError::infix_in_term_position("=", &input[1..])),
             };
         }
         // An abbreviated `=formula` holds one line only (the rest of its own
@@ -401,6 +401,7 @@ fn pod_block<'a>(input: &'a str, margin: &str) -> PResult<'a, &'a str> {
             if rest.is_empty()
                 || rest.starts_with('\n')
                 || parse_pod_directive_line(line).is_some()
+                || super::pod_delimited::is_malformed_directive(line)
                 || (!margin.is_empty() && !line.starts_with(margin))
             {
                 break;
@@ -426,24 +427,17 @@ pub(super) fn names_a_directive(word: &str) -> bool {
     )
 }
 
+/// The length of the name of a Pod directive that opens `text` (behind its
+/// `=`): an identifier.
+// Cost: O(n), n = length of the name.
+pub(super) fn pod_name_len(text: &str) -> Option<usize> {
+    crate::rakuast::pod_unit::words::identifier_len(text)
+}
+
 pub(super) fn parse_pod_directive_line(line: &str) -> Option<(&str, &str)> {
     let trimmed = line.trim_start();
     let rest = trimmed.strip_prefix('=')?;
-    if rest.is_empty() || !rest.as_bytes()[0].is_ascii_alphabetic() {
-        return None;
-    }
-
-    let mut end = 0usize;
-    for (idx, ch) in rest.char_indices() {
-        if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
-            end = idx + ch.len_utf8();
-        } else {
-            break;
-        }
-    }
-    if end == 0 {
-        return None;
-    }
+    let end = pod_name_len(rest)?;
     let directive = &rest[..end];
     let after = &rest[end..];
     if let Some(ch) = after.chars().next()

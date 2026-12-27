@@ -215,6 +215,12 @@ impl Compiler {
         is_native.then_some(kind?.name())
     }
 
+    /// Whether the scalar `name` is a native one, which has no container.
+    // Cost: O(1).
+    pub(super) fn is_native_scalar(&self, name: &str) -> bool {
+        self.native_kind_of_variable(name).is_some()
+    }
+
     /// The native kind of the scalar `name`.
     // Cost: O(1).
     fn native_kind_of_variable(&self, name: &str) -> Option<NativeKind> {

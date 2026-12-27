@@ -75,6 +75,9 @@ fn call(
         crate::value::container_read::snapshot_read_receiver(row.name(), target)
     };
     let target = snapshot.as_ref().unwrap_or(target);
+    if let Some(error) = text_refusal(facts, target) {
+        return Some((Err(error), false));
+    }
     let answer = match row.handler {
         Handler::Pure(f) => Some((f(target, positional), rerunnable)),
         Handler::Narrow(f) => f(target, positional).map(|r| (r, rerunnable)),
@@ -113,6 +116,17 @@ fn call(
         };
         (crate::value::render_guard::check_render(result), rerunnable)
     })
+}
+
+/// What a `Cool` method that reads its receiver's text dies with on a Rational
+/// with a zero denominator: `(1/0).uc` is `self.Str.uc`.
+// Cost: O(1): a bit test, and a tag probe for the methods it names.
+#[inline]
+fn text_refusal(facts: u16, target: &Value) -> Option<RuntimeError> {
+    if facts & super::packed_row::name_fact::READS_TEXT == 0 || !target.is_rational_value() {
+        return None;
+    }
+    crate::runtime::utils::zero_denominator_rational_error(target)
 }
 
 /// The List of elements `Any`'s row reads from a built-in receiver with an
@@ -174,6 +188,9 @@ pub(crate) fn invoke_on_inert_scalar(
         Some(S::Str | S::Int | S::Num | S::Rat | S::FatRat | S::Complex | S::Bool)
     ) {
         return None;
+    }
+    if let Some(error) = text_refusal(row(id).name_facts(), target) {
+        return Some(Err(error));
     }
     let result = match handler {
         Handler::Pure(f) => f(target, args),
@@ -1200,6 +1217,13 @@ pub(crate) fn cool_text_for_shapeless(method: &str) -> bool {
         || crate::value::COOL_TEXT_FOR_CLOSED_SHAPES.contains(&method)
         || COOL_SEARCH_FOR_SHAPELESS.contains(&method)
         || method == "split"
+}
+
+/// Whether a row named `method` on a number is `Cool`'s `self.Str.METHOD`.
+/// `fmt` is not: a directive may read the number.
+// Cost: O(m), m = audited names.
+pub(crate) fn reads_receiver_text(method: &str) -> bool {
+    method != "fmt" && (cool_text_for_shapeless(method) || matches!(method, "IO" | "Version"))
 }
 
 /// The argument-taking `Cool` search methods, read through a `Cool` instance's

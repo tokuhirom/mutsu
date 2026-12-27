@@ -507,6 +507,15 @@ impl<'ast> Visit<'ast> for Scan<'_> {
         {
             self.declare(method);
         }
+        // `my ::T $x` declares the captured type `T`.
+        if let Stmt::VarDecl {
+            type_constraint: Some(tc),
+            ..
+        } = stmt
+            && let Some(captured) = crate::qualified::type_capture_name(tc)
+        {
+            self.declare_term(captured, false);
+        }
         if let Stmt::VarDecl {
             marks,
             constant,

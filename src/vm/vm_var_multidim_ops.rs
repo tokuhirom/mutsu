@@ -108,9 +108,14 @@ impl Interpreter {
 
         // For shaped arrays, check bounds before reading
         let is_shaped = crate::runtime::utils::is_shaped_array(&target);
-        if is_shaped {
+        let dims = if is_shaped {
+            let dims = open_last_dimension(&target, dims)?;
             self.shaped_subscript(&target, &dims)?;
-        }
+            dims
+        } else {
+            crate::runtime::builtins_multidim_ops::refuse_open_dimension(&target, &dims)?;
+            dims
+        };
 
         let target = if is_positional {
             target
@@ -3058,4 +3063,25 @@ fn ensure_array_size(target: &mut Value, min_size: usize) {
         // the associative `fresh_assoc_level`.
         *target = Value::real_array_unassigned(items).itemize_for_element_store();
     }
+}
+
+/// The dimensions of `@a[1;**]` on the shaped array `target`: a `**` at the end
+/// stands for `*` in every dimension that is left. Anywhere else it is an error.
+// Cost: O(d), d = dimensions of the array.
+fn open_last_dimension(target: &Value, mut dims: Vec<Value>) -> Result<Vec<Value>, RuntimeError> {
+    let is_open = |dim: &Value| matches!(dim.view(), ValueView::HyperWhatever);
+    let Some(at) = dims.iter().position(is_open) else {
+        return Ok(dims);
+    };
+    if at + 1 < dims.len() {
+        return Err(RuntimeError::new(
+            "Only the last dimension of a subscript can take **",
+        ));
+    }
+    dims.pop();
+    let depth = crate::runtime::utils::shaped_array_shape(target).map_or(0, |shape| shape.len());
+    while dims.len() < depth {
+        dims.push(Value::WHATEVER);
+    }
+    Ok(dims)
 }

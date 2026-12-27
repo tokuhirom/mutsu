@@ -426,7 +426,7 @@ fn stmt_list_inner(
         // Use ws_bol (beginning-of-line) so that Pod blocks at the start of
         // the file or after newlines are consumed.  The regular ws() defaults
         // to at_line_start=false, which is correct for mid-line positions.
-        let (r, _) = ws_bol(rest)?;
+        let (r, _) = ws_statement(rest)?;
         // Consume any standalone semicolons
         let separators = r;
         let r = consume_semicolons(r);
@@ -454,7 +454,10 @@ fn stmt_list_inner(
                 None => empty,
             }));
         }
-        let (r, _) = ws_bol(r)?;
+        let (r, _) = ws_statement(r)?;
+        if let Some(error) = crate::parser::pod_delimited::inside_line_error(r) {
+            return Err(error);
+        }
         // End of block or input
         if r.is_empty() || r.starts_with('}') {
             if !stmts.is_empty() {
@@ -968,6 +971,8 @@ fn stmt_list_inner(
                 // The same, across a line break: only a `;` or a closing `}` ends
                 // a statement, so `say 5` newline `say 6` is not two of them
                 // (#16975, #23712).
+                let consumed =
+                    super::statement_boundary::without_trailing_pod(consumed_raw).trim_end();
                 if super::statement_boundary::runs_into_next_line(consumed, r_ws) {
                     let at_block = crate::parser::second_term::start_of(r_ws);
                     return Err(PError::fatal_at(

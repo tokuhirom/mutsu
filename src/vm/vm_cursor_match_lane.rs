@@ -15,14 +15,16 @@
 //! - that grammar's MRO declares no user method of the called name
 //!   (`user_shadows_builtin`, the probe the full path asks, which looks the
 //!   name up under the cursor's class) and user code has not `augment`ed
-//!   `Match` with it (`native_lever_a_user_override_sym`).
+//!   `Match` with it (`native_lever_a_user_override_sym`);
+//! - the grammar does not do `Sequence`, whose list methods read its own
+//!   `iterator` (`try_sequence_role_delegate`), or the name is not one of them.
 //!
 //! Then the receiver is answered as a `Match`: the shaped lane looks up the
 //! `Match` row exactly as it does for a plain match.
 //!
 //! # The memo
 //!
-//! Both checks depend only on the cursor's class, the method and the
+//! These checks depend only on the cursor's class, the method and the
 //! registry, so the verdict is remembered per `(class, method)` for one
 //! registry write generation in the `caches` subsystem (per interpreter, so
 //! per thread: no lock).
@@ -30,6 +32,7 @@
 //! In debug builds the shaped lane's answer is cross-checked against the full
 //! path (`check_method_site_lane`), which covers this lane too.
 
+use super::vm_sequence_role_delegate::is_sequence_role_method;
 use super::*;
 use crate::builtins::method_table::Receiver;
 use crate::value::DispatchShape;
@@ -62,7 +65,9 @@ impl Interpreter {
         let ok = !self
             .user_shadows_builtin(&target, method, &[])
             .unwrap_or(true)
-            && !self.native_lever_a_user_override_sym(&target, method);
+            && !self.native_lever_a_user_override_sym(&target, method)
+            && !(is_sequence_role_method(method.as_str())
+                && self.class_does_role(class.as_str(), "Sequence"));
         if self.dispatch.native_base_bypass.is_none() {
             self.caches
                 .cursor_match_site_lane

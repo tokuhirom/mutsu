@@ -692,6 +692,14 @@ impl Interpreter {
         // the mainline itself may read `$=pod`. Built from the *user's*
         // statements only, so an injected prelude role cannot contribute a
         // declarator block.
+        // Which lines hold Pod and which the text of a string is known now, and
+        // so is which `=finish` ends the unit.
+        if crate::parser::unit_layout::known(&preprocessed).is_some_and(|layout| {
+            preprocessed.contains("=finish")
+                || !layout.has_pods(&self.declarator_docs.pod_block_starts)
+        }) {
+            self.collect_pod_sources(&preprocessed);
+        }
         self.add_pod_declarator_entries_from_stmts(&stmts, unit_docs);
         if let UnitRun::Doc(renderer) = run {
             crate::doc_mode::render_instead(&mut stmts, renderer)?;
@@ -900,7 +908,9 @@ impl Interpreter {
         let checked = undeclared_types
             .and_then(|()| match self
                 .check_undeclared_symbols_with_guards(&body_main)
-                .map_err(|err| super::type_name_place::infix_behind_undeclared(err, &preprocessed))
+                .map_err(|err| super::type_name_place::infix_behind_undeclared(err, &preprocessed, &|word| {
+                    self.types.suggest_routine_names_including(word, &Default::default())
+                }))
             {
                 // rakudo stops at an undeclared variable while it parses, and
                 // lists the undeclared routines after that.

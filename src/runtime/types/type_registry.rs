@@ -185,6 +185,7 @@ impl Interpreter {
     pub(crate) fn value_is_nan(value: &Value) -> bool {
         match value.view() {
             ValueView::Num(f) => f.is_nan(),
+            ValueView::Rat(0, 0) | ValueView::FatRat(0, 0) => true,
             ValueView::Complex(r, i) => r.is_nan() || i.is_nan(),
             ValueView::Str(s) => s.trim().eq_ignore_ascii_case("nan"),
             _ => false,

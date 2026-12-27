@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 
 use super::super::{RakuAstClass as C, RakuAstFieldValue, RakuAstNode};
-use super::declared_scope::{enum_members, resolved_constant, value_of};
+use super::declared_scope::{enum_members, resolved_constant, type_value, value_of};
 use super::{Scopes, leaf, package_name, type_node_name};
 use crate::rakuast::{Item, ItemView};
 use crate::symbol::Symbol;
@@ -85,7 +85,7 @@ fn install(child: &Item, held: &RakuAstNode, package: &str, found: &mut HashMap<
     }
     .filter(|name| !name.is_empty());
     if let Some(name) = &name
-        && let Some(value) = value_of(name, child)
+        && let Some(value) = type_value(name, package, child, held)
     {
         found.insert(joined(package, name), resolved_constant(value));
     }

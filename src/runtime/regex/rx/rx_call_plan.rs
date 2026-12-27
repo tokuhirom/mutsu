@@ -57,6 +57,9 @@ pub(super) fn allocate_sites(n: usize) -> u32 {
     let Ok(n) = u32::try_from(n) else {
         return u32::MAX;
     };
+    if !*ENABLED {
+        return u32::MAX;
+    }
     let base = NEXT_SITE.fetch_add(n, Ordering::Relaxed);
     if base.checked_add(n).is_none_or(|end| end > MAX_SITES) {
         return u32::MAX;
@@ -67,7 +70,7 @@ pub(super) fn allocate_sites(n: usize) -> u32 {
 /// The site id of atom `atom` of a program whose first id is `base`.
 // Cost: O(1).
 pub(super) fn site_of(base: u32, atom: u32) -> Option<u32> {
-    if base == u32::MAX || !*ENABLED {
+    if base == u32::MAX {
         return None;
     }
     base.checked_add(atom)
@@ -217,11 +220,14 @@ impl Interpreter {
     fn rx_no_candidate_is_unobservable(&self, name: &NamedAtom) -> bool {
         use crate::runtime::regex::regex_dynparams::{ANY_DYNAMIC_TOKEN_PARAM, ANY_RULE_READS_ROUTINE};
         use std::sync::atomic::Ordering::Relaxed;
-        !ANY_DYNAMIC_TOKEN_PARAM.load(Relaxed)
-            && !ANY_RULE_READS_ROUTINE.load(Relaxed)
-            && !self.grammar_rule_declares_dynvars(&name.spec().lookup_name)
-            && !self.types.has_any_wrap_chains()
-            && self.types.registry().grammar_custom_how.is_empty()
+        if ANY_DYNAMIC_TOKEN_PARAM.load(Relaxed)
+            || ANY_RULE_READS_ROUTINE.load(Relaxed)
+            || self.grammar_rule_declares_dynvars(&name.spec().lookup_name)
+        {
+            return false;
+        }
+        let registry = self.types.registry();
+        !registry.has_any_method_wrap_chains() && registry.grammar_custom_how.is_empty()
     }
 
     /// Check a plan's answer against the unplanned path (debug builds).

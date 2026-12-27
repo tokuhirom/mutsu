@@ -170,6 +170,17 @@ pub(crate) fn round_to(target: &Value, args: &[Value]) -> Option<Result<Value, R
         Err(failure) => return Some(Err(thrown(failure))),
     };
     let exact_target = unwrap_allomorph(&number);
+    // `(1/0).round($scale)`: the division gives another zero-denominator
+    // Rational, whose `.floor` dies; a `Num` scale makes it `Inf` or `NaN`.
+    let as_num;
+    let exact_target = match zero_denominator_as_num(exact_target) {
+        Some(number) if matches!(scale_val.view(), ValueView::Num(_)) => {
+            as_num = Value::num(number);
+            &as_num
+        }
+        Some(_) => return Some(Err(RuntimeError::round_by_zero(None))),
+        None => exact_target,
+    };
     // Integer and rational rounding stays exact (Rakudo's `Real.round(Real)`):
     // no f64 precision loss for large Ints or Rat scales such as
     // `round(1000, 23.01)` (989.43, not 989.4300000000001).
@@ -219,6 +230,24 @@ pub(crate) fn round_to(target: &Value, args: &[Value]) -> Option<Result<Value, R
             Value::rat_raw(n, d)
         }
     }))
+}
+
+/// `Inf`, `-Inf` or `NaN` for a rational with a zero denominator, `None` for
+/// any other value.
+// Cost: O(1).
+fn zero_denominator_as_num(value: &Value) -> Option<f64> {
+    use num_traits::{Signed, Zero};
+    let sign = match value.view() {
+        ValueView::Rat(n, 0) | ValueView::FatRat(n, 0) => n.signum(),
+        ValueView::BigRat(n, d) if d.is_zero() => {
+            i64::from(n.is_positive()) - i64::from(n.is_negative())
+        }
+        _ => return None,
+    };
+    Some(match sign {
+        0 => f64::NAN,
+        s => f64::INFINITY * s as f64,
+    })
 }
 
 /// The number inside an allomorph, or the value itself.

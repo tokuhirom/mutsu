@@ -37,6 +37,7 @@ pub use declared_scope::{DECLARED_BY, FULL_NAME, declared_lookup};
 mod dispatcher;
 mod installed;
 pub(super) use dispatcher::family_parts as derived_family_parts;
+mod outer_shape;
 mod regex_lookup;
 mod scope;
 pub(super) use regex_lookup::implicit_lookups;
@@ -274,6 +275,7 @@ fn walk(node: &mut RakuAstNode, scopes: &mut Scopes) {
         typed.origin = node.origin.clone();
         *node = typed;
     }
+    outer_shape::retype(node, scopes);
     // `Tally.({ ... })` on a type a slang minted or the unit imported: the
     // parse read `Tally` as a call, rakudo's tree has the type.
     if node.class == C::ApplyPostfix && !scopes.keep_shape {
@@ -1299,6 +1301,9 @@ fn resolve(node: &RakuAstNode, scopes: &Scopes) -> Option<Item> {
         // `pi`, `Empty`, `IterationEnd`: a term of the setting, unless the unit
         // declares the name itself.
         C::TermName => {
+            if let Some(package) = outer_shape::stash_package(node) {
+                return declared_scope::stash_owner(&package, scopes);
+            }
             let name = type_node_name(node).or_else(|| leaf(node, "name"))?;
             if let Some(declared) = scopes.find(name.trim_end_matches("::")) {
                 return Some(declared.clone());
@@ -1327,7 +1332,7 @@ fn resolve(node: &RakuAstNode, scopes: &Scopes) -> Option<Item> {
                 return external("RakuAST::Declaration::External::Constant", bare);
             }
             if !crate::core_type_names::contains(&name) {
-                if (scopes.outer)(&name) {
+                if (scopes.outer)(&name) || scopes.keep_shape && (scopes.imported_type)(&name) {
                     return declared_scope::outer_type(&name);
                 }
                 return (scopes.imported_type)(&name)

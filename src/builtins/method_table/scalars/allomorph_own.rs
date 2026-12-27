@@ -64,7 +64,7 @@ pub(in crate::builtins::method_table) fn which(target: &Value, _args: &[Value]) 
     let inner_which = match inner.as_ref().view() {
         ValueView::Int(n) => format!("Int|{}", n),
         ValueView::BigInt(n) => format!("Int|{}", *n),
-        ValueView::Num(n) => format!("Num|{}", n),
+        ValueView::Num(n) => format!("Num|{}", crate::value::format_num(n)),
         ValueView::Rat(n, d) => format!("Rat|{}/{}", n, d),
         ValueView::FatRat(n, d) => format!("FatRat|{}/{}", n, d),
         ValueView::BigRat(n, d) => {

@@ -14,6 +14,14 @@ pub(super) fn is_parser_marker(trait_name: &str) -> bool {
     trait_name.starts_with("__") || trait_name == "DEPRECATED"
 }
 
+/// Whether a routine's `custom_traits` entry is a `will` or a `does` trait,
+/// which no `trait_mod:<is>` takes.
+// Cost: O(1).
+pub(super) fn is_core_kind(entry: &str) -> bool {
+    use crate::ast::routine_trait::{does_type, will_phase};
+    will_phase(entry).is_some() || does_type(entry).is_some()
+}
+
 impl Interpreter {
     /// The `is DEPRECATED` message of a routine declaration: the one the parser
     /// kept as text, or the value of `is DEPRECATED($expr)`'s expression,
@@ -80,7 +88,7 @@ impl Interpreter {
         }
         if !traits
             .iter()
-            .any(|(t, _)| crate::ast::routine_trait::will_phase(t).is_some())
+            .any(|(t, _)| is_core_kind(t))
             && !self.has_registry_or_lexical_trait_mod("trait_mod:<is>")
         {
             return Ok(());
@@ -102,6 +110,26 @@ impl Interpreter {
         );
         self.restore_trait_package(saved_package_var);
         result
+    }
+
+    /// `does TYPE` on a routine: `trait_mod:<does>($routine, TYPE)`. CORE's
+    /// candidates take types and attributes only, so without a candidate of
+    /// the program's own the declaration fails, as in rakudo (#25008).
+    // Cost: O(c), c = `trait_mod:<does>` candidates, plus the handler's run.
+    pub(crate) fn apply_routine_does_trait(
+        &mut self,
+        routine: Value,
+        role: Value,
+        dynamics: &[(&str, &str)],
+    ) -> Result<(), RuntimeError> {
+        const HANDLER: &str = crate::ast::var_does::HANDLER;
+        let args = vec![routine, role];
+        if self.has_registry_or_lexical_trait_mod(HANDLER) || self.has_trait_mod_handler(HANDLER) {
+            return self
+                .with_trait_dynamics(dynamics, |interp| interp.call_trait_mod(HANDLER, args))
+                .map(|_| ());
+        }
+        Err(crate::runtime::undefined_numeric::routine_no_match(HANDLER, &args))
     }
 
     /// `will PHASE BLOCK` on a routine:
@@ -339,6 +367,11 @@ impl Interpreter {
             if let Some(phase) = crate::ast::routine_trait::will_phase(trait_name) {
                 let bindings = dynamics.bindings();
                 self.apply_routine_will_trait(sub_val.clone(), trait_arg_val, phase, &bindings)?;
+                continue;
+            }
+            if crate::ast::routine_trait::does_type(trait_name).is_some() {
+                let role = trait_arg_val.unwrap_or(Value::NIL);
+                self.apply_routine_does_trait(sub_val.clone(), role, &dynamics.bindings())?;
                 continue;
             }
             let type_obj = self.resolve_type_object(trait_name);

@@ -44,7 +44,6 @@ pub(super) fn is_unknown_name_with_block(name: &str, rest: &str) -> bool {
 // Cost: O(w), w = length of the name and the space, plus O(s), s = the open
 // scopes.
 pub(in crate::parser::primary) fn ends_before_arguments(before: &str) -> bool {
-    use crate::parser::stmt::simple;
     let head = before.trim_end_matches([' ', '\t']);
     if head.len() == before.len() {
         return false;
@@ -65,6 +64,14 @@ pub(in crate::parser::primary) fn ends_before_arguments(before: &str) -> bool {
     {
         return false;
     }
+    is_routine(name)
+}
+
+/// Whether `name` is a routine: of the core setting, or declared in this unit,
+/// before or after the place being parsed.
+// Cost: as [`is_undeclared_listop`].
+pub(in crate::parser) fn is_routine(name: &str) -> bool {
+    use crate::parser::stmt::simple;
     is_undeclared_listop(name)
         || simple::is_user_declared_sub(name) && !simple::is_user_declared_value_term(name)
 }

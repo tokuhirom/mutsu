@@ -53,6 +53,7 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
             // #22962): read it with the routine signature parser.
             Err(err) if !err.is_fatal() => {
                 let (rest, (group, written)) = general_group(input).map_err(|_| err)?;
+                crate::parser::stmt::sub::register_body_type_captures(&written);
                 for param in written.iter().filter(|param| param.named) {
                     refuse_optional_rw(param)?;
                 }
@@ -162,8 +163,9 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
     }
 
     // `my ($v, $w) of Int`: the group's type, as `my Int ($v, $w)`.
-    // `does ROLE` and `will PHASE { }` are read and dropped (#22962).
-    // TODO: apply `does`/`will` to each declared variable as rakudo does.
+    // `will PHASE { }` is read and dropped (#22962), and so is a `does ROLE`
+    // no handler of the program's own takes.
+    // TODO: apply both to each declared variable as rakudo does.
     let mut type_constraint = type_constraint;
     loop {
         if let Some(r) = keyword("of", rest)
@@ -174,9 +176,16 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
             rest = ws(r)?.0;
         } else if let Some(r) = keyword("does", rest)
             && let Ok((r, _)) = ws1(r)
-            && let Some((r, _)) = parse_decl_type_constraint(r)
+            && let Some((after, _)) = parse_decl_type_constraint(r)
         {
-            rest = ws(r)?.0;
+            if crate::parser::stmt::simple::has_trait_handler(crate::ast::var_does::HANDLER) {
+                let written = &r[..r.len() - after.len()];
+                let (_, role) = crate::parser::expr::structural_operand(written)?;
+                group_traits
+                    .custom
+                    .push(crate::ast::routine_trait::does_entry(written, role));
+            }
+            rest = ws(after)?.0;
         } else if let Some((r, block)) =
             crate::parser::stmt::will_complain::clause(rest, "a variable")?
         {
@@ -497,6 +506,8 @@ fn written_group<'a>(
             break;
         }
 
+        elements::leave_type_capture(r)?;
+
         // Nested group: `my (\d, (\e, \f)) = ...`. Raku binds the corresponding
         // RHS element by recursively destructuring it; we flatten the inner
         // sigilless/sigilled targets so they are all declared and assigned
@@ -530,7 +541,7 @@ fn written_group<'a>(
 
         // Try to parse a type constraint before the variable (e.g. `Foo $d`)
         let mut per_var_type_constraint = None;
-        if elements::sigilless_or_type_capture(r).is_none()
+        if !r.starts_with('\\')
             && let Some((after_tc, tc)) = parse_decl_type_constraint(r)
         {
             let (after_tc_ws, _) = ws(after_tc)?;
@@ -615,7 +626,7 @@ fn written_group<'a>(
         }
 
         // Sigilless variable: \c or \name
-        if let Some(after_backslash) = elements::sigilless_or_type_capture(r) {
+        if let Some(after_backslash) = r.strip_prefix('\\') {
             let (r2, name) = ident(after_backslash)?;
             register_term_symbol_from_decl_name(&name);
             let (r2, _) = ws(r2)?;

@@ -237,6 +237,10 @@ impl Interpreter {
             let junction = Value::junction(kind, results);
             return Ok(Value::truth(junction.truthy()));
         }
+        // A match is what matching against it answers.
+        if right.is_match_instance() {
+            return Ok(right);
+        }
         // One eigenstate against a type object: `@rows.all ~~ (Array:D | List:D)`
         // asks the same few questions of every row, which the type lane's memo
         // answers for a built-in scalar or container.
