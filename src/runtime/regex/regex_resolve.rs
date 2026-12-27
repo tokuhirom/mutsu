@@ -346,6 +346,20 @@ impl Interpreter {
         name: &str,
         pkg: Symbol,
     ) -> Vec<(String, Symbol, Symbol, Option<String>)> {
+        let mut out = self.walk_unqualified_token_patterns(name, pkg);
+        if crate::runtime::lexical_tokens::lexical_tokens_hidden() {
+            out.retain(|(_, _, declared_in, _)| self.types.is_rule_owner(*declared_in));
+        }
+        out
+    }
+
+    /// The walk behind [`Self::resolve_unqualified_token_patterns_in_pkg`],
+    /// which also finds a `my regex` of a file or module body.
+    fn walk_unqualified_token_patterns(
+        &self,
+        name: &str,
+        pkg: Symbol,
+    ) -> Vec<(String, Symbol, Symbol, Option<String>)> {
         let mut out = Vec::new();
         if !pkg.is_empty() {
             // A package with a base reuses the base's part of the walk

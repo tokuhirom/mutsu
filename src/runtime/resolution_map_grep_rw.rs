@@ -287,6 +287,8 @@ impl Interpreter {
                 && crate::vm::vm_jit::USER_INFIX_DECLS.load(std::sync::atomic::Ordering::Relaxed)
                     == 0;
             let saved = (!env_untouched).then(|| self.enter_inline_loop_env(&data, &plan));
+            let block_frame = (env_untouched && plan.has_block_frame)
+                .then(|| self.enter_loop_block_frame());
 
             // A `$_`-referencing WhateverCode (`@a.map(* eq $_)`) binds the
             // element to its `*` placeholder, so `$_` must keep referring to the
@@ -638,6 +640,7 @@ impl Interpreter {
                 Ok(())
             });
 
+            self.leave_loop_block_frame(block_frame);
             if let Some(saved) = saved {
                 self.leave_inline_loop_env(saved, None);
                 self.env.remove_sym(topic_key);

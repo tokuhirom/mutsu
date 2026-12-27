@@ -570,16 +570,22 @@ fn a_composite_class_naming_a_user_rule_declines_rather_than_narrowing() {
     // answers to cannot be bounded by the built-in predicate alone. Pinned on
     // the counters because declining is exactly what must stay observable —
     // the failure mode here is narrowing anyway and silently dropping a match.
-    let plain = prefilter_stats(&failing_scan("/ <+upper -[A]> ** 3 /", 100));
+    //
+    // The rule is one of the grammar the class is written in: `<+upper>` is a
+    // method call, which a lexical `my token upper` does not answer.
+    let scan = |own_rule: &str| {
+        prefilter_stats(&format!(
+            "grammar G {{ {own_rule}; regex r {{ <+upper -[A]> ** 3 }} }}\n{}",
+            failing_scan("/ <G::r> /", 100)
+        ))
+    };
+    let plain = scan("");
     assert!(
         plain.first_char_set >= 1 && plain.declined == 0,
         "the control case did not narrow, so the comparison below says nothing: {}",
         plain.line
     );
-    let shadowed = prefilter_stats(&format!(
-        "my token upper {{ 'zzzq' }}\n{}",
-        failing_scan("/ <+upper -[A]> ** 3 /", 100)
-    ));
+    let shadowed = scan("token upper { 'zzzq' }");
     assert_eq!(
         shadowed.first_char_set, 0,
         "a composite class naming a user rule was narrowed anyway: {}",
@@ -589,6 +595,15 @@ fn a_composite_class_naming_a_user_rule_declines_rather_than_narrowing() {
         shadowed.declined >= 1,
         "a composite class naming a user rule did not decline: {}",
         shadowed.line
+    );
+    let lexical = prefilter_stats(&format!(
+        "my token upper {{ 'zzzq' }}\n{}",
+        failing_scan("/ <+upper -[A]> ** 3 /", 100)
+    ));
+    assert!(
+        lexical.first_char_set >= 1 && lexical.declined == 0,
+        "a lexical token that the class cannot call stopped the narrowing: {}",
+        lexical.line
     );
 }
 

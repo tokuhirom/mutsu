@@ -45,6 +45,8 @@ pub(crate) struct SavedLoopBindings {
     readonly_mark: Option<usize>,
     /// How many write-backs were pending when the loop began.
     pending_writebacks: usize,
+    /// The side frame of the loop's block (`enter_loop_block_frame`).
+    block_frame: Option<usize>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -472,6 +474,7 @@ impl Interpreter {
             fns,
             param_syms,
             keeps_outer_topic,
+            has_block_frame: !super::resolution_map_grep::sub_is_whatever_code(data),
             immutable_topic: !keeps_outer_topic
                 && data
                     .compiled_code
@@ -592,6 +595,7 @@ impl Interpreter {
             mark
         });
         SavedLoopBindings {
+            block_frame: plan.has_block_frame.then(|| self.enter_loop_block_frame()),
             bindings: saved,
             readonly_mark,
             fixtures_mark,
@@ -614,6 +618,7 @@ impl Interpreter {
         saved: SavedLoopBindings,
         written: Option<(&CompiledCode, &[String])>,
     ) {
+        self.leave_loop_block_frame(saved.block_frame);
         if let Some(mark) = saved.readonly_mark {
             self.lexicals.exit_readonly_frame(mark);
         }

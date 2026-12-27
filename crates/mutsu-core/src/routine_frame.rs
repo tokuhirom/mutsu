@@ -18,6 +18,12 @@ pub enum FrameDisplay {
     /// The mainline of an `EVAL`. Its lexical outer is the code that called
     /// `EVAL`, and rakudo's text lists that instead.
     EvalUnit,
+    /// A block that is called or a `do` block, run in place: a frame of its
+    /// own in rakudo.
+    Block,
+    /// The expression of a `WhateverCode`, which has no block: a warning in it
+    /// comes from the code that called it.
+    Thunk,
 }
 
 /// Entry in the routine stack, tracking the call chain for backtraces.
