@@ -142,7 +142,12 @@ pub(super) fn build_sigilless_bind_stmt(
         Expr::Var(_)
         | Expr::Index { .. }
         | Expr::MultiDimIndex { .. }
-        | Expr::MethodCall { .. } => true,
+        | Expr::MethodCall { .. }
+        // `$(5)` is a container of its own.
+        | Expr::Contextualizer {
+            kind: crate::ast::ContextKind::Item,
+            ..
+        } => true,
         // A routine call's result is the routine's to decide: an `is raw` or
         // `is rw` routine returning its `is rw` parameter hands back the
         // caller's container (`my \r = g($x); r = 5` writes `$x`), any other

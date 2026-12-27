@@ -14,7 +14,7 @@ impl Interpreter {
     /// parameter's bare alias), to restore when the loop is done.
     // Cost: O(d), d = env tiers searched for the names.
     pub(super) fn save_for_param(
-        &self,
+        &mut self,
         name: &str,
         colliding_slot: Option<u32>,
     ) -> crate::runtime::topic_state::ForParamRestore {
@@ -26,7 +26,7 @@ impl Interpreter {
     /// `String` copy, which a lazy loop over a `gather` pays on every pull.
     // Cost: O(d), d = env tiers searched for the names.
     pub(super) fn save_for_param_sym(
-        &self,
+        &mut self,
         name: Symbol,
         colliding_slot: Option<u32>,
     ) -> crate::runtime::topic_state::ForParamRestore {
@@ -35,6 +35,18 @@ impl Interpreter {
             let saved = self.env().get_sym(alias).cloned();
             let in_overlay = self.env().overlay_get_sym(alias).is_some();
             (alias, saved, in_overlay)
+        });
+        // A readonly term of the same name (`my \x = 1`) left its marker, which
+        // is not the parameter's.
+        let alias = alias.or_else(|| {
+            if !crate::env::sigilless_readonly_key_possible_for(name) {
+                return None;
+            }
+            let marker = crate::runtime::sigilless_readonly_key(name.as_str());
+            let saved = self.env().get_sym(marker).cloned()?;
+            let in_overlay = self.env().overlay_get_sym(marker).is_some();
+            self.env_mut().insert_sym_noting(marker, Value::FALSE);
+            Some((marker, Some(saved), in_overlay))
         });
         crate::runtime::topic_state::ForParamRestore {
             name,

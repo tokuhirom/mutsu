@@ -2373,6 +2373,15 @@ pub enum OpCode {
     /// constant and the local slot (`u32::MAX` for a free name) of the
     /// payload, or a fresh one for a value.
     ItemArgContainer(Option<(u32, u32)>),
+    /// [`Self::ItemArgContainer`] where nothing has to ask for the container:
+    /// the item is what a sigilless declaration binds (`my \x = $(5)`) or a
+    /// loop goes over (`for $(5) -> \x`).
+    ItemContainer(Option<(u32, u32)>),
+    /// Itemize what an expression that may answer a container left
+    /// (`my \x = $(@a[0])`): the container itself stays, but one that holds
+    /// something iterable answers its itemized value, and a plain value gets a
+    /// container of its own.
+    ItemizeContainer,
     /// De-itemize a `for … -> @a` chunk element while preserving the source
     /// array's element type (see `Expr::DeitemizeForBind`). Falls back to plain
     /// list flattening for non-array values.

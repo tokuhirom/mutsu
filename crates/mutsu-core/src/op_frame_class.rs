@@ -66,6 +66,8 @@ impl OpCode {
             | OpCode::Itemize
             | OpCode::ItemizeArg
             | OpCode::ItemArgContainer(..)
+            | OpCode::ItemContainer(..)
+            | OpCode::ItemizeContainer
             | OpCode::Not
             | OpCode::Concat
             | OpCode::NumEq

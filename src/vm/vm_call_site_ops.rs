@@ -399,6 +399,11 @@ impl Interpreter {
             && (self.readonly_term_holds_value(code, slot)
                 || self.given_topic_slot_holds_value(code, slot)
                 || self.term_slot_has_no_container(code, slot))
+            // An item is a Scalar around its list (`f($%h)`).
+            && !self
+                .stack
+                .last()
+                .is_some_and(crate::vm::vm_value_binding::bind_source_is_itemized_aggregate)
         {
             return Ok(());
         }
