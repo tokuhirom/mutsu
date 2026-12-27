@@ -3,7 +3,6 @@ use Test;
 # A BEGIN, INIT or CHECK reads the constant of the scope it is written in, and
 # not one of the same name further out.
 
-plan 21;
 
 constant $e = "outer";
 constant c = "outer";
@@ -75,3 +74,5 @@ is (BEGIN e), "outer e", 'and one of the program';
 my $seen;
 BEGIN $seen = e;
 BEGIN is $seen, "outer e", 'in a BEGIN statement';
+
+done-testing;
