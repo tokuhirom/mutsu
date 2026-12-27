@@ -585,12 +585,7 @@ impl Interpreter {
         method: &str,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        let filled = self.dispatch_classify_list_method(storage.clone(), method, args.to_vec())?;
-        if let (ValueView::Hash(old), ValueView::Hash(new)) = (storage.view(), filled.view())
-            && !crate::gc::Gc::ptr_eq(&old, &new)
-        {
-            Self::hash_inplace_reassign_inheriting_meta(&old, &new);
-        }
+        self.dispatch_classify_list_method(storage, method, args.to_vec())?;
         Ok(target.clone().deitemize_for_sigil_bind())
     }
 }

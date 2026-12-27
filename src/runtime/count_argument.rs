@@ -213,6 +213,26 @@ fn list_index(target: &Value, arg: &Value) -> Option<Value> {
     crate::builtins::method_table::index_arg::int_of(arg)
 }
 
+/// Whether `value` has the methods of `Int`: `True`, an enum value, `<42>`.
+// Cost: O(1).
+fn is_int(value: &Value) -> bool {
+    match value.view() {
+        ValueView::Int(_) | ValueView::BigInt(_) => true,
+        ValueView::Mixin(inner, _) => is_int(inner),
+        _ => crate::builtins::method_table::index_arg::int_of(value).is_some(),
+    }
+}
+
+/// Whether `target` is a `Seq` or a `Slip`, which has no `AT-POS` and no
+/// `EXISTS-POS` for an index that is no `Int`.
+// Cost: O(1).
+fn is_seq_like(target: &Value) -> bool {
+    matches!(
+        target.deref_container().descalarize().view(),
+        ValueView::Seq(_) | ValueView::HyperSeq(_) | ValueView::RaceSeq(_) | ValueView::Slip(_)
+    )
+}
+
 /// Whether some argument is one a count has to be read from.
 // Cost: O(a) tag probes, a = arguments.
 #[inline]
@@ -379,7 +399,9 @@ impl Interpreter {
         let counts = positional.skip(positions.start).take(positions.len());
         for (nth, at) in counts.enumerate() {
             let mut number = self.complex_count(&args[at], "Int")?;
-            if number.is_none() {
+            // Only `.rotor` reads a pair, as a length and a gap.
+            let is_pair = matches!(args[at].view(), ValueView::ValuePair(..));
+            if number.is_none() && (!is_pair || routine == crate::sym!("rotor")) {
                 number = count_as_real(&args[at])?;
             }
             // `.rotor` takes its lists apart.
@@ -428,9 +450,10 @@ impl Interpreter {
             }
             // A class of the program coerces its own arguments.
             let receiver = target.deref_container();
-            let takes_cool = !matches!(receiver.view(), ValueView::Package(_))
+            let takes_cool = (!matches!(receiver.view(), ValueView::Package(_))
+                || method == crate::sym!("head"))
                 // Only `Int.base` has a candidate for a `Cool`.
-                && (method != crate::sym!("base") || matches!(receiver.view(), ValueView::Int(_) | ValueView::BigInt(_)))
+                && (method != crate::sym!("base") || is_int(&receiver))
                 && super::methods_signature_errors::builtin_type_declares(
                     &receiver,
                     method.as_str(),
@@ -479,6 +502,9 @@ impl Interpreter {
                     } else {
                         list_index(target, &args[0])
                     };
+                    if number.is_none() && is_seq_like(target) {
+                        number = self.seq_index(method, &args[0])?;
+                    }
                 }
                 number.map(|number| vec![number])
             }
@@ -488,6 +514,33 @@ impl Interpreter {
             },
         };
         Ok(read.or(objects))
+    }
+
+    /// The position of a `Seq` or a `Slip` that `index`, which is no `Int`,
+    /// stands for in `method`. Without a candidate for it, `EXISTS-POS` asks
+    /// the one item that every value is, whose only position is 0.
+    // Cost: O(1) plus the length of a string or of an unread Seq.
+    fn seq_index(&mut self, method: Symbol, index: &Value) -> Result<Option<Value>, RuntimeError> {
+        let exists = method == crate::sym!("EXISTS-POS");
+        let value = index.deref_container();
+        if exists && matches!(value.view(), ValueView::ValuePair(..)) {
+            return Err(super::methods_signature_errors::builtin_method_no_match(&value, "Int", &[]));
+        }
+        let mut number = self.list_count(method, index)?;
+        if !exists || matches!(value.view(), ValueView::Int(_)) {
+            return Ok(number);
+        }
+        if number.is_none() {
+            number = count_as_real(index)?;
+        }
+        let number = number.unwrap_or(value);
+        let is_first = match number.view() {
+            ValueView::Int(n) => n == 0,
+            ValueView::Num(n) => n.trunc() == 0.0,
+            ValueView::Rat(n, d) if d != 0 => n / d == 0,
+            _ => return Ok(None),
+        };
+        Ok(Some(Value::int(if is_first { 0 } else { -1 })))
     }
 
     /// `args` of `routine` with a list as the positional one at `limit` read as

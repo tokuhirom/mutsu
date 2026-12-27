@@ -3,10 +3,10 @@
 //! (`class::also_trait_stmt`) and the routine takes it out of its body here.
 
 use super::SubTraits;
-use crate::ast::routine_trait::{RoutineTrait, TraitArgument};
+use crate::ast::routine_trait::{RoutineTrait, TraitArgument, also_at, also_place};
 use crate::ast::{Expr, Stmt};
 use crate::ast_visit::{VisitMut, walk_stmt_mut, walk_stmts_mut};
-use crate::parser::stmt::class::stmt_also_is;
+use crate::parser::stmt::class::{stmt_also_is, written_also_traits};
 
 /// Move every `also TRAIT` statement written in a nested block of `body` to
 /// the end of `body` itself: in rakudo the target is the innermost enclosing
@@ -18,18 +18,31 @@ pub fn hoist_nested_also(source: &str, body: &mut Vec<Stmt>) {
     if !source.contains("also") {
         return;
     }
-    let mut taken = Vec::new();
-    walk_stmts_mut(&mut TakeAlso(&mut taken), body);
-    body.append(&mut taken);
+    let mut take = TakeAlso::default();
+    walk_stmts_mut(&mut take, body);
+    body.append(&mut take.roles);
+    if !take.traits.is_empty() {
+        body.push(also_place(Vec::new()));
+        body.append(&mut take.traits);
+    }
 }
 
-struct TakeAlso<'a>(&'a mut Vec<Stmt>);
+/// The statements of nested blocks, apart from their routine. The `traits` go
+/// behind an empty [`also_place`]: their own stays where they were written.
+#[derive(Default)]
+struct TakeAlso {
+    roles: Vec<Stmt>,
+    traits: Vec<Stmt>,
+}
 
-impl VisitMut for TakeAlso<'_> {
+impl VisitMut for TakeAlso {
     fn visit_stmts_mut(&mut self, body: &mut Vec<Stmt>) {
         for stmt in std::mem::take(body) {
-            if stmt_also_is(&stmt).is_some() || matches!(stmt, Stmt::DoesDecl { also: true, .. }) {
-                self.0.push(stmt);
+            if matches!(stmt, Stmt::DoesDecl { also: true, .. }) {
+                self.roles.push(stmt);
+            } else if let Some(group) = also_is_group(&stmt) {
+                body.push(place_of(group));
+                self.traits.extend_from_slice(group);
             } else {
                 body.push(stmt);
             }
@@ -38,6 +51,10 @@ impl VisitMut for TakeAlso<'_> {
     }
 
     fn visit_stmt_mut(&mut self, stmt: &mut Stmt) {
+        // One of the routine's own statements: `take_also` applies it.
+        if also_is_group(stmt).is_some() {
+            return;
+        }
         // `also does` stays a statement of the type it is written in.
         if !matches!(
             stmt,
@@ -51,27 +68,67 @@ impl VisitMut for TakeAlso<'_> {
     }
 }
 
+/// The `also is TRAIT` statements `stmt` is: itself, or each trait of an `also
+/// is A is B`.
+// Cost: O(t), t = traits of the statement.
+fn also_is_group(stmt: &Stmt) -> Option<&[Stmt]> {
+    match stmt {
+        crate::ast::sequence!(group)
+            if !group.is_empty() && group.iter().all(|one| stmt_also_is(one).is_some()) =>
+        {
+            Some(group)
+        }
+        _ => stmt_also_is(stmt).map(|_| std::slice::from_ref(stmt)),
+    }
+}
+
+/// The mark of the place of the `also` statement with the traits `group`.
+// Cost: O(t + a), t = traits, a = size of their arguments.
+fn place_of(group: &[Stmt]) -> Stmt {
+    let traits = written_also_traits(&mut group.to_vec());
+    let unwrapped = traits.into_iter().map(|item| match item {
+        RoutineTrait::Also(item) => *item,
+        other => other,
+    });
+    also_place(unwrapped.collect())
+}
+
 impl SubTraits {
     /// Move the `also is TRAIT` statements of `body` into these traits, after
-    /// the ones the header wrote.
+    /// the ones the header wrote. What marks its place stays of each.
     // Cost: O(s), s = statements of the body, plus the traits moved.
     pub fn take_also(&mut self, body: &mut Vec<Stmt>) {
-        body.retain(|stmt| match stmt_also_is(stmt) {
-            Some((name, argument)) => {
-                self.add_is(name, argument);
-                false
+        if !body.iter().any(|stmt| also_is_group(stmt).is_some()) {
+            return;
+        }
+        let mut hoisted = false;
+        for stmt in std::mem::take(body) {
+            let Some(group) = also_is_group(&stmt) else {
+                match also_at(&stmt) {
+                    Some([]) => hoisted = true,
+                    _ => body.push(stmt),
+                }
+                continue;
+            };
+            for one in group {
+                if let Some((name, argument)) = stmt_also_is(one) {
+                    self.add_is(name, argument);
+                }
             }
-            None => true,
-        });
+            if !hoisted {
+                body.push(place_of(group));
+            }
+        }
     }
 
     /// Add `is NAME` with its argument, as `parse_sub_traits` records it.
     // Cost: O(1) plus the argument.
     fn add_is(&mut self, name: String, argument: Option<Expr>) {
-        self.source_traits.push(RoutineTrait::Is {
-            name: name.clone(),
-            argument: argument.clone().map(TraitArgument::Parentheses),
-        });
+        self.source_traits
+            .push(RoutineTrait::Also(Box::new(RoutineTrait::Is {
+                name: name.clone(),
+                argument: argument.clone().map(TraitArgument::Parentheses),
+            })));
         self.source_spans.push(Default::default());
         let text = argument.as_ref().and_then(|argument| match argument {
             Expr::Literal(literal) => literal.as_str().map(str::to_string),
@@ -125,7 +182,8 @@ pub fn anon_routine_with_also(mut literal: Expr) -> Expr {
     crate::ast::routine_trait::attach(body, traits.source_traits);
     *rw |= traits.is_rw;
     *raw |= traits.is_raw;
-    if traits.custom_traits.is_empty() {
+    // The compiler reads `hidden-from-backtrace` off a literal with parameters.
+    if traits.custom_traits.is_empty() && !traits.is_hidden_from_backtrace {
         return literal;
     }
     match literal {

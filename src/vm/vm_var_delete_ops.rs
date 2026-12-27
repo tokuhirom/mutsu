@@ -1145,6 +1145,12 @@ impl Interpreter {
             removed
         };
         if let Some(removed) = container.with_set_mut(|set, _| match idx.view() {
+            ValueView::Whatever => {
+                let s = crate::value::gc_data_mut(set);
+                s.original_keys = None;
+                let removed = s.elements.drain().map(|_| Value::TRUE).collect();
+                Value::array(removed)
+            }
             ValueView::Array(keys, ..) => {
                 let s = crate::value::gc_data_mut(set);
                 let removed = keys
@@ -1167,6 +1173,12 @@ impl Interpreter {
                 removed
             };
         if let Some(removed) = container.with_bag_mut(|bag, _| match idx.view() {
+            ValueView::Whatever => {
+                let b = crate::value::gc_data_mut(bag);
+                b.original_keys = None;
+                let removed = b.counts.drain().map(|(_, n)| Value::from_bigint(n));
+                Value::array(removed.collect())
+            }
             ValueView::Array(keys, ..) => {
                 let b = crate::value::gc_data_mut(bag);
                 let removed = keys
@@ -1191,6 +1203,12 @@ impl Interpreter {
                 removed
             };
         if let Some(removed) = container.with_mix_mut(|mix, _| match idx.view() {
+            ValueView::Whatever => {
+                let m = crate::value::gc_data_mut(mix);
+                m.original_keys = None;
+                let removed = m.weights.drain().map(|(_, w)| w.to_value()).collect();
+                Value::array(removed)
+            }
             ValueView::Array(keys, ..) => {
                 let m = crate::value::gc_data_mut(mix);
                 let removed = keys

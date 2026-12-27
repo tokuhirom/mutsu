@@ -631,6 +631,7 @@ fn written_group<'a>(
         if let Some(after_backslash) = r.strip_prefix('\\') {
             let (r2, name) = ident(after_backslash)?;
             register_term_symbol_from_decl_name(&name);
+            crate::parser::stmt::simple::note_run_time_term(&name);
             let (r2, _) = ws(r2)?;
             // Parse optional where constraint
             let (r2, where_constraint) = if let Some(r3) = keyword("where", r2) {

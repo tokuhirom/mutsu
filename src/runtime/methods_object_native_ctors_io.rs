@@ -100,6 +100,14 @@ impl Interpreter {
                 ValueView::Pair(_, _) => {}
                 _ if positional_path.is_none() => {
                     Self::unhandled_failure_error(&arg.deref_container())?;
+                    if crate::runtime::refused_argument::has_no_text(&arg.deref_container()) {
+                        return Err(crate::runtime::methods_signature_errors::builtin_type_no_match(
+                            cn_resolved,
+                            false,
+                            "new",
+                            args,
+                        ));
+                    }
                     positional_path = Some(arg.to_string_value());
                 }
                 _ => {
@@ -250,6 +258,11 @@ impl Interpreter {
             // index reader relies on that to skip a bad timestamp).
             if let Err(err) = crate::runtime::utils::check_str_numeric(&posix) {
                 return Some(Err(err));
+            }
+            // What is no `Cool` has no `floor`.
+            if crate::runtime::refused_argument::has_no_text(&posix) || posix.is_quanthash() {
+                let type_name = crate::value::what_type_name(&posix);
+                return Some(Err(RuntimeError::meta_method_not_found("floor", &type_name)));
             }
             let mut attrs = HashMap::new();
             attrs.insert(
