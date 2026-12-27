@@ -830,8 +830,13 @@ impl Interpreter {
                 .flatten();
             self.exec_set_local_op_body(code, idx)?;
             self.adopt_hoist_pending_cell(code, idx as usize, pending, is_bind);
-            if constant && let ValueView::ContainerRef(cell) = self.locals[idx as usize].view() {
-                cell.set_binding_decision(Some(crate::ast::ReadonlyKind::Immutable));
+            let held = &self.locals[idx as usize];
+            if let ValueView::ContainerRef(cell) = held.view() {
+                if constant {
+                    cell.set_binding_decision(Some(crate::ast::ReadonlyKind::Immutable));
+                } else {
+                    self.decide_captured_cell(&code.locals[idx as usize], held);
+                }
             }
             if let Some(early) = early
                 && let Some(ValueView::ContainerRef(cell)) =

@@ -1367,6 +1367,9 @@ impl Interpreter {
                         crate::vm::vm_stats::record_mainline_lexical_box();
                         boxed
                     };
+                    if !is_hoisted_pass {
+                        self.decide_captured_cell(&name, &cell);
+                    }
                     // A name the sub rebinds, or this declaring frame itself
                     // rebinds after the sub is registered (`$l := ...` read by
                     // `sub f { $l }`), needs a binding cell (a cell whose

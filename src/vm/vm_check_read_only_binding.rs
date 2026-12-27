@@ -219,6 +219,21 @@ impl Interpreter {
         Self::sigilless_store_goes_into(&value) || self.instance_is_tied(&value)
     }
 
+    /// Say on the cell of the variable `name`, which a sub captures while the
+    /// frame that declares it runs, that the variable is writable. One that is
+    /// marked read-only stays undecided: its cell can be the container of
+    /// another, writable variable.
+    // Cost: O(c), c = cells on the chain, bounded by `MAX_BINDING_CHAIN`.
+    pub(super) fn decide_captured_cell(&self, name: &str, cell: &Value) {
+        if !name.starts_with(['@', '%', '&', '\\'])
+            && let ValueView::ContainerRef(held) = cell.view()
+            && self.lexicals.readonly_kind(name).is_none()
+            && Self::binding_chain_readonly_kind(cell).is_none()
+        {
+            held.decide_writable_if_undecided();
+        }
+    }
+
     /// Whether the read-only mark the registry holds for `name` is that of a
     /// same-named parameter of a routine further up the call chain: the running
     /// code has no such local, and the binding it closes over was decided
@@ -238,16 +253,14 @@ impl Interpreter {
             return true;
         }
         self.running_code().is_some_and(|code| {
-            // The capture of a sub says on the cell whether the variable is
-            // read-only: without that it is writable, and the registry's mark
-            // is another variable's.
+            // The capture of a sub says on the cell that the variable is
+            // writable (`decide_captured_cell`): the registry's mark is then
+            // another variable's.
             code.local_slots_of(sym).is_empty()
                 && self
                     .unit_lexical_slot(name, Some(sym))
                     .filter(Value::is_container_ref)
-                    .is_some_and(|cell| {
-                        !matches!(Self::binding_chain_readonly_kind(&cell), Some(Some(_)))
-                    })
+                    .is_some_and(|cell| Self::binding_chain_readonly_kind(&cell) == Some(None))
                 || crate::value::readonly_binding_cells_possible()
                     && matches!(
                         self.free_var_binding_decision(code, name, sym),
