@@ -148,7 +148,7 @@ pub fn sub_form(stmt: &Stmt, class: Option<Symbol>) -> Option<Stmt> {
 /// that it is declared, hidden and captured as a `my sub` is. The body of a
 /// class or role keeps its own: the compiler of the type reads them.
 // Cost: O(n), n = size of the unit, plus the methods copied.
-pub(crate) fn lower_program(stmts: &mut Vec<Stmt>) {
+pub(crate) fn lower_program(stmts: &mut [Stmt]) {
     walk_stmts_mut(&mut Lower { class: None }, stmts);
 }
 
