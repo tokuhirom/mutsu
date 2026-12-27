@@ -35,7 +35,7 @@ pub(super) enum Osr {
 
 /// The local slots op `op` names.
 // Cost: O(1).
-fn named_slots(op: &OpCode) -> [Option<u32>; 2] {
+pub(super) fn named_slots(op: &OpCode) -> [Option<u32>; 2] {
     match op {
         OpCode::GetLocal(s)
         | OpCode::SetLocal(s)

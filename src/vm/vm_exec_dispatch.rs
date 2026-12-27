@@ -6133,8 +6133,7 @@ impl Interpreter {
             }
             // Cost: O(1).
             OpCode::ClearElementSource => {
-                self.topic_state.element_topic_cell = None;
-                self.topic_state.element_source = None;
+                self.clear_element_source();
                 *ip += 1;
             }
 

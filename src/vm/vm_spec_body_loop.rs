@@ -367,6 +367,33 @@ pub(super) fn loop_param_local_ok(locals: &[LocalInit], slot: u32) -> bool {
     )
 }
 
+/// Whether the `my $x` declared at body op `at` in local `slot` gets its value
+/// before anything reads the slot. The same name declared in another branch
+/// shares the slot, so `my $x = $x` must not see that branch's value.
+// Cost: O(n), n = the ops of the initializer.
+pub(super) fn stored_before_read(body: &CompiledCode, at: usize, slot: u32) -> bool {
+    for op in body.ops.iter().skip(at + 1) {
+        match op {
+            OpCode::SetLocalDecl { slot: s, .. } if *s == slot => return true,
+            OpCode::SetVarDynamic { .. } => return false,
+            OpCode::GetLocalDeferred(s)
+            | OpCode::GetLocalRaw(s)
+            | OpCode::WrapVarRef { slot: s, .. }
+                if *s == slot =>
+            {
+                return false;
+            }
+            OpCode::CallMethodMut {
+                target_slot: Some(s),
+                ..
+            } if *s == slot => return false,
+            _ if super::vm_spec_osr::named_slots(op).contains(&Some(slot)) => return false,
+            _ => {}
+        }
+    }
+    false
+}
+
 /// The scalars and loop parameters a body declares, by the loop whose body is
 /// their scope. A variable of the same name in a later loop has the same slot,
 /// and takes it over once the loop that had it is finished.
