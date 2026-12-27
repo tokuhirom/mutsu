@@ -226,9 +226,34 @@ impl Interpreter {
         Ok((left, right))
     }
 
+    /// [`Self::hyper_op_on_items`], which answers a List for a Slip: the
+    /// operand that gives the result its structure (the left when it is a
+    /// list, else the right) makes it a Slip.
+    // Cost: as the operator, plus O(e) for a Slip, e = elements.
+    pub(super) fn exec_hyper_op(
+        &mut self,
+        op: Symbol,
+        dwim_left: bool,
+        dwim_right: bool,
+        assigning: bool,
+    ) -> Result<(), RuntimeError> {
+        let of_slip = self.stack_operand_is_slip(1)
+            || self.stack_operand_is_slip(0)
+                && self
+                    .stack
+                    .len()
+                    .checked_sub(2)
+                    .is_some_and(|left| !is_listy(&self.stack[left]));
+        self.hyper_op_on_items(op, dwim_left, dwim_right, assigning)?;
+        if of_slip {
+            self.result_as_slip();
+        }
+        Ok(())
+    }
+
     /// Cost: O(max(e_l, e_r)) operator applications, e = elements of each operand
     /// (nested structures recurse, so O(total leaves)); results built eagerly.
-    pub(super) fn exec_hyper_op(
+    fn hyper_op_on_items(
         &mut self,
         op: Symbol,
         dwim_left: bool,
