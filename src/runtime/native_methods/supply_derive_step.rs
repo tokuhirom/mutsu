@@ -46,21 +46,25 @@ impl RotorCycle {
     }
 }
 
+/// A value and the key a one-argument `&by` made of it, called once per value;
+/// the key is the value itself under any other `&by`.
+pub(super) type Keyed = (Value, Value);
+
 /// One tap's state.
 pub(super) enum StepState {
     /// `skip(N)`: how many values are still to be dropped.
     Skip { remaining: i64 },
-    /// `min(&by)` / `max(&by)`: the extreme so far.
+    /// `min(&by)` / `max(&by)`: the extreme so far, with its key.
     Extreme {
         max: bool,
         by: Value,
-        cur: Option<Value>,
+        cur: Option<Keyed>,
     },
-    /// `minmax(&by)`: the extremes so far.
+    /// `minmax(&by)`: the extremes so far, each with its key.
     MinMax {
         by: Value,
-        min: Option<Value>,
-        max: Option<Value>,
+        min: Option<Keyed>,
+        max: Option<Keyed>,
     },
     /// `rotor(*@cycle, :partial)`: rakudo's `@batched`, the current batch
     /// size and gap, and the values the gap still drops.
@@ -309,17 +313,25 @@ pub(super) fn step_finish(state: StepState) -> Vec<Value> {
     }
 }
 
+// Cost: O(k), k = keyed values.
+fn visit_keyed<'a>(held: impl Iterator<Item = &'a Keyed>, visitor: &mut dyn crate::gc::RootVisitor) {
+    for (value, key) in held {
+        visitor.visit_value(value);
+        visitor.visit_value(key);
+    }
+}
+
 /// Keep every value the GC must see in a tap's state.
 // Cost: O(v), v = values held.
 pub(super) fn visit_step_roots(state: &StepState, visitor: &mut dyn crate::gc::RootVisitor) {
     match state {
         StepState::Extreme { by, cur, .. } => {
             visitor.visit_value(by);
-            cur.iter().for_each(|v| visitor.visit_value(v));
+            visit_keyed(cur.iter(), visitor);
         }
         StepState::MinMax { by, min, max } => {
             visitor.visit_value(by);
-            min.iter().chain(max.iter()).for_each(|v| visitor.visit_value(v));
+            visit_keyed(min.iter().chain(max.iter()), visitor);
         }
         StepState::Rotor { batched, .. } => batched.iter().for_each(|v| visitor.visit_value(v)),
         StepState::Encode { args } | StepState::Split { args, .. } => args.iter().for_each(|v| visitor.visit_value(v)),
@@ -379,9 +391,20 @@ impl Interpreter {
         )
     }
 
-    /// `cmp(a, b)` of a `min` / `max` / `minmax` stage: `&by` itself when it
-    /// takes two arguments, else `by(a) cmp by(b)`, else plain `cmp`.
-    // Cost: up to two calls of `&by`.
+    /// `value` with the key a `min` / `max` / `minmax` stage compares it by.
+    // Cost: at most one call of `&by`.
+    fn step_keyed(&mut self, by: &Value, value: Value) -> Result<Keyed, RuntimeError> {
+        let key = if by.is_nil() || self.extrema_callable_arity(by) >= 2 {
+            value.clone()
+        } else {
+            self.call_supply_callback(by.clone(), vec![value.clone()])?
+        };
+        Ok((value, key))
+    }
+
+    /// The order of two keys of a `min` / `max` / `minmax` stage: `&by` itself
+    /// when it takes two arguments, else plain `cmp`.
+    // Cost: at most one call of `&by`.
     fn step_cmp(&mut self, by: &Value, a: &Value, b: &Value) -> Result<std::cmp::Ordering, RuntimeError> {
         if by.is_nil() {
             return Ok(self.order_by_cmp(a, b)?.cmp(&0));
@@ -390,9 +413,7 @@ impl Interpreter {
             let order = self.call_supply_callback(by.clone(), vec![a.clone(), b.clone()])?;
             return Ok(crate::runtime::methods_collection_ops::sort::sort_result_to_ordering(&order));
         }
-        let ka = self.call_supply_callback(by.clone(), vec![a.clone()])?;
-        let kb = self.call_supply_callback(by.clone(), vec![b.clone()])?;
-        Ok(self.order_by_cmp(&ka, &kb)?.cmp(&0))
+        Ok(self.order_by_cmp(a, b)?.cmp(&0))
     }
 
     /// One value through a tap's state: what the stage emits for it.
@@ -412,10 +433,12 @@ impl Interpreter {
                 if !crate::runtime::types::value_is_defined(&value) {
                     return Ok(Vec::new());
                 }
+                let by = by.clone();
+                let keyed = self.step_keyed(&by, value)?;
                 let better = match cur {
                     None => true,
-                    Some(cur) => {
-                        let order = self.step_cmp(&by.clone(), &value, &cur.clone())?;
+                    Some((_, key)) => {
+                        let order = self.step_cmp(&by, &keyed.1, &key.clone())?;
                         if *max {
                             order == std::cmp::Ordering::Greater
                         } else {
@@ -426,7 +449,8 @@ impl Interpreter {
                 if !better {
                     return Ok(Vec::new());
                 }
-                *cur = Some(value.clone());
+                let value = keyed.0.clone();
+                *cur = Some(keyed);
                 Ok(vec![value])
             }
             StepState::MinMax { by, min, max } => {
@@ -441,22 +465,24 @@ impl Interpreter {
                     return Ok(Vec::new());
                 }
                 let by = by.clone();
+                let keyed = self.step_keyed(&by, value)?;
                 match (min.clone(), max.clone()) {
-                    (Some(lo), Some(hi)) => {
-                        if self.step_cmp(&by, &value, &lo)? == std::cmp::Ordering::Less {
-                            *min = Some(value);
-                        } else if self.step_cmp(&by, &value, &hi)? == std::cmp::Ordering::Greater {
-                            *max = Some(value);
+                    (Some((_, lo)), Some((_, hi))) => {
+                        if self.step_cmp(&by, &keyed.1, &lo)? == std::cmp::Ordering::Less {
+                            *min = Some(keyed);
+                        } else if self.step_cmp(&by, &keyed.1, &hi)? == std::cmp::Ordering::Greater {
+                            *max = Some(keyed);
                         } else {
                             return Ok(Vec::new());
                         }
                     }
                     _ => {
-                        *min = Some(value.clone());
-                        *max = Some(value);
+                        *min = Some(keyed.clone());
+                        *max = Some(keyed);
                     }
                 }
-                let (lo, hi) = (min.clone().unwrap_or(Value::NIL), max.clone().unwrap_or(Value::NIL));
+                let shown = |held: &Option<Keyed>| held.as_ref().map_or(Value::NIL, |(value, _)| value.clone());
+                let (lo, hi) = (shown(min), shown(max));
                 Ok(vec![match (lo.view(), hi.view()) {
                     (ValueView::Int(a), ValueView::Int(b)) => {
                         crate::builtins::arith::range::int_range(a, b, false, false)

@@ -274,6 +274,7 @@ pub(super) fn my_decl_assign_or_default<'a>(
             // structural level so `R[Str] = <init>` is not swallowed as an
             // index-assign on `R`, then split the initializer back out.
             if let Ok((r2, role_operand)) = crate::parser::expr::structural_operand(r) {
+                let role_rest = r2;
                 let (r2, init_stmt) = {
                     let (after, _) = ws(r2)?;
                     let op = if after.starts_with(":=") {
@@ -317,6 +318,15 @@ pub(super) fn my_decl_assign_or_default<'a>(
                     Some(_) => None,
                 };
                 let block = match (stmt, plain_init) {
+                    (decl @ Stmt::VarDecl { .. }, Some(init))
+                        if op == "does"
+                            && crate::parser::stmt::simple::has_trait_handler(
+                                crate::ast::var_does::HANDLER,
+                            ) =>
+                    {
+                        let written = r[..r.len() - role_rest.len()].trim_end();
+                        crate::ast::var_does::as_trait(decl, written, role_operand, init)
+                    }
                     (decl @ Stmt::VarDecl { .. }, Some(init)) if op == "does" => {
                         crate::parser::stmt::control::parsed_block::finish(
                             crate::ast::parsed::ParsedStmt::DoesDecl {

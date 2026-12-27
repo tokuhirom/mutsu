@@ -117,6 +117,7 @@ impl Scan {
                     .is_some_and(|name| crate::var_trait_lift::is_user_trait(&name))
             {
                 self.callees.insert(crate::sym!("trait_mod:<is>"));
+                self.callees.insert(crate::sym!("trait_mod:<does>"));
             }
             // A word operator (`1 plus 2`) calls its `infix:<...>` routine,
             // which the op names without the category.

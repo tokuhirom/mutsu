@@ -430,6 +430,16 @@ pub fn parse_sub_traits_upto(mut input: &str, limit: Option<usize>) -> PResult<'
             input = r_after;
             continue;
         }
+        if let Some((r_after, name, role)) = does_clause(r)? {
+            source_traits.push(RoutineTrait::Parent {
+                kind: crate::ast::routine_trait::ParentKind::Does,
+                name: name.to_string(),
+                args: None,
+            });
+            custom_traits.push(crate::ast::routine_trait::does_entry(name, role));
+            input = r_after;
+            continue;
+        }
         if let Some(r) = keyword("returns", r) {
             let (r, _) = ws(r)?;
             let type_start = r;
@@ -481,6 +491,20 @@ pub fn parse_sub_traits_upto(mut input: &str, limit: Option<usize>) -> PResult<'
             },
         ));
     }
+}
+
+/// `does TYPE` at `input` as a routine or a parameter takes it: the type as
+/// written and the expression that names it. CORE has no candidate for either,
+/// so the program declares the `trait_mod:<does>` that takes it (#25008).
+// Cost: O(n), n = length of the trait.
+pub fn does_clause(input: &str) -> Result<Option<(&str, &str, crate::ast::Expr)>, PError> {
+    let Some(Ok((r, _))) = keyword("does", input).map(ws1) else {
+        return Ok(None);
+    };
+    let (rest, _) = parse_trait_type_name(r).map_err(|e| malformed_trait(e, r))?;
+    let written = &r[..r.len() - rest.len()];
+    let (_, role) = crate::parser::expr::structural_operand(written)?;
+    Ok(Some((rest, written, role)))
 }
 
 /// `will PHASE BLOCK` at `input`, with the block a plain or a pointy one.

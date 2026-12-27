@@ -174,7 +174,7 @@ pub(in crate::parser) use pragma_preseed::{
     note_unit_role, package_declared, statement_package, take_package_body_next,
 };
 pub use pragma_preseed::{
-    is_extended_user_sub_base, is_user_declared_sub, parse_scope_declares,
+    has_trait_handler, is_extended_user_sub_base, is_user_declared_sub, parse_scope_declares,
     term_keywords_shadowable, visible_user_infix_subs,
 };
 /// Crate-wide for the compiler's `is_definite_return_spec` too: an imported

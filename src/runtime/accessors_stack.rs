@@ -1333,7 +1333,7 @@ impl Interpreter {
         // handler receives answers `var` / `name` inline too.
         if let ValueView::Instance { class_name, .. } = value.view()
             && class_name == crate::sym!("Variable")
-            && matches!(method, "var" | "name" | "block")
+            && matches!(method, "var" | "name" | "block" | "willdo")
         {
             return true;
         }

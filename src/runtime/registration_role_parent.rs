@@ -184,6 +184,15 @@ impl Interpreter {
         } else {
             role_name_str
         };
+        // The program's own `trait_mod:<does>` may take it (#25008).
+        if !op.from_is
+            && !role_name_str.contains('[')
+            && !cx.type_params.contains(&role_name_str)
+            && let Some(entry) = self.handled_type_does(name, &role_name_str)
+        {
+            cx.role_def.deferred_custom_traits.push(entry);
+            return Ok(());
+        }
         // A role that was called as a type object (`R.method`) also has a
         // class of the same name, its pun. That is still the role: composing
         // it must merge its attributes (#14076), not record a class parent.

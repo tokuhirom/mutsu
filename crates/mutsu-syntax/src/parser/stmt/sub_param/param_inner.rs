@@ -840,6 +840,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
             // A type-only parameter may still carry traits / a where clause:
             // `Pointer is rw` (a NativeCall out-parameter), `Int where * > 0`.
             || super::super::keyword("is", r2).is_some()
+            || super::super::keyword("does", r2).is_some()
             || super::super::keyword("where", r2).is_some()
             // ... and a default: `Str = Str` (SQL::Abstract's `render-from`).
             || (r2.starts_with('=') && !r2.starts_with("==") && !r2.starts_with("=>"))

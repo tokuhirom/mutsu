@@ -656,7 +656,8 @@ impl Interpreter {
             // `has $.x does Foo` — record the role so construction mixes it into
             // the attribute's value (its container does the role). Not a
             // `trait_mod:<does>` dispatch.
-            if kind == "does" {
+            let does = kind == "does";
+            if does && !self.has_trait_mod_handler(crate::ast::var_does::HANDLER) {
                 // A `my role` is registered under its declaration-site storage
                 // name (ADR-0047, #9894); resolve the spelling here, where the
                 // declaring scope's env binding is still visible.
@@ -897,6 +898,16 @@ impl Interpreter {
                 // real error and still propagates.
                 match call_result {
                     Ok(_) => continue,
+                    // CORE mixes the role into the attribute's container.
+                    Err(err) if does && Self::is_trait_mod_no_candidate(&err) => {
+                        let mut args = args.into_iter();
+                        let (attribute, role) = (args.next(), args.next());
+                        self.apply_trait_mod_does(
+                            attribute.unwrap_or(Value::NIL),
+                            role.unwrap_or(Value::NIL),
+                        )?;
+                        continue;
+                    }
                     Err(err) if Self::is_trait_mod_no_candidate(&err) => {}
                     Err(err) => return Err(err),
                 }

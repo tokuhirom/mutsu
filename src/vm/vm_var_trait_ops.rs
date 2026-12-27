@@ -120,7 +120,8 @@ impl Interpreter {
             VarTraitCtl::Replay { site_idx, kind_idx } => {
                 let site = crate::vm::vm_value_helpers::const_str(code, site_idx).to_string();
                 let kind = crate::vm::vm_value_helpers::const_str(code, kind_idx).to_string();
-                if let Some(written) = self.replay_var_trait_phasers(&site, &kind, &name)?
+                let held = self.read_local_slot_or_name(code, slot, &name);
+                if let Some(written) = self.replay_var_trait_phasers(&site, &kind, &name, held)?
                     && !self.write_var_trait_target(code, slot, &name, written.clone())
                 {
                     self.var_trait_env_mirror(code, slot, &name, written);
@@ -1130,7 +1131,13 @@ impl Interpreter {
             ))
         }
 
-        if !self.has_trait_mod_handler("trait_mod:<is>") {
+        // `my $x does TYPE`: `trait_mod:<does>(Variable, TYPE)` (#25008).
+        let does_type = crate::ast::routine_trait::does_type(&trait_name).map(str::to_string);
+        let handler = match does_type {
+            Some(_) => crate::ast::var_does::HANDLER,
+            None => "trait_mod:<is>",
+        };
+        if does_type.is_none() && !self.has_trait_mod_handler(handler) {
             match unknown_variable_trait(&trait_name) {
                 Some(err) => return Err(err),
                 None => {
@@ -1196,7 +1203,11 @@ impl Interpreter {
         {
             attributes.insert("__mutsu_var_value", cell);
         }
-        let named_arg = Value::pair(trait_name.clone(), trait_value);
+        let trait_argument = match does_type {
+            Some(_) => trait_value.clone(),
+            None => Value::pair(trait_name.clone(), trait_value.clone()),
+        };
+        let core_mixin = does_type.is_some().then(|| (var_obj.clone(), trait_value));
         // Arm the trait_mod writeback relay (`runtime::mod`'s
         // `TraitWritebackCapture` `key`/`value`) so that a mixin performed via
         // `trait_mod:<does>(v, role)` — called as a plain function from
@@ -1213,10 +1224,23 @@ impl Interpreter {
         let package = self.current_package();
         let saved_package_var = self.bind_trait_package(&package);
         let call_result = self.at_trait_time(|vm| {
-            match vm.try_imported_trait_mod("trait_mod:<is>", &[var_obj.clone(), named_arg.clone()])
-            {
-                Some(result) => result,
-                None => vm.vm_call_function("trait_mod:<is>", vec![var_obj, named_arg]),
+            let args = vec![var_obj, trait_argument];
+            let answer = match vm.try_imported_trait_mod(handler, &args) {
+                Some(result) => Some(result),
+                None if core_mixin.is_none() || vm.has_trait_mod_handler(handler) => {
+                    Some(vm.vm_call_function(handler, args))
+                }
+                None => None,
+            };
+            match (answer, core_mixin) {
+                // No candidate of the program's own takes it: CORE mixes the
+                // role into the variable.
+                (Some(Err(e)), Some((variable, role))) if Self::is_trait_mod_no_candidate(&e) => {
+                    vm.apply_trait_mod_does(variable, role)
+                }
+                (None, Some((variable, role))) => vm.apply_trait_mod_does(variable, role),
+                (Some(answer), _) => answer,
+                (None, None) => Ok(Value::NIL),
             }
         });
         self.restore_trait_package(saved_package_var);

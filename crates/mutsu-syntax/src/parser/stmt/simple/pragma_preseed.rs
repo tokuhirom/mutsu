@@ -197,6 +197,13 @@ pub fn is_user_declared_sub(name: &str) -> bool {
     })
 }
 
+/// Whether the program has a trait handler `name` (`trait_mod:<does>`) of its
+/// own in scope here, declared or imported.
+// Cost: O(s), s = open scopes.
+pub fn has_trait_handler(name: &str) -> bool {
+    is_user_declared_sub(name) || super::is_imported_function(name)
+}
+
 /// Whether an enclosing scope declares a user sub with an extended name on
 /// `base` (`a:x<3>` on `a`).
 // Cost: O(u), u = user subs in scope.
