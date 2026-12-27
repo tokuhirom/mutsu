@@ -13,4 +13,6 @@ questions that only matter when the variable holds no list. It asks them no long
 about 20% faster, and `bench-ripemd-rounds` needs 4% fewer instructions. Blocks of that shape can now
 also be compiled to machine code.
 
-Memory use does not change.
+`val` and `%*ENV` no longer copy a string that spells no number.
+
+Memory use does not change, apart from two short-lived copies less for such an environment variable.
