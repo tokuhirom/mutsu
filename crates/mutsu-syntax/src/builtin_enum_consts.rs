@@ -59,6 +59,24 @@ pub const PROTOCOL_FAMILY: BuiltinEnum = BuiltinEnum {
     ],
 };
 
+pub const PROTOCOL_TYPE: BuiltinEnum = BuiltinEnum {
+    name: "ProtocolType",
+    variants: &[("PROTO_TCP", 6), ("PROTO_UDP", 17)],
+};
+
+pub const SOCKET_TYPE: BuiltinEnum = BuiltinEnum {
+    name: "SocketType",
+    variants: &[
+        ("SOCK_PACKET", 0),
+        ("SOCK_STREAM", 1),
+        ("SOCK_DGRAM", 2),
+        ("SOCK_RAW", 3),
+        ("SOCK_RDM", 4),
+        ("SOCK_SEQPACKET", 5),
+        ("SOCK_MAX", 6),
+    ],
+};
+
 /// Every signal MoarVM lists, including the ones this platform lacks (value
 /// 0), so `Signal.keys` is complete as in Rakudo.
 pub const SIGNAL: BuiltinEnum = BuiltinEnum {
@@ -92,10 +110,12 @@ pub const PROMISE_STATUS: BuiltinEnum = BuiltinEnum {
 
 /// The core enums. No two of them share a variant name (a unit test pins
 /// it), so a bare variant names exactly one constant.
-pub const ENUMS: [&BuiltinEnum; 7] = [
+pub const ENUMS: [&BuiltinEnum; 9] = [
     &ORDER,
     &ENDIAN,
     &PROTOCOL_FAMILY,
+    &PROTOCOL_TYPE,
+    &SOCKET_TYPE,
     &SIGNAL,
     &SEEK_TYPE,
     &FILE_CHANGE_EVENT,
