@@ -301,8 +301,15 @@ impl Interpreter {
             // made `R.^add_method(...)` invisible to every composer --
             // above all a role built with `Metamodel::ParametricRoleHOW`
             // (Tinky's per-workflow transition role).
-            if role_target.is_some()
+            // A role whose body is being walked has no `RoleDef` in the
+            // registry yet: the stub class holds the method until the
+            // declaration takes it (`adopt_methods_added_in_body`).
+            let being_declared = role_target.as_ref().is_some_and(|(group, role_id)| {
+                self.types.registry().declaring_role_ids.get(group) == Some(role_id)
+            });
+            if (role_target.is_some() && !being_declared)
                 || (!self.types.registry().classes.contains_key(&class_name)
+                    && !being_declared
                     && self.types.registry().roles.contains_key(&class_name))
             {
                 // The role's own method handed back (`callsame` in a HOW's

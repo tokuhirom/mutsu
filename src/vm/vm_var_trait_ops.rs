@@ -150,6 +150,12 @@ impl Interpreter {
             self.declare_var_complaint(name, block);
             return Ok(());
         }
+        // `my %h is SetHash[T]` in a routine or a role with a type capture `::T`
+        // is of the type the capture stands for.
+        let trait_name = match trait_name.ends_with(']') && name.starts_with(['%', '@']) {
+            true => self.resolved_type_capture_name(&trait_name),
+            false => trait_name,
+        };
         // `my %h is Hash[Int, Str]`: the declaration already has the type.
         if !has_arg
             && name.starts_with('%')

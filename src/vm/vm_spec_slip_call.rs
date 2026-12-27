@@ -42,6 +42,19 @@ fn call_of_slip(body: &CompiledCode, slip: usize) -> Option<usize> {
     is_attr_code_call(body, body.ops.get(at)).then_some(at)
 }
 
+/// The first call after body op `at` of the private code attribute `name_idx`
+/// names. An argument may call the same attribute itself; every such call
+/// reads one callee, so any of them stands for the marker's.
+// Cost: O(n), n = the body's ops, once per compiled body.
+fn call_of_attr_code(body: &CompiledCode, at: usize, name_idx: u32) -> Option<usize> {
+    let name = body.const_sym(name_idx);
+    (at + 1..body.ops.len()).find(|&i| {
+        let op = body.ops.get(i);
+        matches!(op, Some(OpCode::CallOnCodeVar { name_idx, .. }) if body.const_sym(*name_idx) == name)
+            && is_attr_code_call(body, op)
+    })
+}
+
 /// The compiled form of body op `at` when it is a step of `&!f(|@args)`, or
 /// the import probe in front of any `&!f(...)`.
 // Cost: O(1).
@@ -52,6 +65,21 @@ pub(super) fn slip_call_op(body: &CompiledCode, at: usize) -> Option<SOp> {
         {
             let call = call_of_slip(body, at + 1)?;
             Some(SOp::SlipCallee(u16::try_from(call).ok()?))
+        }
+        // `&!f(self.a, $!b)`: an argument the callee could bind as a container.
+        OpCode::MarkRwArgRefContextCallee(mark) => {
+            let crate::opcode::RwArgCallee::CodeVar {
+                name_idx,
+                upvalue: None,
+                local_slot: None,
+            } = mark.callee
+            else {
+                return None;
+            };
+            Some(SOp::AttrCodeArg {
+                mark: u16::try_from(at).ok()?,
+                call: u16::try_from(call_of_attr_code(body, at, name_idx)?).ok()?,
+            })
         }
         OpCode::MakeSlip => call_of_slip(body, at).map(|_| SOp::SlipArg),
         // No import binds a name that starts with `!`.
@@ -89,6 +117,30 @@ impl Interpreter {
             !pd.named && (pd.sigilless || pd.traits.iter().any(|t| t == "rw" || t == "raw"))
         });
         (!binds_variable).then_some(callable)
+    }
+
+    /// The marker at body op `mark` of an argument of the attribute call at
+    /// body op `call`: nothing to do when the callee takes that argument by
+    /// value. `None` leaves a callee that asks for its container, and one
+    /// that is not a plain Sub, to the frame.
+    // Cost: O(p), p = the callee's parameters, plus the read of the attribute.
+    pub(super) fn spec_attr_code_arg(
+        &mut self,
+        run: &SpecRun<'_>,
+        mark: u16,
+        call: u16,
+    ) -> Option<()> {
+        let Some(OpCode::MarkRwArgRefContextCallee(mark)) = run.body.ops.get(usize::from(mark))
+        else {
+            return None;
+        };
+        let callee = self.spec_attr_code_callee(run, call)?;
+        if !matches!(callee.view(), ValueView::Sub(_)) {
+            return None;
+        }
+        let positional = crate::runtime::rw_arg_container::accessor_positional(mark.positional);
+        (!self.code_value_takes_container_at(&callee, usize::try_from(positional).ok()?))
+            .then_some(())
     }
 
     /// `|@args`: the top value, an Array or List that is its elements and

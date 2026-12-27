@@ -637,9 +637,11 @@ impl Interpreter {
                 && !crate::runtime::runtime_class_query::is_parametric_builtin_type_name(base)
                 && (declared_packages.contains(base)
                     || declared_classes.contains(base)
-                    || crate::runtime::runtime_class_query::is_non_parametric_builtin_type_name(
-                        base,
-                    ))
+                    // A role of the program may have a built-in type's name.
+                    || !declared_types.contains(base)
+                        && crate::runtime::runtime_class_query::is_non_parametric_builtin_type_name(
+                            base,
+                        ))
             {
                 return Err(crate::runtime::runtime_class_query::not_parametric_error(
                     crate::symbol::Symbol::intern(base),
@@ -1382,7 +1384,7 @@ impl Interpreter {
             // `exec_register_sub_op_in_registry`). Only a signature-less
             // routine's implicit `*@_`/`*%_` comes from the plan.
             let defs = if param_defs.is_empty() {
-                std::sync::Arc::new(metadata.effective_param_defs.clone())
+                std::sync::Arc::new(metadata.implicit_param_defs.clone())
             } else {
                 shared_signature
                     .map(|(_, defs)| (*defs).clone())

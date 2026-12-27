@@ -239,12 +239,18 @@ fn take_unit_prologue_as(stmts: &mut Vec<Stmt>, is_eval: bool, module: bool) -> 
 /// An EVAL'd unit ending in a `BEGIN` block has the block's value (#12900).
 /// The statement form moves into the prologue and leaves no value behind; the
 /// expression form `(BEGIN { ... })` runs there too but yields its value in
-/// place, so the tail is rewritten to it.
+/// place, so the tail is rewritten to it. A `BEGIN` that declares into the unit
+/// (`BEGIN my int $x = 5`) keeps its form and is followed by a read of what it
+/// declares.
 // Cost: O(n), n = statements of the unit.
-fn value_tail_begin(stmts: &mut [Stmt]) {
+fn value_tail_begin(stmts: &mut Vec<Stmt>) {
     let Some(i) = crate::ast::last_value_stmt_index(stmts, crate::ast::TailSkip::Markers) else {
         return;
     };
+    if let Some(read) = declared_by_begin(&stmts[i]) {
+        stmts.insert(i + 1, Stmt::Expr(read));
+        return;
+    }
     if let Stmt::Phaser {
         kind: PhaserKind::Begin,
         body,
@@ -252,11 +258,49 @@ fn value_tail_begin(stmts: &mut [Stmt]) {
         ..
     } = &mut stmts[i]
     {
-        let body = std::mem::take(body);
+        let mut body = std::mem::take(body);
+        if let [Stmt::VarDecl { name, constant: None, .. }] = body.as_slice() {
+            let read = crate::ast::temporize::variable_expr(name);
+            body.push(Stmt::Expr(read));
+        }
         stmts[i] = Stmt::Expr(Expr::Grouped(Box::new(Expr::PhaserExpr {
             kind: PhaserKind::Begin,
             body,
         })));
+    }
+}
+
+/// The value of a blockless `BEGIN` whose statement is a declaration of
+/// variables: the variable, or the list of them.
+// Cost: O(v), v = the variables it declares.
+fn declared_by_begin(stmt: &Stmt) -> Option<Expr> {
+    let Stmt::Phaser {
+        kind: PhaserKind::Begin,
+        body,
+        condition: None,
+        bare: true,
+        ..
+    } = stmt
+    else {
+        return None;
+    };
+    let read = |name: &str| crate::ast::temporize::variable_expr(name);
+    match body.as_slice() {
+        // A native variable is zero again after the `BEGIN`, whose own value
+        // is what it stored: the parser's replay ends in it.
+        [Stmt::VarDecl { type_constraint: Some(ty), .. }, .., Stmt::Expr(stored @ Expr::Literal(_))]
+            if crate::native_types::is_native_type_name(ty) =>
+        {
+            Some(stored.clone())
+        }
+        [Stmt::VarDecl { name, constant: None, .. }] => Some(read(name)),
+        [Stmt::Ast(node)] => match node.as_ref() {
+            crate::ast::parsed::ParsedStmt::SignatureDecl(decl) => Some(Expr::ArrayLiteral(
+                decl.vars.iter().map(|var| read(&var.name)).collect(),
+            )),
+            _ => None,
+        },
+        _ => None,
     }
 }
 

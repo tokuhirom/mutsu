@@ -72,17 +72,14 @@ pub(super) fn parse_enum_trait_clauses<'a>(
             continue;
         }
         if let Some(r) = keyword("does", rest) {
+            super::malformed_declarator::require_role_name(r)?;
             let (r, _) = ws1(r)?;
             // An anonymous role LITERAL (`does role { ... }`) is invalid
             // here, exactly as rakudo rejects it ("Invalid typename
             // 'role'") -- unlike the AFTER-the-value-list spelling
             // (`enum X <values> does role {...}`), this BEFORE-the-values
             // `does` is a genuine declarator trait, and rakudo's trait slot
-            // only ever accepts a role NAME there, never a literal. Falling
-            // through to `qualified_ident` below (unchanged) reads `role`
-            // as an ordinary name and reports "Unknown role: role" at
-            // composition time -- a different error text than rakudo's, but
-            // the same rejection, not a silent mis-composition (#8216).
+            // only ever accepts a role NAME there, never a literal (#8216).
             let (r, role_name) = qualified_ident(r)?;
             // A parameterized role (`does R[Int]`) keeps its argument list in
             // the recorded name, the same spelling class composition uses.

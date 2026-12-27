@@ -132,7 +132,7 @@ impl Interpreter {
     /// TODO: a JIT-compiled op reaches here with no op index, so its warning
     /// goes unnamed; the shim would have to pass the op index it was compiled
     /// from.
-    fn numeric_operand_var_name(&self, side: usize) -> Option<String> {
+    pub(super) fn numeric_operand_var_name(&self, side: usize) -> Option<String> {
         let (site_code, ip) = self.numeric_op_site;
         if site_code == 0 || site_code != self.current_code {
             return None;
@@ -182,6 +182,21 @@ impl Interpreter {
             return body(self);
         }
         self.at_operand_site(code, ip, body)
+    }
+
+    /// Whether an operand of the hyper operator at `ip` is a type object with
+    /// a name to warn about: `@a »+» $p`.
+    // Cost: O(1) for a chunk that names no operand; O(log n) otherwise, n =
+    // named ops in the chunk.
+    #[inline]
+    pub(super) fn hyper_names_operand(&self, code: &CompiledCode, ip: usize) -> bool {
+        !code.numeric_operand_names.is_empty()
+            && self
+                .stack
+                .iter()
+                .rev()
+                .zip(code.numeric_operand_names_at(ip).iter().rev())
+                .any(|(operand, name)| name.is_some() && operand.with_deref(is_type_object))
     }
 
     /// Run the element op `body` at `ip`, whose key is the operand `below` the

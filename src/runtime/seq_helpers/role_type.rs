@@ -132,6 +132,9 @@ impl Interpreter {
                         &rv.clone().deref_container(),
                     )
             }
+            // The argument asked for decides (`$expected.ACCEPTS($actual)` in
+            // rakudo), and `True` accepts anything.
+            (_, ValueView::Bool(true)) => true,
             _ => lhs == rhs,
         }
     }

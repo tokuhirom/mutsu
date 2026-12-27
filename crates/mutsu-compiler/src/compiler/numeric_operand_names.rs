@@ -323,6 +323,15 @@ impl Compiler {
         self.code.note_last_op_operand_names(names);
     }
 
+    /// [`Self::note_numeric_operands`] for the hyper operator that was emitted
+    /// last.
+    // Cost: as `interpolation_part_name`.
+    pub(super) fn note_hyper_operands(&mut self, left: &Expr, right: &Expr) {
+        if matches!(self.code.ops.last(), Some(OpCode::HyperOp { .. })) {
+            self.note_fused_operands(left, right);
+        }
+    }
+
     /// [`Self::note_coercion_receiver`] for the one argument of the `put` or
     /// `print` that is about to be emitted.
     // Cost: as `interpolation_part_name`.

@@ -109,22 +109,19 @@ fn cool_subst_mutate_row(
     args: &[Value],
     named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
-    if matches!(place.value().view(), ValueView::Str(_))
-        || (place.name().is_none() && place.receiver_cell().is_none())
-    {
+    if matches!(place.value().view(), ValueView::Str(_)) {
         return None;
     }
-    if place
-        .name()
-        .is_some_and(|name| interp.name_is_readonly_binding(name))
-    {
-        return Some(Err(
-            crate::runtime::methods_signature_errors::builtin_method_needs_mutable(
-                place.value(),
-                "subst-mutate",
-                args,
-            ),
-        ));
+    let writable = match place.name() {
+        // An array or a hash holds no string.
+        Some(name) => !name.starts_with(['@', '%', '&']) && !interp.name_is_readonly_binding(name),
+        None => place.receiver_cell().is_some(),
+    };
+    if !writable {
+        return Some(Err(crate::runtime::utils::parameter_rw_not_container(
+            "$value-to-subst-mutate",
+            place.value().descalarize(),
+        )));
     }
     let target = Value::str(place.value().to_string_value());
     let mut all = args.to_vec();

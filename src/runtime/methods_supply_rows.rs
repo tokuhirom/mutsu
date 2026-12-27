@@ -461,7 +461,7 @@ impl Interpreter {
         else {
             return None;
         };
-        if class_name != crate::sym!("Supply") {
+        if !crate::value::supply_class::is_supply_class(class_name) {
             return None;
         }
         if let Some(result) = crate::builtins::method_table::supply::listify(target, want_array) {
@@ -471,11 +471,19 @@ impl Interpreter {
         if !want_array && supply_lists_lazily(&attrs) {
             return Some(self.supply_lazy_values(target, false));
         }
+        if attrs.contains_key("proc_output") {
+            let items = self.supply_lazy_values(target, false).and_then(|list| match list.view() {
+                ValueView::LazyList(values) => self.force_lazy_list_vm(&values),
+                _ => Ok(vec![list.clone()]),
+            });
+            return Some(items.map(|items| {
+                crate::runtime::utils::itemize_real_array_elements(Value::real_array(items))
+            }));
+        }
         if !want_array && let Some(list) = supply_native_lazy_values(&attrs, false) {
             return Some(Ok(list));
         }
-        if !attrs.contains_key("proc_output")
-            && let Some(sid) = attrs.get("supply_id").and_then(Value::as_int)
+        if let Some(sid) = attrs.get("supply_id").and_then(Value::as_int)
             && let Some(rx) = crate::runtime::native_methods::take_supply_channel(sid as u64)
         {
             let mut items = Vec::new();
@@ -488,9 +496,8 @@ impl Interpreter {
         // .head(N)`, `.grep`, `.map`) has no channel or values of its own, and
         // the values of a `Supplier`'s supply are still to come: tap it
         // and collect what it emits until it is done.
-        if !attrs.contains_key("proc_output")
-            && (attrs.contains_key("parent_supply_id")
-                || crate::runtime::native_methods::supplier_id_from_attrs(&attrs).is_some())
+        if attrs.contains_key("parent_supply_id")
+            || crate::runtime::native_methods::supplier_id_from_attrs(&attrs).is_some()
         {
             return Some(self.supply_collect_values(target, true).map(|items| {
                 if want_array {
@@ -541,15 +548,7 @@ impl Interpreter {
         let emit_shim = Self::build_supply_collector_shim(collector_id, "emit");
         let done_shim = Self::build_supply_collector_shim(collector_id, "done");
         let quit_shim = Self::build_supply_collector_shim(collector_id, "quit");
-        if let Err(err) = self.call_method_with_values(
-            supply.clone(),
-            "tap",
-            vec![
-                emit_shim,
-                Value::pair("done".to_string(), done_shim),
-                Value::pair("quit".to_string(), quit_shim),
-            ],
-        ) {
+        if let Err(err) = self.tap_to_the_end(supply, emit_shim, done_shim, quit_shim) {
             crate::runtime::native_methods::unregister_supply_collector(collector_id);
             return Err(err);
         }
@@ -558,11 +557,58 @@ impl Interpreter {
 
 }
 
+impl Interpreter {
+    /// Tap `supply` with handlers of the runtime's own, which see its values
+    /// without the program awaiting anything else. A `Proc::Async` stream that
+    /// already runs is read from its channel: an ordinary tap made that late is
+    /// served when the program awaits the process.
+    // Cost: O(1) plus the synchronous part of the tap.
+    pub(crate) fn tap_to_the_end(
+        &mut self,
+        supply: &Value,
+        emit: Value,
+        done: Value,
+        quit: Value,
+    ) -> Result<(), RuntimeError> {
+        if let ValueView::Instance { attributes, .. } = supply.view()
+            && attributes.as_map().contains_key(crate::sym!("proc_output"))
+        {
+            let attrs = attributes.as_map();
+            let is_lines = attrs.get("is_lines").is_some_and(Value::truthy);
+            let stream = if is_lines { "parent_supply_id" } else { "supply_id" };
+            let line_chomp = attrs.get("line_chomp").is_none_or(Value::truthy);
+            if let Some(sid) = attrs.get(stream).and_then(Value::as_int)
+                && let Some(rx) = crate::runtime::native_methods::take_supply_channel(sid as u64)
+            {
+                crate::runtime::native_methods::ActLoop {
+                    done_cb: Some(done),
+                    quit_cb: Some(quit),
+                    is_lines,
+                    line_chomp,
+                    ..crate::runtime::native_methods::ActLoop::new(self.fork_for_callback(), emit)
+                }
+                .start(rx, None);
+                return Ok(());
+            }
+        }
+        self.call_method_with_values(
+            supply.clone(),
+            "tap",
+            vec![
+                emit,
+                Value::pair("done".to_string(), done),
+                Value::pair("quit".to_string(), quit),
+            ],
+        )
+        .map(drop)
+    }
+}
+
 /// Whether `.list` / `.Seq` of a supply with these attributes taps it
 /// and pulls lazily ([`crate::runtime::Interpreter::supply_lazy_values`]): an on-demand
 /// `supply { }` block, a supply derived from a live one
-/// (`Supply.interval(1).map(...)`) and a `Supplier`'s supply, whose values come
-/// after the list is made. A static supply (`Supply.from-list`) is
+/// (`Supply.interval(1).map(...)`), a `Supplier`'s supply, whose values come
+/// after the list is made, and an output stream of a `Proc::Async`. A static supply (`Supply.from-list`) is
 /// answered from its stored values by `listify` before this is asked.
 /// A supply backed directly by a native event channel (`supply_id`) is not
 /// tapped: its `.tap` does not report `done` for every source (the read
@@ -570,8 +616,8 @@ impl Interpreter {
 /// itself ([`supply_native_lazy_values`]).
 // Cost: O(1).
 pub(crate) fn supply_lists_lazily(attrs: &crate::value::AttrMap) -> bool {
-    !attrs.contains_key("proc_output")
-        && (attrs.contains_key("on_demand_callback")
+    attrs.contains_key("proc_output")
+        || (attrs.contains_key("on_demand_callback")
             || attrs.contains_key("parent_supply_id")
             || crate::runtime::native_methods::supplier_id_from_attrs(attrs).is_some())
 }
@@ -588,9 +634,6 @@ pub(crate) fn supply_native_lazy_values(
     attrs: &crate::value::AttrMap,
     seq: bool,
 ) -> Option<Value> {
-    if attrs.contains_key("proc_output") {
-        return None;
-    }
     let sid = attrs.get("supply_id").and_then(Value::as_int)?;
     // TODO: a competing-consumer stream (an `IO::Socket::Async` read
     // Supply) keeps the eager drain: pulled lazily, two listener taps that
