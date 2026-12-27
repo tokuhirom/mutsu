@@ -138,7 +138,15 @@ impl Interpreter {
         };
         self.dispatch.call_site_bare_args = bare_slurpy;
         self.dispatch.called_on_receiver += 1;
+        let natives = self.native_call_args(code, arg_sources_idx, 1);
+        let tells_natives = natives.is_some();
+        if tells_natives {
+            self.dispatch.call_arg_sources = natives;
+        }
         let result = self.vm_call_on_value_at(callable, call_args, None, site);
+        if tells_natives {
+            self.dispatch.call_arg_sources = None;
+        }
         self.dispatch.called_on_receiver -= 1;
         let result = result?;
         match modifier_idx.map(|idx| crate::vm::vm_value_helpers::const_str(code, idx)) {

@@ -10476,6 +10476,33 @@ impl ArgSourceNames {
         Self::with_natives(names, natives)
     }
 
+    /// Only which arguments are native values, `shift` positions further on
+    /// (an invocant passed first). `None` when none is.
+    // Cost: O(a), a = arguments.
+    pub fn natives_alone(&self, shift: u32) -> Option<Self> {
+        (!self.natives.is_empty()).then(|| {
+            Self::with_natives(
+                vec![None; self.names.len() + shift as usize],
+                self.natives
+                    .iter()
+                    .map(|&(at, ty)| (at + shift, ty))
+                    .collect(),
+            )
+        })
+    }
+
+    /// The inverse of [`Self::with_invocant`].
+    // Cost: O(a), a = arguments.
+    pub fn without_invocant(&self) -> Self {
+        Self::with_natives(
+            self.names.iter().skip(1).cloned().collect(),
+            self.natives
+                .iter()
+                .filter_map(|&(at, ty)| Some((at.checked_sub(1)?, ty)))
+                .collect(),
+        )
+    }
+
     /// The native type of the argument at `position`, if the call site knows
     /// it to be a native value.
     // Cost: O(n), n = native arguments of the call.
@@ -10484,6 +10511,12 @@ impl ArgSourceNames {
             .iter()
             .find(|(at, _)| *at as usize == position)
             .map(|&(_, native)| native)
+    }
+
+    /// Tell which arguments are native values.
+    // Cost: O(1).
+    pub fn tell_natives(&mut self, natives: NativeArgs) {
+        self.natives = natives;
     }
 
     // Cost: O(1).

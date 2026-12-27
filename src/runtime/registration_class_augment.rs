@@ -259,7 +259,7 @@ impl Interpreter {
                         crate::value::RoutinePrototype::new(site, method_cell.clone())));
                     let def = MethodDef {
                         value_prototype: prototype.clone(),
-                        syms: Default::default(),
+                        syms: super::method_def_syms::MethodDefSyms::of_method(&resolved_method_name),
                         lexical_package,
                         lexical_import_chain: lexical_import_chain.into(),
                         params: (effective_params.clone()).into(),
