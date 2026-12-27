@@ -332,9 +332,19 @@ impl Interpreter {
         if let (Some(list), None) = (values.next(), values.next()) {
             call_args[list] = args[list].descalarize().clone();
         }
-        call_args.push(Value::pair("into".to_string(), target));
-        self.builtin_classify(classify_name, &call_args)
-            .map(|r| with_set_mutability(r, result_mutable))
+        call_args.push(Value::pair("into".to_string(), target.clone()));
+        let filled = self.builtin_classify(classify_name, &call_args)?;
+        // The hash itself takes the entries: every holder of it sees them, and
+        // it is the answer.
+        if let (ValueView::Hash(old), ValueView::Hash(new)) = (target.view(), filled.view())
+            && !target.is_immutable_map()
+        {
+            if !crate::gc::Gc::ptr_eq(&old, &new) {
+                Self::hash_inplace_reassign_inheriting_meta(&old, &new);
+            }
+            return Ok(target.clone().deitemize_for_sigil_bind());
+        }
+        Ok(with_set_mutability(filled, result_mutable))
     }
 
     /// Dispatch "match": the `Any.match` row's handler and the cascade's arm.
