@@ -109,10 +109,14 @@ impl Interpreter {
                 else {
                     return false;
                 };
-                let l_args: Vec<Value> = l_args
+                let mut l_args: Vec<Value> = l_args
                     .iter()
                     .map(|arg| self.type_arg_value_from_name(arg))
                     .collect();
+                // The default type of a `Hash` is no argument of its role.
+                if l_base == "Hash" && base_name == crate::sym!("Associative") {
+                    l_args.truncate(2);
+                }
                 self.parametric_arg_subtypes(
                     &Value::package(Symbol::intern(&l_base)),
                     &Value::package(base_name),
@@ -178,9 +182,10 @@ impl Interpreter {
         };
         let (mut actual, expected) = (values(actual), values(expected));
         if base == "Associative" {
-            if expected.len() == 1 {
-                actual.truncate(1);
-            } else if actual.len() == 1 {
+            // A hash's default type is no argument of its role.
+            if expected.len() < actual.len() {
+                actual.truncate(expected.len());
+            } else if actual.len() < expected.len() {
                 actual.push(Value::package(crate::symbol::wk::any()));
             }
         }

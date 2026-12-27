@@ -225,13 +225,15 @@ impl Interpreter {
         pd: &crate::ast::ParamDef,
         is_pointy_block: bool,
     ) -> bool {
-        let constraint_raw = pd.type_constraint.as_deref().unwrap_or(
-            if is_pointy_block || pd.name.starts_with('@') || pd.name.starts_with('%') {
-                "Mu" // pointy blocks and array/hash sigils: implicit Mu
-            } else {
-                "Any" // scalar params ($x stored as "x"): implicit Any
-            },
-        );
+        // What an aggregate or a code parameter takes is a role a `Junction`
+        // does not do, whatever its element type is.
+        if pd.name.starts_with(['@', '%', '&']) {
+            return true;
+        }
+        let constraint_raw =
+            pd.type_constraint
+                .as_deref()
+                .unwrap_or(if is_pointy_block { "Mu" } else { "Any" });
         // For coercion types like `Bool(Mu)`, the nominal type is the
         // inner type (Mu) — autothreading is based on the nominal type.
         // `Junction:D` / `Mu:U` bind a Junction whole like the bare type.

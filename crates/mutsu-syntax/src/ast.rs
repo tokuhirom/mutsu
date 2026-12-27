@@ -4331,6 +4331,7 @@ pub(crate) mod element_writes;
 mod enter_state;
 pub mod first_tail;
 pub mod flip_flop;
+pub mod hash_type_arguments;
 pub mod immediate_call;
 pub mod inline_subset_term;
 pub mod keyed_hash;
@@ -5004,6 +5005,9 @@ pub struct PackageMarks {
     /// when the name is a trait instead (`is foo`) it is dispatched as written
     /// (#11349).
     pub parent_spellings: Vec<(String, String)>,
+    /// The representation a role's `is repr<...>` names, which its puns have.
+    #[serde(default)]
+    pub role_repr: Option<String>,
 }
 
 #[cfg(test)]

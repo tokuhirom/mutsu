@@ -1,13 +1,13 @@
 use super::*;
 use crate::value::ValueMap;
 
-/// Whether the type object `class` answers `push` itself, so that a push on
-/// it makes no Array.
+/// Whether the type object `class` answers `push` itself, or has none (`Mu`),
+/// so that a push on it makes no Array.
 // Cost: O(|class|).
 pub(super) fn has_own_append(class: &str) -> bool {
     matches!(
         class.split('[').next().unwrap_or(""),
-        "List" | "Seq" | "Slip" | "Range" | "Hash" | "Map" | "Buf" | "Blob"
+        "List" | "Seq" | "Slip" | "Range" | "Hash" | "Map" | "Buf" | "Blob" | "Mu"
     )
 }
 
@@ -81,7 +81,8 @@ impl Interpreter {
         // `push` raise their own errors instead (List is immutable,
         // Hash.push wants pairs, ...).
         let missing = elem.is_nil()
-            || matches!(elem.view(), ValueView::Package(p) if !has_own_append(p.as_str()));
+            || matches!(elem.view(), ValueView::Package(p) if !has_own_append(p.as_str()))
+                && !self.is_outside_any(&elem);
         if missing {
             // Store a fresh empty Array (or Hash, for the intermediate level
             // of a nested chain whose next subscript is associative) into the

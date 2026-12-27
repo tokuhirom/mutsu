@@ -18,6 +18,7 @@ use super::refused_variable::{
 use super::unreadable::unreadable_declaration;
 use super::{parse_char, proto_decl_scoped};
 use crate::ast::{Expr, Stmt};
+use crate::parser::fat_arrow::FatArrow;
 
 use super::super::sub::parse_type_constraint_expr;
 use super::super::sub_param::{check_invalid_type_smiley, parse_of_type_constraint_chain};
@@ -199,7 +200,7 @@ fn my_decl_hoisting<'a>(
     // that the caller can fall back to treating it as a bareword.
     {
         let after_ws = rest.trim_start();
-        if after_ws.starts_with("=>") && !after_ws.starts_with("==>") {
+        if after_ws.starts_with_fat_arrow() && !after_ws.starts_with("==>") {
             return Err(PError::expected("my/our/state declaration"));
         }
     }
@@ -211,6 +212,8 @@ fn my_decl_hoisting<'a>(
     } else {
         ws1(rest)?
     };
+
+    super::super::sub_param::refuse_unknown_pseudo_type(rest)?;
 
     // my enum Foo <...>
     // my Array enum Foo <...>  (typed enum — base type is accepted but currently ignored)
@@ -551,7 +554,8 @@ fn my_decl_hoisting<'a>(
     };
 
     // Optional shaped-array declaration suffix: my @arr[2;2];
-    let (rest, shape_dims) = if is_array && rest.starts_with('[') {
+    // `my @a [=] 5` assigns.
+    let (rest, shape_dims) = if is_array && rest.starts_with('[') && !rest.starts_with("[=]") {
         let (rest, dims) = super::shape_suffix::array_shape(rest)?;
         (ws(rest)?.0, dims)
     } else {

@@ -4,6 +4,7 @@ mod attribute_identity;
 pub(crate) mod builtin_method_wrap;
 pub(crate) mod method_wrap_reach;
 mod class_methods_loader;
+pub(crate) mod mutable_candidates;
 mod container_store;
 pub(crate) mod deprecation;
 pub(crate) mod did_you_mean;

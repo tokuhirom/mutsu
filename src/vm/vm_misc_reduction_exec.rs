@@ -115,7 +115,7 @@ impl Interpreter {
         // An operator that folds from the right, or all its operands at once,
         // needs them all.
         let streams = if unread {
-            !reverse && !matches!(base_op, "**" | "," | "=>")
+            !reverse && !matches!(base_op, "**" | "," | "=>" | "⇒")
         } else {
             input_is_lazy
         };
@@ -488,7 +488,7 @@ impl Interpreter {
             .map(|c| self.reduction_callable_arity(c))
             .unwrap_or(2);
         let step = arity.saturating_sub(1).max(1);
-        let assoc = if base_op == "=>" {
+        let assoc = if matches!(base_op, "=>" | "⇒") {
             ReductionAssoc::Right
         } else if runtime::is_chain_comparison_op(base_op) {
             ReductionAssoc::Chain

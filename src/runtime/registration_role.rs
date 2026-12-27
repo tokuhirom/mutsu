@@ -441,6 +441,7 @@ impl Interpreter {
             // made transitively-composed methods like `add_route` look like a
             // cross-role X::Role::Composition::Conflict).
             is_stub_role: is_stub_body,
+            repr: None,
             is_hidden: false,
             captured_env: None,
             wildcard_handles: Vec::new(),

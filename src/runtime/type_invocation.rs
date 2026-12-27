@@ -331,8 +331,9 @@ impl Interpreter {
             "UInt" => "Int",
             base => base,
         };
-        let (method, coerced) = if self.type_matches_value(base, &coercee) {
-            (base.to_string(), coercee.clone())
+        let own_kind = self.type_matches_value(base, &coercee);
+        let (method, coerced) = if own_kind && base.contains('[') {
+            ("new".to_string(), coercee.clone())
         } else if base.contains('[') {
             // A parameterized refinee (`subset Names of Array[Name]`)
             // has no method of its own name to call: it coerces as

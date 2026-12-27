@@ -3,6 +3,7 @@ use super::super::helpers::{split_angle_words, ws};
 use super::super::parse_result::{PError, PResult, merge_expected_messages, parse_char};
 use super::super::primary::misc::block_or_hash_expr;
 use super::super::primary::misc::reduction_call_style_expr;
+use crate::parser::fat_arrow::FatArrow;
 
 use crate::ast::{CallArg, Expr};
 
@@ -457,7 +458,7 @@ fn parse_single_call_arg_mode(input: &str, listop: bool) -> PResult<'_, CallArg>
         // `:name` as a named argument strands the following fat arrow in a
         // statement-level/listop call (e.g. Test::Time's throws-like call).
         if let Ok((r, name)) = ident(r)
-            && !r.trim_start().starts_with("=>")
+            && !r.trim_start().starts_with_fat_arrow()
         {
             // Check for statement modifier keywords - don't parse as named arg
             if matches!(
@@ -705,7 +706,7 @@ fn parse_single_call_arg_mode(input: &str, listop: bool) -> PResult<'_, CallArg>
     // Check: identifier followed by =>
     if let Ok((r, name)) = ident(input) {
         let (r2, _) = ws(r)?;
-        if let Some(stripped) = r2.strip_prefix("=>") {
+        if let Some(stripped) = r2.after_fat_arrow() {
             let (r2, _) = ws(stripped)?;
             let (r2, val) = expression(r2).map_err(|err| PError {
                 messages: merge_expected_messages(
@@ -781,7 +782,7 @@ fn parse_single_call_arg_mode(input: &str, listop: bool) -> PResult<'_, CallArg>
                 .is_some_and(|(expr_rest, _)| expr_rest.len() < rest.len());
         if assign_is_arg_boundary
             && !expr_consumes_more
-            && (!rest_ws.starts_with("=>") || rest_ws.starts_with("==>"))
+            && (!rest_ws.starts_with_fat_arrow() || rest_ws.starts_with("==>"))
         {
             let assign_expr = keep_written_parens(input, assign_expr);
             return Ok((

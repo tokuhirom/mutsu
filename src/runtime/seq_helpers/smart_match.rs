@@ -4,6 +4,7 @@ use crate::symbol::Symbol;
 use crate::builtins::method_table::native_array_result::is_native_array;
 use crate::value::ValueMap;
 use crate::value::ValueView;
+use crate::vm::vm_match_operands::MatchRead;
 use super::match_aside::regex_is_part_of_match;
 use crate::value::signature::{extract_sig_info, signature_smartmatch_with};
 
@@ -619,6 +620,13 @@ impl Interpreter {
             let inner = (*inner).clone();
             return self.smart_match_inner(left, &inner, err);
         }
+        match crate::vm::vm_match_operands::read_match_operands(left, right) {
+            Some(MatchRead::Answer(answer)) => return answer,
+            Some(MatchRead::Operands(left, right)) => {
+                return self.smart_match_inner(&left, &right, err);
+            }
+            None => {}
+        }
         match (left.view(), right.view()) {
             // Whatever on RHS always matches (ACCEPTS returns True for any value)
             (_, ValueView::Whatever) => true,
@@ -685,6 +693,15 @@ impl Interpreter {
             // a key (`'a' ~~ $h`).
             _ if let Some((left, right)) = storage_operands(left, right) => {
                 self.smart_match_inner(&left, &right, err)
+            }
+            _ if right.is_range() && crate::vm::vm_range_accepts::is_placed_by_cmp(left, right) => {
+                match self.range_accepts_by_cmp(left, right) {
+                    Ok(inside) => inside,
+                    Err(e) => {
+                        err.get_or_insert(e);
+                        false
+                    }
+                }
             }
             // An instance of a user subclass of a built-in type with a native
             // payload (`class Q is Range`, `class I is Int`) accepts through the
@@ -1068,22 +1085,23 @@ impl Interpreter {
                 }
                 self.regex_single_match(left, right, true)
             }
+            // Each value matches as it does on its own (`4 but "x" ~~ 3|4`).
             (_, ValueView::Junction { kind, values }) => match kind {
                 crate::value::JunctionKind::Any => {
-                    values.iter().any(|v| self.smart_match_into(left, v, err))
+                    values.iter().any(|v| self.vm_smart_match_into(left, v, err))
                 }
                 crate::value::JunctionKind::All => {
-                    values.iter().all(|v| self.smart_match_into(left, v, err))
+                    values.iter().all(|v| self.vm_smart_match_into(left, v, err))
                 }
                 crate::value::JunctionKind::One => {
                     values
                         .iter()
-                        .filter(|v| self.smart_match_into(left, v, err))
+                        .filter(|v| self.vm_smart_match_into(left, v, err))
                         .count()
                         == 1
                 }
                 crate::value::JunctionKind::None => {
-                    values.iter().all(|v| !self.smart_match_into(left, v, err))
+                    values.iter().all(|v| !self.vm_smart_match_into(left, v, err))
                 }
             },
             // Pair ~~ Pair compares the keys and smartmatches the values. A
@@ -1334,6 +1352,18 @@ impl Interpreter {
                     }
                 }
                 false
+            }
+            // An unread Seq looks its elements up, once they are there.
+            (ValueView::Seq(body), ValueView::Hash(_)) if body.needs_touch() => {
+                let body = Arc::clone(&body);
+                match self.reify_seq_body(&body) {
+                    Ok(_) if !body.needs_touch() => self.smart_match_inner(left, right, err),
+                    Ok(_) => false,
+                    Err(e) => {
+                        err.get_or_insert(e);
+                        false
+                    }
+                }
             }
             // Scalar ~~ Hash: check key existence
             (_, ValueView::Hash(map)) => {
@@ -1719,8 +1749,6 @@ impl Interpreter {
             // `when $seen-connector` over type-object topics.
             (ValueView::Package(_), ValueView::Bool(b)) => b,
             // When LHS is a type object (Package), only match same type or type hierarchy
-            // `cmp` orders a type object too: it is inside `-Inf .. Inf`.
-            (ValueView::Package(_), _) if right.is_range() => Self::value_in_range(left, right),
             (ValueView::Package(_), _) => false,
             // When RHS is NaN, check if LHS is also NaN
             (_, ValueView::Num(b)) if b.is_nan() => Self::value_is_nan(left),
@@ -1910,7 +1938,12 @@ impl Interpreter {
                         };
                         self.smart_match_inner(&n, &right, err)
                     }
-                    _ => false,
+                    // A Failure it answers is handled by the match.
+                    Ok(n) => {
+                        n.mark_failure_handled();
+                        false
+                    }
+                    Err(_) => false,
                 }
             }
             // Two members of one enum match when they are the same member.
