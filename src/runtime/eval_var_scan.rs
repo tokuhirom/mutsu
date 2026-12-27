@@ -69,6 +69,7 @@ pub(super) fn first_undeclared_var(
         forward: None,
         bind_mode: false,
         outer_bind: None,
+        in_signature_bind: false,
         found: None,
         line: 0,
     };
@@ -96,6 +97,7 @@ pub(super) fn first_outer_bind(interp: &Interpreter, stmts: &[Stmt]) -> Option<S
         forward: None,
         bind_mode: true,
         outer_bind: None,
+        in_signature_bind: false,
         found: None,
         line: 0,
     };
@@ -187,6 +189,8 @@ struct UndeclaredVars<'a> {
     /// snippet declares, is recorded in `outer_bind`.
     bind_mode: bool,
     outer_bind: Option<String>,
+    /// Inside the statements a `:(...) := ...` expands to.
+    in_signature_bind: bool,
     /// The statement being visited is a statement of a statement list (not
     /// one embedded in an expression): its assignment target is judged.
     judged_stmt: bool,
@@ -609,6 +613,15 @@ impl<'ast> Visit<'ast> for UndeclaredVars<'_> {
                 self.spellings.note_enum(variants);
                 walk_stmt(self, stmt);
             }
+            // `:($x) := \(4)` binds what the signature bound, also to a
+            // variable around the `EVAL`: no `:=` as a program writes it.
+            crate::ast::sequence!(stmts)
+                if self.bind_mode && crate::ast::signature_bind::is_expansion(stmts) =>
+            {
+                let outer = std::mem::replace(&mut self.in_signature_bind, true);
+                walk_stmts(self, stmts);
+                self.in_signature_bind = outer;
+            }
             // Only uses after it see the new name (`$foo ~ my $foo` is
             // undeclared); its own initializer already does (`my $x = $x`).
             Stmt::VarDecl { name, .. } => {
@@ -623,7 +636,10 @@ impl<'ast> Visit<'ast> for UndeclaredVars<'_> {
                 target_is_sigilless,
                 ..
             } => {
-                if self.bind_mode && matches!(op, crate::ast::AssignOp::Bind) {
+                if self.bind_mode
+                    && !self.in_signature_bind
+                    && matches!(op, crate::ast::AssignOp::Bind)
+                {
                     self.note_outer_bind(name, *target_is_sigilless);
                 }
                 if *target_is_sigilless && matches!(op, crate::ast::AssignOp::Bind) {

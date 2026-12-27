@@ -67,8 +67,9 @@ pub fn install() {
 }
 
 /// [`crate::parse_hooks::ParseHooks::signature_params`]: the parameters of the
-/// `Signature` object.
-// Cost: O(p), p = signature parameters.
+/// `Signature` object, each followed by those of its sub-signature
+/// (`[$a, $b]`), which bind variables of the same scope.
+// Cost: O(p), p = signature parameters, nested ones included.
 fn signature_params(source: SignatureSource<'_>) -> Option<Vec<SignatureParam>> {
     let built;
     let literal = match source {
@@ -83,60 +84,48 @@ fn signature_params(source: SignatureSource<'_>) -> Option<Vec<SignatureParam>> 
         }
         SignatureSource::Host(host) => host.value(),
     };
+    let mut found = Vec::new();
+    collect_params(literal, &mut found).then_some(found)
+}
+
+/// Append the parameters of the `Signature` object `signature`; `false` when it
+/// is none.
+// Cost: O(p), p = its parameters, nested ones included; recursion as deep as
+// the sub-signatures nest.
+fn collect_params(signature: &Value, found: &mut Vec<SignatureParam>) -> bool {
     let ValueView::Instance {
         class_name,
         attributes,
         ..
-    } = literal.view()
+    } = signature.view()
     else {
-        return None;
+        return false;
     };
     if class_name != crate::sym!("Signature") {
-        return None;
+        return false;
     }
     let attributes = attributes.as_map();
-    let params = attributes.get("params")?;
-    let ValueView::Array(params, ..) = params.view() else {
-        return None;
+    let Some(ValueView::Array(params, ..)) = attributes.get("params").map(Value::view) else {
+        return false;
     };
-    Some(
-        params
-            .iter()
-            .map(|param| match param.view() {
-                ValueView::Instance { attributes, .. } => {
-                    let attrs = attributes.as_map();
-                    let sigiled_name = match attrs.get("name").map(Value::view) {
-                        Some(ValueView::Str(name)) => name.to_string(),
-                        _ => String::new(),
-                    };
-                    let is_named = matches!(
-                        attrs.get("named").map(Value::view),
-                        Some(ValueView::Bool(true))
-                    );
-                    let named_keys = match attrs.get("named_names").map(Value::view) {
-                        Some(ValueView::Array(names, ..)) => names
-                            .iter()
-                            .filter_map(|value| match value.view() {
-                                ValueView::Str(name) => Some(name.to_string()),
-                                _ => None,
-                            })
-                            .collect(),
-                        _ => Vec::new(),
-                    };
-                    SignatureParam {
-                        sigiled_name,
-                        is_named,
-                        named_keys,
-                    }
-                }
-                _ => SignatureParam {
-                    sigiled_name: String::new(),
-                    is_named: false,
-                    named_keys: Vec::new(),
-                },
-            })
-            .collect(),
-    )
+    for param in params.iter() {
+        let ValueView::Instance { attributes, .. } = param.view() else {
+            found.push(SignatureParam {
+                sigiled_name: String::new(),
+            });
+            continue;
+        };
+        let attrs = attributes.as_map();
+        let sigiled_name = match attrs.get("name").map(Value::view) {
+            Some(ValueView::Str(name)) => name.to_string(),
+            _ => String::new(),
+        };
+        found.push(SignatureParam { sigiled_name });
+        if let Some(nested) = attrs.get("sub_signature") {
+            collect_params(nested, found);
+        }
+    }
+    true
 }
 
 #[cfg(test)]
