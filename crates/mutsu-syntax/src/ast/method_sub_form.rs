@@ -173,6 +173,9 @@ struct Lower {
 }
 
 impl VisitMut for Lower {
+    // The shared walk does the recursion. The members of a type body go through
+    // here one by one only because a method among them stays a method.
+    // ast-walkers: allow -- a visitor hook that hands itself a type's members
     fn visit_stmt_mut(&mut self, stmt: &mut Stmt) {
         let own_body = match stmt {
             Stmt::ClassDecl { body, .. }
