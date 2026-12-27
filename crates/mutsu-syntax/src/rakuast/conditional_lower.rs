@@ -455,7 +455,7 @@ pub fn lower_sigilless(
     is_value_term: &dyn Fn(&str) -> bool,
 ) -> Result<Stmt, ParseFailure> {
     use crate::ast::parsed::SigillessForm;
-    Ok(match d.form {
+    let mut declaration = match d.form {
         SigillessForm::CallAssign => crate::ast::sigilless_decl::call_assign_expansion(
             d.name,
             d.expr,
@@ -473,5 +473,14 @@ pub fn lower_sigilless(
                 is_value_term,
             )
         }
-    })
+    };
+    // The one declaration, in the group that makes it a term.
+    let decl = match &mut declaration {
+        Stmt::TermDeclGroup(stmts) | Stmt::BindGroup(stmts) => stmts.first_mut(),
+        single => Some(single),
+    };
+    if let Some(Stmt::VarDecl { marks, .. }) = decl {
+        marks.declared_at = d.declared_at;
+    }
+    Ok(declaration)
 }

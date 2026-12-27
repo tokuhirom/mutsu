@@ -2,7 +2,7 @@ use super::super::super::expr::expression;
 use super::super::super::helpers::{skip_balanced_parens, ws, ws1};
 use super::super::super::parse_result::{PError, PResult, parse_char, take_while1};
 use super::super::keyword;
-use super::enum_decl_traits::{parse_enum_trait_clauses, skip_trailing_enum_does_clause};
+use super::enum_decl_traits::parse_enum_trait_clauses;
 use super::take_while_opt;
 use crate::ast::parsed::{ParsedExpr, WordItem};
 use crate::ast::{EnumVariantForm, Expr, Stmt};
@@ -617,11 +617,8 @@ pub(super) fn parse_enum_decl_body_with_type(
     };
 
     let (rest, _) = ws(rest)?;
-    // A `does` clause AFTER the value list (#8216) is consumed and discarded,
-    // not composed -- see `skip_trailing_enum_does_clause` for why that
-    // (rather than genuinely composing it, as the BEFORE-the-value-list loop
-    // above does) is what actually matches rakudo here.
-    let (rest, ()) = skip_trailing_enum_does_clause(rest)?;
+    // A `does` behind the value list (`enum E <a b> does R`) is the operator,
+    // applied to the enum's type object, and is left to the expression.
     // See parse_anon_enum_body: leave the trailing `;` for the statement layer
     // so `enum` in expression context does not swallow the next statement.
     register_enum_values(&variants);

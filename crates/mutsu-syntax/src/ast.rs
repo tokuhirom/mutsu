@@ -4870,6 +4870,14 @@ impl AnonSubTraits {
         self.0.as_deref().and_then(|extras| extras.doc.get())
     }
 
+    /// The documentation slot of this sub, which stays empty without one.
+    pub fn doc_slot(&self) -> crate::decl_doc::DocSlot {
+        self.0
+            .as_deref()
+            .map(|extras| extras.doc.clone())
+            .unwrap_or_default()
+    }
+
     /// Give this sub a documentation slot for the parser to fill.
     pub fn set_doc_slot(&mut self, slot: crate::decl_doc::DocSlot) {
         self.0.get_or_insert_with(Box::default).doc = slot;
