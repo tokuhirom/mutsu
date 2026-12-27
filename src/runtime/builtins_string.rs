@@ -15,10 +15,11 @@ impl Interpreter {
     pub(crate) fn handle_split_method(
         &mut self,
         target: Value,
-        args: Vec<Value>,
+        mut args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
         use crate::builtins::split::parse_split_limit;
 
+        self.read_split_adverbs(&mut args)?;
         let (positional, mut opts) = SplitOpts::from_args(&args);
         if positional.is_empty() {
             return Err(RuntimeError::new("Must specify a pattern for split"));
@@ -47,10 +48,11 @@ impl Interpreter {
     /// Handle split() function with full support for regex splitters.
     pub(crate) fn handle_split_function(
         &mut self,
-        args: Vec<Value>,
+        mut args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
         use crate::builtins::split::parse_split_limit;
 
+        self.read_split_adverbs(&mut args)?;
         let (positional, mut opts) = SplitOpts::from_args(&args);
         if positional.len() < 2 {
             return Err(RuntimeError::new(
@@ -80,6 +82,40 @@ impl Interpreter {
         let mut sink = SplitSink::new(&opts, &base);
         crate::runtime::runtime_init::surface_regex_error(self.split_with_splitter(&base, &splitter, &opts, &mut sink))?;
         Ok(Value::seq_bare_values(sink.finish()))
+    }
+
+    /// Replaces each adverb that holds an object or a type with what its `Bool`
+    /// answers, which `:v`, `:k`, `:kv` and `:p` read as a number: `"0"` is False,
+    /// `Nil` is False with a warning and any other text throws.
+    // Cost: O(a), a = arguments, plus the `Bool` calls.
+    fn read_split_adverbs(&mut self, args: &mut [Value]) -> Result<(), RuntimeError> {
+        for arg in args {
+            let read = match arg.view() {
+                ValueView::Pair(key, value)
+                    if matches!(key.as_str(), "v" | "k" | "kv" | "p" | "skip-empty")
+                        && matches!(
+                            value.view(),
+                            ValueView::Instance { .. } | ValueView::Package(_)
+                        ) =>
+                {
+                    Some((key.clone(), value.clone()))
+                }
+                _ => None,
+            };
+            let Some((key, value)) = read else {
+                continue;
+            };
+            let answer = self.call_method_with_values(value, "Bool", Vec::new())?;
+            let on = if key == "skip-empty" {
+                answer
+            } else {
+                let number = self.call_method_with_values(answer, "Numeric", Vec::new())?;
+                Self::unhandled_failure_error(&number)?;
+                number
+            };
+            *arg = Value::pair(key, Value::truth(on.truthy()));
+        }
+        Ok(())
     }
 
     /// [`SplitOpts::uncut`] for a `splitter` that is a single string.

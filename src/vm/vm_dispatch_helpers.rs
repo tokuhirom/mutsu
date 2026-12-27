@@ -470,6 +470,9 @@ impl Interpreter {
         // `Num`. A non-`Real` object with a user `Numeric` method is NOT part
         // of this rule: it is numified by `.Numeric` and leaves the other
         // operand alone (`F.new + 1/4` is an exact `Rat` in rakudo too).
+        if let Some(pair) = self.pair_of_own_bridges(&left, &right)? {
+            return Ok(pair);
+        }
         let left_real = self.is_real_role_object(&left);
         let right_real = self.is_real_role_object(&right);
         let bridge_pair = left_real || right_real;
@@ -490,6 +493,50 @@ impl Interpreter {
                 bridge_builtin_numeric(r)
             },
         ))
+    }
+
+    /// The operands of `left OP right` when one is an object of a subclass of
+    /// `Int`, `Num` or a rational with a `Bridge` of its own. Two numbers of
+    /// one kind have a candidate that reads them as they are; any other two
+    /// take the `(Real, Real)` one, which calls `Bridge` on both.
+    // Cost: O(m), m = the MRO of an operand's class, plus the `Bridge` calls;
+    // O(1) without an object.
+    fn pair_of_own_bridges(
+        &mut self,
+        left: &Value,
+        right: &Value,
+    ) -> Result<Option<(Value, Value)>, RuntimeError> {
+        if !self.has_own_bridge(left) && !self.has_own_bridge(right) {
+            return Ok(None);
+        }
+        match (real_kind(left), real_kind(right)) {
+            (Some(left), Some(right)) if !left.shares_a_candidate(right) => {}
+            _ => return Ok(None),
+        }
+        Ok(Some((self.bridged(left)?, self.bridged(right)?)))
+    }
+
+    /// Whether `value` is an object of a numeric subclass that overrides
+    /// `Bridge`.
+    // Cost: O(m), m = the MRO of its class; O(1) for anything but an object.
+    fn has_own_bridge(&mut self, value: &Value) -> bool {
+        let ValueView::Instance { class_name, .. } = value.view() else {
+            return false;
+        };
+        crate::builtins::native_base::numeric_subclass_payload(value).is_some()
+            && self.has_user_method(class_name.as_str(), "Bridge")
+    }
+
+    // Cost: that of the `Bridge` method; O(1) for a built-in number.
+    fn bridged(&mut self, value: &Value) -> Result<Value, RuntimeError> {
+        if !self.has_own_bridge(value) {
+            let number = self.coerce_numeric_bridge_value(value.clone())?;
+            return Ok(bridge_builtin_numeric(number));
+        }
+        let caller_code = self.current_code;
+        let result = self.try_compiled_method_or_interpret(value.clone(), "Bridge", vec![]);
+        self.reconcile_caller_after_internal_dispatch(caller_code);
+        result
     }
 
     /// Ordering operators also accept a concrete object's user-defined `Real`
@@ -1737,6 +1784,36 @@ pub(super) fn value_needs_numeric_bridge(value: &Value) -> bool {
         value.view(),
         ValueView::Instance { .. } | ValueView::ContainerRef(_) | ValueView::Package(_)
     )
+}
+
+/// The kinds of number the built-in infix candidates tell apart.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RealKind {
+    Int,
+    Rational,
+    Num,
+}
+
+impl RealKind {
+    /// Whether a candidate more specific than `(Real, Real)` takes the two.
+    // Cost: O(1).
+    fn shares_a_candidate(self, other: Self) -> bool {
+        self == other || (self != Self::Num && other != Self::Num)
+    }
+}
+
+/// The kind of a number or of an object of a numeric subclass.
+// Cost: O(1).
+fn real_kind(value: &Value) -> Option<RealKind> {
+    let payload = crate::builtins::native_base::numeric_subclass_payload(value);
+    match payload.as_ref().unwrap_or(value).view() {
+        ValueView::Int(_) | ValueView::BigInt(_) | ValueView::Bool(_) => Some(RealKind::Int),
+        ValueView::Rat(..) | ValueView::FatRat(..) | ValueView::BigRat(..) => {
+            Some(RealKind::Rational)
+        }
+        ValueView::Num(_) => Some(RealKind::Num),
+        _ => None,
+    }
 }
 
 /// Whether `value` is of a kind that arithmetic refuses: no list, text or
