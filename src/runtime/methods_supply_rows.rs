@@ -167,6 +167,7 @@ impl SupplyOp {
             SupplyOp::Tap
                 | SupplyOp::Act
                 | SupplyOp::OnClose
+                | SupplyOp::Promise
                 | SupplyOp::Map
                 | SupplyOp::Grep
                 | SupplyOp::Do
@@ -471,7 +472,7 @@ impl Interpreter {
         if !want_array && supply_lists_lazily(&attrs) {
             return Some(self.supply_lazy_values(target, false));
         }
-        if attrs.contains_key("proc_output") {
+        if attrs.contains_key("proc_output") || attrs.contains_key(Self::LIVE_RECIPE_KEY) {
             let items = self.supply_lazy_values(target, false).and_then(|list| match list.view() {
                 ValueView::LazyList(values) => self.force_lazy_list_vm(&values),
                 _ => Ok(vec![list.clone()]),

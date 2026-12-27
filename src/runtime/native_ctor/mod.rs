@@ -90,6 +90,7 @@ static CTORS: &[(&str, CtorFn, bool, bool)] = &[
     ("Hash", Interpreter::ctor_hash, false, false),
     ("HyperWhatever", Interpreter::ctor_none, false, false),
     ("IO::CatHandle", Interpreter::ctor_io_cathandle, true, false),
+    ("IO::Socket::Async", Interpreter::ctor_io_socket_async, false, false),
     ("IO::Socket::INET", Interpreter::ctor_io_socket_inet, false, false),
     ("Instant", Interpreter::ctor_none, false, false),
     ("Int", Interpreter::ctor_int, false, true),
