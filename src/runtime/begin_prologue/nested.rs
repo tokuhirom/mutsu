@@ -526,7 +526,8 @@ impl Walker<'_> {
             // One in the body of a role of the unit's top level runs when the
             // prologue declares the role, ahead of a later lifted one, so it
             // keeps none behind it (#21005).
-            self.lifted.halted |= !self.directly_in_unit_role();
+            // One that only makes a routine does nothing a later one could see.
+            self.lifted.halted |= !self.directly_in_unit_role() && !Self::makes_routine_only(body);
             return false;
         }
         // A blockless `BEGIN my %h = ...` declares into the enclosing scope,
@@ -626,6 +627,22 @@ impl Walker<'_> {
             });
         }
         true
+    }
+
+    /// Whether running `body` only makes the code object of one routine
+    /// literal (`BEGIN method () { ... }`).
+    // Cost: O(n), n = the statements of `body`.
+    fn makes_routine_only(body: &[Stmt]) -> bool {
+        let mut runs = body.iter().filter(|stmt| !matches!(stmt, Stmt::SetLine(..)));
+        matches!(
+            (runs.next(), runs.next()),
+            (
+                Some(Stmt::Expr(
+                    Expr::AnonSub { .. } | Expr::AnonSubParams { .. } | Expr::Lambda { .. }
+                )),
+                None
+            )
+        )
     }
 
     /// Whether `body`, a blockless `BEGIN`'s, is one declaration of a

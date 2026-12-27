@@ -170,6 +170,7 @@ impl Walker<'_> {
                 let lifted = self.lift(body, slot.as_deref(), &PhaserKind::Begin);
                 self.begin_scope = 0;
                 if lifted {
+                    self.keep_routine_store(body);
                     self.edit_lifted(index, slot);
                 }
             }

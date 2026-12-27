@@ -351,9 +351,7 @@ pub fn count_whatever(expr: &Expr) -> usize {
         } if is_endless_repetition(op, right) => count_whatever(left),
         Expr::Binary { left, right, .. }
         | Expr::HyperOp { left, right, .. }
-        | Expr::HyperFuncOp { left, right, .. } => {
-            count_whatever(left) + count_whatever(right)
-        }
+        | Expr::HyperFuncOp { left, right, .. } => count_whatever(left) + count_whatever(right),
         Expr::Unary { expr, .. } | Expr::PostfixOp { expr, .. } => count_whatever(expr),
         Expr::MethodCall { target, .. }
         | Expr::DynamicMethodCall { target, .. }

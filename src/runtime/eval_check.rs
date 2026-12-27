@@ -410,6 +410,12 @@ impl Interpreter {
             if arg.is_empty() || crate::qualified::is_type_capture(arg) || captures.contains(arg) {
                 continue;
             }
+            // A value of the setting (`R[True]`, `R[Less]`).
+            if matches!(arg, "True" | "False" | "Inf" | "NaN" | "Empty")
+                || crate::builtin_enum_consts::is_variant(arg)
+            {
+                continue;
+            }
             // Only consider a bare uppercase type identifier.
             if !arg.starts_with(|c: char| c.is_ascii_uppercase())
                 || !arg

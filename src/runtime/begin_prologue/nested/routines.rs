@@ -565,6 +565,35 @@ impl Walker<'_> {
         Some((tail.clone(), if runs { ahead.to_vec() } else { Vec::new() }))
     }
 
+    /// After the statement `BEGIN $c = &f` was lifted: each entry of the scope
+    /// starts with `$c` holding that entry's own `&f`, which sees the run-time
+    /// lexicals, in place of the lifted copy. A later `BEGIN` that names `$c`
+    /// decides again.
+    // Cost: O(n + f * r + e), n = size of `body`, f = frames, r = routines of
+    // each, e = entry statements of the scope.
+    pub(super) fn keep_routine_store(&mut self, body: &[Stmt]) {
+        let scan = Scan::of(body);
+        let named = scan.free();
+        self.current_frame().entry.retain(|stmt| {
+            !matches!(stmt, Stmt::Assign { name, .. }
+                if named.iter().any(|sym| sym.as_str() == name.as_str()))
+        });
+        let mut stores = body.iter().filter(|stmt| !matches!(stmt, Stmt::SetLine(..)));
+        let (Some(store @ Stmt::Assign { name, expr, op: crate::ast::AssignOp::Assign, .. }), None) =
+            (stores.next(), stores.next())
+        else {
+            return;
+        };
+        let here = self.frames.len() - 1;
+        if self.find_binding(name, None).is_some_and(|(frame, _)| frame == here)
+            && self
+                .scope_routine_tail(&[Stmt::Expr(expr.clone())])
+                .is_some()
+        {
+            self.current_frame().entry.push(store.clone());
+        }
+    }
+
     /// The innermost routine called `name`, among the scopes `scope` sees.
     fn find_routine(&self, name: &str, scope: Option<Scope>) -> Option<(usize, usize)> {
         let frames = scope.map_or(self.frames.len(), |s| s.frame + 1);

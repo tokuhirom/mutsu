@@ -18,7 +18,7 @@ subtest 'a method made by BEGIN reaches the attributes when it is called' => {
 }
 
 subtest 'a routine taken by BEGIN closes over the block that runs' => {
-    plan 2;
+    plan 3;
     {
         my $e = 0;
         sub f() { ++$e }
@@ -33,6 +33,14 @@ subtest 'a routine taken by BEGIN closes over the block that runs' => {
         my &s = BEGIN { c(); &c };
         $x = 7;
         is s(), 7, 'the routine itself';
+    }
+    {
+        my $e = 0;
+        sub g() { ++$e }
+        my $c;
+        BEGIN $c = &g;
+        BEGIN $c = 3;
+        is $c, 3, 'a later BEGIN decides';
     }
 }
 

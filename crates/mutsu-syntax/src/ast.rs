@@ -4320,6 +4320,7 @@ pub mod default_trait;
 pub mod does_target;
 pub mod dotty_assign;
 pub(crate) mod element_writes;
+mod enter_state;
 pub mod first_tail;
 pub mod flip_flop;
 pub mod immediate_call;
