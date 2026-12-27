@@ -67,6 +67,8 @@ pub(crate) static STREAMS: &[LazyStream] = streams![
     "Any"."kv" => kv,
     "Any"."keys" => keys,
     "Any"."pairup" => pairup,
+    "Any"."Supply" => supply,
+    "List"."Supply" => supply,
 ];
 
 /// The owners `target`'s streams are looked up on, if it is a receiver a
@@ -184,6 +186,14 @@ fn kv(_: &mut Interpreter, target: &Value, args: &[Value]) -> Option<Value> {
 // Cost: O(1).
 fn pairup(_: &mut Interpreter, target: &Value, args: &[Value]) -> Option<Value> {
     (args.is_empty() && target.is_range()).then(|| Interpreter::pairup_stage(target))
+}
+
+/// `.Supply`: its tap reads the receiver. An endless range keeps its eager
+/// row, which cuts it.
+// Cost: O(1).
+fn supply(_: &mut Interpreter, target: &Value, args: &[Value]) -> Option<Value> {
+    (args.is_empty() && !target.is_range())
+        .then(|| Interpreter::make_elements_supply(target.clone()))
 }
 
 // Cost: O(1).

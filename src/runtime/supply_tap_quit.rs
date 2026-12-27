@@ -60,6 +60,12 @@ impl Interpreter {
             Err(err) if err.control.is_none() && !err.is_leave => err,
             tapped => return tapped,
         };
+        if untapped.contains_key("on_demand_callback") && !err.from_downstream_tap() {
+            // The producer died itself: its tap has quit already, and what
+            // the `quit` handler threw leaves `.tap`. Without a handler that is
+            // the reason itself.
+            return Err(err);
+        }
         if let Some(quit) = quit {
             let reason = err
                 .exception

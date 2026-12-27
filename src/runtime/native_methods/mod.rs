@@ -2,6 +2,8 @@
 mod act_loop;
 pub(in crate::runtime) mod attr_publish;
 mod channel_supply;
+mod elements_supply;
+pub(in crate::runtime) use elements_supply::is_elements_producer;
 mod promise_supply;
 mod compiler_config;
 pub(crate) mod emit_scope;
@@ -483,6 +485,7 @@ impl Interpreter {
                 | "__SupplyDeriveMulti"
                 | "__ChannelSupply"
                 | "__PromiseSupply"
+                | "__ElementsSupply"
                 | "ThreadPoolScheduler"
                 | "CurrentThreadScheduler"
                 | "FakeScheduler"
@@ -536,6 +539,7 @@ impl Interpreter {
                             | "__SupplyDeriveMulti"
                             | "__ChannelSupply"
                             | "__PromiseSupply"
+                            | "__ElementsSupply"
                             | "ThreadPoolScheduler"
                             | "CurrentThreadScheduler"
                             | "FakeScheduler"
@@ -658,6 +662,7 @@ impl Interpreter {
             "__SupplyDeriveMulti" => self.native_supply_derive_multi(attributes, method, args),
             "__ChannelSupply" => self.native_channel_supply(attributes, method, args),
             "__PromiseSupply" => self.native_promise_supply(attributes, method, args),
+            "__ElementsSupply" => self.native_elements_supply(attributes, method, args),
             "ThreadPoolScheduler" => self.native_scheduler(attributes, method, args, false),
             "CurrentThreadScheduler" => self.native_scheduler(attributes, method, args, true),
             "FakeScheduler" => self.native_fake_scheduler(attributes, method, args),
