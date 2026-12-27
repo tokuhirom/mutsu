@@ -53,6 +53,7 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
             // #22962): read it with the routine signature parser.
             Err(err) if !err.is_fatal() => {
                 let (rest, (group, written)) = general_group(input).map_err(|_| err)?;
+                crate::parser::stmt::sub::register_body_type_captures(&written);
                 for param in written.iter().filter(|param| param.named) {
                     refuse_optional_rw(param)?;
                 }
@@ -505,6 +506,8 @@ fn written_group<'a>(
             break;
         }
 
+        elements::leave_type_capture(r)?;
+
         // Nested group: `my (\d, (\e, \f)) = ...`. Raku binds the corresponding
         // RHS element by recursively destructuring it; we flatten the inner
         // sigilless/sigilled targets so they are all declared and assigned
@@ -538,7 +541,7 @@ fn written_group<'a>(
 
         // Try to parse a type constraint before the variable (e.g. `Foo $d`)
         let mut per_var_type_constraint = None;
-        if elements::sigilless_or_type_capture(r).is_none()
+        if !r.starts_with('\\')
             && let Some((after_tc, tc)) = parse_decl_type_constraint(r)
         {
             let (after_tc_ws, _) = ws(after_tc)?;
@@ -623,7 +626,7 @@ fn written_group<'a>(
         }
 
         // Sigilless variable: \c or \name
-        if let Some(after_backslash) = elements::sigilless_or_type_capture(r) {
+        if let Some(after_backslash) = r.strip_prefix('\\') {
             let (r2, name) = ident(after_backslash)?;
             register_term_symbol_from_decl_name(&name);
             let (r2, _) = ws(r2)?;

@@ -15,9 +15,10 @@
 
 use super::{RakuAstClass, doc_block_edit, doc_block_paragraphs};
 use crate::ast::parse_failure::ParseFailure;
+use crate::parser::unit_layout::Layout;
 use crate::rakuast::{Item, ItemView};
 
-mod words;
+pub mod words;
 pub use words::directive_of_line;
 use words::{
     DIRECTIVES, VERBATIM, colonpair, identifier_len, is_blank, split_level, strip_numbered,
@@ -38,38 +39,46 @@ pub struct UnitBlock {
     pub to: usize,
 }
 
-/// The Pod blocks of `source`, in order, up to a `=finish`. A block rakudo
+/// The Pod blocks of `source`, the code of a unit, in order. A block rakudo
 /// refuses is left out: the parser reports it (see [`check`]), unless its
 /// lines are the text of a string.
 // Cost: O(n * d), n = length of the source, d = depth of the blocks.
 pub fn read(source: &str) -> Vec<UnitBlock> {
-    read_each(source, |_| Ok(())).unwrap_or_default()
+    read_each(source, None, |_| Ok(())).unwrap_or_default()
+}
+
+/// [`read`] for the code of a parsed unit, whose directives are at the places
+/// of `layout`.
+// Cost: O(n * d), n = length of the source, d = depth of the blocks.
+pub fn read_laid_out(source: &str, layout: &Layout) -> Vec<UnitBlock> {
+    read_each(source, Some(layout), |_| Ok(())).unwrap_or_default()
 }
 
 /// The error rakudo has for a block of `source`: a formatting code without
 /// its end, a table without data or with mixed column separators.
 // Cost: O(n * d), n = length of the source, d = depth of the blocks.
 pub fn check(source: &str) -> Result<(), ParseFailure> {
-    read_each(source, Err).map(drop)
+    read_each(source, None, Err).map(drop)
 }
 
 /// [`read`], an unreadable block handed to `refused`.
 // Cost: O(n * d), n = length of the source, d = depth of the blocks.
 fn read_each(
     source: &str,
+    layout: Option<&Layout>,
     refused: impl Fn(ParseFailure) -> Result<(), ParseFailure>,
 ) -> Result<Vec<UnitBlock>, ParseFailure> {
     let reader = Reader { source };
     let mut blocks = Vec::new();
     let mut at = 0;
     while at < source.len() {
-        let Some((margin, name, rest)) = reader.directive(at) else {
+        let directive = reader
+            .directive(at)
+            .filter(|_| layout.is_none_or(|layout| layout.has_pod_at(at)));
+        let Some((margin, name, rest)) = directive else {
             at = reader.next_line(at);
             continue;
         };
-        if name == "finish" {
-            break;
-        }
         match reader.block(at, margin, name, rest) {
             Ok(Some((node, to))) => {
                 blocks.push(UnitBlock { node, from: at, to });

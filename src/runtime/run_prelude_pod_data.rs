@@ -79,7 +79,7 @@ impl Interpreter {
     fn unit_data_texts(&mut self, source: &str) -> (Vec<Value>, ValueMap) {
         let mut texts = Vec::new();
         let mut keyed = ValueMap::default();
-        for block in crate::rakuast::pod_unit::read(source) {
+        for block in super::io_pod_blocks::read_blocks(source).0 {
             let Some((text, key)) = super::io_pod::data_block(self, &block.node) else {
                 continue;
             };

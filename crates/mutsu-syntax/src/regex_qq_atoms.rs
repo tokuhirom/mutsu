@@ -164,20 +164,8 @@ fn dot_continues_interpolation(chars: &[char], open: usize, dot: usize) -> bool 
 /// at the atom with the captures made so far (`match_qq_interp_result`).
 // Cost: O(n), n = the body's length.
 pub fn body_reads_match_state(body: &str) -> bool {
-    let (named, positional) = body_capture_reads(body);
-    named || positional
-}
-
-/// Whether the thunk needs its own match parameter for a positional read.
-// Cost: O(n), n = the body's length.
-pub fn body_reads_positional_capture(body: &str) -> bool {
-    body_capture_reads(body).1
-}
-
-fn body_capture_reads(body: &str) -> (bool, bool) {
     let chars: Vec<char> = body.chars().collect();
-    let mut named = false;
-    let mut positional = false;
+    let mut reads = false;
     let mut i = 0;
     while i < chars.len() {
         match chars[i] {
@@ -186,19 +174,19 @@ fn body_capture_reads(body: &str) -> (bool, bool) {
                 continue;
             }
             '$' => match chars.get(i + 1) {
-                Some('<') => named = true,
-                Some('/' | '\u{00A2}') => return (false, false),
-                Some(d) if d.is_ascii_digit() => positional = true,
+                Some('<') => reads = true,
+                Some('/' | '\u{00A2}') => return false,
+                Some(d) if d.is_ascii_digit() => reads = true,
                 _ => {}
             },
             '@' | '%' if matches!(chars.get(i + 1), Some('/' | '<' | '\u{00A2}')) => {
-                return (false, false);
+                return false;
             }
             _ => {}
         }
         i += 1;
     }
-    (named, positional)
+    reads
 }
 
 /// Whether a double-quoted atom's body can interpolate anything a compiled
