@@ -39,6 +39,7 @@
 //! at all, so an ordinary parse pays one substring search.
 
 mod lines;
+mod params;
 mod resolve;
 mod site;
 
@@ -49,8 +50,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::helpers::ws;
 use super::primary::source_offset;
-use crate::ast::{Expr, ParamDef, Stmt};
+use crate::ast::{Expr, Stmt};
 use crate::decl_doc::{DocComment, DocSlot};
+pub(in crate::parser) use params::{
+    ParamSite, attach_listed_attribute, attach_param, note_declared_list,
+};
 
 /// A `#|` or `#=` comment the parser skipped.
 struct Comment {
@@ -102,10 +106,7 @@ pub(in crate::parser) enum SiteIdent {
         /// Whether a default follows the declaration proper.
         initialized: bool,
     },
-    Param {
-        /// `$name`, or a bare sigil for an anonymous parameter.
-        sigiled: String,
-    },
+    Param(Box<ParamSite>),
     Anon {
         block: bool,
         callable: Option<&'static str>,
@@ -117,7 +118,10 @@ pub(in crate::parser) enum SiteIdent {
     /// `initialized`: declared before the text of its initializer. `behind`: a
     /// constant or a sigilless name, declared behind it, so that a `#|` ahead
     /// of it documents what the initializer declares first.
-    Variable { initialized: bool, behind: bool },
+    Variable {
+        initialized: bool,
+        behind: bool,
+    },
 }
 
 /// One declaration the parse recorded, keyed by its start offset.
@@ -465,36 +469,6 @@ pub(in crate::parser) fn attach_pointy_block(arrow: &str, brace: &str, end: &str
         with_table(|t| t.sites.remove(&at));
     }
     attach_block(arrow, end);
-}
-
-/// A signature parameter parsed from `start` to `end`.
-pub(in crate::parser) fn attach_param(start: &str, end: &str, param: &ParamDef) {
-    if !active() {
-        return;
-    }
-    let (sigil, name) = crate::ast::param_display::sigil_and_name(param);
-    let sigiled = format!("{sigil}{name}");
-    // Rakudo lets a `#=` document the parameter only right after its
-    // variable (`$a #= doc`, `Int $a? #= doc`) or after the `,` that ends it.
-    // After a default, a `where` or a trait with no `,` in between
-    // (`$a = 1 #= doc\n)`), and after a sigilless `\a` either way, the
-    // comment documents the routine instead (#10953).
-    let decorated =
-        param.default.is_some() || param.where_constraint.is_some() || !param.traits.is_empty();
-    // The parameter parser hands back its input past the trailing whitespace,
-    // so a `#=` there sits inside `start..end`; cut the extent where it starts.
-    let end = lines::trailing_doc_start(start, end).unwrap_or(end);
-    // The `,` must come before the comment: `$a = 1 #= doc\n, $b` documents
-    // the routine.
-    let after_comma = end.trim_start().starts_with(',');
-    let claims_trailing = !param.sigilless && (after_comma || !decorated);
-    attach_claiming(
-        start,
-        end,
-        SiteIdent::Param { sigiled },
-        false,
-        claims_trailing,
-    );
 }
 
 /// Name every documented declaration of the unit being parsed and publish

@@ -134,7 +134,11 @@ pub fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
                 }
             }
             Err(err) if err.is_fatal() => return Err(err),
-            Err(_) => {}
+            Err(_) => {
+                if let Some(mistake) = crate::parser::stmt::sub::signature_mistake(r2) {
+                    return Err(mistake);
+                }
+            }
         }
 
         // Fallback path: permissive parsing for legacy forms like :(:$a = True)
