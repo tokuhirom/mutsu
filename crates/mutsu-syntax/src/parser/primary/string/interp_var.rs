@@ -215,6 +215,9 @@ pub fn try_interpolate_var<'a>(
             parts.push(item_segment(expr));
             return Some(after);
         }
+        if next == '(' && interp_error::refuse_brackets(&rest[1..]) {
+            return None;
+        }
         // Contents the term parser declines.
         if next == '(' {
             let after_dollar = &rest[1..];
@@ -250,7 +253,6 @@ pub fn try_interpolate_var<'a>(
                         Some(Expr::desugar_block(stmts))
                     }
                 } else if let Ok((leftover, expr)) = expression(inner.trim()) {
-                    interp_error::refuse_second_term(leftover);
                     leftover.trim().is_empty().then_some(expr)
                 } else {
                     None

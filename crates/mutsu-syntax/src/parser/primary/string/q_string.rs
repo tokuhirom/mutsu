@@ -1,6 +1,7 @@
 use super::*;
 use crate::ast::Expr;
 use crate::ast::parsed::{WordItem, WordSource};
+use crate::parser::fat_arrow::FatArrow;
 use crate::parser::parse_result::{PError, PResult};
 
 use super::helpers::literal_str;
@@ -41,7 +42,7 @@ pub fn big_q_string(input: &str) -> PResult<'_, Expr> {
     }
 
     // `Q => ...` is the pair key `Q`, not a `Q`-quote with `=` as its delimiter.
-    if rest.trim_start().starts_with("=>") {
+    if rest.trim_start().starts_with_fat_arrow() {
         return Err(PError::expected("Q string"));
     }
 
@@ -242,7 +243,7 @@ pub fn q_string(input: &str) -> PResult<'_, Expr> {
 
     // `q => ...` is the pair key `q`, not a `q`-quote with `=` as its delimiter.
     // (rakudo accepts `=` as a delimiter for `q=foo=`, but `=>` is a fat arrow.)
-    if trimmed_after_q.starts_with("=>") {
+    if trimmed_after_q.starts_with_fat_arrow() {
         return Err(PError::expected("q string"));
     }
 

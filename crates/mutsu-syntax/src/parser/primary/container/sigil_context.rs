@@ -59,6 +59,8 @@ fn context_parens(input: &str) -> PResult<'_, Expr> {
         (Err(_), Ok((rest, stmts))) if stmts.iter().any(is_control) => {
             Ok((rest, Expr::desugar_block(stmts)))
         }
+        // The statements' own compile error, not that of the parentheses.
+        (Err(_), Err(refused)) if refused.is_fatal() => Err(refused),
         (single, _) => single,
     }
 }
