@@ -332,13 +332,16 @@ pub enum DispatchShape {
     RakuAstDeclarationImport,
     /// `RakuAST::Declaration::LexicalPackage` (opaque).
     RakuAstDeclarationLexicalPackage,
+    /// `RakuAST::VarDeclaration::Implicit::Special` and the other implicit
+    /// declarations a lookup resolves to (opaque).
+    RakuAstImplicitDeclaration,
 }
 
 impl DispatchShape {
     /// Every shape, in declaration order. The call-site memo packs a shape
     /// into seven bits of a byte (the eighth marks a type object) and the
     /// table keeps a bit of a `u128` per shape, so this stays under 128.
-    pub const ALL: [DispatchShape; 110] = [
+    pub const ALL: [DispatchShape; 111] = [
         DispatchShape::List,
         DispatchShape::Array,
         DispatchShape::Hash,
@@ -444,6 +447,7 @@ impl DispatchShape {
         DispatchShape::RakuAstDeclarationExternalConstant,
         DispatchShape::RakuAstDeclarationImport,
         DispatchShape::RakuAstDeclarationLexicalPackage,
+        DispatchShape::RakuAstImplicitDeclaration,
         DispatchShape::Iterator,
         DispatchShape::PredictiveIterator,
         DispatchShape::Stash,
