@@ -322,9 +322,7 @@ impl Interpreter {
         };
         let best = crate::runtime::methods_distribution_cur_compunit::best_candidate(&candidates);
         let Some(dist) = best else {
-            return Err(RuntimeError::new(format!(
-                "Could not find {short_name} in the installation repository"
-            )));
+            return self.next_repo_need(repo, depspec, &short_name);
         };
         let meta = dist_meta(&dist);
         let version_str = meta

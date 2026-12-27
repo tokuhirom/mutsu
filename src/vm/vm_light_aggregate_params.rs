@@ -549,7 +549,8 @@ pub(super) fn named_container_arg_shared_as_is(val: &Value) -> bool {
 /// receiving an argument the fast binder may share as it is. A method's
 /// `param_defs` include the invocant and its named parameters while `args`
 /// hold neither, so positionals are aligned to the arguments by a counter
-/// that skips named (string-keyed `Pair`) arguments, as the binder does.
+/// that skips named (string-keyed `Pair`) arguments, as the binder does. An
+/// omitted one whose default the prologue evaluates has no argument to vet.
 /// True for a method with no such parameter at all.
 // Cost: O(p + a), p = parameters, a = arguments.
 pub(super) fn method_aggregate_args_light(
@@ -557,7 +558,7 @@ pub(super) fn method_aggregate_args_light(
     args: &[Value],
 ) -> bool {
     let mut arg_idx = 0usize;
-    for pd in method_def.param_defs.iter() {
+    for (param_idx, pd) in method_def.param_defs.iter().enumerate() {
         if pd.is_invocant || pd.named || pd.slurpy || pd.double_slurpy {
             continue;
         }
@@ -572,7 +573,7 @@ pub(super) fn method_aggregate_args_light(
         if !pd.name.starts_with(['@', '%']) {
             continue;
         }
-        let Some(sigil) = crate::opcode::FastParamCheck::light_aggregate_sigil(pd) else {
+        let Some(sigil) = crate::opcode::FastParamCheck::shared_aggregate_sigil(pd) else {
             // A twigilled (`@!x`) or `is copy` parameter never forced the
             // full binder; every other shape still does.
             if pd.name[1..].starts_with(['!', '.']) || pd.traits.iter().any(|t| t == "copy") {
@@ -582,6 +583,7 @@ pub(super) fn method_aggregate_args_light(
         };
         match args.get(this_idx) {
             Some(arg) if light_aggregate_arg_admitted(sigil, arg) => {}
+            None if pd.default.is_some() && method_def.default_prologue(param_idx) => {}
             _ => return false,
         }
     }

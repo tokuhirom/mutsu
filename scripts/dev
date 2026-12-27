@@ -8,7 +8,7 @@ Decision and rationale: docs/adr/0126-dev-job-runner-for-long-jobs-and-gates.md
         [--quick|--full] [--focus PATH...]   roast as one job (the formatter is applied, never
                                              checked); the quick profile (the default) builds
                                              debug only: branch, checks,
-                                             default clippy, cargo test, and the t/ and
+                                             default clippy, rustdoc, cargo test, and the t/ and
                                              roast files the change touches or --focus names
     scripts/dev wait <id> [--max SECONDS]    block until done, at most --max (540)
     scripts/dev status [<id>]                running / passed / failed / lost
@@ -85,13 +85,17 @@ BLOCKING_STAGES = ("branch", "checks", "lint", "clippy")
 # rustdoc, release, debug tests) and runs the whole TAP and roast suites on
 # the release binary; on that box it takes longer than the CI run that repeats
 # it. The quick profile compiles twice -- the default clippy pass and the
-# debug test build -- and runs only the t/ and roast files the change touches
+# debug test build -- checks the doc links, and runs only the t/ and roast files the change touches
 # (or `--focus` names) on the debug binary that `cargo test` already left
-# behind. CI's full matrix stays the net for the rest.
-QUICK_STAGES = ("branch", "checks", "clippy", "cargo-test", "t-focus", "ast-eval-focus",
+# behind. CI's full matrix stays the net for the rest. `rustdoc` is here because
+# CI runs it on `main` only: no pull request check sees a broken doc link.
+QUICK_STAGES = ("branch", "checks", "clippy", "rustdoc", "cargo-test", "t-focus", "ast-eval-focus",
                 "roast-focus")
 STAGE_COMMANDS.update({
     "clippy": ["cargo", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings"],
+    # The command of `make lint` and of CI's `lint-configs`.
+    "rustdoc": ["env", "RUSTDOCFLAGS=-D warnings", "cargo", "doc", "--no-deps",
+                "--document-private-items"],
     "cargo-test": ["bash", "-o", "pipefail", "-c",
                    # One invocation: a separate `cargo test -p mutsu-lsp`
                    # unifies features differently and recompiles mutsu.
@@ -911,6 +915,8 @@ def self_test(root: str) -> int:
           and {"branch", "checks"} <= set(BLOCKING_STAGES))
     check("quick gate: the branch check and static guards run first and block, clippy blocks",
           QUICK_STAGES[:2] == ("branch", "checks") and "clippy" in BLOCKING_STAGES)
+    check("quick gate: doc links are checked, and a broken one does not hide the test results",
+          "rustdoc" in QUICK_STAGES and "rustdoc" not in BLOCKING_STAGES)
     t_files = ["t/a/x.t", "t/a/y.t"]
     eval_files = ast_eval_focus(t_files, "# AST eval ratchet\nt/a/x.t\nt/a/z.t\n")
     cmds = focus_commands(t_files, [], eval_files)

@@ -453,6 +453,7 @@ impl Interpreter {
             target.view(),
             ValueView::Array(..) | ValueView::Seq(_) | ValueView::Slip(_) | ValueView::Hash(_)
         ) && !target.is_range()
+            && !(rest.is_empty() && target.is_lazy_list_value())
         {
             return Ok(target);
         }
@@ -465,7 +466,7 @@ impl Interpreter {
                 .vm_call_on_value(first.clone(), vec![list], None)?
                 .deref_container());
         }
-        let list = self.reify_or_consume_seq_target(list, "List")?;
+        let list = self.iterated_operand(list, false, true)?;
         let mut treed = Vec::new();
         for item in crate::runtime::value_to_list(&list) {
             treed.push(self.tree_with_closures(item, rest)?);

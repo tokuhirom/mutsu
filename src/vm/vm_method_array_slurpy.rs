@@ -216,7 +216,7 @@ impl Interpreter {
             args => args.iter().map(|v| v.unwrap_varref().clone()).collect(),
         };
         for item in &mut items {
-            if item.is_container_ref() || item.is_nil() {
+            if item.is_container_ref() || item.is_nil() || item.needs_element_itemization() {
                 let held = std::mem::replace(item, Value::NIL);
                 *item = self.assigned_slurpy_item(held);
             }
