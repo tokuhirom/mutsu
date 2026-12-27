@@ -131,13 +131,57 @@ impl Compiler {
     /// one by its name alone. The type itself is known at run time only.
     // Cost: O(1), two alias probes.
     fn imported_native_named_type(&self, pd: &crate::ast::ParamDef, tc: &str) -> Option<String> {
+        (!pd.name.starts_with(['@', '%', '&']) && self.is_own_native_named_type(tc))
+            .then(|| format!("{tc}:_"))
+    }
+
+    /// Whether `tc` is a native type's name that means a type of the program's
+    /// own in this scope.
+    // Cost: O(1), two alias probes.
+    fn is_own_native_named_type(&self, tc: &str) -> bool {
         let own = |aliases: &std::collections::HashMap<String, String>| {
             aliases.get(tc).is_some_and(|target| target == tc)
         };
-        (!pd.name.starts_with(['@', '%', '&'])
-            && crate::native_types::is_core_native_type_name(tc)
-            && (own(&self.type_aliases) || own(&self.outer_type_aliases)))
-        .then(|| format!("{tc}:_"))
+        crate::native_types::is_core_native_type_name(tc)
+            && (own(&self.type_aliases) || own(&self.outer_type_aliases))
+    }
+
+    /// Enter a class or role body, whose own `subset int8` hides the native
+    /// type in it. Returns the enclosing scope's aliases when `body` has one.
+    // Cost: O(n), n = statements of `body`; plus a copy of the aliases when it
+    // declares such a subset.
+    pub(super) fn enter_type_body_native_names(
+        &mut self,
+        body: &[Stmt],
+    ) -> Option<std::collections::HashMap<String, String>> {
+        let mut saved = None;
+        for stmt in crate::ast::scope_members(body) {
+            if let Stmt::SubsetDecl { name, .. } = stmt
+                && crate::native_types::is_core_native_type_name(name.as_str())
+            {
+                saved.get_or_insert_with(|| self.type_aliases.clone());
+                self.type_aliases.insert(name.resolve(), name.resolve());
+            }
+        }
+        saved
+    }
+
+    /// Spell the types of a method's parameters `defs` as a sub's are
+    /// ([`Self::imported_native_named_type`]), in the compiled body and in the
+    /// stored declaration, which the candidate ranking reads (#24875).
+    // Cost: O(p), p = `defs`.
+    pub(super) fn pin_own_native_named_params<'p>(
+        &self,
+        defs: impl Iterator<Item = &'p mut crate::ast::ParamDef>,
+    ) {
+        for pd in defs {
+            let Some(tc) = pd.type_constraint.as_deref() else {
+                continue;
+            };
+            if !pd.name.starts_with(['@', '%', '&']) && self.is_own_native_named_type(tc) {
+                pd.type_constraint = Some(format!("{tc}:_"));
+            }
+        }
     }
 
     /// The type a signature's constraint `tc` names once it is settled at
@@ -165,12 +209,12 @@ impl Compiler {
         })
     }
 
-    /// The constant index of the type constraint text at `tc_idx` with a
+    /// The constant index of the variable `name`'s type constraint text at `tc_idx` with a
     /// `constant` type alias resolved ([`Self::resolve_type_alias_constraint`]):
     /// `tc_idx` itself when the text names no alias.
     // Cost: O(a), a = the alias chain's length (at most 16); O(1) in a unit
     // that declares no alias.
-    pub(super) fn type_alias_resolved_constant(&mut self, tc_idx: u32) -> u32 {
+    pub(super) fn type_alias_resolved_constant(&mut self, name: &str, tc_idx: u32) -> u32 {
         if self.type_aliases.is_empty() && self.outer_type_aliases.is_empty() {
             return tc_idx;
         }
@@ -182,6 +226,9 @@ impl Compiler {
         else {
             return tc_idx;
         };
+        if !name.starts_with(['@', '%', '&']) && self.is_own_native_named_type(&tc) {
+            return self.code.add_constant(Value::str(format!("{tc}:_")));
+        }
         let resolved = self.declared_type_alias_target(&tc);
         if resolved == tc {
             return tc_idx;

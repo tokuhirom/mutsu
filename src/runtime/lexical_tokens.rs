@@ -381,14 +381,19 @@ impl Interpreter {
         &self,
         name: &str,
     ) -> Option<Vec<std::sync::Arc<FunctionDef>>> {
-        self.resolve_token_defs(name).or_else(|| {
-            let symbol = crate::qualified::known_symbol(name);
-            let (package, token) = crate::qualified::split_qualified(symbol)?;
-            let declared = self.types.routines().our_tokens.contains(&symbol);
-            declared
-                .then(|| self.types.regex_routine_defs(package, token))
-                .flatten()
-        })
+        self.resolve_token_defs(name)
+            .or_else(|| self.our_token_defs(name))
+    }
+
+    /// The declarations of the `our token x` that `A::x` names.
+    // Cost: O(|name|) plus four registry probes.
+    pub(crate) fn our_token_defs(&self, name: &str) -> Option<Vec<std::sync::Arc<FunctionDef>>> {
+        let symbol = crate::qualified::known_symbol(name);
+        let (package, token) = crate::qualified::split_qualified(symbol)?;
+        let declared = self.types.routines().our_tokens.contains(&symbol);
+        declared
+            .then(|| self.types.regex_routine_defs(package, token))
+            .flatten()
     }
 }
 
