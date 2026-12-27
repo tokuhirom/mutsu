@@ -21,3 +21,9 @@ Fixed with it:
   that is not `Positional`, and ask any such object only for the elements the
   subscript names. `:!p` reads a missing element through `AT-POS` or `AT-KEY`,
   and `$obj[1.5]:delete` hands `DELETE-POS` an `Int`.
+- `$obj[*]` of an object with its own `AT-POS` asks for its `.list`, and
+  `$obj[**]` answers the object.
+- An adverb after a Junction or a list in an item works on such an object, and
+  `:delete` answers what its own `DELETE-KEY` returned.
+- A Failure that an operator, `say` or an interpolation throws is `.handled`
+  afterwards.

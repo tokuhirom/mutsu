@@ -1094,8 +1094,17 @@ impl Interpreter {
         // A blessed Associative instance deletes through its DELETE-KEY protocol
         // (its storage is not the snapshot Hash built above).
         if delete_after && let Some(inst) = assoc_instance.as_ref() {
-            for idx in &indices {
-                self.call_method_with_values(inst.clone(), "DELETE-KEY", vec![idx.clone()])?;
+            // An object with its own `DELETE-KEY` answers the value it removed.
+            let own = self.declares_element_accessor(inst, "DELETE-KEY");
+            for (idx, row) in indices.iter().zip(rows.iter_mut()) {
+                if !row.2 && !keep_missing {
+                    continue;
+                }
+                let removed =
+                    self.call_method_with_values(inst.clone(), "DELETE-KEY", vec![idx.clone()])?;
+                if own {
+                    row.1 = removed;
+                }
             }
         } else if delete_after && let Some(stash) = stash_source {
             for idx in &indices {

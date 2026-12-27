@@ -3,7 +3,7 @@ use Test;
 
 # `:p`, `:kv`, `:k`, `:v` and `:delete` of `[ ]` on an object with its own
 # `AT-POS` ask the object for the elements the subscript names (#24736).
-plan 22;
+plan 29;
 
 class Plain {
     has @.asked;
@@ -49,3 +49,27 @@ is-deeply $k<a z>:!v, ('"a"', '"z"'), ':!v of a slice';
 
 my @a = 1, 2, 3;
 is-deeply @a[1.5, True]:p, (1 => 2, (True) => 2), 'a Bool in a slice of an Array stays the key';
+
+class Cells {
+    has @.cells = 1, 2, 3;
+    method AT-POS($i) is raw { @!cells[$i] }
+    method EXISTS-POS($i) { $i < 3 }
+}
+my $c = Cells.new;
+($c[1]:p).value = 9;
+is-deeply $c.cells, [1, 9, 3], ':p holds the container AT-POS handed out';
+$_++ for $c[0, 1]:v;
+is-deeply $c.cells, [2, 10, 3], 'so does :v of a slice';
+is-deeply $p[$[0, 1]]:p, (2 => '2'), 'a list in an item is one index, its size';
+ok ($p[0|7]:k) ~~ Junction, 'a Junction asks for each of its values';
+
+class Removed does Associative {
+    method AT-KEY($k) { "at $k" }
+    method EXISTS-KEY($k) { True }
+    method DELETE-KEY($k) { "gone $k" }
+}
+is-deeply Removed.new<a b>:delete:kv, ('a', 'gone a', 'b', 'gone b'), ':delete:kv of keys';
+
+class Sized is Array { method AT-POS($i) { "x$i" } }
+is-deeply Sized.new(1, 2, 3)[*], (1, 2, 3), '[*] of an `is Array` class is its list';
+is Plain.new[**].elems, 1, '[**] of an object is the object';

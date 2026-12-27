@@ -3022,6 +3022,8 @@ impl Interpreter {
                 },
                 ValueView::Whatever,
             ) if is_positional
+                // An object with its own `AT-POS` answers its `.list`, below.
+                && !self.has_user_method_including_role(class_name.as_str(), "AT-POS")
                 && (attributes.contains_key(crate::symbol::wk::array_storage())
                     || (self.type_matches_value("Positional", &target)
                         && self.has_user_method_including_role(class_name.as_str(), "keys"))) =>
@@ -3100,12 +3102,37 @@ impl Interpreter {
             {
                 Value::array(buf_elems(&attributes).unwrap_or_default())
             }
-            (ValueView::Instance { class_name, .. }, ValueView::Whatever)
+            (
+                ValueView::Instance {
+                    class_name,
+                    attributes,
+                    ..
+                },
+                ValueView::Whatever,
+            ) if is_positional
+                && class_name.as_str() != "IO::Path::Parts"
+                && self.has_user_method_including_role(class_name.as_str(), "AT-POS") =>
+            {
+                // The `.list` of an `is Array` instance is its storage.
+                if let Some(elements) = attributes.as_map().get(crate::symbol::wk::array_storage())
+                    && !self.has_user_method_including_role(class_name.as_str(), "list")
+                {
+                    self.stack.push(elements.deref_container());
+                    self.stack.push(index);
+                    return self.exec_index_op_with_positional(is_positional);
+                }
+                self.try_compiled_method_or_interpret(target.clone(), "list", vec![])?
+            }
+            // `$obj[**]`: the object is one leaf.
+            // Cost: O(1).
+            (ValueView::Instance { class_name, .. }, ValueView::HyperWhatever)
                 if is_positional
-                    && class_name.as_str() != "IO::Path::Parts"
                     && self.has_user_method_including_role(class_name.as_str(), "AT-POS") =>
             {
-                self.try_compiled_method_or_interpret(target.clone(), "list", vec![])?
+                Value::array_with_kind(
+                    crate::gc::Gc::new(crate::value::ArrayData::new(vec![target.clone()])),
+                    crate::value::ArrayKind::List,
+                )
             }
             (ValueView::Instance { class_name, .. }, ValueView::Whatever)
                 if self.has_user_method(class_name.as_str(), "keys") =>

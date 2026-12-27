@@ -8796,7 +8796,7 @@ impl Interpreter {
                 // `Nil` and the Failure of a variable that is not dynamic are
                 // no variable's value.
                 let read = self.stack.last().is_some_and(|value| {
-                    !value.is_nil() && crate::vm::vm_var_ops::throw_if_failure(value).is_ok()
+                    !value.is_nil() && !crate::builtins::method_table::failure::is_failure(value)
                 });
                 if read && let Some(cell) = loan_env!(self, caller_var_cell(name, depth, *outward))
                 {

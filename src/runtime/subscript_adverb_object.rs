@@ -93,11 +93,22 @@ impl Interpreter {
         }
         let extras = extras_of(args);
         let (row, missing) = row_of_mode(&args[2].to_string_value())?;
-        if !extras.positional || !self.declares_element_accessor(&object, "AT-POS") {
+        if !extras.positional
+            || !(self.declares_element_accessor(&object, "AT-POS")
+                || self.declares_element_accessor(&object, "EXISTS-POS"))
+        {
             return None;
         }
         let missing = extras.condition.map_or(missing, |condition| !condition);
         let index = args[1].deref_container();
+        if let ValueView::Junction { kind, values } = index.view() {
+            return Some(self.object_adverb_of_junction(args, kind, &values));
+        }
+        // A list in a `$` is one index: how many elements it has.
+        let index = match index.view() {
+            ValueView::Array(items, kind) if kind.is_itemized() => Value::int(items.len() as i64),
+            _ => index,
+        };
         let nested = |index: &Value| {
             matches!(
                 index.view(),
@@ -112,7 +123,7 @@ impl Interpreter {
                 true
             }
             ValueView::Whatever => true,
-            ValueView::Seq(_) | ValueView::LazyList(_) | ValueView::Junction { .. } => return None,
+            ValueView::Seq(_) | ValueView::LazyList(_) => return None,
             _ if index.is_range() => match index.view() {
                 ValueView::Range(_, end) if end != i64::MAX => true,
                 ValueView::RangeExcl(_, end) if end != i64::MAX => true,
@@ -121,6 +132,23 @@ impl Interpreter {
             _ => false,
         };
         Some(self.object_adverb_rows(&object, &index, slice, (row, missing), extras.delete))
+    }
+
+    /// The adverb asked of each index in a Junction.
+    // Cost: O(n) times the cost of one, n = values of the Junction.
+    fn object_adverb_of_junction(
+        &mut self,
+        args: &[Value],
+        kind: crate::value::JunctionKind,
+        values: &[Value],
+    ) -> Result<Value, RuntimeError> {
+        let mut answers = Vec::with_capacity(values.len());
+        for value in values {
+            let mut args = args.to_vec();
+            args[1] = value.clone();
+            answers.push(self.builtin_subscript_adverb(&args)?);
+        }
+        Ok(Value::junction(kind, answers))
     }
 
     // Cost: O(n) method calls, n = indices.
@@ -168,9 +196,16 @@ impl Interpreter {
                 (_, true) => {
                     self.call_method_with_values(object.clone(), "DELETE-POS", vec![at])?
                 }
-                (_, false) => self
-                    .try_compiled_method_or_interpret(object.clone(), "AT-POS", vec![at])?
-                    .deref_container(),
+                // The element's container, where `AT-POS` hands one out.
+                (_, false) => {
+                    let read =
+                        self.try_compiled_method_or_interpret(object.clone(), "AT-POS", vec![at])?;
+                    if matches!(read.view(), ValueView::ContainerRef(_)) {
+                        read
+                    } else {
+                        read.deref_container()
+                    }
+                }
             };
             match row {
                 Row::Pair => rows.push(Value::value_pair(written, value)),
