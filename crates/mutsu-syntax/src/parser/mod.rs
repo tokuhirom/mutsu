@@ -967,6 +967,7 @@ pub fn parse_fragment_unfinalized(
     let saved_source_state = primary::snapshot_source_state();
     let saved_scopes = stmt::simple::snapshot_scopes();
     let saved_package_path = stmt::simple::snapshot_package_path();
+    let saved_unit_package = stmt::simple::snapshot_unit_package();
     let saved_language_version = stmt::simple::current_language_version();
     // `parse_program` resets the unit's slang state (hooks, parser modes,
     // declarator keywords); a regex code block parsed in the middle of a unit
@@ -1029,6 +1030,7 @@ pub fn parse_fragment_unfinalized(
     primary::restore_source_state(saved_source_state);
     stmt::simple::restore_scopes(saved_scopes);
     stmt::simple::restore_package_path(saved_package_path);
+    stmt::simple::restore_unit_package(saved_unit_package);
     stmt::simple::set_current_language_version(&saved_language_version);
     stmt::simple::restore_hooks(saved_slang_hooks);
     stmt::simple::restore_slang_modes(saved_slang_modes);

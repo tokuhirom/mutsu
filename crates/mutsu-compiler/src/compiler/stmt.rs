@@ -5522,6 +5522,7 @@ impl Compiler {
                     self.code.my_declared_sym.insert(sym);
                     self.code.my_declared_enum_sym.insert(sym);
                     self.hide_term(variant);
+                    self.record_block_enum_key_decl(variant);
                 }
                 let idx = self.code.add_stmt(self.with_known_enum_values(stmt));
                 self.code.emit(OpCode::RegisterEnum(idx));

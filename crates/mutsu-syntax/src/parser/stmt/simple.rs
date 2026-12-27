@@ -172,7 +172,8 @@ pub(in crate::parser) use pragma_preseed::{
 pub(in crate::parser) use pragma_preseed::{
     enter_unnamed_package_body, in_package_body, in_unit_module_body, in_unnamed_package_body,
     note_anonymous_package, note_package_declared, note_unit_declared, note_unit_package,
-    note_unit_role, package_declared, statement_package, take_package_body_next,
+    note_unit_role, package_declared, restore_unit_package, snapshot_unit_package,
+    statement_package, take_package_body_next,
 };
 pub use pragma_preseed::{
     has_trait_handler, is_extended_user_sub_base, is_user_declared_sub, parse_scope_declares,

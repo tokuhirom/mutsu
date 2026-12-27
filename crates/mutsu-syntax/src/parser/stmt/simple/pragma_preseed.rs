@@ -350,6 +350,32 @@ pub fn reset_package_path() {
     PACKAGE_DECLARED.with(|d| *d.borrow_mut() = false);
 }
 
+/// What [`reset_package_path`] clears of the unit's own `unit` declaration: its
+/// name, its kind, and whether the unit has declared a package.
+pub(in crate::parser) struct UnitPackage {
+    name: Option<String>,
+    body: Option<PackageBody>,
+    declared: bool,
+}
+
+/// The unit's `unit` declaration, for a parse nested in the unit's to put back.
+// Cost: O(|name|).
+pub(in crate::parser) fn snapshot_unit_package() -> UnitPackage {
+    UnitPackage {
+        name: UNIT_PACKAGE.with(|p| p.borrow().clone()),
+        body: UNIT_PACKAGE_BODY.with(|body| *body.borrow()),
+        declared: package_declared(),
+    }
+}
+
+/// Put back what [`snapshot_unit_package`] took.
+// Cost: O(1).
+pub(in crate::parser) fn restore_unit_package(unit: UnitPackage) {
+    UNIT_PACKAGE.with(|p| *p.borrow_mut() = unit.name);
+    UNIT_PACKAGE_BODY.with(|body| *body.borrow_mut() = unit.body);
+    PACKAGE_DECLARED.with(|d| *d.borrow_mut() = unit.declared);
+}
+
 /// Note that the unit being parsed has declared a package-like type when
 /// `stmt` declares one (a block-form `class`, `role`, `grammar`, `module` or
 /// `package`, at any depth): a later `unit` declarator is then
