@@ -39,6 +39,7 @@ impl TrirCompiler<'_> {
             || *is_dynamic
             || *is_export
             || where_constraint.is_some()
+            || marks.redeclares != crate::ast::var_marks::Redeclares::No
             || name.starts_with('&')
         {
             let n = name.clone();
