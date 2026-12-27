@@ -28,6 +28,8 @@ pub enum SeqMode {
     /// Without an endpoint the last two seeds were compared; `Equal` repeats
     /// the last one.
     Objects(std::cmp::Ordering),
+    /// `.succ` of a lone Junction, until a term matches the endpoint value.
+    Junction,
     /// A user generator closure.
     Closure,
     /// The seeds, whose last three follow no pattern: the first term after

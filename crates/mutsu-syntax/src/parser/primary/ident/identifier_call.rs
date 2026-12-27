@@ -2769,6 +2769,17 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
     if call_names_a_type(&name, input) {
         return Ok((rest, type_term(name)));
     }
+    // `f=3`, `f+=3`: no argument of the routine `f`, but a write to its result.
+    if super::infix_after_listop::assigns_to_result(rest)
+        && !is_type_like_name
+        && !is_nullary_term_keyword
+        && !is_infix_word_op(&name)
+        && !crate::parser::binds_term_name(&name)
+        && !crate::parser::term_keywords_shadowable()
+        && super::listop_head::is_routine(&name)
+    {
+        return Ok((rest, make_call_expr(name, input, Vec::new())));
+    }
     if (!is_unshadowed_keyword(&name)
         // `my $x = repeat { ... } while $y`: no statement starts there.
         || name == "repeat"

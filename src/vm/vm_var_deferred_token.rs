@@ -133,6 +133,7 @@ impl Interpreter {
         key: &Value,
         is_positional: bool,
     ) -> Result<(), RuntimeError> {
+        let structure = chain_read_guard(target);
         let target = target.deref_container();
         let target = target.descalarize();
         let index = positional_step(key, is_positional);
@@ -142,6 +143,7 @@ impl Interpreter {
             (ValueView::Hash(map), None) => map.get(&entry_key(&map, key)).cloned(),
             _ => None,
         };
+        drop(structure);
         let Some(held) = held else {
             return Ok(());
         };
@@ -198,6 +200,7 @@ impl Interpreter {
         is_positional: bool,
         next_positional: bool,
     ) -> Result<(), RuntimeError> {
+        let structure = chain_read_guard(target);
         let target = target.deref_container();
         let index = positional_step(key, is_positional);
         let held = match (target.descalarize().view(), index) {
@@ -206,6 +209,7 @@ impl Interpreter {
             (ValueView::Hash(map), None) => map.get(&entry_key(&map, key)).cloned(),
             _ => None,
         };
+        drop(structure);
         let Some(held) = held else {
             return Ok(());
         };
@@ -346,6 +350,22 @@ fn lacks_container(value: &Value) -> bool {
     matches!(value.view(), ValueView::Nil | ValueView::Package(_))
 }
 
+/// The ADR-0068 structure guard for a look into `root` or into a container
+/// below it. Another thread's chained store resizes the levels below in place
+/// under the ROOT's stripe, so a guard keyed on such a level excludes nothing
+/// (#11538). No user code may run while it is held. `None` until a second
+/// mutator thread exists.
+// Cost: O(1).
+pub(super) fn chain_read_guard(
+    root: &Value,
+) -> Option<crate::value::container_lock::ContainerStructGuard> {
+    use crate::value::container_lock::ContainerStructGuard;
+    match root.descalarize().view() {
+        ValueView::ContainerRef(cell) => ContainerStructGuard::acquire_for_celled(&cell),
+        _ => ContainerStructGuard::acquire_for(None, root),
+    }
+}
+
 /// Whether the element `key` of the variable value `root` has to get a
 /// container of its own before a store below it
 /// (`Interpreter::settle_deferred_element`, `Interpreter::vivify_element_cell`).
@@ -356,11 +376,7 @@ fn lacks_container(value: &Value) -> bool {
 /// element, and lose its write.
 // Cost: O(1) expected.
 pub(super) fn element_wants_container(root: &Value, key: &Value, is_positional: bool) -> bool {
-    use crate::value::container_lock::ContainerStructGuard;
-    let _structure = match root.descalarize().view() {
-        ValueView::ContainerRef(cell) => ContainerStructGuard::acquire_for_celled(&cell),
-        _ => ContainerStructGuard::acquire_for(None, root),
-    };
+    let _structure = chain_read_guard(root);
     let target = root.deref_container();
     let wants = |held: &Value| match held.view() {
         ValueView::HashEntryRef { eager, .. } => !eager,

@@ -25,8 +25,27 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
             // expression grammar reads and the store refuses.
             if matches!(
                 bare_name.as_str(),
-                "pi" | "tau" | "e" | "i" | "\u{3c0}" | "\u{3c4}" | "\u{1d452}" | "True" | "False"
+                "pi" | "tau"
+                    | "e"
+                    | "i"
+                    | "\u{3c0}"
+                    | "\u{3c4}"
+                    | "\u{1d452}"
+                    | "True"
+                    | "False"
+                    | "Inf"
+                    | "NaN"
+                    | "now"
+                    | "time"
+                    | "rand"
             ) && !crate::parser::binds_term_name(&bare_name)
+            {
+                return Err(PError::expected("assignment"));
+            }
+            // `f=3` writes to what the routine `f` answers.
+            if after_ident.starts_with('=')
+                && !crate::parser::binds_term_name(&bare_name)
+                && crate::parser::primary::ident::listop_head::is_routine(&bare_name)
             {
                 return Err(PError::expected("assignment"));
             }

@@ -643,6 +643,7 @@ impl Interpreter {
                         env,
                     ));
                 }
+                Interpreter::refuse_zero_denominator_count(right)?;
                 let Some(n_raw) = Interpreter::parse_repeat_count(right)? else {
                     // `'a' x Inf` is a Failure (X::NYI), not an exception.
                     return Ok(RuntimeError::nyi_failure("Cat object"));

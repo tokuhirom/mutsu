@@ -1002,6 +1002,7 @@ fn raku_value_node(v: &Value) -> String {
                 }
             }
         }
+        ValueView::BigRat(n, d) if v.is_bigfatrat() => format!("FatRat.new({}, {})", n, d),
         ValueView::BigRat(n, d) => {
             if d == &num_bigint::BigInt::from(0) {
                 format!("<{}/0>", n)
@@ -1516,7 +1517,9 @@ pub fn setbagmix_raku_named(v: &Value, type_override: Option<&str>) -> Option<St
                 let mut keys: Vec<(&String, &num_bigint::BigInt)> = b.iter().collect();
                 keys.sort_by_key(|(k, _)| (*k).clone());
                 keys.iter()
-                    .map(|(k, w)| format!("{}=>{}", raku_value(&b.typed_key(k)), w))
+                    .map(|(k, w)| {
+                        format!("{}=>{}", raku_value(&b.typed_key(k).deitemize_element()), w)
+                    })
                     .collect::<Vec<_>>()
                     .join(",")
             })
@@ -1531,7 +1534,11 @@ pub fn setbagmix_raku_named(v: &Value, type_override: Option<&str>) -> Option<St
                 keys.iter()
                     .map(|(k, w)| {
                         let w_str = raku_value(&w.to_value());
-                        format!("{}=>{}", raku_value(&m.typed_key(k)), w_str)
+                        format!(
+                            "{}=>{}",
+                            raku_value(&m.typed_key(k).deitemize_element()),
+                            w_str
+                        )
                     })
                     .collect::<Vec<_>>()
                     .join(",")
