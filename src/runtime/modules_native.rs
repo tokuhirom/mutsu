@@ -36,6 +36,7 @@ mod native_proc_async_write;
 mod native_proc_async_args;
 mod native_proc_async_bind;
 pub(crate) mod native_proc_async_stream;
+mod native_proc_async_taps;
 mod native_supplier_methods;
 mod native_supply_dispatch;
 mod native_supply_methods;

@@ -472,8 +472,13 @@ impl Interpreter {
             return Some(self.supply_lazy_values(target, false));
         }
         if attrs.contains_key("proc_output") {
-            let list = self.supply_lazy_values(target, false);
-            return Some(list.and_then(|list| self.call_method_with_values(list, "Array", vec![])));
+            let items = self.supply_lazy_values(target, false).and_then(|list| match list.view() {
+                ValueView::LazyList(values) => self.force_lazy_list_vm(&values),
+                _ => Ok(vec![list.clone()]),
+            });
+            return Some(items.map(|items| {
+                crate::runtime::utils::itemize_real_array_elements(Value::real_array(items))
+            }));
         }
         if !want_array && let Some(list) = supply_native_lazy_values(&attrs, false) {
             return Some(Ok(list));

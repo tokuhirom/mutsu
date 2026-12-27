@@ -38,6 +38,14 @@ impl Interpreter {
     /// must tap it per tap of its own like an on-demand one, never snapshot
     /// its (empty) `values`.
     // Cost: O(1).
+    pub(crate) fn is_proc_stream(attributes: &AttrMap) -> bool {
+        !attributes.contains_key("supplier_id")
+            && attributes.get("proc_output").is_some_and(Value::truthy)
+    }
+
+    /// Whether `attributes` is a [`Self::is_proc_stream`] or a Supply that owns
+    /// an event channel.
+    // Cost: O(1).
     pub(in crate::runtime) fn is_channel_backed_source(attributes: &AttrMap) -> bool {
         if attributes.contains_key("supplier_id") {
             return false;
@@ -169,10 +177,11 @@ impl Interpreter {
     /// a plain one, a `Supplier::Preserving` one (each tap of the stage taps
     /// it, so its first one replays the backlog) or a `schedule-on` one --
     /// but not a shared on-demand one or one carrying seeded values, which
-    /// keep their eager stage for now.
+    /// keep their eager stage for now. An output stream of a `Proc::Async` is
+    /// such a source too: it feeds the taps it has while the process runs.
     // Cost: O(1).
     pub(in crate::runtime) fn stage_is_live_recipe(attributes: &AttrMap) -> bool {
-        if attributes.contains_key(Self::LIVE_RECIPE_KEY) {
+        if attributes.contains_key(Self::LIVE_RECIPE_KEY) || Self::is_proc_stream(attributes) {
             return true;
         }
         let seeded = !attributes.get("live").is_some_and(Value::truthy)
@@ -285,6 +294,13 @@ impl Interpreter {
         native_method_shim(forwarder, "__mutsu_unhandled_quit", true)
     }
 
+    /// The callback of a tap that was given none.
+    // Cost: O(1).
+    pub(in crate::runtime) fn ignoring_tap_callback() -> Value {
+        let forwarder = Value::make_instance(Symbol::intern(CLASS), HashMap::new());
+        native_method_shim(forwarder, "__mutsu_ignore", true)
+    }
+
     pub(in crate::runtime) fn native_supply_derive(
         &mut self,
         attributes: &AttrMap,
@@ -326,6 +342,8 @@ impl Interpreter {
                 }
                 Ok(Value::NIL)
             }
+            // Cost: O(1).
+            "__mutsu_ignore" => Ok(Value::NIL),
             // Cost: O(1).
             "__mutsu_unhandled_quit" => Err(Self::runtime_error_from_supply_reason(arg)),
             // Cost: O(1) plus one call of the stage callable.

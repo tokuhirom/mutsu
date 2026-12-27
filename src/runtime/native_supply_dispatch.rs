@@ -404,8 +404,8 @@ impl Interpreter {
                     .map(|v| v.truthy())
                     .unwrap_or(true);
                 // Over a live source the stage is a per-tap recipe
-                // (ADR-18443).
-                if Self::stage_is_live_recipe(attributes) {
+                // (ADR-18443); a process's stream splits its own lines.
+                if Self::stage_is_live_recipe(attributes) && !Self::is_proc_stream(attributes) {
                     let attrs_map: ValueMap = attributes.into();
                     return Ok(Self::mark_live_recipe(Self::make_on_demand_lines_supply(
                         Value::make_instance(crate::sym!("Supply"), attrs_map),
@@ -615,7 +615,9 @@ impl Interpreter {
                 // yet) materialized `values`, which is right for the
                 // materialized-Supply case but wrong here: see
                 // `todo/tickets/head-on-a-channel-backed-supply-drops-every-value.md`.
+                let is_proc_stream = Self::is_proc_stream(attributes);
                 let has_channel = !has_supplier
+                    && !is_proc_stream
                     && (attributes.get("supply_id").is_some()
                         || attributes.get("parent_supply_id").is_some());
                 // An on-demand source (`supply { ... }`) is tapped per tap of
@@ -623,7 +625,7 @@ impl Interpreter {
                 // may never finish.
                 if !has_supplier
                     && !has_channel
-                    && attributes.contains_key("on_demand_callback")
+                    && (is_proc_stream || attributes.contains_key("on_demand_callback"))
                     && let Some(count) = match args.first().map(Value::view) {
                         None => Some(1),
                         Some(ValueView::Int(n)) => Some(n.max(0) as usize),
@@ -632,7 +634,7 @@ impl Interpreter {
                         _ => None,
                     }
                 {
-                    let is_recipe = attributes.contains_key(Self::LIVE_RECIPE_KEY);
+                    let is_recipe = is_proc_stream || attributes.contains_key(Self::LIVE_RECIPE_KEY);
                     let attrs_map: ValueMap = attributes.into();
                     let source = Value::make_instance(crate::sym!("Supply"), attrs_map);
                     let head = Self::make_on_demand_head_supply(source, count);
@@ -1406,6 +1408,16 @@ impl Interpreter {
                     }
                     // `.wait` is `await self.Promise`.
                     return if quit {
+                        Err(self.await_died_error(result))
+                    } else {
+                        Ok(result)
+                    };
+                }
+                if Self::is_proc_stream(attributes) {
+                    let promise = crate::value::SharedPromise::new_with_class(crate::sym!("Promise"));
+                    self.derived_supply_promise(attributes, &promise)?;
+                    let (result, ..) = promise.wait();
+                    return if promise.status() == "Broken" {
                         Err(self.await_died_error(result))
                     } else {
                         Ok(result)

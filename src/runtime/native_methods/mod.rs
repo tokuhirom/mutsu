@@ -62,7 +62,7 @@ pub(crate) use state_lock::{acquire_lock, current_thread_id, lock_runtime_by_id,
 pub(crate) use proc::{ProcStream, finalize_live_proc, proc_unsuccessful_sink_error, reap_live_proc};
 
 mod descriptor_forward;
-pub(in crate::runtime) use act_loop::ActLoop;
+pub(in crate::runtime) use act_loop::{ActLoop, ActLoopCompletion};
 pub(in crate::runtime) use descriptor_forward::{
     forward_stream_bytes, is_stream_forwarded, request_native_descriptor,
 };
@@ -78,11 +78,11 @@ pub(in crate::runtime) use state::{
     supplier_mark_block_terminated,
     discard_supply_channel, get_supply_collected_output, get_supply_enc,
     get_tcp_stream, register_tcp_stream, remove_tcp_stream,
-    get_supply_done_taps, get_supply_quit_taps, get_supply_taps, is_supply_live_tapped,
+    SupplyTap, reserve_whenever_channels, supply_has_taps, supply_taps, is_supply_live_tapped,
     mark_proc_async_merged_supply_started, mark_supply_replayed,
     next_async_socket_id, next_supply_id, proc_async_merged_supply_started, proc_stdin_map,
     ProcStdinSink,
-    register_promise_combinator_sources, register_supply_done_tap, register_supply_quit_tap, register_supply_tap, note_whenever_source_registered, register_supply_tap_with_lines, get_supply_tap_line_modes,
+    register_promise_combinator_sources, register_supply_tap, note_whenever_source_registered,
     set_supply_collected_bytes, set_supply_collected_output, 
     set_supply_enc, supplier_done_deferred, supplier_emit, supplier_id_from_attrs,
     supplier_mark_terminal_delivered, supplier_reset,

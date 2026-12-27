@@ -281,7 +281,7 @@ impl Interpreter {
                 // streams unconditionally, so an unclaimed stream's output was
                 // read into a channel nobody ever drained and silently
                 // vanished instead of appearing on the parent's stdout/stderr.
-                // `get_supply_taps` is folded in as a belt-and-braces union,
+                // `supply_has_taps` is folded in as a belt-and-braces union,
                 // because not every claim goes through a `<h>_selected` write:
                 // the read-only `native_proc_async` accessor path has no
                 // `&mut self`, and `whenever $proc { ... }` reaches the merged
@@ -290,12 +290,12 @@ impl Interpreter {
                 // supplies therefore counts as a claim on its own — losing a
                 // claim here would silently drop the output.
                 let merged_claimed = attrs.get("supply_selected").is_some_and(|v| v.truthy())
-                    || merged_supply_id.is_some_and(|sid| !get_supply_taps(sid).is_empty());
+                    || merged_supply_id.is_some_and(|sid| supply_has_taps(sid));
                 let claimed = |selected_key: &str, bound: &Option<Value>, sid: Option<u64>| {
                     merged_claimed
                         || attrs.get(selected_key).is_some_and(|v| v.truthy())
                         || bound.as_ref().is_some_and(|v| !v.is_nil())
-                        || sid.is_some_and(|sid| !get_supply_taps(sid).is_empty())
+                        || sid.is_some_and(|sid| supply_has_taps(sid))
                 };
                 let capture_stdout = claimed("stdout_selected", &bound_stdout, stdout_supply_id);
                 let capture_stderr = claimed("stderr_selected", &bound_stderr, stderr_supply_id);
@@ -403,27 +403,10 @@ impl Interpreter {
                         ready.break_with(os_error.clone(), String::new(), String::new());
                     }
 
-                    // Send Quit to stdout/stderr supply channels so react blocks die
-                    if let Some(sid) = stdout_supply_id {
-                        let (tx, rx) =
-                            super::native_methods::supply_channel::supply_event_channel();
-                        if let Ok(mut map) = supply_channel_map().lock() {
-                            map.insert(sid, rx);
-                        }
-                        let _ = tx.send(SupplyEvent::Quit(os_error.clone()));
-                    }
-                    if let Some(sid) = stderr_supply_id {
-                        let (tx, rx) =
-                            super::native_methods::supply_channel::supply_event_channel();
-                        if let Ok(mut map) = supply_channel_map().lock() {
-                            map.insert(sid, rx);
-                        }
-                        let _ = tx.send(SupplyEvent::Quit(os_error.clone()));
-                    }
-
-                    // Return a broken promise
-                    let promise = SharedPromise::new();
-                    promise.break_with(os_error, String::new(), String::new());
+                    let promise = self.quit_unstarted_streams(
+                        [stdout_supply_id, stderr_supply_id, merged_supply_id],
+                        os_error,
+                    );
                     return Ok((Value::promise(promise), attrs));
                 }
 
@@ -596,103 +579,13 @@ impl Interpreter {
                 // `proc-wait` must not then follow it with a merged `Done`.
                 let merged_quit = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
 
-                // A tap registered on `.stdout`/`.stderr` before `.start()` (the
-                // normal order — `X::Proc::Async::TapBeforeSpawn` rejects a
-                // `.stdout`/`.stderr` accessor call after start, though a Supply
-                // fetched early and tapped late is not itself rejected, so this
-                // is a best-effort pass, not the only delivery path) can drain
-                // this stream's channel live as the reader thread below produces
-                // chunks, instead of waiting for the whole run to finish and
-                // replaying it as one chunk (see
-                // todo/tickets/procasync-stdout-is-not-incremental.md). Take the
-                // channel back out immediately — nothing else has run yet to
-                // race for it — and hand it to the same live act-loop pump
-                // ordinary channel-backed supplies (signals, sockets, …) use.
-                // The handles are joined below, alongside the reader threads,
-                // before the child's exit is observed by `await`/`.result` —
-                // otherwise a caller could see the Promise settle before the
-                // last chunk (or the tap's `done =>`) was actually delivered.
-                //
-                // Skipped for a `whenever $p.stdout { ... }` registered inside a
-                // `react`/`supply` block (`!self.async_state.supply_emit_buffer.is_empty() ||
-                // self.async_state.react_active > 0` — the same condition
-                // `subtest.rs`'s whenever-registration path itself checks to
-                // decide "am I in react mode"; `react_active` alone is not
-                // enough because a `whenever`'s SOURCE expression, including
-                // this `.start()` call when it is `whenever $p.start { ... }`,
-                // runs during react's collection pass, before the drive loop
-                // that bumps `react_active` even starts). A `whenever` body
-                // there shares lexicals with sibling `whenever`s through the
-                // react loop's own single-threaded dispatch, not through a
-                // general cross-thread cell — running this tap's callback on
-                // a genuinely separate OS thread (as the live pump below
-                // does) can leave a write invisible to a sibling `whenever`
-                // that reads it (e.g. `whenever $p.stdout { $out ~= $_ }` /
-                // `whenever $p.start { … $out … }`; see
-                // `t/proc-async.t`'s chained-stdin cases, and
-                // `todo/tickets/procasync-stdout-is-not-incremental.md`'s
-                // notes on this guard). Plain `.tap()` outside `react` — the
-                // shape that ticket reports — is unaffected and still
-                // streams live.
-                //
-                // Also skipped for an `:enc` the reader thread's streaming
-                // decoder has no codec for (`get_supply_enc`, set by the "tap"
-                // handler from the tap's own effective encoding), a registered
-                // `Encoding` of the program's own. The
-                // await/result-time replay already decodes the raw bytes
-                // with the stream's real encoding (`decode_proc_stream`), so
-                // falling back to it here is correct, just not incremental
-                // for that (uncommon) case.
-                let mut live_tap_handles = Vec::new();
-                for sid in [stdout_supply_id, stderr_supply_id, merged_supply_id]
-                    .into_iter()
-                    .flatten()
-                {
-                    if !self.async_state.supply_emit_buffer.is_empty()
-                        || self.async_state.react_active > 0
-                    {
-                        continue;
-                    }
-                    if let Some(enc) = get_supply_enc(sid)
-                        && crate::builtins::stream_decoder::Codec::from_label(&enc).is_none()
-                    {
-                        continue;
-                    }
-                    // Every registered tap gets its own act loop over its own
-                    // subscriber (ADR-0074). Serving only the first one was why
-                    // `$p.stdout.tap(...)` twice fed the first tap and left the
-                    // second empty, where Raku gives both the whole stream.
-                    let tap_cbs = get_supply_taps(sid);
-                    if tap_cbs.is_empty() {
-                        continue;
-                    }
-                    let line_modes = get_supply_tap_line_modes(sid);
-                    let mut quit_cbs = get_supply_quit_taps(sid).into_iter();
-                    let mut done_cbs = get_supply_done_taps(sid).into_iter();
-                    for (cb, line_mode) in tap_cbs.into_iter().zip(line_modes) {
-                        let Some(rx) = take_supply_channel(sid) else {
-                            continue;
-                        };
-                        let quit_cb = quit_cbs.next();
-                        let done_cb = done_cbs.next().filter(|d| !d.is_nil());
-                        let thread_interp = self.fork_for_callback();
-                        let close_flag = rx.close_flag();
-                        let close_id = register_act_loop_close(close_flag.clone());
-                        // Consumer-side tap callback: raku does not route its
-                        // failure to its own quit handler, so no producer id.
-                        live_tap_handles.push(
-                            crate::runtime::native_methods::ActLoop {
-                                done_cb,
-                                quit_cb,
-                                close: Some((close_id, close_flag)),
-                                is_lines: line_mode.is_some(),
-                                line_chomp: line_mode.unwrap_or(true),
-                                ..crate::runtime::native_methods::ActLoop::new(thread_interp, cb)
-                            }
-                            .start(rx, None),
-                        );
-                    }
-                }
+                // The taps made before `.start()` drain the channels live. The
+                // handles are joined below, alongside the reader threads, before
+                // the child's exit is observed by `await`/`.result`: otherwise a
+                // caller could see the promise settle before the last chunk (or
+                // the tap's `done =>`) was delivered.
+                let live_tap_handles =
+                    self.serve_proc_taps([stdout_supply_id, stderr_supply_id, merged_supply_id]);
 
                 // Take stdout/stderr handles before moving child into thread
                 // Behind a pty both of the child's output streams are the
@@ -825,9 +718,6 @@ impl Interpreter {
                         if let Some(sid) = merged_supply_id {
                             set_supply_collected_output(sid, collected_merged.clone());
                         }
-                        let stdout_taps = stdout_supply_id.map(get_supply_taps).unwrap_or_default();
-                        let stderr_taps = stderr_supply_id.map(get_supply_taps).unwrap_or_default();
-                        let supply_taps = merged_supply_id.map(get_supply_taps).unwrap_or_default();
 
                         let mut proc_attrs = HashMap::new();
                         proc_attrs.insert("exitcode".to_string(), Value::int(exit_code));
@@ -860,12 +750,9 @@ impl Interpreter {
                             .insert("collected_stderr".to_string(), Value::str(collected_stderr));
                         proc_attrs
                             .insert("collected_merged".to_string(), Value::str(collected_merged));
-                        proc_attrs.insert("stdout_taps".to_string(), Value::array(stdout_taps));
-                        proc_attrs.insert("stderr_taps".to_string(), Value::array(stderr_taps));
                         if let Some(sid) = merged_supply_id {
                             proc_attrs.insert("supply_id".to_string(), Value::int(sid as i64));
                         }
-                        proc_attrs.insert("supply_taps".to_string(), Value::array(supply_taps));
                         let proc_val = Value::make_instance(crate::sym!("Proc"), proc_attrs);
 
                         match refused {
