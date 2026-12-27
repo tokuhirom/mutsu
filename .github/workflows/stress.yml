@@ -47,7 +47,7 @@ jobs:
   # The release binary for the two roast jobs, built once and shared as an
   # artifact (MUTSU_GC / MUTSU_JIT are runtime env vars, so one binary serves
   # both configurations). Two consumers make the separate job pay off here;
-  # ci.yml, makes its own in `build-release` (ADR-23780).
+  # ci.yml does the same in `build-release` (ADR-23780).
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
