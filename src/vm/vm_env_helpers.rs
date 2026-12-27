@@ -3154,9 +3154,8 @@ impl Interpreter {
             let container = cur.into_container_ref();
             self.mark_boxed_env_term(Symbol::intern(&name), &container);
             self.set_env_with_main_alias(&name, container.clone());
-            if let Some(idx) = code.locals.iter().rposition(|n| n == &name) {
-                self.locals[idx] = container.clone();
-            }
+            // The locals are the caller's here, not those of `code`.
+            //
             // A variable of the running frame itself is in no other frame: what
             // they hold under this name is another variable (#24533).
             let name_sym = Symbol::intern(&name);

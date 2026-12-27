@@ -2369,6 +2369,9 @@ pub struct Compiler {
     /// This code is compiled inside an `EVAL` unit, at any depth: its compiler
     /// does not see the declarations of the scope the `EVAL` runs in.
     in_eval_lineage: bool,
+    /// The variables that the scopes around the `EVAL` of this unit declare,
+    /// sorted. Empty where the call did not say which scopes those are.
+    outside_eval_names: std::rc::Rc<[String]>,
     /// The sigilless names a `use` in this frame bound to what the module
     /// exports (`bind_block_imported_vars`): fixed once the import ran.
     imported_terms: std::collections::HashSet<String>,
@@ -3065,6 +3068,7 @@ impl Compiler {
             use_declared_names: std::collections::HashSet::new(),
             in_eval_unit: false,
             in_eval_lineage: false,
+            outside_eval_names: std::rc::Rc::from([]),
             imported_terms: std::collections::HashSet::new(),
             enclosing_imported_terms: std::collections::HashSet::new(),
             eval_outer_term_names: std::collections::HashSet::new(),
@@ -4266,6 +4270,7 @@ impl Compiler {
         sub.in_closure_body |= self.in_closure_body;
         sub.topic_is_outer |= self.topic_is_outer;
         sub.in_eval_lineage |= self.in_eval_lineage;
+        sub.outside_eval_names.clone_from(&self.outside_eval_names);
         sub.type_body_constants = self.visible_type_body_constants();
         self.inherit_imported_terms(sub);
         sub.outer_write_names = std::sync::Arc::clone(&self.outer_write_names);
@@ -5132,12 +5137,22 @@ impl Compiler {
         if self.modified_statement_names.contains(name) {
             return false;
         }
-        // A statement of a class body and the code of an `EVAL` are compiled
-        // apart from the scopes around them.
+        // A statement of a class body is compiled apart from the scopes around
+        // it.
         self.detached_from_scopes
             || self.body_statement_unit
-            || self.in_eval_lineage
             || self.enclosing_local_names.contains(name)
+            || self
+                .outside_eval_names
+                .binary_search_by(|outside| outside.as_str().cmp(name))
+                .is_ok()
+    }
+
+    /// `names`, sorted, are the variables of the scopes around the `EVAL` of
+    /// this unit.
+    // Cost: O(n), n = the names, which are copied.
+    pub fn seed_outside_eval_names(&mut self, names: &[String]) {
+        self.outside_eval_names = names.into();
     }
 
     /// A block scope closes: record where each name it declared was visible,

@@ -4,7 +4,7 @@ use Test;
 # outer variable again, also where the code around the block is compiled apart
 # from the scope that declares it.
 
-plan 15;
+plan 18;
 
 my $v = 1;
 my \t = 'outer';
@@ -46,3 +46,22 @@ sub g { my $w = $_ for 1; $w }
 is g(), 1, 'the statement of a for modifier declares in the scope around it';
 is EVAL('my $w = $_ for 1; $w'), 1, 'and so it does in an EVAL';
 is $w, 9, 'the outer variable is untouched';
+
+# The code of an `EVAL` writes a variable around the call, also through a sub.
+sub in-eval {
+    my $s = 4;
+    EVAL q[{ my $s = 3 }; $s++; my sub g { { my $s = 8 }; $s++ }; g];
+    $s
+}
+is in-eval(), 6, 'an EVAL writes the outer variable after a block hid it';
+sub in-eval-of-sub {
+    my $s = 4;
+    my sub k { EVAL q[{ my $s = 3 }; $s = $s * 2] }
+    k;
+    $s
+}
+is in-eval-of-sub(), 8, 'also one of the sub around the calling one';
+
+# What only the code of the `EVAL` declares is a variable of its own.
+is EVAL(q[my @c; for 1..2 { my $q = $_; my sub h { $q }; @c.push: { h } }; @c.map({ $_() }).join(' ')]),
+    '1 2', 'each iteration in an EVAL has its own variable';
