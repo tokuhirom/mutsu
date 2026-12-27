@@ -14,9 +14,9 @@ impl HashData {
     /// the element type, the `is default(...)` and `hash_autovivify` are all
     /// irrelevant here: every one of them only decides what a MISS answers,
     /// and a miss answers `None`. What does matter is a key type (the lookup
-    /// is then `.WHICH`-keyed, not by the literal string) and a `:=`-bound
-    /// entry cell or deferred bind token (which resolve to something other
-    /// than themselves); each of those answers `None` too, and the caller's
+    /// is then `.WHICH`-keyed, not by the literal string) and a deferred bind
+    /// token (which resolves to something other than itself); each of those
+    /// answers `None` too, and the caller's
     /// general path decides.
     // Cost: O(1) expected (one hash probe).
     //
@@ -30,8 +30,27 @@ impl HashData {
         }
         let entry = self.get(key)?;
         match entry.view() {
-            ValueView::ContainerRef(_) | ValueView::HashEntryRef { .. } | ValueView::Nil => None,
+            // An entry in a cell reads as the value in it, as the positional
+            // twin (`plain_positional_read`) answers it.
+            ValueView::ContainerRef(_) => plain_cell_value(entry),
+            ValueView::HashEntryRef { .. } | ValueView::Nil => None,
             _ => Some(entry.clone()),
         }
     }
+}
+
+/// The value in the cell `entry`, unless the general path still has to fetch
+/// or resolve it.
+// Cost: O(1), one cell read.
+#[inline(never)]
+fn plain_cell_value(entry: &Value) -> Option<Value> {
+    let value = entry.deref_container();
+    (!value.is_proxy_value()
+        && !value.is_container_ref()
+        && !value.is_lazy_thunk_value()
+        && !matches!(
+            value.view(),
+            ValueView::Nil | ValueView::HashEntryRef { .. }
+        ))
+    .then_some(value)
 }

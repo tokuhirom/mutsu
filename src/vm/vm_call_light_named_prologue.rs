@@ -143,7 +143,15 @@ impl Interpreter {
                 None => self.eval_deferred_default(pd, default_expr)?,
             };
             let value = self.checked_default_param_value(pd, value)?;
-            let value = self.bind_itemize_param(cf, i, value);
+            let value = if pd.name.starts_with(['@', '%']) {
+                let sym = match cf.param_name_syms.get(i) {
+                    Some(&sym) => sym,
+                    None => Symbol::intern(&pd.name),
+                };
+                self.default_aggregate_value(&pd.name, sym, value)
+            } else {
+                self.bind_itemize_param(cf, i, value)
+            };
             if npb.rename {
                 for (_, alias_slot, alias_sym, _) in &npb.alias_binds {
                     if let Some(slot) = alias_slot {

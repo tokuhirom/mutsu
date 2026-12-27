@@ -38,6 +38,7 @@ pub(super) fn copyable_routine(decl: &Stmt) -> Option<(String, bool, Stmt)> {
                     .any(|(t, _)| {
                         t.starts_with("__")
                             && t != OP_PREC
+                            && !crate::ast::method_sub_form::is_method_sub_form_mark(t)
                             && !crate::compile_time_loader::is_parse_stamp_trait(t)
                     });
             if internal
