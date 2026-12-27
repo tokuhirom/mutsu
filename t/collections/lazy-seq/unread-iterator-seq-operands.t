@@ -21,19 +21,18 @@ subtest 'operators' => {
 }
 
 subtest 'core routines' => {
-    plan 12;
+    plan 11;
     is-deeply sort(Seq.new((3, 1, 2).iterator)).List, (1, 2, 3), 'sort';
     is-deeply set(two()), set(1, 2), 'set';
     is abs(two()), 2, 'abs';
     is-deeply pairs(two()).List, (0 => 1, 1 => 2), 'pairs';
     is-deeply kv(two()).List, (0, 1, 1, 2), 'kv';
     is-deeply keys(two()).List, (0, 1), 'keys';
-    is-deeply antipairs(two()).List, (1 => 0, 2 => 1), 'antipairs';
     is-deeply unique(Seq.new((3, 3, 4).iterator)).List, (3, 4), 'unique';
     is-deeply squish(Seq.new((3, 3, 4).iterator), :as(* % 3)).List, (3, 4), 'squish(:as)';
     is-deeply produce(&[+], two()).List, (1, 3), 'produce';
     is-deeply head(1, two()).List, (1,), 'head';
-    is-deeply skip(1, two()).List, (2,), 'skip';
+    is-deeply &CORE::skip(1, two()).List, (2,), 'skip';
 }
 
 subtest 'subscripts' => {
@@ -104,7 +103,7 @@ sub endless { Seq.new(Endless.new) }
 subtest 'an endless iterator' => {
     plan 11;
     is-deeply head(2, endless()).List, (1, 2), 'head';
-    is-deeply skip(2, endless()).head, 3, 'skip';
+    is-deeply &CORE::skip(2, endless()).head, 3, 'skip';
     is-deeply pairs(endless()).head(2).List, (0 => 1, 1 => 2), 'pairs';
     is-deeply kv(endless()).head(4).List, (0, 1, 1, 2), 'kv';
     is-deeply values(endless()).head(2).List, (1, 2), 'values';

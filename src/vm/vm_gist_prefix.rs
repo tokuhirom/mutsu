@@ -11,10 +11,10 @@ use super::*;
 pub(super) const GIST_PULL: usize = 101;
 
 impl Interpreter {
-    /// The first [`GIST_PULL`] elements of `value`, a plain gather or a
-    /// sequence with an endpoint, when it has at least that many. `None` for a
-    /// shorter one, whose elements are all produced now, and for every other
-    /// value.
+    /// The first [`GIST_PULL`] elements of `value`, a plain gather, an unread
+    /// iterator or a sequence with an endpoint, when it has at least that many.
+    /// `None` for a shorter one, whose elements are all produced now, and for
+    /// every other value.
     // Cost: producing up to 101 elements; O(1) for a value that is no such list.
     pub(crate) fn gist_prefix(&mut self, value: &Value) -> Result<Option<Value>, RuntimeError> {
         let items = match value.view() {

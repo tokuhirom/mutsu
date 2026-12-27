@@ -296,9 +296,7 @@ impl Interpreter {
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
         let (seq, rest) = match (name, args) {
-            ("kv" | "pairs" | "keys" | "values" | "antipairs" | "cache", [seq]) => {
-                (seq, Vec::new())
-            }
+            ("kv" | "pairs" | "keys" | "values" | "cache", [seq]) => (seq, Vec::new()),
             ("unique" | "repeated" | "squish", [seq, named @ ..])
                 if named.iter().all(Value::is_any_pair_value) =>
             {
