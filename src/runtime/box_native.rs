@@ -352,6 +352,18 @@ fn unboxed_return_value(what: &str, val: &Value) -> Option<Result<Value, Runtime
     }
 }
 
+/// Whether `held`, the value of a box target, is what a slot of the kind
+/// `what` (see [`native_unbox_target`]) unboxes.
+// Cost: O(1).
+fn boxes_kind(held: &Value, what: &str) -> bool {
+    match held.view() {
+        ValueView::Int(_) | ValueView::BigInt(_) => what.ends_with("int"),
+        ValueView::Num(_) => what == "a num",
+        ValueView::Str(_) => what == "a str",
+        _ => false,
+    }
+}
+
 impl Interpreter {
     /// The number or string in the `is box_target` attribute of the object
     /// `val`, which a routine with the native return type `declared` answers
@@ -376,13 +388,7 @@ impl Interpreter {
         let attr = self.box_target_attr_name(val)?;
         let held = crate::runtime::nqp_ops_builtin::nqp_attr_value(val, &attr)
             .map(|v| crate::runtime::types::unwrap_varref_value(v).deref_container())?;
-        let fits = match held.view() {
-            ValueView::Int(_) | ValueView::BigInt(_) => what.ends_with("int"),
-            ValueView::Num(_) => what == "a num",
-            ValueView::Str(_) => what == "a str",
-            _ => false,
-        };
-        fits.then_some(held)
+        boxes_kind(&held, what).then_some(held)
     }
 
     /// [`native_return_value`], and the boxed value of an object with a box
@@ -402,6 +408,58 @@ impl Interpreter {
 }
 
 impl crate::runtime::type_state::TypeState {
+    /// The native value that the object `val` boxes, for a slot of the native
+    /// type `constraint`: what its `is box_target` attribute holds, or the
+    /// address of a `Pointer` or another object of the CPointer REPR (#25140).
+    /// `None` when `constraint` is no native type, or `val` boxes no value of
+    /// its kind.
+    // Cost: O(1) for a value that is no object or a type that is not native;
+    // else O(m + r), m = classes in the MRO, r = roles they compose.
+    #[inline]
+    pub(crate) fn native_value_in_object(
+        &mut self,
+        constraint: &str,
+        val: &Value,
+    ) -> Option<Value> {
+        match val.view() {
+            ValueView::Instance { .. } => self.native_value_in_instance(constraint, val),
+            _ => None,
+        }
+    }
+
+    /// The out-of-line rest of [`Self::native_value_in_object`].
+    // Cost: see there.
+    #[inline(never)]
+    fn native_value_in_instance(&mut self, constraint: &str, val: &Value) -> Option<Value> {
+        let ValueView::Instance { class_name, .. } = val.view() else {
+            return None;
+        };
+        let (base, _) = crate::runtime::types::strip_type_smiley(constraint);
+        let what = native_unbox_target(base)
+            .or_else(|| self.native_int_binding_type(base).and_then(native_unbox_target))?;
+        if self.constraint_is_user_subset(base) {
+            return None;
+        }
+        if let Some(attr) = self.box_target_attr_of_class(class_name.as_str()) {
+            let held = crate::runtime::nqp_ops_builtin::nqp_attr_value(val, &attr)
+                .map(|v| crate::runtime::types::unwrap_varref_value(v).deref_container())?;
+            return boxes_kind(&held, what).then_some(held);
+        }
+        (what.ends_with("int") && self.is_cpointer_repr_class(class_name))
+            .then(|| Value::int(crate::runtime::nativecall::value_c_address(val) as i64))
+    }
+
+    /// Whether objects of `class` have the CPointer REPR: NativeCall's
+    /// `Pointer`, a class declared `is repr('CPointer')`, or a subclass.
+    // Cost: O(m), m = classes in the MRO.
+    fn is_cpointer_repr_class(&self, class: Symbol) -> bool {
+        let is_cpointer = |class: Symbol| {
+            crate::qualified::last_segment(class) == crate::sym!("Pointer")
+                || self.registry().cpointer_classes.contains(class.as_str())
+        };
+        is_cpointer(class) || self.class_mro(class.as_str()).iter().any(|c| is_cpointer(*c))
+    }
+
     /// The refusal a store of `val` into a native scalar of `constraint` gets
     /// when `val` is `Nil` or a type object, which a native slot cannot hold
     /// (`my int $x = 1; $x = Nil` dies "Cannot unbox a type object (Nil) to
@@ -450,6 +508,14 @@ impl crate::runtime::type_state::TypeState {
         if let Some(refused) = unbox_type_object_error(val, what) {
             return Some(Err(refused));
         }
+        let boxed;
+        let val = match self.native_value_in_object(base, val) {
+            Some(value) => {
+                boxed = value;
+                &boxed
+            }
+            None => val,
+        };
         // `<3>` and `3 but Role` keep the number inside.
         if what != "a str"
             && let ValueView::Mixin(inner, _) = val.view()

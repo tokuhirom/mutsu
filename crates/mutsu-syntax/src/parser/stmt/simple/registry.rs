@@ -90,6 +90,22 @@ pub fn is_declared_loop_label(name: &str) -> bool {
     })
 }
 
+/// The labels declared in the current scope, by name.
+// Cost: O(l log l), l = those labels.
+pub fn own_loop_labels() -> Vec<(String, crate::ast::HostValue)> {
+    let mut labels: Vec<_> = SCOPES.with(|s| {
+        s.borrow().last().map_or_else(Vec::new, |scope| {
+            scope
+                .loop_labels
+                .iter()
+                .filter_map(|(name, label)| Some((name.clone(), label.clone()?)))
+                .collect()
+        })
+    });
+    labels.sort_by(|a, b| a.0.cmp(&b.0));
+    labels
+}
+
 /// The `Label` value of the innermost declared loop label named `name`.
 pub fn declared_loop_label_value(name: &str) -> Option<crate::ast::HostValue> {
     SCOPES.with(|s| {

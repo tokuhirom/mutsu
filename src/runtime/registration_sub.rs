@@ -1384,7 +1384,7 @@ impl Interpreter {
             // `exec_register_sub_op_in_registry`). Only a signature-less
             // routine's implicit `*@_`/`*%_` comes from the plan.
             let defs = if param_defs.is_empty() {
-                std::sync::Arc::new(metadata.effective_param_defs.clone())
+                std::sync::Arc::new(metadata.implicit_param_defs.clone())
             } else {
                 shared_signature
                     .map(|(_, defs)| (*defs).clone())

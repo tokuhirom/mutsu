@@ -5716,70 +5716,12 @@ impl Compiler {
             } => self.compile_whenever(supply, params, param_defs, body),
             Stmt::Let {
                 name,
-                index,
                 value,
                 is_temp,
                 undefine_first,
-                nested_lvalue,
+                ..
             } => {
-                // A compound element temp (`temp $t[1]<k>[1] = v`,
-                // `temp (@a)[0] = v`): `value` is the whole element assignment;
-                // temporize the element it targets. A bare one (`temp (@a)[0]`)
-                // carries just the element and only saves it.
-                if *nested_lvalue && let Some(elem) = value.as_deref() {
-                    match elem {
-                        Expr::IndexAssign {
-                            target,
-                            index: key,
-                            is_positional,
-                            ..
-                        } => {
-                            self.compile_let_save_elem(
-                                target,
-                                key,
-                                *is_positional,
-                                *is_temp,
-                                Some(elem),
-                            );
-                            return;
-                        }
-                        Expr::Index {
-                            target,
-                            index: key,
-                            is_positional,
-                            ..
-                        } => {
-                            self.compile_let_save_elem(target, key, *is_positional, *is_temp, None);
-                            return;
-                        }
-                        _ => {}
-                    }
-                }
-                // A single-level element temp (`temp @a[i] = v`, `let %h<k>`):
-                // temporize that element, then assign it.
-                if let Some(key) = index {
-                    let target_expr = if let Some(stripped) = name.strip_prefix('@') {
-                        Expr::ArrayVar(stripped.to_string())
-                    } else if let Some(stripped) = name.strip_prefix('%') {
-                        Expr::HashVar(stripped.to_string())
-                    } else {
-                        Expr::Var(name.to_string())
-                    };
-                    let is_positional = !name.starts_with('%');
-                    let assign = value.as_ref().map(|val_expr| Expr::IndexAssign {
-                        target: Box::new(target_expr.clone()),
-                        index: key.clone(),
-                        value: val_expr.clone(),
-                        is_positional,
-                        spelling: Default::default(),
-                    });
-                    self.compile_let_save_elem(
-                        &target_expr,
-                        key,
-                        is_positional,
-                        *is_temp,
-                        assign.as_ref(),
-                    );
+                if self.compile_let_element(stmt).is_some() {
                     return;
                 }
                 // Temporizing a never-declared dynamic variable (`temp $*foo`)
@@ -5835,7 +5777,7 @@ impl Compiler {
                     self.emit_set_named_var(name);
                 }
             }
-            Stmt::TempMethodAssign { .. } => self.compile_temp_method_assign(stmt),
+            Stmt::TempMethodAssign { .. } => self.compile_temp_method_assign(stmt, false),
             Stmt::SetLine(line, span) => {
                 // No instruction: the line is static data. Attach it to every op
                 // emitted for the statements that follow (`CompiledCode::op_lines`),
@@ -5982,9 +5924,8 @@ impl Compiler {
             // frame's `let` saves are kept or restored, so a tail `let` that
             // yielded the fallback `True`/`Nil` made that decision on a value
             // the source never produced (#7646).
-            Stmt::Let { name, .. } => {
-                let name = name.clone();
-                self.compile_let_stmt_as_value(stmt, &name);
+            Stmt::Let { .. } | Stmt::TempMethodAssign { .. } => {
+                self.compile_let_stmt_as_value(stmt);
             }
             // A sigil-less target is a term (ADR-12441): its value is read
             // back from the term key, not the scalar spelled `name`.

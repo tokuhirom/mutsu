@@ -1421,9 +1421,8 @@ impl Compiler {
                     // whether the frame keeps or restores its own `let` saves
                     // (#7646), so it must not fall through to the valueless
                     // default.
-                    Stmt::Let { name, .. } => {
-                        let name = name.clone();
-                        sub_compiler.compile_let_stmt_as_value(stmt, &name);
+                    Stmt::Let { .. } | Stmt::TempMethodAssign { .. } => {
+                        sub_compiler.compile_let_stmt_as_value(stmt);
                         continue;
                     }
                     Stmt::Say(_)
@@ -2051,9 +2050,8 @@ impl Compiler {
                 }
                 // `let`/`temp` is an assignment too — see the twin arm in
                 // `compile_routine_body_stmts` (#7646).
-                if is_value && let Stmt::Let { name, .. } = stmt {
-                    let name = name.clone();
-                    sub_compiler.compile_let_stmt_as_value(stmt, &name);
+                if is_value && matches!(stmt, Stmt::Let { .. } | Stmt::TempMethodAssign { .. }) {
+                    sub_compiler.compile_let_stmt_as_value(stmt);
                     continue;
                 }
                 sub_compiler.compile_routine_stmt(stmt, is_value);
@@ -2166,9 +2164,8 @@ impl Compiler {
                         }
                         // `let`/`temp` is an assignment too — see the twin arm
                         // in `compile_routine_body_stmts` (#7646).
-                        Stmt::Let { name, .. } => {
-                            let name = name.clone();
-                            sub_compiler.compile_let_stmt_as_value(stmt, &name);
+                        Stmt::Let { .. } | Stmt::TempMethodAssign { .. } => {
+                            sub_compiler.compile_let_stmt_as_value(stmt);
                             continue;
                         }
                         Stmt::Say(_)
