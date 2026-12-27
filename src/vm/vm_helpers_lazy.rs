@@ -555,6 +555,10 @@ impl Interpreter {
         index: Value,
         is_positional: bool,
     ) -> Result<Value, RuntimeError> {
+        // The common subscript is no list, range, object or string.
+        if matches!(index.view(), ValueView::Int(_)) {
+            return Ok(index);
+        }
         let mut index = self.itemized_seq_subscript(index)?;
         index = self.seq_subscript_as_list(index)?;
         index = crate::vm::vm_positional_index_key::slip_subscript(index);

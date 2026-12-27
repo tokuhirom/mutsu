@@ -625,6 +625,7 @@ mod vm_loop_kernel_nqp_write;
 mod vm_loop_kernel_obj;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_obj_emit;
+mod vm_loop_kernel_obj_memo;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_rat;
 #[cfg(feature = "jit")]
