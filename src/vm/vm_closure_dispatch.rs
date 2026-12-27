@@ -1268,7 +1268,7 @@ impl Interpreter {
         // Load persisted state variable values using scoped keys
         // (state_scope_id is set to data.id above, so scoped_state_key
         // will generate closure-instance-specific keys automatically).
-        for (slot, key) in &cc.state_locals {
+        for (slot, key) in cc.frame_state_locals() {
             let scoped_key = self.lexicals.scoped_state_key(*key);
             if let Some(val) = self.lexicals.get_state_var(scoped_key) {
                 self.locals[*slot] = val.clone();
@@ -1584,7 +1584,7 @@ impl Interpreter {
         // current, and that env value is the one the replacement actually wrote;
         // read it env-first so the bump is not lost (its slot stays at the
         // pre-replacement value — roast state.t #16).
-        for (slot, key) in &cc.state_locals {
+        for (slot, key) in cc.frame_state_locals() {
             let local_name = &cc.locals[*slot];
             let slot_authoritative = !cc.needs_env_sync.get(*slot).copied().unwrap_or(false);
             let val = if slot_authoritative {

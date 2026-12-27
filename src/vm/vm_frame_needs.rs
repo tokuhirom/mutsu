@@ -256,10 +256,8 @@ fn named_plan_binds(cf: &CompiledFunction, i: usize, pd: &ParamDef) -> bool {
         // named plan only binds alias leaves to the whole value,
         // which would make every destructured scalar see the
         // original array and would skip inner slurpies.
-        // Other named container parameters (`:@a`, `:%h`, `:&cb`) also
-        // need the general binder: `%h` materializes nested named
-        // pairs into a Hash, while the light path would bind the
-        // nested Pair itself.
+        // A typed, copied or destructured container parameter also
+        // needs the general binder.
         // A dynamic named parameter (`:$*x`) must be published
         // where a callee's `$*x` lookup finds it, which only the
         // general binder does -- as for a positional `$*x` below.
@@ -273,7 +271,7 @@ fn named_plan_binds(cf: &CompiledFunction, i: usize, pd: &ParamDef) -> bool {
                 // `named_fast` plans its type check.
                 || (named_fast.is_some() && plain_scalar_rename_chain(pd, true))
                 || planned_default)
-            // A required plain `:@x!`/`:%x!` binds the container it is
+            // A plain `:@x`/`:%x`/`:&x` binds the container or code it is
             // given (`light_named_aggregates_admitted` per call).
             && (!pd.name.starts_with(['@', '%', '&', '*'])
                 || crate::vm::vm_light_aggregate_params::is_light_named_aggregate(pd))
