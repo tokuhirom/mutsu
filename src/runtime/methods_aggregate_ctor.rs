@@ -746,7 +746,11 @@ pub(crate) fn extend_flatten_plain_lists(out: &mut Vec<Value>, items: Vec<Value>
             _ if item.is_range() && !crate::builtins::methods_0arg::is_infinite_range(&item) => {
                 out.extend(crate::runtime::value_to_list(&item));
             }
-            _ => out.push(item),
+            // A stash is a Map of its symbols.
+            _ => match crate::builtins::map_hash_coerce::stash_symbols(&item) {
+                Some(symbols) => out.extend(crate::runtime::value_to_list(&symbols)),
+                None => out.push(item),
+            },
         }
     }
 }

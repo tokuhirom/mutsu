@@ -86,16 +86,20 @@ pub(super) fn slice(
     )
 }
 
-/// `fmt` of a lazy list is the empty string, unread; one that is not lazy (a
-/// plain `gather`) is reified.
+/// `fmt` of a lazy list with a text format is the empty string, unread; a
+/// `Format` object refuses it. One that is not lazy (a plain `gather`) is
+/// reified.
 // Cost: O(p), p = pipe stages of the list.
 pub(super) fn fmt(
     _interp: &mut Interpreter,
     target: &Value,
     list: &LazyList,
-    _args: &[Value],
+    args: &[Value],
 ) -> Answer {
-    (list.is_lazy_now() && !matches!(target.view(), ValueView::Array(..)))
+    let takes_text = args
+        .first()
+        .is_none_or(|format| matches!(format.view(), ValueView::Str(_)));
+    (takes_text && list.is_lazy_now() && !matches!(target.view(), ValueView::Array(..)))
         .then(|| Ok(Value::str_from("")))
 }
 
@@ -109,14 +113,18 @@ pub(super) fn invert(
     read_whole(interp, "invert", target, args)
 }
 
-/// `rotate` refuses a lazy list; one that is not lazy is reified.
+/// `rotate` refuses a lazy list, except by nothing; one that is not lazy is
+/// reified.
 // Cost: O(p), p = pipe stages of the list.
 pub(super) fn rotate(
     _interp: &mut Interpreter,
     target: &Value,
     _list: &LazyList,
-    _args: &[Value],
+    args: &[Value],
 ) -> Answer {
+    if super::collection_rotate::is_seq_rotate_by_zero(target, "rotate", args) {
+        return None;
+    }
     super::lazy_refusal::rotate(target).map(Err)
 }
 
