@@ -116,35 +116,38 @@ impl PackedRow {
 /// lists, so the two cannot drift.
 pub(crate) mod name_fact {
     /// [`crate::value::container_read::is_leaf_structure_read`].
-    pub(crate) const LEAF_READ: u8 = 1;
+    pub(crate) const LEAF_READ: u16 = 1;
     /// [`crate::value::container_read::is_element_sample_read`].
-    pub(crate) const SAMPLE_READ: u8 = 1 << 1;
+    pub(crate) const SAMPLE_READ: u16 = 1 << 1;
     /// One of [`crate::builtins::method_table::ANY_VIA_ITERATOR`].
-    pub(crate) const VIA_ITERATOR: u8 = 1 << 2;
+    pub(crate) const VIA_ITERATOR: u16 = 1 << 2;
     /// [`crate::builtins::method_table::native_array_result::retypes`].
-    pub(crate) const RETYPES: u8 = 1 << 3;
+    pub(crate) const RETYPES: u16 = 1 << 3;
     /// [`crate::runtime::Interpreter::renders_receiver_elements`].
-    pub(crate) const RENDERS_ELEMENTS: u8 = 1 << 4;
+    pub(crate) const RENDERS_ELEMENTS: u16 = 1 << 4;
     /// The method is `VAR`.
-    pub(crate) const VAR: u8 = 1 << 5;
+    pub(crate) const VAR: u16 = 1 << 5;
     /// [`crate::runtime::proxy_store::computes_with_elements`].
-    pub(crate) const COMPUTES_ELEMENTS: u8 = 1 << 6;
+    pub(crate) const COMPUTES_ELEMENTS: u16 = 1 << 6;
     /// [`crate::runtime::count_argument::reads_counts`].
-    pub(crate) const READS_COUNTS: u8 = 1 << 7;
+    pub(crate) const READS_COUNTS: u16 = 1 << 7;
+    /// `Cool` reads the text of the receiver
+    /// ([`crate::builtins::method_table::reads_receiver_text`]).
+    pub(crate) const READS_TEXT: u16 = 1 << 8;
 }
 
 impl PackedRow {
     /// The [`name_fact`] bits of the row's method name.
     // Cost: O(1) after the first call; that call is O(m), m = method names.
     #[inline]
-    pub(crate) fn name_facts(&self) -> u8 {
+    pub(crate) fn name_facts(&self) -> u16 {
         name_facts_table()[usize::from(self.name)]
     }
 }
 
 // Cost: O(1) after the first call; that call is O(m), m = method names.
-fn name_facts_table() -> &'static [u8] {
-    static FACTS: std::sync::OnceLock<Box<[u8]>> = std::sync::OnceLock::new();
+fn name_facts_table() -> &'static [u16] {
+    static FACTS: std::sync::OnceLock<Box<[u16]>> = std::sync::OnceLock::new();
     FACTS.get_or_init(|| {
         crate::runtime::count_argument::intern_count_readers();
         (0..NAMES.len()).map(|i| facts_of(NAMES.get(i))).collect()
@@ -152,7 +155,7 @@ fn name_facts_table() -> &'static [u8] {
 }
 
 // Cost: O(1) (fixed lists).
-fn facts_of(name: &str) -> u8 {
+fn facts_of(name: &str) -> u16 {
     use name_fact::*;
     let mut facts = 0;
     for (holds, bit) in [
@@ -179,6 +182,7 @@ fn facts_of(name: &str) -> u8 {
             crate::runtime::count_argument::name_reads_counts(name),
             READS_COUNTS,
         ),
+        (super::reads_receiver_text(name), READS_TEXT),
     ] {
         if holds {
             facts |= bit;

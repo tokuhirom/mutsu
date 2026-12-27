@@ -1230,9 +1230,10 @@ impl Interpreter {
                 let name = name.to_string_value();
                 if let Some(v) = self.env.get(&name) {
                     // A `$` variable has a container, if a readonly one; a
-                    // sigilless name is the value itself.
+                    // sigilless name and a captured type are the value itself.
                     let is_scalar = crate::term_names::term_spelling(&name).is_none()
-                        && !name.starts_with(['@', '%', '&']);
+                        && !name.starts_with(['@', '%', '&'])
+                        && !self.has_type_capture_binding(&name);
                     let v = v.clone();
                     let v = if is_scalar && !v.is_container_ref() { v.into_container_ref() } else { v };
                     out.insert(name, v);

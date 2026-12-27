@@ -54,12 +54,21 @@ impl Compiler {
         stmt: &'a Stmt,
     ) -> Option<(&'a str, TermMark, bool)> {
         if let Stmt::VarDecl {
-            name, marks, expr, ..
+            name,
+            marks,
+            expr,
+            type_constraint,
+            ..
         } = stmt
             && marks.term != TermMark::No
         {
             self.begin_term_decl(name, marks.term, Self::term_rhs_is_value(expr));
-            return Some((name, marks.term, Self::term_rhs_is_expr_result(expr)));
+            // A captured type (`::T`) is read by name where it is a constraint.
+            let is_capture = type_constraint
+                .as_deref()
+                .is_some_and(|tc| crate::qualified::type_capture_name(tc).is_some());
+            let bound_expr = !is_capture && Self::term_rhs_is_expr_result(expr);
+            return Some((name, marks.term, bound_expr));
         }
         None
     }

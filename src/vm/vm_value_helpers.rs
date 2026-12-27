@@ -244,6 +244,10 @@ pub(super) fn const_str(code: &CompiledCode, idx: u32) -> &str {
 /// (`env::routine_owned`) does not see the keys of the frame that matched:
 /// it indexes the Match's positional captures. Other instances are Nil.
 pub(super) fn bound_slash_positional(slash: &Value, i: usize) -> Value {
+    // `view()` of a lazy Match would build every capture of it.
+    if let Some(capture) = slash.lazy_match_positional_capture(i) {
+        return capture;
+    }
     slash.with_deref(|v| match v.view() {
         ValueView::Array(data, _) => data.get(i).cloned().unwrap_or(Value::NIL),
         // `$/` bound to a Capture (`$/ = \(7)`) indexes its positionals.

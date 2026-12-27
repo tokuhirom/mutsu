@@ -180,7 +180,7 @@ pub(crate) fn which_of(target: &Value) -> Value {
         }
         ValueView::Int(n) => format!("Int|{}", n),
         ValueView::BigInt(n) => format!("Int|{}", *n),
-        ValueView::Num(n) => format!("Num|{}", n),
+        ValueView::Num(n) => format!("Num|{}", crate::value::format_num(n)),
         // A Str subclass/mixin that reaches here (the plain Str took the
         // shared-payload branch above). Cost: O(n), n = chars.
         ValueView::Str(s) => format!("Str|{}", *s),
@@ -195,7 +195,10 @@ pub(crate) fn which_of(target: &Value) -> Value {
             };
             format!("{}|{}/{}", flavour, n, d)
         }
-        ValueView::Complex(r, i) => format!("Complex|{}|{}", r, i),
+        ValueView::Complex(r, i) => {
+            use crate::value::format_num;
+            format!("Complex|{}|{}", format_num(r), format_num(i))
+        }
         // An enum value's identity is `{EnumType}|{ordinal}` (raku:
         // `Bob.WHICH` is `Names|0`, using the position in the enum, not
         // the underlying value). Without this arm an enum fell to the

@@ -470,6 +470,7 @@ impl Interpreter {
             | OpCode::BindLocalAggregate { .. }
             | OpCode::BindLocalScalar { .. }
             | OpCode::BindLocalValue { .. }
+            | OpCode::BindPackageConstant { .. }
             | OpCode::BoundAggregateStore { .. }
             | OpCode::BoxOuterRef { .. }
             | OpCode::CallerVarCell { .. }

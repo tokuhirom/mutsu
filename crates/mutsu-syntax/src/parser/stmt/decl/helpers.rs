@@ -185,6 +185,15 @@ pub(super) fn shaped_array_new_with_data_expr(dims: Vec<Expr>, data: Expr) -> Ex
     crate::ast::shaped_decl::new_with_data_expr(dims, data)
 }
 
+/// Register the type a declaration captures (`my ::T $x`, `my (::T $x)`) in
+/// the scope around it.
+// Cost: O(1).
+pub(super) fn register_captured_type(name: &str) {
+    crate::type_captures::note(name);
+    super::super::simple::register_type_capture(name);
+    super::super::simple::register_user_term_symbol(name);
+}
+
 pub(in crate::parser) fn register_term_symbol_from_decl_name(name: &str) {
     if let Some(callable_name) = name.strip_prefix('&') {
         super::super::simple::register_user_callable_term_symbol(callable_name);
