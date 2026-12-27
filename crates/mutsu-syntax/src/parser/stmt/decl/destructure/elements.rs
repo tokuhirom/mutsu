@@ -52,7 +52,7 @@ pub(super) fn parse_element_traits<'a>(
             let (after, _) = ws(after_paren)?;
             let argument = after;
             let (after, value) = crate::parser::expr::expression(after)?;
-            let value = super::super::default_trait::value_at_parse(argument, value)?;
+            let value = super::super::default_trait::value_at_parse(argument, after, value)?;
             let (after, _) = ws(after)?;
             let (after, _) = parse_char(after, ')')?;
             if container_default.replace(value).is_some() {

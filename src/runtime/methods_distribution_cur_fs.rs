@@ -175,7 +175,7 @@ impl Interpreter {
                         .map(|(path, _, root)| (path, root));
                 }
                 let Some((source_path, repo_root)) = found else {
-                    return Ok(Value::NIL);
+                    return self.next_repo_need(repo, depspec, &short_name_str);
                 };
                 let repo_precomp_enabled = attributes
                     .get("__mutsu_precomp_enabled")

@@ -729,7 +729,8 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
     let quote_literal = ["qq", "q", "Q"].iter().any(|word| {
         rest.strip_prefix(word)
             .is_some_and(|r| r.starts_with(['{', '[', '(', '<', '/', '|', '!']))
-    });
+    }) || crate::parser::heredoc_timing::starts_adverbed_quote(rest);
+    crate::parser::heredoc_timing::check_type(rest)?;
     if type_constraint.is_none()
         && !skip_type_for_named_alias
         && !quote_literal
@@ -961,6 +962,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
 
     // Handle literal value parameters: multi sub foo(0), foo(-١), foo(Inf), foo("x")
     if let Some((after_lit, v)) = super::helpers::parse_literal_param_value(rest) {
+        crate::parser::heredoc_timing::check_literal_parameter(rest, after_lit)?;
         // A literal written before a parameter is that parameter's value
         // constraint (`'multi' :$multiness!`, `42 $n`): rakudo makes it a
         // post-constraint the argument is smartmatched against (#20466).

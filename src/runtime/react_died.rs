@@ -91,15 +91,21 @@ impl Interpreter {
     ///
     /// Returns `Ok(true)` when a `QUIT` phaser consumed the failure (the caller
     /// retires the subscription and keeps the react alive) and `Ok(false)` when
-    /// the `whenever` registered none (the caller dies the react as before). An
-    /// error raised by the `QUIT` phaser itself — including the `done` signal a
-    /// phaser body commonly ends with — propagates to the caller.
+    /// it did not (the caller dies the react as before). A control signal of the
+    /// `QUIT` phaser, such as the `done` a phaser body commonly ends with,
+    /// propagates to the caller.
+    ///
+    /// The subscribing `whenever`'s own body may have died while the supply
+    /// emitted to it. That is no quit of its source: its phasers do not see it.
+    /// An exception a phaser throws, or passes on because nothing in it
+    /// matched, takes the place of `err`.
+    // Cost: O(q) plus the phasers, q = `quit_callbacks`.
     pub(crate) fn deliver_supply_body_quit(
         &mut self,
         quit_callbacks: &[Value],
-        err: &RuntimeError,
+        err: &mut RuntimeError,
     ) -> Result<bool, RuntimeError> {
-        if quit_callbacks.is_empty() {
+        if err.take_from_downstream_tap() || quit_callbacks.is_empty() {
             return Ok(false);
         }
         let reason = err
@@ -108,7 +114,13 @@ impl Interpreter {
             .cloned()
             .unwrap_or_else(|| Value::str(err.message.to_string()));
         for quit_cb in quit_callbacks {
-            self.call_supply_quit_handler(quit_cb.clone(), reason.clone())?;
+            if let Err(thrown) = self.call_whenever_quit_phaser(quit_cb.clone(), reason.clone()) {
+                if thrown.control.is_some() {
+                    return Err(thrown);
+                }
+                *err = thrown;
+                return Ok(false);
+            }
         }
         Ok(true)
     }

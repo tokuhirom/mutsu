@@ -538,6 +538,7 @@ pub fn is_known_compound_type(name: &str) -> bool {
             | "X::Syntax::Regex::NullRegex"
             | "X::Syntax::Regex::QuantifierValue"
             | "X::Syntax::Regex::SolitaryBacktrackControl"
+            | "X::Syntax::Regex::SolitaryModifier"
             | "X::Syntax::Regex::SolitaryQuantifier"
             | "X::Syntax::Regex::SpacesInBareRange"
             | "X::Syntax::Regex::UnrecognizedMetachar"
