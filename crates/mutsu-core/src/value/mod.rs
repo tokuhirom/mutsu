@@ -4132,6 +4132,9 @@ pub enum PipeAdaptor {
     Distinct(Box<DistinctState>),
     /// `.pairup`: a `Pair` as it is, any other element with the next one.
     Pairup,
+    /// The source's elements, after which the reader gets this exception
+    /// (`7.polymod(3, 0)`).
+    Fails { exception: Value },
     /// `.produce(&op)`: running fold, emitting every intermediate value.
     Produce { op: Value, acc: Option<Value> },
     /// `.toggle(*@conditions, :$off)`: `tests` holds the conditions, read as

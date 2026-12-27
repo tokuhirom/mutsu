@@ -2626,6 +2626,11 @@ impl Interpreter {
                         ))
                     })
             }
+            // `<42>.new(2, "2")` constructs another `IntStr`.
+            ValueView::Mixin(..) if crate::value::types::is_plain_allomorph(&target) => {
+                let class = crate::value::what_type_name(&target);
+                self.dispatch_new(Value::package(Symbol::intern(&class)), args)
+            }
             _ => Err(super::methods_signature_errors::method_not_found_for_value(
                 "new", &target,
             )),

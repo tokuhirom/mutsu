@@ -1069,6 +1069,20 @@ fn arity_mismatch(
     if let Some(err) = errors::builtin_multi_arity_mismatch(target, method.as_str(), args) {
         return err;
     }
+    // The type's own method may take fewer than another owner's row does
+    // (`Duration.Rat` against `Rational.Rat`).
+    let type_name = errors::builtin_receiver_type_name(target);
+    if let Some(err) =
+        crate::runtime::type_object_refusal::core_arity_refusal(&type_name, method.as_str(), args)
+    {
+        return err;
+    }
+    // `Any.match` hands everything on to `Str.match`, whose proto counts.
+    if arity == 0 && method == crate::sym!("match") {
+        return RuntimeError::new(crate::runtime::types::arity_message::too_few_positionals(
+            2, None, 1,
+        ));
+    }
     // A row with arity 7 is slurpy (or takes everything the masks hold).
     let max = (0..8).rev().find(|&a| takes_arity(a));
     if let Some(max) = max

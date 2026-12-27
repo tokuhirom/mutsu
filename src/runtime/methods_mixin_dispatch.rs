@@ -1068,7 +1068,6 @@ impl Interpreter {
                         dispatch_token,
                         arg_sources: None,
                         in_wrapper: false,
-                        lazy_tail: None,
                         exhausted_falls_through: base_remaining_empty,
                     });
             }

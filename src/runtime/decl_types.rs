@@ -685,10 +685,6 @@ pub(crate) struct MethodDispatchFrame {
     /// by `dispatch_next_candidate` immediately before each advance so a
     /// NESTED `callwith` call reads the context it is actually running in.
     pub(crate) in_wrapper: bool,
-    /// The candidates after the winner, still to be built (#12875); see
-    /// `method_dispatch_lazy_tail`. Always `None` once a deferral builtin has
-    /// read this frame as the innermost one.
-    pub(crate) lazy_tail: Option<Box<super::method_dispatch_lazy_tail::LazyDeferralTail>>,
     /// The frame of a mixed-in role method whose base object has no
     /// `MethodDef` candidate behind it (#18363): it only stops a deferral in
     /// that method from reaching an enclosing method's frame. Exhausted, a
