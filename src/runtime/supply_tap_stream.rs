@@ -30,6 +30,23 @@ pub(crate) enum StreamBody {
     Producer,
 }
 
+/// How a run of an on-demand body ended.
+pub(crate) struct BodyRun {
+    /// The body's own result; an `Err` as well when it quit its emitter and
+    /// nobody was there to hear it yet (`quit_deferred`).
+    pub(crate) result: Result<Value, RuntimeError>,
+    /// The values nobody took while it ran.
+    pub(crate) emitted: Vec<Value>,
+    /// The body said `done` on its own emitter.
+    pub(crate) ran_done: bool,
+    /// The body quit its emitter, and the tap has been told.
+    pub(crate) quit_delivered: bool,
+    /// The body quit its emitter, and the caller has to tell the tap.
+    pub(crate) quit_deferred: bool,
+    /// The stream the caller passed: whether the tap stopped or failed.
+    pub(crate) stream: Option<TapStream>,
+}
+
 /// What a tap does with the values its on-demand body emits while it runs.
 #[derive(Debug)]
 pub(crate) struct TapStream {
@@ -114,6 +131,7 @@ impl Interpreter {
         // call's dynamic extent — see `runtime::react_done_handler_depth`.
         let react_done_handler =
             crate::runtime::react_done_handler_depth::ReactDoneHandlerGuard::new();
+        let loop_handler = crate::runtime::loop_handler_depth::LoopHandlerGuard::new();
         // A `whenever` body driven by a chained on-demand source is a stamped
         // callback: make its own supply block's emitter the innermost active
         // one while it runs, as `call_supply_tap` does, so a bare `emit` in a
@@ -128,6 +146,7 @@ impl Interpreter {
         if own_emitter.is_some() {
             self.async_state.active_supply_emitters.pop();
         }
+        drop(loop_handler);
         drop(react_done_handler);
         match tap_result {
             Ok(_) => Ok(TapStep::Continue),
@@ -164,6 +183,17 @@ impl Interpreter {
             return Ok(());
         }
         self.stream_to_tap(value)
+    }
+
+    /// Whether the tap of the innermost running on-demand body wants no more
+    /// values: a native producer of an endless source ends on it.
+    // Cost: O(1).
+    pub(super) fn tap_of_body_stopped(&self) -> bool {
+        self.async_state
+            .supply_emit_buffer
+            .last()
+            .and_then(|frame| frame.tap_stream.as_ref())
+            .is_some_and(|stream| stream.stopped)
     }
 
     /// Hand `value` to the tap streaming from the innermost emit frame.

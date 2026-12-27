@@ -104,7 +104,7 @@ pub(crate) fn container_clone(target: &Value) -> Option<Value> {
                     *item = item.deref_container();
                 }
             });
-            if kind == crate::value::ArrayKind::Shaped || data.shape.is_some() {
+            if kind.is_shaped() || data.shape.is_some() {
                 fn clone_rows(v: &Value) -> Value {
                     match v.view() {
                         ValueView::Array(rows, k) => {

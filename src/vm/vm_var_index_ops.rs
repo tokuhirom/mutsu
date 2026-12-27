@@ -1051,6 +1051,15 @@ impl Interpreter {
         failure.map_or(Ok(()), Err)
     }
 
+    /// Throw for a positional subscript whose Range starts at `-Inf`: there is
+    /// no first index to read (`@a[*..2]`).
+    // Cost: O(1).
+    pub(crate) fn refuse_open_start_index(&self, index: &Value) -> Result<(), RuntimeError> {
+        crate::builtins::range_bounds_int::open_start_index_failure(index)
+            .and_then(|failure| self.failure_to_runtime_error(&failure, true))
+            .map_or(Ok(()), Err)
+    }
+
     // Cost: O(1) for a single `Int` index (a `*-1` WhateverCode index is one closure
     // call on `.elems`, also O(1)); O(k) for a slice, k = indices (the result copies
     // only the addressed elements, not the array).
@@ -1121,6 +1130,7 @@ impl Interpreter {
                     let target = self.stack.last().cloned();
                     self.refuse_undefined_index(&index, target.as_ref(), None)?;
                 }
+                self.refuse_open_start_index(&index)?;
                 self.converted_subscript(index)?
             } else {
                 crate::vm::vm_positional_index_key::hash_key_slice(index)
@@ -1239,7 +1249,9 @@ impl Interpreter {
             index.view(),
             ValueView::Array(
                 _,
-                crate::value::ArrayKind::ItemList | crate::value::ArrayKind::ItemArray
+                crate::value::ArrayKind::ItemList
+                    | crate::value::ArrayKind::ItemArray
+                    | crate::value::ArrayKind::ItemShaped
             )
         ) {
             // A HASH subscript keeps the itemized value as ONE key, normalized
@@ -2171,7 +2183,7 @@ impl Interpreter {
                     let mut failure_attrs = std::collections::HashMap::new();
                     failure_attrs.insert("exception".to_string(), ex);
                     crate::value::failure_class::new_failure(failure_attrs)
-                } else if is_arr == crate::value::ArrayKind::Shaped && (i as usize) >= items.len() {
+                } else if is_arr.is_shaped() && (i as usize) >= items.len() {
                     // Shaped arrays have fixed size; accessing beyond bounds dies
                     return Err(RuntimeError::new(format!(
                         "Index {} for dimension 1 out of range (must be 0..{})",

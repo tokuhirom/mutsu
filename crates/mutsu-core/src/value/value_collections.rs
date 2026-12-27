@@ -5,7 +5,11 @@ impl ArrayKind {
     pub fn is_real_array(self) -> bool {
         matches!(
             self,
-            ArrayKind::Array | ArrayKind::ItemArray | ArrayKind::Shaped | ArrayKind::Lazy
+            ArrayKind::Array
+                | ArrayKind::ItemArray
+                | ArrayKind::Shaped
+                | ArrayKind::ItemShaped
+                | ArrayKind::Lazy
         )
     }
 
@@ -21,9 +25,18 @@ impl ArrayKind {
         matches!(self, ArrayKind::Lazy)
     }
 
-    /// True for `ItemList` and `ItemArray` (Scalar-wrapped).
+    /// True for `Shaped` and `ItemShaped`: an array of fixed dimensions.
+    // Cost: O(1).
+    pub fn is_shaped(self) -> bool {
+        matches!(self, ArrayKind::Shaped | ArrayKind::ItemShaped)
+    }
+
+    /// True for `ItemList`, `ItemArray` and `ItemShaped` (Scalar-wrapped).
     pub fn is_itemized(self) -> bool {
-        matches!(self, ArrayKind::ItemList | ArrayKind::ItemArray)
+        matches!(
+            self,
+            ArrayKind::ItemList | ArrayKind::ItemArray | ArrayKind::ItemShaped
+        )
     }
 
     /// Wrap in a Scalar container (`.item`).
@@ -31,17 +44,20 @@ impl ArrayKind {
         match self {
             ArrayKind::List => ArrayKind::ItemList,
             ArrayKind::Array => ArrayKind::ItemArray,
+            ArrayKind::Shaped => ArrayKind::ItemShaped,
             other => other,
         }
     }
 
     /// Remove Scalar wrapper (decontainerize).
-    /// Strips itemization only: `ItemArray → Array`, `ItemList → List`.
+    /// Strips itemization only: `ItemArray → Array`, `ItemList → List`,
+    /// `ItemShaped → Shaped`.
     /// Non-itemized kinds are unchanged: `Array → Array`, `List → List`.
     pub fn decontainerize(self) -> Self {
         match self {
             ArrayKind::ItemArray => ArrayKind::Array,
             ArrayKind::ItemList => ArrayKind::List,
+            ArrayKind::ItemShaped => ArrayKind::Shaped,
             other => other,
         }
     }

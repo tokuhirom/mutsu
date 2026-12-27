@@ -49,7 +49,7 @@ pub fn value_to_list(val: &Value) -> Vec<Value> {
         ValueView::Array(items, kind) => {
             let _read = crate::value::container_lock::ContainerStructGuard::acquire_for(None, val);
             // A multi-dimensional shaped array iterates its leaves (#14248).
-            if kind == crate::value::ArrayKind::Shaped
+            if kind.is_shaped()
                 && let Some(leaves) = crate::value::shaped_array::shaped_array_iteration_leaves(val)
             {
                 return leaves;

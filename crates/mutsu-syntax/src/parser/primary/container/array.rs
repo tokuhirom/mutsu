@@ -7,6 +7,12 @@ use crate::token_kind::TokenKind;
 
 /// Parse an array literal [...].
 pub fn array_literal(input: &str) -> PResult<'_, Expr> {
+    crate::parser::expr::precedence::brace_goal::with_comma_goal(false, || {
+        array_literal_guarded(input)
+    })
+}
+
+fn array_literal_guarded(input: &str) -> PResult<'_, Expr> {
     // The brackets hold a `semilist`, whose statements are numbered for `use trace`.
     let semilist = input
         .strip_prefix('[')

@@ -44,12 +44,29 @@ impl Interpreter {
             cc.capture_probe_keys(),
         );
         self.carry_bare_callee_bindings(cc, &mut env);
+        self.carry_code_object_ids(cc, &mut env);
         // A routine's `$_` is its own (fresh at each call), never the topic of
         // the frame that took the code object: a nested closure reading `$_`
         // makes `_` a free name of the routine, and capturing the declaring
         // frame's topic pinned it for every later call.
         env.remove("_");
         env
+    }
+
+    /// Copy the registration marker of every nested routine `cc` reads as
+    /// `&name` into the capture `env`: which run of `my sub name` made the
+    /// routine is known only while the declaring frame is live, and the
+    /// `&name` read later has to be that same object (#24950).
+    // Cost: O(c) env probes, c = the names (`code_object_names`); most chunks
+    // have none.
+    pub(super) fn carry_code_object_ids(&self, cc: &CompiledCode, env: &mut Env) {
+        for &(name, package) in cc.code_object_names() {
+            let package = package.unwrap_or_else(|| self.current_package_sym());
+            let id_key = crate::runtime::runtime_var_meta::callable_id_key_for_syms(package, name);
+            if let Some(value) = self.env().get_sym_own_scope_first(id_key) {
+                env.insert_sym(id_key, value.clone());
+            }
+        }
     }
 
     /// Under a re-entrant `EVAL`, copy the live `&name` binding and

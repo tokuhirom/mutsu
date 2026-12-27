@@ -398,6 +398,7 @@ impl Interpreter {
                 // is asked (`.WHERE`, `nqp::objectid`), and it keeps the roles
                 // a `does` composed into it (the declaration's cell, #19955).
                 data.id = stable_candidate_id(package_sym, name_sym, fingerprint);
+                data.is_rebuilt = false;
                 data.routine_cell = def.routine_cell().clone();
                 Value::from_sub_data(data)
             })

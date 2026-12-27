@@ -1,5 +1,5 @@
 use crate::symbol::Symbol;
-use crate::value::value_buf::{buf_bytes, buf_elems, make_buf};
+use crate::value::value_buf::{buf_elems, make_buf};
 use crate::value::{RuntimeError, Value, ValueView};
 use num_bigint::BigInt;
 use num_traits::ToPrimitive;
@@ -49,26 +49,12 @@ pub(crate) fn resolve_buf_index(arg: &Value, len: usize) -> i64 {
     }
 }
 
-/// Extract byte array from a Buf/Blob instance.
-pub(crate) fn buf_get_bytes(target: &Value) -> Option<Vec<u8>> {
-    if let ValueView::Instance {
-        class_name,
-        attributes,
-        ..
-    } = target.view()
-        && crate::runtime::utils::is_buf_or_blob_class(class_name.as_str())
-    {
-        return buf_bytes(&attributes);
-    }
-    None
-}
-
 /// A Buf/Blob instance's raw storage bytes together with its element width —
 /// what the byte-addressed `read-*` methods index into.
 ///
 /// The offset those methods take counts **elements**: `$buf.read-uint32(1)` on
 /// a `buf32` reads element 1, i.e. byte `1 * 4`. For a width-1 buffer (`Buf`,
-/// `Blob`, `buf8`, …) the width is 1 and this is exactly [`buf_get_bytes`].
+/// `Blob`, `buf8`, …) the width is 1.
 pub(crate) fn buf_get_raw_bytes(target: &Value) -> Option<(Vec<u8>, usize)> {
     if let ValueView::Instance {
         class_name,

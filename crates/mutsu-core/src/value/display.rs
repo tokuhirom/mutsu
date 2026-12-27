@@ -1260,11 +1260,14 @@ impl Value {
             // without going through the method-dispatch reify guard first —
             // show the same placeholder rather than an empty join.
             ValueView::Seq(items) if items.is_io_lines_source() => "(...)".to_string(),
-            ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => items
-                .iter()
-                .map(|v| v.to_str_context())
-                .collect::<Vec<_>>()
-                .join(" "),
+            ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => {
+                items.retain_rendered();
+                items
+                    .iter()
+                    .map(|v| v.to_str_context())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            }
             ValueView::Slip(items) => items
                 .iter()
                 .map(|v| v.to_str_context())

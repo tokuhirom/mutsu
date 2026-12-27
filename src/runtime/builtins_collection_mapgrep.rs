@@ -456,6 +456,12 @@ impl Interpreter {
             {
                 return result;
             }
+            // The built-in method on a plain Array, without the by-name lookup.
+            if self.is_plain_array_for(target, "first")
+                && let Some(found) = self.dispatch_first_method(target.clone(), method_args.clone())
+            {
+                return found;
+            }
             return self.call_method_with_values(target.clone(), "first", method_args);
         }
         let mut list_items = Vec::new();

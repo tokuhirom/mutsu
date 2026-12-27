@@ -92,9 +92,7 @@ fn str_cmp_leaf<const K: usize>(
     let kind = StrCmp::ALL[K];
     if kind == StrCmp::Eq {
         if Interpreter::is_buf_value(&l) && Interpreter::is_buf_value(&r) {
-            return Ok(Value::truth(
-                Interpreter::extract_buf_bytes(&l) == Interpreter::extract_buf_bytes(&r),
-            ));
+            return Ok(Value::truth(Interpreter::buf_order(&l, &r).is_eq()));
         }
         return Ok(Value::truth(crate::builtins::str_prim::str_eq(
             &l.str_context_cow(),

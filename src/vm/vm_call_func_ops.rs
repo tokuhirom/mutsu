@@ -2325,7 +2325,7 @@ impl Interpreter {
         // `arg_sources` -- re-check length here (mirrors the pre-ADR-0054
         // guard) rather than in `spread_call_args_by_syntax`, which aligns
         // against the pre-sanitize argument list.
-        let arg_sources = if arg_sources.as_ref().is_some_and(|s| s.len() != args.len()) {
+        let mut arg_sources = if arg_sources.as_ref().is_some_and(|s| s.len() != args.len()) {
             None
         } else {
             arg_sources
@@ -2449,6 +2449,7 @@ impl Interpreter {
             } else {
                 false
             };
+            self.pass_containers_to_method_object(code, &target, &mut args, &mut arg_sources);
             let site = super::vm_closure_dispatch::TopicArgSite {
                 bare: call.bare_args,
                 bare_slurpy,
@@ -3525,6 +3526,11 @@ impl Interpreter {
                 | crate::lvalue_call::ASSIGN_METHOD
         );
         let result = result?;
+        // Set after the call: a block it ran may have made calls of its own.
+        let name_sym = Symbol::intern(name);
+        if super::vm_native_call_site::is_list_routine(name_sym) {
+            self.caches.native_arm_answered = Some(name_sym);
+        }
         if name == "make" {
             self.attach_made_to_match_topic(code, result.clone());
         }

@@ -141,7 +141,10 @@ impl Interpreter {
         let has_own_shape = crate::runtime::utils::shaped_array_shape(assigned).is_some()
             || matches!(
                 assigned.view(),
-                ValueView::Array(_, crate::value::ArrayKind::Shaped)
+                ValueView::Array(
+                    _,
+                    crate::value::ArrayKind::Shaped | crate::value::ArrayKind::ItemShaped
+                )
             );
         if has_own_shape {
             return Ok(None);

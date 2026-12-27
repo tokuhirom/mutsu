@@ -1120,6 +1120,7 @@ mod tests {
             assumed_named: ValueMap::default(),
             id,
             is_direct_code: false,
+            is_rebuilt: false,
             empty_sig: false,
             is_bare_block: false,
             compiled_code: None,

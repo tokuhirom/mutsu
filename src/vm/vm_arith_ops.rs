@@ -1044,15 +1044,17 @@ impl Interpreter {
     // Cost: O(n), n = bytes of the operand.
     pub(crate) fn str_bit_neg(val: &Value) -> Value {
         if Self::is_buf_value(val) {
-            let bytes = Self::extract_buf_bytes(val);
-            let negated: Vec<Value> = bytes.iter().map(|b| Value::int((!b) as i64)).collect();
+            let mut negated = Self::extract_buf_raw_bytes(val);
+            for byte in &mut negated {
+                *byte = !*byte;
+            }
             // Determine result type: if input is utf8, result is utf8; otherwise Buf
             let result_type = if let ValueView::Instance { class_name, .. } = val.view() {
                 class_name.resolve()
             } else {
                 "Buf".to_string()
             };
-            crate::value::value_buf::make_buf(Symbol::intern(&result_type), negated)
+            crate::value::value_buf::make_buf_from_raw_bytes(Symbol::intern(&result_type), negated)
         } else {
             RuntimeError::nyi_failure("prefix:<~^>")
         }

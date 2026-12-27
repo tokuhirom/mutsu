@@ -309,6 +309,43 @@ fn decode_elem_bits(u: u64, width: u8, kind: ElemKind) -> Value {
     }
 }
 
+/// An integer element as the native `int` rakudo compares: a `uint64` above the
+/// signed range wraps to a negative number there.
+// Cost: O(1).
+fn elem_int(chunk: &[u8], kind: ElemKind) -> i64 {
+    let mut raw = [0u8; 8];
+    raw[..chunk.len()].copy_from_slice(chunk);
+    let u = u64::from_le_bytes(raw);
+    if kind == ElemKind::Int {
+        let shift = 64 - chunk.len() * 8;
+        return ((u << shift) as i64) >> shift;
+    }
+    u as i64
+}
+
+/// The order Rakudo's `cmp` gives two buffers: the one with fewer elements
+/// first, then the first element that differs decides, by its number. A
+/// receiver without element storage counts as an empty buffer.
+// Cost: O(n), n = the elements of the shorter buffer; O(1) when the lengths differ.
+pub fn buf_order(l: &InstanceAttrs, r: &InstanceAttrs) -> std::cmp::Ordering {
+    let l = node_in(&l.as_map()).map(|n| (n.bytes.to_vec(), n.width, n.kind));
+    let r = node_in(&r.as_map()).map(|n| (n.bytes.to_vec(), n.width, n.kind));
+    let empty = || (Vec::new(), 1, ElemKind::Uint);
+    let (lb, lw, lk) = l.unwrap_or_else(empty);
+    let (rb, rw, rk) = r.unwrap_or_else(empty);
+    let (lw, rw) = (lw as usize, rw as usize);
+    (lb.len() / lw).cmp(&(rb.len() / rw)).then_with(|| {
+        if lw == 1 && rw == 1 && lk == ElemKind::Uint && rk == ElemKind::Uint {
+            return lb.cmp(&rb);
+        }
+        lb.chunks_exact(lw)
+            .zip(rb.chunks_exact(rw))
+            .map(|(a, b)| elem_int(a, lk).cmp(&elem_int(b, rk)))
+            .find(|order| order.is_ne())
+            .unwrap_or(std::cmp::Ordering::Equal)
+    })
+}
+
 /// The storage `Value` a buffer instance keeps under [`ELEMS_ATTR`].
 fn storage_value(bytes: Vec<u8>, width: u8, kind: ElemKind) -> Value {
     Value::from_repr(ValueRepr::BufStorage(Gc::new(BufData::new(

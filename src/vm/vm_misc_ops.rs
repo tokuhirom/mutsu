@@ -191,7 +191,7 @@ impl Interpreter {
 
     /// The metaoperator of a `Z` or `X` reduction operator (`Z`, `Z+`, `X!==`), unless a routine of that very name is declared (`infix:<Xyz>`).
     // Cost: O(1) when no `infix` is declared; else two name lookups.
-    pub(super) fn list_meta_of_reduction(
+    pub(crate) fn list_meta_of_reduction(
         &mut self,
         op: &str,
     ) -> Option<crate::compiled_operator::MetaKind> {

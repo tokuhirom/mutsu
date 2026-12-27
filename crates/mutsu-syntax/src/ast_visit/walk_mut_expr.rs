@@ -45,7 +45,11 @@ pub fn walk_expr_mut<V: VisitMut + ?Sized>(v: &mut V, e: &mut Expr) {
         | Expr::ArrayLiteral(parts)
         | Expr::BracketArray(parts, _)
         | Expr::CaptureLiteral(parts, _) => exprs_mut(v, parts),
-        Expr::HeredocInterpolation(_source, _) => {}
+        Expr::HeredocInterpolation(_source, _, body) => {
+            if let Some(body) = body {
+                v.visit_expr_mut(body);
+            }
+        }
         Expr::Var(_name)
         | Expr::CaptureVar(_name)
         | Expr::ArrayVar(_name)

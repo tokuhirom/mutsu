@@ -585,9 +585,20 @@ impl Interpreter {
         meta: MetaKind,
         operands: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
+        self.meta_op_value(meta, crate::sym!(""), operands)
+    }
+
+    /// `Z` or `X` with the operator `op` (`Zxy`) applied to `operands`.
+    // Cost: as `exec_meta_op_nary`.
+    pub(crate) fn meta_op_value(
+        &mut self,
+        meta: MetaKind,
+        op: Symbol,
+        operands: Vec<Value>,
+    ) -> Result<Value, RuntimeError> {
         let count = operands.len() as u32;
         self.stack.extend(operands);
-        self.exec_meta_op_nary(meta, crate::sym!(""), count)?;
+        self.exec_meta_op_nary(meta, op, count)?;
         Ok(self.stack.pop().unwrap_or(Value::NIL))
     }
 }

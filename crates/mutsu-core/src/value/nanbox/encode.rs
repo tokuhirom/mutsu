@@ -107,6 +107,7 @@ impl NanBox {
                     ArrayKind::ItemList => Kind::ArrayItemList,
                     ArrayKind::ItemArray => Kind::ArrayItemArray,
                     ArrayKind::Shaped => Kind::ArrayShaped,
+                    ArrayKind::ItemShaped => Kind::ArrayItemShaped,
                     ArrayKind::Lazy => Kind::ArrayLazy,
                 },
                 data,

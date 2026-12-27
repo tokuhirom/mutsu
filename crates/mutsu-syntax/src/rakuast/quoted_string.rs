@@ -165,7 +165,7 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Expr, Parse
             return Err(unsupported(node));
         };
         // The count is not kept; one closed block is what the field records.
-        return Ok(Expr::HeredocInterpolation(content.to_string(), 1));
+        return Ok(Expr::HeredocInterpolation(content.to_string(), 1, None));
     }
     if let Some(literal) = crate::rakuast::nf_quote::lower(node) {
         return literal;

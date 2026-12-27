@@ -349,7 +349,7 @@ impl Interpreter {
                 Ok(Value::NIL)
             }
             // Cost: O(1) plus the source's own tap.
-            "__mutsu_derive_start" => self.derive_start(attributes, arg),
+            "__mutsu_derive_start" => self.derive_start(attributes, arg.deref_container()),
             // Cost: O(1) plus one call of the transform callable.
             "__mutsu_derive_emit" => {
                 let emitter = attributes.get("emitter").cloned().unwrap_or(Value::NIL);

@@ -450,7 +450,7 @@ impl Interpreter {
                                     }
                                 }
                             }
-                            if matches!(kind, crate::value::ArrayKind::Shaped) {
+                            if matches!(kind, crate::value::ArrayKind::Shaped | crate::value::ArrayKind::ItemShaped) {
                                 collect_shaped_elements(&items, &mut elements);
                             } else {
                                 elements.extend(items.iter().cloned());

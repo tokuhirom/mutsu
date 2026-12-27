@@ -77,8 +77,8 @@ is picky((1, 2, 3)), 'other', 'multi dispatch falls through when the where fails
 
 # --- traits and a default value still work alongside the sub-signature ------
 
-sub with-trait($x ($a, $b) is copy where { $_.elems == 2 }) { "$a/$b" }
-is with-trait((17, 18)), '17/18', 'is-trait between the sub-signature and the where';
+sub with-trait($x is copy ($a, $b) where { $_.elems == 2 }) { "$a/$b" }
+is with-trait((17, 18)), '17/18', 'is-trait before the sub-signature and the where';
 
 sub with-default($x ($a, $b) = (19, 20)) { "$a/$b" }
 is with-default(), '19/20', 'default value after a sub-signature';
