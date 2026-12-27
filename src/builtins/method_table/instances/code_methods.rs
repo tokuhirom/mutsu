@@ -310,11 +310,34 @@ fn block_why(interp: &mut Interpreter, target: &Value, _: &[Value], _: Named<'_>
     Some(interp.why_or_suggestion(target))
 }
 
+/// The code whose phasers a code object is asked for: a `Sub`, or the body of
+/// a `Method` object. The inner `None` is a routine without any (a built-in
+/// one, or the dispatcher of a `multi`); the outer one is no code object.
+// Cost: O(1).
+fn phaser_holder(target: &Value) -> Option<Option<crate::gc::Gc<crate::value::SubData>>> {
+    match target.view() {
+        ValueView::Sub(data) => Some(Some(data.clone())),
+        ValueView::Routine { .. } => Some(None),
+        ValueView::Instance { attributes, .. } => {
+            match attributes
+                .as_map()
+                .get(crate::sym!("__mutsu_method_callable"))?
+                .view()
+            {
+                ValueView::Sub(data) => Some(Some(data.clone())),
+                _ => Some(None),
+            }
+        }
+        _ => None,
+    }
+}
+
 /// `Block.phasers`: the `Block`s of the phasers of the given name, as a `List`.
 // Cost: as `Interpreter::block_phasers`.
 fn block_phasers(_: &mut Interpreter, target: &Value, args: &[Value], _: Named<'_>) -> Answer {
-    let ValueView::Sub(data) = target.view() else {
-        return None;
+    let data = match phaser_holder(target)? {
+        Some(data) => data,
+        None => return Some(Ok(Value::array(Vec::new()))),
     };
     let name = args.first()?.to_string_value();
     Some(Ok(Value::array(Interpreter::block_phasers(&data, &name))))
@@ -329,8 +352,9 @@ fn block_callable_for_phaser(
     args: &[Value],
     _: Named<'_>,
 ) -> Answer {
-    let ValueView::Sub(data) = target.view() else {
-        return None;
+    let data = match phaser_holder(target)? {
+        Some(data) => data,
+        None => return Some(Ok(Value::NIL)),
     };
     let name = args.first()?.to_string_value();
     Some(Ok(Interpreter::block_callable_for_phaser(&data, &name)))
@@ -344,8 +368,9 @@ fn block_fire_phasers(
     args: &[Value],
     _: Named<'_>,
 ) -> Answer {
-    let ValueView::Sub(data) = target.view() else {
-        return None;
+    let data = match phaser_holder(target)? {
+        Some(data) => data,
+        None => return Some(Ok(Value::NIL)),
     };
     let name = args.first()?.to_string_value();
     Some(interp.fire_block_phasers(&data, &name))
@@ -354,8 +379,9 @@ fn block_fire_phasers(
 /// `Block.has-phaser($name)`: whether the block carries a phaser of that name.
 // Cost: as `Interpreter::block_has_phaser`.
 fn block_has_phaser(_: &mut Interpreter, target: &Value, args: &[Value], _: Named<'_>) -> Answer {
-    let ValueView::Sub(data) = target.view() else {
-        return None;
+    let data = match phaser_holder(target)? {
+        Some(data) => data,
+        None => return Some(Ok(Value::FALSE)),
     };
     let name = args.first()?.to_string_value();
     Some(Ok(Value::truth(Interpreter::block_has_phaser(
@@ -367,8 +393,9 @@ fn block_has_phaser(_: &mut Interpreter, target: &Value, args: &[Value], _: Name
 /// `Block.has-phasers`: whether the block carries any phaser.
 // Cost: as `Interpreter::block_has_phaser`.
 fn block_has_phasers(_: &mut Interpreter, target: &Value, _: &[Value], _: Named<'_>) -> Answer {
-    let ValueView::Sub(data) = target.view() else {
-        return None;
+    let data = match phaser_holder(target)? {
+        Some(data) => data,
+        None => return Some(Ok(Value::FALSE)),
     };
     Some(Ok(Value::truth(Interpreter::block_has_phaser(&data, None))))
 }

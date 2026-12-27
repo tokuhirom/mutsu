@@ -1068,6 +1068,7 @@ pub(crate) use vm_scalar_incdec::IncDec;
 pub(crate) use vm_scalar_param_bind::ScalarParamBind;
 mod vm_decl_hash_key_type;
 pub(crate) mod vm_item_arg_container;
+mod vm_typed_quanthash;
 mod vm_var_ops;
 mod vm_var_trait_ops;
 mod vm_var_type_ops;

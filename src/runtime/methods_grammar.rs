@@ -316,20 +316,19 @@ impl Interpreter {
     /// A `~` goal-matching conjunction whose opener matched but whose closer was
     /// never found records the goal (`record_goal_failure`). When the parse then
     /// fails overall, Raku hands that goal to the grammar's `FAILGOAL` method,
-    /// which typically `die`s with a custom message; without one, the parse just
-    /// reports the missing goal. Returns `None` when no goal failure is pending
-    /// and `pattern` names no goal, leaving the ordinary failure path in charge.
-    fn goal_failure_outcome(
+    /// which typically `die`s with a custom message. If no goal failure is
+    /// pending, the grammar has no such method or it returns, the parse failed
+    /// like any other.
+    // Cost: O(1) beyond the call.
+    fn report_goal_failure(
         &mut self,
         package_name: &str,
         pattern: Option<&str>,
         text: &str,
-    ) -> Option<Result<Value, RuntimeError>> {
-        let (goal, pos) = Self::take_pending_goal_failure().or_else(|| {
-            let pattern = pattern?;
-            let parsed = self.with_object_texts(|me| me.parse_regex(pattern))?;
-            Some((first_goal_name(&parsed)?, text.chars().count()))
-        })?;
+    ) -> Result<(), RuntimeError> {
+        let Some((goal, pos)) = Self::take_pending_goal_failure() else {
+            return Ok(());
+        };
         let goal = refine_goal_text_from_source(pattern, goal);
         // Rakudo calls `FAILGOAL` on the *cursor*, so the method's `self.pos`
         // reports where the goal went missing. Mint that cursor as an instance
@@ -347,26 +346,9 @@ impl Interpreter {
             cursor_attrs.insert("orig".to_string(), Value::str(text.to_string()));
             cursor_attrs.insert("target".to_string(), Value::str(text.to_string()));
             let cursor = Value::make_instance(Symbol::intern(package_name), cursor_attrs);
-            if let Err(err) =
-                self.call_method_with_values(cursor, "FAILGOAL", vec![Value::str(goal.clone())])
-            {
-                return Some(Err(err));
-            }
+            self.call_method_with_values(cursor, "FAILGOAL", vec![Value::str(goal)])?;
         }
-        self.env.assign_match_var(Value::NIL);
-        Some(Ok(self.make_goal_failure_value(&goal, pos)))
-    }
-
-    fn make_goal_failure_value(&self, goal: &str, pos: usize) -> Value {
-        let msg = format!("Cannot find {goal} near position {pos}");
-        let mut ex_attrs = HashMap::new();
-        ex_attrs.insert("message".to_string(), Value::str(msg));
-        let exception = Value::make_instance(crate::sym!("X::AdHoc"), ex_attrs);
-
-        let mut failure_attrs = HashMap::new();
-        failure_attrs.insert("exception".to_string(), exception);
-        failure_attrs.insert("handled".to_string(), Value::TRUE);
-        crate::value::failure_class::new_failure(failure_attrs)
+        Ok(())
     }
 
     pub(crate) fn dispatch_package_parse(
@@ -489,8 +471,10 @@ impl Interpreter {
         let mut start_rule = "TOP".to_string();
         let mut rule_args: Vec<Value> = Vec::new();
         let mut actions_obj: Option<Value> = None;
-        // `:pos(N)` anchors the (sub)parse to start exactly at position N;
-        // `:c(N)`/`:continue(N)` starts searching from N. Both default to 0.
+        // `:pos(N)` anchors the (sub)parse to start exactly at position N.
+        // `:c`/`:continue` are adverbs of a match, not of a parse: rakudo
+        // starts at 0 whatever they say. `continue_pos` is where a cursor's
+        // own search starts.
         let mut start_pos: Option<usize> = None;
         let mut continue_pos: Option<usize> = None;
         for arg in args {
@@ -501,12 +485,6 @@ impl Interpreter {
                     // A variable's value arrives in its item container
                     // (`:$pos`, `pos => $p`).
                     start_pos = value
-                        .deref_container()
-                        .descalarize()
-                        .as_int()
-                        .and_then(|n| usize::try_from(n).ok());
-                } else if key == "c" || key == "continue" {
-                    continue_pos = value
                         .deref_container()
                         .descalarize()
                         .as_int()
@@ -596,7 +574,6 @@ impl Interpreter {
             }
         } else {
             start_pos = start_pos.map(|pos| crate::value::match_helpers::grapheme_to_cp_index(text, pos));
-            continue_pos = continue_pos.map(|pos| crate::value::match_helpers::grapheme_to_cp_index(text, pos));
         }
 
         // Every cursor this parse mints is of the grammar's type from the
@@ -823,11 +800,7 @@ impl Interpreter {
                         .resolve_token_defs(&start_rule)
                         .and_then(|defs| defs.into_iter().next())
                         .and_then(|def| Self::token_pattern_from_def(&def));
-                    if let Some(outcome) =
-                        self.goal_failure_outcome(package_name, start_source.as_deref(), text)
-                    {
-                        return outcome;
-                    }
+                    self.report_goal_failure(package_name, start_source.as_deref(), text)?;
                     self.env.assign_match_var(Value::NIL);
                     if is_full_parse {
                         return Ok(self.parse_failure_for_pattern(package_name, text, start_source.as_deref()));
@@ -956,11 +929,7 @@ impl Interpreter {
                     self.reduce_regex_captures_made_for_rule(&mut caps, Some(&pt), Some(&start_rule));
                     self.dispatch_partial_parse_actions(&caps, actions, &start_rule, text)?;
                 }
-                if let Some(outcome) =
-                    self.goal_failure_outcome(package_name, failure_pattern.as_deref(), text)
-                {
-                    return outcome;
-                }
+                self.report_goal_failure(package_name, failure_pattern.as_deref(), text)?;
                 self.env.assign_match_var(Value::NIL);
                 if is_full_parse {
                     return Ok(self.parse_failure_for_pattern_from(
@@ -1231,9 +1200,6 @@ impl Interpreter {
         pattern: Option<&str>,
         known_end: usize,
     ) -> Value {
-        if let Some(goal) = pattern.and_then(extract_tilde_goal_from_source) {
-            return self.make_goal_failure_value(&goal, text.chars().count());
-        }
         // A 6.c/6.d grammar's failed `.parse` returns `Nil`: the Failure built
         // here is dropped unseen, so the diagnostic probe (a second full
         // match of the start rule) would be wasted (#22602).
@@ -1314,7 +1280,7 @@ impl Interpreter {
         grammar: &str,
         actions: Option<&Value>,
     ) -> Value {
-        let mut failed = crate::runtime::regex::regex_cursor::make_cursor_value(grammar, text, from as i64, -1, true);
+        let mut failed = crate::runtime::regex::regex_cursor::make_cursor_value(grammar, text, from as i64, -3, true);
         if let Some(actions) = actions
             && let ValueView::Instance { attributes, .. } = failed.view()
         {
@@ -1538,34 +1504,6 @@ pub(crate) fn dynamic_decl_var_key(decl: &str) -> Option<String> {
         return None;
     }
     Some(format!("{sigil}*{name}"))
-}
-
-fn first_goal_name(pattern: &RegexPattern) -> Option<String> {
-    for token in &pattern.tokens {
-        match &token.atom {
-            RegexAtom::GoalMatch { goal_text, .. } => return Some(goal_text.clone()),
-            RegexAtom::Group(inner) | RegexAtom::CaptureGroup(inner) => {
-                if let Some(goal) = first_goal_name(inner) {
-                    return Some(goal);
-                }
-            }
-            RegexAtom::Alternation(alts) | RegexAtom::SequentialAlternation(alts) => {
-                for alt in alts {
-                    if let Some(goal) = first_goal_name(alt) {
-                        return Some(goal);
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    None
-}
-
-fn extract_tilde_goal_from_source(pattern: &str) -> Option<String> {
-    tilde_goal_texts_from_source(pattern)
-        .into_iter()
-        .next()
 }
 
 /// Advance past a run of pattern *separators* — literal whitespace and the

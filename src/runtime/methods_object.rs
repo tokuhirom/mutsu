@@ -1089,6 +1089,12 @@ impl Interpreter {
                 },
             );
             Ok(arr)
+        } else if let Some((base, element)) = typed_quanthash(type_name) {
+            // `is SetHash[Str]`, or `is SetHash` of a typed attribute.
+            let untyped = self.coerce_value_to_is_type(base, sigil, value, initialize)?;
+            let checked = self.typed_quanthash_elements(untyped, element)?;
+            let arguments = Some(vec![element.to_string()]);
+            Ok(self.tag_quanthash_type(checked, type_name, base, &arguments))
         } else if let Some(base) =
             if crate::runtime::methods_quanthash_ctor::is_quanthash_ctor_type(type_name) {
                 Some(type_name)
@@ -1153,8 +1159,14 @@ impl Interpreter {
             // A non-Array container type (Buf, BagHash, ...): dispatch to its
             // `.new` with the provided (sigil-coerced) value, just like the
             // uninitialized `is Type` path builds an empty one with `.new`.
-            let arg = crate::runtime::methods_signature::coerce_attr_value_by_sigil(value, sigil);
+            let arg =
+                crate::runtime::methods_signature::coerce_attr_value_by_sigil(value.clone(), sigil);
             let type_obj = Value::package(crate::symbol::Symbol::intern(type_name));
+            // `is M[Any,Int]` keeps the keys of the pairs it is given.
+            if sigil == '%' && self.types.typed_container_parent(type_name, "Hash").is_some() {
+                let container = self.call_method_with_values(type_obj, "new", Vec::new())?;
+                return self.try_compiled_method_or_interpret(container, "STORE", vec![value]);
+            }
             self.call_method_with_values(type_obj, "new", vec![arg])
         }
     }
@@ -1204,6 +1216,14 @@ impl Interpreter {
                 .map(|_| container),
         )
     }
+}
+
+/// `SetHash[Str]` as its `QuantHash` class and element type; `None` for any
+/// other type name.
+// Cost: O(n), n = length of the name.
+fn typed_quanthash(type_name: &str) -> Option<(&str, &str)> {
+    let (base, element) = crate::ast::keyed_hash::split_last_arguments(type_name)?;
+    crate::runtime::methods_quanthash_ctor::is_quanthash_ctor_type(base).then_some((base, element))
 }
 
 /// The class a mixin class name (`Base+{R}+{S}`) is built on, past every

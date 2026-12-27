@@ -888,6 +888,8 @@ impl Compiler {
             // A statement of a package body is compiled apart from the scopes
             // around it, whose lexicals are listed here.
             .chain(self.package_body_lexicals.iter())
+            // The code of an `EVAL` sees what the scopes around that declare.
+            .chain(self.outside_eval_names.iter())
             .cloned()
             // In an `EVAL`'d unit, a `\x` of the code that called it.
             .chain(

@@ -17,7 +17,7 @@
 
 use crate::builtins::method_table::{Handler, MethodRow, Named, ReceiverPlace, RowFlags};
 use crate::runtime::Interpreter;
-use crate::runtime::methods::{make_not_enough_dimensions_error, pos_index};
+use crate::runtime::methods::make_not_enough_dimensions_error;
 use crate::value::{RuntimeError, Value, ValueView};
 
 macro_rules! row {
@@ -70,8 +70,14 @@ pub(super) fn assign_pos(
             shape.len(),
         )));
     }
-    let Some(index) = pos_index(idx) else {
-        // `@a[-1] = $v` refuses the same way.
+    let Some(index) = crate::builtins::method_table::positional::assigned_position(idx) else {
+        if let ValueView::Int(negative) = idx.view() {
+            return Some(Ok(RuntimeError::out_of_range_failure(
+                "Index",
+                Value::int(negative),
+                "0..^Inf",
+            )));
+        }
         return Some(Err(RuntimeError::new(format!(
             "Index out of range. Is: {}, should be in 0..^Inf",
             idx.to_string_value()

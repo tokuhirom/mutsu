@@ -18,7 +18,7 @@ impl Interpreter {
     /// Handle a `DefiniteHOW`-only metamethod. Returns `None` when `method` is
     /// not one of them, so the caller falls through to the `ClassHOW` arms.
     pub(super) fn dispatch_definitehow_method(
-        &self,
+        &mut self,
         method: &str,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
@@ -29,18 +29,18 @@ impl Interpreter {
         let name = match target.view() {
             ValueView::Package(name) => name.resolve(),
             ValueView::Instance { class_name, .. } => class_name.resolve(),
-            _ => return Some(Err(definitehow_method_not_found(method))),
+            _ => return Some(Err(self.no_definitehow_method(target, method))),
         };
         let (base, smiley) = crate::runtime::types::strip_type_smiley(&name);
         let Some(smiley) = smiley else {
             // `Int.^base_type` / `Int.^definite`: the receiver's metaclass is
             // `ClassHOW`, which has neither method.
-            return Some(Err(definitehow_method_not_found(method)));
+            return Some(Err(self.no_definitehow_method(target, method)));
         };
         if smiley == ":_" {
             // `:_` asserts nothing, so Rakudo folds `Any:_` back to plain `Any`
             // — a `ClassHOW`, with neither method.
-            return Some(Err(definitehow_method_not_found(method)));
+            return Some(Err(self.no_definitehow_method(target, method)));
         }
         Some(Ok(match method {
             "base_type" => Value::package(Symbol::intern(base)),
@@ -48,11 +48,13 @@ impl Interpreter {
         }))
     }
 
-}
-
-fn definitehow_method_not_found(method: &str) -> RuntimeError {
-    RuntimeError::new(format!(
-        "X::Method::NotFound: No such method '{method}' for invocant of type \
-         'Metamodel::ClassHOW'"
-    ))
+    /// The error for `method` on `target`, whose metaclass is not
+    /// `DefiniteHOW`.
+    // Cost: O(1) plus the suggestions.
+    fn no_definitehow_method(&mut self, target: &Value, method: &str) -> RuntimeError {
+        let how = self
+            .dispatch_how(target, &[])
+            .map_or_else(|_| "Metamodel::ClassHOW".to_string(), |how| crate::value::what_type_name(&how));
+        crate::runtime::did_you_mean::method_not_found(method, &how)
+    }
 }

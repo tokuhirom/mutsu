@@ -43,6 +43,7 @@ impl Compiler {
             end: 0,
             is_bare_block: is_bare,
             decont_result: false,
+            routine_body: false,
         });
         self.code.patch_block_pre_end(idx);
         self.code.patch_block_enter_end(idx);

@@ -3,7 +3,7 @@ use crate::ast::Stmt;
 use crate::parser::helpers::{ws, ws1};
 use crate::parser::parse_result::{MISSING_BLOCK, PError, PResult, parse_char};
 use crate::parser::stmt::sub::parse_sub_name;
-use crate::parser::stmt::{block, keyword, parse_sub_traits};
+use crate::parser::stmt::{keyword, parse_sub_traits};
 use crate::symbol::Symbol;
 
 pub fn proto_decl(input: &str) -> PResult<'_, Stmt> {
@@ -161,7 +161,9 @@ fn proto_decl_named(
             crate::parser::stmt::sub::register_body_type_captures(&param_defs);
         }
         let parsed = if crate::parser::stmt::trace::is_dispatcher_body(rest) {
-            crate::parser::stmt::trace::unnumbered(|| block(rest))
+            crate::parser::stmt::trace::unnumbered(|| {
+                crate::parser::stmt::stmtlist::proto_block(rest)
+            })
         } else {
             // A body other than `{*}` is a statement list a slang's wrapper sees
             // with `$*BLOCK` the proto (ADR-16888 §2.6).
@@ -176,7 +178,7 @@ fn proto_decl_named(
                     has_signature.then_some(param_defs.as_slice()),
                 )
             });
-            block(rest)
+            crate::parser::stmt::stmtlist::proto_block(rest)
         };
         if needs_scope {
             crate::parser::stmt::simple::pop_scope();

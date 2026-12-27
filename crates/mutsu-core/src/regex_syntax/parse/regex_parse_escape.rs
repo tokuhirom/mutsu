@@ -61,6 +61,45 @@ pub fn take_escape_atom(
     Ok(codepoint_escape_atom(atom, ignore_case, ignore_mark))
 }
 
+/// The atom of a codepoint escape, given the text `rest` after it. Written
+/// codepoints join into one grapheme (`\x0D\x0A`), but a carriage return does
+/// not join the class `\n` (`\x0D\n`), and a quantifier is that of the escape
+/// alone (`\x0D\x0A?`, `e\x301?`).
+// Cost: O(1).
+pub fn apart_from_the_next(
+    atom: super::RegexAtom,
+    rest: &std::iter::Peekable<std::str::Chars<'_>>,
+) -> super::RegexAtom {
+    use super::RegexAtom;
+    let RegexAtom::Literal(c) = atom else {
+        return atom;
+    };
+    let mut rest = rest.clone();
+    let apart = match rest.next() {
+        Some('\\') => c == '\r' && rest.next() == Some('n'),
+        Some('?' | '*' | '+') => c == '\n' || unicode_normalization::char::is_combining_mark(c),
+        _ => false,
+    };
+    if apart {
+        RegexAtom::LiteralGrapheme(c.to_string().into())
+    } else {
+        atom
+    }
+}
+
+/// The atom of `\r`, given the text `rest` after it: it joins `\n` into one
+/// grapheme, but not a codepoint escape (`\r\x0A`).
+// Cost: O(1).
+pub fn apart_from_an_escape(rest: &std::iter::Peekable<std::str::Chars<'_>>) -> super::RegexAtom {
+    use super::RegexAtom;
+    let mut rest = rest.clone();
+    if rest.next() == Some('\\') && matches!(rest.next(), Some('x' | 'c' | 'o')) {
+        RegexAtom::LiteralGrapheme("\r".into())
+    } else {
+        RegexAtom::Literal('\r')
+    }
+}
+
 /// `\C[CR,LF]`: the list is a run here too, so this is a character where that
 /// run does not start.
 // Cost: O(n), n = length of the run.

@@ -18,6 +18,12 @@ impl Interpreter {
         // :D/:U smiley mismatch → X::Parameter::InvalidConcreteness
         let (base_type, smiley) =
             crate::runtime::types::strip_type_smiley(resolved_constraint);
+        // A native parameter unboxes its argument before anything looks at it.
+        if smiley.is_some()
+            && let Some(refused) = self.types.native_store_unbox_refusal(base_type, value)
+        {
+            return refused;
+        }
         let should_be_concrete = smiley == Some(":D");
         if (should_be_concrete || smiley == Some(":U"))
             && crate::runtime::types::value_is_defined(value) != should_be_concrete

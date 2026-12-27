@@ -182,11 +182,12 @@ fn take_unit_prologue_as(stmts: &mut Vec<Stmt>, is_eval: bool, module: bool) -> 
         return Vec::new();
     };
     // An EVAL'd unit's value is its last statement's. A trailing `constant`
-    // moves into the prologue whole, so the run-time remainder would end on
-    // an earlier statement; it ends on a read of the constant instead.
-    let tail_constant_read = if is_eval {
+    // or `enum` moves into the prologue whole, so the run-time remainder would end on
+    // an earlier statement; it ends on a read of what it declares.
+    let tail_read = if is_eval {
         crate::ast::last_value_stmt_index(stmts, crate::ast::TailSkip::Markers)
-            .and_then(|i| constant_read(&stmts[i]))
+            .filter(|&i| i <= last)
+            .and_then(|i| declared_value_read(&stmts[i]))
     } else {
         None
     };
@@ -228,7 +229,7 @@ fn take_unit_prologue_as(stmts: &mut Vec<Stmt>, is_eval: bool, module: bool) -> 
         prologue.extend(late_effects);
     }
     rest.extend(tail);
-    if let Some(read) = tail_constant_read {
+    if let Some(read) = tail_read {
         rest.push(read);
     }
     *stmts = rest;
@@ -259,10 +260,23 @@ fn value_tail_begin(stmts: &mut [Stmt]) {
     }
 }
 
-/// A statement that reads the value of the constant `stmt` declares, or
-/// `None` when `stmt` is not a constant declaration.
+/// A statement that reads the value of the declaration `stmt`, a constant or
+/// an enum (its map), or `None` when `stmt` is neither.
 // Cost: O(1).
-fn constant_read(stmt: &Stmt) -> Option<Stmt> {
+fn declared_value_read(stmt: &Stmt) -> Option<Stmt> {
+    if let Stmt::EnumDecl { name, .. } = stmt {
+        if name.as_str().is_empty() {
+            return None;
+        }
+        return Some(Stmt::Expr(Expr::MethodCall {
+            target: Box::new(Expr::BareWord(name.resolve())),
+            name: crate::symbol::Symbol::intern("enums"),
+            args: Vec::new(),
+            modifier: None,
+            quoted: false,
+            sugar: false,
+        }));
+    }
     let Stmt::VarDecl { name, constant, .. } = stmt else {
         return None;
     };
@@ -687,6 +701,18 @@ fn static_bind_decl(name: &str, type_constraint: Option<String>, is_dynamic: boo
     }
 }
 
+/// Whether an enum's value is written out (`3`, `-1`), so that it does not
+/// matter when it is computed.
+// ast-walkers: allow -- looks through the parentheses and the sign of a literal only
+// Cost: O(p), p = parentheses around the literal.
+fn is_written_value(value: &Expr) -> bool {
+    match value.peel_spelled() {
+        Expr::Literal(_) => true,
+        Expr::Grouped(inner) | Expr::Unary { expr: inner, .. } => is_written_value(inner),
+        _ => false,
+    }
+}
+
 /// A statement that extends the prologue's bound: a `BEGIN`, a `constant`, and
 /// every module load (`use`, `need`, `import`) except a positional pragma
 /// (ADR-0134 §2.1.1). A conditional `use` (`use Foo:if(EXPR)`) is one of them;
@@ -702,9 +728,22 @@ fn is_begin_time_effect(stmt: &Stmt) -> bool {
         Stmt::WillGroup(inner) => crate::ast::var_will::has_begin(inner),
         // A user `trait_mod:<is>` runs when the declaration is compiled, so its
         // argument sees the unit's lexicals in their static state (#14146).
+        // The values of an enum are computed when it is compiled (#25080). A
+        // nameless one stays in place: nothing could read its value there.
+        Stmt::EnumDecl {
+            name,
+            custom_traits,
+            variants,
+            ..
+        } => {
+            !custom_traits.is_empty()
+                || !name.as_str().is_empty()
+                    && variants.iter().any(|(_, value)| {
+                        value.as_ref().is_some_and(|value| !is_written_value(value))
+                    })
+        }
         Stmt::ClassDecl { custom_traits, .. }
         | Stmt::Package { custom_traits, .. }
-        | Stmt::EnumDecl { custom_traits, .. }
         | Stmt::SubsetDecl { custom_traits, .. } => !custom_traits.is_empty(),
         // A role body's `my constant` is initialised when the role is
         // compiled (#16255), so its initializer sees the unit's lexicals in

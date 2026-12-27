@@ -255,7 +255,13 @@ impl Interpreter {
         self.stack.extend(args);
         let empty_fns = CompiledFns::default();
         let fns = run.fns.unwrap_or(&empty_fns);
-        let r = self.exec_call_on_value_op(run.body, u32::from(arity), None, bare_args, fns);
+        let r = self.exec_call_on_value_op(
+            (run.body, usize::from(at)),
+            u32::from(arity),
+            None,
+            bare_args,
+            fns,
+        );
         if let Err(e) = r {
             self.stack.truncate(base);
             return Some(Step::Err(e));

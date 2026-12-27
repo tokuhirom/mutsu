@@ -2469,9 +2469,10 @@ impl Interpreter {
             }
             // The slot is a nested block's own variable. The enclosing one of
             // that name is the env entry, written by name.
-            if code
-                .local_sym(i)
-                .is_some_and(|sym| code.forced_free_var_syms.contains(&sym))
+            if code.hiding_block_slots.contains(&(i as u32))
+                || code
+                    .local_sym(i)
+                    .is_some_and(|sym| code.forced_free_var_syms.contains(&sym))
             {
                 continue;
             }

@@ -668,12 +668,15 @@ impl RegexParser<'_> {
                 _ => {
                     let text = elt.to_string_value();
                     // Regex source from data has to be free of code.
-                    if Self::contains_dangerous_regex_code(&text)
-                        && self.rt().is_some_and(|rt| !rt.monkey_see_no_eval())
-                    {
-                        PENDING_REGEX_ERROR.with(|e| {
-                            *e.borrow_mut() = Some(Self::make_security_policy_error());
-                        });
+                    let refusal = self.rt().and_then(|rt| {
+                        if Self::contains_dangerous_regex_code(&text) && !rt.monkey_see_no_eval() {
+                            Some(rt.regex_source_refusal(&text))
+                        } else {
+                            rt.check_undeclared_vars_in_pattern(&text, true)
+                        }
+                    });
+                    if refusal.is_some() {
+                        PENDING_REGEX_ERROR.with(|e| *e.borrow_mut() = refusal);
                         return RegexAtom::Named("!".into());
                     }
                     // A string is source of this pattern: its `:i` holds in it.
@@ -2644,7 +2647,7 @@ impl RegexParser<'_> {
                                 negated: true,
                                 items: vec![ClassItem::Char('\t')],
                             }),
-                            'r' => RegexAtom::Literal('\r'),
+                            'r' => super::regex_parse_escape::apart_from_an_escape(&chars),
                             // Every backslash class letter negates by its upper
                             // case: `\R` is "not a carriage return" (not Perl 5's
                             // any-newline), `\E` "not ESC" (#11444).
@@ -2672,7 +2675,9 @@ impl RegexParser<'_> {
                                     ignore_case,
                                     ignore_mark,
                                 ) {
-                                    Ok(atom) => atom,
+                                    Ok(atom) => {
+                                        super::regex_parse_escape::apart_from_the_next(atom, &chars)
+                                    }
                                     Err(error) => {
                                         super::regex_parse_escape::report_escape(
                                             &error,
@@ -4227,10 +4232,9 @@ impl RegexParser<'_> {
                                             && !self.rt()?.monkey_see_no_eval()
                                             && RegexParser::contains_dangerous_regex_code(&pat_str)
                                         {
-                                            PENDING_REGEX_ERROR.with(|e| {
-                                                *e.borrow_mut() =
-                                                    Some(RegexParser::make_security_policy_error());
-                                            });
+                                            let refusal = self.rt()?.regex_source_refusal(&pat_str);
+                                            PENDING_REGEX_ERROR
+                                                .with(|e| *e.borrow_mut() = Some(refusal));
                                             return None;
                                         }
                                         // `$re`'s own defining scope, active for the rest of

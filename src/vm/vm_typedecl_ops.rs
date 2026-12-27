@@ -246,7 +246,7 @@ impl Interpreter {
             if let Some(saved) = saved_package {
                 self.set_current_package(saved);
             }
-            let result = registered?;
+            let result = registered.map_err(|err| self.enum_error_at_compile_time(err))?;
             // A `my enum` is lexical: its type name and every variant name die
             // with the enclosing block, so record them the way `DeclareVar`
             // records a `my $x`. Block exit otherwise propagated the variant

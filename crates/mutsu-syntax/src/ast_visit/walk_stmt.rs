@@ -59,6 +59,7 @@ pub fn walk_stmt<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, s: &'ast Stmt) {
         Stmt::LoopExitGuard {
             label: _,
             body_handles: _,
+            leave_first: _,
             next_ph,
             exit_ph,
         } => {

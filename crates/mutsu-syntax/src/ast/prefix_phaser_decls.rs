@@ -596,12 +596,32 @@ impl Hoist {
                 _ => left.push(stmt),
             }
         }
-        match left.as_slice() {
-            [_] => left.remove(0),
-            [Stmt::VarDecl { name, .. }, ..] => {
-                left.push(Stmt::Expr(read_var(name)));
-                Stmt::WillGroup(left)
-            }
+        // The prologue gets the declaration with its `begin` phasers, and the
+        // term assigns the variable.
+        if left.len() > 1
+            && let Some(Stmt::VarDecl {
+                name,
+                expr,
+                has_initializer,
+                ..
+            }) = left.first()
+            && let Some(unset) = super::statement_phasers::uninitialized_decl(&left[0])
+        {
+            let term = if *has_initializer {
+                Expr::AssignExpr {
+                    name: name.clone(),
+                    expr: Box::new(expr.clone()),
+                    is_bind: false,
+                }
+            } else {
+                read_var(name)
+            };
+            left[0] = unset;
+            self.around.before.push(Stmt::WillGroup(left));
+            return Stmt::Expr(term);
+        }
+        match left.len() {
+            1 => left.remove(0),
             _ => Stmt::WillGroup(left),
         }
     }
