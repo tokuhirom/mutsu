@@ -10,6 +10,7 @@ use super::parse_decl_type_constraint;
 use super::refused_variable::{refuse_match_variable, refuse_reserved_shape};
 use crate::ast::attr_trait::AttrTrait;
 use crate::ast::{Expr, Stmt};
+use crate::parser::fat_arrow::FatArrow;
 use crate::symbol::Symbol;
 
 use super::super::sub::parse_type_constraint_expr;
@@ -475,7 +476,7 @@ fn attribute<'a>(
 
     let declared = rest;
     if !rest.starts_with(['$', '@', '%', '&']) {
-        return Err(if member || rest.starts_with("=>") {
+        return Err(if member || rest.starts_with_fat_arrow() {
             PError::expected("sigil ($, @, %, &)")
         } else {
             super::unreadable::unreadable_declaration(if is_embedded { "HAS" } else { "has" }, rest)
