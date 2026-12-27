@@ -311,6 +311,8 @@ impl Interpreter {
                 if let Some(invocant) = self.frame_fixtures().and_then(|f| f.invocant.as_ref()) {
                     self.locals[i] = invocant.clone();
                 }
+            } else if code.hiding_block_slots.contains(&(i as u32)) {
+                // The entry is the variable that the slot's hides.
             } else if let Some(val) = self.env().get(name) {
                 self.locals[i] = val.clone();
             }
