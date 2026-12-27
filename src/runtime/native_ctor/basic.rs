@@ -17,8 +17,15 @@ impl Interpreter {
     pub(super) fn ctor_num(
         &mut self,
         _c: &CtorCall<'_>,
-        args: Vec<Value>,
+        mut args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
+        // `Num.new(\value)` stores `value.Num`.
+        if let Some(arg) = args.first_mut()
+            && crate::runtime::to_float_value(arg).is_none()
+        {
+            let num = self.call_method_with_values(arg.clone(), "Num", vec![])?;
+            *arg = Self::sink_failure_to_error(num)?;
+        }
         crate::runtime::methods_object_native_ctors_buf_num::build_native_num_value(&args)
     }
 

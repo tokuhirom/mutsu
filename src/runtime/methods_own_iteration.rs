@@ -334,6 +334,15 @@ impl Interpreter {
                 if self.has_user_method(&class, method) {
                     return None;
                 }
+                // A number, a string or a date has a `Str` of its own, which
+                // reads no `list`.
+                if matches!(method, "Str" | "Stringy" | "gist")
+                    && (crate::value::numeric_payload::native_base_payload(target).is_some()
+                        || attributes.contains_key(crate::value::temporal_core::DATE_MARK)
+                        || attributes.contains_key(crate::value::temporal_core::DATETIME_MARK))
+                {
+                    return None;
+                }
                 // `Backtrace.Str` is `.nice`, not the frames joined: it keeps
                 // its own method-table row.
                 if class == "Backtrace" {

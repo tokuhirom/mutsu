@@ -111,7 +111,7 @@ pub(crate) fn raku(target: &Value, _args: &[Value]) -> Option<Result<Value, Runt
 // Cost: O(n), n = chars of the rendering.
 pub(crate) fn which(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     match target.view() {
-        ValueView::Version { .. } => Some(Ok(which_of(target))),
+        ValueView::Version { .. } | ValueView::Instance { .. } => Some(Ok(which_of(target))),
         _ => None,
     }
 }
