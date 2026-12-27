@@ -3611,7 +3611,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFail
         // renders as the quoted string it evaluates to. One that closes an
         // enclosing block on its own line is a scope diagnostic the
         // interpolation would lose.
-        Expr::HeredocInterpolation(content, closes_blocks) => {
+        Expr::HeredocInterpolation(content, closes_blocks, _) => {
             if *closes_blocks > 0 {
                 return super::quoted_string::view_closed_block_heredoc(names, content);
             }

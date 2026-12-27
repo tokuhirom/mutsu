@@ -25,6 +25,9 @@ pub fn scope_diagnostic_error(diag: ScopeDiagnostic) -> ParseFailure {
         ScopeDiagnostic::HeredocAmbiguousName(symbol, line) => {
             build_heredoc_error("X::Syntax::Heredoc::AmbiguousName", &symbol, line)
         }
+        ScopeDiagnostic::HeredocPlaceholder(placeholder, nested, line) => {
+            build_heredoc_placeholder_error(&placeholder, nested, line)
+        }
         ScopeDiagnostic::LiteralType(literal) => build_literal_type_error(*literal),
         ScopeDiagnostic::AttributeDefault(default) => build_attribute_default_error(*default),
         ScopeDiagnostic::NativeDefault(default) => build_native_default_error(*default),
@@ -386,6 +389,20 @@ fn build_heredoc_error(class: &str, symbol: &str, line: i64) -> ParseFailure {
             attrs,
         ),
     ));
+    err
+}
+
+/// The error for a placeholder in a heredoc body whose block closed before it.
+// Cost: O(|placeholder|).
+fn build_heredoc_placeholder_error(placeholder: &str, nested: bool, line: i64) -> ParseFailure {
+    let kind = if nested { "block" } else { "mainline" };
+    let exception = crate::ast::compile_error::CompileError::placeholder_scope(kind, placeholder);
+    let mut err = ParseFailure::new(exception.message());
+    err.set_code(Some(RuntimeErrorCode::ParseGeneric));
+    if line > 0 {
+        err.set_line(Some(line as usize));
+    }
+    err.exception = Some(Box::new(exception));
     err
 }
 

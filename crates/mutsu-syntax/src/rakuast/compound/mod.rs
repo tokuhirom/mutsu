@@ -40,8 +40,8 @@ pub fn runtime_error(error: PError) -> ParseFailure {
 pub fn expand_compound_assign_expr(lhs: Expr, op: &str, rhs: Expr) -> Result<Expr, String> {
     let op = CompoundAssignOp::from_op_name(op)
         .ok_or_else(|| format!("unknown compound operator: {op}"))?;
-    if let Expr::Var(name) = &lhs
-        && let Some(short) = short_circuit_compound_assign_expr(name, lhs.clone(), op, rhs.clone())
+    if let Some(name) = plain_variable_name(&lhs)
+        && let Some(short) = short_circuit_compound_assign_expr(&name, lhs.clone(), op, rhs.clone())
     {
         return Ok(short);
     }

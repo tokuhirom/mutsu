@@ -1249,7 +1249,9 @@ impl Interpreter {
             index.view(),
             ValueView::Array(
                 _,
-                crate::value::ArrayKind::ItemList | crate::value::ArrayKind::ItemArray
+                crate::value::ArrayKind::ItemList
+                    | crate::value::ArrayKind::ItemArray
+                    | crate::value::ArrayKind::ItemShaped
             )
         ) {
             // A HASH subscript keeps the itemized value as ONE key, normalized
@@ -2181,7 +2183,7 @@ impl Interpreter {
                     let mut failure_attrs = std::collections::HashMap::new();
                     failure_attrs.insert("exception".to_string(), ex);
                     crate::value::failure_class::new_failure(failure_attrs)
-                } else if is_arr == crate::value::ArrayKind::Shaped && (i as usize) >= items.len() {
+                } else if is_arr.is_shaped() && (i as usize) >= items.len() {
                     // Shaped arrays have fixed size; accessing beyond bounds dies
                     return Err(RuntimeError::new(format!(
                         "Index {} for dimension 1 out of range (must be 0..{})",

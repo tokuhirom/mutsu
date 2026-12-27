@@ -111,6 +111,20 @@ impl Interpreter {
             )));
         }
         let got = args.len();
+        // `&infix:<Zxy>` of an operator the program declares.
+        if got >= 2
+            && !core_only
+            && let Some(inner) = op.strip_prefix(['Z', 'X']).filter(|inner| !inner.is_empty())
+            && let Some(meta) = self.list_meta_of_reduction(op)
+        {
+            let inner = inner
+                .strip_prefix('[')
+                .and_then(|inner| inner.strip_suffix(']'))
+                .unwrap_or(inner);
+            return self
+                .meta_op_value(meta, Symbol::intern(inner), args.to_vec())
+                .map(Some);
+        }
         if let [left, right] = args {
             return match op {
                 // A user's `infix:<X>` that calls the core one must not come

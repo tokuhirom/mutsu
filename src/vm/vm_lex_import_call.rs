@@ -412,7 +412,7 @@ impl Interpreter {
         match code.ops.get(ip + 1) {
             Some(OpCode::Reduction(spec_idx)) => {
                 let spec = code.reduction_spec(*spec_idx);
-                self.exec_reduction_op(code, spec, Some(callable))?;
+                self.exec_reduction_op(Some(code), spec, Some(callable))?;
             }
             Some(OpCode::HyperOp {
                 dwim_left,

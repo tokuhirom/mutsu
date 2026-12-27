@@ -64,3 +64,27 @@ pub(in crate::parser) fn refuse_on_non_operator(
         at,
     ))
 }
+
+/// Raise the error of an `is tighter(&f)` or `is looser(&f)` whose `&f` is a
+/// routine but no operator, and so has no level to be next to. `at` is the name
+/// of the declared operator. `is equiv(&f)` stands until the operator is used.
+// Cost: O(|target| + s), s = enclosing parser scopes.
+pub(super) fn refuse_target_without_level(traits: &SubTraits, at: &str) -> Result<(), PError> {
+    use crate::parser::stmt::simple::{is_known_call, is_user_declared_sub};
+    let Some((relation, target)) = &traits.precedence_trait else {
+        return Ok(());
+    };
+    let Some(name) = target.strip_prefix('&') else {
+        return Ok(());
+    };
+    if relation == "equiv"
+        || names_an_operator(name)
+        || !(is_user_declared_sub(name) || is_known_call(name))
+    {
+        return Ok(());
+    }
+    Err(PError::comp_adhoc_at(
+        format!("No precedence found to be {relation} for"),
+        at,
+    ))
+}

@@ -69,7 +69,7 @@ impl Interpreter {
             // (`my @a; @a[0] = 1; @a[0,1]:delete` really does leave `[]`), so a
             // trailing delete on `my @z[3]` must keep all three slots — and the
             // shape metadata that goes with them.
-            if *kind == ArrayKind::Shaped {
+            if kind.is_shaped() {
                 return;
             }
             // Container identity (§3): trim through the shared backing node.
@@ -402,7 +402,9 @@ impl Interpreter {
             // leaves it alone and it reaches the single-key tail.
             ValueView::Array(
                 _,
-                crate::value::ArrayKind::ItemList | crate::value::ArrayKind::ItemArray,
+                crate::value::ArrayKind::ItemList
+                | crate::value::ArrayKind::ItemArray
+                | crate::value::ArrayKind::ItemShaped,
             ) if target_is_hash => Value::scalar(idx.clone()),
             _ => idx,
         };
@@ -1252,7 +1254,7 @@ pub(crate) fn delete_unnamed_array_slots(
                 }
             }
             // A shaped array is fixed-size: a delete never shortens it.
-            if *kind != ArrayKind::Shaped {
+            if !kind.is_shaped() {
                 data.trim_trailing_holes();
             }
             Ok(())

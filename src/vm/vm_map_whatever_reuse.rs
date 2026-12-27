@@ -136,7 +136,10 @@ impl Interpreter {
             return Ok(false);
         };
         let builtin_receiver = match receiver.view() {
-            ValueView::Array(_, kind) => !matches!(kind, crate::value::ArrayKind::Shaped),
+            ValueView::Array(_, kind) => !matches!(
+                kind,
+                crate::value::ArrayKind::Shaped | crate::value::ArrayKind::ItemShaped
+            ),
             ValueView::Seq(_)
             | ValueView::Range(..)
             | ValueView::RangeExcl(..)
