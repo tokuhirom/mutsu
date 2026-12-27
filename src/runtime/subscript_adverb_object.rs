@@ -162,8 +162,9 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         let indices = match index.view() {
             ValueView::Whatever => {
-                let keys = self.call_method_with_values(object.clone(), "keys", vec![])?;
-                crate::runtime::utils::value_to_list(&keys)
+                // `0 .. $obj.end`, whichever `.end` the object answers.
+                let end = self.call_method_with_values(object.clone(), "end", vec![])?;
+                (0..=crate::runtime::to_int(&end)).map(Value::int).collect()
             }
             _ if slice => crate::runtime::utils::value_to_list(index),
             _ => vec![index.clone()],

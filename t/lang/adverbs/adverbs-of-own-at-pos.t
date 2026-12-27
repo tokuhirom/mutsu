@@ -3,7 +3,7 @@ use Test;
 
 # `:p`, `:kv`, `:k`, `:v` and `:delete` of `[ ]` on an object with its own
 # `AT-POS` ask the object for the elements the subscript names (#24736).
-plan 29;
+plan 31;
 
 class Plain {
     has @.asked;
@@ -73,3 +73,15 @@ is-deeply Removed.new<a b>:delete:kv, ('a', 'gone a', 'b', 'gone b'), ':delete:k
 class Sized is Array { method AT-POS($i) { "x$i" } }
 is-deeply Sized.new(1, 2, 3)[*], (1, 2, 3), '[*] of an `is Array` class is its list';
 is Plain.new[**].elems, 1, '[**] of an object is the object';
+
+{
+    # A Whatever and a zen slice ask for the indices from 0 to `.end`.
+    my class WithEnd {
+        has $.end = 3;
+        method AT-POS($i) { $i * 10 }
+        method EXISTS-POS($i) { $i != 1 }
+        method keys { (7, 8) }
+    }
+    is-deeply WithEnd.new[*]:k, (0, 2, 3), '[*]:k goes up to .end';
+    is-deeply WithEnd.new[]:v, (0, 20, 30), '[]:v goes up to .end';
+}

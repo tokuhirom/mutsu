@@ -27,3 +27,6 @@ Fixed with it:
   `:delete` answers what its own `DELETE-KEY` returned.
 - A Failure that an operator, `say` or an interpolation throws is `.handled`
   afterwards.
+- `$c()` as a statement sinks what the code object answers: a `sink` method
+  runs, a Seq is read and a Failure throws, also when a block hands the value
+  back in a variable (#24885).

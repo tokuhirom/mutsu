@@ -285,7 +285,7 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             // Sink context (forces lazies / throws unhandled Failures)
             | OpCode::SinkPop(_, _)
             | OpCode::SinkPopCall(_)
-            | OpCode::SinkPopKeepProxy(_, _)
+            | OpCode::SinkPopKeepProxy(..)
             // An assignment statement's sink: straight-line like `SinkPop`
             // (its arm drains a lazy value or raises a fatal Failure, then
             // steps). Unlisted, every loop body holding an element store
