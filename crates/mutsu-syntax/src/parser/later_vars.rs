@@ -62,6 +62,8 @@ enum Owner {
     /// The parameters: the body's own scope declares them.
     Routine(Vec<String>),
     Package,
+    /// The body of a class or role.
+    Type,
 }
 
 impl VisitMut for Early {
@@ -80,6 +82,7 @@ impl VisitMut for Early {
             Owner::Block => declare_list(body, &[], &self.visible),
             Owner::Routine(params) => declare_list(body, &params, &self.visible),
             Owner::Package => {}
+            Owner::Type => super::class_body_vars::declare_ahead(body),
         }
     }
 
@@ -92,11 +95,10 @@ impl VisitMut for Early {
 
     fn visit_stmt_mut(&mut self, stmt: &mut Stmt) {
         match stmt {
-            Stmt::ClassDecl { .. }
-            | Stmt::RoleDecl { .. }
-            | Stmt::Package { .. }
-            | Stmt::PackageRuntimeBody { .. }
-            | Stmt::AugmentClass { .. } => self.owner = Owner::Package,
+            Stmt::ClassDecl { .. } | Stmt::RoleDecl { .. } | Stmt::AugmentClass { .. } => {
+                self.owner = Owner::Type;
+            }
+            Stmt::Package { .. } | Stmt::PackageRuntimeBody { .. } => self.owner = Owner::Package,
             Stmt::SubDecl {
                 params, param_defs, ..
             }
@@ -190,7 +192,7 @@ fn param_keys(params: &[String], defs: &[ParamDef]) -> Vec<String> {
 
 /// The [`key`] of the variable or constant that `stmt` itself declares.
 // Cost: O(n), n = length of the name.
-fn declared_key(stmt: &Stmt) -> Option<String> {
+pub(super) fn declared_key(stmt: &Stmt) -> Option<String> {
     match stmt {
         Stmt::VarDecl {
             name,
@@ -384,6 +386,57 @@ fn can_move(decl: &Stmt) -> bool {
             .all(|(name, arg)| name == "default" && matches!(arg, Some(Expr::Literal(_))))
 }
 
+/// Whether the declaration can stand in a statement of its own right ahead of
+/// the one it is written in. Unlike [`can_move`], nothing comes between the two.
+// Cost: O(1).
+pub(super) fn stands_ahead(decl: &Stmt) -> bool {
+    let Stmt::VarDecl {
+        name,
+        anonymous: false,
+        constant: None,
+        bind: None | Some(BindKind::Scalar),
+        marks,
+        ..
+    } = decl
+    else {
+        return false;
+    };
+    if marks.term != TermMark::No {
+        return moves_as_term(decl);
+    }
+    !name.starts_with(['&', '*', '!', '/', '.', '?', '^', '\\'])
+        && !name.starts_with("__")
+        && name != "_"
+        && !crate::ast::signature_decl::is_staging_name(name)
+        && !(marks.sigilless_decl
+            || marks.shaped
+            || marks.loop_param
+            || marks.pointy_param
+            || marks.begin_static
+            || marks.static_half
+            || marks.static_bind_half)
+}
+
+/// Take the declarations of `stmt`, the variables of one written declaration
+/// lowered to a group of statements, out of it.
+// Cost: O(d * s), d = declarations, s = statements of the group.
+pub fn split_group(stmt: &mut Stmt) -> Vec<Stmt> {
+    if !matches!(
+        stmt,
+        Stmt::DestructureGroup(_) | Stmt::MethodAssignGroup(_) | Stmt::DeclCompoundGroup(_)
+    ) {
+        return Vec::new();
+    }
+    let names: Vec<String> = scope_members(slice::from_ref(stmt))
+        .filter(|decl| stands_ahead(decl))
+        .filter_map(declared_key)
+        .collect();
+    names
+        .iter()
+        .filter_map(|name| split_declaration(stmt, name))
+        .collect()
+}
+
 /// Whether `decl` declares a sigilless variable, or a term constant that is
 /// a literal.
 // Cost: O(1).
@@ -466,7 +519,7 @@ fn split_term(decl: &mut Stmt) -> Option<Stmt> {
 /// Take the declaration of `name` out of `stmt`, leaving what it stores.
 // Cost: O(s), s = declarations `stmt` was lowered to.
 // ast-walkers: allow -- enters only the groups one declaration was lowered to
-fn split_declaration(stmt: &mut Stmt, name: &str) -> Option<Stmt> {
+pub(super) fn split_declaration(stmt: &mut Stmt, name: &str) -> Option<Stmt> {
     // The value of a group is the list of its variables.
     let is_group = matches!(stmt, Stmt::GroupDecl(_));
     match stmt {

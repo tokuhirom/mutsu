@@ -460,6 +460,14 @@ pub(super) fn note_unit_var(stmt: &Stmt) {
         && custom_traits.is_empty()
         && super::statement_package().is_none()
     {
+        // The pad has one entry for `$c` and `c`, which is the variable's,
+        // whichever is declared first.
+        let beside_variable = UNIT_VARS
+            .with(|vars| vars.borrow().iter().any(|(var, _)| var == name))
+            && !UNIT_CONSTANTS.with(|consts| consts.borrow().contains(name));
+        if beside_variable {
+            return;
+        }
         UNIT_CONSTANTS.with(|consts| {
             let mut consts = consts.borrow_mut();
             if !consts.contains(name) {

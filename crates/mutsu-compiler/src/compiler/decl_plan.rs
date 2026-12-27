@@ -864,6 +864,9 @@ impl Compiler {
                 &body_lexicals,
                 Some((package_name, is_hidden)),
             );
+            // The topic of the next statement is the one around the class, not
+            // the value of this one.
+            chunk_compiler.unit_tail_discards = true;
             // A body `my` a method writes or rebinds is declared in a shared
             // cell, as a named sub's outer write is: a method called while the
             // body still runs then writes the body's variable through it, not
@@ -1757,6 +1760,7 @@ impl Compiler {
                 );
                 chunk_compiler.enter_role_body();
                 chunk_compiler.role_type_param_names = params.to_vec();
+                chunk_compiler.unit_tail_discards = true;
                 // Any other bare variable is a lexical around the role, also
                 // where this unit does not contain its declaration (a role
                 // the parse registers on its own).

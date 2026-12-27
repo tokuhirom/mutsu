@@ -1,4 +1,5 @@
 use super::block_imported_vars::ImportedVarSource;
+use super::const_fold::scalar_constant_key;
 use super::type_redeclaration::TypeDeclKind;
 use super::*;
 use crate::ast::var_marks::TermMark;
@@ -1286,9 +1287,15 @@ impl Compiler {
                 // shadow *before* inserting this decl into the in-scope set — a
                 // same-scope duplicate errors as X::Redeclaration below, so a hit
                 // here is always an outer shadow.
+                // `constant $z` is another name than `constant z`: both are
+                // spelled `z` here, and the sigil tells them apart.
+                let constant_key = match constant {
+                    Some(crate::ast::ConstantSigil::Scalar) => scalar_constant_key(spelled),
+                    _ => spelled.clone(),
+                };
                 let shadows_outer_constant = is_constant_decl
-                    && (self.constant_vars_in_scope.contains(spelled.as_str())
-                        || self.outer_constant_names.contains(spelled.as_str()));
+                    && (self.constant_vars_in_scope.contains(&constant_key)
+                        || self.outer_constant_names.contains(&constant_key));
                 if is_constant_decl {
                     // X::Redeclaration on a duplicate same-scope `constant` is only
                     // fired when the *sigil* matches. mutsu's AST strips the `$`
@@ -1314,13 +1321,13 @@ impl Compiler {
                         return;
                     }
                     self.constant_vars.insert(spelled.clone());
-                    self.constant_vars_in_scope.insert(spelled.clone());
                     // An inner constant shadows an enclosing `my class` of the
                     // same spelling in turn.
                     self.lexical_type_shadows.remove(spelled.as_str());
                     // A `constant` with a compile-time-constant scalar value is
                     // inlined at its read sites (ADR-0006 §2.2).
-                    self.note_constant_decl(spelled, expr);
+                    self.note_constant_decl(&constant_key, expr);
+                    self.constant_vars_in_scope.insert(constant_key);
                 } else if !self
                     .local_map
                     .contains_key(crate::term_names::term_key(name).as_str())
@@ -1333,6 +1340,7 @@ impl Compiler {
                     // conservatively forgotten, which only costs the inlining —
                     // the bareword still resolves to the term at run time.
                     self.forget_constant(name);
+                    self.forget_constant(&scalar_constant_key(name));
                 }
                 // X::ParametricConstant: typed @/% constants are forbidden
                 if is_constant_decl

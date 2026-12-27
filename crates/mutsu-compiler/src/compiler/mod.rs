@@ -2343,6 +2343,7 @@ pub struct Compiler {
     /// Constants are `our`-scoped (installed in the package), so once their
     /// declaring block has exited, their stale local slot must not be reused —
     /// such bare-word accesses fall back to GetBareWord (package/global lookup).
+    /// A `constant $x` is `$x` here, which no bare word spells.
     constant_vars_in_scope: std::collections::HashSet<String>,
     /// Bare names whose innermost visible declaration is a lexical type
     /// (`my class`/`my role`/`my grammar`) that shadows a same-named
