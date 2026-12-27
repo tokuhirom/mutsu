@@ -217,6 +217,14 @@ impl Interpreter {
                 .map(Some);
         }
         if !self.instance_has_own_method(target, "AT-KEY") {
+            if matches!(target.view(), ValueView::Instance { .. })
+                && !self.type_matches_value("Associative", target)
+            {
+                return Err(RuntimeError::new(format!(
+                    "Type {} does not support associative indexing.",
+                    crate::value::what_type_name(target)
+                )));
+            }
             return Ok(None);
         }
         // The subscript is a slice before 6.e, which takes a list's first value.

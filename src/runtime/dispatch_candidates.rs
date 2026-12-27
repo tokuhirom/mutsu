@@ -70,7 +70,11 @@ impl Interpreter {
                 self.ambiguous_candidate_line(&sig, def.source_file.as_deref(), line)
             })
             .collect();
-        let arguments = super::method_ambiguity::ambiguous_arguments(args);
+        // A call without a positional argument shows as `f(...)`.
+        let arguments = match super::method_ambiguity::ambiguous_arguments(args) {
+            none if none.is_empty() => "...".to_string(),
+            types => types,
+        };
         super::method_ambiguity::ambiguous_call_error(&format!("{name}({arguments})"), &listed)
     }
 

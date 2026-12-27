@@ -1271,18 +1271,18 @@ impl Interpreter {
         } else {
             "ASSIGN-KEY"
         };
+        if let Some(stored) =
+            self.multi_dim_store_by_own_method(&target_val, &dims, &value, is_positional)?
+        {
+            self.stack.push(stored);
+            return Ok(());
+        }
         if is_positional
             && !is_slice_assignment
             && !var_name.starts_with(['@', '%'])
             && self.dims_name_the_one_item(&target_val, &dims)?
         {
             return self.store_index_zero_into_var(code, name_idx, None, 0, value);
-        }
-        if let Some(stored) =
-            self.multi_dim_store_by_own_method(&target_val, &dims, &value, is_positional)?
-        {
-            self.stack.push(stored);
-            return Ok(());
         }
         let storage = self.storage_behind_subscript(&target_val, is_positional, protocol);
         let into_storage = storage.is_some();
