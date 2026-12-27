@@ -1,6 +1,19 @@
 use super::*;
 use crate::value::ValueMap;
 
+/// The `Parameter` a comment documents, from the declaration the parser kept.
+// Cost: O(n), n = size of the declaration.
+fn declared_param(dc: &DocComment) -> Option<Value> {
+    use crate::value::signature::{SigHome, make_parameter_value_for_owner, param_def_to_sig_param};
+    let param = dc.param.as_deref()?;
+    let home = if param.in_block { SigHome::Block } else { SigHome::Routine };
+    Some(make_parameter_value_for_owner(
+        &param_def_to_sig_param(&param.def, home),
+        dc.owner_key()?,
+        None,
+    ))
+}
+
 impl Interpreter {
 
     /// Add Pod::Block::Declarator entries to $=pod from doc_comment_list.
@@ -23,8 +36,10 @@ impl Interpreter {
             // multi (`&mm/multi.0` vs `&mm/multi.1`) and one routine's `$a`
             // from another's. `wherefore_name` is the fallback for a
             // declaration whose key is simply its name.
-            let wherefore = (!dc.is_anonymous)
-                .then(|| {
+            let wherefore = declared_param(dc).or_else(|| {
+                if dc.is_anonymous {
+                    return None;
+                }
                     dc.nth
                         .and_then(|nth| {
                             declarants.get(&super::run_pod_declarants::nth_key(
@@ -36,7 +51,6 @@ impl Interpreter {
                         .or_else(|| declarants.get(&dc.wherefore_name))
                         .cloned()
                 })
-                .flatten()
                 .unwrap_or_else(|| match dc.kind {
                     DocDeclKind::Package => {
                         Value::package(crate::symbol::Symbol::intern(&dc.wherefore_name))
