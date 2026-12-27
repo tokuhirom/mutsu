@@ -21,6 +21,8 @@ impl Interpreter {
         arg_values: &[Value],
         site: &CallSite,
     ) -> Resolved {
+        let own = self.lexical_key_over_global(name);
+        let name = own.map_or(name, |own| own.as_str());
         let name_sym = Symbol::intern(name);
         let generation = (
             self.caches.fn_resolve_gen,

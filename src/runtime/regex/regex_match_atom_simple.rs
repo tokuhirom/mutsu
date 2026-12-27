@@ -434,6 +434,9 @@ impl Interpreter {
                 let values = self.eval_regex_arg_list(&spec.arg_exprs, &default_caps)?;
                 self.mark_rw_regex_args(spec, pkg, values)
             };
+            let arg_values = self
+                .rule_args_with_defaults(spec, pkg, &arg_values, (chars, pos))
+                .unwrap_or(arg_values);
             // Establish the subrule's `$*`-twigil parameters for the whole
             // resolve-and-match (see `regex_dynparams`); the wrapper restores.
             *dyn_saved = self.install_subrule_dynamic_params(spec, pkg, &arg_values);
@@ -806,18 +809,18 @@ impl Interpreter {
                         };
                         // Measuring an LTM prefix (ADR-0125), the token is
                         // measured by its own NFA, whose fate is this class's.
-                        let consumes = if measuring {
+                        let matches = if measuring {
                             let nfa = self.ltm_nfa_for(&pattern, *sub_pkg, false);
                             let run = nfa.run(self, chars, pos, &[], *sub_pkg);
                             if let Some(fate) = run.fate {
                                 ltm_record_fate(fate);
                             }
-                            run.ends.iter().any(|&end| end > pos)
+                            !run.ends.is_empty()
                         } else {
                             self.regex_match_end_from_caps_in_pkg(&pattern, chars, pos, *sub_pkg)
-                                .is_some_and(|(end, _)| end > pos)
+                                .is_some()
                         };
-                        if consumes {
+                        if matches {
                             return true;
                         }
                     }

@@ -61,6 +61,10 @@ impl Interpreter {
         if name.starts_with("OUR::") {
             return None;
         }
+        // The bare name of `$GLOBAL::P::q` may be a lexical `P`'s.
+        if self.global_key_beside_lexical(name).is_some() {
+            return None;
+        }
         let bare = crate::vm::vm_env_helpers::pseudo_package_unqualified_name(name)?;
         (!bare.starts_with(['*', '@', '%', '&'])
             && !self.has_our_var(name)

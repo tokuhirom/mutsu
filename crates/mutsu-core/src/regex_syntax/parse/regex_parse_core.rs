@@ -3017,10 +3017,12 @@ impl RegexParser<'_> {
                             let peek_str: String = chars.clone().collect();
                             if peek_str.starts_with("?[")
                                 || peek_str.starts_with("![")
-                                || peek_str.starts_with("?-[")
+                                || peek_str.starts_with("?-")
                                 || peek_str.starts_with("!-[")
+                                || peek_str.starts_with("?+")
                             {
-                                // <?[a]> or <![a]> — zero-width character class assertion
+                                // <?[a]>, <![a]>, <?+alpha> — zero-width character class
+                                // assertion
                                 let negated = peek_str.starts_with('!');
                                 // Skip '?' or '!'
                                 chars.next();
@@ -3054,10 +3056,7 @@ impl RegexParser<'_> {
                                     && Self::bracket_class_parts_all_bracketed(cc_trimmed)
                                 {
                                     self.parse_bracket_char_class(cc_trimmed)
-                                } else if cc_trimmed.starts_with('[')
-                                    || cc_trimmed.starts_with("-[")
-                                    || cc_trimmed.starts_with("+[")
-                                {
+                                } else if cc_trimmed.starts_with(['[', '-', '+']) {
                                     self.parse_combined_class(cc_trimmed, mode)
                                 } else {
                                     let (cc_negated, cc_inner) =
@@ -3478,11 +3477,8 @@ impl RegexParser<'_> {
                                                         || c == '-'
                                                         || c == '\''
                                                 });
-                                            let rhs_is_class_or_prop = rhs.starts_with('[')
-                                                || rhs.starts_with("-[")
-                                                || rhs.starts_with("+[")
-                                                || rhs.starts_with(':')
-                                                || rhs.starts_with("-:")
+                                            let rhs_is_class_or_prop = rhs
+                                                .starts_with(['[', '-', '+', ':'])
                                                 || rhs.starts_with(":!")
                                                 || rhs.starts_with("!:")
                                                 // `<x=.at(1)>`

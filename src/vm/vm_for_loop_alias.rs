@@ -76,6 +76,9 @@ pub(super) enum ForElementAlias {
     /// walking. CBOR::Simple's Capture encoding hit exactly that: the second
     /// element of `[$list, $hash]` came back as the inner list's `[1]`.
     ArrayValue(Value),
+    /// A multi-dimensional shaped array, whose leaves the loop iterates: the
+    /// source and the array resolved at loop entry.
+    ShapedLeaf(String, Value),
     /// A plain `$`-scalar source (`for $a -> \x`, `-> $x is rw`, `<->`). A
     /// scalar is not a container OF elements: the loop yields one item, and the
     /// container that item lives in is the variable's own. Carries the
@@ -237,14 +240,10 @@ impl Interpreter {
             if spec.values_mode {
                 return ForElementAlias::None;
             }
-            let Some(arr) = self.aliasable_source_array(code, source, items) else {
-                return ForElementAlias::None;
-            };
-            let arr = Some(arr);
-            return match arr {
+            return match self.aliasable_source_array(code, source, items) {
                 Some(arr) if source.starts_with('$') => ForElementAlias::ArrayValue(arr),
                 Some(arr) => ForElementAlias::ArrayIndex(source.to_string(), arr),
-                None => ForElementAlias::None,
+                None => self.shaped_leaf_alias(code, source, items),
             };
         }
         // A plain `$`-scalar source. `TagContainerRef` spells such a source with
@@ -337,6 +336,26 @@ impl Interpreter {
         Some(arr)
     }
 
+    /// The alias plan of a loop over a multi-dimensional shaped array, which
+    /// iterates its leaves (#14248).
+    // Cost: O(1), plus resolving the source.
+    fn shaped_leaf_alias(
+        &self,
+        code: &CompiledCode,
+        source: &str,
+        items: &[Value],
+    ) -> ForElementAlias {
+        let leaves = self.resolve_for_source_array(code, source).filter(|arr| {
+            crate::value::shaped_array::shaped_array_shape(arr).is_some_and(|shape| {
+                shape.len() > 1 && shape.iter().product::<usize>() == items.len()
+            })
+        });
+        match leaves {
+            Some(arr) => ForElementAlias::ShapedLeaf(source.to_string(), arr),
+            None => ForElementAlias::None,
+        }
+    }
+
     /// ADR-0045 slice 6: promote a **multi-parameter** rw loop's source elements
     /// before the item vector is chunked, so the chunk the bind-prefix
     /// statements read from carries the SOURCE's element containers.
@@ -408,7 +427,10 @@ impl Interpreter {
         // hash shapes keep the single-parameter routing; a multi-parameter loop
         // over them is rare and its chunk mapping is not the same one-for-one.
         let source = container_binding.filter(|s| s.starts_with('@'))?;
-        let arr = self.aliasable_source_array(code, source, items)?;
+        let alias = match self.aliasable_source_array(code, source, items) {
+            Some(arr) => ForElementAlias::ArrayIndex(source.to_string(), arr),
+            None => self.shaped_leaf_alias(code, source, items),
+        };
         let mut out = items.to_vec();
         let mut promoted_any = false;
         for (i, slot) in out.iter_mut().enumerate() {
@@ -420,11 +442,8 @@ impl Interpreter {
             if matches!(slot.view(), ValueView::Proxy { .. }) {
                 continue;
             }
-            if !array_is_aliasable(&arr, Some(i)) {
-                continue;
-            }
-            if let Some(cell) = arr.array_slot_ref(i, true) {
-                *slot = name_element_owner(cell, source);
+            if let Some(cell) = self.for_element_alias(code, &alias, i) {
+                *slot = cell;
                 promoted_any = true;
             }
         }
@@ -465,6 +484,10 @@ impl Interpreter {
                 Some(name_element_owner(arr.array_slot_ref(idx, true)?, source))
             }
             ForElementAlias::ArrayValue(arr) => Self::for_alias_array_element(arr, idx),
+            ForElementAlias::ShapedLeaf(source, arr) => {
+                let cell = crate::value::shaped_array::shaped_array_leaf_cell(arr, idx)?;
+                Some(name_element_owner(cell, source))
+            }
             ForElementAlias::ScalarVar(source, slot) => {
                 // The frame's slot of `$!s` is a copy: the attribute's Scalar
                 // is on `self` (#24488).

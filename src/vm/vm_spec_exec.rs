@@ -871,7 +871,7 @@ impl Interpreter {
                 }
             }
             SOp::JumpIfDefined(t) => {
-                if self.spec_is_defined(stack.peek(0)?)? {
+                if self.plain_defined(stack.peek(0)?)? {
                     return Some(Step::Jump(t));
                 }
             }

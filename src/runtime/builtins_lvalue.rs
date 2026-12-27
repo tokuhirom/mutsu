@@ -1090,6 +1090,13 @@ impl Interpreter {
     // Cost: O(1); O(e) for a hash of e entries or an `Iterable` instance of e
     // elements, plus one `Iterable` type check for an instance.
     pub(crate) fn list_assign_source(&mut self, value: Value) -> Result<Value, RuntimeError> {
+        // The targets read what they take, and no more of the source runs.
+        let held = value.deref_container().descalarize().clone();
+        if let ValueView::Seq(body) = held.view()
+            && let Some(stream) = self.unread_stream(&held, &body)
+        {
+            return Ok(stream);
+        }
         let value = self.own_seq_for_list_assign(value)?;
         let value = Self::list_assign_rhs_value(&value);
         let inner = value.deref_container().descalarize().clone();
@@ -1139,7 +1146,8 @@ impl Interpreter {
     /// `is rw` routine returns -- iterates as its elements; anything else is
     /// `v` itself. Shared by the `__mutsu_list_assign_rhs` helper and
     /// `OpCode::ListAssignRhs`.
-    // Cost: O(1) (the item vector is shared, not copied).
+    // Cost: O(1) (the item vector is shared, not copied); O(E) for a shaped
+    // array of E leaves.
     pub(crate) fn list_assign_rhs_value(v: &Value) -> Value {
         let inner = if v.is_container_ref() {
             v.deref_container()
@@ -1156,7 +1164,8 @@ impl Interpreter {
         {
             return Value::array_with_kind(items.clone(), kind.decontainerize());
         }
-        v.clone()
+        // `my ($x, $y) = @a` reads the leaves of a multi-dimensional array.
+        crate::value::shaped_array::shaped_array_leaves_list(&inner).unwrap_or_else(|| v.clone())
     }
 
     /// `__mutsu_bind_positional_element(x)` — the staged element a `my (..., @a)

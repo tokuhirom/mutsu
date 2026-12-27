@@ -545,7 +545,12 @@ impl Interpreter {
                 && Self::is_pseudo_package_name(first)
             {
                 let mut current = self.build_pseudo_stash(Some(code), first);
-                let mut found = true;
+                // The store holds an `our $x` under its bare name too, which
+                // `OUR::("x")` does not name (#24904).
+                let mut found = !matches!(
+                    crate::qualified::segments(Symbol::intern(&name)),
+                    [_, word] if self.names_our_scalar_only(first, word.as_str())
+                );
                 for part in parts {
                     let next = match current.view() {
                         // Unlike ordinary stash indexing, a symbolic name is
@@ -836,6 +841,12 @@ impl Interpreter {
         // `$::('OUR')::A::x = v` is `$OUR::A::x = v`: keyed in the current
         // package, as the literal spelling stores it.
         let store_name = self.our_pseudo_var_key(&store_name).unwrap_or(store_name);
+        // `@::('A::x') = v` of a lexical `A` is stored as `@A::x = v` is: under
+        // the name `A` is registered with.
+        let store_name = match self.lexical_package_key(&store_name) {
+            Some(own) => own.as_str().to_string(),
+            None => store_name,
+        };
         if by_symbol {
             self.refuse_symbolic_store_miss(code, &sigil, &name, &store_name)?;
         }

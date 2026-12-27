@@ -144,6 +144,11 @@ impl Interpreter {
         // The container itself: deleting writes through its node, which the
         // variable, attribute or element that holds it shares.
         let mut target_val = args[0].deref_container();
+        if let Some(refusal) =
+            crate::vm::vm_shaped_bounds::slot_refusal(&target_val, false, raw_indices.len())
+        {
+            return Err(refusal);
+        }
         let indices = self.resolve_multidim_indices(&target_val, &raw_indices)?;
         // A shaped array (`my @a[2;2]`) has fixed dimensions; an out-of-range
         // index in any dimension is an error (raku throws X::AdHoc), not a

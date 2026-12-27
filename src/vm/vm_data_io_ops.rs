@@ -261,7 +261,7 @@ impl Interpreter {
     // Cost: as `render_output`.
     pub(super) fn exec_output_op(&mut self, kind: OutputKind, n: u32) -> Result<(), RuntimeError> {
         let start = self.stack.len() - n as usize;
-        let values: Vec<Value> = self.stack.drain(start..).collect();
+        let mut values: Vec<Value> = self.stack.drain(start..).collect();
         // `&say.wrap: { ... }` (Dawa's tests capture `put` this way): a wrapped
         // output routine runs its wrapper, as the by-name call does. The wrapper
         // reaches the real renderer through `callsame`, which does not come back
@@ -269,6 +269,9 @@ impl Interpreter {
         if self.dispatch.any_routine_wrapped()
             && let Some(wrapped) = self.wrapped_sub_for_call_mut(kind.name())
         {
+            for value in &mut values {
+                *value = std::mem::replace(value, Value::NIL).into_deref();
+            }
             self.vm_call_sub_value(wrapped, values)?;
             return Ok(());
         }
@@ -299,22 +302,6 @@ impl Interpreter {
         if kind == OutputKind::Note && values.is_empty() {
             return self.write_to_named_handle("$*ERR", "Noted", true);
         }
-        // ADR-0058: rendering reads elements through pure code, so a
-        // still-deferred `.map` Seq must run its callback first.
-        self.reify_map_grep_seq_args(&values)?;
-        let mut values = values;
-        for value in &mut values {
-            self.read_hyper_seq(value, crate::value::HyperRead::Cache)?;
-            if kind.renders_gist()
-                && let Some(head) = self.gist_prefix(value)?
-            {
-                *value = head;
-            }
-            self.reify_gather_seq(value)?;
-        }
-        for value in &values {
-            self.reify_nested_for_text(value)?;
-        }
         if !kind.renders_gist() {
             refuse_joined_junction(&values)?;
         }
@@ -324,7 +311,8 @@ impl Interpreter {
             && values.len() == 1
             && matches!(values[0].view(), ValueView::Junction { .. })
         {
-            let v = self.auto_fetch_proxy(&values[0])?;
+            let v = self.read_for_output(kind, &values[0])?;
+            let v = self.auto_fetch_proxy(&v)?;
             check_rat_divide_by_zero(&v)?;
             let mut lines = Vec::new();
             self.collect_put_lines(&v, &mut lines)?;
@@ -338,17 +326,9 @@ impl Interpreter {
         // {$seen=1} }`). Capture the caller frame's code before any dispatch
         // clobbers `current_code`, and reconcile after.
         let caller_code = self.current_code;
-        if kind.renders_gist() {
-            // A Seq over a user iterator that reports `is-lazy` renders as
-            // `(...)` rather than being pulled forever.
-            for v in &values {
-                if let ValueView::Seq(body) = v.view() {
-                    self.resolve_seq_iterator_laziness(&body)?;
-                }
-            }
-        }
         let mut content = String::new();
         for v in &values {
+            let v = &self.read_for_output(kind, v)?;
             // `say`/`note` render only the gist head of a long list, so only
             // that head is FETCHed, checked and walked below.
             let v = if kind.renders_gist() {
@@ -385,6 +365,34 @@ impl Interpreter {
         }
         self.reconcile_caller_after_internal_dispatch(caller_code);
         self.write_to_named_handle(kind.handle(), &content, kind.appends_newline())
+    }
+
+    /// The argument `value` of an output routine, read as far as `kind` renders
+    /// it. The arguments are read and rendered one after another: what the
+    /// rendering of one leaves in a variable shows in the next (a variable
+    /// comes as its container, `OpCode::KeepLocalCell`).
+    // Cost: O(1) for a settled value, else pulling what is rendered of it.
+    fn read_for_output(&mut self, kind: OutputKind, value: &Value) -> Result<Value, RuntimeError> {
+        let mut value = value.clone().into_deref();
+        // ADR-0058: rendering reads elements through pure code, so a
+        // still-deferred `.map` Seq must run its callback first.
+        self.reify_map_grep_seq_args(std::slice::from_ref(&value))?;
+        self.read_hyper_seq(&value, crate::value::HyperRead::Cache)?;
+        if kind.renders_gist()
+            && let Some(head) = self.gist_prefix(&value)?
+        {
+            value = head;
+        }
+        self.reify_gather_seq(&value)?;
+        self.reify_nested_for_text(&value)?;
+        // A Seq over a user iterator that reports `is-lazy` renders as
+        // `(...)` rather than being pulled forever.
+        if kind.renders_gist()
+            && let ValueView::Seq(body) = value.view()
+        {
+            self.resolve_seq_iterator_laziness(&body)?;
+        }
+        Ok(value)
     }
 
     /// Recursively collect put lines from a value, threading through Junctions.
@@ -502,7 +510,7 @@ pub(crate) fn refuse_joined_junction(values: &[Value]) -> Result<(), RuntimeErro
     let refused = values.len() > 1
         && values
             .iter()
-            .any(|v| matches!(v.view(), ValueView::Junction { .. }));
+            .any(|v| matches!(v.deref_container().view(), ValueView::Junction { .. }));
     if refused {
         return Err(RuntimeError::new(
             "This type cannot unbox to a native string: P6opaque, Junction",

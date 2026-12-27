@@ -412,6 +412,7 @@ impl Value {
             // (ADR-0036 slice 4), so a write through the cell — an lvalue
             // return, a `:=` alias — is checked exactly like `@a[i] = v`.
             let value_type = data.value_type.clone();
+            let shaped = data.shape.is_some();
             // ... as does its `is default(...)`: a `Nil` stored through an
             // element alias decays to the array's default (#9831).
             let default = data.default.as_deref().cloned();
@@ -456,7 +457,12 @@ impl Value {
             // the source variable retags it (`retag_element_owner`), so the
             // failure blames `@a` the way a direct store does.
             if let Some(tc) = value_type.as_deref() {
-                crate::value::register_element_constraint(&cell, tc, &owner);
+                if shaped {
+                    // rakudo's element of a shaped array names no array.
+                    crate::value::register_container_constraint(&cell, tc);
+                } else {
+                    crate::value::register_element_constraint(&cell, tc, &owner);
+                }
             }
             if let Some(def) = default {
                 cell.set_default(def);

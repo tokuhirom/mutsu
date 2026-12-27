@@ -497,7 +497,10 @@ pub fn name_colonpair_exprs(source: &str) -> Option<Vec<crate::ast::Expr>> {
     let mut pairs = Vec::new();
     while !rest.is_empty() {
         let after = rest.strip_prefix(':')?;
-        let (r, expr) = if after.starts_with(['<', '\u{00AB}', '[']) {
+        let (r, expr) = if let Some(r) = after.strip_prefix("<>") {
+            // `&infix:<>`: the quote of an empty string, not an empty list.
+            (r, primary::primary("''").ok()?.1)
+        } else if after.starts_with(['<', '\u{00AB}', '[']) {
             primary::primary(after).ok()?
         } else {
             primary::colonpair_expr(rest).ok()?

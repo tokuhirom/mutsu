@@ -24,39 +24,107 @@ impl Interpreter {
     /// the receiver is not one streams serve, the method has no stream on
     /// it, or the stream declines its arguments. Every method entry (this
     /// interpreter's and the VM's two lanes) asks it first.
+    ///
+    /// The elements the method reads before it answers
+    /// ([`pulled_at_the_call`](crate::builtins::method_table::lazy_stream::pulled_at_the_call))
+    /// are pulled here, so what the source dies with comes from the call.
     // Cost: O(s) to find the stream, s = registered streams, plus O(a) to
-    // build the stage, a = arguments.
+    // build the stage, a = arguments, plus those pulls.
     pub(crate) fn lazy_stream(
         &mut self,
         target: &Value,
         method: &str,
         args: &[Value],
-    ) -> Option<Value> {
-        let stage = self.lazy_stage(target, method, args)?;
+    ) -> Result<Option<Value>, RuntimeError> {
+        let Some(stream) = crate::builtins::method_table::lazy_stream::stream_of(target, method)
+        else {
+            return Ok(None);
+        };
+        // `.head(*-2)` and `.tail(*-2)` call their count with 0, as Rakudo
+        // does, and `.tail(*-2)` is `.skip(2)`.
+        let count;
+        let (stream, method, args) = match args {
+            [code]
+                if matches!(method, "head" | "tail")
+                    && matches!(code.view(), ValueView::Sub(_))
+                    && !target.is_range() =>
+            {
+                let from_end = self.call_sub_value(code.clone(), vec![Value::int(0)])?;
+                match from_end.view() {
+                    ValueView::Int(n) if n < 0 && method == "head" => {
+                        count = [from_end.clone()];
+                        (stream, method, &count[..])
+                    }
+                    ValueView::Int(n) if n < 0 && n > i64::MIN => {
+                        count = [Value::int(-n)];
+                        (Interpreter::stream_skip as _, "skip", &count[..])
+                    }
+                    _ => return self.stage_declined(target, method, args),
+                }
+            }
+            _ => (stream, method, args),
+        };
+        let Some(stage) = self.lazy_stage(target, stream, method, args)? else {
+            return self.stage_declined(target, method, args);
+        };
         // A stage that is not lazy (over a gather or an unread `.map`) is a
         // `Seq` like its receiver: single-use, and read as one (#24307).
         if let ValueView::LazyList(list) = stage.view()
             && !list.is_genuinely_lazy()
         {
             crate::vm::vm_map_grep_silent::note_stage(&list, method, args);
-            return Some(Value::seq_deferred(crate::value::SeqSource::Gather(
-                stage.clone(),
+            return Ok(Some(Value::seq_deferred(
+                crate::value::SeqSource::Gather(stage.clone()),
             )));
         }
-        Some(stage)
+        Ok(Some(stage))
+    }
+
+    /// `.head`, `.tail` or `.rotate` with a count no stage understands, on a
+    /// gather or a `.map` that was taken over as a pipe: the call on all its
+    /// elements. `None` for every other receiver, whose rows answer.
+    // Cost: O(e), e = elements of the source, plus the call.
+    fn stage_declined(
+        &mut self,
+        target: &Value,
+        method: &str,
+        args: &[Value],
+    ) -> Result<Option<Value>, RuntimeError> {
+        let ValueView::LazyList(list) = target.view() else {
+            return Ok(None);
+        };
+        if !matches!(method, "head" | "tail" | "rotate")
+            // `.head` and `.head($n)` read a prefix.
+            || crate::builtins::method_table::seq_prefix::prefix_call(method, args).is_some()
+            || list.is_genuinely_lazy()
+            || !list.draws_on_open_source()
+        {
+            return Ok(None);
+        }
+        let elements = Value::seq(self.force_lazy_list_vm(&list)?);
+        self.try_compiled_method_or_interpret(elements, method, args.to_vec())
+            .map(Some)
     }
 
     /// The stage itself, as the `LazyList` its stream builds.
     // Cost: as `lazy_stream`.
-    fn lazy_stage(&mut self, target: &Value, method: &str, args: &[Value]) -> Option<Value> {
-        let stream = crate::builtins::method_table::lazy_stream::stream_of(target, method)?;
+    fn lazy_stage(
+        &mut self,
+        target: &Value,
+        stream: crate::builtins::method_table::lazy_stream::StreamFn,
+        method: &str,
+        args: &[Value],
+    ) -> Result<Option<Value>, RuntimeError> {
+        let pulled = crate::builtins::method_table::lazy_stream::pulled_at_the_call(method, args);
         // A handle's `lines` Seq is consumed by the stage: the stage reads
         // from a fresh Seq over the same handle, and the receiver is spent.
         if let ValueView::Seq(body) = target.view() {
             if body.unpulled_iterator().is_some() {
                 // `Seq.new($iterator)` (#16132): hand the iterator to a fresh
                 // lazy Seq, as `.map` / `.grep` do, and spend the receiver.
-                let iterator = body.take_iterator_source().ok()??;
+                let Ok(Some(iterator)) = body.take_iterator_source() else {
+                    return Ok(None);
+                };
                 let lazy = body.is_lazy();
                 let fresh = crate::value::SeqBody::deferred(crate::value::SeqSource::Iterator(
                     iterator.clone(),
@@ -64,19 +132,27 @@ impl Interpreter {
                 if lazy {
                     fresh.mark_lazy();
                 }
-                let staged = stream(self, &Value::seq_body(fresh), args);
+                let fresh = Value::seq_body(fresh);
+                let staged = stream(self, &fresh, args);
                 // A stream that declines its arguments (`skip(*-3)`: a
                 // Callable count) pulled nothing, so the receiver is still
                 // unspent for the method's ordinary dispatch (#17037).
                 if staged.is_none() {
                     body.restore_iterator_source(iterator);
+                } else if pulled > 0 {
+                    self.pull_source_element(&fresh, pulled - 1)?;
                 }
-                return staged;
+                return Ok(staged);
             }
-            let source = body.take_io_lines_pipe_source()?;
-            return stream(self, &Value::seq_deferred(source), args);
+            let Some(source) = body.take_io_lines_pipe_source() else {
+                return Ok(None);
+            };
+            return Ok(stream(self, &Value::seq_deferred(source), args));
         }
-        stream(self, target, args)
+        if pulled > 0 && !target.is_range() {
+            self.pull_source_element(target, pulled - 1)?;
+        }
+        Ok(stream(self, target, args))
     }
 
     /// Run the lazy step for `method` on the lazy receiver `target` (whose
