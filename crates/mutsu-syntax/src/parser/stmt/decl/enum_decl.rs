@@ -2,8 +2,9 @@ use super::super::super::expr::expression;
 use super::super::super::helpers::{skip_balanced_parens, ws, ws1};
 use super::super::super::parse_result::{PError, PResult, parse_char, take_while1};
 use super::super::keyword;
-use super::enum_decl_traits::{parse_enum_trait_clauses, skip_trailing_enum_does_clause};
+use super::enum_decl_traits::parse_enum_trait_clauses;
 use super::take_while_opt;
+use crate::ast::parsed::{ParsedExpr, WordItem};
 use crate::ast::{EnumVariantForm, Expr, Stmt};
 use crate::symbol::Symbol;
 
@@ -143,8 +144,8 @@ fn parse_anon_enum_body(input: &str) -> PResult<'_, Stmt> {
         &mut spans.order,
     )?;
     let (rest, variants, variant_form) = if input.starts_with("<<") || input.starts_with('\u{ab}') {
-        let (rest, variants) = parse_double_angle_enum_variants(input)?;
-        (rest, variants, quote_words_form(input, rest))
+        let (rest, (variants, form)) = quote_words_body(input)?;
+        (rest, variants, form)
     } else if input.starts_with('<') {
         let (r, _) = parse_char(input, '<')?;
         let body_start = r;
@@ -206,6 +207,58 @@ fn parse_anon_enum_body(input: &str) -> PResult<'_, Stmt> {
     ))
 }
 
+/// The names an enum declares, with the values written for them.
+type Variants = Vec<(String, Option<Expr>)>;
+
+/// The `<< ... >>` or `« ... »` body of an enum: its variants and their form.
+///
+/// Such a body is an ordinary quote-words term, so a quoted word (`"b c"`) is
+/// one value and an interpolated one (`b$c`) is computed. The words the reader
+/// below takes literally are the plain ones only.
+// Cost: O(n), n = length of the body.
+fn quote_words_body(input: &str) -> PResult<'_, (Variants, EnumVariantForm)> {
+    let plain = parse_double_angle_enum_variants(input);
+    let is_plain = |(name, value): &(String, Option<Expr>)| {
+        value.is_some() || !name.contains(['"', '\'', '$', '@', '%', '&', '{', '\\'])
+    };
+    match plain {
+        Ok((rest, variants)) if variants.iter().all(is_plain) => {
+            return Ok((rest, (variants, quote_words_form(input, rest))));
+        }
+        _ => {}
+    }
+    let (rest, body) = crate::parser::primary::primary(input)?;
+    let variant = |word: &Expr| match word.peel_spelled() {
+        // A colonpair atom is itemized in the list.
+        Expr::MethodCall { target, args, .. } if args.is_empty() => {
+            enum_variant_from_expr(target.peel_spelled().clone())
+        }
+        word => enum_variant_from_expr(word.clone()),
+    };
+    let variants = match body.peel_spelled() {
+        Expr::Ast(node) => match node.as_ref() {
+            ParsedExpr::WordList(words) => words
+                .items
+                .iter()
+                .map(|item| match item {
+                    WordItem::Expr(word) => variant(word),
+                    WordItem::Atom { .. } => None,
+                })
+                .collect::<Option<Vec<_>>>(),
+            _ => None,
+        },
+        word => variant(word).map(|only| vec![only]),
+    };
+    match variants {
+        Some(variants) => Ok((rest, (variants, quote_words_form(input, rest)))),
+        None => {
+            register_dynamic_enum_values(&body);
+            let computed = vec![("__DYNAMIC__".to_string(), Some(body))];
+            Ok((rest, (computed, EnumVariantForm::Computed)))
+        }
+    }
+}
+
 /// Parse `<< ... >>` or `\u{ab} ... \u{bb}` enum variant list.
 /// Supports plain words and colonpairs like `:key<value>` or `:key[expr, ...]`.
 fn parse_double_angle_enum_variants(input: &str) -> PResult<'_, Vec<(String, Option<Expr>)>> {
@@ -263,7 +316,7 @@ fn parse_double_angle_enum_variants(input: &str) -> PResult<'_, Vec<(String, Opt
                 r = after_close;
             } else if after_key.starts_with('[') {
                 // :key[expr, ...] — parse as array expression
-                let (after_expr, expr) = expression(after_key)?;
+                let (after_expr, expr) = crate::parser::primary::primary(after_key)?;
                 variants.push((key.to_string(), Some(expr)));
                 r = after_expr;
             } else if after_key.starts_with('(') {
@@ -495,8 +548,8 @@ pub(super) fn parse_enum_decl_body_with_type(
 
     // Enum variants in << >>, « », <> or ()
     let (rest, variants, variant_form) = if rest.starts_with("<<") || rest.starts_with('\u{ab}') {
-        let (after, variants) = parse_double_angle_enum_variants(rest)?;
-        (after, variants, quote_words_form(rest, after))
+        let (after, (variants, form)) = quote_words_body(rest)?;
+        (after, variants, form)
     } else if rest.starts_with('<') {
         let (r, _) = parse_char(rest, '<')?;
         let body_start = r;
@@ -564,11 +617,8 @@ pub(super) fn parse_enum_decl_body_with_type(
     };
 
     let (rest, _) = ws(rest)?;
-    // A `does` clause AFTER the value list (#8216) is consumed and discarded,
-    // not composed -- see `skip_trailing_enum_does_clause` for why that
-    // (rather than genuinely composing it, as the BEFORE-the-value-list loop
-    // above does) is what actually matches rakudo here.
-    let (rest, ()) = skip_trailing_enum_does_clause(rest)?;
+    // A `does` behind the value list (`enum E <a b> does R`) is the operator,
+    // applied to the enum's type object, and is left to the expression.
     // See parse_anon_enum_body: leave the trailing `;` for the statement layer
     // so `enum` in expression context does not swallow the next statement.
     register_enum_values(&variants);

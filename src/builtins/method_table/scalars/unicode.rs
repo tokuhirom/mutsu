@@ -294,6 +294,9 @@ pub(crate) fn uniprops(target: &Value, _args: &[Value]) -> Option<Result<Value, 
 /// `.uniprops($property)`: one property value per character, as a `Seq`.
 // Cost: O(n), n = chars of the receiver.
 pub(crate) fn uniprops_of(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+    if is_type_object(target) {
+        return Some(Err(builtin_method_no_match(target, "uniprops", args)));
+    }
     let property = args[0].to_string_value();
     let props = with_str(target, |s| {
         s.chars()

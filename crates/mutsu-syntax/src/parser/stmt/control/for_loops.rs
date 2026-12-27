@@ -251,6 +251,7 @@ pub(super) fn for_stmt_with_mode(input: &str, mode: crate::ast::ForMode) -> PRes
     } else {
         (param, params, params_def)
     };
+    crate::parser::decl_doc::attach_pointy_block(block_start, block_input, rest);
     let spans = super::parsed_block::block_spans(block_start, block_input, rest, &body);
     let stmt = Stmt::For {
         iterable,

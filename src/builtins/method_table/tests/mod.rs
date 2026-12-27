@@ -738,7 +738,7 @@ fn an_interpreter_row_needs_an_interpreter() {
     assert!(answer(&list, collate, &[]).is_none());
     let row = resolve(Receiver::instance(DispatchShape::List), collate, 0);
     assert!(
-        row.is_some_and(|id| !super::row(id).handler.is_pure()),
+        row.is_some_and(|id| !super::row(id).is_pure()),
         "Any.collate resolves for a List, to an interpreter row"
     );
 }

@@ -30,8 +30,7 @@ use crate::parser::primary::ident::statement_terminator::restore_statement_termi
 use crate::parser::primary::ident::supply::supply_block;
 use crate::parser::primary::misc::{
     anon_class_expr, anon_class_expr_scoped, anon_grammar_expr, anon_role_expr,
-    anon_role_expr_scoped, mark_anon_package_decl, parse_block_body, parse_block_body_routine,
-    parse_tracked_block_body,
+    anon_role_expr_scoped, mark_anon_package_decl, parse_block_body_routine, parse_prefix_block,
 };
 use crate::parser::stmt::keyword;
 
@@ -955,7 +954,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         "try" if !rest.starts_with('(') => {
             let (r, _) = ws(rest)?;
             if r.starts_with('{') {
-                let (r, body) = parse_tracked_block_body(r)?;
+                let (r, body) = parse_prefix_block(r)?;
                 return Ok((r, Expr::Try { body, catch: None }));
             }
             // `try` accepts a statement. Keep `react` in statement position so
@@ -1044,7 +1043,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             let (r, _) = ws(rest)?;
             if r.starts_with('{') {
                 let opens = opens_statement(input);
-                let (r, body) = parse_block_body(r)?;
+                let (r, body) = parse_prefix_block(r)?;
                 let (r_ws, _) = ws(r)?;
                 // A `}` that ends its line ends the statement, so a loop
                 // keyword on a later line opens a new one; only the same-line
@@ -1665,7 +1664,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         "gather" if !rest.starts_with('(') => {
             let (r, _) = ws(rest)?;
             if r.starts_with('{') {
-                let (r, body) = parse_block_body(r)?;
+                let (r, body) = parse_prefix_block(r)?;
                 return Ok((r, Expr::Gather(body)));
             }
             // A modified statement that does not end the enclosing statement:
@@ -1842,7 +1841,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         "start" if !rest.starts_with('(') => {
             let (r, _) = ws(rest)?;
             if r.starts_with('{') {
-                let (r, body) = parse_block_body(r)?;
+                let (r, body) = parse_prefix_block(r)?;
                 // A `start` block takes no signature, so a placeholder used
                 // directly in it can never be captured: rakudo rejects the
                 // program at compile time, in a routine body as much as in
@@ -2418,7 +2417,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             && !crate::parser::stmt::simple::is_user_declared_sub(&name)
             && !crate::parser::stmt::simple::is_imported_function(&name))
         && (name == "BEGIN" || !crate::parser::primary::misc::braces_are_hash_composer(r))
-        && let Ok((r2, block_body)) = parse_block_body(r)
+        && let Ok((r2, block_body)) = parse_prefix_block(r)
     {
         if name == "BEGIN" {
             return super::term_literals::begin_value(input, r2, block_body, false, |body| {
@@ -2546,7 +2545,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
     // `supply { ... }` expression: lower to `Supply.on-demand(-> $emitter { ... })`.
     if name == "supply"
         && r.starts_with('{')
-        && let Ok((r2, block_body)) = parse_block_body(r)
+        && let Ok((r2, block_body)) = parse_prefix_block(r)
     {
         return Ok((r2, supply_block(block_body)));
     }
@@ -2909,14 +2908,14 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 let arg = super::circumfix::positional_operand(arg);
                 return Ok((r2, make_listop_expr(call_name, input, vec![arg])));
             }
-        } else if is_user_sub
-            && let Ok((r2, expr)) = make_call_expr_from_listop_args(r, input, call_name.clone())
-        {
-            return Ok((r2, expr));
-        } else if is_imported_sub
-            && let Ok((r2, expr)) = make_call_expr_from_listop_args(r, input, call_name.clone())
-        {
-            return Ok((r2, expr));
+        } else if is_user_sub || is_imported_sub {
+            match make_call_expr_from_listop_args(r, input, call_name.clone()) {
+                Ok(call) => return Ok(call),
+                Err(err) if crate::parser::expr::precedence::term_adverb::is_refusal(&err) => {
+                    return Err(err);
+                }
+                Err(_) => {}
+            }
         }
         if hyphen_forward_call
             && let Ok((r2, expr)) = make_call_expr_from_listop_args(r, input, name.clone())

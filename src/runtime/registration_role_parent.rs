@@ -356,7 +356,7 @@ impl Interpreter {
                 return Err(if op.from_is {
                     self.types.unknown_parent_error(name, &role_name_str)
                 } else {
-                    self.types.unknown_role_error(&role_name_str)
+                    self.types.refused_role_error(&role_name_str, name)
                 });
             }
         };

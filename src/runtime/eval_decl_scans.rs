@@ -26,6 +26,19 @@ pub(super) fn eval_declared_lexical_keys(stmts: &[Stmt]) -> HashSet<String> {
     scan.keys
 }
 
+/// Those of [`eval_declared_lexical_keys`] that a statement of the snippet's
+/// own scope declares, not only one of a block in it.
+// Cost: O(n), n = the snippet's statements.
+pub(super) fn unit_level_lexical_keys(stmts: &[Stmt]) -> HashSet<crate::symbol::Symbol> {
+    crate::ast::scope_members(stmts)
+        .filter_map(|stmt| match stmt {
+            Stmt::VarDecl { name, .. } => env_key(name),
+            _ => None,
+        })
+        .map(|key| crate::symbol::Symbol::intern(&key))
+        .collect()
+}
+
 #[derive(Default)]
 struct EvalLexicalKeys {
     keys: HashSet<String>,

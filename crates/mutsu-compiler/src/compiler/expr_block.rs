@@ -378,7 +378,7 @@ impl Compiler {
                     && !Self::branch_declares_block_local(body)
                     && !Self::has_let_deep(body)
                     && !Self::has_catch_or_control(body)
-                    && !Self::has_block_leave_worthy_phasers(body);
+                    && !Self::given_body_needs_phaser_scope(body);
                 let given_idx = if inline_given {
                     self.code.emit(OpCode::GivenEnter {
                         slot: topic_slot.unwrap(),
@@ -406,6 +406,9 @@ impl Compiler {
                 self.with_value_let_frame(body, |c| {
                     if is_statement_modifier {
                         c.compile_modifier_body_value(body)
+                    } else if Self::given_body_needs_phaser_scope(body) {
+                        // A block scope of its own, as the statement `Given`.
+                        c.compile_phaser_branch(body, PhaserBlockResult::Push)
                     } else {
                         c.compile_block_inline(body)
                     }
@@ -461,6 +464,7 @@ impl Compiler {
                 ..
             } if custom_traits.is_empty() && crate::with_desugar::is_tmp_name(name) => {
                 let slot = self.declare_local(name);
+                self.note_hidden_arg(name, expr);
                 if Self::with_condition_is_value(expr) {
                     self.with_value_temps.insert(name.clone());
                 }
@@ -497,7 +501,9 @@ impl Compiler {
                 // A method call condition (`with $obj.attr`) asks an `is rw`
                 // accessor for the attribute's container, which the raw store
                 // keeps for the topic to alias (#20067), as `given` does.
-                if matches!(expr, Expr::MethodCall { args, .. } if args.is_empty()) {
+                if matches!(expr, Expr::MethodCall { args, .. }
+                    if args.is_empty() || Self::is_accessor_shaped_arg(expr))
+                {
                     self.mark_trailing_method_call_as_accessor_ref();
                 }
                 self.code.emit(OpCode::SetLocalRaw(slot));
@@ -626,6 +632,7 @@ impl Compiler {
                 // reduce accumulator is exactly such a constant).
                 let is_constant_decl = constant.is_some();
                 let shadows_outer = self.enclosing_local_names.contains(name)
+                    || self.enclosing_scope_may_declare(name)
                     || self.local_scopes.len() >= 2
                         && self.local_scopes[..self.local_scopes.len() - 1]
                             .iter()

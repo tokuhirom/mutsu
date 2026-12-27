@@ -33,6 +33,14 @@ impl Interpreter {
             .iter()
             .map(|name| (name, self.lexicals.readonly_kind(name)))
             .collect();
+        let saved_types: Vec<_> = spec
+            .copy_param_types
+            .iter()
+            .filter_map(|(name, of)| {
+                let outer = loan_env!(self, enter_copy_param_type(name, of.as_deref()))?;
+                Some((name, outer))
+            })
+            .collect();
         let result = if !spec.body_declares_routines {
             self.exec_for_loop_op_inner(code, spec, ip, compiled_fns)
         } else {
@@ -50,6 +58,9 @@ impl Interpreter {
         };
         for (name, kind) in saved_readonly {
             self.lexicals.restore_readonly(name, kind);
+        }
+        for (name, outer) in saved_types {
+            loan_env!(self, restore_type_record(name, outer));
         }
         self.async_state.lazy_take_boundary_defer = saved_defer;
         result

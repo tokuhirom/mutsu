@@ -43,15 +43,39 @@ pub(super) fn stmt_ident(stmt: &Stmt) -> Option<(SiteIdent, bool)> {
         Stmt::RoleDecl { name, .. } => package(name, true, true),
         Stmt::Package { name, is_unit, .. } => return Some((package(name, true, false), *is_unit)),
         Stmt::EnumDecl { name, .. } | Stmt::SubsetDecl { name, .. } => package(name, false, false),
-        Stmt::HasDecl { name, sigil, .. } => SiteIdent::Attr {
+        Stmt::HasDecl {
+            name,
+            sigil,
+            default,
+            ..
+        } => SiteIdent::Attr {
             sigiled: format!("{sigil}!{}", name.resolve()),
+            initialized: default.is_some(),
         },
-        Stmt::VarDecl { .. } => SiteIdent::Variable,
+        Stmt::VarDecl {
+            has_initializer,
+            constant,
+            marks,
+            ..
+        } => {
+            let behind = constant.is_some() || marks.sigilless_decl;
+            SiteIdent::Variable {
+                initialized: *has_initializer && !behind,
+                behind,
+            }
+        }
         // A declaration a `.AST` parse keeps as written (its header, a binding).
         Stmt::Ast(node) => {
             return match node.inner_stmt().and_then(stmt_ident) {
                 Some(found) => Some(found),
-                None => declares_variable(node).then_some((SiteIdent::Variable, false)),
+                None => declares_variable(node).then(|| {
+                    let behind = matches!(node.as_ref(), ParsedStmt::SigillessDecl(_));
+                    let ident = SiteIdent::Variable {
+                        initialized: !behind,
+                        behind,
+                    };
+                    (ident, false)
+                }),
             };
         }
         _ => return None,

@@ -386,11 +386,25 @@ impl Interpreter {
         &self,
         pd: &'p ParamDef,
     ) -> Option<std::borrow::Cow<'p, str>> {
-        use std::borrow::Cow;
-        let mut ty = Cow::Borrowed(pd.assignment_type_constraint()?);
+        let ty = pd.assignment_type_constraint()?;
         if pd.name.starts_with(['@', '%', '&']) || !pd.traits.iter().any(|t| t == "copy") {
-            return Some(ty);
+            return Some(std::borrow::Cow::Borrowed(ty));
         }
+        use crate::param_code::ParamCode;
+        Some(self.copy_container_type(ty, pd.code.written_type()))
+    }
+
+    /// The nominal type under `ty`, which the container of a `$x is copy`
+    /// takes ([`Self::param_container_type`]). `written` is the storage name the
+    /// compiler recorded for the type, if any.
+    // Cost: O(s), s = the subsets `ty` is built on.
+    pub(crate) fn copy_container_type<'p>(
+        &self,
+        ty: &'p str,
+        written: Option<&str>,
+    ) -> std::borrow::Cow<'p, str> {
+        use std::borrow::Cow;
+        let mut ty = Cow::Borrowed(ty);
         loop {
             let own = self.types.core_type_name_is_imported(&ty);
             let (bare, smiley) = crate::type_smiley::split_type_smiley(&ty);
@@ -401,8 +415,7 @@ impl Interpreter {
                 // A method's own class may have its scope closed already: the
                 // compiler recorded the type, or its package names it.
                 let written = || {
-                    use crate::param_code::ParamCode;
-                    let registered = pd.code.written_type()?;
+                    let registered = written?;
                     self.types.registry().subsets.contains_key(registered).then(|| registered.to_string())
                 };
                 let storage = self
@@ -417,9 +430,44 @@ impl Interpreter {
             let base = self.types.registry().subsets.get(ty.as_ref()).map(|s| s.base.clone());
             match base {
                 Some(base) if !base.is_empty() && base != ty => ty = Cow::Owned(base),
-                None if ty == "UInt" => return Some(Cow::Borrowed("Int")),
-                _ => return Some(ty),
+                None if ty == "UInt" => return Cow::Borrowed("Int"),
+                _ => return ty,
             }
+        }
+    }
+
+    /// Register what the container of a loop's `$x is copy` takes (`None`:
+    /// anything), and answer the record this frame held under the name, for
+    /// [`Self::restore_type_record`]. An answer of `None`: nothing was written.
+    // Cost: O(d + s), d = tiers in the running frame, s = the subsets `ty` is
+    // built on.
+    pub(crate) fn enter_copy_param_type(
+        &mut self,
+        name: &str,
+        ty: Option<&str>,
+    ) -> Option<Option<Value>> {
+        if ty.is_none() && self.var_type_constraint(name).is_none() {
+            return None;
+        }
+        let name_sym = Symbol::intern(name);
+        let meta_key = type_meta_key_for_sym(name_sym);
+        let outer = self.env.get_record_in_frame(meta_key).cloned();
+        let nominal = self
+            .copy_container_type(ty.unwrap_or("Mu"), None)
+            .into_owned();
+        self.bind_param_type_constraint_sym(name, name_sym, Some(&nominal));
+        Some(outer)
+    }
+
+    /// Put back the record [`Self::enter_copy_param_type`] replaced.
+    // Cost: O(d), d = tiers in the running frame.
+    pub(crate) fn restore_type_record(&mut self, name: &str, outer: Option<Value>) {
+        let meta_key = type_meta_key_for_sym(Symbol::intern(name));
+        match outer {
+            Some(record) => {
+                self.env.insert_sym(meta_key, record);
+            }
+            None => self.env.remove_record_in_frame(meta_key),
         }
     }
 

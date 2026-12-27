@@ -110,10 +110,24 @@ fn sole_body_expr(body: &[Stmt]) -> Option<&Expr> {
 /// `benchmarks/bench-array.raku` (#8586's fix, measured post-hoc). Deref
 /// through the cell chain before checking, so only a container that actually
 /// holds a user `Instance` forces the slow dispatch path.
+///
+/// A string is a number here only if its text is one, and an undefined value
+/// warns: the operator itself sees to both.
+// Cost: O(e), e = elements.
 fn can_inline_numeric_cmp(items: &[Value]) -> bool {
     items
         .iter()
-        .all(|value| value.with_deref(|inner| !matches!(inner.view(), ValueView::Instance { .. })))
+        .all(|value| {
+            value.with_deref(|inner| {
+                !matches!(
+                    inner.view(),
+                    ValueView::Instance { .. }
+                        | ValueView::Str(_)
+                        | ValueView::Package(_)
+                        | ValueView::Nil
+                )
+            })
+        })
 }
 
 /// Detect simple comparison patterns in sort blocks and return an inline comparator.
@@ -574,8 +588,9 @@ pub(crate) fn sort_items_generic(
                 }
                 // `{ $^a.method <=> $^b.method }`: Schwartzian over the keys.
                 if let Some((method_name, reverse, is_string_cmp)) = detect_method_cmp_block(&data)
+                    && let keys = method_keys(caller, items, &method_name)?
+                    && can_inline_cmp(caller, &keys, is_string_cmp)
                 {
-                    let keys = method_keys(caller, items, &method_name)?;
                     let mut indices: Vec<usize> = (0..items.len()).collect();
                     indices.sort_by(|&i, &j| {
                         let (l, r) = if reverse { (j, i) } else { (i, j) };
@@ -663,8 +678,9 @@ pub(crate) fn sort_indices_generic(
                     return Ok(indices(perm));
                 }
                 if let Some((method_name, reverse, is_string_cmp)) = detect_method_cmp_block(&data)
+                    && let keys = method_keys(caller, items, &method_name)?
+                    && can_inline_cmp(caller, &keys, is_string_cmp)
                 {
-                    let keys = method_keys(caller, items, &method_name)?;
                     perm.sort_by(|&i, &j| {
                         let (l, r) = if reverse { (j, i) } else { (i, j) };
                         inline_cmp(is_string_cmp, &keys[l], &keys[r])

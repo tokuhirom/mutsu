@@ -49,7 +49,10 @@ impl EnumAutoValues {
         let Some(last) = &self.last else {
             return Ok(());
         };
-        let got = crate::value::what_type_name(last);
+        let got = match last.view() {
+            ValueView::Array(_, kind) if !kind.is_real_array() => "List".to_string(),
+            _ => crate::value::what_type_name(last),
+        };
         let Some(first) = &self.first_type else {
             self.first_type = Some(got);
             return Ok(());

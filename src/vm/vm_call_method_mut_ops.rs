@@ -1300,6 +1300,37 @@ impl Interpreter {
             self.stack.push(element);
             return Ok(());
         }
+        if want_ref
+            && matches!(modifier, None | Some("?"))
+            && let Some(element) = self.element_container_call(&target, method_sym, &args)
+        {
+            self.stack.push(element?);
+            return Ok(());
+        }
+        // `my $a; my $r := $a.ASSIGN-POS(0, 6)`: the variable gets its Array.
+        if want_ref
+            && modifier.is_none()
+            && matches!(method, "ASSIGN-POS" | "ASSIGN-KEY")
+            && matches!(target.view(), ValueView::Package(_) | ValueView::Nil)
+        {
+            let mut place =
+                crate::builtins::method_table::ReceiverPlace::var_in(target_name, &target, code);
+            if let Some(result) =
+                crate::builtins::method_table::invoke_mut(self, &mut place, method_sym, &args)
+            {
+                drop(place);
+                let mut result = result?;
+                let variable = match target_slot {
+                    Some(slot) => self.locals.get(slot as usize).cloned(),
+                    None => self.env().get(target_name).cloned(),
+                };
+                if let Some(variable) = variable {
+                    result = self.vivified_element(&variable, method, &args, result)?;
+                }
+                self.stack.push(result);
+                return Ok(());
+            }
+        }
         // `$undefined.AT-POS(3)` reads the element an assignment would create
         // (`Any.AT-POS(Any:U $SELF is rw: Int:D)`): there is nothing in it yet.
         if let ValueView::Package(class) = target.view()

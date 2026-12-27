@@ -5,7 +5,7 @@ use crate::parser::helpers::ws;
 use crate::parser::parse_result::{PError, PResult, parse_char, parse_tag};
 use crate::parser::primary::container::refuse_adverb_of_term;
 use crate::parser::primary::current_line_number;
-use crate::parser::primary::misc::parse_block_body;
+use crate::parser::primary::misc::parse_prefix_block;
 use crate::parser::primary::number::is_superscript_digit;
 use crate::symbol::Symbol;
 
@@ -715,7 +715,7 @@ pub fn keyword_literal(input: &str) -> PResult<'_, Expr> {
             super::lone_keyword::refuse_glued(kw, r)?;
             let (r, _) = ws(r)?;
             if r.starts_with('{') {
-                let (r, body) = parse_block_body(r)?;
+                let (r, body) = parse_prefix_block(r)?;
                 if phaser_kind == crate::ast::PhaserKind::Begin {
                     return begin_value(input, r, body, false, |body| Expr::PhaserExpr {
                         kind: phaser_kind,
@@ -778,7 +778,7 @@ pub fn keyword_literal(input: &str) -> PResult<'_, Expr> {
         super::lone_keyword::refuse_glued("once", r)?;
         let (r, _) = ws(r)?;
         if r.starts_with('{') {
-            let (r, body) = parse_block_body(r)?;
+            let (r, body) = parse_prefix_block(r)?;
             return Ok((r, Expr::Once { body }));
         } else {
             // The phaser covers the whole comma list, a sequence included

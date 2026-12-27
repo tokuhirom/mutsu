@@ -74,6 +74,13 @@ impl Interpreter {
                 return Err(err);
             }
         }
+        let op = match (excludes_min, excludes_max) {
+            (false, false) => "..",
+            (false, true) => "..^",
+            (true, false) => "^..",
+            (true, true) => "^..^",
+        };
+        self.refuse_outside_any(op, &left, &right)?;
         let open = |v: &Value| matches!(v.view(), ValueView::Whatever | ValueView::HyperWhatever);
         // `*..4` is the value `-Inf..4` is, and `*..*` is `-Inf..Inf`. A star
         // leaves the end as it is: `*.."5"` runs up to "5", where `-Inf.."5"`

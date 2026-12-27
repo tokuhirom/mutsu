@@ -2036,6 +2036,19 @@ impl Interpreter {
             {
                 return true;
             }
+            // `my Str @a is Array[Int]` is an `Array[Int][Str]`, whose parent
+            // is `Array[Int]`.
+            if matches!(base, "Array" | "Hash")
+                && let Some(declared) = self
+                    .types
+                    .container_type_metadata(value)
+                    .and_then(|info| info.declared_type)
+                && let Some((parent, _)) = crate::ast::keyed_hash::split_last_arguments(&declared)
+                && parent.ends_with(']')
+            {
+                let wanted = crate::ast::keyed_hash::canonical_name(constraint);
+                return wanted == parent || wanted == declared;
+            }
             match base {
                 "array" => {
                     if let ValueView::Array(..) = value.view()

@@ -22,6 +22,14 @@ impl IoHandleState {
         Ok(())
     }
 
+    /// A read or a seek goes where the file is: what `.print` left in the
+    /// buffer is written first.
+    // Cost: O(b), b = buffered bytes.
+    pub(crate) fn start_reading(&mut self) -> Result<(), RuntimeError> {
+        self.read_attempted = true;
+        self.flush_buffer()
+    }
+
     /// Write already-encoded payload bytes to a **File-target** handle,
     /// honoring the `:out-buffer` capacity (flush-and-write, bypass-on-large,
     /// or append-to-pending). Pure handle state — no `Interpreter` access — so
@@ -76,6 +84,8 @@ impl IoHandleState {
     /// `write`/`spurt` byte-write. Deliberately bypasses the `:out-buffer`
     /// (matching the existing `write_bytes_to_handle_value` semantics).
     pub(crate) fn write_all_to_file(&mut self, bytes: &[u8]) -> Result<(), RuntimeError> {
+        // What `.print` left in the buffer was written before `bytes`.
+        self.flush_buffer()?;
         if let Some(file) = self.file.as_mut() {
             file.write_all(bytes)
                 .map_err(|err| RuntimeError::new(format!("Failed to write to file: {}", err)))?;

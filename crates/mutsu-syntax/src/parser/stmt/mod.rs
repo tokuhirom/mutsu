@@ -57,8 +57,8 @@ use sub::{
 pub use idents::declared_name_colonpairs;
 pub(super) use idents::{ends_word, keyword, parse_raku_ident};
 use idents::{
-    ident, lexical_var_name, qualified_ident, starts_unit_class_role_grammar, unnameable_variable,
-    var_name,
+    error_variable, ident, lexical_var_name, qualified_ident, starts_unit_class_role_grammar,
+    unnameable_variable, var_name,
 };
 
 // Re-export the block/statement-list parsers moved to `stmtlist`.
@@ -443,7 +443,7 @@ fn statement_at(input: &str) -> PResult<'_, Stmt> {
     };
     let mut result = result
         .and_then(|(rest, stmt)| routine_decl_modifier(input, rest, stmt))
-        .map(|parsed| declaration_as_operand(input, parsed));
+        .and_then(|parsed| declaration_as_operand(input, parsed));
     if let Ok((rest, stmt)) = &mut result {
         place_modified_body(input, stmt);
         crate::parser::decl_doc::attach_stmt(input, rest, stmt);
@@ -545,13 +545,13 @@ fn place_modified_body(input: &str, stmt: &mut Stmt) {
 /// infix after it on its line makes the statement an expression.
 // Cost: O(w), w = whitespace after the declaration; O(n) more, n = length of
 // the statement, when something other than its end follows on the line.
-fn declaration_as_operand<'a>(input: &'a str, parsed: (&'a str, Stmt)) -> (&'a str, Stmt) {
+fn declaration_as_operand<'a>(input: &'a str, parsed: (&'a str, Stmt)) -> PResult<'a, Stmt> {
     let (rest, stmt) = &parsed;
     // `subset S of Int; .say`: the declaration took its `;`.
     if crate::parser::primary::source_tail(input, rest)
         .is_some_and(|tail| tail.before().trim_end().ends_with(';'))
     {
-        return parsed;
+        return Ok(parsed);
     }
     let after = rest.trim_start_matches([' ', '\t']);
     let ends = after.is_empty() || after.starts_with(['\n', '\r', ';', '}', ')', ']', '#']);
@@ -559,11 +559,15 @@ fn declaration_as_operand<'a>(input: &'a str, parsed: (&'a str, Stmt)) -> (&'a s
         || matches!(stmt, Stmt::SubDecl { .. })
         || !crate::rakuast::is_compile_time_declaration(stmt)
     {
-        return parsed;
+        return Ok(parsed);
     }
     match simple::expr_stmt(input) {
-        Ok((tail, whole)) if tail.len() < after.len() => (tail, whole),
-        _ => parsed,
+        Ok((tail, whole)) if tail.len() < after.len() => Ok((tail, whole)),
+        // `enum E <a b> cmp 3 cmp 4`: the operators refuse each other.
+        Err(error) if error.is_fatal() && !crate::parser::second_term::is_second_term(&error) => {
+            Err(error)
+        }
+        _ => Ok(parsed),
     }
 }
 

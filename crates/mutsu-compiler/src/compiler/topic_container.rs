@@ -77,6 +77,7 @@ impl Compiler {
         topic: &Expr,
         body: &[Stmt],
     ) -> (bool, Option<u32>) {
+        self.note_hidden_arg(crate::rakuast::pointy_bind::GIVEN_POINTY_ARG, topic);
         let Some((param, needs_container)) = writable_scalar_param(body) else {
             return (false, None);
         };

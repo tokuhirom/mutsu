@@ -618,6 +618,10 @@ pub struct ForLoopSpec {
     /// `multi_param_names`. This lets the VM reify a copied `@` parameter's
     /// List value into a mutable Array before the bind-prefix assignments run.
     pub multi_param_is_copy: Vec<bool>,
+    /// The `$x is copy` parameters and what their containers take: the
+    /// declared type, if any. The VM registers it under the name while the loop
+    /// runs, which hides a typed variable of that name outside it.
+    pub copy_param_types: Vec<(String, Option<String>)>,
     /// Whether each multi-param binding DECLARES a writable container
     /// (`is rw`, or any non-sigilless parameter of a `<->` block), parallel to
     /// `multi_param_names`. Such a parameter cannot bind an item that has no
@@ -2451,7 +2455,9 @@ pub enum OpCode {
     },
     /// Recursively flatten a list value into a real Array (like *@ slurpy).
     /// Used to populate @_ in bare if blocks.
-    FlattenSlurpy,
+    ///
+    /// `bare`: the operand is one value in no container, and stays without one.
+    FlattenSlurpy { bare: bool },
 
     // -- Logic / coercion --
     /// Prefix `!` / `not`. Stack: `[v] → [Bool]`: the negated truthiness.
@@ -3848,6 +3854,10 @@ pub enum OpCode {
         /// the container the tail left on the stack cannot change what the
         /// caller reads (#15491).
         decont_result: bool,
+        /// True for the body of a routine: a `return` out of it is its
+        /// success, while one that leaves any other block runs that block's
+        /// UNDO.
+        routine_body: bool,
     },
     /// Lightweight block scope for an `if`/`unless`/`else` branch body that
     /// declares a block-local `my`. Unlike `BlockScope` (which does a full
@@ -5815,13 +5825,14 @@ pub enum OpCode {
     ///
     /// `body_handles`: the loop body has a `CATCH` or a `CONTROL`. An
     /// iteration that one ended runs the UNDO+LEAVE queue and then the NEXT
-    /// queue.
+    /// queue. `leave_first`: a `next` does so too.
     LoopExitGuard {
         body_end: u32,
         exit_start: u32,
         end: u32,
         label: Option<String>,
         body_handles: bool,
+        leave_first: bool,
     },
 
     /// Bracket a callable body with a lexical import scope. A use inside a
@@ -6252,7 +6263,8 @@ pub enum OpCode {
         /// must not be replaced with a type-object seed.
         bind_declaration: bool,
         /// The name is bound, in the enclosing scope, only by name in env (an
-        /// enclosing `for`'s single loop parameter has no slot), so the
+        /// enclosing `for`'s single loop parameter has no slot, nor has a
+        /// variable of a frame around this code), so the
         /// shadowed value is recoverable only from env: the loop-exit
         /// restore must record it although no slot is coherent with it.
         shadows_by_name: bool,
@@ -6662,6 +6674,7 @@ mod const_pool_dedup {
             end: 3,
             is_bare_block: true,
             decont_result: false,
+            routine_body: false,
         });
         code.ops.push(OpCode::LoadNil);
         code.ops.push(OpCode::SetLocalDecl {
@@ -9113,8 +9126,9 @@ pub struct CompiledCode {
     pub visible_natives: Vec<(Symbol, Symbol, bool)>,
     /// The declarator documentation (`#|`/`#=`) of the anonymous sub or
     /// block this chunk is the body of; `.WHY` on the closure reads it
-    /// (ADR-0136).
-    pub declarator_doc: Option<std::sync::Arc<crate::decl_doc::DeclDoc>>,
+    /// (ADR-0136). A `constant` compiles its value during the parse, ahead of
+    /// the end of the unit that fills the slot.
+    pub declarator_doc: crate::decl_doc::DocSlot,
     /// This body writes the implicit topic BY NAME (`$_ = ...`, `$_++`, ...).
     ///
     /// Read by `call_compiled_closure_with_topic`, which only aliases a bare
@@ -9248,6 +9262,10 @@ pub struct CompiledCode {
     /// be the capturing scope's own: the hoisted pass's seed, or a slot that
     /// scope's `my` already filled (`CompiledSubDeclPlan::own_scope_decl_slots`).
     pub multi_scope_slots: std::collections::HashSet<u32>,
+    /// The slots of variables that a nested block declares and that hide one
+    /// of the scopes around this code. The enclosing variable has no slot
+    /// here: it is the env entry of the name, and never this slot's.
+    pub hiding_block_slots: std::collections::HashSet<u32>,
     /// `(slot, shadowed)` for every slot of a declaration that shadows a
     /// variable of an enclosing scope of this chunk: `shadowed` is the slot the
     /// name denotes around that scope. In ascending order of `slot`.
@@ -11360,7 +11378,7 @@ impl CompiledCode {
             immutable_topic: false,
             topic_site_decided: false,
             visible_natives: Vec::new(),
-            declarator_doc: None,
+            declarator_doc: Default::default(),
             writes_topic: false,
             declared_in_routine: false,
             declared_in_role: false,
@@ -11382,6 +11400,7 @@ impl CompiledCode {
             dup_named_locals: Vec::new(),
             has_dup_named_locals: false,
             multi_scope_slots: std::collections::HashSet::new(),
+            hiding_block_slots: std::collections::HashSet::new(),
             shadowed_slots: Vec::new(),
             block_scope_protected_slots: rustc_hash::FxHashMap::default(),
             is_supply_block_body: false,
@@ -19331,6 +19350,10 @@ pub struct CompiledFunction {
     /// a plain constant (`--> $x`, an enum value, an expression), which keep
     /// the general path.
     pub return_definite_const: Option<Value>,
+    /// The `Stmt::Phaser`s a block keeps in its phaser table, as the body
+    /// wrote them; `None` for a routine without one. `Block.phasers` and its
+    /// kin read them: a compiled routine keeps no body AST.
+    pub block_phasers: Option<Arc<Vec<Stmt>>>,
     /// The package this routine was declared in (e.g. `"P"` for a sub in
     /// `package P { ... }`, `"GLOBAL"` for a top-level sub). The dispatch sets
     /// `current_package` from this on entry so package-scoped variable
@@ -20133,6 +20156,7 @@ mod compiled_fns_identity {
             return_fast_type: None,
             return_smiley: None,
             return_definite_const: None,
+            block_phasers: None,
             package: "GLOBAL".to_string(),
             compiled_fns: None,
             memo_cache: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),

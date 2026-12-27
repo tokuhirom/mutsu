@@ -366,6 +366,7 @@ impl Interpreter {
         }
         let (left, right) = (left.into_deref(), right.into_deref());
 
+        self.refuse_outside_any("x", &left, &right)?;
         let right = self.undefined_repeat_count("x", &left, right)?;
 
         // Whatever on RHS produces a WhateverCode closure

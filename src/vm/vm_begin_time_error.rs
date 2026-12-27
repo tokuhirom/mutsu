@@ -109,7 +109,14 @@ impl Interpreter {
             }
             return crate::runtime::type_name_place::place_type_name(err, source.as_deref());
         }
-        if !class_name.starts_with("X::Role::") && class_name != "X::Comp::AdHoc" {
+        if !class_name.starts_with("X::Role::")
+            && ![
+                "X::Comp::AdHoc",
+                "X::Inheritance::Unsupported",
+                "X::Composition::NotComposable",
+            ]
+            .contains(&class_name)
+        {
             return err;
         }
         err.set_code(Some(RuntimeErrorCode::ParseGeneric));
@@ -119,15 +126,43 @@ impl Interpreter {
             err.set_line(Some(line as usize));
         }
         let shown = crate::value::user_facing_type_name(class);
+        let err = crate::runtime::type_name_place::place_type_name(err, source.as_deref());
+        let err =
+            crate::runtime::type_name_place::place_composed_class(err, &shown, source.as_deref());
+        self.as_compile_error(err, &exception)
+    }
+
+    /// `err`, which left the values of an enum: rakudo computes them while it
+    /// compiles the declaration, so it is a compile error at the `enum`.
+    // Cost: O(s) plus a mixin, s = length of the unit's source.
+    pub(super) fn enum_error_at_compile_time(&mut self, mut err: RuntimeError) -> RuntimeError {
+        if err.column().is_some() || err.control.is_some() {
+            return err;
+        }
+        let exception = err.exception_value_with_backtrace(|| None);
+        err.exception = Some(Box::new(exception.clone()));
+        err.set_code(Some(RuntimeErrorCode::ParseGeneric));
+        // The value's own position is not the declaration's.
+        err.set_line(self.current_source_line().map(|line| line as usize));
+        if let Some(source) = crate::unit_source_text::innermost_source() {
+            // Behind an unknown role's name, or at the declaration.
+            err = crate::runtime::type_name_place::place_type_name(err, Some(&source));
+            crate::runtime::type_name_place::place_word(&mut err, &source, &["enum"]);
+        }
+        self.as_compile_error(err, &exception)
+    }
+
+    /// `err`, the refusal `exception` of a declaration, as the error of a
+    /// compilation: it does `X::Comp` and names the unit.
+    // Cost: O(c) plus a mixin, c = classes in the exception's MRO.
+    fn as_compile_error(&mut self, err: RuntimeError, exception: &Value) -> RuntimeError {
         // The unit is named as its `$?FILE` spells it (`EVAL_0`).
-        let mut err = self.name_check_time_unit(
-            crate::runtime::type_name_place::place_composed_class(err, &shown, source.as_deref()),
-        );
-        if let Some(mixed) = self.with_comp_role(&exception) {
+        let mut err = self.name_check_time_unit(err);
+        if let Some(mixed) = self.with_comp_role(exception) {
             // The mixin initializes the role's own attributes: the position is
             // stored on them again.
             let file = self.env().get("?FILE").cloned();
-            if let Err(failed) = self.stamp_comp_exception(&exception, &mixed, file.as_ref()) {
+            if let Err(failed) = self.stamp_comp_exception(exception, &mixed, file.as_ref()) {
                 return failed;
             }
             err.exception = Some(Box::new(mixed));

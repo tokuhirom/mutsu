@@ -724,7 +724,25 @@ impl Interpreter {
         let wants_accessors = wants_cells
             && args.is_empty()
             && !matches!(target.view(), ValueView::Array(_, kind) if kind.is_real_array());
+        let plain_call = args.is_empty()
+            && modifier.is_none()
+            && !quoted
+            && !wants_cells
+            && !method.starts_with("postfix:<")
+            && quant_kind.is_none();
+        let nodal_name = plain_call && is_nodal_list_method(method.as_str());
         for (idx, item) in items.iter_mut().enumerate() {
+            if plain_call && let Some(val) = self.hyper_object_step(item, method_sym) {
+                let val = val?;
+                self.reify_map_grep_seq(&val)?;
+                method_is_nodal |= nodal_name;
+                if nodal_name {
+                    results.push(val);
+                } else {
+                    push_hyper_result(&mut results, val);
+                }
+                continue;
+            }
             if wants_accessors && let Some(cell) = self.hyper_accessor_cell(item, &method) {
                 results.push(cell);
                 continue;

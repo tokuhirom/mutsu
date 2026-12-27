@@ -455,7 +455,7 @@ impl Interpreter {
         // `$*CU` while it compiles: it skips the retention.
         let unit_parse = crate::unit_source_text::UnitParseGuard::enter(may_read_compunit);
         let outside_classes = src.contains('!') && !self.in_class_package();
-        let takes_no_methods = ["method", "token", "rule", "regex"]
+        let takes_no_methods = ["method", "token", "rule", "regex", "$.", "@.", "%.", "&."]
             .iter()
             .any(|word| src.contains(word))
             && (self.frame_invocant().is_some() || !self.in_class_package());
@@ -755,6 +755,7 @@ impl Interpreter {
         // Collect the names this snippet declares and snapshot exactly
         // those, so they are restored afterwards while a plain assignment
         // (`EVAL '$a = 999'`, which must write through) is untouched.
+        let unit_level = super::eval_decl_scans::unit_level_lexical_keys(&stmts);
         let eval_shadowed: Vec<(crate::symbol::Symbol, Option<Value>)> =
             super::eval_decl_scans::eval_declared_lexical_keys(&stmts)
                 .into_iter()
@@ -950,6 +951,11 @@ impl Interpreter {
         // Restore the caller's value for each name the snippet re-declared,
         // so the EVAL's `my` stayed scoped to the EVAL.
         for (sym, prev) in eval_shadowed {
+            // Only a block of the snippet declared the name, and its exit took
+            // that away: what the snippet wrote besides is the caller's.
+            if snippet_free_var_writes.contains(&sym) && !unit_level.contains(&sym) {
+                continue;
+            }
             match prev {
                 Some(v) => {
                     self.env.insert_sym(sym, v);

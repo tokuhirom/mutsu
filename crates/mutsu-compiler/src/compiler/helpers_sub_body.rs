@@ -507,6 +507,7 @@ impl Compiler {
                 end: 0,
                 is_bare_block: false,
                 decont_result: !(is_rw || is_raw || crate::opcode::body_uses_return_rw(body)),
+                routine_body: true,
             });
             // PRE phasers (forward order, before ENTER)
             sub_compiler.in_routine_entry_phaser = true;
@@ -798,6 +799,7 @@ impl Compiler {
             return_fast_type: None,
             return_smiley: None,
             return_definite_const: None,
+            block_phasers: crate::ast::block_phaser_stmts(body),
             // The declaring package, matching the package component of this
             // function's `compiled_fns` key (built from `key_package` above).
             package: key_package,
@@ -1050,6 +1052,7 @@ impl Compiler {
                 _ => {
                     Self::assigns_to_variable_element(expr)
                         || Self::assigns_to_container(expr)
+                        || Self::is_element_method_call(expr)
                         || matches!(expr, Expr::Try { .. } | Expr::DoBlock { label: None, .. })
                         || self.is_container_choice(expr)
                         || self.sigilless_local_container_name(expr).is_some()
@@ -1877,6 +1880,7 @@ impl Compiler {
                 end: 0,
                 is_bare_block: false,
                 decont_result: false,
+                routine_body: is_routine,
             });
             sub_compiler.in_routine_entry_phaser = is_routine;
             Self::compile_pre_phasers(&mut sub_compiler, body);

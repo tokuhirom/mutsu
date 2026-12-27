@@ -44,10 +44,36 @@ impl Interpreter {
         // does, and `.tail(*-2)` is `.skip(2)`.
         let count;
         let (stream, method, args) = match args {
+            // `.head(-1)` takes none; below, a negative count is one from the end.
+            [taken]
+                if method == "head" && matches!(taken.view(), ValueView::Int(n) if n < 0) =>
+            {
+                return Ok(Some(Value::seq(Vec::new())));
+            }
+            [taken]
+                if method == "head"
+                    && matches!(taken.view(), ValueView::Whatever)
+                    && Self::is_endless(target) =>
+            {
+                return self.all_of(target).map(Some);
+            }
+            // `.skip(*-2)` is `.tail(2)`, which an endless range refuses.
+            [code]
+                if method == "skip"
+                    && target.is_range()
+                    && matches!(code.view(), ValueView::Sub(_)) =>
+            {
+                let from_end = self.call_sub_value(code.clone(), vec![Value::int(0)])?;
+                if from_end.to_f64() < 0.0 {
+                    return Err(RuntimeError::from_exception_value(
+                        crate::runtime::utils::cannot_lazy_exception("tail", ""),
+                    ));
+                }
+                return Ok(Some(Value::seq(Vec::new())));
+            }
             [code]
                 if matches!(method, "head" | "tail")
-                    && matches!(code.view(), ValueView::Sub(_))
-                    && !target.is_range() =>
+                    && matches!(code.view(), ValueView::Sub(_)) =>
             {
                 let from_end = self.call_sub_value(code.clone(), vec![Value::int(0)])?;
                 match from_end.view() {
@@ -59,6 +85,7 @@ impl Interpreter {
                         count = [Value::int(-n)];
                         (Interpreter::stream_skip as _, "skip", &count[..])
                     }
+                    _ if Self::is_endless(target) => return self.all_of(target).map(Some),
                     _ => return self.stage_declined(target, method, args),
                 }
             }
@@ -78,6 +105,21 @@ impl Interpreter {
             )));
         }
         Ok(Some(stage))
+    }
+
+    /// Whether `target` is a lazy list or range with no end to count from.
+    // Cost: O(1).
+    fn is_endless(target: &Value) -> bool {
+        match target.view() {
+            ValueView::LazyList(list) => list.is_genuinely_lazy(),
+            _ => target.is_range(),
+        }
+    }
+
+    /// All elements of the lazy `target`, as `.head(*)` answers them.
+    // Cost: O(1).
+    fn all_of(&mut self, target: &Value) -> Result<Value, RuntimeError> {
+        self.try_compiled_method_or_interpret(target.clone(), "Seq", Vec::new())
     }
 
     /// `.head`, `.tail` or `.rotate` with a count no stage understands, on a

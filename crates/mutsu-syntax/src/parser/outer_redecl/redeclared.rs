@@ -243,6 +243,7 @@ impl Ctx {
             marks,
             constant,
             anonymous,
+            is_our,
             ..
         } = stmt
         else {
@@ -263,8 +264,18 @@ impl Ctx {
         let Some(symbol) = symbol(name, sigilless) else {
             return Redeclares::No;
         };
-        let line = self.line;
         let site = marks.declared_at;
+        // A constant is declared behind its value.
+        let end = match constant {
+            Some(_) => self.statement.is_some().then_some(self.statement.to),
+            None => (marks.sigilless_decl && site.is_some()).then_some(site.at),
+        };
+        let line = self.line
+            + end
+                .and_then(|end| {
+                    crate::parser::primary::span_text::line_between(self.statement.from, end)
+                })
+                .unwrap_or(0);
         let fatal = marks.signature_element || marks.sigilless_decl || constant.is_some();
         // Anything else is a declaration the parser made, such as the
         // parameter of a `given` block.
@@ -293,17 +304,20 @@ impl Ctx {
             true => Declared::Variable(site),
             false => Declared::Implied,
         };
-        // `enum L <a>; constant a = 1;`, `a: for 1 { }; constant a = 1;`
+        // `enum L <a>; constant a = 1;`, `a: for 1 { }; constant a = 1;`,
+        // `class a { }; my \a = 1;`
         if let Some(term) = symbol.strip_prefix('\\')
             && written
-            && self.found.is_none()
-            && self.has_fixed_name(term)
+            && !generated
+            && self.has_fixed_name(term, !*is_our || constant.is_some())
         {
-            self.found = Some(ScopeDiagnostic::RedeclaredSymbol(
-                term.to_string(),
-                line,
-                None,
-            ));
+            self.refuse_term_and_type(term);
+        }
+        if let Some(term) = symbol.strip_prefix('\\')
+            && *is_our
+            && constant.is_none()
+        {
+            self.note_package_term(term);
         }
         if !fatal && written && self.found.is_none() && self.lacks_slurpy(&symbol) {
             self.found = Some(ScopeDiagnostic::RedeclaredByPlaceholder(symbol, line));
@@ -333,7 +347,7 @@ impl Ctx {
                     _ => ScopeDiagnostic::RedeclaredSymbol(
                         symbol.trim_start_matches('\\').to_string(),
                         line,
-                        None,
+                        end,
                     ),
                 });
             }

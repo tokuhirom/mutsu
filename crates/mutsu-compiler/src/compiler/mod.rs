@@ -1651,6 +1651,11 @@ pub struct Compiler {
     type_shells_after: usize,
     /// Track type constraints for local variables (for compile-time literal checks).
     local_types: HashMap<String, String>,
+    /// The typed parameters of this chunk whose name can be bound again
+    /// (`Int $x is copy`): `$x := V` checks `V`, so it is no fused bind
+    /// (`bind_local_scalar`). Not in `local_types`, whose other readers judge
+    /// declared variables.
+    rebindable_typed_params: HashMap<String, (String, Option<u32>)>,
     /// Names declared by a plain `my <native> $x` scalar declaration, which a
     /// direct read boxes (`SmartMatchLhs::Var::boxed_native`). A parameter of
     /// the same name removes the entry.
@@ -1660,6 +1665,10 @@ pub struct Compiler {
     /// call. The `given` over such a temp binds a read-only topic (#20087);
     /// an `is rw` call still hands back its container, which the op aliases.
     with_value_temps: HashSet<String>,
+    /// The hidden lexicals that hand a control statement's value to its block
+    /// (`if 5 -> *@a { }`), whose source answers a value in no container
+    /// ([`Compiler::note_hidden_arg`]).
+    bare_hidden_args: HashSet<String>,
     /// How the atomic routine being compiled was spelled at its call site, and
     /// whether it is an integer-only `nqp::` op. Set around the lowering of the
     /// call by `with_atomic_spelling`; read by `atomic_target.rs`.
@@ -2229,7 +2238,7 @@ pub struct Compiler {
     /// about to be compiled. `compile_expr_anon_sub(_params)` takes it at
     /// entry and stores it on the closure's `CompiledCode`, so a block nested
     /// inside does not inherit it.
-    pending_declarator_doc: Option<crate::decl_doc::DeclDoc>,
+    pending_declarator_doc: crate::decl_doc::DocSlot,
     /// The source text of the WhateverCode closure about to be compiled
     /// (`Expr::WhateverCurry`'s second field); the closure takes it first.
     pending_wc_source: Option<String>,
@@ -2927,8 +2936,10 @@ impl Compiler {
             slot_constants: Vec::new(),
             type_shells_after: 0,
             local_types: HashMap::new(),
+            rebindable_typed_params: HashMap::new(),
             boxed_native_scalars: HashSet::new(),
             with_value_temps: HashSet::new(),
+            bare_hidden_args: HashSet::new(),
             atomic_spelling: None,
             provably_bare_receiver_vars: HashSet::new(),
             native_rw_params: HashSet::new(),
@@ -3041,7 +3052,7 @@ impl Compiler {
             mint_named_pair: false,
             pending_immutable_topic_block: false,
             pending_topic_site_block: false,
-            pending_declarator_doc: None,
+            pending_declarator_doc: Default::default(),
             decl_in_flight: None,
             lexical_stash_key_filter: None,
             constant_vars: std::collections::HashSet::new(),
@@ -5015,7 +5026,9 @@ impl Compiler {
         for (name, prev) in frame {
             if let Some(outer_slot) = prev {
                 if outer_slot == u32::MAX {
-                    self.local_map.remove(&name);
+                    if let Some(slot) = self.local_map.remove(&name) {
+                        self.code.hiding_block_slots.insert(slot);
+                    }
                     if name.starts_with('&') {
                         self.closed_code_vars.insert(name);
                     }
@@ -5268,6 +5281,14 @@ impl Compiler {
     /// `is raw` parameter uses the caller's container and its constraint.
     pub(super) fn note_param_declaration(&mut self, pd: &crate::ast::ParamDef) {
         let name = pd.storage_name();
+        if (pd.type_constraint.is_some() || pd.type_capture.is_some())
+            && pd.traits.iter().any(|t| t == "copy" || t == "rw")
+        {
+            let ty = pd.type_constraint.clone().unwrap_or_default();
+            let slot = self.local_map.get(name.as_ref() as &str).copied();
+            self.rebindable_typed_params
+                .insert(name.to_string(), (ty, slot));
+        }
         if pd.sigilless || pd.traits.iter().any(|t| t == "rw" || t == "raw") {
             // The caller's container constrains a store through it, and the
             // binder carries that constraint into this frame. The slot is still
@@ -6091,6 +6112,7 @@ impl Compiler {
         params: &[String],
         params_def: &[crate::ast::ParamDef],
         rw_block: bool,
+        bare_items: bool,
     ) -> Vec<Stmt> {
         use crate::param_destructure::{bind_stmt, bound_term_decl, decl_stmt, destructure_binds};
         // `rw_block` also holds for a block with a parameter that says `is rw`,
@@ -6246,6 +6268,15 @@ impl Compiler {
                     };
                     let taken = Expr::Literal(crate::ast::Literal::int(positional_slot as i64));
                     let mut rest = call(chunk_var(), "skip", vec![taken]);
+                    // `for 1, 2 -> *@a { @a[0] = 7 }`: no element has a
+                    // container to write.
+                    if bare_items && params_def[i].slurpy && params_def[i].elems_exposed {
+                        return Expr::Call {
+                            name: crate::sym!("__mutsu_bare_slurpy"),
+                            args: vec![rest],
+                            listop: false,
+                        };
+                    }
                     if params_def[i].onearg {
                         let one = Expr::Literal(crate::ast::Literal::int(1));
                         rest = call(rest, "flat", vec![one]);
@@ -7695,11 +7726,17 @@ impl Compiler {
         mode: PhaserBlockResult,
         try_region: Option<helpers_phaser_try::PhaserTryRegion>,
     ) {
+        // Nobody takes the value: it is sunk before the exit phasers run.
+        let sunk = matches!(mode, PhaserBlockResult::Discard)
+            .then(|| sunk_tail::sunk_body(stmts))
+            .flatten();
+        let stmts = sunk.as_deref().unwrap_or(stmts);
         // The block is a `:=` source (`$x := do { LEAVE ...; $s }`): its tail
         // hands out its container, and no other statement sees the flag.
         let rw_branch =
             std::mem::take(&mut self.rw_tail_branch) && matches!(mode, PhaserBlockResult::Push);
         let hoists = std::mem::take(&mut self.next_phaser_scope_hoists);
+        let routine_body = std::mem::take(&mut self.next_phaser_scope_is_routine);
         let idx = self.code.emit(OpCode::BlockScope {
             pre_end: 0,
             enter_end: 0,
@@ -7710,9 +7747,18 @@ impl Compiler {
             end: 0,
             is_bare_block: false,
             decont_result: false,
+            routine_body,
         });
         let entry_phaser = self.in_routine_entry_phaser;
-        self.in_routine_entry_phaser |= std::mem::take(&mut self.next_phaser_scope_is_routine);
+        self.in_routine_entry_phaser |= routine_body;
+        // The parameter of a pointy `given` is bound before any phaser of its
+        // body runs (`given 2 -> $z { ENTER say $z }`).
+        let parameter = stmts
+            .first()
+            .filter(|s| crate::ast::var_marks::binds_pointy_topic(s));
+        if let Some(binding) = parameter {
+            self.compile_stmt(binding);
+        }
         Self::compile_pre_phasers(self, stmts);
         self.code.patch_block_pre_end(idx);
         // When the textually-last statement of the block is an ENTER phaser, its
@@ -7782,6 +7828,7 @@ impl Compiler {
         let mut raw_tail = false;
         let body_stmts: Vec<&Stmt> = stmts
             .iter()
+            .skip(usize::from(parameter.is_some()))
             .filter(|s| !(has_enter && Self::is_enter_hoistable_decl(s)))
             .filter(|s| {
                 !matches!(

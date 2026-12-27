@@ -976,6 +976,7 @@ impl Compiler {
             Stmt::LoopExitGuard {
                 label,
                 body_handles,
+                leave_first,
                 next_ph,
                 exit_ph,
             } => {
@@ -985,6 +986,7 @@ impl Compiler {
                     end: 0,
                     label: label.clone(),
                     body_handles: *body_handles,
+                    leave_first: *leave_first,
                 });
                 self.loop_exit_guards
                     .push((idx, next_ph.clone(), exit_ph.clone()));
@@ -1469,7 +1471,8 @@ impl Compiler {
                 // store, as for an `is default` trait.
                 let defer_type_constraint = has_default_trait || marks.begin_static_definite;
                 let shadows_by_name = !self.local_map.contains_key(name.as_str())
-                    && self.by_name_for_params.iter().any(|p| p == name);
+                    && (self.by_name_for_params.iter().any(|p| p == name)
+                        || !*is_state && !*is_our && self.enclosing_scope_may_declare(name));
                 // `my Str $x := @a[0]`: the declared type checks the bound
                 // value only. The name then holds the bound container, whose
                 // own constraint governs a later store (rakudo stores `5`
@@ -2834,6 +2837,7 @@ impl Compiler {
                     for mark in deferred_bind_marks {
                         self.code.emit(mark);
                     }
+                    self.emit_param_rebind_check(effective_name);
                 } else {
                     if self.compile_call_result_store(effective_name, execution_expr) {
                         self.code.emit(OpCode::Pop);
@@ -2992,8 +2996,13 @@ impl Compiler {
                 is_until,
                 is_bare_term: _,
             } => {
-                let (pre_stmts, loop_body, post_stmts) =
-                    self.expand_loop_phasers(body, label.as_deref(), false, &[], false);
+                let (pre_stmts, loop_body, post_stmts) = self.expand_loop_phasers(
+                    body,
+                    label.as_deref(),
+                    false,
+                    &[],
+                    super::helpers_phasers::PhasedLoop::Conditional,
+                );
                 for s in &pre_stmts {
                     self.compile_stmt_of_sunk_block(s);
                 }
@@ -3190,8 +3199,13 @@ impl Compiler {
                 label,
                 ..
             } if !*repeat => {
-                let (pre_stmts, loop_body, post_stmts) =
-                    self.expand_loop_phasers(body, label.as_deref(), false, &[], false);
+                let (pre_stmts, loop_body, post_stmts) = self.expand_loop_phasers(
+                    body,
+                    label.as_deref(),
+                    false,
+                    &[],
+                    super::helpers_phasers::PhasedLoop::Conditional,
+                );
                 // Compile init statement (if any) before the loop opcode
                 if let Some(init_stmt) = init {
                     self.compile_stmt(init_stmt);
@@ -3643,7 +3657,9 @@ impl Compiler {
                         // aliases it rw, as in rakudo (#20067). Any other method,
                         // and a read-only accessor, ignores the marker and answers
                         // the value.
-                        Expr::MethodCall { args, .. } if args.is_empty() => {
+                        Expr::MethodCall { args, .. }
+                            if args.is_empty() || Self::is_accessor_shaped_arg(topic) =>
+                        {
                             self.compile_expr(topic);
                             self.mark_trailing_method_call_as_accessor_ref();
                         }
@@ -3838,7 +3854,7 @@ impl Compiler {
                 let inline_given = topic_slot.is_some()
                     && (*is_statement_modifier || !Self::branch_declares_block_local(body))
                     && (*is_statement_modifier || !Self::has_let_deep(body))
-                    && !Self::has_block_leave_worthy_phasers(body)
+                    && !Self::given_body_needs_phaser_scope(body)
                     && !Self::has_catch_or_control(body)
                     && !super::body_scans::declares_dynamic_local(body);
                 let ladder = ladder && inline_given;
@@ -3909,7 +3925,7 @@ impl Compiler {
                 // 111) -- see `OpCode::ResetStateLocals`. A statement modifier
                 // has no block of its own.
                 let state_reset = self.emit_branch_state_reset(body, *is_statement_modifier);
-                if Self::has_block_leave_worthy_phasers(body) {
+                if Self::given_body_needs_phaser_scope(body) {
                     // A `given`/`with` body with a LEAVE/KEEP/UNDO phaser is a
                     // real block scope. Like every other `given`, it nets one
                     // value (`stmt_nets_a_stack_value`): a non-final statement
@@ -4139,20 +4155,9 @@ impl Compiler {
             Stmt::DocPhaser(_) => {}
             // HasDecl outside class context.
             Stmt::HasDecl { is_our, is_my, .. } => {
-                // `our $.x` / `my $.x` in the mainline is not a fatal error in
-                // Raku; it merely warns that generating an accessor method here
-                // is useless (there is no package to attach it to). Only the
-                // `has $.x` form (no `our`/`my`) is fatal.
+                // `our $.x` / `my $.x` in the mainline declares nothing; the
+                // parser gave the worry. Only `has $.x` is fatal.
                 if *is_our || *is_my {
-                    let warn_call = Expr::Call {
-                        name: Symbol::intern("warn"),
-                        args: vec![Expr::Literal(crate::ast::Literal::str(
-                            "Useless generation of accessor method in mainline".to_string(),
-                        ))],
-                        listop: false,
-                    };
-                    self.compile_expr(&warn_call);
-                    self.code.emit(OpCode::Pop);
                     return;
                 }
                 // `Stmt::HasDecl::name` is already the bare (twigil-free) name

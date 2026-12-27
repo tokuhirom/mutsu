@@ -123,7 +123,10 @@ impl Interpreter {
                         Ok(())
                     }
                     Err(_) if code.role_decl_plans[plan_idx as usize].pass.hoisted => Ok(()),
-                    Err(error) => Err(error),
+                    Err(error) => {
+                        let name = code.role_decl_plans[plan_idx as usize].name;
+                        Err(self.composition_error_at_compile_time(error, name.as_str()))
+                    }
                 }
             }
             Some(crate::opcode::CompiledDeclPlanRef::Proto(plan_idx)) => {
@@ -246,7 +249,7 @@ impl Interpreter {
             if let Some(saved) = saved_package {
                 self.set_current_package(saved);
             }
-            let result = registered?;
+            let result = registered.map_err(|err| self.enum_error_at_compile_time(err))?;
             // A `my enum` is lexical: its type name and every variant name die
             // with the enclosing block, so record them the way `DeclareVar`
             // records a `my $x`. Block exit otherwise propagated the variant

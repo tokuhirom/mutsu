@@ -50,14 +50,14 @@ pub(crate) fn build_native_date(args: &[Value]) -> Result<Value, RuntimeError> {
             let value = value.deref_container();
             match key.as_str() {
                 "year" => {
-                    year = to_int(&value);
+                    year = date_part(&value)?;
                     has_named = true;
                 }
                 "month" => {
-                    month = to_int(&value);
+                    month = date_part(&value)?;
                 }
                 "day" => {
-                    day = to_int(&value);
+                    day = date_part(&value)?;
                 }
                 "formatter" => {
                     formatter = Some(value);
@@ -68,6 +68,12 @@ pub(crate) fn build_native_date(args: &[Value]) -> Result<Value, RuntimeError> {
             Interpreter::unhandled_failure_error(&arg)?;
             positional.push(arg);
         }
+    }
+    // `Date.new(<2024>)`: an allomorph is a string first.
+    if let [text] = positional.as_mut_slice()
+        && crate::value::types::is_plain_allomorph(text)
+    {
+        *text = Value::str(text.to_string_value());
     }
     // A lone Int, or a year and a month, matches no candidate; the only one of a
     // list or a `*` neither.
@@ -137,12 +143,12 @@ pub(crate) fn build_native_date(args: &[Value]) -> Result<Value, RuntimeError> {
                         ));
                     }
                 }
-                year = to_int(v);
+                year = date_part(v)?;
                 if let Some(v2) = positional.get(1) {
-                    month = to_int(v2);
+                    month = date_part(v2)?;
                 }
                 if let Some(v3) = positional.get(2) {
-                    day = to_int(v3);
+                    day = date_part(v3)?;
                 }
             }
         }
@@ -155,13 +161,30 @@ pub(crate) fn build_native_date(args: &[Value]) -> Result<Value, RuntimeError> {
     ))
 }
 
-/// Whether `value` can stand for no point in time: a `*` or a collection.
+/// Whether `value` can stand for no point in time: a `*`, code or a
+/// collection.
 // Cost: O(1).
 fn is_no_moment(value: &Value) -> bool {
     matches!(
         value.view(),
         ValueView::Whatever | ValueView::Array(..) | ValueView::Hash(_) | ValueView::Seq(_)
     ) || value.is_range()
+        || is_code(value)
+}
+
+/// Whether `value` is code: a block, a routine, a `WhateverCode` or a regex.
+// Cost: O(1).
+fn is_code(value: &Value) -> bool {
+    super::refused_argument::is_code(value) || Interpreter::is_regex_like_value(value)
+}
+
+/// A year, a month or a day as the `Int` it stands for.
+// Cost: O(1), plus reading a string.
+fn date_part(value: &Value) -> Result<i64, RuntimeError> {
+    if is_code(value) || matches!(value.view(), ValueView::Whatever) {
+        return Err(super::methods_signature_errors::builtin_method_no_match(value, "Int", &[]));
+    }
+    Ok(to_int(value))
 }
 
 /// `DateTime.new($epoch, :hour(5))`: only a timezone and a formatter go with an
@@ -224,26 +247,26 @@ pub(crate) fn build_native_datetime(args: &[Value]) -> Result<Value, RuntimeErro
             let value = value.deref_container();
             match key.as_str() {
                 "year" => {
-                    year = to_int(&value);
+                    year = date_part(&value)?;
                     has_named = true;
                 }
                 "month" => {
-                    month = to_int(&value);
+                    month = date_part(&value)?;
                 }
                 "day" => {
-                    day = to_int(&value);
+                    day = date_part(&value)?;
                 }
                 "hour" => {
-                    hour = to_int(&value);
+                    hour = date_part(&value)?;
                 }
                 "minute" => {
-                    minute = to_int(&value);
+                    minute = date_part(&value)?;
                 }
                 "second" => {
                     second = temporal::second_of(&value);
                 }
                 "timezone" => {
-                    timezone = to_int(&value);
+                    timezone = date_part(&value)?;
                     timezone_set = true;
                 }
                 "date" => {
@@ -289,17 +312,18 @@ pub(crate) fn build_native_datetime(args: &[Value]) -> Result<Value, RuntimeErro
         ));
     }
     if positional.len() == 6 {
-        year = to_int(&positional[0]);
-        month = to_int(&positional[1]);
-        day = to_int(&positional[2]);
-        hour = to_int(&positional[3]);
-        minute = to_int(&positional[4]);
+        year = date_part(&positional[0])?;
+        month = date_part(&positional[1])?;
+        day = date_part(&positional[2])?;
+        hour = date_part(&positional[3])?;
+        minute = date_part(&positional[4])?;
         second = temporal::second_of(&positional[5]);
         has_named = true;
     } else if let Some(v) = positional.first() {
         refuse_named_beside_epoch(v, args)?;
         // A Date is taken by name (`:date`), never by position.
-        if matches!(v.view(), ValueView::Instance { class_name, .. } if class_name == crate::sym!("Date"))
+        if is_code(v)
+            || matches!(v.view(), ValueView::Instance { class_name, .. } if class_name == crate::sym!("Date"))
         {
             return Err(super::methods_signature_errors::builtin_method_no_match(
                 &Value::package(crate::sym!("DateTime")),

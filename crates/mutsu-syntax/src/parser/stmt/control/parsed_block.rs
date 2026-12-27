@@ -29,6 +29,7 @@ pub fn parsed_block<'a>(
     {
         return Err(err);
     }
+    crate::parser::decl_doc::attach_pointy_block(start, input, rest);
     let spans = block_spans(start, input, rest, &body);
     Ok((
         rest,
