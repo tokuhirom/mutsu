@@ -487,6 +487,7 @@ pub(super) fn register_module_exports_deferring_routines(
     } else {
         if !import_is_pragma_like(module) {
             note_type_index_incomplete();
+            super::user_ops::note_unknown_module();
         }
         None
     }

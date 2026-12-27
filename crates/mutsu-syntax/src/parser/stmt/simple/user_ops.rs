@@ -456,6 +456,24 @@ pub fn is_declared_symbol_name(name: &str) -> bool {
     })
 }
 
+/// Records a `use` of a module whose source the parse cannot find.
+// Cost: O(1).
+pub(super) fn note_unknown_module() {
+    SCOPES.with(|s| {
+        if let Some(scope) = s.borrow_mut().last_mut() {
+            scope.imports_unknown_module = true;
+        }
+    });
+}
+
+/// Whether a name nothing declares may still come from a module `use`d here
+/// whose source the parse cannot find. Where a loader runs, such a `use` fails
+/// by itself.
+// Cost: O(s), s = open scopes.
+pub(in crate::parser) fn has_unknown_imports() -> bool {
+    SCOPES.with(|s| s.borrow().iter().any(|scope| scope.imports_unknown_module))
+}
+
 /// Whether a scope open at the parse position binds `name` as a term
 /// (a sigilless variable, a constant, a type or an enum value), the entry a
 /// `MY::name` lookup finds; a routine (`&name`) is not one (#20166).
