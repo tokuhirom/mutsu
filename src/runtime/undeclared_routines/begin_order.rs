@@ -22,24 +22,55 @@ use std::collections::HashSet;
 
 use super::conditional;
 use super::names::bare_name;
-use super::{no_compile_time_value_error, undeclared_routine_error};
+use super::{no_compile_time_value_error, no_such_operator, operators, undeclared_routine_error};
+use crate::runtime::Interpreter;
+use crate::runtime::undeclared_decl_type::comp_group_of;
 use crate::value::RuntimeError;
 
-/// The use of a routine before its declaration.
+/// The use of a routine before its declaration, or of one the unit does not
+/// declare at all.
 #[derive(Clone)]
 pub(crate) struct EarlyUse {
     pub(crate) name: String,
     line: i64,
     /// Written `&name`, not a call.
     pub(crate) as_value: bool,
+    /// No statement of the unit declares it.
+    pub(crate) undeclared: bool,
+    place: Place,
+}
+
+/// Where a `BEGIN`-time value is written.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Place {
+    /// A `BEGIN` or the initializer of a `constant`, which ends the compile.
+    Initializer,
+    /// The argument of a trait or a value of an enum: the compile goes on,
+    /// and also reports the undeclared routine.
+    Trait,
+    /// The operator of `is equiv<+>`, which is looked up by its symbol.
+    Symbol,
 }
 
 impl EarlyUse {
     /// The error rakudo's compile reports for it.
-    // Cost: O(n), n = length of the name.
+    // Cost: O(n), n = length of the name; with suggestions that of
+    // `static_routine_suggestions`.
     pub(crate) fn error(&self) -> RuntimeError {
+        if self.place == Place::Symbol {
+            return no_such_operator(&self.name, self.line);
+        }
         if self.as_value {
-            no_compile_time_value_error(&self.name, self.line)
+            let missing = no_compile_time_value_error(&self.name, self.line);
+            if self.undeclared && self.place == Place::Trait {
+                let suggestions =
+                    Interpreter::static_routine_suggestions(&self.name, &HashSet::new());
+                return comp_group_of(
+                    missing,
+                    undeclared_routine_error(&self.name, self.line, suggestions),
+                );
+            }
+            missing
         } else {
             undeclared_routine_error(&self.name, self.line, Vec::new())
         }
@@ -68,6 +99,9 @@ enum Region {
 struct Walk {
     lists: Vec<List>,
     region: Region,
+    place: Place,
+    /// The unit loads a module, whose exports are not all known by name.
+    loads_modules: bool,
     line: i64,
     /// The unit imports names the walk cannot see.
     opaque: bool,
@@ -75,13 +109,16 @@ struct Walk {
 }
 
 /// The uses, in source order, that nothing but a later routine declaration of
-/// an enclosing statement list explains. The caller still has to rule out the
+/// an enclosing statement list explains, and the `&name` values of a routine
+/// that no declaration explains. The caller still has to rule out the
 /// names known without a declaration.
 // Cost: O(n), n = size of the unit's AST (twice when there is such a use).
 pub(super) fn early_uses(stmts: &[Stmt]) -> Vec<EarlyUse> {
     let mut walk = Walk {
         lists: Vec::new(),
         region: Region::None,
+        place: Place::Initializer,
+        loads_modules: false,
         line: 1,
         opaque: false,
         found: Vec::new(),
@@ -92,7 +129,16 @@ pub(super) fn early_uses(stmts: &[Stmt]) -> Vec<EarlyUse> {
     }
     let mut callables = Callables::default();
     walk_stmts(&mut callables, stmts);
-    walk.found.retain(|early| !callables.0.contains(&early.name));
+    let loads_modules = walk.loads_modules;
+    walk.found.retain(|early| {
+        let declared = |name: &str| callables.names.contains(name);
+        // Another list's routine may be reachable in ways the walk does not
+        // model, and a metaoperator is known by its operator.
+        let elsewhere = |name: &str| declared(name) || callables.routines.contains(name);
+        !declared(&early.name)
+            && !(early.undeclared
+                && (loads_modules || operators::is_made_of(&early.name, &elsewhere)))
+    });
     walk.found
 }
 
@@ -141,19 +187,58 @@ impl Walk {
     }
 
     fn judge(&mut self, name: &str, as_value: bool) {
+        let judged = !name.contains(':') || as_value && operators::is_operator(name);
         if self.region == Region::None
-            || name.contains(':')
+            || !judged
             || self.lists.iter().any(|list| list.reached.contains(name))
-            || !self.lists.iter().any(|list| list.all.contains(name))
         {
+            return;
+        }
+        let undeclared = !self.lists.iter().any(|list| list.all.contains(name));
+        // The ordinary check reports a call nothing declares.
+        if undeclared && !(as_value && is_plain_or_operator(name)) {
             return;
         }
         self.found.push(EarlyUse {
             name: name.to_string(),
             line: self.line,
             as_value,
+            undeclared,
+            place: self.place,
         });
     }
+
+    /// The operator a precedence trait names: `is equiv(&infix:<+>)` reads the
+    /// routine, `is equiv<+>` looks the symbol up.
+    // Cost: O(l), l = length of the reference.
+    fn precedence_reference(&mut self, reference: &str) {
+        let name = crate::op_prec::trait_target_routine(reference);
+        let by_routine = reference.trim_start().starts_with('&');
+        let place = if by_routine { Place::Trait } else { Place::Symbol };
+        self.at(place, |walk| {
+            walk.in_region(Region::Initializer, |walk| walk.judge(&name, true));
+        });
+    }
+
+    fn at(&mut self, place: Place, walk: impl FnOnce(&mut Self)) {
+        let outer = std::mem::replace(&mut self.place, place);
+        walk(self);
+        self.place = outer;
+    }
+
+    /// The arguments of traits, or the values of an enum.
+    fn traits<'e>(&mut self, exprs: impl IntoIterator<Item = &'e Expr>) {
+        self.at(Place::Trait, |walk| walk.initializers(exprs));
+    }
+}
+
+/// Whether `name` is an identifier or an operator: `&?ROUTINE`, `&*dyn` and
+/// `&Pkg::name` are looked up otherwise.
+// Cost: O(n), n = length of the name.
+fn is_plain_or_operator(name: &str) -> bool {
+    operators::is_operator(name)
+        || name.starts_with(|c: char| c.is_alphabetic() || c == '_')
+            && name.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '\''))
 }
 
 impl<'ast> Visit<'ast> for Walk {
@@ -166,38 +251,42 @@ impl<'ast> Visit<'ast> for Walk {
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
         match stmt {
             Stmt::SetLine(line, _) => self.line = *line,
-            Stmt::SubDecl { name, custom_traits, .. } => {
+            Stmt::SubDecl { name, custom_traits, precedence_trait, .. } => {
                 self.reach(name.as_str());
-                self.initializers(custom_traits.iter().filter_map(|(_, arg)| arg.as_ref()));
+                if let Some((_, reference)) = precedence_trait {
+                    self.precedence_reference(reference);
+                }
+                self.traits(custom_traits.iter().filter_map(|(_, arg)| arg.as_ref()));
             }
             Stmt::ProtoDecl { name, .. } => self.reach(name.as_str()),
             Stmt::MethodDecl { custom_traits, .. } | Stmt::Package { custom_traits, .. } => {
-                self.initializers(custom_traits.iter().filter_map(|(_, arg)| arg.as_ref()));
+                self.traits(custom_traits.iter().filter_map(|(_, arg)| arg.as_ref()));
             }
             Stmt::ClassDecl { custom_traits, parent_args, .. } => {
-                self.initializers(custom_traits.iter().filter_map(|(_, arg)| arg.as_ref()));
-                self.initializers(parent_args.iter().flat_map(|(_, args)| args));
+                self.traits(custom_traits.iter().filter_map(|(_, arg)| arg.as_ref()));
+                self.traits(parent_args.iter().flat_map(|(_, args)| args));
             }
             Stmt::VarDecl { expr, constant, custom_traits, .. } => {
                 if constant.is_some() {
                     self.initializers([expr]);
                 }
-                self.initializers(custom_traits.iter().filter_map(|(_, arg)| arg.as_ref()));
+                self.traits(custom_traits.iter().filter_map(|(_, arg)| arg.as_ref()));
             }
             Stmt::HasDecl { is_default, unknown_traits, .. } => {
-                self.initializers(is_default);
-                self.initializers(unknown_traits.iter().filter_map(|(_, _, arg)| arg.as_ref()));
+                self.traits(is_default);
+                self.traits(unknown_traits.iter().filter_map(|(_, _, arg)| arg.as_ref()));
             }
             Stmt::EnumDecl { variants, .. } => {
-                self.initializers(variants.iter().filter_map(|(_, value)| value.as_ref()));
+                self.traits(variants.iter().filter_map(|(_, value)| value.as_ref()));
             }
             Stmt::Use { module, arg, imports, site, .. } => {
                 self.initializers(arg);
                 for name in imports {
                     self.reach(name);
                 }
-                if *site == 0 && !conditional::imports_no_routines(module) {
-                    self.opaque = true;
+                if !conditional::imports_no_routines(module) {
+                    self.loads_modules = true;
+                    self.opaque |= *site == 0;
                 }
             }
             Stmt::Import { .. } | Stmt::Need { .. } => self.opaque = true,
@@ -258,25 +347,35 @@ impl<'ast> Visit<'ast> for Walk {
 }
 
 /// The names a unit declares as something callable other than a routine: a
-/// `&f` variable or parameter, a term.
+/// `&f` variable or parameter, a term, a `my token f`.
 #[derive(Default)]
-struct Callables(HashSet<String>);
+struct Callables {
+    names: HashSet<String>,
+    /// The routines, wherever they are declared.
+    routines: HashSet<String>,
+}
 
 impl<'ast> Visit<'ast> for Callables {
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
         if let Stmt::VarDecl { name, constant, marks, .. } = stmt
             && (constant.is_some() || marks.sigilless_decl)
         {
-            self.0.insert(name.clone());
+            self.names.insert(name.clone());
+        }
+        if let Stmt::TokenDecl { name, .. } | Stmt::RuleDecl { name, .. } = stmt {
+            self.names.insert(bare_name(name.as_str()).to_string());
         }
         walk_stmt(self, stmt);
     }
 
     fn visit_name(&mut self, name: &str, kind: NameKind) {
+        if kind == NameKind::SubDecl {
+            self.routines.insert(bare_name(name).to_string());
+        }
         if matches!(kind, NameKind::VarDecl | NameKind::Param | NameKind::BlockParam)
             && let Some(code) = name.strip_prefix('&')
         {
-            self.0.insert(code.to_string());
+            self.names.insert(code.to_string());
         }
     }
 }

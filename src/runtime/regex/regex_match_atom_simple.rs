@@ -434,6 +434,9 @@ impl Interpreter {
                 let values = self.eval_regex_arg_list(&spec.arg_exprs, &default_caps)?;
                 self.mark_rw_regex_args(spec, pkg, values)
             };
+            let arg_values = self
+                .rule_args_with_defaults(spec, pkg, &arg_values, (chars, pos))
+                .unwrap_or(arg_values);
             // Establish the subrule's `$*`-twigil parameters for the whole
             // resolve-and-match (see `regex_dynparams`); the wrapper restores.
             *dyn_saved = self.install_subrule_dynamic_params(spec, pkg, &arg_values);

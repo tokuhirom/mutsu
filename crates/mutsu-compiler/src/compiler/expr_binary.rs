@@ -815,7 +815,7 @@ impl Compiler {
                     self.compile_expr(left);
                     let tuple = self.compile_mixin_rhs(right, true);
                     let slot = self.local_map.get(&name).copied();
-                    let name_idx = self.code.add_constant(Value::str(name));
+                    let name_idx = self.variable_name_constant(&name);
                     self.code.emit(OpCode::DoesVar {
                         name_idx,
                         slot,

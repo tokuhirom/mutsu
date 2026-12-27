@@ -508,6 +508,23 @@ impl Interpreter {
             return Ok(Some(def));
         }
         crate::vm::vm_stats::record_function_full_resolve(name);
+        // `GLOBAL::X::f(...)` is the global `X`'s, whatever `X` alone means.
+        if let Some(global) = name.strip_prefix("GLOBAL::")
+            && crate::qualified::is_qualified_str(global)
+        {
+            if self.global_key_beside_lexical(name).is_none() {
+                return self.resolve_function_with_types_keyed(global, arg_values, arg_keys, site);
+            }
+            if self.types.qualified_name_hidden_here(global) {
+                return Ok(None);
+            }
+            let only = self.types.routines().functions.get(&Symbol::intern(global)).cloned();
+            if only.is_some() {
+                return Ok(only);
+            }
+            let candidates = self.qualified_multi_candidates(global);
+            return self.choose_best_matching_candidate(global, arg_values, candidates, site);
+        }
         // `X::f(...)` where `X` is a lexical class or package (`my class X {
         // our sub f }`) names the sub registered under the class's mangled storage name
         // (#16653).
@@ -516,7 +533,8 @@ impl Interpreter {
         {
             let found =
                 self.resolve_function_with_types_keyed(mangled.as_str(), arg_values, arg_keys, site);
-            if matches!(found, Ok(Some(_))) {
+            // A lexical `X` without an `f` hides the global one's.
+            if matches!(found, Ok(Some(_))) || self.lexical_key_over_global(name).is_some() {
                 return found;
             }
         }
