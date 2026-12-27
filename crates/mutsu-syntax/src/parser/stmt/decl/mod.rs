@@ -24,7 +24,7 @@ mod my_decl_helpers;
 mod pragma_args;
 mod refused_variable;
 mod shape_suffix;
-pub(in crate::parser) use refused_variable::refusal;
+pub(in crate::parser) use refused_variable::{refusal, refuse_native_hash};
 mod signature_literal;
 mod type_arg_decl;
 mod unreadable;

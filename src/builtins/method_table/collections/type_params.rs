@@ -110,6 +110,10 @@ pub(crate) fn type_object_row(
         ValueView::Array(..) => {
             return crate::builtins::method_table::owner_row(crate::sym!("Array"), method, 0);
         }
+        // A `Slip` is a `List`, which composes `Positional`.
+        ValueView::Slip(_) => {
+            return crate::builtins::method_table::owner_row(crate::sym!("Positional"), method, 0);
+        }
         _ => return None,
     };
     let name = name.resolve();

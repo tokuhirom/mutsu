@@ -76,10 +76,13 @@ pub(crate) fn value(target: &Value, _args: &[Value]) -> Option<Result<Value, Run
 pub(crate) fn antipair(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     match target.view() {
         ValueView::Pair(key, value) => Some(Ok(Value::value_pair(
-            value.clone(),
+            value.clone().deitemize_element(),
             Value::str(key.clone()),
         ))),
-        ValueView::ValuePair(key, value) => Some(Ok(Value::value_pair(value.clone(), key.clone()))),
+        ValueView::ValuePair(key, value) => Some(Ok(Value::value_pair(
+            value.clone().deitemize_element(),
+            key.clone(),
+        ))),
         _ => None,
     }
 }

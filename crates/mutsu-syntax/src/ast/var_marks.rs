@@ -355,6 +355,23 @@ pub fn restores_pointy_given_topic(stmt: &super::Stmt) -> bool {
     }
 }
 
+/// Whether `stmt` binds the parameter of a pointy `given`/`with` body to the
+/// topic, which the parser puts ahead of the body's own statements.
+// Cost: O(n), n = statements of the sequence.
+pub fn binds_pointy_topic(stmt: &super::Stmt) -> bool {
+    match stmt {
+        super::sequence!(stmts) => stmts.iter().any(|stmt| match stmt {
+            super::Stmt::VarDecl { expr, .. } => match expr {
+                super::Expr::GivenPointyTopic => true,
+                super::Expr::Itemize(inner) => matches!(**inner, super::Expr::GivenPointyTopic),
+                _ => false,
+            },
+            _ => false,
+        }),
+        _ => false,
+    }
+}
+
 /// The bind group of `stmts` ([`super::Stmt::BindGroup`]), which holds a
 /// declaration marked [`VarMarks::bound`] (built with [`with_bound_mark`]) and
 /// the statements that go with it. The one producer of the variant.

@@ -51,7 +51,9 @@ fn slot_holds_same_row(target: &Value, index: &Value, value: &Value) -> bool {
 }
 
 /// Array/List subscripts coerce each leaf index to Int. Pair has no valid
-/// Int candidate, including when it appears inside a nested slice.
+/// Int candidate, including when it appears inside a nested slice; a `**` has
+/// none there either (`@a[(**, 1)]`), while alone it is a subscript of its own.
+// Cost: O(i), i = indices written, nested ones included.
 pub(super) fn reject_pair_positional_index(index: &Value) -> Result<(), RuntimeError> {
     match index.view() {
         ValueView::Pair(..) | ValueView::ValuePair(..) => Err(RuntimeError::typed_msg(
@@ -63,6 +65,14 @@ pub(super) fn reject_pair_positional_index(index: &Value) -> Result<(), RuntimeE
         )),
         ValueView::Array(items, ..) => {
             for item in items.iter() {
+                if matches!(item.view(), ValueView::HyperWhatever) {
+                    return Err(RuntimeError::typed_msg(
+                        "X::Multi::NoMatch",
+                        "Cannot resolve caller Int(HyperWhatever:D: ); none of these signatures \
+                         matches:\n    (Mu:U \\v:: *%_)"
+                            .to_string(),
+                    ));
+                }
                 reject_pair_positional_index(item)?;
             }
             Ok(())

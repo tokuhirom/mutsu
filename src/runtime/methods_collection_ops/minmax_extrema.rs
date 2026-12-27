@@ -69,7 +69,10 @@ impl Interpreter {
                 (Some(best), Some((by, false))) => {
                     let result =
                         self.call_sub_value(by.clone(), vec![key.clone(), best.clone()])?;
-                    crate::runtime::builtins_collection_minmax::order_to_int(&result).cmp(&0)
+                    match crate::runtime::builtins_collection_minmax::answered_order(&result) {
+                        Some(order) => order,
+                        None => continue,
+                    }
                 }
                 (Some(best), _) => super::sort::dispatched_cmp_ordering(self, &key, best)?,
             };

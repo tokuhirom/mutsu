@@ -473,12 +473,12 @@ impl Interpreter {
                     .or_insert_with(|| v.clone());
             }
         }
-        let capture_variables = self.types.role_capture_variable_bindings(
+        let capture_variables = self.role_parameter_variables(
             base_role_name,
             role.role_id,
             &role_param_names,
             &role_arg_values,
-        );
+        )?;
         for (p, v) in &capture_variables {
             cx.out
                 .class_role_param_bindings

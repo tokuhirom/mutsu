@@ -57,7 +57,7 @@ impl Interpreter {
             && !self.monkey_see_no_eval()
             && crate::runtime::regex_parser::RegexParser::contains_dangerous_regex_code(&text)
         {
-            Some(crate::runtime::regex_parser::RegexParser::make_security_policy_error())
+            Some(self.regex_source_refusal(&text))
         } else {
             None
         };
@@ -100,8 +100,7 @@ impl Interpreter {
             return true;
         }
         crate::runtime::regex_parse::PENDING_REGEX_ERROR.with(|e| {
-            *e.borrow_mut() =
-                Some(crate::runtime::regex_parser::RegexParser::make_security_policy_error());
+            *e.borrow_mut() = Some(self.regex_source_refusal(text));
         });
         false
     }

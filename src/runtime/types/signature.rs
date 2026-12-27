@@ -151,7 +151,7 @@ pub(crate) fn wrap_native_int_for_binding(
         return Err(crate::value::RuntimeError::new(format!(
             "Cannot unbox a type object ({}) to {}.",
             pkg_name.resolve(),
-            base
+            crate::runtime::box_native::native_unbox_target(base).unwrap_or(base)
         )));
     }
     // The common case, machine arithmetic and no allocation.
