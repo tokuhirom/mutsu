@@ -148,7 +148,7 @@ pub(crate) fn positional_binds_container_at<'a>(
         if asked == ArgAsked::Accessor && slurpy_shows_containers(p) {
             return true;
         }
-        if at == positional {
+        if at == positional || p.is_variadic() && !p.name.starts_with('%') {
             return param_takes_container(p, asked == ArgAsked::Slice);
         }
     }
@@ -207,7 +207,7 @@ pub(crate) fn split_positional(positional: usize) -> (usize, ArgAsked) {
 /// `of_slice`, the containers of the argument's elements.
 // Cost: O(t), t = traits.
 pub(crate) fn param_takes_container(p: &crate::ast::ParamDef, of_slice: bool) -> bool {
-    p.binds_caller_container() || p.is_does_target() || (of_slice && p.takes_element_containers())
+    p.binds_caller_container() || p.collects_containers() || p.is_does_target() || (of_slice && p.takes_element_containers())
 }
 
 /// Whether a signature takes a named argument by the caller's container: a

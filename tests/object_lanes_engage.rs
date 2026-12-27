@@ -259,6 +259,21 @@ for ^100 { $k = @a.sort; $k = reverse(@a); $k = @a.max; $k = max(@a) }
 }
 
 #[test]
+fn a_list_routine_goes_from_its_site_to_the_built_in() {
+    let code = r#"
+my @a = 3, 1, 2;
+my $k;
+for ^100 { $k = unique(@a); $k = @a.squish; $k = map({ $_ + 1 }, @a); $k = first({ $_ > 2 }, @a) }
+"#;
+    let calls = outcome(code, "callfunc:terminal");
+    assert!(calls >= 195, "only {calls} of 200 calls took the lane");
+    for name in ["held-cells:unique", "held-cells:squish"] {
+        let calls = outcome(code, name);
+        assert!(calls >= 95, "only {calls} of 100 calls counted as {name}");
+    }
+}
+
+#[test]
 fn a_built_in_routine_on_plain_values_answers_from_the_stack() {
     let code = r#"
 my $n = 0;

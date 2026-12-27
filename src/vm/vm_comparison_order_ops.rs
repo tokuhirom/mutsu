@@ -125,14 +125,31 @@ impl Interpreter {
         else {
             return Ok(None);
         };
-        if crate::runtime::utils::normalize_buf_type_name(&left_class)
-            != crate::runtime::utils::normalize_buf_type_name(&right_class)
-        {
-            return Err(RuntimeError::new(format!(
-                "Type check failed in binding to parameter 'other'; expected {left_class} but got {right_class}"
-            )));
+        // `utf8` and `utf16` are classes of their own, no other names of a
+        // `Blob[uint8]`.
+        let own_name = |class: &str| {
+            if class.starts_with("utf") {
+                class.to_string()
+            } else {
+                crate::runtime::utils::normalize_buf_type_name(class)
+            }
+        };
+        if own_name(&left_class) != own_name(&right_class) {
+            let shown = match crate::builtins::method_table::blob::render(right, true) {
+                Some(Ok(text)) => text.to_string_value(),
+                _ => String::new(),
+            };
+            return Err(
+                crate::runtime::utils::typecheck_binding_parameter_with_hint(
+                    "other",
+                    &left_class,
+                    right,
+                    &crate::runtime::utils::short_repr_of_raku(&shown),
+                    None,
+                ),
+            );
         }
-        Ok(Some(buf_cmp_bytes(left, right)))
+        Ok(Some(Interpreter::buf_order(left, right)))
     }
 
     /// The six string-comparison opcodes: pop the operands and run the shared
@@ -930,6 +947,13 @@ impl Interpreter {
             (Some(_), None) | (None, Some(_)) => return Ok(Value::FALSE),
             (None, None) => {}
         }
+        // `$seq eqv (1, 2)`: the types differ, so neither side is read and the
+        // Seq stays usable, a used-up one included.
+        if let (Some(l), Some(r)) = (iterable_eqv_type(&left), iterable_eqv_type(&right))
+            && l != r
+        {
+            return Ok(Value::FALSE);
+        }
         // Both walks below run user code (a Proxy FETCH, an element's `eqv`)
         // over the operands, so a shared Array/Hash is compared as a snapshot
         // (ADR-0068 §20).
@@ -1053,12 +1077,6 @@ fn decode_utf8_compare_operand(v: Value) -> Value {
         return decoded;
     }
     v
-}
-
-fn buf_cmp_bytes(l: &Value, r: &Value) -> std::cmp::Ordering {
-    let lb = crate::runtime::Interpreter::extract_buf_bytes(l);
-    let rb = crate::runtime::Interpreter::extract_buf_bytes(r);
-    lb.cmp(&rb)
 }
 
 /// Whether an object's reserved attributes make it a `Date` or a `DateTime`.
@@ -1340,6 +1358,28 @@ fn lazy_eqv_type(v: &Value) -> Option<&'static str> {
             Some(if ll.in_list_context() { "List" } else { "Seq" })
         }
         ValueView::Array(_, kind) if kind.is_lazy() => Some("Array"),
+        _ => None,
+    }
+}
+
+/// Which of the core list types `v` is, itemized or not: a `.cache` or `.List`
+/// handle on a Seq is a List. `None` for every other value.
+// Cost: O(1).
+fn iterable_eqv_type(v: &Value) -> Option<&'static str> {
+    use crate::value::SeqView;
+    match v.view() {
+        ValueView::Scalar(inner) => iterable_eqv_type(inner),
+        ValueView::LazyList(ll) => Some(if ll.in_list_context() { "List" } else { "Seq" }),
+        ValueView::Seq(body) => Some(match body.view() {
+            SeqView::List | SeqView::ItemList => "List",
+            SeqView::Seq | SeqView::ItemSeq => "Seq",
+        }),
+        ValueView::Array(_, kind) => Some(if kind.is_real_array() {
+            "Array"
+        } else {
+            "List"
+        }),
+        ValueView::Hash(..) => Some("Hash"),
         _ => None,
     }
 }

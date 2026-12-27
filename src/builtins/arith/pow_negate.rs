@@ -375,6 +375,8 @@ pub(crate) fn arith_negate(val: Value) -> Result<Value, RuntimeError> {
         ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..) => {
             arith_negate(crate::runtime::coerce_to_numeric(val))
         }
+        // `-("1".."3")`: a Range counts its elements.
+        _ if val.is_range() => arith_negate(crate::runtime::coerce_to_numeric(val)),
         // An allomorph (`<1.5>`) or a number with a role negates the number.
         ValueView::Mixin(inner, _) if crate::value::types::is_built_in_number(inner) => {
             arith_negate(inner.as_ref().clone())

@@ -116,6 +116,10 @@ pub fn finalize_paren_list(items: Vec<Expr>) -> Expr {
 /// for the sequence operator (`...`). Returns an ordinary comma list untouched
 /// (no top-level meta-op/minmax), so the caller keeps its per-argument handling.
 pub fn lift_list_infix_in_arg_list(items: Vec<Expr>) -> Vec<Expr> {
+    let items = match crate::parser::lift_declared_infixes(items, finalize_paren_list) {
+        Ok(loose) => return vec![loose],
+        Err(items) => items,
+    };
     let items = unprime_list_items(items);
     let has_metaop = items.iter().any(is_list_infix_node);
     if !has_metaop && lift_minmax_in_paren_list(&items).is_none() {

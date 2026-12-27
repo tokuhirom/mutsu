@@ -131,7 +131,7 @@ impl Interpreter {
         )
     }
 
-    pub(super) fn call_compiled_function_positional_light(
+    pub(crate) fn call_compiled_function_positional_light(
         &mut self,
         cf: &CompiledFunction,
         args: &[Value],

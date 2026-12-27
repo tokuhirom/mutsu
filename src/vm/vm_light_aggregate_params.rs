@@ -264,7 +264,14 @@ fn aggregate_args_admitted_masked(cf: &CompiledFunction, args: &[Value]) -> bool
             return Interpreter::positional_light_argc(args) >= i
                 && light_slurpy_args_admitted(&cf.param_defs[i], &args[i..]);
         }
-        let Some(arg) = args.get(i) else {
+        let arg = args
+            .get(i)
+            .filter(|arg| !Interpreter::is_callsite_line_marker(arg));
+        let Some(arg) = arg else {
+            // The prologue evaluates the default of an omitted `@x = ...`.
+            if cf.param_defs[i].default.is_some() {
+                continue;
+            }
             return false;
         };
         let sigil = if cf.param_defs[i].name.starts_with('@') {
@@ -384,7 +391,12 @@ fn named_aggregate_args_walk(
             continue;
         }
         let sigil = if pd.name.starts_with('@') { '@' } else { '%' };
-        if !arg.is_some_and(|(_, arg)| light_aggregate_arg_admitted(sigil, arg)) {
+        let admitted = match arg {
+            Some((_, arg)) => light_aggregate_arg_admitted(sigil, arg),
+            // An omitted `@x = ...` binds no argument.
+            None => pd.default.is_some(),
+        };
+        if !admitted {
             return false;
         }
     }

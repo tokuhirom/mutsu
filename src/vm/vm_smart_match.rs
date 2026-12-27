@@ -406,9 +406,7 @@ pub(crate) fn pure_smart_match(left: &Value, right: &Value) -> Option<bool> {
         ) if crate::runtime::utils::is_buf_or_blob_class(cn_a.as_str())
             && crate::runtime::utils::is_buf_or_blob_class(cn_b.as_str()) =>
         {
-            let lb = Interpreter::extract_buf_bytes(left);
-            let rb = Interpreter::extract_buf_bytes(right);
-            Some(lb == rb)
+            Some(Interpreter::buf_order(left, right).is_eq())
         }
 
         // Instance ~~ Instance: value types use eqv, others use identity

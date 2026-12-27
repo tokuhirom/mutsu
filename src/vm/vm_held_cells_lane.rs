@@ -1,4 +1,5 @@
-//! `.sort` and `.reverse` over the element containers of an Array.
+//! `.sort`, `.reverse`, `.unique`, `.squish` and `.repeated` over the element
+//! containers of an Array.
 //!
 //! `$k = @a.sort` keeps the items, so the compiler has the method run on the
 //! containers of the elements (`OpCode::HeldCells`): a lazy `Seq` of them, which
@@ -32,7 +33,7 @@ impl Interpreter {
             return None;
         };
         let name = code.const_sym(name_idx);
-        if !crate::sym_in!(name, "sort" | "reverse") || !self.stack.last()?.is_seq_value() {
+        if !reads_held_cells(name) || !self.stack.last()?.is_seq_value() {
             return None;
         }
         let target = self.stack.pop()?;
@@ -50,7 +51,7 @@ impl Interpreter {
         }
     }
 
-    /// `name` (`sort` or `reverse`) of `target`, when that is the unread `Seq`
+    /// `name` (see [`reads_held_cells`]) of `target`, when that is the unread `Seq`
     /// of an Array's element containers and the caller holds the only handle.
     // Cost: O(1) to decline a value of another kind; else O(n) for `reverse`,
     // O(n log n) comparisons for `sort`, n = elements.
@@ -74,15 +75,67 @@ impl Interpreter {
         {
             return None;
         }
-        if name == crate::sym!("sort") && !holds_plain_scalars(&array) {
+        if name != crate::sym!("reverse") && !holds_plain_scalars(&array) {
             return None;
         }
-        let answer = self
-            .try_element_container_producer(&array, name.as_str(), &[])
-            .transpose()?;
+        let answer = if crate::sym_in!(name, "sort" | "reverse") {
+            self.try_element_container_producer(&array, name.as_str(), &[])
+                .transpose()?
+        } else {
+            self.distinct_cells(&array, name)?
+        };
         crate::vm::vm_stats::record_dispatch_entry_outcome("held-cells", name.as_str());
         Some(answer)
     }
+
+    /// Whether the built-in `method` runs on the Array or List `target`: no role
+    /// or class adds to it, and no user code replaces or wraps the method.
+    // Cost: O(1) expected (memoized probes).
+    pub(crate) fn is_plain_array_for(&mut self, target: &Value, method: &str) -> bool {
+        let composed = match target.view() {
+            ValueView::Array(node, _) => node.composition.is_composed(),
+            _ => return false,
+        };
+        !composed
+            && !crate::builtins::method_table::native_array_result::is_native_array(target)
+            && !crate::runtime::utils::is_shaped_array(target)
+            && !self.types.wrap_chains_may_reach(target)
+            && !self.native_lever_a_user_override_sym(target, crate::symbol::Symbol::intern(method))
+    }
+
+    /// [`Self::is_plain_array_for`] a list of plain scalars.
+    // Cost: O(n), n = elements.
+    pub(crate) fn is_plain_list_for(&mut self, target: &Value, method: &str) -> bool {
+        self.is_plain_array_for(target, method) && holds_plain_scalars(target)
+    }
+
+    /// `unique`, `squish` or `repeated` over the element containers of `array`,
+    /// whose elements are plain values.
+    // Cost: O(n) average, n = elements.
+    fn distinct_cells(
+        &mut self,
+        array: &Value,
+        name: Symbol,
+    ) -> Option<Result<Value, RuntimeError>> {
+        let cells = {
+            // Promoting the slots must exclude another thread's change of them.
+            let _structure =
+                crate::value::container_lock::ContainerStructGuard::acquire_for(None, array);
+            Self::array_element_cells(array)?
+        };
+        let cells = Value::array(cells);
+        Some(match name.as_str() {
+            "unique" => self.dispatch_unique(cells, &[]),
+            "squish" => self.dispatch_squish(cells, &[]),
+            _ => self.dispatch_repeated(cells, &[]),
+        })
+    }
+}
+
+/// The methods answered from the Array behind a `Seq` of its containers.
+// Cost: O(1).
+pub(super) fn reads_held_cells(name: Symbol) -> bool {
+    crate::sym_in!(name, "sort" | "reverse" | "unique" | "squish" | "repeated")
 }
 
 /// Whether every element of the Array `array` is a plain value, whose order

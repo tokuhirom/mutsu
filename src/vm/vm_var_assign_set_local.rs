@@ -2445,7 +2445,10 @@ impl Interpreter {
                 .is_some()
                 || matches!(
                     assigned.view(),
-                    ValueView::Array(_, crate::value::ArrayKind::Shaped)
+                    ValueView::Array(
+                        _,
+                        crate::value::ArrayKind::Shaped | crate::value::ArrayKind::ItemShaped
+                    )
                 )
                 || crate::value::shaped_array::jagged_array_shape(&assigned).is_some();
             // Read the LHS's current value THROUGH a shared `ContainerRef` cell:

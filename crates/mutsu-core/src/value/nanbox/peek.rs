@@ -88,6 +88,7 @@ const ARRAY_VIEW_KINDS: u128 = kind_mask(&[
     Kind::ArrayItemList,
     Kind::ArrayItemArray,
     Kind::ArrayShaped,
+    Kind::ArrayItemShaped,
     Kind::ArrayLazy,
     Kind::VmArray,
     Kind::VmIterBuf,
@@ -515,6 +516,7 @@ impl NanBox {
             | Kind::ArrayItemList
             | Kind::ArrayItemArray
             | Kind::ArrayShaped
+            | Kind::ArrayItemShaped
             | Kind::ArrayLazy
             | Kind::VmArray
             | Kind::VmIterBuf => Some(unsafe { peek_gc::<ArrayData>(bits) }.live_slice_raw()),
@@ -1405,6 +1407,7 @@ impl NanBox {
                     | Kind::ArrayItemList
                     | Kind::ArrayItemArray
                     | Kind::ArrayShaped
+                    | Kind::ArrayItemShaped
                     | Kind::ArrayLazy
                     | Kind::VmArray
                     | Kind::VmIterBuf
@@ -1514,6 +1517,7 @@ impl NanBox {
                 | Kind::ArrayItemList
                 | Kind::ArrayItemArray
                 | Kind::ArrayShaped
+                | Kind::ArrayItemShaped
                 | Kind::ArrayLazy
                 | Kind::VmArray
                 | Kind::VmIterBuf => VARIANT_ARRAY,
@@ -1776,6 +1780,7 @@ unsafe fn view_kind<'a>(kind: Kind, bits: u64) -> ValueView<'a> {
                 ValueView::Array(data, kind)
             }
             Kind::ArrayShaped => ValueView::Array(gc_guard(bits), ArrayKind::Shaped),
+            Kind::ArrayItemShaped => ValueView::Array(gc_guard(bits), ArrayKind::ItemShaped),
             // A handle packed while the array's lazy tail lived still says
             // `Lazy`; once the tail is exhausted the array is eager and views
             // as a plain `Array` (ADR-19760).

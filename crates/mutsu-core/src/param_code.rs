@@ -36,8 +36,7 @@ impl DefaultRun {
     // Cost: O(n + t), n = the chunk's ops and free variables, t = traits.
     pub fn of(chunk: &crate::opcode::CompiledDeclExpr, pd: &crate::ast::ParamDef) -> Self {
         // An `is rw` or `is raw` parameter keeps the container a default gives.
-        if pd.name.starts_with(['@', '%'])
-            || pd.traits.iter().any(|t| t == "raw" || t == "rw")
+        if pd.traits.iter().any(|t| t == "raw" || t == "rw")
             || !chunk.opens_no_scope()
             || may_read_binding_of(&chunk.code, pd)
         {

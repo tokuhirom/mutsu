@@ -371,7 +371,7 @@ impl Interpreter {
             return match value.view() {
                 ValueView::Array(items, kind)
                     if sigil == '@'
-                        && kind != crate::value::ArrayKind::Shaped
+                        && !kind.is_shaped()
                         && crate::runtime::native_types::is_native_int_type(elem_type) =>
                 {
                     let stored = self.coerced_elements(elem_type, items.to_vec())?;
@@ -400,7 +400,7 @@ impl Interpreter {
             Err(interp.type_check_element_failure(&display, elem_type, item))
         };
         match value.view() {
-            ValueView::Array(items, kind) if kind != crate::value::ArrayKind::Shaped => {
+            ValueView::Array(items, kind) if !kind.is_shaped() => {
                 let converted = items
                     .iter()
                     .map(|item| convert(self, item))
@@ -483,7 +483,10 @@ fn is_shaped(value: &Value) -> bool {
     value.with_deref(|value| {
         matches!(
             value.view(),
-            ValueView::Array(_, crate::value::ArrayKind::Shaped)
+            ValueView::Array(
+                _,
+                crate::value::ArrayKind::Shaped | crate::value::ArrayKind::ItemShaped
+            )
         )
     })
 }

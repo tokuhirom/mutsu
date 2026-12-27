@@ -316,7 +316,7 @@ mod vm_closure_light_routine;
 mod vm_closure_light_spread;
 mod vm_closure_light_upvalues;
 mod vm_closure_topic_twin;
-mod vm_coerce_concat_ops;
+pub(crate) mod vm_coerce_concat_ops;
 mod vm_comparison_container_ops;
 mod vm_comparison_ops;
 mod vm_comparison_order_ops;

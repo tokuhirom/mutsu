@@ -216,7 +216,11 @@ fn gist_array_wrap(inner: &str, kind: ArrayKind) -> String {
 // Cost: O(1).
 fn gist_array_brackets(kind: ArrayKind) -> (&'static str, &'static str) {
     match kind {
-        ArrayKind::Array | ArrayKind::Shaped | ArrayKind::Lazy | ArrayKind::ItemArray => ("[", "]"),
+        ArrayKind::Array
+        | ArrayKind::Shaped
+        | ArrayKind::ItemShaped
+        | ArrayKind::Lazy
+        | ArrayKind::ItemArray => ("[", "]"),
         ArrayKind::List | ArrayKind::ItemList => ("(", ")"),
     }
 }

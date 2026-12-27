@@ -144,7 +144,7 @@ impl Interpreter {
                 let Some(callee) = self.rw_arg_callee_stack_value(stack_offset) else {
                     return false;
                 };
-                code_value_binds_container_at(&callee, positional)
+                self.code_value_takes_container_at(&callee, positional)
             }
             RwArgCallee::CodeVar {
                 name_idx,
@@ -155,7 +155,7 @@ impl Interpreter {
                 if let Some(callee) =
                     self.rw_arg_code_var_binding(code, *name_idx, *upvalue, *local_slot)
                 {
-                    return code_value_binds_container_at(&callee, positional);
+                    return self.code_value_takes_container_at(&callee, positional);
                 }
                 let name = crate::vm::vm_value_helpers::const_str(code, *name_idx).to_string();
                 let callee = self.resolve_rw_arg_code_var(code, &name);
@@ -166,12 +166,13 @@ impl Interpreter {
                 // by-name registry question `MarkRwArgRefContext` asks.
                 match callee {
                     Some(callee)
-                        if matches!(
-                            callee.view(),
-                            ValueView::Sub(_) | ValueView::Routine { .. }
-                        ) =>
+                        if runs_method_object(&callee)
+                            || matches!(
+                                callee.view(),
+                                ValueView::Sub(_) | ValueView::Routine { .. }
+                            ) =>
                     {
-                        code_value_binds_container_at(&callee, positional)
+                        self.code_value_takes_container_at(&callee, positional)
                     }
                     _ => self.named_routine_binds_container_at(&name, positional),
                 }
@@ -214,13 +215,13 @@ impl Interpreter {
                 let name = name.to_string();
                 match self.resolve_rw_arg_code_var(code, &name) {
                     Some(callee) if matches!(callee.view(), ValueView::Sub(_)) => {
-                        code_value_binds_container_at(&callee, positional)
+                        self.code_value_takes_container_at(&callee, positional)
                     }
                     // The core `pair($key, \value)` keeps the container.
                     _ if name == "pair" => index == 1,
                     // The rows of `zip(@a[0], 5)` hold the element's container.
                     _ if crate::vm::vm_zip_rows::reads_columns(&name) => true,
-                    Some(callee) => code_value_binds_container_at(&callee, positional),
+                    Some(callee) => self.code_value_takes_container_at(&callee, positional),
                     None => false,
                 }
             }
@@ -432,11 +433,7 @@ impl Interpreter {
             {
                 arg_sources.clone()
             }
-            ValueView::Instance { class_name, .. }
-                if crate::sym_in!(class_name, "Method" | "Submethod") =>
-            {
-                arg_sources.take()
-            }
+            _ if runs_method_object(callee) => arg_sources.take(),
             _ => return,
         };
         let Some(sources) = sources else {
@@ -449,7 +446,7 @@ impl Interpreter {
             if arg.is_container_ref()
                 || name.starts_with(['@', '%', '&'])
                 || self.name_is_readonly_binding_for(&name, None)
-                || !(code_value_binds_container_at(callee, i)
+                || !(self.code_value_takes_container_at(callee, i)
                     // A multi method's object: its candidates decide.
                     || i == 0 && self.types.found_method_raw_invocant_name(callee).is_some())
             {
@@ -464,6 +461,114 @@ impl Interpreter {
                 *arg = cell;
             }
         }
+    }
+
+    /// [`Self::pass_containers_to_method_value`] for a call `&m($n)`, whose
+    /// argument sources are shared with the call site: only a method object
+    /// takes them over.
+    // Cost: as `pass_containers_to_method_value`.
+    pub(super) fn pass_containers_to_method_object(
+        &mut self,
+        code: &CompiledCode,
+        callee: &Value,
+        args: &mut [Value],
+        arg_sources: &mut Option<std::sync::Arc<crate::opcode::ArgSourceNames>>,
+    ) {
+        if arg_sources.is_some() && runs_method_object(callee) {
+            let mut names = arg_sources.take().map(|sources| (**sources).clone());
+            self.pass_containers_to_method_value(code, callee, args, &mut names);
+        }
+    }
+
+    /// [`code_value_binds_container_at`], also for a routine primed by
+    /// `.assuming`, whose primers take the first places of the signature it
+    /// calls, and for the object of a multi method, whose candidates decide.
+    // Cost: as `code_value_binds_container_at`, plus O(p), p = primers; for a
+    // name to dispatch by, O(c * p), c = its candidates.
+    fn code_value_takes_container_at(&mut self, callee: &Value, positional: usize) -> bool {
+        if let ValueView::Sub(data) = callee.view()
+            && !(data.assumed_positional.is_empty() && data.assumed_named.is_empty())
+        {
+            let positional = crate::runtime::assumed_args::place_after_primers(
+                &data.assumed_positional,
+                positional,
+            );
+            if let Some(object) = primed_method_object(&data) {
+                return self.code_value_takes_container_at(&object, positional);
+            }
+            if let Some(ValueView::Str(name)) = data
+                .env
+                .get_sym(crate::sym!("__mutsu_routine_name"))
+                .map(Value::view)
+            {
+                return self.named_routine_binds_container_at(&name, positional);
+            }
+            return sub_binds_container_at(&data, positional);
+        }
+        if code_value_binds_container_at(callee, positional) {
+            return true;
+        }
+        let ValueView::Instance { attributes, .. } = callee.view() else {
+            return false;
+        };
+        let attributes = attributes.as_map();
+        let name_of = |key| match attributes.get(key).map(Value::view) {
+            Some(ValueView::Str(name)) => Some(Symbol::intern(&name)),
+            _ => None,
+        };
+        if !matches!(
+            attributes
+                .get(crate::sym!("is_dispatcher"))
+                .map(Value::view),
+            Some(ValueView::Bool(true))
+        ) {
+            return false;
+        }
+        let (Some(owner), Some(method)) = (
+            name_of(crate::sym!("__mutsu_lookup_class")),
+            name_of(crate::sym!("__mutsu_lookup_method")),
+        ) else {
+            return false;
+        };
+        drop(attributes);
+        // The invocant is argument 0 of the object's own call.
+        let (index, _) = crate::runtime::rw_arg_container::split_positional(positional);
+        index != 0
+            && self.method_binds_container_at(
+                &Value::package(owner),
+                method,
+                if index >= crate::opcode::RWARG_NAMED as usize {
+                    positional
+                } else {
+                    positional - 1
+                },
+            )
+    }
+}
+
+/// The method object that a routine primed by `.assuming` calls.
+// Cost: O(1).
+fn primed_method_object(data: &crate::value::SubData) -> Option<Value> {
+    if data.assumed_positional.is_empty() && data.assumed_named.is_empty() {
+        return None;
+    }
+    data.env
+        .get_sym(crate::symbol::wk::assuming_callee_marker())
+        .cloned()
+}
+
+/// Whether calling `callee` runs a method object, which takes its invocant as
+/// argument 0.
+// Cost: O(1).
+fn runs_method_object(callee: &Value) -> bool {
+    match callee.view() {
+        ValueView::Instance { class_name, .. } => {
+            crate::sym_in!(class_name, "Method" | "Submethod")
+        }
+        ValueView::Sub(data) => {
+            primed_method_object(&data).is_some_and(|object| runs_method_object(&object))
+        }
+        _ => false,
     }
 }
 

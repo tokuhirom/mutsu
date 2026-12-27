@@ -410,7 +410,7 @@ impl Interpreter {
             idx
         };
         // A multi-dimensional shaped array iterates its leaves (#14248).
-        if kind == crate::value::ArrayKind::Shaped
+        if kind.is_shaped()
             && let Some(updated) = crate::vm::vm_loop_writeback_shaped::shaped_leaf_writeback(
                 raw_source.as_ref(),
                 actual_idx,
