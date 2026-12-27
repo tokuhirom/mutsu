@@ -121,7 +121,11 @@ fn search_warning(
     method: &str,
     result: Result<Value, RuntimeError>,
 ) -> Result<Value, RuntimeError> {
-    let message = match target.dispatch_shape() {
+    let shape = match target.view() {
+        ValueView::Array(_, kind) if kind.is_shaped() => Some(crate::value::DispatchShape::Array),
+        _ => target.dispatch_shape(),
+    };
+    let message = match shape {
         Some(crate::value::DispatchShape::List) => {
             let advice = match method {
                 "contains" => "did you mean '$item (elem) @list'?",

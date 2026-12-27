@@ -2,11 +2,28 @@ use crate::ast::ParamDef;
 use crate::parser::helpers::{ws, ws1};
 use crate::parser::parse_result::{PError, PResult, parse_char};
 
+/// Refuse a `%` parameter with a native value type (`int %h`), read from
+/// `input` up to `rest`.
+// Cost: O(n), n = length of the parameter's text.
+pub(in crate::parser) fn refuse_native_hash_param(
+    input: &str,
+    rest: &str,
+    p: &ParamDef,
+) -> Result<(), PError> {
+    if p.slurpy || p.double_slurpy || !p.name.starts_with('%') {
+        return Ok(());
+    }
+    let text = &input[..input.len() - rest.len()];
+    let at = target_offset(text, p).map_or(0, |(at, _)| at);
+    crate::parser::stmt::decl::refuse_native_hash(&input[at..], p.type_constraint.as_deref())
+}
+
 pub fn parse_single_param(input: &str) -> PResult<'_, ParamDef> {
     let anon_states_before = crate::parser::stmt::simple::current_scope_anon_state_count();
     let (mut rest, mut p) = parse_single_param_inner(input)?;
     reject_shape_in_parens(input, rest, &p)?;
     refuse_non_scalar_rw(input, &p)?;
+    refuse_native_hash_param(input, rest, &p)?;
     crate::parser::stmt::decl::warn_repeated_traits(p.traits.iter().map(String::as_str), input);
     super::helpers::forget_anonymous_param_state(anon_states_before, &p);
     // A capture parameter (`|`, `|c`) takes no default, but rakudo parses one

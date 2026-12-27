@@ -1393,7 +1393,26 @@ pub enum PhaserKind {
     Close,
 }
 
+/// The phasers of `body` that its block keeps in its phaser table, as
+/// written; `None` when it has none.
+// Cost: O(s), s = the top-level statements, plus the clone of the phasers.
+pub fn block_phaser_stmts(body: &[Stmt]) -> Option<std::sync::Arc<Vec<Stmt>>> {
+    let kept: Vec<Stmt> = body
+        .iter()
+        .filter(|stmt| matches!(stmt, Stmt::Phaser { kind, .. } if kind.is_kept_by_block()))
+        .cloned()
+        .collect();
+    (!kept.is_empty()).then(|| std::sync::Arc::new(kept))
+}
+
 impl PhaserKind {
+    /// Whether a block keeps a phaser of this kind in its phaser table: the
+    /// compile-time ones (`BEGIN`, `CHECK`, `INIT`, `END`) are not.
+    // Cost: O(1).
+    pub fn is_kept_by_block(&self) -> bool {
+        !matches!(self, Self::Begin | Self::Check | Self::Init | Self::End)
+    }
+
     /// Whether a placeholder in a phaser of this kind written over a bare
     /// statement (`LEAVE say $^a`) is a parameter of the block around it. A
     /// phaser's own block takes none, and a `FIRST` or `QUIT` refuses it in
@@ -3241,9 +3260,14 @@ pub enum Stmt {
     /// `body_handles`: the loop body has a `CATCH` or a `CONTROL` of its own.
     /// An iteration it ends is over like any other, so `next_ph` runs, after
     /// `exit_ph`.
+    ///
+    /// `leave_first`: a `next` runs `exit_ph` before `next_ph`, as rakudo does
+    /// in a `while`, `until`, `repeat` or C-style `loop` whose body has no
+    /// `UNDO` and whose values nobody collects. A `for` runs `next_ph` first.
     LoopExitGuard {
         label: Option<String>,
         body_handles: bool,
+        leave_first: bool,
         next_ph: Vec<Stmt>,
         exit_ph: Vec<Stmt>,
     },

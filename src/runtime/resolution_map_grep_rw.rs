@@ -194,6 +194,7 @@ impl Interpreter {
                     // below does; `next VALUE` / `last VALUE` contribute the value.
                     let value = match called {
                         Ok(value) => value,
+                        Err(e) if e.is_own_redo() => continue,
                         Err(e) if e.is_own_next() => {
                             if let Some(val) = e.return_value {
                                 super::resolution_map_grep::push_map_value(&mut out.produced, val);
@@ -607,9 +608,13 @@ impl Interpreter {
                         result,
                         |vm| writeback(&mut src.buf, vm),
                     )?;
-                    if matches!(flow, super::map_lean_item_loop::MapItemFlow::Last) {
-                        by_last = true;
-                        break;
+                    match flow {
+                        super::map_lean_item_loop::MapItemFlow::Continue => {}
+                        super::map_lean_item_loop::MapItemFlow::Redo => continue,
+                        super::map_lean_item_loop::MapItemFlow::Last => {
+                            by_last = true;
+                            break;
+                        }
                     }
                     drop(_readonly_guard);
                     if has_next_phaser {

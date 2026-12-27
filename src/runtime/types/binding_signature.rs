@@ -2951,6 +2951,20 @@ impl Interpreter {
                             skip_constraint_recheck,
                             false,
                         )?;
+                        // A native parameter unboxes its argument, whose type
+                        // object it cannot hold.
+                        if !pd.name.starts_with(['@', '%', '&'])
+                            && let Some(constraint) = &pd.type_constraint
+                        {
+                            if let Some(refused) = self
+                                .types
+                                .native_store_unbox_refusal(constraint, &bound_value)
+                            {
+                                return Err(refused);
+                            }
+                            bound_value =
+                                wrap_native_int_for_binding(self, constraint, bound_value)?;
+                        }
                         // An untyped `:@x` is implicitly `Positional`, as its
                         // positional counterpart is: `f(:x(Mu))` and `f(:x(5))`
                         // fail to bind instead of leaving `@x` a scalar.

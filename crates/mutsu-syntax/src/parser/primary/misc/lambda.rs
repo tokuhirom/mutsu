@@ -427,7 +427,9 @@ fn arrow_lambda_written(input: &str) -> PResult<'_, Expr> {
             // without one nothing says it binds the argument's container, so
             // `t = 5` died with "Cannot modify an immutable Int" where a
             // `sub (\t)` writes through (#14210).
-            && !first.sigilless;
+            && !first.sigilless
+            // Nor has it a slot for a declarator comment (`.WHY`).
+            && !crate::parser::decl_doc::active();
         if simple_single {
             // Strip sigil prefix for Lambda (it handles sigils internally)
             let lambda_name = first
@@ -729,13 +731,14 @@ pub fn parse_block_body(input: &str) -> PResult<'_, Vec<crate::ast::Stmt>> {
     parse_block_body_with_line_tracking(input, true)
 }
 
-/// Parse a block body with a source-line marker for each contained statement.
-///
-/// Most expression blocks inherit their enclosing statement's source line, but
-/// `try` captures exceptions raised by its body and must preserve the precise
-/// raise site in the resulting backtrace.
-pub fn parse_tracked_block_body(input: &str) -> PResult<'_, Vec<crate::ast::Stmt>> {
-    parse_block_body_with_line_tracking(input, true)
+/// [`parse_block_body`] for the block of a statement prefix, a phaser or a call
+/// (`do { }`, `BEGIN { }`, `f { }`): no node keeps it as a block term, so it is
+/// recorded here as what a `#|` or `#=` documents.
+// Cost: O(n), n = length of the block.
+pub fn parse_prefix_block(input: &str) -> PResult<'_, Vec<crate::ast::Stmt>> {
+    let (rest, body) = parse_block_body(input)?;
+    crate::parser::decl_doc::attach_block(input, rest);
+    Ok((rest, body))
 }
 
 /// Whether any parameter -- including one nested in a destructuring sub-signature --

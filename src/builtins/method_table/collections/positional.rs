@@ -235,6 +235,14 @@ pub(crate) fn at_pos_index(arg: &Value) -> Result<usize, Option<Result<Value, Ru
     }
 }
 
+/// The position `ASSIGN-POS` stores at for `index`: a `Str` or a `Rat` is read
+/// as its `Int`, as `AT-POS` reads it. `None` for a negative one and for a
+/// value that is no index.
+// Cost: O(d), d = chars of a `Str`; else O(1).
+pub(crate) fn assigned_position(index: &Value) -> Option<usize> {
+    crate::runtime::methods::pos_index(index).or_else(|| at_pos_index(index.descalarize()).ok())
+}
+
 /// Element `idx` of a Range or of a list, or `None` for any other receiver.
 // Cost: O(1) for a list or an unbounded range; O(e) for another range
 // (materialized), e = elements.
@@ -273,6 +281,15 @@ pub(crate) fn at_pos(target: &Value, args: &[Value]) -> Option<Result<Value, Run
         args,
     ) {
         return Some(refused);
+    }
+    // `<42>`: a value with something mixed in is a list of one, as it is without.
+    if let ValueView::Mixin(inner, _) = target.view()
+        && matches!(
+            inner.view(),
+            ValueView::Int(_) | ValueView::Num(_) | ValueView::Rat(..) | ValueView::Str(_)
+        )
+    {
+        return super::any_subscript::at_pos(target, args);
     }
     match at_pos_index(&args[0]) {
         Ok(idx) => at_pos_of(target, idx),

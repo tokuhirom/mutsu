@@ -397,8 +397,13 @@ impl Compiler {
         // `collect` is exactly "this caller wants the body's trailing value", which is
         // what decides whether the phaser lowering must preserve it across appended
         // NEXT/LEAVE bodies.
-        let (pre_stmts, loop_body, post_stmts) =
-            self.expand_loop_phasers(body, label.as_deref(), collect, last_params, owns_topic);
+        let (pre_stmts, loop_body, post_stmts) = self.expand_loop_phasers(
+            body,
+            label.as_deref(),
+            collect,
+            last_params,
+            super::helpers_phasers::PhasedLoop::For { owns_topic },
+        );
         for s in &pre_stmts {
             self.compile_stmt_of_sunk_block(s);
         }
@@ -1209,7 +1214,9 @@ impl Compiler {
         // eigenstates).
         let autothread_junctions = match param_def.as_ref() {
             Some(def) => match def.type_constraint.as_deref() {
-                None | Some("Mu") | Some("Junction") => false,
+                // `@r` and `%r` ask for a role that no Junction does.
+                None => !def.slurpy && def.name.starts_with(['@', '%']),
+                Some("Mu") | Some("Junction") => false,
                 Some(_) => true,
             },
             // No param_def means default (Mu) — no autothreading.

@@ -23,7 +23,9 @@ impl FirstMatcher for VmFirstMatcher<'_> {
             let call_item = pair_as_positional(item);
             Ok(self
                 .0
-                .vm_call_on_value(pattern.clone(), vec![call_item], None)?
+                .call_until_no_redo(|vm| {
+                    vm.vm_call_on_value(pattern.clone(), vec![call_item.clone()], None)
+                })?
                 .truthy())
         } else {
             self.0.try_match_element(item, pattern)
