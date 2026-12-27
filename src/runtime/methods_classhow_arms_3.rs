@@ -223,23 +223,19 @@ impl Interpreter {
                     Value::parametric_role(Symbol::intern(base), type_args)
                 });
             }
-            // `Hash.^parameterize(of, keyof, default)`: the default is no part
-            // of the type, and neither is the key type of a plain Hash.
-            let mut written = args[1..].iter().collect::<Vec<_>>();
+            let mut written = args[1..]
+                .iter()
+                .filter(|a| !matches!(a.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
+                .cloned()
+                .collect::<Vec<_>>();
             if base == "Hash" {
-                written.truncate(2);
-                if written.get(1).is_some_and(|key| {
-                    matches!(key.view(), ValueView::Package(name) if matches!(
-                        crate::type_smiley::split_coercion(name.as_str()),
-                        Some(("Str", "" | "Any"))
-                    ))
-                }) {
-                    written.truncate(1);
+                written = crate::runtime::hash_type_arguments::canonical_hash_arguments(written)?;
+                if written.is_empty() {
+                    return Ok(Value::package(crate::sym!("Hash")));
                 }
             }
             let param_args = written
-                .into_iter()
-                .filter(|a| !matches!(a.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
+                .iter()
                 .map(|v| match v.view() {
                     ValueView::Package(name) => name.resolve(),
                     _ => {

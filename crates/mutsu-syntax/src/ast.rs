@@ -4326,6 +4326,7 @@ pub mod dotty_assign;
 pub(crate) mod element_writes;
 pub mod first_tail;
 pub mod flip_flop;
+pub mod hash_type_arguments;
 pub mod immediate_call;
 pub mod inline_subset_term;
 pub mod keyed_hash;

@@ -1,4 +1,5 @@
 use super::*;
+use crate::ast::hash_type_arguments::HashTypeArguments;
 
 impl Interpreter {
     /// Autovivify a typed array element when a mutating array method (push/append/
@@ -835,7 +836,18 @@ fn same_declared_type(
 ) -> bool {
     match (existing, new) {
         (a, b) if a == b => true,
-        (None, Some(spelled)) | (Some(spelled), None) => key_type.is_some_and(|k| {
+        // The default type a hash was made with stays its own under a
+        // constraint that names none.
+        (Some(spelled), new) => HashTypeArguments::of_type(spelled).is_some_and(|args| {
+            let names_none = new.is_none_or(|new| {
+                HashTypeArguments::of_type(new).is_some_and(|new| new.default.is_none())
+            });
+            names_none
+                && (args.default.is_some() || (new.is_none() && key_type.is_some()))
+                && args.value == value_type.unwrap_or("Any")
+                && args.key == key_type
+        }),
+        (None, Some(spelled)) => key_type.is_some_and(|k| {
             spelled.strip_prefix("Hash[").and_then(|r| r.strip_suffix(']'))
                 == Some(&format!("{},{k}", value_type.unwrap_or("Any")))
         }),
