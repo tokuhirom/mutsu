@@ -551,6 +551,9 @@ fn parse_require_expr<'a>(input: &'a str, rest: &'a str) -> PResult<'a, Expr> {
 }
 
 pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
+    if let Some(rest) = input.strip_prefix("self") {
+        crate::parser::primary::container::refuse_adverb_of_term("self", rest)?;
+    }
     // `parse_raku_ident` deliberately diagnoses a trailing `::` without an
     // identifier.  Recognize the one legal parenthesized continuation first:
     // a bare package-qualified symbolic dereference (`MY::("$x")`).
@@ -2191,6 +2194,12 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
     if rest_unspaced.starts_with('(') {
         let (rest, _) = parse_char(rest_unspaced, '(')?;
         let (rest, _) = ws(rest)?;
+        if (crate::known_types::is_known_type_constraint(&name)
+            || crate::parser::stmt::simple::is_user_declared_type(&name))
+            && let Some(coercion) = super::term_literals::coercion_from_pseudo_class(&name, rest)
+        {
+            return Ok(coercion);
+        }
         // Try invocant colon syntax: foo($obj:) or foo($obj: $a, $b)
         // Parse first arg, then check for ':'
         if let Ok((r_first, first_arg)) = expression(rest) {

@@ -3,6 +3,7 @@ use crate::ast::{Expr, Stmt, spelled::Spelling};
 use crate::parser::expr::expression;
 use crate::parser::helpers::ws;
 use crate::parser::parse_result::{PError, PResult, parse_char, parse_tag};
+use crate::parser::primary::container::refuse_adverb_of_term;
 use crate::parser::primary::current_line_number;
 use crate::parser::primary::misc::parse_block_body;
 use crate::parser::primary::number::is_superscript_digit;
@@ -72,6 +73,7 @@ pub fn class_literal(input: &str) -> PResult<'_, Expr> {
             .next()
             .is_none_or(|c| !c.is_alphanumeric() && c != '_' && c != '-')
     {
+        refuse_adverb_of_term("::?PACKAGE", after)?;
         return Ok((after, pseudo_package("?PACKAGE")));
     }
     if let Some(after) = rest.strip_prefix("?MODULE")
@@ -80,6 +82,7 @@ pub fn class_literal(input: &str) -> PResult<'_, Expr> {
             .next()
             .is_none_or(|c| !c.is_alphanumeric() && c != '_' && c != '-')
     {
+        refuse_adverb_of_term("::?MODULE", after)?;
         return Ok((after, pseudo_package("?MODULE")));
     }
     // Handle ::?CLASS — compile-time class pseudo-package
@@ -89,6 +92,7 @@ pub fn class_literal(input: &str) -> PResult<'_, Expr> {
             .next()
             .is_none_or(|c| !c.is_alphanumeric() && c != '_' && c != '-')
     {
+        refuse_adverb_of_term("::?CLASS", after)?;
         return Ok((after, pseudo_package("?CLASS")));
     }
     // Handle ::?ROLE — compile-time role pseudo-package
@@ -98,6 +102,7 @@ pub fn class_literal(input: &str) -> PResult<'_, Expr> {
             .next()
             .is_none_or(|c| !c.is_alphanumeric() && c != '_' && c != '-')
     {
+        refuse_adverb_of_term("::?ROLE", after)?;
         return Ok((after, pseudo_package("?ROLE")));
     }
     // No other `::?NAME` exists.
@@ -823,6 +828,58 @@ fn pseudo_package(name: &str) -> Expr {
     Expr::spelled(Expr::Var(name.to_string()), || {
         crate::ast::spelled::Spelling::PseudoPackage(format!("::{name}").into())
     })
+}
+
+/// `::?CLASS:D` or `::?ROLE:U` as the only argument of the type `coercer`
+/// (`Int(::?CLASS:D)`), at `input` behind the parenthesis: the coercion type
+/// `Int(C:D)`.
+// Cost: O(1).
+pub(super) fn coercion_from_pseudo_class<'a>(
+    coercer: &str,
+    input: &'a str,
+) -> Option<(&'a str, Expr)> {
+    let (rest, class) = [("::?CLASS:", "?CLASS"), ("::?ROLE:", "?ROLE")]
+        .into_iter()
+        .find_map(|(spelled, name)| Some((input.strip_prefix(spelled)?, name)))?;
+    let definite = rest.starts_with('D');
+    if !definite && !rest.starts_with('U') {
+        return None;
+    }
+    let (rest, _) = ws(&rest[1..]).ok()?;
+    let rest = rest.strip_prefix(')')?;
+    let named = |name: &str, value: Expr| Expr::Binary {
+        left: Box::new(Expr::Literal(Literal::str(name.to_string()))),
+        op: crate::token_kind::TokenKind::FatArrow,
+        right: Box::new(value),
+        form: Default::default(),
+    };
+    let new_type = |metaclass: &str, args: Vec<Expr>| Expr::MethodCall {
+        target: Box::new(Expr::BareWord(metaclass.to_string())),
+        name: Symbol::intern("new_type"),
+        args,
+        modifier: None,
+        quoted: false,
+        sugar: false,
+    };
+    let source = new_type(
+        "Metamodel::DefiniteHOW",
+        vec![
+            named("base_type", pseudo_package(class)),
+            named(
+                "definite",
+                Expr::Literal(if definite {
+                    Literal::TRUE
+                } else {
+                    Literal::FALSE
+                }),
+            ),
+        ],
+    );
+    let coercer = Expr::BareWord(coercer.to_string());
+    Some((
+        rest,
+        new_type("Metamodel::CoercionHOW", vec![coercer, source]),
+    ))
 }
 
 /// `::(A)::(B)...`: the dynamic parts after the first, as one symbolic name

@@ -429,6 +429,7 @@ mod vm_exec_dispatch;
 mod vm_exec_route;
 pub(crate) mod vm_flipflop_ops;
 mod vm_for_loop_alias;
+mod vm_for_loop_autothread;
 mod vm_for_loop_body;
 mod vm_for_loop_dispatch;
 mod vm_for_loop_growth;
