@@ -187,6 +187,8 @@ impl super::Compiler {
     /// `nqp::unless` is an `if` statement whose branches are lowered the same
     /// way (its value is dropped, so only the condition's truth is observed).
     /// Anything else is an expression statement, compiled as before.
+    // ast-walkers: allow -- a lowering: builds statements, recursing over the
+    // branches of a sunk `nqp::if` only
     // Cost: O(n), n = size of the operand.
     fn sunk_body_stmts(&self, e: &Expr, out: &mut Vec<Stmt>) {
         let rebindable = |name: &str| {

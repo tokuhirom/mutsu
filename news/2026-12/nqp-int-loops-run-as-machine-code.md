@@ -13,7 +13,7 @@ still runs in TRIR to its end.
 Nested integer ops such as `nqp::add_i(nqp::bitand_i($i, 1), $n)` are now known to give a native
 integer, so they compile to the typed ops that the kernel understands.
 
-| | before | now | rakudo 2026.12 |
+| | before | now | rakudo 2026.11 |
 |---|---|---|---|
 | counting the odd numbers of 400,000 | 7.5 ms | 0.9 ms | 1.9 ms |
 | timed section of `bench-nqp-hot-paths` | 10.0 ms | 1.4 ms | 3.5 ms |
