@@ -302,9 +302,18 @@ impl Interpreter {
                 lr.leave(spec);
                 Some(Step::Jump(next + 1))
             }
-            SOp::ForStart { l, end, .. } => self
-                .spec_for_start(spec, lr, (l, end, pc), stack, locals)
-                .and_then(|to| Some(Step::Jump(u16::try_from(to).ok()?))),
+            SOp::ForStart { l, end, .. } => {
+                let to = self.spec_for_start(spec, lr, (l, end, pc), stack, locals)?;
+                // From here on a stop continues the frame where it is: the
+                // iterations run by then are not to be run again.
+                if to == pc + 1
+                    && !*effected
+                    && self.commit_spec_stores(run.body, run.receiver, stores)
+                {
+                    *effected = true;
+                }
+                Some(Step::Jump(u16::try_from(to).ok()?))
+            }
             SOp::ForLast(l) => {
                 let next = spec.loops.get(usize::from(l))?.next;
                 lr.leave(spec);
@@ -712,7 +721,7 @@ impl Interpreter {
                 self.spec_own_push(locals.get(usize::from(k))?, keep, stack)?;
             }
             SOp::OwnElemStore(k) => {
-                self.spec_own_elem_store(run, locals.get(usize::from(k))?, stack, stores)?;
+                self.spec_own_elem_store(locals.get(usize::from(k))?, stack)?;
             }
             SOp::MetaSeed(one) => {
                 let v = stack.peek(0)?;

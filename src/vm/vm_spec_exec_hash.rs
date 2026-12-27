@@ -336,7 +336,7 @@ impl Interpreter {
     /// untyped Array `row`, after committing the body's buffered stores. The
     /// caller has asked `spec_element_store_ok`.
     // Cost: O(1) beyond the commit.
-    pub(super) fn spec_store_elem(
+    fn spec_store_elem(
         &mut self,
         run: &SpecRun<'_>,
         row: &Value,

@@ -577,8 +577,7 @@ pub(super) enum SOp {
     MetaSeed(bool),
     /// `@x.push(v)` into the body's own `my @x` `k`; `keep` leaves the Array.
     OwnPush { k: u8, keep: bool },
-    /// `@x[$i] = v` (index, value) into an existing element of the body's own
-    /// `my @x` `k`.
+    /// `@x[$i] = v` (index, value) into the body's own `my @x` `k`.
     OwnElemStore(u8),
     /// `v xx $n` of a plain scalar and an `Int` count: a Seq, or a List when
     /// all its use is to be `stored` into an Array.

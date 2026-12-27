@@ -30,6 +30,24 @@ pub(super) fn make_op(body: &CompiledCode, at: usize, sc: &MakeScope<'_>) -> Opt
         OpCode::MakeHash(n) => (SOp::MakeHash(u16::try_from(*n).ok()?), 1),
         // `$array[$i] = v`: the frame asks a typed CArray's own store before
         // any imported subscript operator.
+        // `$a .. $b` in a unit with imports: the built-in range, unless one of
+        // them is an operator of that name.
+        OpCode::LexImportInfix {
+            chain_idx,
+            name_idx,
+        } if matches!(
+            ops.get(at + 1),
+            Some(OpCode::MakeRange | OpCode::MakeRangeExcl)
+        ) =>
+        {
+            (
+                SOp::NoOpImport {
+                    chain: *chain_idx,
+                    name: *name_idx,
+                },
+                1,
+            )
+        }
         OpCode::LexImportBuiltinOp { .. }
             if let Some((s, w)) = super::vm_spec_carray::carray_op(body, at + 1, sc)
                 && matches!(s, SOp::CArrayStore(_)) =>
