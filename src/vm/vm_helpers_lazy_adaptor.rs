@@ -622,9 +622,16 @@ impl Interpreter {
                     let verdict = if test.is_nil() {
                         Value::NIL
                     } else {
-                        self.call_until_no_redo(|vm| {
+                        let answer = self.call_until_no_redo(|vm| {
                             vm.call_sub_value(test.clone(), vec![elem.clone()])
-                        })?
+                        });
+                        match answer {
+                            // `next` passes over the element; the switch stays.
+                            Err(signal) if signal.is_own_next() => {
+                                return Ok(one(Vec::new(), idx + 1));
+                            }
+                            answer => answer?,
+                        }
                     };
                     // A block ending in a regex literal (`{ /foo/ }`) matches
                     // it against its topic.

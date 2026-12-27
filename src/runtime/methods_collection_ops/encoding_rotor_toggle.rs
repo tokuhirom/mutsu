@@ -83,14 +83,11 @@ impl Interpreter {
             _ => crate::runtime::utils::value_to_list_for_receiver(&target),
         };
 
-        // The stage over the elements, read to its end.
-        let Some(stage) = self.stream_toggle(&Value::array(items), args) else {
-            return Ok(Value::seq(Vec::new()));
-        };
-        let ValueView::LazyList(list) = stage.view() else {
-            return Ok(stage);
-        };
-        Ok(Value::seq(self.force_lazy_list_vm(&list)?))
+        // A stage over the elements: a condition is called when its element is
+        // read.
+        Ok(self
+            .stream_toggle(&Value::array(items), args)
+            .unwrap_or_else(|| Value::seq(Vec::new())))
     }
 }
 
