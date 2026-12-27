@@ -177,6 +177,20 @@ pub fn parse_subsig_tail(input: &str) -> PResult<'_, SubsigTail> {
     ))
 }
 
+/// Refuses a `!`, `?` or trait behind the sub-signature `rest` follows
+/// (`$x ($a) is copy`): a variable's marker and traits come before its parts.
+// Cost: O(n), n = length of the white space.
+pub fn refuse_after_sub_signature(rest: &str) -> Result<(), PError> {
+    let (after, _) = crate::parser::helpers::ws(rest)?;
+    let trait_follows = ["is", "will"]
+        .iter()
+        .any(|word| super::super::keyword(word, after).is_some());
+    if !trait_follows && !after.starts_with(['!', '?']) {
+        return Ok(());
+    }
+    Err(PError::malformed("parameter", rest))
+}
+
 /// A parameter's trait names and the arguments of the traits that take one.
 pub type ParamTraits = (Vec<String>, Vec<(String, crate::ast::Expr)>);
 
