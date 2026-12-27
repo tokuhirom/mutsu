@@ -347,3 +347,21 @@ fn a_report_file_is_private_and_announced_on_stderr() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The program runs on a stack that `std` did not make, so only the report can
+/// say that a fault was that stack running out.
+#[test]
+fn a_stack_overflow_is_named() {
+    let (signal, dir) = run_crashing("overflow", "overflow", &[]);
+    assert_eq!(signal, Some(libc::SIGSEGV));
+
+    let report = read_report(&dir);
+    let fault = field(&report, "fault-addr:");
+    assert!(
+        fault.ends_with("(the program's stack overflowed)"),
+        "{fault}"
+    );
+    assert_eq!(field(&report, "tid:"), field(&report, "pid:"));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

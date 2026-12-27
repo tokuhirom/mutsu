@@ -312,7 +312,11 @@ impl Compiler {
                 | Op::ProtoMethod { chunk, .. }
                 | Op::LeavePhaser { chunk, .. }
                 | Op::Other { chunk, .. } => (chunk, None),
-                Op::Attr { .. } | Op::Method | Op::Does { .. } | Op::TokenRule { .. } => continue,
+                Op::Attr { .. }
+                | Op::Method
+                | Op::Does { .. }
+                | Op::AlsoIs { .. }
+                | Op::TokenRule { .. } => continue,
             };
             for chunk in chunk.iter().chain(hoist_chunk) {
                 self.absorb_outer_captures(&chunk.code);

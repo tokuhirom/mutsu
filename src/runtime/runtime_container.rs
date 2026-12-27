@@ -537,6 +537,11 @@ impl Interpreter {
         {
             return Ok(value);
         }
+        // The rows of a jagged array are no elements of its type.
+        if let Some(shape) = crate::value::shaped_array::jagged_array_shape(&value) {
+            let type_args = Some(vec![elem_type.to_string()]);
+            return self.construct_jagged_array(&shape, Some(value), &type_args);
+        }
         // The attribute's elements are containers: a `Proxy` among them (a
         // `do while` over a NativeCall `CArray` yields them) is FETCHed on the
         // way in, so the element type check sees what it yields.
@@ -819,6 +824,7 @@ fn tag_shaped_rows_value_type(data: &mut crate::value::ArrayData, value_type: &s
 /// Whether two `declared_type`s name the same container type. An object hash
 /// declared `my %h{K}` carries no declared type, while a constraint parsed
 /// from `V{K}` (a `%` parameter bound to it) spells the canonical `Hash[V,K]`:
+/// and `my Int @a` carries none where `Array[Int].new` spells `Array[Int]`:
 /// both describe one type, and re-tagging between them must not copy the
 /// caller's node (the parameter would stop sharing it, ADR-19693).
 // Cost: O(len) of the type names, only when the two spellings differ.
@@ -830,10 +836,20 @@ fn same_declared_type(
 ) -> bool {
     match (existing, new) {
         (a, b) if a == b => true,
-        (None, Some(spelled)) | (Some(spelled), None) => key_type.is_some_and(|k| {
-            spelled.strip_prefix("Hash[").and_then(|r| r.strip_suffix(']'))
-                == Some(&format!("{},{k}", value_type.unwrap_or("Any")))
-        }),
+        (None, Some(spelled)) | (Some(spelled), None) => {
+            let of = |class: &str| {
+                spelled
+                    .strip_prefix(class)
+                    .and_then(|rest| rest.strip_prefix('['))
+                    .and_then(|rest| rest.strip_suffix(']'))
+            };
+            match key_type {
+                Some(key) => of("Hash") == Some(&format!("{},{key}", value_type.unwrap_or("Any"))),
+                None => {
+                    value_type.is_some_and(|ty| [of("Array"), of("Hash")].contains(&Some(ty)))
+                }
+            }
+        }
         _ => false,
     }
 }

@@ -191,6 +191,7 @@ impl Compiler {
             self.code.note_compound_op(self.code.ops.len());
         }
         self.emit_hyper_base_op(base_op, dwim_left, dwim_right);
+        self.note_hyper_operands(left, right);
         let source = match cycled_right {
             Some(idx) => {
                 self.emit_read_by_name(idx);

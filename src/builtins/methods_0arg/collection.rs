@@ -42,6 +42,10 @@ fn extend_inverted_pairs(out: &mut Vec<Value>, key: Value, value: &Value) {
 /// Returns `false` for a non-pair element so the caller can reject the whole
 /// list (raku throws `X::TypeCheck` for `(1, 2).invert`).
 fn extend_inverted_pairs_from_element(out: &mut Vec<Value>, item: &Value) -> bool {
+    // The element may be the container of a variable (`($p, $q).invert`).
+    if item.is_container_ref() {
+        return extend_inverted_pairs_from_element(out, &item.deref_container());
+    }
     match item.view() {
         ValueView::Pair(key, value) => {
             extend_inverted_pairs(out, Value::str(key.clone()), &value.clone());

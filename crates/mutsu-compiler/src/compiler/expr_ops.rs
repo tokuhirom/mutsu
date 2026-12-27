@@ -342,6 +342,7 @@ impl Compiler {
                 self.code.note_compound_op(self.code.ops.len());
             }
             self.emit_hyper_base_op(base_op, dwim_left, dwim_right);
+            self.note_hyper_operands(left, right);
             // A slice of a named scalar or hash (`is_named_assign_target`);
             // `compile_hyper_assign_through` took every other left side.
             if let Expr::Index {
@@ -377,6 +378,7 @@ impl Compiler {
                 dwim_left,
                 dwim_right,
             });
+            self.note_hyper_operands(left, right);
         }
     }
 

@@ -129,6 +129,7 @@ impl Interpreter {
                     | CoercionBindError::Impossible(e) => e,
                 });
         }
+        let item = self.types.native_value_in_object(tc, &item).unwrap_or(item);
         if self.type_matches_value(tc, &item) {
             return Ok(item);
         }
@@ -138,6 +139,39 @@ impl Interpreter {
             return Err(self.subset_constraint_binding_error(&pd, &display, tc, base, &item));
         }
         Err(self.typecheck_binding_parameter_failure(&display, tc, &item))
+    }
+
+    /// `chunk`, the items one iteration binds to parameters of the types
+    /// `constraints`, with the native value that an object boxes in each place
+    /// of a native type. `None` when there is none.
+    // Cost: O(p), p = parameters, plus that of
+    // `TypeState::native_value_in_object` per object; O(p) more to copy.
+    pub(super) fn loop_chunk_unboxed(
+        &mut self,
+        constraints: &[Option<String>],
+        chunk: &Value,
+    ) -> Option<Value> {
+        let ValueView::Array(data, kind) = chunk.view() else {
+            return None;
+        };
+        let mut changed: Option<Vec<Value>> = None;
+        for (i, tc) in constraints.iter().enumerate() {
+            let (Some(tc), Some(item)) = (tc, data.items().get(i)) else {
+                continue;
+            };
+            if let Some(held) = self
+                .types
+                .native_value_in_object(tc, &item.deref_container())
+            {
+                changed.get_or_insert_with(|| data.items().to_vec())[i] = held;
+            }
+        }
+        changed.map(|items| {
+            Value::array_with_kind(
+                crate::gc::Gc::new(crate::value::ArrayData::new(items)),
+                kind,
+            )
+        })
     }
 
     /// Bind one iteration's item where `sink` puts it: a slot-bound

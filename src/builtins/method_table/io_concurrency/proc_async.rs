@@ -1,6 +1,7 @@
 //! The rows of `Proc::Async` (ADR-11276 §9.128): `start`, `kill`, `write`,
 //! `print`, `put`, `say`, `close-stdin`, `bind-stdin`, `bind-stdout`,
-//! `bind-stderr`, `ready`, `stdout`, `stderr`, `Supply`, `command`, `path`, `started`,
+//! `bind-stderr`, `ready`, `stdout`, `stderr`, `Supply`, `command`, `path`, `arg0`,
+//! `win-verbatim-args`, `started`,
 //! `w`, `pid`, `pty` and `resize-pty`.
 //!
 //! A `Proc::Async` is an instance whose state is its shared attribute cell, so
@@ -87,6 +88,8 @@ pub(super) static ROWS: &[MethodRow] = &[
     row!("enc", Enc),
     row!("translate-nl", TranslateNl),
     row!("path", Path),
+    row!("arg0", Arg0),
+    row!("win-verbatim-args", WinVerbatimArgs),
     row!("started", Started),
     row!("w", W),
     row!("pid", Pid),
@@ -105,6 +108,9 @@ fn call(
     let ValueView::Instance { attributes, .. } = target.view() else {
         return None;
     };
+    if let Err(e) = interp.check_proc_async_arguments(target, op, args) {
+        return Some(Err(e));
+    }
     let mut all = args.to_vec();
     all.extend(named.pairs().iter().cloned());
     Some(interp.proc_async_call(&attributes, op, all))

@@ -194,6 +194,8 @@ impl Interpreter {
         target_slot: Option<u32>,
         element_share: bool,
     ) -> Result<(), RuntimeError> {
+        // `[value, index]`: a slice takes its values from what a Proxy FETCHes.
+        self.fetch_proxy_on_stack(1)?;
         let original_var_name = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
         let original_var_sym = code.const_sym(name_idx);
         // Resolve sigilless alias: if `h` is a sigilless alias for `%a`,
@@ -2942,8 +2944,15 @@ impl Interpreter {
                 // variables the constraint IS the element/value type and is
                 // enforced as written — `my Array @x; @x[0] = 1` is a type
                 // error.)
-                let array_elem_constraint =
-                    array_elem_constraint.filter(|_| !target_is_quanthash && !val.is_nil());
+                // A row of a jagged array was made and checked above.
+                let stores_jagged_row = !bind_mode
+                    && index_target_deref.as_ref().is_some_and(|array| {
+                        array
+                            .with_deref(crate::value::shaped_array::jagged_array_shape)
+                            .is_some()
+                    });
+                let array_elem_constraint = array_elem_constraint
+                    .filter(|_| !target_is_quanthash && !val.is_nil() && !stores_jagged_row);
                 if let Some(constraint) = &array_elem_constraint
                     && !self.declared_type_accepts(constraint, &val)?
                 {
@@ -4192,8 +4201,10 @@ impl Interpreter {
 
     /// Refuses a chained store through a key the variable's Map does not have
     /// (`%map<b><c> = 1`): the step reads `Nil`, and nothing vivifies in a Map.
+    /// Also one through a key of a plain value (`my $x = 5; $x<b><c> = 1`),
+    /// which has no elements.
     // Cost: O(k), k = length of the key.
-    fn refuse_absent_map_step(
+    fn refuse_keyless_step(
         &self,
         place: StorePlace,
         var_sym: Symbol,
@@ -4202,7 +4213,16 @@ impl Interpreter {
         let Some(root) = self.place_env_get_sym(place, var_sym) else {
             return Ok(());
         };
-        let root = root.descalarize();
+        let held;
+        let root = if root.is_container_ref() {
+            held = root.deref_container();
+            held.descalarize()
+        } else {
+            root.descalarize()
+        };
+        if root.is_numeric() || matches!(root.view(), ValueView::Str(_) | ValueView::Bool(_)) {
+            return Err(Self::no_associative_indexing(root));
+        }
         if !root.is_immutable_map() || !matches!(key.view(), ValueView::Str(_) | ValueView::Int(_))
         {
             return Ok(());
@@ -4328,7 +4348,7 @@ impl Interpreter {
             return result;
         }
         if !is_bind_value && !inner_positional {
-            self.refuse_absent_map_step(place, var_sym, &inner_idx)?;
+            self.refuse_keyless_step(place, var_sym, &inner_idx)?;
         }
         if !inner_positional && let Some(root) = self.place_env_get_sym(place, var_sym).cloned() {
             self.check_chained_hash_step(&root, &inner_idx, &outer_idx, outer_positional)?;
@@ -6250,7 +6270,7 @@ impl Interpreter {
         if !Self::is_bind_index_value(&raw_val_for_junction)
             && flags_for_token.first() == Some(&false)
         {
-            self.refuse_absent_map_step(place, var_sym, &indices_val[0])?;
+            self.refuse_keyless_step(place, var_sym, &indices_val[0])?;
         }
         if let Some(root) = self.place_get_sym(place, &var_name, var_sym)
             && let Some(result) = self.store_past_slice_steps(

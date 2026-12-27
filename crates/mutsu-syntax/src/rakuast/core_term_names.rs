@@ -9,6 +9,7 @@
 //! regenerate it rather than editing it. The type names are the companion
 //! list in `core_type_names`.
 
+use crate::symbol_set::FewAsks;
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
@@ -21,7 +22,9 @@ pub(super) enum TermKind {
     Name,
 }
 
-static NAMES: LazyLock<HashMap<&'static str, TermKind>> = LazyLock::new(|| {
+static NAMES: LazyLock<HashMap<&'static str, TermKind>> = LazyLock::new(|| terms().collect());
+
+fn terms() -> impl Iterator<Item = (&'static str, TermKind)> {
     include_str!("core_term_names.txt")
         .lines()
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
@@ -34,13 +37,19 @@ static NAMES: LazyLock<HashMap<&'static str, TermKind>> = LazyLock::new(|| {
             };
             Some((name, kind))
         })
-        .collect()
-});
+}
 
 /// The node the setting term `name` renders as, or `None` when the setting
 /// declares no such term.
-// Cost: O(k), k = length of `name` (one hash lookup; the map is built once).
+// Cost: O(k), k = length of `name` (one hash lookup); the first few asks O(t),
+// t = terms, which spares a short program the map.
 pub(super) fn kind(name: &str) -> Option<TermKind> {
+    static ASKS: FewAsks = FewAsks::new();
+    if ASKS.still_few() {
+        return terms()
+            .find(|(term, _)| *term == name)
+            .map(|(_, kind)| kind);
+    }
     NAMES.get(name).copied()
 }
 

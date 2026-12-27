@@ -9,3 +9,5 @@
   in a block wrote a copy of the block's `is copy` parameter.
 - `sub f($x) { undefine $x }` refuses the read-only parameter, and `undefine` of
   an own typed variable leaves its type object, in a sub that runs specialized.
+- `{ my &g = sub { 3 } }; say g` fails with "Undeclared routine", as rakudo does,
+  not with "Unknown function".
