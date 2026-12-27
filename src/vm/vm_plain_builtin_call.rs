@@ -49,7 +49,7 @@ impl Interpreter {
         // `sort(@a)`, `reverse(@a)`: the argument is the `Seq` of the element
         // containers, which has to be held here alone (`vm_held_cells_lane`).
         if arity == 1 && self.stack[start].is_seq_value() {
-            if !crate::sym_in!(name, "sort" | "reverse") {
+            if !super::vm_held_cells_lane::reads_held_cells(name) {
                 return None;
             }
             let target = self.stack.pop()?;

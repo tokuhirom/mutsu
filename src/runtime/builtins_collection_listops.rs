@@ -777,6 +777,13 @@ impl Interpreter {
         } else {
             Value::array(positional)
         };
+        if method_args.is_empty() && self.is_plain_list_for(&target, method) {
+            return match method {
+                "unique" => self.dispatch_unique(target, &[]),
+                "squish" => self.dispatch_squish(target, &[]),
+                _ => self.dispatch_repeated(target, &[]),
+            };
+        }
         if method == "unique" {
             self.warm_which_identity(&target);
         }

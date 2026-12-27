@@ -3525,6 +3525,11 @@ impl Interpreter {
                 | crate::lvalue_call::ASSIGN_METHOD
         );
         let result = result?;
+        // Set after the call: a block it ran may have made calls of its own.
+        let name_sym = Symbol::intern(name);
+        if super::vm_native_call_site::is_list_routine(name_sym) {
+            self.caches.native_arm_answered = Some(name_sym);
+        }
         if name == "make" {
             self.attach_made_to_match_topic(code, result.clone());
         }
