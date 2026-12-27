@@ -437,6 +437,9 @@ pub(super) fn lower_stmt_kept(names: &NameScope, node: &RakuAstNode) -> Result<S
     if let Some(restored) = super::stub_package::restore(node) {
         return lower_stmt_kept(names, &restored);
     }
+    if let Some(routine) = super::also_statements::applied_to_routine(node) {
+        return lower_stmt_kept(names, &routine);
+    }
     // A feed keeps declarations as operands until compiler lowering. The
     // loose-tail declaration splitter would turn a leftwards sink into an
     // initializer executed on every modifier iteration.
@@ -4800,6 +4803,9 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
     }
     if let Some(expr) = super::deferred_name::lower(names, node) {
         return expr;
+    }
+    if let Some(routine) = super::also_statements::applied_to_routine(node) {
+        return lower_expr(names, &routine);
     }
     // `1 [+] 2` runs as `1 + 2` (#18504).
     if let Some(peeled) = super::bracketed_infix::peeled(node) {

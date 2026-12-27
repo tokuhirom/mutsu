@@ -206,6 +206,9 @@ fn array_bind_pos(
         _ => return None,
     };
     let value = args[1].clone();
+    if let Err(refusal) = interp.check_bound_element(&target, &value) {
+        return Some(Err(refusal));
+    }
     // Reuse the source variable's cell when it is already cell-bound (so all
     // aliases stay shared); otherwise promote it into a fresh one.
     let mut install: Option<(String, Value)> = None;

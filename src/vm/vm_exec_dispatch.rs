@@ -6222,7 +6222,12 @@ impl Interpreter {
                         }
                     }
                 }
-                self.stack.push(Value::NIL);
+                // The statement's value is the emptied container.
+                let emptied = match self.find_local_slot(code, name) {
+                    Some(slot) => self.locals[slot].clone(),
+                    None => self.get_env_with_main_alias(name).unwrap_or(Value::NIL),
+                };
+                self.stack.push(emptied);
                 *ip += 1;
             }
 

@@ -30,10 +30,13 @@ pub(crate) fn place_type_name(mut err: RuntimeError, source: Option<&str>) -> Ru
         return err;
     };
     // A placeholder in a routine with a signature is refused where the routine
-    // starts.
-    let routine = err
-        .parse_pos()
-        .filter(|_| class_of(&exception).as_deref() == Some("X::Signature::Placeholder"));
+    // starts, and the parser refuses a trait at its statement.
+    let routine = err.parse_pos().filter(|_| {
+        matches!(
+            class_of(&exception).as_deref(),
+            Some("X::Signature::Placeholder" | "X::Comp::Trait::Unknown" | "X::Experimental")
+        )
+    });
     if class_of(&exception).as_deref() == Some("X::Comp::Group") {
         let parts = placed_parts(&exception);
         if !parts.is_empty() {
@@ -107,10 +110,24 @@ pub(crate) fn place_type_name(mut err: RuntimeError, source: Option<&str>) -> Ru
             let (Some(name), Some(declaring)) = (text("subtype"), text("declaring")) else {
                 return err;
             };
-            if let Some(at) = find(source, from, &name, &Ahead::Word(&["is"]))
+            let kind = text("type").unwrap_or_else(|| "is".to_string());
+            if let Some(at) = find(source, from, &name, &Ahead::Word(&[&kind]))
                 .and_then(|end| carrier_of(&source[from..end - name.len()], declaring.trim()))
             {
                 place(&mut err, &exception, source, from + at);
+            }
+        }
+        // `sub f is cached`: refused where the routine is named.
+        Some("X::Experimental") if text("use").as_deref() == Some("cached") => {
+            let start = err.parse_pos().map_or(0, |pos| {
+                source.char_indices().nth(pos).map_or(source.len(), |(at, _)| at)
+            });
+            let carrier = ["sub", "method", "submethod"]
+                .into_iter()
+                .filter_map(|word| carrier_of(&source[..start], word))
+                .max();
+            if let Some(at) = carrier {
+                place(&mut err, &exception, source, at);
             }
         }
         Some("X::Attribute::NoPackage" | "X::Attribute::Package") => {
@@ -379,6 +396,11 @@ fn place_parts(mut err: RuntimeError, parts: Vec<(Value, usize)>, source: &str) 
 // Cost: O(n), n = length of `before`.
 fn carrier_of(before: &str, declaring: &str) -> Option<usize> {
     let behind = |at: usize| before.len() - before[at..].trim_start().len();
+    // `also is NAME` is a statement of its own.
+    let statement = behind(before.rfind([';', '{', '}']).map_or(0, |at| at + 1));
+    if before[statement..].starts_with("also ") {
+        return Some(statement);
+    }
     match declaring {
         "a parameter" => {
             let list = before.rfind(['(', ',']).map(|at| at + 1);
@@ -386,8 +408,17 @@ fn carrier_of(before: &str, declaring: &str) -> Option<usize> {
         }
         "variable" | "an attribute" => before.rfind(['$', '@', '%', '&']),
         _ => {
-            let at = before.rfind(&format!("{declaring} "))?;
-            Some(behind(at + declaring.len()))
+            let declarators: &[&str] = match declaring {
+                // `multi f` and `proto f` declare a sub too.
+                "sub" => &["sub", "multi", "proto", "only"],
+                "regex" => &["regex", "token", "rule"],
+                _ => &[declaring],
+            };
+            declarators
+                .iter()
+                .filter_map(|word| Some(before.rfind(&format!("{word} "))? + word.len()))
+                .max()
+                .map(behind)
         }
     }
 }

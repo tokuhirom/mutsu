@@ -81,25 +81,9 @@ pub(crate) fn is_user_routine_trait(name: &str) -> bool {
 /// "an attribute").
 // Cost: O(n), n = the length of the names.
 pub(crate) fn unknown_trait_error(kind: &str, name: &str, declaring: &str) -> RuntimeError {
-    let mut attrs = ValueMap::default();
-    let hint = match name {
-        "test-assertion" => "\nDid you forget 'use Test'?",
-        _ if declaring != "a parameter" && NATIVE_TRAITS.contains(&name) => {
-            "\nDid you forget 'use NativeCall'?"
-        }
-        _ => "",
-    };
-    let message =
-        format!("Can't use unknown trait '{kind}' -> '{name}' in {declaring} declaration.{hint}");
-    for (key, value) in [
-        ("message", message.as_str()),
-        ("type", kind),
-        ("subtype", name),
-        ("declaring", declaring),
-    ] {
-        attrs.insert(key.to_string(), Value::str(value.to_string()));
-    }
-    RuntimeError::typed("X::Comp::Trait::Unknown", attrs)
+    RuntimeError::from_compile_error(crate::ast::compile_error::CompileError::unknown_trait(
+        kind, name, declaring,
+    ))
 }
 
 /// What the unit says about which `trait_mod:<is>` candidates its declarations
@@ -272,8 +256,11 @@ impl UnknownTraits<'_> {
             return false;
         };
         let outer = outer.get_or_init(|| self.interp.reachable_is_handlers());
-        // NativeCall's own traits are applied without a handler.
-        outer.open || outer.taken.contains(name) || NATIVE_TRAITS.contains(&name)
+        // NativeCall's own traits are applied without a handler; the code
+        // around the `EVAL` has them when it has NativeCall's types.
+        let native =
+            || NATIVE_TRAITS.contains(&name) && self.interp.may_name_declaration_type("CArray");
+        outer.open || outer.taken.contains(name) || native()
     }
 
     /// An unknown trait of a type is taken for a parent.
@@ -537,7 +524,9 @@ impl<'ast> Visit<'ast> for UnknownTraits<'_> {
 
     fn visit_param(&mut self, param: &'ast ParamDef) {
         for name in &param.traits {
-            if !crate::parser::is_builtin_param_trait(name) && self.is_unknown(name) {
+            // `encoded` is NativeCall's.
+            let core = crate::parser::is_builtin_param_trait(name) && name != "encoded";
+            if !core && self.is_unknown(name) {
                 self.report(unknown_trait_error("is", name, "a parameter"));
             }
         }
