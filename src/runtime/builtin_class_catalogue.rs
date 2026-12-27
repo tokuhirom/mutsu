@@ -252,11 +252,35 @@ fn parent_of(name_: &str) -> Option<&'static str> {
 // Cost: O(1) after the first call; the first builds the class in O(d),
 // d = its MRO depth.
 pub(crate) fn materialize(index: usize) -> &'static CowTable<ClassDef> {
-    SLOTS[index].get_or_init(|| match index.checked_sub(X_LEN) {
-        None => build(index).into(),
-        Some(_) if index >= ATTR_START => build_attr_class(name(index)).into(),
-        Some(core) => build_core(core, name(index)).into(),
+    SLOTS[index].get_or_init(|| {
+        let mut class_def = match index.checked_sub(X_LEN) {
+            None => build(index),
+            Some(_) if index >= ATTR_START => build_attr_class(name(index)),
+            Some(core) => build_core(core, name(index)),
+        };
+        complete_mro(&mut class_def);
+        class_def.into()
     })
+}
+
+/// End the MRO of a built-in class in `Any` and `Mu`, as every class's does:
+/// the rows spell out only the class's own ancestors (`Lock::Soft`, `Lock`).
+/// Whoever walks the MRO then finds the methods of `Any` and `Mu`. An empty
+/// MRO is computed on demand and stays so.
+// Cost: O(d), d = the MRO depth.
+fn complete_mro(class_def: &mut ClassDef) {
+    let (any, mu) = (crate::symbol::wk::any(), crate::sym!("Mu"));
+    if class_def.mro.is_empty() || class_def.mro.contains(&mu) {
+        return;
+    }
+    let has_any = class_def.mro.contains(&any);
+    class_def.mro = class_def
+        .mro
+        .iter()
+        .copied()
+        .chain((!has_any).then_some(any))
+        .chain(std::iter::once(mu))
+        .collect();
 }
 
 /// Whether row `index`'s class declares attributes of its own, beyond the
@@ -439,7 +463,14 @@ mod tests {
         let mro: Vec<&str> = sig.mro.iter().map(|s| s.as_str()).collect();
         assert_eq!(
             mro,
-            vec!["X::Syntax::Signature", "X::Syntax", "X::Comp", "Exception"]
+            vec![
+                "X::Syntax::Signature",
+                "X::Syntax",
+                "X::Comp",
+                "Exception",
+                "Any",
+                "Mu"
+            ]
         );
         assert_eq!(sig.parents, vec!["X::Syntax".to_string()]);
     }

@@ -1272,6 +1272,12 @@ impl Interpreter {
             return Some(result);
         }
 
+        if args.is_empty()
+            && let Some(answer) = self.mixed_scalar_as_item(target, inner.as_ref(), method)
+        {
+            return Some(answer);
+        }
+
         // A mutator of the native array the role is mixed into is the `Mut`
         // row's, on that array (ADR-11276 §9.147).
         if matches!(inner.as_ref().view(), ValueView::Array(..))

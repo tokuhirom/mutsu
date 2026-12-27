@@ -285,18 +285,19 @@ impl Interpreter {
         if let ProtocolEntry::Runtime = entry {
             return self.call_method_on_eigenstate(eigenstate, method, args);
         }
-        let result =
-            if let Some(threaded) = self.maybe_autothread_method_args(eigenstate, method, args)? {
-                threaded
-            } else if let Some(native) = self.try_native_method(eigenstate, method_sym, args) {
-                native?
-            } else {
-                self.try_compiled_method_or_interpret_sym(
-                    eigenstate.clone(),
-                    method_sym,
-                    args.to_vec(),
-                )?
-            };
+        // An eigenstate that is a not-yet-run Seq (`any(1, 2).grep(&f)`) runs
+        // here, as the receiver of an ordinary call does before its row.
+        let mut args = args.to_vec();
+        let eigenstate = self.consume_seq_for_call(eigenstate.clone(), method, &mut args, false)?;
+        let result = if let Some(threaded) =
+            self.maybe_autothread_method_args(&eigenstate, method, &args)?
+        {
+            threaded
+        } else if let Some(native) = self.try_native_method(&eigenstate, method_sym, &args) {
+            native?
+        } else {
+            self.try_compiled_method_or_interpret_sym(eigenstate, method_sym, args)?
+        };
         let pending: Vec<String> = self
             .coherence
             .pending_rw_writeback_sources
