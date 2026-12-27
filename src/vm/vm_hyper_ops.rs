@@ -248,6 +248,10 @@ impl Interpreter {
         dwim_right: bool,
         assigning: bool,
     ) -> Result<(), RuntimeError> {
+        self.fetch_proxy_on_stack(0)?;
+        if !assigning {
+            self.fetch_proxy_on_stack(1)?;
+        }
         let of_slip = self.stack_operand_is_slip(1)
             || self.stack_operand_is_slip(0)
                 && self

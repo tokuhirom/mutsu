@@ -289,13 +289,13 @@ impl Interpreter {
             }
             // `.pairs`/`.list` now yield a Seq, so accept Array/Seq/Slip alike.
             if let Some(items) = arg.as_list_items() {
+                // An element may be the container of a variable (`($p, $q)`).
+                let items: Vec<Value> = items.iter().map(Value::deref_container).collect();
                 let all_pairs = items
                     .iter()
                     .all(|v| matches!(v.view(), ValueView::Pair(..) | ValueView::ValuePair(..)));
                 if all_pairs && !items.is_empty() {
-                    for item in items.iter() {
-                        flat_args.push(item.clone());
-                    }
+                    flat_args.extend(items);
                     continue;
                 }
             }

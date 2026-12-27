@@ -24,8 +24,11 @@ struct RoleMethodRow {
 }
 
 impl crate::runtime::type_state::TypeState {
-    /// The classes that do `role`, themselves or through a role that does it.
-    // Cost: O(c * r + p), c = classes with composed roles, r = roles of one,
+    /// The classes a program wrote that do `role`, themselves or through a role
+    /// that does it. A built-in class nothing augmented is left out: it took
+    /// no method or attribute from a declared role, so it has no capture to
+    /// receive.
+    // Cost: O(c * r + p), c = written classes with composed roles, r = roles of one,
     // p = the parents reached from each distinct role.
     fn classes_composing_role(&self, role: &str) -> Vec<String> {
         fn base_of(role: &str) -> &str {
@@ -38,7 +41,7 @@ impl crate::runtime::type_state::TypeState {
             let mut seen: rustc_hash::FxHashSet<&str> = Default::default();
             registry
                 .class_composed_roles
-                .iter()
+                .written()
                 .flat_map(|(_, roles)| roles)
                 .map(|r| base_of(r))
                 .filter(|base| seen.insert(base))
@@ -55,7 +58,7 @@ impl crate::runtime::type_state::TypeState {
         }
         self.registry()
             .class_composed_roles
-            .iter()
+            .written()
             .filter(|(_, roles)| roles.iter().any(|r| does.contains(base_of(r))))
             .map(|(class, _)| class.clone())
             .collect()
