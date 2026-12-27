@@ -5,7 +5,7 @@ use Test;
 # `is rw` / `is raw` argument, is made by the first write through any of its
 # references; and the parts of a sub-signature bind the elements' containers.
 
-plan 43;
+plan 46;
 
 sub set5($x is rw) { $x = 5 }
 
@@ -182,4 +182,18 @@ sub set5($x is rw) { $x = 5 }
     try f(@t);
     ok $!.message.contains("but got '[]' (Array)"), 'the refused array in the message';
     is-deeply $!.got, [], '.got';
+}
+
+{
+    sub at-pos(\S) is raw { S.AT-POS(1) }
+    my %h;
+    at-pos(%h<x>) = 3;
+    is-deeply %h, {x => [Any, 3]}, '.AT-POS on a sigilless parameter';
+    sub at-both(\S) is raw { S.AT-KEY('y').AT-POS(0) }
+    my @a;
+    at-both(@a[1]) = 3;
+    is-deeply @a, [Any, {y => [3]}], '.AT-KEY and .AT-POS one after the other';
+    my %r;
+    at-pos(%r<x>).defined;
+    is-deeply %r, {}, 'a read through them creates nothing';
 }
