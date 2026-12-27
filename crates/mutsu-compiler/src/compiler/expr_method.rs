@@ -1531,7 +1531,7 @@ impl Compiler {
             self.compile_method_arg(arg);
         }
         self.reread_late_written_args(None, args, &[]);
-        let name_idx = self.code.add_constant(Value::str(name.resolve()));
+        let name_idx = self.add_method_name_constant(name, args);
         let modifier_idx =
             modifier.map(|m| self.code.add_unshared_constant(Value::str(m.to_string())));
         // For a plain `@`/`%` variable target, record its name so a mutating
