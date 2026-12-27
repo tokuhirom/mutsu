@@ -109,6 +109,7 @@ pub(super) fn list(
 /// - a plain gather resumes its coroutine per `pull-one` (ADR-11678 §2.4);
 /// - a not-yet-finished `.map`/`.grep` streams its source, running the
 ///   callback once per element it hands out (#10186);
+/// - the lines of a handle are read as they are pulled;
 /// - otherwise the body is taken, its elements stored back for
 ///   `dispatch_iterator_method` to read (`SeqBody::store_taken_elements`).
 // Cost: O(1) for a streaming source, otherwise O(n), n = elements.
@@ -135,6 +136,20 @@ pub(super) fn iterator(
                 prefix,
                 source,
                 body.is_lazy(),
+            ),
+        ));
+    }
+    // The private handle of `IO::Path.lines` is read whole: nothing would
+    // close it for an iterator that is dropped half way.
+    let own_handle = body
+        .peek_io_lines_parts()
+        .is_some_and(|(handle, _, _)| interp.is_seq_private_handle(&handle));
+    if !own_handle && let Some(source) = body.take_io_lines_pipe_source() {
+        return Some(Ok(
+            crate::runtime::iterator_map_grep_stream::map_grep_stream_iterator(
+                Vec::new(),
+                source,
+                false,
             ),
         ));
     }

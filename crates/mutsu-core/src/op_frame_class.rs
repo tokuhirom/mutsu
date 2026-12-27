@@ -190,7 +190,7 @@ impl OpCode {
             | OpCode::Transliterate { .. }
             | OpCode::TakeMatchVar
             | OpCode::TryCatch { .. } => FrameOpClass::RoutineState,
-            OpCode::FlattenSlurpy
+            OpCode::FlattenSlurpy { .. }
             | OpCode::MakeCapture { .. }
             | OpCode::CallMethodDynamic { .. }
             | OpCode::CallMethodDynamicMut { .. }

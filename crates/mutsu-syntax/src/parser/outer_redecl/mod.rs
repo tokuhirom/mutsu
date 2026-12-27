@@ -95,6 +95,9 @@ struct Scope {
     symbols: rustc_hash::FxHashMap<std::borrow::Cow<'static, str>, redeclared::Declared>,
     /// The types it declares, by the name as written.
     types: std::collections::HashMap<String, redeclared_type::DeclaredType>,
+    /// The terms it declares for their package (`our \x`), which a type may
+    /// share the name of.
+    package_terms: HashSet<String>,
     /// The packages it declares with `my`.
     own_packages: HashSet<String>,
     /// The numeric types, with their smileys, of the scalars it declares.
@@ -125,6 +128,7 @@ enum ScopeKind {
 impl Scope {
     fn new(id: u64) -> Self {
         Scope {
+            package_terms: HashSet::new(),
             id,
             declared: HashSet::new(),
             decl_lines: std::collections::HashMap::new(),
@@ -145,8 +149,8 @@ impl Scope {
 /// A compile-time error the walk found.
 #[derive(Debug, Clone)]
 pub enum ScopeDiagnostic {
-    /// `X::Redeclaration::Outer` for `(sigil+name, line)`.
-    OuterRedeclaration(String, i64),
+    /// `X::Redeclaration::Outer` for `(sigil+name, line, place)`.
+    OuterRedeclaration(String, i64, Option<u32>),
     /// `X::Syntax::Variable::Initializer` for `(sigil+name, line)`.
     SelfInitializer(String, i64),
     /// `X::Bind::Rebind` for `(sigil+name, why, line)`.
@@ -317,14 +321,21 @@ impl Ctx {
     }
 
     /// Register a `my`/`state` declaration of `key` in the current scope. If it
-    /// was already referenced-as-outer here, that is the error.
-    fn declare(&mut self, key: String) {
+    /// was already referenced-as-outer here, that is the error, placed ahead of
+    /// the name.
+    fn declare(&mut self, key: String, marks: &crate::ast::var_marks::VarMarks) {
         let depth = self.scopes.len();
         if depth == 0 {
             return;
         }
         if self.found.is_none() && self.scopes[depth - 1].ref_outer.contains(&key) {
-            self.found = Some(ScopeDiagnostic::OuterRedeclaration(key.clone(), self.line));
+            let site = marks.declared_at;
+            let at = match marks.signature_element {
+                true => self.place_in_statement(&key),
+                false => (site.is_some()).then(|| site.at.saturating_sub(key.len() as u32)),
+            };
+            let line = self.line_of(at);
+            self.found = Some(ScopeDiagnostic::OuterRedeclaration(key.clone(), line, at));
         }
         self.scopes[depth - 1]
             .decl_lines
@@ -522,13 +533,13 @@ fn walk_var_decl(stmt: &mut Stmt, check_self: bool, ctx: &mut Ctx) {
         name,
         expr,
         type_constraint: _,
-        is_state: _,
+        is_state,
         is_our,
         is_dynamic: _,
         is_export: _,
         export_tags: _,
         custom_traits,
-        has_initializer: _,
+        has_initializer,
         constant: _,
         bind: _,
         marks,
@@ -539,6 +550,8 @@ fn walk_var_decl(stmt: &mut Stmt, check_self: bool, ctx: &mut Ctx) {
     };
     if redeclares != Redeclares::No {
         marks.redeclares = redeclares;
+        // `state $x` of a variable the scope has makes none.
+        *is_state &= *has_initializer;
     }
     let key = decl_key(name);
     // A `where` clause is parsed before the variable is introduced (rakudo
@@ -558,7 +571,7 @@ fn walk_var_decl(stmt: &mut Stmt, check_self: bool, ctx: &mut Ctx) {
             // references resolve locally.
             ctx.seed(key.clone());
         } else {
-            ctx.declare(key.clone());
+            ctx.declare(key.clone(), marks);
         }
     }
     // The declared name is in scope for its own initializer, so walk the RHS

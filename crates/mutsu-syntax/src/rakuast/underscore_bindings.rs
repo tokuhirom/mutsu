@@ -186,6 +186,14 @@ pub(super) fn lower_block_value(node: &RakuAstNode, body: Vec<Stmt>) -> Result<E
     Ok(closure)
 }
 
+/// Whether the block `node` declares `%_` and no `@_`. In a method, `%_` is the
+/// method's own.
+// Cost: O(n), n = nodes in the block's own placeholder scope.
+pub(super) fn declares_named_only(node: &RakuAstNode) -> Result<bool, ParseFailure> {
+    let body = super::lower::named_child(node, "body")?;
+    Ok(!IN_METHOD.get() && declarations(body, 0)? == HASH)
+}
+
 // Cost: O(n), n = nodes before nested placeholder-scope boundaries; depth bounded by the stack (128 unguarded).
 fn declarations(node: &RakuAstNode, depth: usize) -> Result<u8, ParseFailure> {
     crate::grow_and_reenter!(declarations(node, depth));

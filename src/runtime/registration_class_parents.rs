@@ -276,7 +276,7 @@ impl Interpreter {
                 // Use X::InvalidType for `does`/`hides` parents,
                 // X::Inheritance::UnknownParent for `is` parents.
                 if does_parents.contains(parent) || hidden_parents.contains(parent) {
-                    return Err(self.types.unknown_role_error(&resolved_parent_name));
+                    return Err(self.types.refused_role_error(&resolved_parent_name, &name));
                 }
                 // A plain `is` parent may also name a core type mutsu models
                 // natively instead of registering a `ClassDef` for it

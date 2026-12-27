@@ -80,7 +80,8 @@ impl Interpreter {
             }
             _ => None,
         };
-        // (A site holds lean plans only: `install_method_site_ic`.)
+        // (The frame asks other things of a plan off the lean frame, so that one
+        // stays under the keys of a compiled body.)
         if site_taken || plan.as_ref().is_some_and(|plan| !plan.lean) {
             self.store_method_call_plan(lane_key(&arg_keys), plan.clone());
             return plan;

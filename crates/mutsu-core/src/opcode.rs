@@ -617,6 +617,10 @@ pub struct ForLoopSpec {
     /// `multi_param_names`. This lets the VM reify a copied `@` parameter's
     /// List value into a mutable Array before the bind-prefix assignments run.
     pub multi_param_is_copy: Vec<bool>,
+    /// The `$x is copy` parameters and what their containers take: the
+    /// declared type, if any. The VM registers it under the name while the loop
+    /// runs, which hides a typed variable of that name outside it.
+    pub copy_param_types: Vec<(String, Option<String>)>,
     /// Whether each multi-param binding DECLARES a writable container
     /// (`is rw`, or any non-sigilless parameter of a `<->` block), parallel to
     /// `multi_param_names`. Such a parameter cannot bind an item that has no
@@ -2444,7 +2448,9 @@ pub enum OpCode {
     },
     /// Recursively flatten a list value into a real Array (like *@ slurpy).
     /// Used to populate @_ in bare if blocks.
-    FlattenSlurpy,
+    ///
+    /// `bare`: the operand is one value in no container, and stays without one.
+    FlattenSlurpy { bare: bool },
 
     // -- Logic / coercion --
     /// Prefix `!` / `not`. Stack: `[v] → [Bool]`: the negated truthiness.
@@ -9110,8 +9116,9 @@ pub struct CompiledCode {
     pub visible_natives: Vec<(Symbol, Symbol, bool)>,
     /// The declarator documentation (`#|`/`#=`) of the anonymous sub or
     /// block this chunk is the body of; `.WHY` on the closure reads it
-    /// (ADR-0136).
-    pub declarator_doc: Option<std::sync::Arc<crate::decl_doc::DeclDoc>>,
+    /// (ADR-0136). A `constant` compiles its value during the parse, ahead of
+    /// the end of the unit that fills the slot.
+    pub declarator_doc: crate::decl_doc::DocSlot,
     /// This body writes the implicit topic BY NAME (`$_ = ...`, `$_++`, ...).
     ///
     /// Read by `call_compiled_closure_with_topic`, which only aliases a bare
@@ -11328,7 +11335,7 @@ impl CompiledCode {
             immutable_topic: false,
             topic_site_decided: false,
             visible_natives: Vec::new(),
-            declarator_doc: None,
+            declarator_doc: Default::default(),
             writes_topic: false,
             declared_in_routine: false,
             declared_in_role: false,

@@ -278,7 +278,14 @@ fn my_decl_hoisting<'a>(
 
     // Sigilless variable: my \name = expr / my \name := expr / my \name ::= expr
     if let Some(r) = rest.strip_prefix('\\') {
-        return parse_sigilless_decl(r, is_state, is_our, None, apply_modifier);
+        return parse_sigilless_decl(
+            r,
+            is_state,
+            is_our,
+            None,
+            apply_modifier,
+            site_ahead_of(input, rest),
+        );
     }
 
     // Handle type capture: my ::a $a
@@ -358,13 +365,27 @@ fn my_decl_hoisting<'a>(
 
     // Sigilless variable after type: my Int \name = expr / my Int \name := expr / ::=
     if let Some(r) = rest.strip_prefix('\\') {
-        return parse_sigilless_decl(r, is_state, is_our, type_constraint, apply_modifier);
+        return parse_sigilless_decl(
+            r,
+            is_state,
+            is_our,
+            type_constraint,
+            apply_modifier,
+            site_ahead_of(input, rest),
+        );
     }
 
     // A slang's `sigilless-variable` token (Slang::Nogil, Slang::Emoji): `my NAME`
     // declares the variable exactly as `my \NAME` does.
     if crate::parser::stmt::simple::sigilless_variable_len(rest)?.is_some() {
-        return parse_sigilless_decl(rest, is_state, is_our, type_constraint, apply_modifier);
+        return parse_sigilless_decl(
+            rest,
+            is_state,
+            is_our,
+            type_constraint,
+            apply_modifier,
+            site_ahead_of(input, rest),
+        );
     }
 
     // Signature-literal destructuring bind: `my :($a, $b) := expr`. The `:(...)`
@@ -446,6 +467,7 @@ fn my_decl_hoisting<'a>(
     let (rest, name) = if sigil == b'$' || is_array || is_hash || is_code {
         // Valid to *read* (match captures), but not to declare.
         refuse_match_variable(rest)?;
+        super::refused_variable::refuse_error_variable(rest, scope_name)?;
         if sigil == b'$' {
             let after = &rest[1..];
             // `my $<combining mark>a` — an identifier may not open with a
@@ -1151,6 +1173,17 @@ fn with_same_line_modifier(apply_modifier: bool, (rest, stmt): (&str, Stmt)) -> 
         return crate::parser::stmt::modifier::parse_statement_modifier(rest, stmt);
     }
     Ok((rest, stmt))
+}
+
+/// The place behind what `input`, a declaration, writes ahead of `rest`.
+// Cost: O(w), w = the white space ahead of `rest`.
+fn site_ahead_of(input: &str, rest: &str) -> crate::ast::var_marks::DeclSite {
+    let ahead = input
+        .len()
+        .checked_sub(rest.len())
+        .and_then(|len| input.get(..len))
+        .map_or(0, |ahead| ahead.trim_end().len());
+    declared_site(input, &input[ahead..])
 }
 
 /// The place of the declared name written between `name` and `rest`, two

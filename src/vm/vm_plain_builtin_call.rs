@@ -131,7 +131,7 @@ impl Interpreter {
         let receiver = Receiver::of(target).filter(|r| !r.type_object)?;
         let row = method_table::resolve(receiver, name, 0)?;
         let entry = method_table::row(row);
-        if !entry.handler.is_pure()
+        if !entry.is_pure()
             || entry.flags.contains(method_table::RowFlags::EFFECTS)
             || crate::runtime::proxy_store::row_owes_element_fetch(entry.name_facts(), target)
         {

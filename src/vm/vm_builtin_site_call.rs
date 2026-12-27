@@ -118,7 +118,7 @@ impl Interpreter {
         }
         let row = super::vm_method_site_lane::payload_row(payload)?;
         let entry = method_table::row(row);
-        if !entry.handler.is_pure() || entry.flags.contains(method_table::RowFlags::EFFECTS) {
+        if !entry.is_pure() || entry.flags.contains(method_table::RowFlags::EFFECTS) {
             return None;
         }
         // The row is one of the method's own (`method_table::resolve` keys
