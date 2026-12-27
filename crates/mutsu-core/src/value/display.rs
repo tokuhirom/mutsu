@@ -239,10 +239,10 @@ fn strip_site_keys(segment: &str) -> String {
     // `parameterized_mixin_role_key`) displays without brackets.
     let short = short.strip_suffix("[]").unwrap_or(short);
     let rest = rest.trim_start_matches(|c: char| c.is_ascii_digit());
-    let smiley = match rest.get(..2) {
-        Some(smiley @ (":D" | ":U")) => smiley,
-        _ => "",
-    };
+    let smiley = rest
+        .get(..2)
+        .filter(|smiley| matches!(*smiley, ":D" | ":U"))
+        .unwrap_or_default();
     let rest = &rest[smiley.len()..];
     let closes = |c| matches!(c, '[' | ']' | '}' | ',' | '+' | '(' | ')');
     if rest.starts_with(closes) || (rest.is_empty() && !smiley.is_empty()) {
