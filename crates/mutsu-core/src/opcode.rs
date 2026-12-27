@@ -7645,6 +7645,8 @@ pub struct CompiledClassDeclPlan {
 pub struct ClassBodyNames {
     /// See [`deferred_body_op_declared_vars`].
     pub vars: Vec<Symbol>,
+    /// The body's `our` variables.
+    pub ours: Vec<Symbol>,
     /// The keys of the body's `my enum`s, as written.
     pub enum_keys: Vec<Symbol>,
     pub subs: Vec<Symbol>,
@@ -7657,6 +7659,12 @@ impl ClassBodyNames {
         for stmt in crate::ast::scope_members(body) {
             if let Stmt::SubDecl { name, .. } = stmt {
                 names.subs.push(*name);
+            }
+            if let Stmt::VarDecl {
+                name, is_our: true, ..
+            } = stmt
+            {
+                names.ours.push(Symbol::intern(name));
             }
             names.vars.extend(deferred_body_op_declared_vars(stmt));
             names

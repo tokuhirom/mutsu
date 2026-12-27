@@ -465,7 +465,7 @@ impl Interpreter {
                     self.types.registry_mut().bump_method_generation();
                 }
                 self.capture_declared_token_envs(code, &qualified_name, &around);
-                self.capture_declared_class_subs(code, &qualified_name, &body_names.subs, &around);
+                self.capture_declared_class_subs(code, &qualified_name, body_names, &around);
                 self.types.last_registered_class_key = Some(qualified_name);
                 return Ok(());
             }
@@ -1183,7 +1183,7 @@ impl Interpreter {
                 self.capture_declared_class_subs(
                     code,
                     &storage_name,
-                    &body_names.subs,
+                    body_names,
                     method_outer_lexical_slots,
                 );
                 if reuse_site {

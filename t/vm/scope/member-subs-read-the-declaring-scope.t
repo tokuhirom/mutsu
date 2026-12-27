@@ -3,7 +3,7 @@ use Test;
 # A sub in the body of a class or role reads the variables around the type's
 # declaration, whoever calls it (#24964).
 
-plan 17;
+plan 19;
 
 {
     my $x = 5;
@@ -89,3 +89,14 @@ class DoesNested does Nested { }
     my $x = 60;
     is-deeply Multi.m, (5, 6), 'the candidates of a multi';
 }
+
+my $tag = 'program';
+my ($left, $right) = 1, 2;
+class OwnOur {
+    our $tag = 'class';
+    our ($left, $right) = 3, 4;
+    our sub tag { $tag }
+    our sub sum { $left + $right }
+}
+is OwnOur::tag(), 'class', 'an our variable of the body is nearer';
+is OwnOur::sum(), 7, 'declared in a list too';
