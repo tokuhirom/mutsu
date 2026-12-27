@@ -86,22 +86,22 @@ pub fn lower(node: Modified) -> Result<Stmt, ParseFailure> {
             super::decl_modifier_split::repeated_declaration(&stmt)?
         && let Some(modifier) = loop_.take()
     {
-        let body = assignment.unwrap_or_else(|| Stmt::SyntheticBlock(Vec::new()));
-        return Ok(Stmt::SyntheticBlock(vec![
-            declaration,
+        let body = assignment.unwrap_or_else(|| Stmt::SyntheticBlock(vec![]));
+        return Ok(crate::ast::modifier_decl_hoist::around_loop(
+            [declaration],
             loop_modifier(modifier, body),
-        ]));
+        ));
     }
     // A signature declaration that no modifier took is lowered whole.
     stmt = super::signature_expand::lower_pending(stmt)?;
     if let Some(modifier) = loop_ {
         // A `for` has its own split (`ast::modifier_decl_hoist`).
         if modifier.kind != ModifierKind::For {
-            let mut declared = crate::parser::later_vars::split_group(&mut stmt);
-            if !declared.is_empty() {
-                declared.push(loop_modifier(modifier, stmt));
-                return Ok(Stmt::SyntheticBlock(declared));
-            }
+            let declared = crate::parser::later_vars::split_group(&mut stmt);
+            return Ok(crate::ast::modifier_decl_hoist::around_loop(
+                declared,
+                loop_modifier(modifier, stmt),
+            ));
         }
         stmt = loop_modifier(modifier, stmt);
     }
