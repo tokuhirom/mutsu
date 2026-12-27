@@ -855,6 +855,7 @@ pub(crate) mod vm_multidim_level_read;
 mod vm_multidim_user_at_pos;
 mod vm_named_root_guard;
 mod vm_named_sub_lvalue_target;
+mod vm_nested_store_ops;
 mod vm_object_hash_keys;
 mod vm_object_hash_path;
 pub(crate) mod vm_object_key_subscript;

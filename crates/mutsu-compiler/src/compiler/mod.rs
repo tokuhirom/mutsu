@@ -5020,7 +5020,9 @@ impl Compiler {
             || name[1..]
                 .split_once("::")
                 .is_some_and(|(package, _)| crate::compile_shared::is_pseudo_package_name(package))
-            || matches!(
+            // An attribute may be declared with a return type
+            // (`has Int &!x`), which code is checked against too.
+            || !name.starts_with("&!") && matches!(
                 rhs,
                 Expr::AnonSub { .. }
                     | Expr::AnonSubParams { .. }

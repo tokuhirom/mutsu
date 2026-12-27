@@ -440,7 +440,29 @@ impl Interpreter {
             let index = self.itemized_as_single_subscript(index, true)?;
             self.stack.push(index);
         }
-        self.vivify_typed_scalar_at_top(code, name_idx, slot, is_positional)?;
+        let vivified = self.vivify_typed_scalar_at_top(code, name_idx, slot, is_positional)?;
+        let stepped = self.exec_inc_dec_index_in_container(
+            code,
+            name_idx,
+            slot,
+            increment,
+            return_new,
+            is_positional,
+        );
+        self.settle_vivified(code, name_idx, slot, vivified, stepped)
+    }
+
+    /// [`Self::exec_inc_dec_index_dispatch`] once the variable holds a container.
+    // Cost: O(1) for a single index/key.
+    fn exec_inc_dec_index_in_container(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        slot: Option<u32>,
+        increment: bool,
+        return_new: bool,
+        is_positional: bool,
+    ) -> Result<(), RuntimeError> {
         // A private aggregate attribute's slot is refreshed from the cell
         // before anything reads it, the step then works on the slot, and the
         // cell is written only when the step rebound it (ADR-18356 D2).
