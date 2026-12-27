@@ -362,7 +362,8 @@ impl Interpreter {
                 } else if let Some(reason) = attributes.get("quit_reason").cloned() {
                     promise.break_with(reason, String::new(), String::new());
                 } else if attributes.contains_key("derived_on_demand")
-                    || attributes.contains_key("proc_output")
+                    || attributes.contains_key(Self::LIVE_RECIPE_KEY)
+                    || Self::reads_event_channel(attributes)
                 {
                     self.derived_supply_promise(attributes, &promise)?;
                 } else if attributes.contains_key("on_demand_callback") {

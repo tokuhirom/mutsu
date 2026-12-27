@@ -89,6 +89,10 @@ impl Interpreter {
         if for_react {
             supplier_keep_until_subscribed(out_sid);
         }
+        // Asked before the tap, which takes a socket's channel away.
+        let keeps_backlog = for_react
+            && (recipe_reads_channel(recipe)
+                || live_recipe_root(recipe).is_some_and(|root| root.contains_key("preserving")));
         let tap = self.tap_supply_into(recipe, out_sid)?;
         let mut attrs = HashMap::new();
         attrs.insert("values".to_string(), Value::array(Vec::new()));
@@ -99,10 +103,7 @@ impl Interpreter {
         // What a preserving root replays to the recipe's tap is the backlog
         // of this instance too, until the react subscribes; so is what an
         // event channel had ready.
-        if for_react
-            && (recipe_reads_channel(recipe)
-                || live_recipe_root(recipe).is_some_and(|root| root.contains_key("preserving")))
-        {
+        if keeps_backlog {
             attrs.insert("preserving".to_string(), Value::TRUE);
         }
         let mut closers = vec![native_method_shim(tap, "close", false)];

@@ -518,8 +518,11 @@ impl Interpreter {
             if let ValueView::Instance { class_name, .. } = supply_val.view()
                 && class_name == crate::sym!("IO::Socket::Async::Listener")
             {
+                self.async_state.listening_whenever = true;
                 let tap =
-                    self.call_method_with_values(supply_val.clone(), "act", vec![callback])?;
+                    self.call_method_with_values(supply_val.clone(), "act", vec![callback]);
+                self.async_state.listening_whenever = false;
+                let tap = tap?;
                 // Listener taps already carry their close identity
                 // (`listener-id`), so preserve the object `.act` returned.
                 return Ok(result_tap(tap));

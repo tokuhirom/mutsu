@@ -342,7 +342,6 @@ impl Interpreter {
                     // result, or those of a settled component of an
                     // allof/anyof composite.
                     self.replay_settled_proc_taps(&shared, &result);
-                    let result = unwrap_async_status_result(result)?;
                     results.push(result);
                     // Sync shared variables after each thread completes
                     self.sync_shared_vars_to_env();
@@ -453,47 +452,6 @@ fn interruptible_sleep(total: Duration) {
             return;
         }
     }
-}
-
-fn unwrap_async_status_result(value: Value) -> Result<Value, RuntimeError> {
-    if let ValueView::Instance {
-        class_name,
-        attributes,
-        ..
-    } = value.view()
-        && class_name == crate::sym!("IO::Socket::Async::StatusResult")
-    {
-        let status = attributes
-            .as_map()
-            .get("status")
-            .map(Value::to_string_value)
-            .unwrap_or_else(|| "Broken".to_string());
-        if status == "Kept" {
-            return Ok(attributes
-                .as_map()
-                .get("result")
-                .cloned()
-                .unwrap_or(Value::NIL));
-        }
-        let cause = attributes
-            .as_map()
-            .get("cause")
-            .cloned()
-            .unwrap_or(Value::NIL);
-        let message = cause.to_string_value();
-        let mut err = RuntimeError::new(message.clone());
-        if matches!(cause.view(), ValueView::Instance { .. }) {
-            err.exception = Some(Box::new(cause));
-        } else {
-            let mut attrs = std::collections::HashMap::new();
-            attrs.insert("payload".to_string(), Value::str(message.clone()));
-            attrs.insert("message".to_string(), Value::str(message));
-            let ex = Value::make_instance(crate::sym!("X::AdHoc"), attrs);
-            err.exception = Some(Box::new(ex));
-        }
-        return Err(err);
-    }
-    Ok(value)
 }
 
 /// The signal number an argument of `signal()` names, if it names one: a

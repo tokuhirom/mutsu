@@ -16,6 +16,7 @@ mod proc;
 mod scheduled_tap_pump;
 mod scheduler;
 mod socket_async;
+pub(in crate::runtime) mod socket_async_args;
 mod socket_async_conn;
 mod socket_helpers;
 mod socket_inet;

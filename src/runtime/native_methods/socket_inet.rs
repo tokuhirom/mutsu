@@ -161,6 +161,35 @@ impl crate::runtime::io_state::IoState {
     
     }
 
+    /// `native-descriptor`: the number of the system's file descriptor, -1
+    /// where there is none.
+    // Cost: O(1).
+    pub(crate) fn inet_native_descriptor(&mut self, attributes: &AttrMap) -> Result<Value, RuntimeError> {
+        let id = inet_handle(attributes)?;
+        let handle = self
+            .io_handles()
+            .get(id)
+            .ok_or_else(|| RuntimeError::new("Invalid socket handle"))?;
+        let state = io_handles::read(&handle);
+        if state.closed {
+            return Err(socket_not_available());
+        }
+        #[cfg(unix)]
+        let descriptor = {
+            use std::os::unix::io::AsRawFd;
+            match (&state.socket, &state.listener) {
+                (Some(SocketStream::Tcp(stream)), _) => stream.as_raw_fd(),
+                (Some(SocketStream::Unix(stream)), _) => stream.as_raw_fd(),
+                (None, Some(SocketListener::Tcp(listener))) => listener.as_raw_fd(),
+                (None, Some(SocketListener::Unix(listener))) => listener.as_raw_fd(),
+                (None, None) => -1,
+            }
+        };
+        #[cfg(not(unix))]
+        let descriptor = -1;
+        Ok(Value::int(descriptor as i64))
+    }
+
     /// `close`.
     // Cost: O(1).
     pub(crate) fn inet_close(&mut self, attributes: &AttrMap) -> Result<Value, RuntimeError> {

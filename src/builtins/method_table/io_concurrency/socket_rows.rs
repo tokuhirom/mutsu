@@ -57,19 +57,50 @@ pub(super) static ROWS: &[MethodRow] = &[
         Handler::Interp(|i, t, _, _| Some(i.io.inet_getpeername(&attrs(t)?)))
     ),
     row!(
+        "native-descriptor",
+        Handler::Interp(|i, t, _, _| Some(i.io.inet_native_descriptor(&attrs(t)?)))
+    ),
+    row!(
         "close",
         Handler::Interp(|i, t, _, _| Some(i.io.inet_close(&attrs(t)?)))
     ),
-    row!("host", Handler::Narrow(|t, _| field_or(t, "host", || type_object("Str")))),
-    row!("port", Handler::Narrow(|t, _| field_or(t, "port", || type_object("Int")))),
-    row!("localhost", Handler::Narrow(|t, _| field_or(t, "localhost", || type_object("Str")))),
-    row!("localport", Handler::Narrow(|t, _| field_or(t, "localport", || type_object("Int")))),
-    row!("listening", Handler::Narrow(|t, _| field_or(t, "listening", || type_object("Bool")))),
-    row!("backlog", Handler::Narrow(|t, _| field_or(t, "backlog", || type_object("Int")))),
-    row!("family", Handler::Narrow(|t, _| field_or(t, "family", || PROTOCOL_FAMILY.variant_value(0)))),
+    row!(
+        "host",
+        Handler::Narrow(|t, _| field_or(t, "host", || type_object("Str")))
+    ),
+    row!(
+        "port",
+        Handler::Narrow(|t, _| field_or(t, "port", || type_object("Int")))
+    ),
+    row!(
+        "localhost",
+        Handler::Narrow(|t, _| field_or(t, "localhost", || type_object("Str")))
+    ),
+    row!(
+        "localport",
+        Handler::Narrow(|t, _| field_or(t, "localport", || type_object("Int")))
+    ),
+    row!(
+        "listening",
+        Handler::Narrow(|t, _| field_or(t, "listening", || type_object("Bool")))
+    ),
+    row!(
+        "backlog",
+        Handler::Narrow(|t, _| field_or(t, "backlog", || type_object("Int")))
+    ),
+    row!(
+        "family",
+        Handler::Narrow(|t, _| field_or(t, "family", || PROTOCOL_FAMILY.variant_value(0)))
+    ),
     // A socket of this class is a TCP stream.
-    row!("proto", Handler::Narrow(|_, _| Some(Ok(PROTOCOL_TYPE.variant_value(0))))),
-    row!("type", Handler::Narrow(|_, _| Some(Ok(SOCKET_TYPE.variant_value(1))))),
+    row!(
+        "proto",
+        Handler::Narrow(|_, _| Some(Ok(PROTOCOL_TYPE.variant_value(0))))
+    ),
+    row!(
+        "type",
+        Handler::Narrow(|_, _| Some(Ok(SOCKET_TYPE.variant_value(1))))
+    ),
     row!(
         "accept",
         Handler::Interp(|i, t, _, _| Some(i.io.inet_accept(&attrs(t)?)))
@@ -120,6 +151,10 @@ pub(super) static ROWS: &[MethodRow] = &[
     row!(
         "encoding",
         Handler::Interp(|i, t, _, _| Some(i.io.inet_encoding(&attrs(t)?)))
+    ),
+    async_row!(
+        "enc",
+        Handler::Narrow(|t, _| field_or(t, "enc", || Value::str_from("utf8")))
     ),
     async_row!(
         "socket-port",

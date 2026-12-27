@@ -421,7 +421,7 @@ fn protocol_family(value: Value) -> Result<Value, RuntimeError> {
                 PROTOCOL_FAMILY.name,
                 value,
             );
-            Err(crate::builtins::method_table::thrown(failure))
+            Err(crate::builtins::method_table::scalars::numify::thrown(failure))
         }
     }
 }

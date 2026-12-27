@@ -1,5 +1,5 @@
 use super::*;
-use crate::value::ValueView;
+use crate::runtime::native_methods::socket_async_args::positionals;
 
 impl Interpreter {
 
@@ -7,21 +7,12 @@ impl Interpreter {
         &mut self,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        let host = args
-            .first()
-            .map(Value::to_string_value)
-            .unwrap_or_else(|| "0.0.0.0".to_string());
-        let port = args
-            .get(1)
-            .map(|v| match v.view() {
-                ValueView::Int(i) => i as u16,
-                ValueView::Num(f) => f as u16,
-                _ => v.to_string_value().parse::<u16>().unwrap_or(0),
-            })
-            .unwrap_or(0);
+        // The third one is the backlog, which the system's default stands for.
+        let given = positionals(args, 2, 1)?;
+        let (host, port) = self.async_host_and_port(&given)?;
         let enc = crate::runtime::call_helpers::named_value(args, "enc")
             .map(|v| v.to_string_value())
-            .unwrap_or_else(|| "utf-8".to_string());
+            .unwrap_or_else(|| "utf8".to_string());
         let mut attrs = HashMap::new();
         attrs.insert("host".to_string(), Value::str(host));
         attrs.insert("port".to_string(), Value::int(port as i64));
@@ -37,21 +28,10 @@ impl Interpreter {
         &mut self,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        let host = args
-            .first()
-            .map(Value::to_string_value)
-            .unwrap_or_else(|| "127.0.0.1".to_string());
-        let port = args
-            .get(1)
-            .map(|v| match v.view() {
-                ValueView::Int(i) => i as u16,
-                ValueView::Num(f) => f as u16,
-                _ => v.to_string_value().parse::<u16>().unwrap_or(0),
-            })
-            .unwrap_or(0);
+        let (host, port) = self.async_host_and_port(&positionals(args, 2, 0)?)?;
         let enc = crate::runtime::call_helpers::named_value(args, "enc")
             .map(|v| v.to_string_value())
-            .unwrap_or_else(|| "utf-8".to_string());
+            .unwrap_or_else(|| "utf8".to_string());
 
         let promise = SharedPromise::new();
         // Connect off the calling thread, as Rakudo does on its event loop:
@@ -84,19 +64,7 @@ impl Interpreter {
         &mut self,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        let host = args
-            .first()
-            .map(Value::to_string_value)
-            .unwrap_or_else(|| "0.0.0.0".to_string());
-        let port = args
-            .get(1)
-            .map(|v| match v.view() {
-                ValueView::Int(i) => i as u16,
-                ValueView::Num(f) => f as u16,
-                _ => v.to_string_value().parse::<u16>().unwrap_or(0),
-            })
-            .unwrap_or(0);
-
+        let (host, port) = self.async_host_and_port(&positionals(args, 2, 0)?)?;
         let socket_id = super::super::native_methods::next_async_socket_id();
         let port = match super::super::native_methods::udp_socket::bind(socket_id, &host, port) {
             Ok(port) => port,
@@ -127,6 +95,7 @@ impl Interpreter {
         &mut self,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
+        positionals(args, 0, 0)?;
         let socket_id = super::super::native_methods::next_async_socket_id();
         super::super::native_methods::udp_socket::register_unbound(socket_id);
         let mut attrs = HashMap::new();
@@ -204,14 +173,23 @@ fn resolve_async_connect(promise: &SharedPromise, host: &str, port: u16, enc: St
             // catches the failure may `.rethrow` it (Cro's pipeline
             // QUIT handler does).
             let mut ex_attrs = HashMap::new();
-            ex_attrs.insert(
-                "message".to_string(),
-                Value::str(crate::runtime::native_io::fs_errors::libuv_text(&e)),
-            );
+            let message = if is_lookup_failure(&e) {
+                super::socket_inet_new::unresolved_host(host, 0, &e).message.to_string()
+            } else {
+                crate::runtime::native_io::fs_errors::libuv_text(&e)
+            };
+            ex_attrs.insert("message".to_string(), Value::str(message));
             let _ =
                 promise.try_break(Value::make_instance(crate::sym!("X::AdHoc"), ex_attrs));
         }
     }
+}
+
+/// Whether `error` came from looking up a host name, which has no number of
+/// the system's.
+// Cost: O(1).
+fn is_lookup_failure(error: &std::io::Error) -> bool {
+    error.raw_os_error().is_none() && error.to_string().starts_with("failed to lookup address")
 }
 
 /// Open a real outbound TCP connection for `IO::Socket::Async.connect`

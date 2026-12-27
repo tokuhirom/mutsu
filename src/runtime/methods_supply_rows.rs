@@ -167,6 +167,7 @@ impl SupplyOp {
             SupplyOp::Tap
                 | SupplyOp::Act
                 | SupplyOp::OnClose
+                | SupplyOp::Promise
                 | SupplyOp::Map
                 | SupplyOp::Grep
                 | SupplyOp::Do
