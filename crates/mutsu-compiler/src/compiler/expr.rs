@@ -2019,7 +2019,8 @@ impl Compiler {
                 self.code.emit(OpCode::HyperSlice(*adverb as u8));
             }
             // Deferred heredoc interpolation
-            Expr::HeredocInterpolation(content, _) => {
+            Expr::HeredocInterpolation(_, _, Some(body)) => self.compile_expr(body),
+            Expr::HeredocInterpolation(content, _, None) => {
                 super::compile_inputs::mark_uncacheable("compile-time heredoc interpolation");
                 match crate::parser::interpolate_heredoc_content(content) {
                     Ok(resolved) => self.compile_expr(&resolved),

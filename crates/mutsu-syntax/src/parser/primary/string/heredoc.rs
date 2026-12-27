@@ -188,7 +188,11 @@ pub fn parse_to_heredoc_with_flags<'a>(
                 )
                 .map_err(|error| error.within(input, &content))?;
             }
-            Expr::HeredocInterpolation(content, closes_blocks)
+            // A body that does not parse is reported where it compiles.
+            let body = crate::parser::interpolate_heredoc_content(&content)
+                .ok()
+                .map(Box::new);
+            Expr::HeredocInterpolation(content, closes_blocks, body)
         } else if flags.has_interpolation() || flags.words || flags.backslash {
             // Use flags-based processing for heredoc with adverbs
             process_content_with_flags(&content, flags)
