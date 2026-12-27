@@ -120,6 +120,7 @@ impl CompiledClassDeclPlanRegistrationClassSiteExt for CompiledClassDeclPlan {
                     ClassBodyOp::Attr { .. }
                         | ClassBodyOp::Method
                         | ClassBodyOp::Does { args: None, .. }
+                        | ClassBodyOp::AlsoIs { .. }
                         | ClassBodyOp::Other {
                             raw: crate::ast::Stmt::SetLine(..),
                             ..
@@ -145,6 +146,7 @@ impl CompiledClassDeclPlanRegistrationClassSiteExt for CompiledClassDeclPlan {
                 ClassBodyOp::Attr { .. }
                 | ClassBodyOp::Method
                 | ClassBodyOp::Does { args: None, .. }
+                | ClassBodyOp::AlsoIs { .. }
                 | ClassBodyOp::LeavePhaser { .. } => true,
                 ClassBodyOp::ClassSub {
                     is_compile_time_phaser,
@@ -304,6 +306,7 @@ impl Interpreter {
             modifiers.is_hoisted_shell,
             body_run,
             modifiers.traits_ran_in_shell,
+            &mut crate::vm::vm_class_traits::AlsoTraits::none(),
         )?;
         Ok(())
     }

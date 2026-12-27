@@ -567,8 +567,30 @@ fn declaration_as_operand<'a>(input: &'a str, parsed: (&'a str, Stmt)) -> PResul
         Err(error) if error.is_fatal() && !crate::parser::second_term::is_second_term(&error) => {
             Err(error)
         }
-        _ => Ok(parsed),
+        _ => match dangling_infix(after) {
+            Some(end) => Err(PError::fatal_at(
+                "X::Comp::AdHoc: Missing required term after infix".to_string(),
+                end,
+            )),
+            None => Ok(parsed),
+        },
     }
+}
+
+/// What follows the infix that `after`, the text behind a declaration,
+/// consists of up to its end: `class A { } does;`.
+// Cost: O(w + k), w = length of the infix, k = the operators.
+fn dangling_infix(after: &str) -> Option<&str> {
+    let length = after.find(|c: char| c.is_whitespace() || ";)]}".contains(c));
+    let (infix, end) = after.split_at(length.unwrap_or(after.len()));
+    let behind = end.trim_start();
+    let ends = behind.is_empty() || behind.starts_with([';', ')', ']', '}']);
+    let written = ["} ", infix].concat();
+    let is_infix = matches!(
+        infix,
+        "+" | "-" | "*" | "/" | "%" | "~" | "|" | "&" | "^" | "x"
+    ) || crate::parser::source_ends_with_infix(&written);
+    (ends && !infix.is_empty() && is_infix).then_some(end)
 }
 
 /// `sub a() { } given 3`: a statement modifier on the same line as a routine,

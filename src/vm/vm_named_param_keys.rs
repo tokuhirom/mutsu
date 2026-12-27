@@ -124,6 +124,36 @@ pub(crate) fn named_arg_value(pd: &crate::ast::ParamDef, args: &[Value]) -> Opti
     })
 }
 
+/// Whether the call's arguments suit the plain named parameter `pd`, whose
+/// plan is `plan` (`MethodDef::plain_named_fast`): what
+/// `named_param_fast_eligible` answers for it, read off the argument in place.
+/// `None` when the supplied value is a reference that must be read first,
+/// which that function does.
+// Cost: O(a), a = arguments.
+pub(crate) fn plain_named_admits(
+    pd: &crate::ast::ParamDef,
+    plan: &crate::runtime::NamedFast,
+    args: &[Value],
+) -> Option<bool> {
+    for arg in args.iter().rev() {
+        let arg = arg.unwrap_varref();
+        if !arg.is_string_pair_value() {
+            continue;
+        }
+        if let ValueView::Pair(key, value) = arg.view()
+            && key.as_str() == pd.name.as_str()
+        {
+            // Only a type check looks at the value itself.
+            let by_reference = matches!(plan.check, crate::opcode::FastParamCheck::Fast { .. })
+                && (value.is_varref()
+                    || value.is_container_ref()
+                    || value.is_hash_entry_ref_value());
+            return (!by_reference).then(|| plan.accepts(value));
+        }
+    }
+    Some(plan.fill.is_some() || plan.binds_type_object_when_omitted(pd))
+}
+
 /// Whether the named argument key `k` is one the named parameter `pd` binds
 /// (see [`named_arg_value`]).
 // Cost: O(1).

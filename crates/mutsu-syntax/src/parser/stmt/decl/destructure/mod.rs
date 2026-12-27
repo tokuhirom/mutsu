@@ -39,6 +39,31 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
     type_constraint: Option<String>,
     statement: bool,
 ) -> PResult<'_, Stmt> {
+    let documented = crate::parser::decl_doc::active().then(|| type_constraint.clone());
+    let (rest, stmt) = destructuring_decl(input, is_state, is_our, type_constraint, statement)?;
+    // The signature reader notes each variable as the parameter it is.
+    if let Some(list_type) = documented
+        && let Ok((list_end, _)) = general_group(input)
+    {
+        let bound = list_end.starts_with(":=") || list_end.starts_with("::=");
+        crate::parser::decl_doc::note_declared_list(
+            input,
+            list_end,
+            rest,
+            list_type.as_deref(),
+            bound,
+        );
+    }
+    Ok((rest, stmt))
+}
+
+fn destructuring_decl(
+    input: &str,
+    is_state: bool,
+    is_our: bool,
+    type_constraint: Option<String>,
+    statement: bool,
+) -> PResult<'_, Stmt> {
     let scope = match (is_state, is_our) {
         (true, _) => "state",
         (_, true) => "our",
@@ -52,7 +77,8 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
             // (`my (**@a) = 1`, `my (:$a!) = 1`, `my (Pair $p (:$key)) = 1`,
             // #22962): read it with the routine signature parser.
             Err(err) if !err.is_fatal() => {
-                let (rest, (group, written)) = general_group(input).map_err(|_| err)?;
+                let (rest, (group, written)) =
+                    general_group(input).map_err(|_| malformed_member(input).unwrap_or(err))?;
                 crate::parser::stmt::sub::register_body_type_captures(&written);
                 for param in written.iter().filter(|param| param.named) {
                     refuse_optional_rw(param)?;
@@ -798,6 +824,18 @@ fn written_group<'a>(
     let (rest, _) = parse_char(r, ')')?;
     let (rest, _) = ws(rest)?;
     Ok((rest, (vars, group_shape, has_nested_group)))
+}
+
+/// The error for a list no reader takes because of what follows a separator
+/// in it (`my ($a, -> $x)`).
+// Cost: O(n), n = length of the list.
+fn malformed_member(list: &str) -> Option<PError> {
+    let (inner, _) = ws(list.strip_prefix('(')?).ok()?;
+    crate::parser::stmt::sub::signature_mistake(inner).filter(|mistake| {
+        mistake
+            .remaining_len
+            .is_some_and(|len| len + 1 < inner.len())
+    })
 }
 
 /// A declarator list read as a routine signature (`my (**@a)`, `my (|c)`,

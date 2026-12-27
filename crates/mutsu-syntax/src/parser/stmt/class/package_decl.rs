@@ -196,6 +196,7 @@ fn unit_package<'a>(input: &str, rest: &'a str) -> PResult<'a, Stmt> {
         super::super::simple::register_user_type(&name);
         // The rest of the unit is this class's: its `use`s import into it.
         super::super::simple::note_unit_package(&name, super::super::simple::PackageBody::Class);
+        super::super::simple::note_type_traits(&custom_traits, parents.iter());
         return Ok((
             r,
             with_header(
@@ -378,6 +379,8 @@ fn unit_package<'a>(input: &str, rest: &'a str) -> PResult<'a, Stmt> {
         // `stmt_list` parses the rest of a `unit role` as this declaration's
         // body, so make the declaration visible before that parsing starts.
         super::super::simple::register_user_type(&name);
+        let is_names = parent_roles.iter().filter(|(_, _, from_is)| *from_is);
+        super::super::simple::note_type_traits(&custom_traits, is_names.map(|(name, ..)| name));
         let mut body: Vec<Stmt> = Vec::new();
         for (role_name, args, from_is) in parent_roles.into_iter().rev() {
             body.insert(
@@ -508,6 +511,7 @@ fn unit_package<'a>(input: &str, rest: &'a str) -> PResult<'a, Stmt> {
         // as its body; register its name before that body is parsed.
         super::super::simple::register_user_type(&name);
         super::super::simple::note_unit_package(&name, super::super::simple::PackageBody::Grammar);
+        super::super::simple::note_type_traits(&custom_traits, parents.iter());
         let mut body: Vec<Stmt> = Vec::new();
         crate::ast::routine_trait::attach(&mut body, written);
         return Ok((
@@ -572,6 +576,7 @@ fn unit_package<'a>(input: &str, rest: &'a str) -> PResult<'a, Stmt> {
             _ => super::super::simple::PackageBody::Module,
         },
     );
+    super::super::simple::note_type_traits(&traits.custom, std::iter::empty());
     let mut body = Vec::new();
     crate::ast::routine_trait::attach(&mut body, traits.source);
     let package = Stmt::Package {

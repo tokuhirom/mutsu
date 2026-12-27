@@ -68,7 +68,8 @@ pub(super) fn says(body: &[Stmt], wanted: &str) -> bool {
 }
 
 /// The `Statement::Also` of a routine's body whose place the trait record `stmt`
-/// marks; `None` for the record that opens the body.
+/// marks; `None` for the record that opens the body, and for a place in the
+/// body of a type, whose record gives the statement.
 // Cost: O(t + a), t = traits, a = size of their arguments.
 pub(super) fn in_routine(
     names: &NameScope,
@@ -77,6 +78,9 @@ pub(super) fn in_routine(
     let Some(traits) = crate::ast::routine_trait::also_at(stmt) else {
         return Ok(None);
     };
+    if crate::ast::routine_trait::type_also_at(stmt).is_some() {
+        return Ok(None);
+    }
     let nodes = traits.iter().map(|item| {
         super::routine_source::trait_node(names, item).map(|node| Item::rakuast(Box::new(node)))
     });

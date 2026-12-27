@@ -1207,7 +1207,7 @@ fn sig_param_to_parameter_instance_with_owner(
         return object;
     }
     // Build the base parameter attrs
-    let mut attrs = build_parameter_attrs(p, interp);
+    let mut attrs = build_parameter_attrs(p, owner_key, interp);
     // Inject owner sub key for doc comment lookup
     if let Some(key) = owner_key {
         attrs.insert("__mutsu_owner_sub".to_string(), Value::str(key.clone()));
@@ -1221,7 +1221,7 @@ fn sig_param_to_parameter_instance(p: &SigParam, interp: Option<&dyn SubsetBases
     if let Some(object) = p.trait_meta.get() {
         return object;
     }
-    let attrs = build_parameter_attrs(p, interp);
+    let attrs = build_parameter_attrs(p, &None, interp);
     Value::make_instance(crate::sym!("Parameter"), attrs)
 }
 
@@ -1231,7 +1231,7 @@ pub fn fresh_parameter_value_from_param_def(
     p: &ParamDef,
     interp: Option<&dyn SubsetBases>,
 ) -> Value {
-    let attrs = build_parameter_attrs(&param_def_to_sig_param(p, SigHome::Routine), interp);
+    let attrs = build_parameter_attrs(&param_def_to_sig_param(p, SigHome::Routine), &None, interp);
     Value::make_instance(crate::sym!("Parameter"), attrs)
 }
 
@@ -1298,7 +1298,11 @@ pub(super) fn subset_nominal_base<'a>(
     Some((base, smiley))
 }
 
-fn build_parameter_attrs(p: &SigParam, interp: Option<&dyn SubsetBases>) -> ValueMap {
+fn build_parameter_attrs(
+    p: &SigParam,
+    owner_key: &Option<String>,
+    interp: Option<&dyn SubsetBases>,
+) -> ValueMap {
     let mut attrs = ValueMap::default();
     // The sigil of the variable itself: `:r(:@regex)` is an `@` parameter.
     let sigil = variable_param(p).sigil;
@@ -1622,7 +1626,7 @@ fn build_parameter_attrs(p: &SigParam, interp: Option<&dyn SubsetBases>) -> Valu
         &p.sub_signature
     };
     let sub_signature_val = match unpacked {
-        Some(sub) => make_signature_value(
+        Some(sub) => make_signature_value_with_owner(
             SigInfo {
                 params: sub.clone(),
                 // A callable parameter's signature (`&cmp (Pointer, Pointer
@@ -1634,6 +1638,7 @@ fn build_parameter_attrs(p: &SigParam, interp: Option<&dyn SubsetBases>) -> Valu
                     .and_then(|cs| cs.return_type.clone()),
                 ..SigInfo::default()
             },
+            owner_key.clone(),
             interp,
         ),
         None => Value::Package(crate::sym!("Signature")),
@@ -1822,7 +1827,7 @@ mod literal_target_tests {
         variable.name = crate::ast::LITERAL_PARAM.to_string();
         let named = param_def_to_sig_param(&variable, SigHome::Routine);
         assert_eq!(named.target, crate::ast::ParamTarget::Variable);
-        let attrs = build_parameter_attrs(&sp, None);
+        let attrs = build_parameter_attrs(&sp, &None, None);
         assert!(attrs.get("literal").is_some_and(Value::truthy));
     }
 }

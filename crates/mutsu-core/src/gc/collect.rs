@@ -272,6 +272,7 @@ pub fn collect_cycles_at(reason: &str) -> CollectStats {
     // reclaimed promises (a parked task's interpreter, #19819), outside the
     // stop-the-world whose stopped mutators may hold a lock the drop needs.
     crate::value::promise_wake::drop_detached_subscribers();
+    crate::long_run::note_slow_step();
     stats
 }
 
