@@ -189,10 +189,39 @@ impl Compiler {
     /// resolution order.
     // Cost: O(|name|).
     pub(super) fn shadow_constant_with_lexical_type(&mut self, name: &str) {
+        if self.scope_declares_term(name) {
+            return;
+        }
         if self.hide_term(name) {
             self.types_over_terms.insert(name.to_string());
             self.lexical_type_shadows.insert(name.to_string());
         }
+    }
+
+    /// Whether the innermost scope declares the sigilless variable `name`
+    /// itself, by no import. Only an `our \x` can stand beside a type `x` of its
+    /// scope, and is what the word `x` means there.
+    // Cost: O(|name|).
+    fn scope_declares_term(&self, name: &str) -> bool {
+        let key = crate::term_names::term_key(name);
+        self.sigilless_locals.contains(name)
+            && !self.names_imported_term(name)
+            && self
+                .local_scopes
+                .last()
+                .is_some_and(|frame| frame.contains_key(key.as_str()))
+    }
+
+    /// Whether the innermost scope declares a type `spelled` that its package
+    /// holds under the name, where an `our \x` of the scope would be kept.
+    // Cost: O(|spelled|).
+    pub(super) fn package_symbol_is_a_type(&self, spelled: &str) -> bool {
+        self.local_scopes.last().is_some_and(|frame| {
+            frame.names_type(spelled)
+                && !frame
+                    .declared_type(spelled)
+                    .is_some_and(|registered| registered.contains('\u{0}'))
+        })
     }
 
     /// [`Self::shadow_constant_with_lexical_type`] for a type declared with
@@ -360,10 +389,12 @@ impl Compiler {
 
     /// Whether a lexical `&name` (a `my &name`, a `&name` parameter) is
     /// visible here, in this scope or an enclosing one.
-    // Cost: O(|name|).
+    // Cost: as `amp_binding_state`.
     pub(super) fn names_lexical_code_var(&self, name: &str) -> bool {
-        let amp = format!("&{name}");
-        self.local_map.contains_key(amp.as_str()) || self.code.outer_code_var_names.contains(&amp)
+        // Not `local_map`, which keeps the names of the blocks that ended
+        // (`{ my &foo = { 1 } }; enum E <foo>; foo`).
+        self.amp_binding_in_active_scope(name)
+            || self.code.outer_code_var_names.contains(&format!("&{name}"))
     }
 
     /// The storage key of the target of a `name = …` statement whose source

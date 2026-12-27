@@ -343,7 +343,7 @@ impl Interpreter {
 
     /// [`Self::set_local_scalar_fast_metadata_clear_except_type`], with the
     /// terms a `vm_lean_store_slot::LeanStoreSlot` settled at JIT compile time skipped when
-    /// `LEAN` (see [`Self::exec_set_local_scalar_lean`]).
+    /// `LEAN` (see `Self::exec_set_local_scalar_lean`).
     // Cost: O(1).
     #[inline(always)]
     fn metadata_clear_except_type_impl<const LEAN: bool>(

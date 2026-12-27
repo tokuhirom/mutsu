@@ -57,9 +57,6 @@ pub enum SignatureSource<'a> {
 pub struct SignatureParam {
     /// `.name` of the parameter (`$a`), empty when it binds no variable.
     pub sigiled_name: String,
-    pub is_named: bool,
-    /// The names a named argument may be passed by.
-    pub named_keys: Vec<String>,
 }
 
 /// Where a loop label is declared: what its `Label` object reports.

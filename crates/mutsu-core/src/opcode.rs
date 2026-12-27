@@ -5451,6 +5451,11 @@ pub enum OpCode {
     /// the package's lexical store for the time being, where the body's
     /// routines find them (#23667). Stack: `[] → []`.
     ShadowedBodySlots { slots_idx: u32, publish: bool },
+    /// At the start of a block's body: give the `is copy` parameter in this
+    /// slot a cell when a named routine in the block writes it
+    /// (`needs_cell_named_sub`), as a `my` declaration's store does (#25131).
+    /// Stack: `[] → []`.
+    BoxCopiedParam(u32),
     /// Register a package name so it's accessible as a Package value.
     RegisterPackage { name_idx: u32 },
     /// Apply an `is` trait to an already registered type object.
@@ -7080,6 +7085,32 @@ pub struct EvalScope {
     /// The import sets around the call, innermost first
     /// (`Interpreter::eval_call_import_chain`).
     pub import_chain: Vec<Symbol>,
+    /// `(set, name)`: the routines of the scopes around the call that hide
+    /// the routine `name` of the import set `set`, sorted
+    /// (`Compiler::hidden_imports_here`).
+    pub hidden_imports: Vec<(Symbol, Symbol)>,
+}
+
+impl EvalScope {
+    /// The imports hidden from a unit compiled in the sets `chain`
+    /// ([`Self::hidden_imports`]). A set of `chain` that the call was not
+    /// compiled in is one the unit's `use` filled as the unit was parsed, so
+    /// what hides the outermost set of the call hides that one too.
+    // Cost: O(c * (s + h)), c = `chain`, s = `import_chain`, h = `hidden_imports`.
+    pub fn imports_hidden_from(&self, chain: &[Symbol]) -> Vec<(Symbol, Symbol)> {
+        let mut hidden = self.hidden_imports.clone();
+        let Some(&outermost) = self.import_chain.last() else {
+            return hidden;
+        };
+        for &set in chain.iter().filter(|set| !self.import_chain.contains(set)) {
+            let names = self
+                .hidden_imports
+                .iter()
+                .filter(|(of, _)| *of == outermost);
+            hidden.extend(names.map(|&(_, name)| (set, name)));
+        }
+        hidden
+    }
 }
 
 /// One scope around code that is compiled apart from it, at run time.
