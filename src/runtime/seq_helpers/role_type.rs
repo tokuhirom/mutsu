@@ -185,7 +185,7 @@ impl Interpreter {
             // A hash's default type is no argument of its role.
             if expected.len() < actual.len() {
                 actual.truncate(expected.len());
-            } else if actual.len() == 1 {
+            } else if actual.len() < expected.len() {
                 actual.push(Value::package(crate::symbol::wk::any()));
             }
         }
