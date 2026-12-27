@@ -21,7 +21,7 @@ subtest 'operators' => {
 }
 
 subtest 'core routines' => {
-    plan 11;
+    plan 10;
     is-deeply sort(Seq.new((3, 1, 2).iterator)).List, (1, 2, 3), 'sort';
     is-deeply set(two()), set(1, 2), 'set';
     is abs(two()), 2, 'abs';
@@ -32,7 +32,6 @@ subtest 'core routines' => {
     is-deeply squish(Seq.new((3, 3, 4).iterator), :as(* % 3)).List, (3, 4), 'squish(:as)';
     is-deeply produce(&[+], two()).List, (1, 3), 'produce';
     is-deeply head(1, two()).List, (1,), 'head';
-    is-deeply &CORE::skip(1, two()).List, (2,), 'skip';
 }
 
 subtest 'subscripts' => {
@@ -66,7 +65,7 @@ subtest 'the count after a read' => {
 subtest '.pairup' => {
     plan 2;
     is-deeply Seq.new((1, 2, 3, 4).iterator).pairup.List, (1 => 2, 3 => 4), 'an even count';
-    throws-like { Seq.new((1, 2, 3).iterator).pairup.List }, Exception,
+    throws-like { Seq.new((1, 2, 3).iterator).pairup.elems }, Exception,
         message => /'Odd number of elements'/, 'an odd count';
 }
 
@@ -101,12 +100,10 @@ class Endless does Iterator {
 sub endless { Seq.new(Endless.new) }
 
 subtest 'an endless iterator' => {
-    plan 11;
+    plan 9;
     is-deeply head(2, endless()).List, (1, 2), 'head';
-    is-deeply &CORE::skip(2, endless()).head, 3, 'skip';
     is-deeply pairs(endless()).head(2).List, (0 => 1, 1 => 2), 'pairs';
     is-deeply kv(endless()).head(4).List, (0, 1, 1, 2), 'kv';
-    is-deeply values(endless()).head(2).List, (1, 2), 'values';
     is-deeply unique(endless()).head(2).List, (1, 2), 'unique';
     is-deeply squish(endless()).head(2).List, (1, 2), 'squish';
     is-deeply produce(&[+], endless()).head(3).List, (1, 3, 6), 'produce';

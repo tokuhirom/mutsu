@@ -23,6 +23,11 @@ impl Interpreter {
                     || (!body.is_lazy() && body.unpulled_iterator().is_some()) =>
             {
                 let body = std::sync::Arc::clone(&body);
+                // An iterator that calls itself lazy prints as `(...)`.
+                self.resolve_seq_iterator_laziness(&body)?;
+                if body.is_lazy() {
+                    return Ok(None);
+                }
                 self.reify_seq_body_prefix(&body, GIST_PULL)?;
                 body.iter().take(GIST_PULL).cloned().collect()
             }

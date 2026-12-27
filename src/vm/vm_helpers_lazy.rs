@@ -623,10 +623,12 @@ impl Interpreter {
                 false => Ok(()),
             };
         }
-        if let Some(body) = value.seq_body_of()
-            && body.is_unread_whole()
-        {
-            self.pull_seq_body(&body)?;
+        if let Some(body) = value.seq_body_of() {
+            // An iterator that calls itself lazy may never end: left unread.
+            self.resolve_seq_iterator_laziness(&body)?;
+            if body.is_unread_whole() {
+                self.pull_seq_body(&body)?;
+            }
         }
         Ok(())
     }
@@ -697,9 +699,14 @@ impl Interpreter {
         if !value.holds_seq_body() {
             return Ok(());
         }
-        if let Some(body) = value.seq_body_of()
-            && (body.is_map_grep_source()
-                || (gather && (body.is_gather_source() || body.is_unread_whole())))
+        let Some(body) = value.seq_body_of() else {
+            return Ok(());
+        };
+        if gather {
+            self.resolve_seq_iterator_laziness(&body)?;
+        }
+        if body.is_map_grep_source()
+            || (gather && (body.is_gather_source() || body.is_unread_whole()))
         {
             body.pull(|source, out| self.pull_seq_source_listing(source, out))?;
         }

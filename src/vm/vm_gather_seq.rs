@@ -326,7 +326,7 @@ impl Interpreter {
         if let Some(stream) = self.lazy_stream(&seq, name, &args)? {
             return Ok(stream);
         }
-        self.call_method_with_values(seq, name, args)
+        self.try_compiled_method_or_interpret(seq, name, args)
     }
 
     /// `args` as builtin routine `name` reads them. `$obj.attr = gather {...}`
@@ -377,9 +377,11 @@ impl Interpreter {
         if !builtin || self.constructor_keeps_seqs(target, method) {
             return Ok(args);
         }
-        // `Array.new($seq, 3)` stores each of its several arguments whole.
+        // `Array.new($seq, 3)` stores each of its several arguments whole, and
+        // `Array.new($seq)` a lone itemized one.
         if method == "new"
-            && args.len() > 1
+            && !matches!(args.as_slice(), [only]
+                if !only.is_seq_value() || plain_seq_body(only, false).is_some())
             && matches!(target.view(), ValueView::Package(name)
                 if name == crate::sym!("Array") || name.as_str().starts_with("Array["))
         {
@@ -417,7 +419,11 @@ impl Interpreter {
             // iterated again, whatever its source was. A routine that is not
             // known to iterate it (`infix:<~~>` against a type) may still take
             // it.
-            if matches!(read, GatherRead::Stream | GatherRead::Consume) && is_consumed_seq(arg) {
+            if matches!(
+                read,
+                GatherRead::Stream | GatherRead::Rows | GatherRead::Consume
+            ) && is_consumed_seq(arg)
+            {
                 return Err(crate::value::seq_consumed_error());
             }
             let arg = match arg.view() {
@@ -467,8 +473,17 @@ impl Interpreter {
             return Ok(value);
         };
         let body = std::sync::Arc::clone(&body);
+        // An iterator that calls itself lazy goes on as a lazy list, which a
+        // routine that needs every element refuses.
+        if matches!(read, GatherRead::Consume | GatherRead::Cache)
+            && let Some(stream) =
+                crate::builtins::method_table::seq_touch::lazy_iterator_stream(self, &body)
+        {
+            return stream;
+        }
         match read {
             GatherRead::Pass => Ok(value),
+            GatherRead::Rows => Ok(self.gather_stream(value)),
             GatherRead::Stream => Ok(match self.iterator_stream(&value)? {
                 Some(pipe) => pipe,
                 None => self.gather_stream(value),
@@ -714,6 +729,9 @@ enum GatherRead {
     /// consumes the Seq (`first`, `zip`, `map`): the coroutine is stolen, the
     /// ADR-11678 §2.3 steal.
     Stream,
+    /// As `Stream` for a gather. An iterator is passed on unread: the routine
+    /// reads it row by row, some of it more than once (`cross`).
+    Rows,
     /// The routine iterates the Seq whole and consumes it (`sum`, `max`,
     /// `unique`, `classify`): a later read throws `X::Seq::Consumed`.
     Consume,
@@ -734,7 +752,8 @@ fn builtin_gather_read(name: &str) -> GatherRead {
         // Each target of a list assignment pulls what it takes.
         "__mutsu_list_assign_rhs" => GatherRead::Pass,
         "list" | "item" | "defined" | "push" | "unshift" | "cache" | "slip" => GatherRead::Pass,
-        "first" | "zip" | "cross" | "roundrobin" | "flat" | "map" | "grep"
+        "zip" | "cross" | "roundrobin" | "flat" => GatherRead::Rows,
+        "first" | "map" | "grep"
         // `map`, `grep` or `first` over one scalar.
         | "__mutsu_scalar_source_callback" => GatherRead::Stream,
         "sum" | "min" | "max" | "minmax" | "unique" | "repeated" | "squish" | "pick" | "roll"
