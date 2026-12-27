@@ -19,7 +19,7 @@
 //! GetLocal(self) GetHashVar(%_) MakeSlip
 //!   ( LoadConst(<Str key>) (GetHashVar(%_) | LoadConst(<inert value>)) MakeNamedArg )*
 //! CallMethodMut { bless, target self, no modifier, not quoted }
-//! DerefContainer
+//! DerefResult
 //! ```
 //!
 //! or, with the extra named arguments passed out-of-band
@@ -183,8 +183,8 @@ impl BlessForward {
                         }
                         _ => return None,
                     }
-                    let tail_ok = matches!(ops.get(pc + 1), Some(OpCode::DerefContainer))
-                        && ops.len() == pc + 2;
+                    let tail_ok =
+                        matches!(ops.get(pc + 1), Some(OpCode::DerefResult)) && ops.len() == pc + 2;
                     return tail_ok.then(|| BlessForward {
                         extras: extras.into_boxed_slice(),
                     });

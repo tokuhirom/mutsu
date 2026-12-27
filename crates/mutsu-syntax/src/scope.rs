@@ -93,6 +93,9 @@ pub struct UnitFacts {
     pub packages: HashSet<String>,
     /// The routines the unit declares (`sub f`, `my &f`, a `&f` parameter).
     pub routines: HashSet<String>,
+    /// The core types' names that `my` types of the unit take over, each in its
+    /// own scope (`{ my subset UInt ... }`).
+    pub core_named: HashSet<String>,
 }
 
 /// Which per-list scope stack of a [`NameScope`] a [`ListScope`] opens.

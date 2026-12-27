@@ -11,7 +11,8 @@ use super::super::*;
 impl Interpreter {
     /// Invoke a token or rule as a method on a grammar instance. A live
     /// cursor supplies its subject and position. A fresh instance starts on
-    /// an empty subject.
+    /// an empty subject. A type object has no position, and an object that is
+    /// no `Match` is no cursor: an error either way.
     // Cost: O(a + s), a = arguments, s = bytes of the cursor's subject,
     // plus token resolution and the subparse.
     pub(crate) fn call_grammar_token_as_method(
@@ -23,18 +24,41 @@ impl Interpreter {
         let Some(class_name) = target
             .match_lazy_class_sym()
             .or_else(|| target.plain_instance_class())
+            .or_else(|| match target.view() {
+                ValueView::Package(name) => Some(name),
+                _ => None,
+            })
         else {
             return Ok(None);
         };
         let qualified = crate::qualified::qualified(class_name, method);
-        if self
+        let Some(defs) = self
             .resolve_token_defs(qualified.as_str())
-            .is_none_or(|defs| defs.is_empty())
-        {
+            .filter(|defs| !defs.is_empty())
+        else {
             return Ok(None);
-        }
+        };
         let cursor_position = crate::runtime::regex::regex_cursor::cursor_call_position(target)
             .or_else(|| crate::runtime::regex::regex_cursor::subrule_invocant_position(target));
+        let (required, most) = super::regex_cursor::regex_parameter_counts(&defs);
+        let given = args.iter().filter(|arg| !arg.is_string_pair_value()).count();
+        if given < required
+            || most.is_some_and(|most| given > most)
+            || cursor_position.is_none() && !self.type_matches_value("Match", target)
+        {
+            let mut call = vec![target.clone()];
+            call.extend_from_slice(args);
+            return Err(
+                crate::runtime::refused_argument::regex_with_parameters_called_directly(
+                    &call, required, most,
+                ),
+            );
+        }
+        if matches!(target.view(), ValueView::Package(_)) {
+            return Err(RuntimeError::new(format!(
+                "Cannot look up attributes in a {class_name} type object. Did you forget a '.new'?"
+            )));
+        }
         let subject = match &cursor_position {
             Some((orig, _, _)) => Value::str(orig.clone()),
             None => Value::str_from(""),

@@ -105,6 +105,34 @@ impl Interpreter {
         Ok(())
     }
 
+    /// [`crate::opcode::OpCode::ForAccessorItem`]'s handler.
+    // Cost: O(a + m), a = the class's attributes, m = its MRO length.
+    pub(super) fn exec_for_accessor_item_op(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+    ) -> Result<(), crate::value::RuntimeError> {
+        let iterable = self
+            .stack
+            .last()
+            .is_some_and(super::vm_item_arg_container::is_iterable_item);
+        if !iterable {
+            self.exec_public_rw_attr_container_ref_op(code, name_idx)?;
+        }
+        let item = self.stack.pop().unwrap_or(Value::NIL);
+        let item = if iterable || item.is_container_ref() || item.is_proxy_value() {
+            item
+        } else {
+            let held = crate::value::ContainerCell::new(item.into_descalarized());
+            Value::container_ref(crate::gc::Gc::new(held))
+        };
+        self.stack.push(Value::array_with_kind(
+            crate::gc::Gc::new(crate::value::ArrayData::new(vec![item])),
+            crate::value::ArrayKind::List,
+        ));
+        Ok(())
+    }
+
     /// [`crate::opcode::OpCode::AssignedAccessorContainer`]'s handler.
     // Cost: O(a + m), a = the class's attributes, m = its MRO length.
     pub(super) fn exec_assigned_accessor_container_op(

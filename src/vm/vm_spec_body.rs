@@ -899,6 +899,7 @@ impl SpecBody {
                         Some(OpCode::SetLocalDecl { slot, .. }) if arrays.contains(slot)
                     ),
                 },
+                OpCode::DerefResult => SOp::DecontResult,
                 OpCode::Add => SOp::Arith(b'+'),
                 OpCode::Sub => SOp::Arith(b'-'),
                 OpCode::Mul => SOp::Arith(b'*'),

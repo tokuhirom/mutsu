@@ -53,7 +53,7 @@ pub(crate) fn str_numeric_failure(s: &str) -> Value {
     let mut failure_attrs = std::collections::HashMap::new();
     failure_attrs.insert("exception".to_string(), ex);
     failure_attrs.insert("handled".to_string(), Value::FALSE);
-    Value::make_instance(crate::sym!("Failure"), failure_attrs)
+    crate::value::failure_class::new_failure(failure_attrs)
 }
 
 /// The thrown `X::Str::Numeric` for a string that cannot be numified, for a

@@ -255,9 +255,9 @@ impl Interpreter {
         // fell to its outer grammar CSS::Specification's `token ws`).
         if !site.invokes_type
             && !(self.has_multi_function(name) || self.has_proto(name))
-            && let Some(pattern) = self.eval_token_call_values(name, args, false)?
+            && let Some(result) = self.call_declared_regex(name, args)
         {
-            return Ok(Value::regex(pattern));
+            return result;
         }
         // An enum declared inside a module is stored by its bare declarator
         // name, while calls in that module may use the package-qualified name
@@ -1347,5 +1347,5 @@ pub(crate) fn enum_no_value_failure(enum_name: &str, value: Value) -> Value {
     let ex = Value::make_instance(crate::sym!("X::Enum::NoValue"), attrs);
     let mut failure_attrs = std::collections::HashMap::new();
     failure_attrs.insert("exception".to_string(), ex);
-    Value::make_instance(crate::sym!("Failure"), failure_attrs)
+    crate::value::failure_class::new_failure(failure_attrs)
 }

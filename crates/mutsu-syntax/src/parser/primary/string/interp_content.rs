@@ -68,7 +68,7 @@ pub fn interpolate_string_content_with_modes(
             && rest.starts_with('{')
             && let Some((after, inner)) = parse_braced_interpolation(rest)
         {
-            let expr = parse_closure_part(inner.trim())?;
+            let expr = parse_closure_part(content, inner.trim())?;
             if !current.is_empty() {
                 parts.push(Expr::Literal(literal_str(std::mem::take(&mut current))));
             }
@@ -92,13 +92,13 @@ pub fn interpolate_string_content_with_modes(
 /// `qq:to`, an `s///` replacement): the same scope-isolated `DoStmt(Block(…))`
 /// the `"…"` parser builds, so it is its own Raku call frame (`callframe(0)`
 /// in it is the `Block`) and its placeholders belong to it. A body that does
-/// not parse is the compile error of the quote. It has no position: `inner` may
-/// be a copy (an unescaped or dedented body).
-pub(in crate::parser::primary) fn parse_closure_part(inner: &str) -> Result<Expr, PError> {
-    parse_interpolation_block(inner).map_err(|mut error| {
-        error.remaining_len = None;
-        error
-    })
+/// not parse is the compile error of the quote, placed in `content`, the body
+/// of the quote `inner` is a part of.
+pub(in crate::parser::primary) fn parse_closure_part(
+    content: &str,
+    inner: &str,
+) -> Result<Expr, PError> {
+    parse_interpolation_block(inner).map_err(|error| error.within(content, inner))
 }
 
 /// Parse the body of a `"…{ … }…"` interpolation block into the scope-isolated

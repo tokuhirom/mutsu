@@ -198,7 +198,9 @@ impl Interpreter {
         // X::ControlFlow, routed by `invoke_done_callback_or_quit`).
         let react_done_handler =
             stamped.then(crate::runtime::react_done_handler_depth::ReactDoneHandlerGuard::new);
-        let res = self.call_sub_value(done_cb, Vec::new());
+        let res = self
+            .call_sub_value(done_cb, Vec::new())
+            .and_then(|value| self.sink_callback_value(&value));
         drop(react_done_handler);
         if emitter.is_some() {
             self.async_state.active_supply_emitters.pop();

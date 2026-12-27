@@ -71,6 +71,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::MatchValue(_)
         | SOp::NoArrayShare
         | SOp::Decont
+        | SOp::DecontResult
         | SOp::Not
         | SOp::Truthy
         | SOp::ReduceSlip { .. }

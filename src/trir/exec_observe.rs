@@ -87,6 +87,9 @@ impl Interpreter {
 
             TrOp::MethodGen(site) => {
                 self.exec_trir_method_call(chunk, *site)?;
+                if crate::value::failure_class::any_new_failure() {
+                    self.stamp_new_failures();
+                }
                 if !self.trir_reseed_outers(chunk, frame) {
                     return Ok(None);
                 }

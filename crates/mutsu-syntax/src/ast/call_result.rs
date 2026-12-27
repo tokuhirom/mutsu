@@ -7,7 +7,6 @@
 //! `OpCode::AssignThroughLocal`, not to an ordinary variable store.
 
 use super::{DoBlockOrigin, Expr, Stmt};
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// The name prefix of the temporaries, which no source variable can have.
 const PREFIX: &str = "__mutsu_call_result_";
@@ -61,11 +60,13 @@ pub fn is_container_call(expr: &Expr) -> bool {
     }
 }
 
-/// `my $tmp := call`, and the variable that names the temporary.
+/// `my $tmp := call`, and the variable that names the temporary. The number is
+/// minted by the compile session, because the compiler calls this too: a name
+/// from a process-wide counter would differ between a cached and a fresh
+/// compile of one module.
 // Cost: O(1) (`call` is moved).
 pub fn bind_call_result(call: Expr) -> (Stmt, Expr) {
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let name = format!("{PREFIX}{}", NEXT.fetch_add(1, Ordering::Relaxed));
+    let name = format!("{PREFIX}{}", crate::compile_session::mint());
     let decl = Stmt::VarDecl {
         marks: Default::default(),
         anonymous: false,

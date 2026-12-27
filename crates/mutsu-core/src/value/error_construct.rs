@@ -179,7 +179,7 @@ impl RuntimeError {
         let ex = Value::make_instance(crate::sym!("X::Numeric::DivideByZero"), attrs);
         let mut failure_attrs = HashMap::new();
         failure_attrs.insert("exception".to_string(), ex);
-        Value::make_instance(crate::sym!("Failure"), failure_attrs)
+        crate::value::failure_class::new_failure(failure_attrs)
     }
 
     /// Create a Failure value wrapping an X::Numeric::DivideByZero exception.
@@ -192,7 +192,7 @@ impl RuntimeError {
         if let Some(exception) = error.exception {
             attrs.insert("exception".to_string(), *exception);
         }
-        Value::make_instance(crate::sym!("Failure"), attrs)
+        crate::value::failure_class::new_failure(attrs)
     }
 
     /// Split a message written in the `"X::Type: text"` convention into its
@@ -747,7 +747,7 @@ impl RuntimeError {
         let ex = Value::make_instance(crate::sym!("X::OutOfRange"), attrs);
         let mut failure_attrs = HashMap::new();
         failure_attrs.insert("exception".to_string(), ex);
-        Value::make_instance(crate::sym!("Failure"), failure_attrs)
+        crate::value::failure_class::new_failure(failure_attrs)
     }
 
     /// Create a Failure wrapping the `X::AdHoc` raku's `Any.AT-KEY` fails with:
@@ -774,7 +774,7 @@ impl RuntimeError {
         let ex = Value::make_instance(crate::sym!("X::NYI"), attrs);
         let mut failure_attrs = HashMap::new();
         failure_attrs.insert("exception".to_string(), ex);
-        Value::make_instance(crate::sym!("Failure"), failure_attrs)
+        crate::value::failure_class::new_failure(failure_attrs)
     }
 
     /// Create a Failure wrapping an `X::StubCode`: what rakudo's stubbed
@@ -789,7 +789,7 @@ impl RuntimeError {
         let ex = Value::make_instance(crate::sym!("X::StubCode"), attrs);
         let mut failure_attrs = HashMap::new();
         failure_attrs.insert("exception".to_string(), ex);
-        Value::make_instance(crate::sym!("Failure"), failure_attrs)
+        crate::value::failure_class::new_failure(failure_attrs)
     }
 
     /// Create a Failure wrapping an `X::AdHoc` carrying `message`.
@@ -799,7 +799,7 @@ impl RuntimeError {
         let ex = Value::make_instance(crate::sym!("X::AdHoc"), attrs);
         let mut failure_attrs = HashMap::new();
         failure_attrs.insert("exception".to_string(), ex);
-        Value::make_instance(crate::sym!("Failure"), failure_attrs)
+        crate::value::failure_class::new_failure(failure_attrs)
     }
 
     /// Create a Failure wrapping an `X::TypeCheck` for `operation` (`"converting
@@ -821,7 +821,7 @@ impl RuntimeError {
         let ex = Value::make_instance(crate::sym!("X::TypeCheck"), attrs);
         let mut failure_attrs = HashMap::new();
         failure_attrs.insert("exception".to_string(), ex);
-        Value::make_instance(crate::sym!("Failure"), failure_attrs)
+        crate::value::failure_class::new_failure(failure_attrs)
     }
 
     /// Create a Failure wrapping an X::Numeric::Underflow exception.
@@ -834,7 +834,7 @@ impl RuntimeError {
         let ex = Value::make_instance(crate::sym!("X::Numeric::Underflow"), attrs);
         let mut failure_attrs = HashMap::new();
         failure_attrs.insert("exception".to_string(), ex);
-        Value::make_instance(crate::sym!("Failure"), failure_attrs)
+        crate::value::failure_class::new_failure(failure_attrs)
     }
 
     /// Create a Failure wrapping an X::Numeric::Overflow exception.
@@ -847,7 +847,7 @@ impl RuntimeError {
         let ex = Value::make_instance(crate::sym!("X::Numeric::Overflow"), attrs);
         let mut failure_attrs = HashMap::new();
         failure_attrs.insert("exception".to_string(), ex);
-        Value::make_instance(crate::sym!("Failure"), failure_attrs)
+        crate::value::failure_class::new_failure(failure_attrs)
     }
 
     /// A `.map`/`.grep` callback of `arity` parameters for which only `got`

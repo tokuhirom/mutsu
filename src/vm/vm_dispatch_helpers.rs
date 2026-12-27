@@ -291,8 +291,17 @@ impl Interpreter {
             // any captured-outer writeback the user stringifier recorded into
             // the caller's slot, exactly as `exec_concat_op` does.
             let caller_code = self.current_code;
-            let l = self.coerce_stringy_operand(left.clone());
-            let r = self.coerce_stringy_operand(right.clone());
+            let (l, r) = if normalized_op == "~" {
+                (
+                    self.concat_operand(left.clone()),
+                    self.concat_operand(right.clone()),
+                )
+            } else {
+                (
+                    self.coerce_stringy_operand(left.clone()),
+                    self.coerce_stringy_operand(right.clone()),
+                )
+            };
             self.reconcile_caller_after_internal_dispatch(caller_code);
             return Interpreter::apply_reduction_op(normalized_op, &l?, &r?);
         }

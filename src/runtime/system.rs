@@ -403,7 +403,7 @@ impl Interpreter {
         &mut self,
         src: &str,
         op_names: &[String],
-        op_assoc: &HashMap<String, String>,
+        caller_operators: &crate::parser::CallerOperators,
     ) -> Result<Value, RuntimeError> {
         // A source that spells no name looks none up while it parses: it
         // needs none of the caller's routine, term or type names (#22586).
@@ -468,7 +468,7 @@ impl Interpreter {
                 crate::parser::parse_program_with_operators_and_user_subs(
                     src,
                     op_names,
-                    op_assoc,
+                    caller_operators,
                     &user_sub_names,
                     &user_type_names,
                     &user_value_term_names,
@@ -526,10 +526,14 @@ impl Interpreter {
                 // BEGIN blocks should execute even when a later parse error occurs.
                 // Do a partial parse to find any BEGIN phasers and execute them
                 // before returning the parse error.
+                let warnings = crate::parser::take_parse_warnings();
                 let (partial_stmts, _) =
-                    crate::parser::parse_program_partial_with_operators(src, op_names, op_assoc);
+                    crate::parser::parse_program_partial_with_operators(src, op_names, caller_operators);
+                // The second parse finds what the first one found.
+                crate::parser::take_parse_warnings();
                 self.execute_begin_phasers(&partial_stmts, already_run_begins);
-                Err(super::type_name_place::place_type_name(parse_err, Some(src)))
+                let err = super::type_name_place::place_type_name(parse_err, Some(src));
+                Err(super::unit_worries::join(err, warnings))
             }
         }
     }
@@ -564,8 +568,32 @@ impl Interpreter {
         // read them (`Logic::Ternary`'s `True`, #15770).
         let prerun_region =
             crate::compiler::Compiler::has_use_stmt(&stmts).then(|| self.open_import_region());
+        // The worries of the parse are reported with an error of the checks.
+        let warnings = crate::parser::take_parse_warnings();
         let ran = self.run_eval_hook_uses(stmts).and_then(|stmts| {
-            let judged = self.types.with_unit_preludes(&stmts);
+            let checked = self.check_eval_unit(&stmts, imports_unseen, source);
+            if let Err(err) = checked {
+                return Err(super::unit_worries::join(err, warnings));
+            }
+            self.emit_parse_warnings(warnings);
+            self.run_eval_unit_stmts(stmts)
+        });
+        if let Some(region) = prerun_region {
+            self.close_import_region(region);
+        }
+        self.module.eval_hook_results = outer_hook_results;
+        ran
+    }
+
+    /// The CHECK-time errors of an EVAL'd unit.
+    // Cost: O(u), u = nodes of the unit.
+    fn check_eval_unit(
+        &mut self,
+        stmts: &[Stmt],
+        imports_unseen: bool,
+        source: Option<&str>,
+    ) -> Result<(), RuntimeError> {
+            let judged = self.types.with_unit_preludes(stmts);
             let validated = self.validate_eval_source_with(&judged, imports_unseen);
             self.module.eval_prerun_modules.clear();
             self.module.eval_prerun_sets.clear();
@@ -582,14 +610,7 @@ impl Interpreter {
                     crate::runtime::system_eval_vars::place_undeclared_variable(err, source)
                 }
             })?;
-            self.check_eval_static_refutations(&stmts, source)?;
-            self.run_eval_unit_stmts(stmts)
-        });
-        if let Some(region) = prerun_region {
-            self.close_import_region(region);
-        }
-        self.module.eval_hook_results = outer_hook_results;
-        ran
+            self.check_eval_static_refutations(stmts, source)
     }
 
     /// Run the parsed (or RakuAST-lowered) statements of an EVAL'd unit:

@@ -327,7 +327,7 @@ impl Interpreter {
     ) -> Option<Result<Value, RuntimeError>> {
         let (goal, pos) = Self::take_pending_goal_failure().or_else(|| {
             let pattern = pattern?;
-            let parsed = self.parse_regex(pattern)?;
+            let parsed = self.with_object_texts(|me| me.parse_regex(pattern))?;
             Some((first_goal_name(&parsed)?, text.chars().count()))
         })?;
         let goal = refine_goal_text_from_source(pattern, goal);
@@ -366,7 +366,7 @@ impl Interpreter {
         let mut failure_attrs = HashMap::new();
         failure_attrs.insert("exception".to_string(), exception);
         failure_attrs.insert("handled".to_string(), Value::TRUE);
-        Value::make_instance(crate::sym!("Failure"), failure_attrs)
+        crate::value::failure_class::new_failure(failure_attrs)
     }
 
     pub(crate) fn dispatch_package_parse(
@@ -1269,7 +1269,7 @@ impl Interpreter {
     }
 
     fn all_complete_match_ends_max(&mut self, pattern: &str, text: &str) -> usize {
-        let Some(parsed) = self.parse_regex(pattern) else {
+        let Some(parsed) = self.with_object_texts(|me| me.parse_regex(pattern)) else {
             return 0;
         };
         // A different pattern from `parsed`: its derived analyses (the compiled
@@ -1347,7 +1347,7 @@ impl Interpreter {
         // TODO: Grammar.parse/subparse should return a failed Match, not a Failure.
         // Mark as handled so that stringifying doesn't throw prematurely.
         failure_attrs.insert("handled".to_string(), Value::TRUE);
-        Value::make_instance(crate::sym!("Failure"), failure_attrs)
+        crate::value::failure_class::new_failure(failure_attrs)
     }
 }
 

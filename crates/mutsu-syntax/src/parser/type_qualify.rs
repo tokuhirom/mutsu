@@ -21,7 +21,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::ast::core_named_type::takes_core_name;
+use crate::ast::core_named_type::{lexical_core_name, takes_core_name};
 use crate::ast::{Expr, ParamDef, Stmt};
 use crate::ast_visit::{Visit, VisitMut, walk_expr_mut, walk_param_mut, walk_stmt, walk_stmt_mut};
 
@@ -44,7 +44,7 @@ pub fn qualify_program(stmts: &mut [Stmt]) {
         pinned: Vec::new(),
         routine_depth: 0,
     };
-    let later = core_named_types(stmts, true);
+    let later = unit_core_named_types(stmts, &decls.core_named);
     pass.in_scope(stmts, |pass, stmts| {
         for (stmt, later) in stmts.iter_mut().zip(later) {
             pass.note_unit_package_classes(stmt);
@@ -76,13 +76,14 @@ pub struct UnitQualify {
 }
 
 impl UnitQualify {
-    /// For the unit whose top-level statements are `top`.
-    // Cost: O(t), t = top-level statements.
-    pub fn new(top: &[Stmt]) -> Self {
+    /// For the unit whose top-level statements are `top`. `core_named`: the core
+    /// types' names that `my` types take over in some scope of the unit.
+    // Cost: O(t * c), t = top-level statements, c = names of `core_named`.
+    pub fn new(top: &[Stmt], core_named: &HashSet<String>) -> Self {
         UnitQualify {
             declared: HashSet::new(),
             local_names: HashSet::new(),
-            core_named: core_named_types(top, true),
+            core_named: unit_core_named_types(top, core_named),
             lexical_classes: HashMap::new(),
             package_classes: HashMap::new(),
             open_units: Vec::new(),
@@ -303,7 +304,7 @@ fn note_package_classes(
 struct CoreNamed {
     /// Those this statement or an earlier one declares.
     declared: HashSet<String>,
-    /// Those only a later statement declares.
+    /// Those only a later statement or a nested scope declares.
     later: HashSet<String>,
 }
 
@@ -339,6 +340,21 @@ fn core_named_types(body: &[Stmt], global: bool) -> Vec<CoreNamed> {
     }
     for statement in &mut seen {
         statement.later = declared.difference(&statement.declared).cloned().collect();
+    }
+    seen
+}
+
+/// [`core_named_types`] of a unit's own list `top`. A name of `core_named`, which
+/// a `my` type takes over in a nested scope, is the core type's in every scope
+/// around that one (#24157).
+// Cost: O(t * c), t = statements of `top`, c = names of `core_named`.
+fn unit_core_named_types(top: &[Stmt], core_named: &HashSet<String>) -> Vec<CoreNamed> {
+    let mut seen = core_named_types(top, true);
+    if !core_named.is_empty() {
+        for statement in &mut seen {
+            let hidden = core_named.difference(&statement.declared).cloned();
+            statement.later.extend(hidden);
+        }
     }
     seen
 }
@@ -384,6 +400,8 @@ struct PackageTypes<'a> {
     /// A `my` type takes the name of a core type (`my class DateTime is
     /// DateTime`), so type positions before it must keep the core meaning.
     shadows_core: bool,
+    /// The names of those types.
+    core_named: HashSet<String>,
     /// A `my` class or role was seen ([`Qualify::lexical_classes`]).
     lexical_class: bool,
     depth: usize,
@@ -416,6 +434,9 @@ impl<'a> Visit<'a> for PackageTypes<'a> {
         if let Some(name) = lexical_type(stmt, global) {
             self.local_names.insert(name.to_string());
             self.shadows_core |= is_core_type(name);
+        }
+        if let Some(name) = lexical_core_name(stmt) {
+            self.core_named.insert(name.to_string());
         }
         if let Stmt::VarDecl { name, .. } = stmt
             && name.starts_with(|c: char| c.is_alphabetic() || c == '_')
