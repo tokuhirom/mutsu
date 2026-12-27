@@ -22,7 +22,8 @@ impl Interpreter {
         // (`runtime/loop_handler_depth.rs`). Without the guard the raise site
         // would convert the signal into a thrown `X::ControlFlow` and silently
         // break this loop.
-        let _loop_handler = crate::runtime::loop_handler_depth::LoopHandlerGuard::new();
+        let _loop_handler =
+            crate::runtime::loop_handler_depth::LoopHandlerGuard::labeled(&spec.label);
         let param_name = spec.param_idx.map(|idx| code.const_sym(idx).as_str());
         let saved_topic = self.env().get("_").cloned();
         // The topic's local slot, when this frame has one (see

@@ -312,9 +312,31 @@ impl Compiler {
         body: &[Stmt],
         label: &Option<String>,
         is_until: bool,
+        is_statement_modifier: bool,
     ) {
         let inner = self.taking_while(cond, body, label, is_until);
-        self.compile_loop_sequence(inner, GatherMode::Loop);
+        // `(EXPR while 1)` tests its condition on every turn.
+        let mode = match is_statement_modifier {
+            true => GatherMode::Loop,
+            false => self.value_loop_mode(Some(cond), body),
+        };
+        self.compile_loop_sequence(inner, mode);
+    }
+
+    /// How the values of a loop without a step are handed out: lazily when its
+    /// condition is a constant that always runs the body, which does not take
+    /// it. A loop without a condition is not lazy.
+    // Cost: O(c + n), c = size of the condition, n = size of the body.
+    fn value_loop_mode(&self, cond: Option<&Expr>, body: &[Stmt]) -> GatherMode {
+        let endless = cond.and_then(|cond| self.const_condition(cond)) == Some(true);
+        if endless
+            && !Self::inlined_body_binds_supplied_value(body)
+            && !self.block_takes_own_args(body)
+        {
+            GatherMode::EndlessLoop
+        } else {
+            GatherMode::Loop
+        }
     }
 
     /// [`Self::compile_do_while_expr`] for a loop whose parameter `decl`
@@ -365,18 +387,26 @@ impl Compiler {
     /// `repeat { ... } while ...` is the same with the test after the body.
     pub(super) fn compile_do_loop_expr(&mut self, stmt: &Stmt) {
         let mut inner = stmt.clone();
+        let mut mode = GatherMode::Loop;
         if let Stmt::Loop {
             cond,
+            step,
             body,
+            repeat,
+            init,
             is_bare_term,
             ..
         } = &mut inner
         {
+            // The parameter of a `repeat` is declared by its `init`.
+            if step.is_none() && !(*repeat && init.is_some()) {
+                mode = self.value_loop_mode(cond.as_ref(), body);
+            }
             *cond = cond.as_ref().map(|cond| self.value_loop_condition(cond));
             *body = Self::wrap_loop_body_last_in_take(body);
             *is_bare_term = false;
         }
-        self.compile_loop_sequence(inner, GatherMode::Loop);
+        self.compile_loop_sequence(inner, mode);
     }
 
     /// A gather body is sunk, so a top-level `EXPR xx N` (N possibly `*`, held

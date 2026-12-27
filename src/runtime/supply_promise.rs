@@ -1480,7 +1480,7 @@ impl Interpreter {
 
 /// The exception a supply quits with when its code failed with `err`.
 // Cost: O(1).
-fn quit_reason_of(err: &RuntimeError) -> Value {
+pub(crate) fn quit_reason_of(err: &RuntimeError) -> Value {
     err.exception
         .as_deref()
         .cloned()

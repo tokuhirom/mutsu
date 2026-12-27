@@ -188,6 +188,10 @@ impl Interpreter {
         }
 
         let mut iterable = self.stack.pop().unwrap();
+        // A body that writes through its elements puts them in cells again.
+        if spec.topic_slot_only || spec.param_slot_only {
+            super::vm_element_cell::settle_array_cells(&iterable);
+        }
         // `for ^$n` of a command-line `$n`: its elements are plain integers.
         if let Some(range) = iterable.int_range_of_written() {
             iterable = range;

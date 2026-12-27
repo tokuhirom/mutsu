@@ -36,15 +36,14 @@ impl crate::Interpreter {
         else {
             return None;
         };
-        if class_name == crate::sym!("FromLoopIterator") {
-            return Some(self.step_loop_iterator(target, op));
-        }
-        // `Str.comb(Regex)`'s iterator pulls through the same native pull as
-        // the head iterator's (`pull_iterator_prefix_into`).
+        // The iterators of `Str.comb(Regex)` and `Seq.from-loop` pull through
+        // the same native pull as the head iterator's
+        // (`pull_iterator_prefix_into`).
         if class_name == crate::sym!("HeadIterator")
+            || class_name == crate::sym!("FromLoopIterator")
             || class_name == crate::sym!("RegexCombIterator")
         {
-            return Some(self.step_head_iterator(target, op, args));
+            return Some(self.step_native_iterator(target, op, args));
         }
         if let Some(result) = self.map_grep_stream_protocol_call(&attributes, op, args) {
             return Some(result);
@@ -57,45 +56,11 @@ impl crate::Interpreter {
         Some(self.array_iterator_call(&attributes, op, args))
     }
 
-    /// A protocol call on the iterator of `Seq.from-loop(&body)`: each pull runs
-    /// the body once (a body answering `IterationEnd`, or a `last`, ends it).
-    /// Only the stepping methods are implemented; the `push-*` family needs a
-    /// target array and is left to the rows' generic fallbacks.
-    // Cost: one body call per element pulled.
-    fn step_loop_iterator(
-        &mut self,
-        target: &Value,
-        op: IterOp,
-    ) -> Result<Value, RuntimeError> {
-        match op {
-            IterOp::PullOne => {
-                let mut pulled = self.pull_from_loop_iterator_to_vec(target, 1)?;
-                Ok(if pulled.is_empty() {
-                    Value::iteration_end()
-                } else {
-                    pulled.remove(0)
-                })
-            }
-            IterOp::SkipOne => {
-                let pulled = self.pull_from_loop_iterator_to_vec(target, 1)?;
-                Ok(Value::int(i64::from(!pulled.is_empty())))
-            }
-            IterOp::SinkAll => {
-                self.pull_from_loop_iterator_to_vec(target, usize::MAX)?;
-                Ok(Value::iteration_end())
-            }
-            _ => Err(RuntimeError::new(
-                "this Seq.from-loop iterator supports pull-one, skip-one and sink-all only",
-            )),
-        }
-    }
-
-    /// A protocol call on the iterator of `Seq.new($iterator).head($n)`: each
-    /// pull takes one element of the wrapped iterator while the shared
-    /// remaining count allows (`pull_iterator_prefix_into`), so nothing is
-    /// pulled before a method asks, and `push-all` stops after `$n` elements.
+    /// A protocol call on an iterator with a native pull
+    /// (`pull_iterator_prefix_into`), such as that of
+    /// `Seq.new($iterator).head($n)`: nothing is pulled before a method asks.
     // Cost: O(k) pulls of the wrapped iterator, k = elements the call consumes.
-    fn step_head_iterator(
+    fn step_native_iterator(
         &mut self,
         target: &Value,
         op: IterOp,

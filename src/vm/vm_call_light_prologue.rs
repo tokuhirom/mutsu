@@ -71,7 +71,12 @@ impl Interpreter {
     /// its default: the container itself, without its item wrapper and with
     /// no variable's name, under no constraint of an outer variable `name`.
     // Cost: O(1).
-    fn default_aggregate_value(&mut self, name: &str, sym: Symbol, value: Value) -> Value {
+    pub(super) fn default_aggregate_value(
+        &mut self,
+        name: &str,
+        sym: Symbol,
+        value: Value,
+    ) -> Value {
         if crate::runtime::runtime_var_meta::env_type_constraint_seen_for(sym) {
             self.bind_param_type_constraint_sym(name, sym, None);
         }

@@ -761,7 +761,6 @@ impl Compiler {
         // `require_stubs`): both are compile-time declarations of the scope.
         self.hoist_require_stubs(stmts);
         self.note_predeclared_vars(stmts);
-        self.note_terms_beside_our_scalars(stmts);
         self.share_later_decls(stmts);
         // A `proto` first: registering it clears its family (#20907).
         self.hoist_protos(stmts);
@@ -1085,7 +1084,6 @@ impl Compiler {
     /// still performs the actual (re-)initialization.
     pub(super) fn hoist_typed_var_decls(&mut self, stmts: &[Stmt]) {
         self.note_predeclared_vars(stmts);
-        self.note_terms_beside_our_scalars(stmts);
         self.share_later_decls(stmts);
         self.hoist_pending_dynamic_decls(stmts);
         // Pre-register each declaration with the constraint its own compile

@@ -190,8 +190,14 @@ impl Interpreter {
            
             && data.env.contains_key("__mutsu_multi_dispatch_candidates")
             && method_callable_kind(data).is_none()
-            && let Some(raku) = self.dispatcher_raku(data.package.as_str(), data.name.as_str())
         {
+            // The dispatcher of a scope that is not running (it has ended, or
+            // it is a parsed unit's) is spelled as the proto Rakudo generates.
+            let raku = self
+                .dispatcher_raku(data.package.as_str(), data.name.as_str())
+                .unwrap_or_else(|| {
+                    Self::proto_raku(data.name.as_str(), &self.proto_signature_value(None))
+                });
             return Some(Ok(Value::str(raku)));
         }
         // `.Str` is the `Code.Str` row's routine (`method_table::code`).

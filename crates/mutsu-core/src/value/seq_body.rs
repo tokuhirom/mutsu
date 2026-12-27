@@ -161,6 +161,7 @@ pub enum SeqSource {
     /// `.map`/`.grep` of a hyper or race sequence: rakudo batches it when the
     /// result is read, so the callback has not run yet. Also a `.grep` with
     /// `:k`, `:kv` or `:p` of a plain list: like a batched one it runs whole.
+    /// And the `.hyper` or `.race` itself of a `Seq` nothing has read.
     HyperMapGrep(Box<HyperStage>),
     /// The source was handed away by a consuming method (`.iterator`,
     /// `.list`, ...). A later attempt to reify or take again throws
@@ -168,13 +169,22 @@ pub enum SeqSource {
     Taken,
 }
 
+/// Which call a [`HyperStage`] is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum HyperCall {
+    Map,
+    Grep,
+    /// `.hyper` / `.race` of a `Seq` nothing has read: its elements.
+    Batch,
+}
+
 /// The call a [`SeqSource::HyperMapGrep`] defers.
 #[derive(Clone)]
 pub struct HyperStage {
     /// The `HyperSeq` or `RaceSeq` it was called on, or the list of a `.grep`
-    /// that answers indices.
+    /// that answers indices, or the unread `Seq` of a [`HyperCall::Batch`].
     pub source: Value,
-    pub is_map: bool,
+    pub call: HyperCall,
     pub args: Vec<Value>,
     /// `use fatal` as it stood at the call (see [`SeqSource::MapGrep`]).
     pub fatal: bool,

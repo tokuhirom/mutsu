@@ -1,6 +1,5 @@
 use super::adverb::{
-    has_exists_adverb, scan_subscript_adverbs, subscript_adverbs_expr,
-    supports_postfix_call_adverbs,
+    scan_subscript_adverbs, subscript_adverbs_expr, supports_postfix_call_adverbs,
 };
 use super::call_method::{
     ParsedBracketIndex, QuotedMethodName, append_call_arg, auto_invoke_bareword_method_target,
@@ -485,24 +484,6 @@ pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
             } else {
                 with_pending_builtin_prefix_level(|| prefix_expr(rest))?
             };
-            // Detect precedence confusion: `!%h<a>:exists` should be `:!exists`
-            // Only trigger when the operand was NOT parenthesized (i.e., not `!(%h<a>:exists)`)
-            if op == PrefixUnaryOp::Not
-                && has_exists_adverb(&expr)
-                && !input[len..].trim_start().starts_with('(')
-            {
-                return Ok((
-                    rest,
-                    Expr::Call {
-                        name: Symbol::intern("die"),
-                        args: vec![Expr::Literal(crate::ast::Literal::str(
-                            "Precedence issue with ! and :exists, perhaps you meant :!exists?"
-                                .to_string(),
-                        ))],
-                        listop: false,
-                    },
-                ));
-            }
             let mut rest = rest;
             let mut result = Expr::Unary {
                 op: op.token_kind(),

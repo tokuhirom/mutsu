@@ -23,8 +23,10 @@ fn scope_declarations(scope: &RakuAstNode) -> HashMap<String, Item> {
         imported: &noop,
         imported_type: &noop,
         shadowed: &noop,
+        outer: &noop,
+        installed: HashMap::new(),
         packages: Vec::new(),
-        package_roles: Vec::new(),
+        package_kinds: Vec::new(),
         whatever_args: vec![0],
         anonymous_subsets: 0,
         multi_candidates: HashMap::new(),
@@ -83,8 +85,10 @@ fn annotate_in(
         imported,
         imported_type,
         shadowed: &|_| false,
+        outer: &|_| false,
+        installed: HashMap::new(),
         packages: Vec::new(),
-        package_roles: Vec::new(),
+        package_kinds: Vec::new(),
         whatever_args: vec![0],
         anonymous_subsets: 0,
         multi_candidates: HashMap::new(),
@@ -105,10 +109,8 @@ fn resolve_outside_scopes(
     imported: &dyn Fn(&str) -> bool,
     imported_type: &dyn Fn(&str) -> bool,
 ) -> Option<Item> {
-    match name {
-        "$_" | "$/" => return external("RakuAST::VarDeclaration::Implicit::Special", name),
-        "$!" => return external("RakuAST::Declaration::External", name),
-        _ => {}
+    if matches!(name, "$_" | "$/" | "$!") {
+        return super::declared_scope::special_variable(name, false);
     }
     if let Some(routine) = name.strip_prefix('&') {
         if crate::builtin_functions::is_builtin_function(routine) {

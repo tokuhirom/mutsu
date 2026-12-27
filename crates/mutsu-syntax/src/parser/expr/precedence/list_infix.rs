@@ -218,6 +218,70 @@ fn flatten_junction_chain(
     (left, rest)
 }
 
+/// Whether the operator is a routine that a colonpair can be handed to.
+// Cost: O(1).
+pub(super) fn takes_adverbs(op: &crate::token_kind::TokenKind) -> bool {
+    binary_token_op_str(op).is_some()
+}
+
+/// Makes `adverb` an argument of the operator application `left`.
+// Cost: O(n), n = operands of a junction chain.
+pub(super) fn with_adverb(left: &mut Expr, adverb: Expr) {
+    match left {
+        Expr::Binary { .. } => {
+            let Expr::Binary {
+                left: bl,
+                op,
+                right,
+                ..
+            } = std::mem::replace(left, Expr::Literal(crate::ast::Literal::NIL))
+            else {
+                unreachable!()
+            };
+            let name = binary_token_op_str(&op).expect("checked above").to_string();
+            // The junction operators are list-associative: `1 | 2 | 3 :x`
+            // is one call over every operand, so the chain the parser
+            // nested to the left is folded back into it.
+            let (bl, mut operands) = if matches!(
+                op,
+                crate::token_kind::TokenKind::Ampersand
+                    | crate::token_kind::TokenKind::Pipe
+                    | crate::token_kind::TokenKind::Caret
+            ) {
+                flatten_junction_chain(&op, bl)
+            } else {
+                (bl, Vec::new())
+            };
+            operands.push(*right);
+            operands.push(adverb);
+            *left = Expr::InfixFunc {
+                name,
+                left: bl,
+                right: operands,
+                modifier: None,
+            };
+        }
+        Expr::InfixFunc { right, .. } => right.push(adverb),
+        Expr::MetaOp {
+            op,
+            left: ml,
+            right: mr,
+            ..
+        } => {
+            *left = Expr::InfixFunc {
+                name: std::mem::take(op),
+                left: std::mem::replace(mr, Box::new(Expr::Literal(crate::ast::Literal::NIL))),
+                right: vec![
+                    std::mem::replace(ml.as_mut(), Expr::Literal(crate::ast::Literal::NIL)),
+                    adverb,
+                ],
+                modifier: None,
+            };
+        }
+        _ => {}
+    }
+}
+
 /// A trailing colonpair adverb after a full expression binds to the
 /// expression's *outermost* operator application (Raku: the adverb applies to
 /// the preceding topmost operator — `1 + 2 - 3 :adv` adverbs `-`, and the
@@ -250,59 +314,7 @@ pub fn attach_trailing_adverbs<'a>(input: &'a str, left: &mut Expr) -> Result<&'
         let Ok((r_next, adverb)) = crate::parser::primary::colonpair_expr(r_ws) else {
             break;
         };
-        match left {
-            Expr::Binary { .. } => {
-                let Expr::Binary {
-                    left: bl,
-                    op,
-                    right,
-                    ..
-                } = std::mem::replace(left, Expr::Literal(crate::ast::Literal::NIL))
-                else {
-                    unreachable!()
-                };
-                let name = binary_token_op_str(&op).expect("checked above").to_string();
-                // The junction operators are list-associative: `1 | 2 | 3 :x`
-                // is one call over every operand, so the chain the parser
-                // nested to the left is folded back into it.
-                let (bl, mut operands) = if matches!(
-                    op,
-                    crate::token_kind::TokenKind::Ampersand
-                        | crate::token_kind::TokenKind::Pipe
-                        | crate::token_kind::TokenKind::Caret
-                ) {
-                    flatten_junction_chain(&op, bl)
-                } else {
-                    (bl, Vec::new())
-                };
-                operands.push(*right);
-                operands.push(adverb);
-                *left = Expr::InfixFunc {
-                    name,
-                    left: bl,
-                    right: operands,
-                    modifier: None,
-                };
-            }
-            Expr::InfixFunc { right, .. } => right.push(adverb),
-            Expr::MetaOp {
-                op,
-                left: ml,
-                right: mr,
-                ..
-            } => {
-                *left = Expr::InfixFunc {
-                    name: std::mem::take(op),
-                    left: std::mem::replace(mr, Box::new(Expr::Literal(crate::ast::Literal::NIL))),
-                    right: vec![
-                        std::mem::replace(ml.as_mut(), Expr::Literal(crate::ast::Literal::NIL)),
-                        adverb,
-                    ],
-                    modifier: None,
-                };
-            }
-            _ => unreachable!(),
-        }
+        with_adverb(left, adverb);
         rest = r_next;
     }
     Ok(rest)

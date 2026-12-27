@@ -975,6 +975,14 @@ pub fn reverse_assign_marker(lhs: Expr, op: &str, rhs: Expr, expanded: Expr) -> 
     }
 }
 
+/// The base operator of a [`reverse_assign_marker`]'s `op`: `-` for `R-=`, `=`
+/// for `R=`.
+// Cost: O(1).
+pub fn reversed_assign_base(op: &str) -> Option<&str> {
+    let base = op.strip_prefix('R')?.strip_suffix('=')?;
+    (base == "=" || super::op::CompoundAssignOp::from_op_name(base).is_some()).then_some(base)
+}
+
 /// The `op` spelling [`dotty_assign_marker`] stamps on its `Expr::CompoundAssign`.
 pub const DOTTY_ASSIGN_OP: &str = ".=";
 

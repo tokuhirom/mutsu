@@ -78,13 +78,26 @@ pub(crate) fn named_alias_names(pd: &crate::ast::ParamDef) -> impl Iterator<Item
         .flatten()
 }
 
+/// The argument key of a named parameter the fast binders know: its fast match
+/// key (`named_param_fast_match_key`, `plain_aggregate_named_key`), or the name
+/// of a plain `:&x`.
+// Cost: O(1).
+pub(crate) fn named_param_key(pd: &crate::ast::ParamDef) -> Option<&str> {
+    crate::runtime::Interpreter::named_param_fast_match_key(pd)
+        .or_else(|| plain_aggregate_named_key(pd).map(|(_, key)| key))
+        .or_else(|| {
+            crate::opcode::FastParamCheck::plain_named_sigil(pd)
+                .filter(|sigil| *sigil == '&')
+                .map(|_| &pd.name[1..])
+        })
+}
+
 /// The value of the last named argument the named parameter `pd` binds: its
-/// fast match key (`named_param_fast_match_key`, `plain_aggregate_named_key`)
+/// argument key (`named_param_key`)
 /// or, for an alias, one of its nested names.
 // Cost: O(a * n), a = arguments, n = names of the parameter.
 pub(crate) fn named_arg_value(pd: &crate::ast::ParamDef, args: &[Value]) -> Option<Value> {
-    let key = crate::runtime::Interpreter::named_param_fast_match_key(pd)
-        .or_else(|| plain_aggregate_named_key(pd).map(|(_, key)| key))?;
+    let key = named_param_key(pd)?;
     let alias = named_alias_inner(pd).is_some();
     args.iter().rev().find_map(|a| {
         let a = a.unwrap_varref();
@@ -115,11 +128,7 @@ pub(crate) fn named_arg_value(pd: &crate::ast::ParamDef, args: &[Value]) -> Opti
 /// (see [`named_arg_value`]).
 // Cost: O(1).
 pub(crate) fn named_param_takes_key(pd: &crate::ast::ParamDef, k: &str) -> bool {
-    pd.named
-        && (crate::runtime::Interpreter::named_param_fast_match_key(pd)
-            .or_else(|| plain_aggregate_named_key(pd).map(|(_, key)| key))
-            == Some(k)
-            || named_alias_names(pd).any(|name| name == k))
+    pd.named && (named_param_key(pd) == Some(k) || named_alias_names(pd).any(|name| name == k))
 }
 
 /// No trait but `is copy`, which the fast binders' named arm gives its own

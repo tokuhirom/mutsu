@@ -3562,7 +3562,8 @@ fn opens_term(name: &str, input: &str) -> bool {
 }
 
 /// Whether `input` is at the start of a statement: nothing but blanks since
-/// the previous `;`, `{` or `}` (or the start of the unit). A position whose
+/// the previous `;`, `{` or `}`, or since the `(` or `[` of a list of
+/// statements (or the start of the unit). A position whose
 /// unit text is not known counts as a statement start.
 // Cost: O(p), p = the length of the unit text before `input`.
 fn opens_statement(input: &str) -> bool {
@@ -3574,7 +3575,12 @@ fn opens_statement(input: &str) -> bool {
         .get(..text.len() - input.len())
         .unwrap_or_default()
         .trim_end();
-    before.ends_with([';', '{', '}'])
+    // The arguments of a call `f(` are an expression, not statements.
+    let in_parens = before.strip_suffix('(').is_some_and(|outside| {
+        !outside.ends_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '-' | '\''))
+    });
+    in_parens
+        || before.ends_with([';', '{', '}', '['])
         || before.is_empty()
         // Behind a comment, the statement parser knows where it started.
         || (before.lines().next_back().is_some_and(|line| line.contains('#'))

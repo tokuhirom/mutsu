@@ -193,6 +193,23 @@ impl Interpreter {
         )))
     }
 
+    /// `.flat` of a short `List`: what [`Self::flat_around_streams`] answers,
+    /// also around a `.map` / `.grep` among the elements that nothing has read
+    /// (#24307).
+    // Cost: O(n + b), n = elements, b = bytecode of the callbacks among them.
+    fn flat_of_list(&mut self, items: &[Value]) -> Result<Option<Value>, RuntimeError> {
+        if !items.iter().any(|item| self.is_read_late(item)) {
+            return self.flat_around_streams(items);
+        }
+        let items = self.streamed_args(items)?;
+        for item in &items {
+            if !item.is_lazy_list_value() {
+                self.touch_flat_operand(item)?;
+            }
+        }
+        self.flat_around_streams(&items)
+    }
+
     /// `.flat` on a plain gather, or on a `.map` / `.grep` nothing has read
     /// yet (#24307): the elements flattened as they
     /// are pulled ([`Self::lazy_flat_gather`]), consuming the Seq as Rakudo's
@@ -213,7 +230,7 @@ impl Interpreter {
             if let ValueView::Array(items, crate::value::ArrayKind::List) = target.view()
                 && !crate::builtins::method_table::flat_defers_long_list(target)
             {
-                return self.flat_around_streams(&items).transpose();
+                return self.flat_of_list(&items).transpose();
             }
             if !target.is_seq_value() {
                 return None;
@@ -478,7 +495,7 @@ impl Interpreter {
 /// over an uncached gather's coroutine (leaving `value` consumed), or a
 /// cached gather `value` itself. `None` for every other value.
 // Cost: O(1).
-pub(super) fn gather_stream_source(value: &Value) -> Option<Value> {
+pub(crate) fn gather_stream_source(value: &Value) -> Option<Value> {
     if !value.is_seq_value() {
         return None;
     }

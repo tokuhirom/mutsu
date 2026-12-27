@@ -1617,9 +1617,11 @@ impl Interpreter {
     }
 
     /// Whether the storage name `name` is a plain `$` variable's: the `$` is
-    /// not part of it, and every other kind of variable keeps a mark.
+    /// not part of it, and every other kind of variable keeps a mark. `$*d`
+    /// is stored as `*d`.
     // Cost: O(1).
     fn is_dollar_variable_name(name: &str) -> bool {
+        let name = name.strip_prefix('*').unwrap_or(name);
         name.starts_with(|c: char| c.is_alphabetic() || c == '_') && !name.starts_with("__")
     }
 }
