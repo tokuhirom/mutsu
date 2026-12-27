@@ -87,7 +87,7 @@ impl ThunkDecls {
             let done = once.then(|| {
                 let done = format!("__mutsu_state_set_{}", name.replace(['@', '%'], "_"));
                 body.push(assign(&done, Expr::Literal(crate::ast::Literal::int(1))));
-                self.moved.push(flag(stmt, &done));
+                self.moved.push(set_marker(stmt, &done));
                 done
             });
             body.push(Stmt::Expr(variable.clone()));
@@ -154,7 +154,7 @@ impl ThunkDecls {
 /// The declaration of `name`, a `state` variable beside the one of `decl`: it
 /// is true once that one has its initial value.
 // Cost: O(n), n = size of `decl`.
-fn flag(decl: &Stmt, flag_name: &str) -> Stmt {
+fn set_marker(decl: &Stmt, flag_name: &str) -> Stmt {
     let mut flag = decl.clone();
     if let Stmt::VarDecl {
         name,
