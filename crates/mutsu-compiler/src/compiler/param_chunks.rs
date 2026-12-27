@@ -611,7 +611,18 @@ impl Compiler {
         if let Some(line) = self.last_source_line {
             chunk_compiler.code.set_emit_line(line);
         }
-        let (code, fns) = chunk_compiler.compile(body);
+        // The parameters are nearer than a variable of the module's with the
+        // same name, which a by-name read would find first.
+        chunk_compiler
+            .routine_scoped_names
+            .extend(package.bound.iter().cloned());
+        let (mut code, fns) = chunk_compiler.compile(body);
+        code.routine_scoped_free = code
+            .free_var_syms
+            .iter()
+            .filter(|sym| sym.with_str(|name| package.bound.iter().any(|bound| bound == name)))
+            .copied()
+            .collect();
         crate::opcode::CompiledDeclExpr {
             code: std::sync::Arc::new(code),
             fns: std::sync::Arc::new(fns),
