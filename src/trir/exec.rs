@@ -258,6 +258,11 @@ impl Interpreter {
                     ip = *t as usize;
                     continue;
                 }
+                TrOp::JumpBackCounted(t) => {
+                    chunk.loop_heat.iterate();
+                    ip = *t as usize;
+                    continue;
+                }
                 TrOp::JumpIfFalseI(t) => {
                     if self.ipop() == 0 {
                         ip = *t as usize;

@@ -59,6 +59,9 @@ pub(super) fn external_value(
         }
         return Some(Ok(found));
     }
+    if name == "Nil" {
+        return Some(Ok(Value::NIL));
+    }
     if crate::core_type_names::contains(&name) {
         return Some(Ok(Value::package(Symbol::intern(&name))));
     }

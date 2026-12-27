@@ -490,10 +490,15 @@ impl Interpreter {
         if let Some(result) = self.hyper_numeric_lists(op, left, right, dwim_left, dwim_right) {
             return Ok(result);
         }
-        // A Junction of lists or hashes: the operator works on each of them.
+        // A Junction with a list or a hash in it, or on the other side: the
+        // operator works on each of its eigenstates.
         for (side, junction) in [left, right].into_iter().enumerate() {
+            let other = if side == 0 { right } else { left };
             if let ValueView::Junction { kind, values } = junction.view()
-                && values.iter().any(|v| is_listy(&deitemize_hyper_operand(v)))
+                && (is_listy(other)
+                    || values
+                        .iter()
+                        .any(|v| v.is_junction_value() || is_listy(&deitemize_hyper_operand(v))))
             {
                 let states = values.to_vec();
                 let mut results = Vec::with_capacity(states.len());

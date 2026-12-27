@@ -120,14 +120,16 @@ pub fn token_decl_scoped(input: &str, scoped: bool) -> PResult<'_, Stmt> {
     let source_pattern = normalize_token_pattern(&pattern);
     reject_attribute_in_regex_decl(&source_pattern)?;
     let has_sym = names_sym(&name);
-    crate::parse_hooks::validate_regex_declaration(&source_pattern, has_sym).map_err(|error| {
-        let word = match (is_rule, is_regex) {
-            (true, _) => "rule",
-            (_, true) => "regex",
-            _ => "token",
-        };
-        declaration_error(error, body_region, rest, word, name_start)
-    })?;
+    crate::parser::primary::regex::validate_rule_body(&source_pattern, has_sym).map_err(
+        |error| {
+            let word = match (is_rule, is_regex) {
+                (true, _) => "rule",
+                (_, true) => "regex",
+                _ => "token",
+            };
+            declaration_error(error, body_region, rest, word, name_start)
+        },
+    )?;
     let regex_kind = if is_rule {
         crate::regex_tree::RegexDeclKind::Rule
     } else if is_regex {
@@ -160,7 +162,7 @@ pub fn token_decl_scoped(input: &str, scoped: bool) -> PResult<'_, Stmt> {
         pattern = inject_separator_ws(&pattern);
     }
     if is_ratchet {
-        pattern = format!(":ratchet {pattern}");
+        pattern = crate::regex_source_scan::behind_adverbs(":ratchet ", &pattern);
     }
     let kind_word = if is_rule {
         "rule"
@@ -468,6 +470,9 @@ pub fn module_decl(input: &str) -> PResult<'_, Stmt> {
     let exported = extract_exported_subs(&body);
     if !exported.is_empty() && !is_anon {
         super::super::simple::register_inline_module_exports(&name, exported);
+    }
+    if !is_anon {
+        super::super::simple::register_inline_module_terms(&name, &body);
     }
     let adverbs = traits
         .into_iter()

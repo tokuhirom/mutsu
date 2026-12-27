@@ -217,6 +217,7 @@ pub(crate) use vm_map_whatever_reuse::SiteWhateverClosures;
 pub(crate) use vm_method_return_spec::MethodReturnSpecMemo;
 pub(crate) use vm_method_role_bindings::MethodRoleBindingsMemo;
 pub(crate) use vm_mixin_type_new::MixinDefaultNewVerdict;
+pub(crate) use vm_routine_reference::RoutineReferences;
 pub(crate) use vm_upvalue_unit_memo::UnitReadMemo;
 pub(crate) use vm_var_assign_coerce::hash_initializer_has_nil;
 pub(crate) use vm_var_delete_ops::{delete_unnamed_array_slots, native_delete_refusal};
@@ -254,6 +255,7 @@ mod vm_collection_append_lane;
 mod vm_collection_view_lane;
 mod vm_cursor_match_lane;
 mod vm_grammar_parse_site;
+mod vm_held_cells_lane;
 mod vm_iterator_site_lane;
 mod vm_method_site_lane;
 mod vm_method_site_receiver;
@@ -626,6 +628,8 @@ mod vm_loop_kernel_obj;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_obj_emit;
 #[cfg(feature = "jit")]
+mod vm_loop_kernel_obj_memo;
+#[cfg(feature = "jit")]
 mod vm_loop_kernel_rat;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_strv;
@@ -874,6 +878,7 @@ mod vm_register_sub_ops;
 mod vm_resume_op_raise;
 mod vm_return_check_frame;
 mod vm_routine_capture;
+mod vm_routine_reference;
 mod vm_run_loop;
 mod vm_rw_arg_builtin_callee;
 mod vm_rw_arg_callee;

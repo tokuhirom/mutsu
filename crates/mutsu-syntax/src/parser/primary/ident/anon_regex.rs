@@ -123,7 +123,7 @@ fn anon_regex_value(
     // reads, where `$?LINE` keeps its spelling (#18291). It is parsed at its
     // place in the unit, so its own `$?LINE` already reads that line.
     let source = normalize_token_pattern(raw_body);
-    crate::parse_hooks::validate_regex_declaration(&source, has_sym).map_err(|error| {
+    crate::parser::primary::regex::validate_rule_body(&source, has_sym).map_err(|error| {
         let word = match kind {
             crate::regex_tree::RegexDeclKind::Rule => "rule",
             crate::regex_tree::RegexDeclKind::Regex => "regex",

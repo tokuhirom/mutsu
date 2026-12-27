@@ -676,21 +676,8 @@ fn parse_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
     let (r, _) = ws(rest)?;
     let (rest, where_constraint) = if let Some(r) = keyword("where", r) {
         let (r, _) = ws(r)?;
-        let (r, constraint) = if r.starts_with('{') {
-            let (r, body) = crate::parser::primary::parse_block_body(r)?;
-            (
-                r,
-                Expr::AnonSub {
-                    body,
-                    is_rw: false,
-                    is_raw: false,
-                    is_block: true,
-                    doc: Default::default(),
-                },
-            )
-        } else {
-            expression(r)?
-        };
+        let (r, constraint) =
+            crate::parser::stmt::sub_param::where_constraint::parse_where_constraint_expr(r)?;
         (r, Some(Box::new(constraint)))
     } else {
         (r, None)

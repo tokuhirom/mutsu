@@ -42,7 +42,6 @@ pub(super) fn predeclared_names(decl: &SignatureDecl) -> Vec<Predeclared> {
                 && dvar.container_default.is_none()
                 && dvar.complaint.is_none()
                 && !dvar.is_slurpy
-                && !dvar.name.starts_with('&')
                 && !crate::ast::is_anonymous_param_name(&dvar.name)
         })
         .map(|dvar| Predeclared {
@@ -57,7 +56,7 @@ pub(super) fn predeclared_names(decl: &SignatureDecl) -> Vec<Predeclared> {
         // checked by the store that declares it.
         // A `:D` type has no default to declare the variable with.
         .filter(|target| match &target.type_constraint {
-            Some(ty) => !target.name.starts_with(['@', '%']) && !ty.contains(":D"),
+            Some(ty) => !target.name.starts_with(['@', '%', '&']) && !ty.contains(":D"),
             None => true,
         })
         .collect()
@@ -76,6 +75,8 @@ pub(super) fn predeclarations(
             Expr::ArrayLiteral(Vec::new())
         } else if name.starts_with('%') {
             Expr::Hash(Vec::new(), crate::ast::HashSpelling::Composer)
+        } else if name.starts_with('&') {
+            Expr::BareWord("Callable".to_string())
         } else {
             super::native_type_default(&target.type_constraint)
         };

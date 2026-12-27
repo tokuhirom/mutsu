@@ -182,7 +182,6 @@ impl UndeclaredVars<'_> {
         forward.bail
             || (forward.lenient && all > top)
             || (forward.moved && top > 0)
-            || forward.type_names.contains(&key)
             // An extended identifier (`$foo:bar<42>`) may name one a
             // declaration spells with an interpolated adverb, which only the
             // compiler resolves.
@@ -193,7 +192,7 @@ impl UndeclaredVars<'_> {
 /// Every variable name any scope of a unit declares, in `declared_var_name`
 /// form: its `my`/`our`/`state` declarations, parameters and attribute
 /// aliases, wherever the AST holds them; and the types and packages it
-/// declares (`RT .= new` assigns to a type, not to an undeclared `$RT`).
+/// declares (`rt .= new` assigns to a type, not to an undeclared `$rt`).
 #[derive(Default)]
 struct DeclaredNames(HashMap<String, usize>, HashSet<String>);
 

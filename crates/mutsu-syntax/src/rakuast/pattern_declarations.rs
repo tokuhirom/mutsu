@@ -12,7 +12,6 @@
 //!
 //! The regex of a `token`, `rule` or `regex` declares in a scope of its own.
 
-use crate::ast::literal::{Literal, Repr};
 use crate::ast::{Expr, ParamDef, Stmt};
 use crate::ast_visit::{
     NameKind, Visit, VisitMut, walk_expr, walk_regex_node, walk_stmt, walk_stmts_mut,
@@ -149,11 +148,7 @@ impl<'ast> Visit<'ast> for Names {
 
 /// `my NAME`, which the program did not write.
 fn declaration(name: String, type_constraint: Option<String>) -> Stmt {
-    let empty = match name.as_bytes().first() {
-        Some(b'@') => Expr::Literal(Literal(Repr::EmptyArray)),
-        Some(b'%') => Expr::Hash(Vec::new(), crate::ast::HashSpelling::Composer),
-        _ => Expr::Literal(Literal(Repr::Nil)),
-    };
+    let empty = Expr::uninitialized(&name);
     Stmt::VarDecl {
         marks: Default::default(),
         anonymous: false,

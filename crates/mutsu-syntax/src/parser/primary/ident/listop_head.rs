@@ -25,6 +25,20 @@ pub(super) fn is_undeclared_listop(name: &str) -> bool {
         || crate::parser::primary::unit_declares_routine(name)
 }
 
+/// Whether `name`, which nothing declares, is a call with the block at `rest`
+/// for its argument (`my $x = foo { 2 }`): no term takes a block.
+// Cost: as `is_undeclared_listop`.
+pub(super) fn is_unknown_name_with_block(name: &str, rest: &str) -> bool {
+    use crate::parser::stmt::simple;
+    rest.starts_with('{')
+        && name.starts_with(|c: char| c.is_lowercase())
+        && !super::predicates::is_term_keyword(name)
+        && !super::predicates::is_infix_word_op(name)
+        && !simple::is_user_declared_value_term(name)
+        && !simple::is_user_declared_type(name)
+        && !simple::is_user_declared_enum_value(name)
+}
+
 /// Whether `before`, the text up to some place, ends with the name of a routine
 /// and white space, so that its arguments start there.
 // Cost: O(w), w = length of the name and the space, plus O(s), s = the open

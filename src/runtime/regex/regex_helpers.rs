@@ -870,6 +870,8 @@ pub(super) fn count_capture_groups(token: &RegexToken) -> usize {
                 .max()
                 .unwrap_or(0)
         }
+        // Every branch of a conjunction matches, so each has slots of its own.
+        RegexAtom::Conjunction(parts) => parts.iter().map(count_pattern_capture_groups).sum(),
         _ => 0,
     }
 }
@@ -896,6 +898,10 @@ pub(super) fn capture_group_list_flags(token: &RegexToken, ambient_list: bool) -
             .iter()
             .map(|p| pattern_capture_group_list_flags(p, ambient_list))
             .fold(Vec::new(), merge_list_flags),
+        RegexAtom::Conjunction(parts) => parts
+            .iter()
+            .flat_map(|p| pattern_capture_group_list_flags(p, ambient_list))
+            .collect(),
         _ => Vec::new(),
     }
 }
@@ -1085,6 +1091,17 @@ fn atom_name_mult(
             for (&name, &m) in pattern_name_mult(goal, ambient_list).iter() {
                 let entry = acc.entry(name).or_insert(NameMult::None);
                 *entry = (*entry).seq(m);
+            }
+            acc
+        }
+        // Every branch of a conjunction matches, one after the other.
+        RegexAtom::Conjunction(parts) => {
+            let mut acc: HashMap<crate::symbol::Symbol, NameMult> = HashMap::default();
+            for part in parts {
+                for (&name, &m) in pattern_name_mult(part, ambient_list).iter() {
+                    let entry = acc.entry(name).or_insert(NameMult::None);
+                    *entry = (*entry).seq(m);
+                }
             }
             acc
         }

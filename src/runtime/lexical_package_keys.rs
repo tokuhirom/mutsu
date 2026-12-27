@@ -100,7 +100,8 @@ impl Interpreter {
             .is_our_scalar_key(&Self::qualify_stash_name(package.as_str(), word))
     }
 
-    /// The constant `P::c` of the lexical package `P` here, or the
+    /// The constant `P::c` of a package that has an `our $c` too, the one of
+    /// the lexical package `P` here, or the
     /// `GLOBAL::P::c` that its name hides: the store holds the global one
     /// under the plain spelling of both (#24689).
     // Cost: O(1) for an unqualified name; else as `lexical_package_key`.
@@ -108,11 +109,14 @@ impl Interpreter {
         if !crate::qualified::is_qualified(name) {
             return None;
         }
-        let name = name.as_str();
-        let key = self
-            .global_key_beside_lexical(name)
-            .or_else(|| self.lexical_package_key(name))?;
+        let own = self
+            .global_key_beside_lexical(name.as_str())
+            .or_else(|| self.lexical_package_key(name.as_str()));
         let table = self.lexicals.our_table();
+        if let Some(term) = table.term_beside_scalar(own.unwrap_or(name)) {
+            return Some(term.clone().into_deref());
+        }
+        let key = own?;
         (!table.is_scalar_key(key))
             .then(|| table.get(key.as_str()).cloned())
             .flatten()

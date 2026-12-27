@@ -12,7 +12,8 @@ pub fn skip_return_type_annotation(input: &str) -> Result<&str, PError> {
 /// Without it the stray tail only reached the caller's `expected ')'`, which
 /// collapses into a generic parse failure and loses the class `throws-like` and
 /// a typed `CATCH` dispatch on.
-fn malformed_return_value_error() -> PError {
+// Cost: O(1).
+fn malformed_return_value_error(at: &str) -> PError {
     const WHAT: &str = "return value (return constraints only allowed at the end of the signature)";
     let message = format!("Malformed {}", WHAT);
     let mut attrs = crate::ast::compile_error::ErrAttrs::new();
@@ -28,7 +29,26 @@ fn malformed_return_value_error() -> PError {
         crate::symbol::Symbol::intern("X::Syntax::Malformed"),
         attrs,
     );
-    PError::fatal_with_exception(message, Box::new(exception))
+    PError::fatal_with_exception_at(message, Box::new(exception), at)
+}
+
+/// Whether a second term starts at `rest`, behind the white space that ends a
+/// return constraint: neither the end of the signature nor `of` (`Array of Int`).
+// Cost: O(1).
+fn starts_second_constraint(rest: &str) -> bool {
+    !rest.starts_with([')', '{', '}', ',', ';', '#', '(', ']'])
+        && !rest.is_empty()
+        && !rest
+            .strip_prefix("of")
+            .is_some_and(|after| after.starts_with(char::is_whitespace))
+}
+
+/// Whether `annotation` ends in the word `of`, which another type follows.
+// Cost: O(1).
+fn ends_in_of(annotation: &str) -> bool {
+    annotation
+        .strip_suffix("of")
+        .is_some_and(|before| before.ends_with(char::is_whitespace))
 }
 
 /// `parse_return_type_annotation` for the signature-final position: the
@@ -36,7 +56,7 @@ fn malformed_return_value_error() -> PError {
 fn parse_final_return_type_annotation(input: &str) -> PResult<'_, String> {
     let (rest, rt) = parse_return_type_annotation(input)?;
     if !rest.starts_with(')') {
-        return Err(malformed_return_value_error());
+        return Err(malformed_return_value_error(rest));
     }
     Ok((rest, rt))
 }
@@ -115,6 +135,19 @@ pub fn parse_return_type_annotation(input: &str) -> PResult<'_, String> {
             let (after, _) = ws(&rest[idx..])?;
             idx = rest.len() - after.len();
             segment_start = idx;
+            continue;
+        }
+
+        if b.is_ascii_whitespace() {
+            let next = rest[idx..].trim_start();
+            if paren_depth + bracket_depth + brace_depth == 0
+                && !rest[..idx].ends_with(char::is_whitespace)
+                && !ends_in_of(&rest[..idx])
+                && starts_second_constraint(next)
+            {
+                return Err(malformed_return_value_error(next));
+            }
+            idx += 1;
             continue;
         }
 
@@ -207,30 +240,6 @@ pub fn parse_return_type_annotation(input: &str) -> PResult<'_, String> {
     // A coercion type's empty source is `Any`: `--> Str()` is `Str(Any)`, which is the
     // name `.returns` reports.
     annotation = crate::type_smiley::name_empty_coercions(annotation);
-    // Detect multiple prefix constraints in return type (e.g. `--> Int Str`)
-    if let Some(space_pos) = annotation.find(' ') {
-        let first = &annotation[..space_pos];
-        let second = annotation[space_pos..].trim();
-        if !first.is_empty()
-            && !second.is_empty()
-            && first.chars().next().is_some_and(|c| c.is_ascii_uppercase())
-            && second
-                .chars()
-                .next()
-                .is_some_and(|c| c.is_ascii_uppercase())
-            && first
-                .chars()
-                .all(|c| c.is_alphanumeric() || c == ':' || c == '_')
-            && second
-                .chars()
-                .all(|c| c.is_alphanumeric() || c == ':' || c == '_')
-        {
-            return Err(PError::raw(
-                "FATAL:Multiple prefix constraints not yet implemented. Sorry.".to_string(),
-                Some(rest[idx..].len()),
-            ));
-        }
-    }
     // Normalize parameterizing `of` in the return type, e.g.
     // `--> Array of Str` means return type `Array[Str]`.
     let annotation = if let Some(of_pos) = annotation.find(" of ")

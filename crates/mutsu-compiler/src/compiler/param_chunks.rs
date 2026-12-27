@@ -386,8 +386,14 @@ impl Compiler {
         sigilless: &[String],
         package: &ParamChunkScope,
     ) {
-        for pd in param_defs {
+        for (nth, pd) in param_defs.iter().enumerate() {
             if !pd.code.has_chunks() && Self::param_has_evaluated_exprs(pd) {
+                // The `&name` parameters bound so far, this one included.
+                let own_amps: Vec<&str> = param_defs[..=nth]
+                    .iter()
+                    .map(|pd| pd.name.as_str())
+                    .filter(|name| name.starts_with('&'))
+                    .collect();
                 let inline_where = pd
                     .where_constraint
                     .as_deref()
@@ -397,7 +403,29 @@ impl Compiler {
                     .as_ref()
                     .filter(|d| !Self::is_bound_without_evaluation(d))
                     .map(|d| {
-                        self.compile_param_chunk(&[Stmt::Expr(d.clone())], sigilless, package, 1)
+                        let compile = |body: &[Stmt]| {
+                            self.compile_param_chunk(body, sigilless, package, &own_amps, 1)
+                        };
+                        let chunk = compile(&[Stmt::Expr(d.clone())]);
+                        // The name of `:d(:$dir)` is a key, not a variable.
+                        let reads_itself = !pd.name.is_empty()
+                            && pd.sub_signature.is_none()
+                            && !pd.sigilless
+                            && !pd.name.starts_with(['@', '%', '*', '!', '.'])
+                            && match pd.name.strip_prefix('&') {
+                                Some(routine) => Self::names_routine(d, routine),
+                                None => {
+                                    chunk.code.free_var_syms.contains(&Symbol::intern(&pd.name))
+                                }
+                            };
+                        match reads_itself {
+                            true => compile(&Self::self_reading_default(
+                                &pd.name,
+                                pd.type_constraint.as_deref(),
+                                d,
+                            )),
+                            false => chunk,
+                        }
                     });
                 let default_run = default_chunk
                     .as_ref()
@@ -412,7 +440,7 @@ impl Compiler {
                         let body = inline_where
                             .clone()
                             .unwrap_or_else(|| Self::where_chunk_body(w));
-                        self.compile_param_chunk(&body, sigilless, package, 0)
+                        self.compile_param_chunk(&body, sigilless, package, &own_amps, 0)
                     }),
                     default_chunk,
                     default_run,
@@ -427,6 +455,7 @@ impl Compiler {
                                     &[Stmt::Expr(dim.clone())],
                                     sigilless,
                                     package,
+                                    &own_amps,
                                     0,
                                 )
                             })
@@ -537,6 +566,7 @@ impl Compiler {
         body: &[Stmt],
         sigilless: &[String],
         package: &ParamChunkScope,
+        own_amps: &[&str],
         call_frames: u32,
     ) -> crate::opcode::CompiledDeclExpr {
         let mut chunk_compiler = self.new_decl_chunk_compiler();
@@ -553,6 +583,10 @@ impl Compiler {
         // A bare `h()` reaches a `my &h` visible at the declaration exactly as
         // it would in the routine's body: as the `&h(...)` call (#22041).
         chunk_compiler.param_chunk_visible_amps = self.visible_amp_call_targets();
+        // A `&h` parameter too, from its own default on.
+        chunk_compiler
+            .param_chunk_visible_amps
+            .extend(own_amps.iter().map(|name| (*name).to_string()));
         // And a routine of the scopes around the declaration as the binding
         // the owner holds (`note_param_chunk_lexsubs`).
         chunk_compiler.enclosing_lexsubs = self.lexsubs_for_methods();

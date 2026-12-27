@@ -648,6 +648,14 @@ impl Compiler {
     }
 
     fn compile_stmt_body(&mut self, stmt: &Stmt) {
+        if let Some(again) = self.redeclared_variable(stmt) {
+            self.compile_redeclaration(again);
+            return;
+        }
+        if let Some(own) = self.native_redeclaration(stmt) {
+            self.compile_stmt_body(&own);
+            return;
+        }
         if let Some((bare, block)) = crate::ast::will_complain::split(stmt) {
             self.compile_complaining_decl(&bare, &block);
             return;
@@ -672,7 +680,9 @@ impl Compiler {
         if self.hoist_nested_decl_stmt(stmt) {
             return;
         }
-        if let Some((decl, assign)) = Self::split_self_reading_container_decl(stmt) {
+        if let Some((decl, assign)) = Self::split_self_reading_container_decl(stmt)
+            .or_else(|| Self::split_self_reading_state_decl(stmt))
+        {
             self.compile_stmt(&decl);
             self.compile_stmt(&assign);
             return;
@@ -1684,7 +1694,9 @@ impl Compiler {
                 // declared after its initializer, which compiler-synthesized
                 // self-copies (`-> $_ is copy` lowers to `my $_ = $_`) rely on.
                 self.keep_my_and_our_slots_apart(name, *is_our);
-                let early_slot = (init_sees_self || preapply_container_default)
+                let early_slot = (init_sees_self
+                    || (marks.init_sees_self && name.starts_with('&'))
+                    || preapply_container_default)
                     .then(|| self.declare_local(name));
                 let declaring_scope =
                     (self.enclosing_scopes.len() + self.local_scopes.len()).saturating_sub(1);
