@@ -64,8 +64,8 @@ subtest 'a prefix looser than the comma' => {
     sub f(*@a) { @a.elems }
     is f(neg 1, 2), 1, 'as an argument';
     is (f neg 1, 2), 1, 'and without parentheses';
-    my $item = neg 1, 2;
-    is $item, 'n:1', 'the initializer of a scalar ends at the comma';
+    my @both = (my $item = neg 1, 2);
+    is-deeply @both, ['n:1', 2], 'the initializer of a scalar ends at the comma';
     my $paren = (neg 1, 2);
     is $paren, 'n:$(1, 2)', 'unless it is in parentheses';
     is-deeply (a => neg 1, 2), (a => 'n:1', 2), 'so does the value of a pair';
@@ -94,7 +94,7 @@ subtest 'derived operators of a declared one, as routines' => {
     sub infix:<xy>($a, $b) { "($a|$b)" }
     is &prefix:<[xy]>(1, 2, 3), '((1|2)|3)', 'its reduction';
     is-deeply &prefix:<[\xy]>(1, 2, 3).List, (1, '(1|2)', '((1|2)|3)'), 'its triangle';
-    is ([Rxy] 1, 2, 3), '(3|(2|1))', 'the reversed reduction';
+    is ([Rxy] 1, 2, 3), '((3|2)|1)', 'the reversed reduction';
     is &infix:<Rxy>(1, 2), '(2|1)', 'R';
     is-deeply &infix:<Zxy>((1, 2), (3, 4)).List, ('(1|3)', '(2|4)'), 'Z';
     is-deeply &infix:<Xxy>((1, 2), (3, 4)).List, ('(1|3)', '(1|4)', '(2|3)', '(2|4)'), 'X';

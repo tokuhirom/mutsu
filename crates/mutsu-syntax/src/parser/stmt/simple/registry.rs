@@ -181,7 +181,7 @@ pub fn declared_level(name: &str, relation: &str, target: &str, level: i32) -> i
     let level = match crate::op_prec::for_name(target) {
         Some(entries) if next_to_operand => match entries.iter().find(|(key, _)| *key == "prec") {
             // Below the boundary itself, which no layer reads.
-                Some((_, "v=")) => PREC_TIGHTER_THAN_MULTIPLICATIVE - PREC_STEP / 2,
+            Some((_, "v=")) => PREC_TIGHTER_THAN_MULTIPLICATIVE - PREC_STEP / 2,
             Some((_, "x=" | "y=" | "z=")) => PREC_TIGHTER_THAN_POWER,
             Some((_, "h=")) => PREC_LOOSE_UNARY,
             _ => level,
