@@ -824,11 +824,20 @@ impl Interpreter {
                 );
             // `f(); my $x; sub f { $x = 4 }`: a declaration without an
             // initializer keeps what the sub stored (#23696).
+            let constant = self.constant_context().get();
             let early = (!is_bind && !self.explicit_initializer_context().get())
                 .then(|| pending.take_early())
                 .flatten();
             self.exec_set_local_op_body(code, idx)?;
             self.adopt_hoist_pending_cell(code, idx as usize, pending, is_bind);
+            let held = &self.locals[idx as usize];
+            if let ValueView::ContainerRef(cell) = held.view() {
+                if constant {
+                    cell.set_binding_decision(Some(crate::ast::ReadonlyKind::Immutable));
+                } else {
+                    self.decide_captured_cell(&code.locals[idx as usize], held);
+                }
+            }
             if let Some(early) = early
                 && let Some(ValueView::ContainerRef(cell)) =
                     self.locals.get(idx as usize).map(Value::view)

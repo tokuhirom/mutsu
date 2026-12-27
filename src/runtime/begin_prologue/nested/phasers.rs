@@ -191,6 +191,7 @@ impl Walker<'_> {
         let Some((enclosing, _)) = super::super::package_phasers::Enclosing::of_decl(stmt) else {
             return;
         };
+        let traited = super::super::may_have_type_traits(stmt);
         let (Stmt::ClassDecl { name, body, .. } | Stmt::Package { name, body, .. }) = stmt else {
             return;
         };
@@ -202,6 +203,7 @@ impl Walker<'_> {
                 bindings,
                 package: Some(enclosing),
                 member_names,
+                traited,
                 ..Frame::default()
             },
         );
@@ -219,6 +221,7 @@ impl Walker<'_> {
             return;
         }
         let names = super::decls::declared_names(stmt);
+        let traited = super::super::may_have_type_traits(stmt);
         match stmt {
             Stmt::RoleDecl {
                 type_params, body, ..
@@ -233,6 +236,7 @@ impl Walker<'_> {
                     Frame {
                         bindings,
                         role: Some(params),
+                        traited: traited && self.frames.is_empty(),
                         // A role body is a `Sub`, which is what a variable
                         // trait's `Variable.block` answers inside it.
                         owner: "Sub",
@@ -278,8 +282,12 @@ impl Walker<'_> {
     fn walk_members(&mut self, body: &mut Vec<Stmt>, frame: Frame) {
         let in_package = frame.package.is_some();
         let in_role = frame.role.is_some() && !in_package;
+        let traited = frame.traited;
         if in_package {
             super::walk::state_replays_of_package(body, &frame.bindings);
+        }
+        if in_package || traited {
+            self.state_begin_values(body, traited);
         }
         self.frames.push(frame);
         // A BEGIN written directly in a package body already runs while the
@@ -307,7 +315,8 @@ impl Walker<'_> {
                     ..
                 } => {
                     declares_begin |= in_package || in_role;
-                    !in_package
+                    // One of a role with user traits runs after them.
+                    !in_package && !traited
                 }
                 // A role's own variable with a user trait: its lift gives the
                 // variable a static cell the trait is applied over (#14532).
@@ -375,7 +384,7 @@ fn has_phaser(stmt: &Stmt) -> bool {
 
 /// Whether `stmt` holds a value-form `BEGIN` outside the scopes nested in it.
 // Cost: O(n), n = size of `stmt`.
-fn has_begin_value(stmt: &Stmt) -> bool {
+pub(in crate::runtime::begin_prologue) fn has_begin_value(stmt: &Stmt) -> bool {
     let mut found = HasBeginValue(false);
     found.visit_stmt(stmt);
     found.0

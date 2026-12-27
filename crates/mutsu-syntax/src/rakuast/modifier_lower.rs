@@ -26,7 +26,7 @@ pub fn lower(node: Modified) -> Result<Stmt, ParseFailure> {
     let Modified {
         stmt,
         condition,
-        loop_,
+        mut loop_,
         ..
     } = node;
     let mut stmt = *stmt;
@@ -79,9 +79,30 @@ pub fn lower(node: Modified) -> Result<Stmt, ParseFailure> {
     if let Some(modifier) = condition {
         stmt = condition_modifier(modifier, stmt)?;
     }
-    // A signature declaration no condition took is lowered whole.
+    // `my $x = $_ given T` declares `$x` once, in the scope the statement
+    // stands in; the modifier only repeats or topicalizes the assignment.
+    if loop_.is_some()
+        && let Some((declaration, assignment)) =
+            super::decl_modifier_split::repeated_declaration(&stmt)?
+        && let Some(modifier) = loop_.take()
+    {
+        let body = assignment.unwrap_or_else(|| Stmt::SyntheticBlock(vec![]));
+        return Ok(crate::ast::modifier_decl_hoist::around_loop(
+            [declaration],
+            loop_modifier(modifier, body),
+        ));
+    }
+    // A signature declaration that no modifier took is lowered whole.
     stmt = super::signature_expand::lower_pending(stmt)?;
     if let Some(modifier) = loop_ {
+        // A `for` has its own split (`ast::modifier_decl_hoist`).
+        if modifier.kind != ModifierKind::For {
+            let declared = crate::parser::later_vars::split_group(&mut stmt);
+            return Ok(crate::ast::modifier_decl_hoist::around_loop(
+                declared,
+                loop_modifier(modifier, stmt),
+            ));
+        }
         stmt = loop_modifier(modifier, stmt);
     }
     Ok(stmt)

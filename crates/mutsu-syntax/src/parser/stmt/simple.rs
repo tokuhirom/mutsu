@@ -66,11 +66,11 @@ mod user_ops;
 pub use begin_at_parse::UnitNames;
 pub(in crate::parser) use begin_at_parse::{
     UnitBeginValue, at_line_of, compose_with_role_bodies, import_unit_use, install_unit_sub_for,
-    note_parse_time_use, note_unit_prologue_effects_of, note_unit_sub, restore_parse_time_uses,
-    restore_unit_effects_seen, restore_unit_state_keeping_begin_values, run_unit_begin_value,
-    run_unit_will_begins, take_parse_time_uses, take_unit_effects_seen, unit_declares_nothing,
-    unit_declares_var, unit_names, unit_pad_models_declarations, unit_parse_time_uses,
-    unit_require_stubs, unit_var_value_at_parse,
+    note_parse_time_use, note_type_traits, note_unit_prologue_effects_of, note_unit_sub,
+    restore_parse_time_uses, restore_unit_effects_seen, restore_unit_state_keeping_begin_values,
+    run_unit_begin_value, run_unit_will_begins, take_parse_time_uses, take_unit_effects_seen,
+    unit_declares_nothing, unit_declares_var, unit_names, unit_pad_models_declarations,
+    unit_parse_time_uses, unit_require_stubs, unit_var_value_at_parse,
 };
 pub(in crate::parser) use begin_trace::trace_effect_reason;
 use begin_var_traits::innermost_role_body;

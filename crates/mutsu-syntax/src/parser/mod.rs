@@ -135,6 +135,7 @@ mod heredoc_hoist;
 mod heredoc_readers;
 mod heredoc_timing;
 pub use helpers::split_angle_words;
+mod class_body_vars;
 pub mod infix_stopper;
 pub mod later_vars;
 pub(in crate::parser) mod memo;

@@ -69,6 +69,53 @@ impl Interpreter {
             || self.array_elements_match_constraint(constraint, item)
     }
 
+    /// `value`, the initializer of an array of the native type `constraint`,
+    /// with the native value that each object among its elements boxes.
+    /// `None` when it has no such element.
+    // Cost: O(|constraint|) when the type is not native; else O(n), n =
+    // elements, plus that of `TypeState::native_value_in_object` per object.
+    pub(super) fn native_elements_unboxed(
+        &mut self,
+        constraint: &str,
+        value: &Value,
+    ) -> Option<Value> {
+        let (base, _) = crate::runtime::types::strip_type_smiley(constraint);
+        if !crate::runtime::native_types::is_native_array_element_type(base) {
+            return None;
+        }
+        // A `Seq` is pushed value by value, and a push takes no object.
+        let ValueView::Array(data, kind) = value.view() else {
+            return None;
+        };
+        let is_object = |item: &Value| {
+            matches!(
+                item.view(),
+                ValueView::Instance { .. } | ValueView::ContainerRef(_)
+            )
+        };
+        if !data.iter().any(is_object) {
+            return None;
+        }
+        let mut items: Vec<Value> = data.iter().cloned().collect();
+        let mut changed = false;
+        for item in &mut items {
+            let held = self
+                .types
+                .native_value_in_object(base, &item.deref_container());
+            if let Some(held) = held {
+                *item = held;
+                changed = true;
+            }
+        }
+        if !changed {
+            return None;
+        }
+        Some(Value::array_with_kind(
+            crate::gc::Gc::new(crate::value::ArrayData::new(items)),
+            kind,
+        ))
+    }
+
     /// Build the appropriate error for a typed-array initializer whose elements
     /// fail the element type constraint. Native arrays produce an AdHoc
     /// "cannot unbox" error; boxed types produce X::TypeCheck::Assignment naming
