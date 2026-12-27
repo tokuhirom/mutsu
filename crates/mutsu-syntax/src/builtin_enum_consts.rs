@@ -193,8 +193,8 @@ pub fn constant(name: &str) -> Option<Constant> {
 }
 
 /// The enum and variant index of the bare variant `name`.
-// Cost: O(V) string compares, V = all variants (about 55); a `SIG` name
-// searches `Signal` only.
+// Cost: O(V) string compares, V = the variants outside `Signal` (about 20); a
+// `SIG` name searches `Signal` only.
 pub fn variant_named(name: &str) -> Option<(usize, usize)> {
     if name.starts_with("SIG") {
         let signal = enum_named(SIGNAL.name)?;
@@ -203,6 +203,7 @@ pub fn variant_named(name: &str) -> Option<(usize, usize)> {
     ENUMS
         .iter()
         .enumerate()
+        .filter(|(_, en)| en.name != SIGNAL.name)
         .find_map(|(e, en)| en.variant_index(name).map(|v| (e, v)))
 }
 

@@ -9,7 +9,7 @@ impl Interpreter {
     /// the rest of the container -- and anything else bound to a part of it --
     /// is left alone (#9434). `vivified` is the second half of a save whose
     /// container did not exist yet: the temporizing assignment just created
-    /// the element, so it is saved as holding `Any`.
+    /// the element, so it is saved as holding what a new one does.
     // Cost: O(1).
     pub(super) fn exec_let_save_elem_op(
         &mut self,
@@ -64,7 +64,7 @@ impl Interpreter {
             key
         };
         let old = if vivified {
-            Value::package(crate::symbol::wk::any())
+            missing_element_value(&container)
         } else {
             element_value_for_save(&container, &key)
         };
@@ -123,6 +123,25 @@ fn element_value_for_save(container: &Value, key: &Value) -> Value {
     };
     match found {
         Some(v) => v.deref_container(),
-        None => Value::package(crate::symbol::wk::any()),
+        None => missing_element_value(container),
     }
+}
+
+/// What a new element of `container` holds before anything is assigned to it:
+/// the container's `is default`, else its value type.
+// Cost: O(1).
+fn missing_element_value(container: &Value) -> Value {
+    let of = |default: Option<&Value>, value_type: Option<&str>| {
+        default.cloned().or_else(|| {
+            let ty = value_type?;
+            crate::native_values::native_element_default(ty)
+                .or_else(|| Some(Value::package(crate::symbol::Symbol::intern(ty))))
+        })
+    };
+    match container.view() {
+        ValueView::Array(items, _) => of(items.default.as_deref(), items.value_type.as_deref()),
+        ValueView::Hash(map) => of(map.default.as_deref(), map.value_type.as_deref()),
+        _ => None,
+    }
+    .unwrap_or_else(|| Value::package(crate::symbol::wk::any()))
 }

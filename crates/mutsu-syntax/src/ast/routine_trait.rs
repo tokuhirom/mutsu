@@ -33,6 +33,9 @@ pub enum RoutineTrait {
     /// traits, in a record of its own; the record that opens the body holds
     /// each of them as an `Also`.
     AlsoStatement(Vec<RoutineTrait>),
+    /// No trait: a statement label of the list it stands in, with its `Label`
+    /// object, in a record of its own (`ast::scope_labels`).
+    Label(String, super::HostValue),
     Unsupported(String),
 }
 
@@ -143,17 +146,23 @@ pub fn retain(body: &mut Vec<Stmt>, traits: Vec<RoutineTrait>) {
     }
 }
 
-/// Add `traits` to the record that opens `body`, which may have none yet. The
-/// mark of an `also` statement's place is no such record.
+/// Whether `record` is not the one that opens a body: the place of an `also`
+/// statement, or a label.
+// Cost: O(1).
+fn stands_alone(record: &[RoutineTrait]) -> bool {
+    matches!(
+        record,
+        [RoutineTrait::AlsoStatement(_) | RoutineTrait::Label(..)]
+    )
+}
+
+/// Add `traits` to the record that opens `body`, which may have none yet. A
+/// record that stands alone is not it.
 // Cost: O(n + t), n = statements in the body, t = traits.
 pub fn append(body: &mut Vec<Stmt>, traits: Vec<RoutineTrait>) {
     let record = body.iter_mut().find_map(|stmt| match stmt {
         Stmt::Ast(node) => match node.as_mut() {
-            ParsedStmt::RoutineTraits(record)
-                if !matches!(record.as_slice(), [RoutineTrait::AlsoStatement(_)]) =>
-            {
-                Some(record)
-            }
+            ParsedStmt::RoutineTraits(record) if !stands_alone(record) => Some(record),
             _ => None,
         },
         _ => None,
@@ -241,7 +250,7 @@ pub fn return_type_is_trait(body: &[Stmt]) -> bool {
 pub fn get(body: &[Stmt]) -> Option<&[RoutineTrait]> {
     body.iter().find_map(|stmt| match stmt {
         Stmt::Ast(node) => match node.as_ref() {
-            ParsedStmt::RoutineTraits(traits) => Some(traits.as_slice()),
+            ParsedStmt::RoutineTraits(traits) if !stands_alone(traits) => Some(traits.as_slice()),
             _ => None,
         },
         _ => None,

@@ -258,6 +258,10 @@ impl Ctx {
         {
             return Redeclares::No;
         }
+        // The name of a label (`ast::scope_labels`), which its statement takes.
+        if marks.sigilless_decl && !marks.declared_at.is_some() && matches!(expr, Expr::Host(_)) {
+            return Redeclares::No;
+        }
         let sigilless = marks.term != TermMark::No
             || marks.sigilless_decl
             || *constant == Some(ConstantSigil::Term);
@@ -310,7 +314,8 @@ impl Ctx {
             && written
             && !generated
             && (self.has_fixed_name(term, !*is_our || constant.is_some())
-                || (!*is_our || constant.is_some()) && self.has_package(term))
+                || (!*is_our || constant.is_some())
+                    && (self.has_package(term) || self.imported_name(term).is_some()))
         {
             self.refuse_term_and_type(term);
         }
