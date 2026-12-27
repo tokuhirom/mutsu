@@ -830,12 +830,12 @@ impl Interpreter {
             }
             // `@x`, and the variable of a `::T $x`, are read by that spelling.
             if let Some(role) = &role {
-                for (name, value) in self.types.role_capture_variable_bindings(
+                for (name, value) in self.role_parameter_variables(
                     role_name,
                     role.role_id,
                     &param_names,
                     type_arg_values,
-                ) {
+                )? {
                     mixins.insert(MetaNs::RoleParam.owned_key_for_str(&name), value.clone());
                     param_bindings.push((name, value));
                 }

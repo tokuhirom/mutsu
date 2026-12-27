@@ -968,6 +968,15 @@ pub const fn marks_unsigned_native(literal_native_args: u32, position: usize) ->
     bits != 0 && literal_native_args & bits == bits
 }
 
+/// Whether the mask `literal_native_args` marks argument `position` as written
+/// as a literal.
+// Cost: O(1).
+pub const fn marks_literal(literal_native_args: u32, position: usize) -> bool {
+    position < LITERAL_MASK_SHIFT as usize
+        && literal_native_args & unsigned_native_bits(position)
+            == 1 << (position as u32 + LITERAL_MASK_SHIFT)
+}
+
 /// The [`OpCode::ExistsIndexAdv`] flag of a subscript that also has `:delete`.
 pub const EXISTS_THEN_DELETE: u32 = 1 << 12;
 /// The [`OpCode::ExistsIndexAdv`] flag of a subscript with a false `:delete`.
@@ -8661,9 +8670,9 @@ pub struct CompiledCode {
     /// that can *observe* a line (call/reentry boundaries, error and warning
     /// raise sites) instead of maintaining `cur_source_line` on every statement.
     ///
-    /// The top two bits ([`Self::BARE_ARGS_SITE`]) are a second static fact about a
-    /// method-call instruction, kept here because the call boundary reads this
-    /// entry anyway.
+    /// The top three bits are static facts about a call instruction
+    /// ([`Self::BARE_ARGS_SITE`], [`Self::RECEIVER_CALL_SITE`]), kept here
+    /// because the call boundary reads this entry anyway.
     pub op_lines: Vec<u32>,
     /// The compilation unit `op_lines` belongs to (ADR-0106 Slice 0): the file
     /// whose lines those are. `op_lines` alone answers "instruction 412 is line
@@ -16859,7 +16868,7 @@ impl CompiledCode {
     pub fn set_emit_line(&mut self, line: i64) {
         self.emit_line = u32::try_from(line)
             .ok()
-            .filter(|line| line & Self::BARE_ARGS_SITE == 0)
+            .filter(|line| line & Self::SITE_BITS == 0)
             .unwrap_or(0);
     }
 
@@ -16878,6 +16887,31 @@ impl CompiledCode {
     const BARE_POSITIONALS_SITE: u32 = 1 << 31;
     const BARE_NAMEDS_SITE: u32 = 1 << 30;
     const BARE_ARGS_SITE: u32 = Self::BARE_POSITIONALS_SITE | Self::BARE_NAMEDS_SITE;
+    /// The bit of an [`Self::op_lines`] entry that says that an
+    /// [`OpCode::CallOnValue`] is written `$x.$code`.
+    const RECEIVER_CALL_SITE: u32 = 1 << 29;
+    /// Every bit of an entry that is no part of the line.
+    const SITE_BITS: u32 = Self::BARE_ARGS_SITE | Self::RECEIVER_CALL_SITE;
+
+    /// Record that the instruction just emitted is the call of `$x.$code`, if
+    /// it calls a code value.
+    // Cost: O(1).
+    pub fn mark_last_op_receiver_call(&mut self) {
+        if let (Some(OpCode::CallOnValue { .. }), Some(entry)) =
+            (self.ops.last(), self.op_lines.last_mut())
+        {
+            *entry |= Self::RECEIVER_CALL_SITE;
+        }
+    }
+
+    /// Whether the instruction at `ip` is the call of `$x.$code`.
+    // Cost: O(1).
+    #[inline]
+    pub fn is_receiver_call(&self, ip: usize) -> bool {
+        self.op_lines
+            .get(ip)
+            .is_some_and(|entry| entry & Self::RECEIVER_CALL_SITE != 0)
+    }
 
     /// Record `bare` on the instruction just emitted, a method or code-value
     /// call.
@@ -16898,7 +16932,7 @@ impl CompiledCode {
     #[inline]
     pub fn line_and_bare_args_at(&self, ip: usize) -> (Option<i64>, BareArgs) {
         let entry = self.op_lines.get(ip).copied().unwrap_or(0);
-        let line = entry & !Self::BARE_ARGS_SITE;
+        let line = entry & !Self::SITE_BITS;
         (
             (line != 0).then_some(i64::from(line)),
             BareArgs {

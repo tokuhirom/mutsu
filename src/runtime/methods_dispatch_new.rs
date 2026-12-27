@@ -738,12 +738,7 @@ impl Interpreter {
                                 None => true,
                             };
                             if needs_check {
-                                self.check_attr_store_type(
-                                    cn_resolved,
-                                    key,
-                                    '$',
-                                    value.deref_container(),
-                                )?;
+                                self.check_bound_attr_value(cn_resolved, key, '$', value)?;
                             }
                             crate::runtime::constructor_binding::bind_constructor_attribute(
                                 &mut attributes, plan.attr_syms[i], key, value.clone(),

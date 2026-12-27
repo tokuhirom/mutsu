@@ -151,7 +151,10 @@ pub(super) fn refuse_match_variable(variable: &str) -> Result<(), PError> {
 /// type `value_type` (`my int %h`, `has %.h of str`), which rakudo has not
 /// implemented. Any other variable passes.
 // Cost: O(s), s = open scopes, for a hash of a native type; O(1) otherwise.
-pub(super) fn refuse_native_hash(variable: &str, value_type: Option<&str>) -> Result<(), PError> {
+pub(in crate::parser) fn refuse_native_hash(
+    variable: &str,
+    value_type: Option<&str>,
+) -> Result<(), PError> {
     if !variable.starts_with('%') || !value_type.is_some_and(names_native_type) {
         return Ok(());
     }
