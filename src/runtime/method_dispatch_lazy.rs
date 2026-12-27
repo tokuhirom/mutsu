@@ -160,7 +160,7 @@ impl Interpreter {
         // deferral builtin never reads them.
         let receiver_class = receiver_sym.as_str();
         let method_name = method_sym.as_str();
-        if !self.deferral_build_is_context_free_sym(
+        if !self.deferral_build_is_context_free(
             receiver_sym,
             method_sym,
             receiver_class,
@@ -215,19 +215,7 @@ impl Interpreter {
     // Cost: O(1) amortized (memoized per `(class, method)` for one registry
     // write generation); a miss is O(c * p) over the deferral expansion's
     // candidates and their parameters.
-    pub(super) fn deferral_build_is_context_free(&mut self, receiver_class: &str, method_name: &str) -> bool {
-        self.deferral_build_is_context_free_sym(
-            Symbol::intern(receiver_class),
-            Symbol::intern(method_name),
-            receiver_class,
-            method_name,
-        )
-    }
-
-    /// [`Self::deferral_build_is_context_free`] for a caller that already holds
-    /// both names' [`Symbol`]s.
-    // Cost: as `deferral_build_is_context_free`, minus two interns.
-    fn deferral_build_is_context_free_sym(
+    fn deferral_build_is_context_free(
         &mut self,
         receiver_sym: Symbol,
         method_sym: Symbol,
@@ -273,13 +261,6 @@ impl Interpreter {
     // Cost: O(1) when nothing is pending; otherwise the eager build's cost for
     // the one innermost frame, each frame built at most once.
     pub(super) fn materialize_pending_method_dispatch(&mut self) -> Result<(), RuntimeError> {
-        self.materialize_pending_method_frames()?;
-        self.materialize_lazy_deferral_tail()
-    }
-
-    // Cost: O(1) when nothing is pending or the innermost frame is built;
-    // otherwise the eager build's cost for that one frame.
-    fn materialize_pending_method_frames(&mut self) -> Result<(), RuntimeError> {
         // Only the innermost method frame is ever read (every deferral builtin
         // looks at `method_dispatch_stack.last()`), so only a pending entry
         // newer than the newest built frame is built; the outer pending calls
@@ -427,7 +408,6 @@ impl crate::runtime::dispatch_state::DispatchState {
                 dispatch_token,
                 arg_sources: None,
                 in_wrapper: false,
-                lazy_tail: None,
                 exhausted_falls_through: false,
             });
         true

@@ -2070,7 +2070,7 @@ impl Interpreter {
                         && !seeds
                         && let Some(tc) = attr_type_constraint.as_ref()
                     {
-                        self.attr_converted_value(tc, val)?
+                        self.attr_converted_value(&attr_name, tc, val)?
                     } else {
                         val
                     };
@@ -2625,6 +2625,11 @@ impl Interpreter {
                             "new", &type_name,
                         ))
                     })
+            }
+            // `<42>.new(2, "2")` constructs another `IntStr`.
+            ValueView::Mixin(..) if crate::value::types::is_plain_allomorph(&target) => {
+                let class = crate::value::what_type_name(&target);
+                self.dispatch_new(Value::package(Symbol::intern(&class)), args)
             }
             _ => Err(super::methods_signature_errors::method_not_found_for_value(
                 "new", &target,

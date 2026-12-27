@@ -122,6 +122,10 @@ pub(crate) fn place_type_name(mut err: RuntimeError, source: Option<&str>) -> Ru
             let start = err.parse_pos().map_or(0, |pos| {
                 source.char_indices().nth(pos).map_or(source.len(), |(at, _)| at)
             });
+            // The parser has placed an `also is cached` already.
+            if source[start..].starts_with("also ") {
+                return err;
+            }
             let carrier = ["sub", "method", "submethod"]
                 .into_iter()
                 .filter_map(|word| carrier_of(&source[..start], word))

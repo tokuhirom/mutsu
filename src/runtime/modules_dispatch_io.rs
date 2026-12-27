@@ -132,7 +132,6 @@ mod role_how_protocol;
 mod method_dispatch_frame;
 mod method_dispatch_lazy;
 mod nextcallee_chain;
-pub(crate) mod method_dispatch_lazy_tail;
 mod method_object_bound;
 mod method_object_call;
 mod method_value_dispatch;

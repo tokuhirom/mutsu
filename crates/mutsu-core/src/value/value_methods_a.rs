@@ -1286,6 +1286,7 @@ impl Value {
             | ValueView::RangeExclBoth(..)
             | ValueView::GenericRange { .. } => self.itemize_for_element_store(),
             ValueView::Bool(_) => Value::scalar(self),
+            ValueView::Slip(_) => self.with_slip_itemized(true),
             _ => self,
         }
     }

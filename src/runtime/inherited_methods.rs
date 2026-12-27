@@ -105,11 +105,26 @@ impl Interpreter {
         }
         // An only method called with another number of arguments than it takes
         // (`5.can`).
+        let enumeration = ["Enumeration".to_string()];
+        let roles = if matches!(target.view(), ValueView::Enum { .. }) {
+            &enumeration[..]
+        } else {
+            &[]
+        };
         let facts = owners
             .iter()
-            .find_map(|owner| builtin_method_sigs::method_facts(owner, method))?;
+            .chain(roles)
+            .find_map(|owner| builtin_method_sigs::method_facts(owner, method))
+            .or_else(|| {
+                // The classes of an allomorph's string part are not listed above.
+                let class = crate::value::what_type_name(target);
+                builtin_method_sigs::inherited_method_facts(&class, method)
+            })?;
         if !facts.only {
-            return None;
+            // `Mu.Int` takes a type object only, so `$promise.Int` finds no
+            // candidate.
+            return (facts.package == "Mu" && matches!(method, "Int" | "Numeric" | "Real"))
+                .then(|| Err(methods_signature_errors::builtin_method_no_match(target, method, args)));
         }
         type_object_refusal::arity_refusal(facts.signature, args).map(Err)
     }
