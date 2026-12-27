@@ -82,3 +82,28 @@ impl Compiler {
         }
     }
 }
+
+/// The body of a `CATCH` or `CONTROL` that has a `CATCH` of its own. That inner
+/// handler covers the whole body, the exception it was offered included: one
+/// that no clause took is thrown again inside the body. What the inner handler
+/// takes is dealt with for the outer block as well, so the body becomes a
+/// `default` clause. Any other body is returned as it is.
+// Cost: O(s), s = statements.
+pub(super) fn guarded_handler(body: Vec<Stmt>) -> Vec<Stmt> {
+    if !body.iter().any(|s| matches!(s, Stmt::Catch(_))) {
+        return body;
+    }
+    let (handlers, mut inner): (Vec<Stmt>, Vec<Stmt>) = body
+        .into_iter()
+        .partition(|s| matches!(s, Stmt::Catch(_) | Stmt::Control(_)));
+    inner.push(Stmt::Expr(Expr::MethodCall {
+        target: Box::new(Expr::Var("_".to_string())),
+        name: crate::symbol::Symbol::intern("rethrow"),
+        args: Vec::new(),
+        modifier: None,
+        quoted: false,
+        sugar: true,
+    }));
+    inner.extend(handlers);
+    vec![Stmt::Default(inner)]
+}

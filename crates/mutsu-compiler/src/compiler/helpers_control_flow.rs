@@ -1630,6 +1630,11 @@ impl Compiler {
                 emit: Self::control_block_offer(body, "CX::Emit"),
             })
             .unwrap_or_default();
+        // `nqp::handle` compiles its handler expression itself.
+        if !catch_value {
+            catch_stmts = catch_stmts.map(super::helpers_phaser_try::guarded_handler);
+        }
+        control_stmts = control_stmts.map(super::helpers_phaser_try::guarded_handler);
         // Emit TryCatch placeholder. Mark it a bare-block callframe when the
         // `Stmt::Block` arm requested it for a genuine source
         // `{ ...; CATCH { } }`, or for the source block of an explicit `try`.

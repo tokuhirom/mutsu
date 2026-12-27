@@ -44,11 +44,11 @@ impl Compiler {
                 _ => main.push(stmt.clone()),
             }
         }
-        let (body_idx, body_cc_idx) = self.add_whenever_closure(&params, param_defs, main);
+        let (body_idx, body_cc_idx) = self.add_whenever_closure(&params, param_defs, main, false);
         let phasers: Box<[crate::opcode::WheneverPhaser]> = phaser_bodies
             .into_iter()
             .map(|(is_quit, phaser_body)| {
-                let (body_idx, cc_idx) = self.add_whenever_closure(&[], &[], phaser_body);
+                let (body_idx, cc_idx) = self.add_whenever_closure(&[], &[], phaser_body, is_quit);
                 crate::opcode::WheneverPhaser {
                     is_quit,
                     body_idx,
@@ -72,8 +72,11 @@ impl Compiler {
         params: &[String],
         param_defs: &[crate::ast::ParamDef],
         body: Vec<Stmt>,
+        is_quit: bool,
     ) -> (u32, u32) {
         let mut compiled = self.compile_closure_body(params, param_defs, &body);
+        // Whoever runs a `QUIT` asks whether one of its clauses matched.
+        compiled.succeed_passes_through |= is_quit;
         compiled.is_pointy_block = true;
         // The callback outlives the statement: it is dispatched whenever the
         // source emits, from whichever frame or thread does so.

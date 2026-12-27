@@ -3,7 +3,7 @@ use Test;
 # A `when` or `default` that matches in a CATCH, or in a block called from a
 # `given`, ends its own block only: the `given` goes on with its next statement.
 
-plan 14;
+plan 19;
 
 my @log;
 sub p($x) { @log.push($x); $x }
@@ -38,3 +38,20 @@ is trace({ given 2 { p -> $_ { when 3 { 7 } }(3); when 2 { p "w" }; p "z" } }), 
     'the value of the called block, and a later when';
 is trace({ given 2 { .&{ when 2 { p "D" } }; p "z" } }), "D z",
     'after .&{ }';
+
+# The CATCH of a handler's own body covers all of that body, so what it handles
+# is dealt with for the outer block.
+is trace({ { die "a"; CATCH { default { p "a"; die "b" }; CATCH { default { p "B" } } } }; p "e" }),
+    "a B e", 'a CATCH of a CATCH, for its clause';
+is trace({ { die "a"; CATCH { p "a"; die "b"; CATCH { default { p "B" } } } }; p "e" }),
+    "a B e", 'for its own statements';
+is trace({ { die "a"; CATCH { when 5 { }; CATCH { default { p .message } } } }; p "e" }),
+    "a e", 'for the exception no clause took';
+is trace({ { warn "a"; CONTROL { default { die "b" }; CATCH { default { p "B" } } } }; p "e" }),
+    "B e", 'a CATCH of a CONTROL';
+
+my $done = 0;
+my $trigger = Supplier.new;
+supply { whenever $trigger { QUIT { when X::AdHoc { } } } }.tap(done => { $done++ });
+given 2 { $trigger.quit(X::AdHoc.new); $done++ }
+is $done, 2, 'a QUIT clause ends the supply, not the given';
