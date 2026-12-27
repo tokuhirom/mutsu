@@ -321,9 +321,10 @@ impl VisitMut for Ctx {
                 walk_stmt_mut(self, stmt);
                 self.in_signature_bind = outer;
             }
-            Stmt::DeclCompoundGroup(parts) => {
-                parts.iter_mut().for_each(|part| self.visit_stmt_mut(part));
-                if let Some(Stmt::VarDecl { marks, .. }) = parts.first()
+            Stmt::DeclCompoundGroup(_) => {
+                walk_stmt_mut(self, stmt);
+                if let Stmt::DeclCompoundGroup(parts) = stmt
+                    && let Some(Stmt::VarDecl { marks, .. }) = parts.first()
                     && marks.redeclares == Redeclares::Parameter
                 {
                     crate::ast::decl_compound_assign::assign_when_taken(parts);
