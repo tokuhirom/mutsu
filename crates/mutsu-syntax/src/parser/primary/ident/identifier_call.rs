@@ -2830,7 +2830,9 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         && !is_stmt_modifier_ahead(r)
         && !std::ptr::eq(rest, r)
     {
-        let is_user_sub = crate::parser::stmt::simple::is_user_declared_sub(&name);
+        // An `our` routine seen declared is known by its qualified name too.
+        let is_user_sub = crate::parser::stmt::simple::is_user_declared_sub(&name)
+            || crate::parser::stmt::simple::is_qualified_routine(&name);
         let is_user_prefix_sub = crate::parser::stmt::simple::is_user_declared_prefix_sub(&name);
         // Raku removed prefix/listop `int`; only `int(...)` should parse as the builtin.
         if name == "int" && !is_user_sub && !is_user_prefix_sub {

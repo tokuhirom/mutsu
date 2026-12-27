@@ -55,6 +55,7 @@ mod outer_vars;
 mod pragma_preseed;
 mod precomp_pragma;
 mod prologue_effects;
+mod qualified_routines;
 mod registry;
 mod slang_hooks;
 mod slang_lang;
@@ -77,6 +78,7 @@ use begin_var_traits::innermost_role_body;
 pub(in crate::parser) use begin_var_traits::{enter_role_body, run_var_traits};
 pub(in crate::parser) use outer_vars::note_scope_var_decl;
 pub use outer_vars::visible_scope_vars;
+pub(in crate::parser) use qualified_routines::{is_qualified_routine, note_our_routine};
 
 // `pub` re-exports.
 pub use lib_paths::{
@@ -243,6 +245,9 @@ enum TermBinding {
 #[derive(Clone, Default)]
 pub(in crate::parser) struct LexicalScope {
     user_subs: HashSet<String>,
+    /// The `our` routines known by their package-qualified name
+    /// (`qualified_routines.rs`); only the outermost scope holds any.
+    qualified_routines: HashSet<String>,
     /// The statement-level variable declarations of this scope, by sigiled
     /// name, with the start offset of the statement (`outer_vars`).
     declared_vars: HashMap<String, u32>,
