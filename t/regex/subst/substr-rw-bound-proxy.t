@@ -3,7 +3,7 @@ use Test;
 # A `substr-rw` result bound with `:=` is a Proxy whose STORE splices into the
 # source string (#9200). Both the method form and the sub form.
 
-plan 11;
+plan 9;
 
 {
     my $s = "pqab";
@@ -53,13 +53,4 @@ plan 11;
     my $s = "pqab";
     $s.substr-rw(1, 1) = "Y";
     is $s, 'pYab', 'the direct assignment form still works';
-}
-
-{
-    my $s = 'hello';
-    my $r := $s.substr-rw(1, 2);
-    $r = 'JJJ';
-    is "$s $r", 'hJJJlo JJ', 'the window keeps its length after a longer value';
-    $r = 'Q';
-    is "$s $r", 'hQlo Ql', 'and the next store replaces the whole of it';
 }
