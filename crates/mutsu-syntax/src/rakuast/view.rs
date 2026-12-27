@@ -1574,13 +1574,31 @@ pub(super) fn var_decl_statement(
             unrendered.join(", ")
         )));
     }
+    // `my Str %h is SetHash`: the type went into the trait.
+    let mut split_traits;
+    let mut type_in_trait = None;
+    let custom_traits = if marks.type_in_trait {
+        split_traits = custom_traits.to_vec();
+        for (name, _) in &mut split_traits {
+            if let Some((class, of)) = crate::ast::keyed_hash::split_last_arguments(name) {
+                type_in_trait = Some(of.to_string());
+                *name = class.to_string();
+                break;
+            }
+        }
+        &split_traits
+    } else {
+        custom_traits
+    };
     // build_type_node validates simple/definite and defers the rest. A
     // key-typed hash (`my Int %h{Str}`) splits into its value `type` and a
     // `shape`.
     let keyed = super::keyed_hash::split(name, type_constraint.as_deref(), marks);
     let type_name = match keyed {
         Some((value, _)) => value,
-        None => marks.written_type(type_constraint),
+        None => type_in_trait
+            .as_deref()
+            .or_else(|| marks.written_type(type_constraint)),
     };
     let (type_name, of_type) = decl_traits::split_of(type_name, marks);
     let scope = if is_our {

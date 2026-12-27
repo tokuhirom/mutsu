@@ -24,6 +24,10 @@ pub struct VarMarks {
     /// a type written before the name: the RakuAST view renders the trait only.
     /// Not part of [`Self::is_plain`]: it changes no execution path.
     pub type_from_trait: bool,
+    /// The type written before the name is the argument of a `QuantHash` trait
+    /// now: `my Str %h is SetHash` holds `SetHash[Str]` among its traits and
+    /// has no type of its own. The RakuAST view renders the two apart.
+    pub type_in_trait: bool,
     /// The type came from an `of` trait written after the name with nothing
     /// before it (`my @a of Int`): the RakuAST view renders a `Trait::Of`, not
     /// the declaration's `type`. Not part of [`Self::is_plain`]: it changes no
@@ -234,8 +238,10 @@ impl VarMarks {
         sigil: char,
         traits: &[(String, Option<super::Expr>)],
         type_constraint: &mut Option<String>,
+        keyed: bool,
     ) {
-        if type_constraint.is_some() {
+        // `my %h{Int} is Hash[Int]` holds `Any` under `Int` keys.
+        if type_constraint.is_some() || keyed {
             return;
         }
         let containers: &[&str] = match sigil {
@@ -271,6 +277,44 @@ impl VarMarks {
             (Some(_), _) => return,
         };
         self.type_from_trait = true;
+    }
+
+    /// Give the `QuantHash` trait of a typed `@` or `%` declaration the
+    /// type written before the name: `my Str %h is SetHash` is a
+    /// `SetHash[Str]`, whose elements are checked, not its values. False when
+    /// the declaration has a key type too, which no `QuantHash` takes.
+    // Cost: O(t + n), t = traits, n = length of the type.
+    pub fn type_quant_hash(
+        &mut self,
+        sigil: char,
+        traits: &mut [(String, Option<super::Expr>)],
+        type_constraint: &mut Option<String>,
+    ) -> bool {
+        if !matches!(sigil, '@' | '%') || self.type_from_trait {
+            return true;
+        }
+        let Some((name, _)) = traits.iter_mut().find(|(name, arg)| {
+            arg.is_none()
+                && matches!(
+                    name.split('[').next().unwrap_or(name),
+                    "Set" | "SetHash" | "Bag" | "BagHash" | "Mix" | "MixHash"
+                )
+        }) else {
+            return true;
+        };
+        let Some(written) = type_constraint.take() else {
+            return true;
+        };
+        if super::keyed_hash::split(&written).is_some() {
+            return false;
+        }
+        // The run time reads a `Mix` variable's container off its type.
+        if sigil == '%' && name.starts_with("Mix") {
+            *type_constraint = Some(name.clone());
+        }
+        *name = format!("{name}[{written}]");
+        self.type_in_trait = true;
+        true
     }
 
     /// True for a declaration the parser built without any of these marks,
