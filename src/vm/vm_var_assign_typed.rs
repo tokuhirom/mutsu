@@ -373,7 +373,9 @@ impl Interpreter {
                                 try_coerce_value_for_constraint(constraint, val.clone())
                             )?
                         };
-                        if !crate::runtime::types::is_failure_value(&coerced)
+                        // The Failure of a conversion is stored.
+                        if !(coercion_target(constraint).is_some()
+                            && crate::runtime::types::is_failure_value(&coerced))
                             && !self.declared_type_accepts(&target_type, &coerced)?
                         {
                             return Err(self.type_check_element_failure(var_name, constraint, val));
