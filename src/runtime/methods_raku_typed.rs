@@ -113,6 +113,18 @@ impl Interpreter {
                     crate::value::type_arg_display_name(&info.value_type)
                 ),
             };
+            // A jagged array names its shape and lists its rows (#25111).
+            if let Some(shape) = crate::value::shaped_array::jagged_array_shape(target) {
+                let dims: Vec<String> = shape
+                    .iter()
+                    .map(|d| d.map_or_else(|| "*".to_string(), |n| n.to_string()))
+                    .collect();
+                let comma = if items.len() == 1 { "," } else { "" };
+                return Some(Ok(Value::str(format!(
+                    "{type_name}.new(:shape({}), ({inner}{comma}))",
+                    dims.join(", ")
+                ))));
+            }
             return Some(Ok(Value::str(format!("{type_name}.new({inner})"))));
         }
         None
