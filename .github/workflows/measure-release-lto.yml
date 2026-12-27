@@ -1,0 +1,55 @@
+# Scratch branch only, never merged: the release build with and without
+# thin-local LTO and with more codegen units on one runner, and what the
+# suites cost on each binary.
+name: measure-release-lto
+on:
+  push:
+    branches: [scratch/measure-release-lto]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 110
+    env:
+      RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
+      CARGO_PROFILE_RELEASE_DEBUG: "false"
+      MUTSU_T_TIMEOUT: "45"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+      - uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100.0
+      - uses: rui314/setup-mold@da13e0b42e392e3a45d1215033a2270b849d7d36 # v1
+        with:
+          mold-version: '2.42.0'
+          make-default: false
+      - name: Measure
+        run: |
+          grep -m1 'model name' /proc/cpuinfo; nproc; mkdir -p tmp bins
+          build() { # label lto units
+            local t=$SECONDS
+            CARGO_PROFILE_RELEASE_LTO=$2 CARGO_PROFILE_RELEASE_CODEGEN_UNITS=$3 \
+              cargo build --release --target-dir "target-$1" 2>&1 | tail -1
+            echo "RESULT build $1 lto=$2 units=$3 seconds=$((SECONDS - t))"
+            cp "target-$1/release/mutsu" "bins/$1"; ls -l "bins/$1"; rm -rf "target-$1"
+          }
+          build base false 16
+          build off off 16
+          build off64 off 64
+          build base2 false 16
+          find t -name '*.t' -o -name '*.rakutest' | sort > tmp/all
+          awk 'NR%8==3' tmp/all > tmp/t; awk 'NR%8==5' roast-whitelist.txt > tmp/r
+          mkdir -p target/release
+          for round in 1 2; do for b in base off off64; do
+            cp bins/$b target/release/mutsu; export MUTSU_BIN=target/release/mutsu
+            prove -j8 --merge -e scripts/run-t-test.sh $(cat tmp/t) > tmp/o 2>&1 || true
+            echo "RESULT t $b $(grep ^Files tmp/o) $(grep ^Result tmp/o)"
+            prove -j4 --merge -e scripts/run-roast-test.sh $(cat tmp/r) > tmp/o 2>&1 || true
+            echo "RESULT roast $b $(grep ^Files tmp/o) $(grep ^Result tmp/o)"
+          done; done
+          for round in 1 2; do for w in scripts/run-t-test.sh "timeout 45 $MUTSU_BIN"; do
+            prove -j8 --merge -e "$w" $(cat tmp/t) > tmp/o 2>&1 || true
+            echo "RESULT wrapper [$w] $(grep ^Files tmp/o)"
+          done; done
