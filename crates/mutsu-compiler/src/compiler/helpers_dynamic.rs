@@ -18,6 +18,8 @@ pub enum OuterStash {
 /// entry and restored on block exit.
 #[derive(Clone)]
 pub(super) struct LexicalScopeSnapshot {
+    /// The `OwnMatchVar` op around the block (`own_match_var.rs`).
+    pub(super) own_match_var: Option<usize>,
     dynamic_scope_all: bool,
     /// Whether this push raised `Compiler::decl_scope_depth`.
     owns_decls: bool,
@@ -113,6 +115,7 @@ impl Compiler {
         // block starts with no constants of its own, so an inner `constant X`
         // may legitimately shadow an outer one without being a redeclaration.
         LexicalScopeSnapshot {
+            own_match_var: None,
             dynamic_scope_all: self.dynamic_scope_all,
             variables_pragma: self.variables_pragma,
             dynamic_scope_names: self.dynamic_scope_names.clone(),
@@ -179,6 +182,9 @@ impl Compiler {
     }
 
     pub(super) fn pop_dynamic_scope_lexical(&mut self, saved: LexicalScopeSnapshot) {
+        if let Some(idx) = saved.own_match_var {
+            self.code.patch_own_match_var_body_end(idx);
+        }
         // Drop the exiting block's local-slot scope frame (§1.4 groundwork).
         self.pop_local_scope();
         if saved.owns_decls {

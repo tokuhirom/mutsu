@@ -139,13 +139,14 @@ impl Interpreter {
             return Ok(Value::truth(f(ord)));
         }
         let (l, r) = super::coerce_numeric(left, right);
-        // Complex numbers cannot be ordered; throw if either operand has non-zero imaginary part
+        // Complex numbers cannot be ordered: a non-zero imaginary part is a
+        // Failure, so `so 2i < 2` is False.
         for operand in [&l, &r] {
             if let ValueView::Complex(re, im) = operand.view()
                 && im != 0.0
             {
-                return Err(crate::builtins::methods_0arg::complex_not_real_error(
-                    re, im, "Real", operand,
+                return Ok(crate::runtime::complex_real::not_real_failure(
+                    re, im, operand,
                 ));
             }
         }

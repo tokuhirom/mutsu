@@ -26,6 +26,7 @@ pub use stmt::simple::{
 // literal (see `Interpreter::apply_single_mixin`).
 pub use primary::consumed_len;
 pub use primary::ident::fold_line_in_code_blocks;
+pub use primary::ident::infix_after_listop::error_behind_unknown_name;
 pub use primary::ident::slipped_control_stmt;
 pub use primary::ident::{TEST_CALLSITE_LINE_KEY, callsite_line_arg, stamp_call_site_markers};
 pub use primary::ident::{
@@ -130,6 +131,8 @@ pub fn register_rakuast_user_sub_binding(stmt: &crate::ast::Stmt) {
 }
 pub mod forward_code_vars;
 pub mod helpers;
+mod heredoc_hoist;
+mod heredoc_readers;
 mod heredoc_timing;
 pub use helpers::split_angle_words;
 pub mod infix_stopper;

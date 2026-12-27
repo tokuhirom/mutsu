@@ -256,7 +256,11 @@ impl Interpreter {
                             || self
                                 .types
                                 .class_composed_roles(&class_name)
-                                .is_some_and(|roles| roles.iter().any(|role| role == "Associative"))
+                                .is_some_and(|roles| {
+                                    roles
+                                        .iter()
+                                        .any(|role| role.split('[').next() == Some("Associative"))
+                                })
                             || self
                                 .types
                                 .class_mro(&class_name)

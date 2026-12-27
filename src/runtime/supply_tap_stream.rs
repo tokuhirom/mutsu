@@ -151,6 +151,13 @@ impl Interpreter {
         match tap_result {
             Ok(_) => Ok(TapStep::Continue),
             Err(err) if err.is_react_done() || err.is_last() || err.is_supply_body_done() => {
+                // `last` ends the `whenever` here and now, whatever its source
+                // does next.
+                if err.is_own_last()
+                    && let Some(marker) = crate::runtime::whenever_end::whenever_end_marker_of(tap_cb)
+                {
+                    self.end_whenever_by_last(&marker, v)?;
+                }
                 Ok(TapStep::Stop)
             }
             // `next` inside a whenever body (this tap callback is the body when

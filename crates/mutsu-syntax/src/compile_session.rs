@@ -37,12 +37,24 @@ const SESSION_BITS: u32 = 64 - ORDINAL_BITS;
 /// compiled EVAL units whose package, name and instruction offset coincide.
 /// Signature alternates intentionally share their logical body package and
 /// offset within that compilation, so they must receive the same key.
+///
+/// The key a thread shares the variable by drops the instruction offset
+/// (`normalize_state_key`); `site`, the place in the source, then tells apart
+/// two variables of one name.
 // Cost: O(p + n), p = package length, n = variable name length.
-pub fn state_key(package: &str, name: &str, offset: usize) -> crate::symbol::Symbol {
+pub fn state_key(
+    package: &str,
+    name: &str,
+    offset: usize,
+    site: crate::ast::var_marks::DeclSite,
+) -> crate::symbol::Symbol {
     let session = SESSIONS
         .with(|sessions| sessions.borrow().last().map(|session| session.id))
         .unwrap_or_else(counter_session);
-    crate::symbol::Symbol::intern(&format!("__state_{package}::{name}@{session}/{offset}"))
+    let at = site.at;
+    crate::symbol::Symbol::intern(&format!(
+        "__state_{package}::{name}@{session}/{offset}+{at}"
+    ))
 }
 
 /// The key of the `state` variable `name` of an `ENTER` or `NEXT` phaser's block

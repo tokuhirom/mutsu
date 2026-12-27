@@ -269,6 +269,15 @@ impl Interpreter {
                         .count();
                     return Ok(positional == data.params.len());
                 }
+                // A block that names no parameter takes one optional topic.
+                if data.param_defs.is_empty()
+                    && !data.empty_sig
+                    && matches!(args, [arg] if !matches!(arg.view(), ValueView::Pair(..)))
+                {
+                    let count =
+                        self.code_arity_count(candidate, crate::runtime::ArityCount::Count);
+                    return Ok(matches!(count, Some(Ok(count)) if count == Value::int(1)));
+                }
                 // A routine or block without an invocant matches like a sub
                 // call: a positional Pair (`ValuePair`) is a positional
                 // argument there, while the method matcher reads a Str-keyed

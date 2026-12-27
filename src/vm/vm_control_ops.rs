@@ -11,6 +11,7 @@ pub(super) struct WhileLoopSpec {
     pub(super) label: Option<String>,
     pub(super) collect: bool,
     pub(super) isolate_topic: bool,
+    pub(super) fresh_state: bool,
 }
 
 pub(super) struct CStyleLoopSpec {
@@ -669,11 +670,12 @@ impl Interpreter {
                     }
                 }
             }
-        } else if code.has_block_state() {
+        } else if spec.fresh_state && code.has_block_state() {
             // Fresh entry to the loop statement: state variables declared in
-            // the condition or body re-initialize (fresh block clone per
-            // statement execution — see `reset_state_locals_in_range`).
-            self.reset_state_locals_in_range(code, cond_start, loop_end);
+            // the body re-initialize (fresh block clone per statement
+            // execution — see `reset_state_locals_in_range`). Those of the
+            // condition belong to the block around the loop.
+            self.reset_state_locals_in_range(code, body_start, loop_end);
         }
 
         // Track loop-body declarations for per-iteration closure capture

@@ -121,6 +121,7 @@ fn parse_hyper_rhs(input: &str, parent_prec: i32) -> PResult<'_, Expr> {
             break;
         }
         if let Some((op, dwim_left, dwim_right, len, assigns)) = parse_hyper_infix(r) {
+            crate::parser::expr::precedence::refuse_missing_level(&op, &r[len..])?;
             let prec = hyper_op_prec(&op);
             if prec <= parent_prec || assigns {
                 break;
@@ -220,6 +221,7 @@ pub fn concat_expr(input: &str) -> PResult<'_, Expr> {
         }
         // Hyper operators: >>op<<, >>op>>, <<op<<, <<op>>
         if let Some((op, dwim_left, dwim_right, len, assigns)) = parse_hyper_infix(r) {
+            crate::parser::expr::precedence::refuse_missing_level(&op, &r[len..])?;
             let r = &r[len..];
             let (r, _) = ws(r)?;
             let (r, right) = parse_hyper_source(r, &op, assigns).map_err(|err| {

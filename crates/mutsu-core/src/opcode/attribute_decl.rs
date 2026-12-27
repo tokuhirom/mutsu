@@ -195,8 +195,8 @@ impl CompiledAttrDecl {
             .as_deref()
             .filter(|tc| *sigil == '&' && !tc.starts_with("::"))
             .map(|tc| match type_smiley {
-                Some(smiley) => format!("Callable[{tc}:{smiley}]"),
-                None => format!("Callable[{tc}]"),
+                Some(smiley) if smiley != "_" => format!("Callable[{tc}:{smiley}]"),
+                _ => format!("Callable[{tc}]"),
             });
         let type_smiley = type_smiley.clone().filter(|_| callable.is_none());
         let type_constraint = callable.or_else(|| type_constraint.clone());
