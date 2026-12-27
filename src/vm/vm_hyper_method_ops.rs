@@ -768,9 +768,12 @@ impl Interpreter {
             // Instead of method dispatch, invoke the item directly as a callable.
             // A Junction of callables is called as `$j(args)` is: the call
             // autothreads over it (#20447).
+            // A cell among the elements (a loop over the array bound `$_` to it)
+            // stands for the callable it holds.
             if method == "CALL-ME"
+                && let callable = item.deref_container()
                 && matches!(
-                    item.view(),
+                    callable.view(),
                     ValueView::Sub(..)
                         | ValueView::WeakSub(..)
                         | ValueView::Routine { .. }
@@ -779,8 +782,13 @@ impl Interpreter {
                 )
             {
                 crate::vm::vm_stats::record_dispatch_entry_intercept("hypermethodcall", "call-me");
-                let val = self.vm_call_on_value(item.clone(), args.clone(), None)?;
-                results.push(val);
+                let val = self.vm_call_on_value(callable, args.clone(), None)?;
+                // `{ $j++; $j }` answers `$j`; the element is what it held.
+                results.push(if wants_cells {
+                    val
+                } else {
+                    val.deref_container()
+                });
                 continue;
             }
             // Special case: user-defined postfix:<...> operators applied via hyper (>>op / >>op).
