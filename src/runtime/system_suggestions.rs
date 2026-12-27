@@ -206,7 +206,17 @@ impl crate::runtime::type_state::TypeState {
             .find(|(typo, _)| *typo == name)
             .map(|(_, alternates)| alternates.iter().map(|s| s.to_string()).collect())
             .unwrap_or_default();
-        let mut registered: Vec<String> = self.registry().classes.keys().cloned().collect();
+        let mut registered: Vec<String> = self
+            .registry()
+            .classes
+            .keys()
+            // Rakudo looks for no name in a lexical package (`my class O`).
+            .filter(|name| {
+                name.split_once('\u{0}')
+                    .is_none_or(|(_, member)| !member.contains("::"))
+            })
+            .map(|name| super::lexical_package_keys::written_package_name(name).into_owned())
+            .collect();
         registered.extend(extra.iter().cloned());
         registered.sort();
         registered.dedup();

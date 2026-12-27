@@ -55,6 +55,14 @@ impl Interpreter {
         Some(crate::qualified::qualified_var(package, member))
     }
 
+    /// The registered name of the type `name` (`O::I`) that the lexical
+    /// package `O` of the running scope holds.
+    // Cost: as `lexical_package_key`, plus one registry probe.
+    pub(crate) fn lexical_member_type(&self, name: &str) -> Option<Symbol> {
+        self.lexical_package_key(name)
+            .filter(|key| self.has_type_direct(key.as_str()))
+    }
+
     /// The store key (`P::q`) of the global package variable that `name`
     /// (`$GLOBAL::P::q`) means where `P` alone is a lexical package (#24689).
     /// `None` for any other name, whose head needs no telling apart.
