@@ -786,6 +786,11 @@ impl Interpreter {
                 Some(callable) => {
                     self.assign_callable_lvalue_with_values(callable, call_args, value)
                 }
+                // `now = 3`: a term, whose value is immutable.
+                None if matches!(name, "now" | "time") => {
+                    let answered = self.call_function(name, call_args)?;
+                    self.builtin_assignment_ro(&[answered])
+                }
                 None => Err(RuntimeError::new(format!("Unknown call: {}", name))),
             },
         }
@@ -1060,7 +1065,7 @@ impl Interpreter {
                 let shown = format!("&{}", code.name.resolve());
                 return Err(RuntimeError::assignment_ro_value_with_gist(lhs.clone(), &shown));
             }
-            return Err(RuntimeError::assignment_ro_value(lhs.clone()));
+            return Err(self.assignment_ro_error_for(lhs.clone()));
         }
         Err(RuntimeError::assignment_ro(None))
     }

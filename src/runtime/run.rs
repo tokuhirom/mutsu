@@ -900,7 +900,9 @@ impl Interpreter {
         let checked = undeclared_types
             .and_then(|()| match self
                 .check_undeclared_symbols_with_guards(&body_main)
-                .map_err(|err| super::type_name_place::infix_behind_undeclared(err, &preprocessed))
+                .map_err(|err| super::type_name_place::infix_behind_undeclared(err, &preprocessed, &|word| {
+                    self.types.suggest_routine_names_including(word, &Default::default())
+                }))
             {
                 // rakudo stops at an undeclared variable while it parses, and
                 // lists the undeclared routines after that.
