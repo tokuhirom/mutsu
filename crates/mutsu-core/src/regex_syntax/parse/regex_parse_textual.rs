@@ -83,7 +83,13 @@ impl RegexParser<'_> {
                 _ => &mut *sigspace,
             };
             *flag = value;
-            return Some(after);
+            // A modifier takes the `:` of backtrack control, which does
+            // nothing there (`:i: a`).
+            let control = after
+                .trim_start()
+                .strip_prefix(':')
+                .filter(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace));
+            return Some(control.unwrap_or(after));
         }
         None
     }
@@ -110,28 +116,6 @@ impl RegexParser<'_> {
             rest = after.trim_start();
         }
         !ignore_mark
-    }
-
-    /// Whether a group `body` opens by switching `:s` on (`[ :s a | b ]`): its
-    /// leading modifiers hold in every branch, so the body is parsed as one
-    /// pattern.
-    // Cost: O(m), m = the length of the body's leading modifiers.
-    pub fn group_opens_sigspace(body: &str) -> bool {
-        let (mut ratchet, mut ignore_case, mut ignore_mark, mut sigspace) =
-            (false, false, false, false);
-        let mut rest = body.trim_start();
-        while let Some(after_colon) = rest.strip_prefix(':')
-            && let Some(after) = Self::try_parse_inline_modifier(
-                after_colon,
-                &mut ratchet,
-                &mut ignore_case,
-                &mut ignore_mark,
-                &mut sigspace,
-            )
-        {
-            rest = after.trim_start();
-        }
-        sigspace
     }
 
     /// ADR-0022 Slice 5: toggles `RegexToken::from_runtime_interpolation` in

@@ -384,9 +384,18 @@ impl VisitMut for Finalize<'_> {
             return;
         }
         // An interpolating heredoc: its body is read as a `qq` string here, in the
-        // finalization, where a parse that keeps spellings has none left to read. A
-        // heredoc that closes an enclosing block on its marker line stays converted.
-        if let Expr::HeredocInterpolation(content, 0) = inner
+        // finalization, where a parse that keeps spellings has none left to read. One
+        // that closes an enclosing block on its marker line was read where it starts,
+        // and the checks of its names are done.
+        if let Expr::HeredocInterpolation(_, _, body) = expr
+            && let Some(body) = body.take()
+        {
+            *expr = *body;
+            crate::ast_visit::walk_expr_mut(self, expr);
+            return;
+        }
+        let inner = &*expr;
+        if let Expr::HeredocInterpolation(content, 0, _) = inner
             && let Ok(body) = crate::parser::interpolate_heredoc_content(content)
         {
             *expr = body;

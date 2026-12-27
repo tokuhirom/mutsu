@@ -3,6 +3,50 @@ use super::vm_undefined_operands::is_undefined_operand;
 use super::*;
 
 impl Interpreter {
+    /// The reduction `[op] items` as a call of its routine: `&prefix:<[op]>`.
+    /// A lone operand is the list it holds unless it is an item, as for the
+    /// `+values` parameter of that routine.
+    // Cost: as `exec_reduction_op`.
+    pub(crate) fn reduce_operands(
+        &mut self,
+        op: &str,
+        operands: &[Value],
+    ) -> Result<Value, RuntimeError> {
+        let operand = match operands {
+            [only] => only.unwrap_varref().clone(),
+            _ => Value::array(
+                operands
+                    .iter()
+                    .map(|operand| operand.unwrap_varref().clone())
+                    .collect(),
+            ),
+        };
+        self.stack.push(operand);
+        self.exec_reduction_op(
+            None,
+            crate::compiled_operator::ReductionSpec::lower(op),
+            None,
+        )?;
+        Ok(self.stack.pop().unwrap_or(Value::NIL))
+    }
+
+    /// Whether the reduction operator `op`, an `R` in front of `inner`, is the
+    /// reversed `inner`: `inner` is a callable (`&f`) or an operator the
+    /// program declares, maybe reversed itself.
+    // Cost: O(r) name lookups, r = `R`s in front of the operator.
+    fn is_reversed_operator(&mut self, op: &str, inner: &str, code: Option<&CompiledCode>) -> bool {
+        if inner.starts_with('&') {
+            return self.reduction_callable_for_op(inner, code).is_some();
+        }
+        let declared = |vm: &Self, op: &str| vm.user_declares_routine(&format!("infix:<{op}>"));
+        !inner.is_empty()
+            && !declared(self, op)
+            && (declared(self, inner)
+                || inner
+                    .strip_prefix('R')
+                    .is_some_and(|next| self.is_reversed_operator(inner, next, code)))
+    }
+
     /// Cost: O(e) operator applications, e = elements of the operand (copied into
     /// a Vec first; a deferred `.map` operand is mapped whole), so `[+]`, `[*]`,
     /// `[max]`, `[,]` are O(e). The left fold of `~` moves its accumulator into
@@ -17,7 +61,7 @@ impl Interpreter {
     /// resolving the operator by name.
     pub(super) fn exec_reduction_op(
         &mut self,
-        code: &CompiledCode,
+        code: Option<&CompiledCode>,
         spec: crate::compiled_operator::ReductionSpec,
         op_callable: Option<Value>,
     ) -> Result<(), RuntimeError> {
@@ -77,9 +121,7 @@ impl Interpreter {
         };
         if scan && streams {
             let callable = match op_callable {
-                None if base_op.starts_with('&') => {
-                    self.reduction_callable_for_op(base_op, Some(code))
-                }
+                None if base_op.starts_with('&') => self.reduction_callable_for_op(base_op, code),
                 callable => callable,
             };
             // The first value is read at once, as Rakudo reads it.
@@ -250,9 +292,11 @@ impl Interpreter {
         // sigil cannot be part of an operator name, so there is nothing to
         // confuse it with. A `&`-named inner cannot itself begin with `R`, so
         // one strip is all the old loop could ever do here.
-        if let Some(inner) = base_op.strip_prefix('R')
-            && inner.starts_with('&')
-            && self.reduction_callable_for_op(inner, Some(code)).is_some()
+        //
+        // An operator the program declares (`[Rxy]`) is reversed the same way,
+        // unless it declares an `infix:<Rxy>` too.
+        while let Some(inner) = base_op.strip_prefix('R')
+            && self.is_reversed_operator(base_op, inner, code)
         {
             list.reverse();
             base_op = inner;
@@ -395,7 +439,7 @@ impl Interpreter {
         }
         let mut callable = match op_callable {
             Some(callable) => Some(callable),
-            None => self.reduction_callable_for_op(base_op, Some(code)),
+            None => self.reduction_callable_for_op(base_op, code),
         };
         // `my &op = &[+]; [[&op]] 5` is still a reduction with `infix:<+>`'s
         // identity, so unwrap a callable that merely names a builtin operator

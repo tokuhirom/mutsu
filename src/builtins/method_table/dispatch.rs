@@ -1426,7 +1426,10 @@ pub(crate) fn shapeless_row(
         && interp.is_none()
         && matches!(
             target.view(),
-            ValueView::Array(_, crate::value::ArrayKind::Shaped)
+            ValueView::Array(
+                _,
+                crate::value::ArrayKind::Shaped | crate::value::ArrayKind::ItemShaped
+            )
         )
     {
         return None;

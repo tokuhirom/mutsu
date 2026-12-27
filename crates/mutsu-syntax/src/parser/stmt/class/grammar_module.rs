@@ -130,6 +130,7 @@ pub fn token_decl_scoped(input: &str, scoped: bool) -> PResult<'_, Stmt> {
             declaration_error(error, body_region, rest, word, name_start)
         },
     )?;
+    crate::parser::primary::regex::solitary_modifier::refuse_in_declaration(body_region, rest)?;
     let regex_kind = if is_rule {
         crate::regex_tree::RegexDeclKind::Rule
     } else if is_regex {

@@ -164,6 +164,7 @@ impl Ctx {
             _ => Rebind::Parameter,
         };
         self.note_rebind(name, name.starts_with('\\'), rebind);
+        self.note_name(name, false);
         self.imply_param(name, name.starts_with('\\'));
     }
 
@@ -179,6 +180,7 @@ impl Ctx {
             if symbol {
                 self.imply_param(&key, key.starts_with('\\'));
             }
+            self.note_name(&key, false);
             if let Some(scope) = self.scopes.last_mut() {
                 scope.rebinds.insert(key, rebind);
             }
@@ -193,6 +195,7 @@ impl Ctx {
             marks,
             constant,
             type_constraint,
+            is_our,
             ..
         } = stmt
         {
@@ -211,6 +214,9 @@ impl Ctx {
                 Rebind::Allowed
             };
             self.note_rebind(name, sigilless, rebind);
+            if sigilless || name.starts_with('&') {
+                self.note_name(name, *is_our);
+            }
         }
     }
 

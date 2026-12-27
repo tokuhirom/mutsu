@@ -494,7 +494,7 @@ impl Interpreter {
         self.coherence.pending_rw_writeback_sources.clear();
 
         // Apply assumed args from .assuming().
-        args = Self::merge_assumed_args(data, args);
+        args = self.merge_assumed_args(data, args);
 
         // Junction auto-threading: if any positional argument is a Junction and the
         // corresponding parameter's type constraint does not accept Junction (i.e., is
@@ -507,6 +507,16 @@ impl Interpreter {
             && let Some((kind, values, named)) =
                 Self::extract_junction_from_arg(&args[junction_idx])
         {
+            // The primers are merged already: each thread calls the code
+            // object without them.
+            let primed = !data.assumed_positional.is_empty() || !data.assumed_named.is_empty();
+            let unprimed = primed.then(|| {
+                let mut unprimed = (**data).clone();
+                unprimed.assumed_positional.clear();
+                unprimed.assumed_named.clear();
+                crate::gc::Gc::new(unprimed)
+            });
+            let data = unprimed.as_ref().unwrap_or(data);
             let mut results = Vec::with_capacity(values.len());
             for eigenvalue in values.iter() {
                 let mut threaded_args = args.clone();

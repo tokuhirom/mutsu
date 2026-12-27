@@ -81,6 +81,10 @@ impl Interpreter {
             if let Some(callable) = self.env.get(&format!("&{}", name)).cloned() {
                 return self.call_sub_value(callable, args.to_vec());
             }
+            // The routine of a reduction: `&prefix:<[+]>(1, 2, 3)`.
+            if let Some(reduced) = op.strip_prefix('[').and_then(|op| op.strip_suffix(']')) {
+                return self.reduce_operands(reduced, args);
+            }
             if args.is_empty() {
                 return Ok(Value::NIL);
             }
@@ -94,43 +98,6 @@ impl Interpreter {
                 "--" => Ok(crate::builtins::arith_sub(arg.clone(), Value::int(1))),
                 "|" => self.call_method_with_values(arg.clone(), "Slip", Vec::new()),
                 _ => {
-                    // Auto-generated reduction prefix: prefix:<[op]>
-                    // e.g. prefix:<[**]>(2,3,4) is equivalent to [**] 2,3,4
-                    if let Some(reduce_op) = normalized
-                        .strip_prefix('[')
-                        .and_then(|s| s.strip_suffix(']'))
-                    {
-                        let (actual_op, reversed) = if let Some(inner) = reduce_op.strip_prefix('R')
-                        {
-                            (inner, true)
-                        } else {
-                            (reduce_op, false)
-                        };
-                        let mut items: Vec<Value> = args.to_vec();
-                        if reversed {
-                            items.reverse();
-                        }
-                        if items.is_empty() {
-                            return Ok(crate::runtime::reduction_identity(actual_op));
-                        }
-                        if items.len() == 1 {
-                            return Ok(items.into_iter().next().unwrap());
-                        }
-                        // Check associativity: right-associative ops fold from right
-                        let is_right = matches!(actual_op, "**" | "=" | ":=" | "=>" | "x" | "xx");
-                        if is_right {
-                            let mut acc = items.last().unwrap().clone();
-                            for item in items[..items.len() - 1].iter().rev() {
-                                acc = Self::apply_reduction_op(actual_op, item, &acc)?;
-                            }
-                            return Ok(acc);
-                        }
-                        let mut acc = items[0].clone();
-                        for item in &items[1..] {
-                            acc = Self::apply_reduction_op(actual_op, &acc, item)?;
-                        }
-                        return Ok(acc);
-                    }
                     // Hyper prefix operator, e.g. prefix:<-«> / prefix:<-<<>:
                     // apply the base prefix element-wise (recursing into nested
                     // Iterables, like `>>`).

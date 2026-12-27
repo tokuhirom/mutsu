@@ -21,7 +21,8 @@ pub(super) fn validate_regex_pattern_or_perror(
 ) -> Result<(), PError> {
     check_quoted_terms(pattern)
         .and_then(|()| crate::parse_hooks::validate_regex(pattern))
-        .map_err(|error| regex_error(error, written, text, home))
+        .map_err(|error| regex_error(error, written, text, home))?;
+    super::solitary_modifier::refuse(written, text)
 }
 
 /// The compile error of a `"…"` term of `pattern` with Perl 5's `->` after an

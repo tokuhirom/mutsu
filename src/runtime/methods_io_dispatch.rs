@@ -419,7 +419,7 @@ impl Interpreter {
             )));
         }
         if let ValueView::Array(_, kind) = target.view() {
-            if kind == crate::value::ArrayKind::Shaped
+            if kind.is_shaped()
                 && let Some(shape) = crate::runtime::methods_signature_shaped::infer_array_shape(target)
             {
                 return Some(Ok(Value::array(

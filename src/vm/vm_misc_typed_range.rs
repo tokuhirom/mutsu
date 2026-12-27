@@ -21,7 +21,7 @@ impl Interpreter {
                 // A shaped array's unset cell seed (the Any type object from
                 // `Array.new(:shape(...))`) is acceptable like a Nil cell: the
                 // typed coercion re-seeds it with the element type object.
-                let shaped = kind == crate::value::ArrayKind::Shaped;
+                let shaped = kind.is_shaped();
                 if is_container_constraint {
                     // Each element is checked as a whole against the constraint
                     items.iter().all(|item| {

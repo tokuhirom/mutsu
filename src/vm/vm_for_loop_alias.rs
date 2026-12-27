@@ -730,7 +730,10 @@ fn array_kind_is_aliasable(data: &crate::value::ArrayData, kind: crate::value::A
     // `promotable_array_len` already hands out; a multi-dimensional one
     // keeps rows there instead.
     match &data.shape {
-        None => !matches!(kind, crate::value::ArrayKind::Shaped),
+        None => !matches!(
+            kind,
+            crate::value::ArrayKind::Shaped | crate::value::ArrayKind::ItemShaped
+        ),
         Some(shape) => shape.len() == 1,
     }
 }
