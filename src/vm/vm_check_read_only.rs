@@ -664,7 +664,7 @@ pub(super) fn undefine_refusal(name: &str, current: &Value) -> Option<RuntimeErr
     let held = current.deref_container();
     if name.starts_with('%') && held.is_quanthash() {
         return Some(immutable_value_refusal(
-            &crate::runtime::value_type_name(&held),
+            crate::runtime::value_type_name(&held),
             &held,
         ));
     }
