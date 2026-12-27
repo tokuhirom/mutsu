@@ -158,3 +158,45 @@ my @k = (^100).map({ [('a', 'b', 'c')[$_ % 3], $_] });
     let calls = outcome(code, "classify:light");
     assert_eq!(calls, 400, "{calls} of 400 calls of the blocks ran light");
 }
+
+#[test]
+#[cfg(feature = "jit")]
+fn a_method_with_a_hot_loop_runs_its_compiled_body_after_a_few_calls() {
+    let code = r#"
+class M {
+    has @.a = 1 .. 300;
+    method sum { my $s = 0; for @!a -> $x { $s = $s + $x }; $s }
+}
+my $m = M.new;
+for ^20 { die unless $m.sum == 45150 }
+"#;
+    let entries = outcome(code, "entries");
+    assert!(entries >= 10, "only {entries} of 20 calls ran compiled");
+}
+
+#[test]
+#[cfg(feature = "jit")]
+fn nested_for_loops_run_to_their_end_in_the_compiled_body() {
+    let code = r#"
+class M {
+    has @.p = 0, 2, 4, 6;
+    method dot($n) {
+        my @c = 0 xx $n;
+        my @out;
+        for ^$n -> $i {
+            my %h;
+            for @!p[$i] ..^ @!p[$i + 1] -> $j { for ^3 -> $k { %h{$k} += $j * $k } }
+            for %h.keys.sort -> $j { @out.push(%h{$j}) }
+            @c[$i] = @out.elems;
+        }
+        @c[$n - 1] + @out[8]
+    }
+}
+my $m = M.new;
+for ^400 { die unless $m.dot(3) == 27 }
+"#;
+    let stats = stats(code);
+    let (entries, stops) = (count(&stats, "entries"), count(&stats, "unhandled"));
+    assert!(entries >= 100, "only {entries} of 400 calls ran compiled");
+    assert!(stops <= 10, "{stops} of {entries} runs left it early");
+}

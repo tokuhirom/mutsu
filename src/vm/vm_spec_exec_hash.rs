@@ -221,12 +221,7 @@ impl Interpreter {
         }
         let guard = LaneGuard::node(node)?;
         let map = plain_hash_node(hash)?;
-        let result = {
-            let key = key.view();
-            let ValueView::Str(key) = &key else {
-                return None;
-            };
-            let key = key.as_str();
+        let result = super::vm_decimal_key::with_plain_key_text(key, |key| {
             let present = match map.map.get(key) {
                 Some(e) if is_cell(e) => return None,
                 e => e.is_some(),
@@ -239,7 +234,8 @@ impl Interpreter {
                 None,
                 val.clone(),
             )
-        };
+            .into()
+        })?;
         stack.pop()?;
         stack.set_top(result)
     }
@@ -315,6 +311,17 @@ impl Interpreter {
         stack: &mut SpecStack,
         ends: (&mut SpecStores, &mut bool),
     ) -> Option<()> {
+        let (i, val) = self.spec_elem_store_operands(stack)?;
+        let row = self.spec_attr_read(run, idx as usize)?;
+        self.spec_store_elem(run, &row, (i, val.clone()), ends)?;
+        stack.pop()?;
+        stack.set_top(val)
+    }
+
+    /// The index and the value to store of an element store with both on top
+    /// of `stack`, where they stay.
+    // Cost: O(1).
+    pub(super) fn spec_elem_store_operands(&self, stack: &SpecStack) -> Option<(usize, Value)> {
         let [index, val] = stack.top(2)? else {
             return None;
         };
@@ -322,18 +329,14 @@ impl Interpreter {
             return None;
         }
         let i = usize::try_from(index.as_int()?).ok()?;
-        let val = Self::itemize_value(val.clone());
-        let row = self.spec_attr_read(run, idx as usize)?;
-        self.spec_store_elem(run, &row, (i, val.clone()), ends)?;
-        stack.pop()?;
-        stack.set_top(val)
+        Some((i, Self::itemize_value(val.clone())))
     }
 
     /// Store `val` in place at the existing element `i` of the ordinary
     /// untyped Array `row`, after committing the body's buffered stores. The
     /// caller has asked `spec_element_store_ok`.
     // Cost: O(1) beyond the commit.
-    fn spec_store_elem(
+    pub(super) fn spec_store_elem(
         &mut self,
         run: &SpecRun<'_>,
         row: &Value,

@@ -708,6 +708,31 @@ impl Interpreter {
                 let left = text.unwrap_or(left);
                 stack.push(crate::builtins::str_prim::concat(left, &right))?;
             }
+            SOp::OwnPush { k, keep } => {
+                self.spec_own_push(locals.get(usize::from(k))?, keep, stack)?;
+            }
+            SOp::OwnElemStore(k) => {
+                self.spec_own_elem_store(run, locals.get(usize::from(k))?, stack, stores)?;
+            }
+            SOp::MetaSeed(one) => {
+                let v = stack.peek(0)?;
+                if v.is_container_ref() || v.is_proxy_value() {
+                    return None;
+                }
+                if super::vm_arith_ops::is_meta_assign_undefined(v) {
+                    stack.set_top(Value::int(i64::from(one)))?;
+                }
+            }
+            SOp::ListRepeat { stored } => {
+                let v = super::vm_spec_reduce::plain_repeat(stack.peek(1)?, stack.peek(0)?)?;
+                let v = if stored {
+                    Value::array(v)
+                } else {
+                    Value::seq(v)
+                };
+                stack.pop()?;
+                stack.set_top(v)?;
+            }
             SOp::HyperScalar(name) => {
                 let v = self.spec_hyper_scalar(run, body.const_sym(name), stack.peek(0)?)?;
                 stack.set_top(v)?;

@@ -450,7 +450,7 @@ impl Interpreter {
                 })
             }
             // Unknown until it runs (`spec_while_is_kernels`), or no kernel's.
-            LoopSource::While { .. } | LoopSource::Keys => None,
+            LoopSource::While { .. } | LoopSource::Keys | LoopSource::SortedKeys => None,
         };
         trips.is_some_and(|n| n >= KERNEL_LOOP_TRIPS) && loop_has_kernel(run.body, lp.loop_ip)
     }

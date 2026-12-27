@@ -13,6 +13,8 @@ pub(super) struct MakeScope<'a> {
     pub(super) declared: &'a [u32],
     /// The declared `%` slots.
     pub(super) hashes: &'a [u32],
+    /// The declared `@` slots.
+    pub(super) arrays: &'a [u32],
 }
 
 /// The compiled op of body op `at` and the number of body ops it covers,
