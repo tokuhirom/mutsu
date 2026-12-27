@@ -1489,6 +1489,16 @@ impl ContainerCell {
         self.store_readonly_code(code);
     }
 
+    /// Decide a cell that nobody decided for writable. Only a check that found
+    /// a read-only mark on the variable's name asks for this, so it does not
+    /// turn on [`readonly_binding_cells_possible`].
+    // Cost: O(1).
+    pub fn decide_writable_if_undecided(&self) {
+        if self.binding_decision().is_none() {
+            self.store_readonly_code(DECIDED_WRITABLE);
+        }
+    }
+
     /// Store the readonly code (see `meta`).
     // Cost: O(1) expected.
     fn store_readonly_code(&self, code: u8) {
@@ -4132,6 +4142,9 @@ pub enum PipeAdaptor {
     Distinct(Box<DistinctState>),
     /// `.pairup`: a `Pair` as it is, any other element with the next one.
     Pairup,
+    /// The source's elements, after which the reader gets this exception
+    /// (`7.polymod(3, 0)`).
+    Fails { exception: Value },
     /// `.produce(&op)`: running fold, emitting every intermediate value.
     Produce { op: Value, acc: Option<Value> },
     /// `.toggle(*@conditions, :$off)`: `tests` holds the conditions, read as

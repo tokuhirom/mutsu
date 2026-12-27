@@ -158,6 +158,14 @@ fn most_positionals(method: Symbol) -> Option<usize> {
     }
 }
 
+/// Whether an allomorph, a `Duration`, an `Instant`, a buffer or a `Capture`
+/// declares `method` without the argument that a row its call reaches reads
+/// (`<42>.chomp(2)`, `$duration.Rat(0.1)`, `$blob.flat(2)`).
+// Cost: O(1).
+fn has_narrower_owner(method: Symbol) -> bool {
+    crate::sym_in!(method, "chomp" | "Rat" | "flat")
+}
+
 /// Whether `args` hold more than `most` positional ones.
 // Cost: O(1) unless there are more than `most` arguments; then O(a), a =
 // arguments.
@@ -418,7 +426,7 @@ fn has_position(method: Symbol) -> bool {
 /// no `Int`. An endless count takes everything.
 // Cost: O(1).
 fn has_no_int(method: Symbol, number: f64) -> bool {
-    if crate::sym_in!(method, "rotate" | "skip" | "combinations" | "substr") {
+    if crate::sym_in!(method, "rotate" | "skip" | "combinations" | "substr" | "roots" | "base") {
         !number.is_finite()
     } else if crate::sym_in!(method, "tail" | "pick" | "roll") {
         number.is_nan() || number == f64::NEG_INFINITY
@@ -447,6 +455,8 @@ mod name_bits {
     pub(super) const UNDEFINED: u16 = 1 << 7;
     /// [`super::may_be_unreadable`] may hold.
     pub(super) const PICKY: u16 = 1 << 8;
+    /// [`super::has_narrower_owner`] holds.
+    pub(super) const NARROWED: u16 = 1 << 9;
 }
 
 // Cost: O(1) after the first call for a name.
@@ -495,6 +505,7 @@ fn name_bits_of(method: Symbol) -> u16 {
                 has_position(method) || method == crate::sym!("substr"),
                 name_bits::SECOND,
             ),
+            (has_narrower_owner(method), name_bits::NARROWED),
         ] {
             if holds {
                 bits |= bit;
@@ -526,6 +537,9 @@ pub(super) fn may_refuse(method: Symbol, args: &[Value]) -> bool {
         return true;
     }
     if bits & name_bits::UNDEFINED != 0 && undefined_argument::has_type_object(args) {
+        return true;
+    }
+    if bits & name_bits::NARROWED != 0 && has_extra(args, 0) {
         return true;
     }
     let Some(first) = positional(args, 0) else {
@@ -599,6 +613,22 @@ impl Interpreter {
         if matches!(target.view(), ValueView::Nil | ValueView::Junction { .. }) {
             return None;
         }
+        if has_narrower_owner(method)
+            && (crate::value::types::is_plain_allomorph(target)
+                || matches!(target.view(), ValueView::Instance { class_name, .. }
+                    if crate::sym_in!(class_name, "Duration" | "Instant")))
+        {
+            let name = crate::value::types::what_type_name(target);
+            return super::type_object_refusal::core_arity_refusal(&name, method.as_str(), args);
+        }
+        if method == crate::sym!("flat")
+            && positional(args, 0).is_some()
+            && (matches!(target.view(), ValueView::Capture { .. }) || Self::is_buf_value(target))
+        {
+            return Some(super::methods_signature_errors::builtin_method_no_match(
+                target, "flat", args,
+            ));
+        }
         if most_positionals(method).is_some_and(|most| has_extra(args, most))
             && !self.type_matches_value("Supply", target)
         {
@@ -646,6 +676,8 @@ impl Interpreter {
         }
         if let ValueView::Num(count) = first.view()
             && has_no_int(method, count)
+            // No other number has a `base` for a `Num`.
+            && (!crate::sym_in!(method, "base") || self.type_matches_value("Int", target))
         {
             // Nothing to turn, to skip or to take, so the count is not read.
             let empty = target
@@ -714,10 +746,22 @@ impl Interpreter {
                         let unit = unit.to_string_value();
                         RuntimeError::new(format!("Can not use a {unit} as a time unit"))
                     }),
+                // The first element is asked for its own first.
+                _ if first.is_range() => {
+                    let unit = self.pull_source_element(&first, 0).ok()??;
+                    Some(RuntimeError::new(format!(
+                        "This type ({}) does not support positional operations",
+                        crate::value::what_type_name(&unit)
+                    )))
+                }
                 _ => (!self.type_matches_value("Positional", &first)).then(no_candidate),
             },
             Takes::Nothing => Some(no_candidate()),
-            Takes::Levels if self.type_matches_value("Blob", target) => Some(no_candidate()),
+            Takes::Levels
+                if ["Blob", "Capture"].iter().any(|kind| self.type_matches_value(kind, target)) =>
+            {
+                Some(no_candidate())
+            }
             Takes::Levels if crate::vm::vm_shaped_bounds::is_native_array(target) => {
                 use crate::runtime::types::arity_message::too_many_positionals;
                 let got = args.iter().filter(|arg| !arg.is_string_pair_value()).count() + 1;

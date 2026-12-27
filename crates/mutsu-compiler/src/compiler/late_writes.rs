@@ -34,6 +34,8 @@ struct WriteScan {
     bound: HashSet<String>,
     /// Whether the tree writes the `.value` of something that may be a Pair.
     pair_values: bool,
+    /// Whether a class or role of the tree declares a method `map`.
+    own_map: bool,
     /// Collects what the callables of the tree write to variables of their
     /// surroundings, not what the tree itself writes.
     captured_only: bool,
@@ -51,9 +53,11 @@ impl WriteScan {
             aliased,
             bound,
             pair_values,
+            own_map,
             ..
         } = inner;
         self.pair_values |= pair_values;
+        self.own_map |= own_map;
         self.aliased.extend(aliased);
         self.bound.extend(bound);
         self.written
@@ -154,6 +158,9 @@ impl<'ast> Visit<'ast> for WriteScan {
         if let Stmt::For { iterable, .. } = stmt {
             self.pair_values |= matches!(iterable.peel_parens(),
                 Expr::HyperMethodCall { name, .. } if *name == crate::sym!("value"));
+        }
+        if let Stmt::MethodDecl { name, .. } = stmt {
+            self.own_map |= *name == crate::sym!("map");
         }
         match stmt {
             Stmt::SubDecl { .. } | Stmt::MethodDecl { .. } => {
@@ -349,6 +356,9 @@ pub(super) struct UnitWrites {
     pub(super) bound: HashSet<String>,
     /// Whether the unit writes the `.value` of a Pair somewhere.
     pub(super) pair_values: bool,
+    /// Whether the unit declares a method `map`, which a `for` over an object
+    /// of that class may have to call (`for_own_map`).
+    pub(super) own_map: bool,
 }
 
 /// The [`UnitWrites`] of `body`.
@@ -366,6 +376,7 @@ pub(super) fn unit_writes(body: &[Stmt]) -> UnitWrites {
         captured: scan.written,
         bound: scan.bound,
         pair_values: scan.pair_values,
+        own_map: scan.own_map,
     }
 }
 

@@ -437,17 +437,7 @@ impl Interpreter {
             let text = self.call_method_with_values(target.clone(), "Str", Vec::new())?;
             self.call_method_with_values(text, method, Vec::new())
         } else if matches!(method, "Numeric" | "Int" | "Real")
-            && matches!(
-                target.view(),
-                ValueView::Instance { .. }
-                    | ValueView::Pair(..)
-                    | ValueView::ValuePair(..)
-                    | ValueView::Sub(_)
-                    | ValueView::WeakSub(_)
-                    | ValueView::Routine { .. }
-                    | ValueView::Whatever
-                    | ValueView::HyperWhatever
-            )
+            && crate::runtime::types::value_is_defined(target)
         {
             let type_name = match target.view() {
                 ValueView::Instance { class_name, .. } => class_name.resolve().to_string(),
@@ -1282,7 +1272,7 @@ impl Interpreter {
                     };
                     // An exception's `callsame` from a user `gist`/`Str`
                     // reaches `Exception`'s, not `Mu`'s (#21255).
-                    let exception_text = if args.is_empty()
+                    let own_text = if args.is_empty()
                         && matches!(name.as_str(), "gist" | "Str" | "Stringy")
                     {
                         self.exception_default_render(&invocant, &name, false)
@@ -1292,8 +1282,12 @@ impl Interpreter {
                     // The deferral passed its Seqs on unread; the native base
                     // is the callee that reads them.
                     self.reify_native_method_seq_args(&invocant, Symbol::intern(&name), &args)?;
+                    // `Any`'s list methods read the `iterator` or `list` the
+                    // class declares.
+                    let own_answer =
+                        own_text.or_else(|| self.own_iteration_base(&invocant, &name, &args));
                     let bridge = match base {
-                        _ if exception_text.is_some() => exception_text,
+                        _ if own_answer.is_some() => own_answer,
                         NativeBase::GrammarParse => {
                             self.native_grammar_parse_base(&invocant, &name, &args)
                         }

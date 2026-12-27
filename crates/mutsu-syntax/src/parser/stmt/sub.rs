@@ -75,8 +75,8 @@ pub use sub_decl::{INDIRECT_DECL_NAME, op_prec_trait};
 // Trait parsing (traits.rs, also_traits.rs).
 pub use also_traits::{anon_routine_with_also, hoist_nested_also};
 pub use traits::{SubTraits, does_clause};
+pub(super) use traits::{experimental_cached_error, parse_sub_traits, parse_sub_traits_upto};
 pub use traits::{invocant_not_allowed_error, reject_attr_params_in_sub, reject_invocant_in_sub};
-pub(super) use traits::{parse_sub_traits, parse_sub_traits_upto};
 
 // Parameter list parsing (param_list.rs, return_type.rs).
 pub(in crate::parser) use param_list::after_param_comma;
@@ -87,10 +87,10 @@ pub(super) use param_list::{
     register_callable_param_terms, register_sigilless_terms,
 };
 pub use param_list::{check_duplicate_params, invalid_param_smiley_error};
-pub(in crate::parser) use return_type::parse_routine_params;
 pub(super) use return_type::{
     parse_param_list_with_return, parse_return_type_annotation, skip_return_type_annotation,
 };
+pub(in crate::parser) use return_type::{parse_routine_params, signature_mistake};
 
 // --- Re-exports forwarded from the sibling `sub_param` module. ---
 

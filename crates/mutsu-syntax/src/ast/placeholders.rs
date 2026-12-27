@@ -542,7 +542,15 @@ impl<'ast> Visit<'ast> for UnattachedCollector {
             }
             return;
         }
-        if opens_own_scope(expr) && !whatever_code && !is_blockless_prefix(expr) {
+        // The statements the parser made of `(temp $x) = @_` have no block.
+        let desugared = matches!(
+            expr,
+            Expr::DoBlock {
+                origin: super::DoBlockOrigin::Desugar,
+                ..
+            }
+        );
+        if opens_own_scope(expr) && !whatever_code && !desugared && !is_blockless_prefix(expr) {
             return;
         }
         if let Some(src) = regex_literal_source(expr) {

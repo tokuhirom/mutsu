@@ -28,7 +28,11 @@ pub(super) fn supply_method_call(body: Vec<Stmt>) -> Expr {
             .iter()
             .any(|ph| !matches!(ph.as_str(), "@_" | "%_"))
     {
-        return Expr::desugar_block(body);
+        return Expr::DoBlock {
+            body,
+            label: None,
+            origin: crate::ast::DoBlockOrigin::SourceBlock,
+        };
     }
     // Each `supply { ... }` block gets a UNIQUE emitter variable name. The
     // emitter is bound as the on-demand lambda's parameter and `emit` is

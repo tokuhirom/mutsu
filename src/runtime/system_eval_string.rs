@@ -112,6 +112,7 @@ impl Interpreter {
         // The snapshot's own table answers "was this key there before": no
         // copy of the key set per `EVAL` (#22586).
         let functions_before = std::sync::Arc::clone(&routine_snapshot.0);
+        let callable_ids_before = self.module.module_toplevel.callable_ids.clone();
         let type_snapshot = self.snapshot_eval_types();
         let env_snapshot = self.env.clone();
         let saved_failed_classes = std::mem::take(&mut self.module.eval_failed_classes);
@@ -264,6 +265,7 @@ impl Interpreter {
             self.record_module_registered_protos(&routine_snapshot.1);
         }
         self.restore_routine_registry_eval(routine_snapshot);
+        self.restore_callable_ids(&callable_ids_before, &functions_before);
         self.types.restore_hidden_local_subsets(hidden_local_subsets);
         // A unit that registered no routine left the snapshot's table in
         // place, and so added no MAIN.

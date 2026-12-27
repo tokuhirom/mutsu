@@ -53,7 +53,7 @@ pub(crate) enum LineDoc {
 const OWNER_LINE: &str = "__mutsu_owner_line";
 
 /// Record on the parameters of `signature` the line their sub starts on.
-// Cost: O(p), p = parameters.
+// Cost: O(p), p = parameters, those of sub-signatures included.
 pub(crate) fn note_owner_line(signature: &Value, line: u32) {
     let ValueView::Instance { attributes, .. } = signature.view() else {
         return;
@@ -65,6 +65,10 @@ pub(crate) fn note_owner_line(signature: &Value, line: u32) {
     for param in params.iter() {
         if let ValueView::Instance { attributes, .. } = param.view() {
             attributes.insert(OWNER_LINE, Value::int(i64::from(line)));
+            // The parameters it unpacks its argument into are of the same sub.
+            if let Some(unpacked) = attributes.as_map().get("sub_signature").cloned() {
+                note_owner_line(&unpacked, line);
+            }
         }
     }
 }

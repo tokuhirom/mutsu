@@ -35,6 +35,7 @@ fn has_decl_list<'a>(
             break;
         }
         let (r, member) = attribute(rest, rest, is_embedded, Place::Member(group_type.as_ref()))?;
+        crate::parser::decl_doc::attach_listed_attribute(rest, r, &member);
         declared.push(rest);
         stmts.push(member);
         let (r, _) = ws(r)?;
@@ -46,6 +47,7 @@ fn has_decl_list<'a>(
             None => return Err(PError::expected_at("',' or ')' in has list", r)),
         };
     }
+    let list_end = rest;
     let (mut rest, _) = ws(rest)?;
 
     // Parse optional traits on grouped has declaration: `is rw`, `is default(expr)`, etc.
@@ -124,6 +126,7 @@ fn has_decl_list<'a>(
         ));
     }
 
+    crate::parser::decl_doc::note_declared_list(input, list_end, rest, None, false);
     let (rest, _) = opt_char(rest, ';');
     Ok((
         rest,
@@ -896,8 +899,7 @@ fn attribute<'a>(
             // `:lazy`.
             let (r_ws, _) = ws(r)?;
             if r_ws.starts_with('{') {
-                let (after_block, trait_arg) =
-                    crate::parser::primary::misc::block_or_hash_expr(r_ws)?;
+                let (after_block, trait_arg) = super::super::will_complain::trait_block(r_ws)?;
                 unknown_traits.push(("will".to_string(), trait_name.to_string(), Some(trait_arg)));
                 let (r2, _) = ws(after_block)?;
                 rest = r2;

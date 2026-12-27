@@ -414,6 +414,7 @@ impl Interpreter {
                 && count(parents).saturating_sub(count(does_parents)) >= 2
                 && !non_inheritance_parents.contains(parent)
                 && !deferred_custom_traits.contains(parent)
+                && !deferred_body_parents.contains(parent)
             {
                 return Err(repeated_parent_error(&name, parent));
             }

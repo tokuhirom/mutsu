@@ -474,6 +474,20 @@ pub(crate) fn rotor_stage(source: Value, cycle: RotorCycle, partial: bool) -> Va
     )
 }
 
+/// A `Seq` of `elements` whose reader dies with `error` after the last one.
+// Cost: O(1).
+pub(crate) fn failing_stage(elements: Vec<Value>, error: RuntimeError) -> Value {
+    let exception = match error.exception {
+        Some(exception) => *exception,
+        None => Value::str(error.message.to_string()),
+    };
+    adaptor_pipe_value(
+        Value::array(elements),
+        Value::NIL,
+        PipeAdaptor::Fails { exception },
+    )
+}
+
 /// Whether `target` is a lazy list the program can see to be without an end.
 // Cost: O(1).
 fn has_no_end(target: &Value) -> bool {

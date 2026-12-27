@@ -1152,6 +1152,7 @@ mod expr_postfix;
 mod expr_routine_literal;
 mod expr_unary;
 mod for_multi_slot;
+mod for_own_map;
 mod for_param_source;
 pub mod for_topic_alias;
 mod for_topic_mirror;
@@ -1621,7 +1622,10 @@ pub struct Compiler {
     /// hoisted candidate survives and answers calls. The source-order site
     /// therefore back-fills its keys into the matching hoisted plan (same name
     /// and same `sub_registration_fingerprint`, i.e. the same declaration).
-    hoisted_sub_plans: Vec<(crate::symbol::Symbol, u64, u32)>,
+    ///
+    /// The flag says that the plan runs at the entry of the declaring scope
+    /// ([`crate::ast::DeclPass::entered`]), not ahead of the unit.
+    hoisted_sub_plans: Vec<(crate::symbol::Symbol, u64, u32, bool)>,
     /// The `proto`s a scope's entry registered ahead of its `multi`s
     /// (`hoist_protos`, #20907), by name and name position: their
     /// in-sequence compile registers nothing.
@@ -2340,6 +2344,9 @@ pub struct Compiler {
     /// them ([`late_writes`]), scanned once per unit and shared with every
     /// nested compiler.
     unit_writes: std::sync::Arc<late_writes::UnitWrites>,
+    /// How many loop bodies compiled as a block for an own `.map` enclose this
+    /// code (`for_own_map`).
+    own_map_depth: u8,
     /// The operands [`Self::expect_late_writes`] noted, by address, until they
     /// are compiled.
     late_cells: Vec<*const Expr>,
@@ -2355,6 +2362,7 @@ pub struct Compiler {
     /// Constants are `our`-scoped (installed in the package), so once their
     /// declaring block has exited, their stale local slot must not be reused —
     /// such bare-word accesses fall back to GetBareWord (package/global lookup).
+    /// A `constant $x` is `$x` here, which no bare word spells.
     constant_vars_in_scope: std::collections::HashSet<String>,
     /// Bare names whose innermost visible declaration is a lexical type
     /// (`my class`/`my role`/`my grammar`) that shadows a same-named
@@ -3076,6 +3084,7 @@ impl Compiler {
             with_temp_holds_element: false,
             rebound_scalars: Default::default(),
             unit_writes: Default::default(),
+            own_map_depth: 0,
             late_cells: Vec::new(),
             late_hoists: Vec::new(),
             declared_ahead: Vec::new(),
@@ -3790,11 +3799,26 @@ impl Compiler {
                 sym.with_str(|s| {
                     own.contains_key(s)
                         && (self.my_vars_current_scope.contains(s)
+                            || self.declares_constant_variable_here(s)
                             || (bound && self.bound_vars_current_scope.contains(s)))
                 })
             })
             .map(|(_, slot)| *slot)
             .collect()
+    }
+
+    /// Whether the innermost scope declares the variable `name` (a scalar
+    /// without its sigil) as a `constant $name`, `@name` or `%name`.
+    // Cost: O(|name|).
+    fn declares_constant_variable_here(&self, name: &str) -> bool {
+        if name.starts_with(['@', '%']) {
+            // Keyed by the sigil and the name, which has its sigil itself.
+            self.constant_vars_current_scope
+                .contains(&format!("{}{name}", &name[..1]))
+        } else {
+            self.constant_vars_current_scope
+                .contains(&const_fold::scalar_constant_key(name))
+        }
     }
 
     pub(super) fn add_closure_code_baked(&mut self, mut compiled: CompiledCode, esc: bool) -> u32 {
@@ -4298,6 +4322,7 @@ impl Compiler {
         sub.keep_caller_scope_names();
         sub.rebound_scalars = std::sync::Arc::clone(&self.rebound_scalars);
         sub.unit_writes = std::sync::Arc::clone(&self.unit_writes);
+        sub.own_map_depth = self.own_map_depth;
         // Hand down every sigilless binding visible here (this frame's own plus
         // the ones it inherited) so a nested closure recognizes a bare reference
         // to an enclosing `\thing` / `my \x` as a lexical capture, not a bareword.

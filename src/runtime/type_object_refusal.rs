@@ -39,7 +39,12 @@ impl Interpreter {
         let ValueView::Package(class) = target.view() else {
             return None;
         };
-        let owners = self.types.class_mro(class.as_str());
+        let mut owners = self.types.class_mro(class.as_str()).to_vec();
+        if class == crate::sym!("Bool")
+            || self.types.registry().enum_types.contains_key(class.as_str())
+        {
+            owners.push(crate::sym!("Enumeration"));
+        }
         let Some(facts) = owners
             .iter()
             .find_map(|owner| builtin_method_sigs::method_facts(owner.as_str(), method))
@@ -247,6 +252,10 @@ pub(super) fn arity_refusal(signature: &str, args: &[Value]) -> Option<RuntimeEr
 /// no line of its own in the setting's sources.
 // Cost: O(1).
 fn is_accessor(package: &str, method: &str) -> bool {
+    // An accessor rakudo generates belongs to `Attribute`.
+    if package == "Attribute" {
+        return true;
+    }
     core_method_candidates(package, method)
         .first()
         .is_some_and(|candidate| !candidate.file.starts_with("SETTING::"))

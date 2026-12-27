@@ -397,6 +397,12 @@ ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) =
             && let Some(constraint) = ta.first()
             && constraint.starts_with(char::is_uppercase)
         {
+            // `Nil` stands for the element type.
+            if base_class_name == "Array" && !constraint.ends_with(":D") {
+                for item in items.iter_mut().filter(|item| item.is_nil()) {
+                    *item = Value::package(Symbol::intern(constraint));
+                }
+            }
             self.check_typed_array_items(constraint, &items)?;
             items = self.coerced_elements(constraint, items)?;
         }
