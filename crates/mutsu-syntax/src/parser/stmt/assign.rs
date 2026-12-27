@@ -158,8 +158,8 @@ pub(in crate::parser) use assign_stmt::{
 pub use comma::normalize_comma_list_items;
 pub(in crate::parser) use comma::parse_feed_operand;
 pub(in crate::parser) use comma::{
-    comma_list_ends_here, parse_comma_or_expr, parse_comma_or_expr_item_no_word_logical,
-    parse_comma_or_expr_no_word_logical,
+    comma_list_ends_here, comma_list_of, parse_comma_or_expr,
+    parse_comma_or_expr_item_no_word_logical, parse_comma_or_expr_no_word_logical,
 };
 pub(in crate::parser) use try_assign::{
     assign_expr_before_word_logical, paren_assign_rhs_is_complete, try_parse_assign_expr,
