@@ -7211,7 +7211,7 @@ impl Interpreter {
             OpCode::Reduction(spec_idx) => {
                 self.sync_source_line(code, *ip);
                 let spec = code.reduction_spec(*spec_idx);
-                self.exec_reduction_op(code, spec, None)?;
+                self.exec_reduction_op(Some(code), spec, None)?;
                 *ip += 1;
             }
 

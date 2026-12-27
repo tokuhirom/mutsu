@@ -915,7 +915,7 @@ pub(in crate::parser) fn parse_fat_arrow_value(input: &str) -> PResult<'_, Expr>
 /// The value of a pair whose key is an identifier (`a => 1`).
 // Cost: O(n), n = length of the value.
 pub(in crate::parser) fn quoted_pair_value(input: &str) -> PResult<'_, Expr> {
-    fat_arrow_value(input, true)
+    precedence::brace_goal::with_comma_goal(true, || fat_arrow_value(input, true))
 }
 
 fn fat_arrow_value(input: &str, quoted_key: bool) -> PResult<'_, Expr> {

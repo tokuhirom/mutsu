@@ -140,6 +140,12 @@ pub fn resolve_op_precedence(ref_op: &str) -> Option<i32> {
         // one it would have had without the trait.
         return Some(lookup_op_precedence(op).unwrap_or(PREC_PREFIX));
     }
+    if let Some((category @ ("circumfix" | "postcircumfix"), symbol)) =
+        crate::op_prec::split_op_name(op)
+        && crate::op_prec::builtin(category, symbol).is_some()
+    {
+        return Some(PREC_PREFIX);
+    }
 
     // Bare symbol: +, *, **, ~
     resolve_infix_symbol_precedence(op)
@@ -159,6 +165,30 @@ pub fn relative_precedence(relation: &str, level: i32) -> i32 {
         "looser" => level - PREC_STEP,
         _ => level,
     }
+}
+
+/// The level of the operator `name` declared `is RELATION(...)` of `target`,
+/// whose own level is `level`. An operand's prefixes and postfixes are read
+/// before any infix, so that `level` tells nothing of where an infix declared
+/// next to one of them stands: tighter than a symbolic prefix is still looser
+/// than `**`, and next to a postfix or `++` is tighter than it.
+// Cost: O(log n + s), n = built-in operator count, s = enclosing parser scopes.
+pub fn declared_level(name: &str, relation: &str, target: &str, level: i32) -> i32 {
+    let target = target.strip_prefix('&').unwrap_or(target);
+    let next_to_operand = name.starts_with("infix:")
+        && !target.starts_with("infix:")
+        && lookup_op_precedence(target).is_none();
+    let level = match crate::op_prec::for_name(target) {
+        Some(entries) if next_to_operand => match entries.iter().find(|(key, _)| *key == "prec") {
+            // Below the boundary itself, which no layer reads.
+                Some((_, "v=")) => PREC_TIGHTER_THAN_MULTIPLICATIVE - PREC_STEP / 2,
+            Some((_, "x=" | "y=" | "z=")) => PREC_TIGHTER_THAN_POWER,
+            Some((_, "h=")) => PREC_LOOSE_UNARY,
+            _ => level,
+        },
+        _ => level,
+    };
+    relative_precedence(relation, level)
 }
 
 /// The level of the built-in infix `symbol`.

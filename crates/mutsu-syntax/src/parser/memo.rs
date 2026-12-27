@@ -57,7 +57,7 @@ pub(super) struct MemoStats {
 ///
 /// The last component is the brace goal (`expr::precedence::brace_goal`), under
 /// which the same text can end earlier.
-pub(super) type MemoKey = (u64, usize, usize, bool);
+pub(super) type MemoKey = (u64, usize, usize, (bool, bool));
 
 /// The parse generation in force and the live buffer it covers, as a half-open
 /// address range. Outside any parse the range is empty, so nothing is keyed.
@@ -176,8 +176,13 @@ pub(in crate::parser) fn starts_buffer(input: &str) -> bool {
 pub(in crate::parser) fn record_key(input: &str) -> MemoKey {
     // A record names a place in the text, whichever goal is in force.
     match memo_key(input) {
-        Some((generation, start, len, _)) => (generation, start, len, false),
-        None => (u64::MAX, input.as_ptr() as usize, input.len(), false),
+        Some((generation, start, len, _)) => (generation, start, len, (false, false)),
+        None => (
+            u64::MAX,
+            input.as_ptr() as usize,
+            input.len(),
+            (false, false),
+        ),
     }
 }
 
