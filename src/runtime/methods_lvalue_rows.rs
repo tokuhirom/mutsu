@@ -58,7 +58,7 @@ impl Interpreter {
         {
             let id = handle_id as usize;
             let new_seps = super::handle_io::normalize_line_separators(
-                super::handle_io::parse_nl_in_value(&call.value),
+                super::handle_io::parse_nl_in_value(call.value),
             );
             self.io.io_handles()
                 .with_mut(id, |state| {
