@@ -109,15 +109,14 @@ fn cool_subst_mutate_row(
     args: &[Value],
     named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
-    if matches!(place.value().view(), ValueView::Str(_))
-        || (place.name().is_none() && place.receiver_cell().is_none())
-    {
+    if matches!(place.value().view(), ValueView::Str(_)) {
         return None;
     }
-    if place
-        .name()
-        .is_some_and(|name| interp.name_is_readonly_binding(name))
-    {
+    let writable = match place.name() {
+        Some(name) => !interp.name_is_readonly_binding(name),
+        None => place.receiver_cell().is_some(),
+    };
+    if !writable {
         return Some(Err(
             crate::runtime::methods_signature_errors::builtin_method_needs_mutable(
                 place.value(),

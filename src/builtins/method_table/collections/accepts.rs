@@ -101,6 +101,10 @@ fn pair(
                 .try_smart_match(&topic_key, &key)
                 .and_then(|same_key| Ok(same_key && interp.try_smart_match(&topic_value, &value)?))
         }
+        // The type object of a hash is `Associative` too, and has no elements.
+        ValueView::Package(_) if interp.type_matches_value("Map", topic) => {
+            interp.try_smart_match(&Value::package(crate::sym!("Any")), &value)
+        }
         _ => interp
             .call_method_with_values(topic.clone(), &key.to_string_value(), Vec::new())
             .map(|result| result.truthy() == value.truthy())

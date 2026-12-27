@@ -31,6 +31,15 @@ impl Interpreter {
             }
             return (no_text || is_regex).then(|| builtin_method_no_match(&first, "Int", &[]));
         }
+        // The list of the type object itself, in the methods of `Any`.
+        if crate::sym_in!(method, "skip") {
+            return matches!(first.view(), ValueView::ValuePair(..))
+                .then(|| builtin_method_no_match(&first, "Int", &[]));
+        }
+        if crate::sym_in!(method, "sort") {
+            return (!self.type_matches_value("Callable", &first))
+                .then(|| super::methods_collection_ops::sort::sort_no_match(target, args));
+        }
         // An enum has the methods of its values.
         let is_core = builtin_type_declares(target, method.as_str())
             || crate::sym_in!(method, "match" | "split") && self.types.registry().enum_types.contains_key(type_name.as_str());
