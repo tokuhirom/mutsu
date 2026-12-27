@@ -1633,6 +1633,7 @@ impl Compiler {
         sub_compiler.note_body_rules(body);
         self.inherit_block_lexical_types(&mut sub_compiler);
         self.inherit_enclosing_enum_keys(&mut sub_compiler);
+        let is_block = !is_routine && !self.next_body_wraps_construct;
         if std::mem::take(&mut self.next_body_wraps_construct) {
             sub_compiler.mark_scope_no_block();
         }
@@ -1772,6 +1773,9 @@ impl Compiler {
                 .insert(param.to_string());
         }
         sub_compiler.record_param_local_slots(params, param_defs);
+        let own_match_var = is_block
+            .then(|| sub_compiler.emit_own_match_var(body))
+            .flatten();
         // A `sub` declared in a *block* is lexical to it. A statement-level block
         // gets that from `BlockScope`; a block compiled as a callable has no such
         // boundary, so bracket the body with a routine-registry save/restore.
@@ -2150,6 +2154,9 @@ impl Compiler {
         }
         if let Some(idx) = import_scope_idx {
             sub_compiler.code.patch_import_scope_end(idx);
+        }
+        if let Some(idx) = own_match_var {
+            sub_compiler.code.patch_own_match_var_body_end(idx);
         }
         // ADR-0113: before the chunk is finalized and before the imported
         // table below is renamed, exactly where `compile_sub_body` runs it.

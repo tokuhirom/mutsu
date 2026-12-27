@@ -1238,6 +1238,7 @@ mod outer_ref;
 mod outer_types;
 mod outer_words;
 mod outside_scopes;
+mod own_match_var;
 mod own_pad_write;
 mod package_runtime_body;
 mod package_stash_assign;
@@ -2483,6 +2484,9 @@ pub struct Compiler {
     /// of a loop used as a term, or the statement of a modifier (`return $x if
     /// COND`). Taken by the body's compilation, as `next_body_is_pointy` is.
     next_body_wraps_construct: bool,
+    /// One-shot: the scope entered next is that of a `for` modifier, which uses
+    /// the `$/` around it (`own_match_var.rs`).
+    next_body_shares_match_var: bool,
     /// Whether the body compiled next is that of a method whose signature does
     /// not write the `*%_` it has.
     next_body_has_method_hash: bool,
@@ -2792,6 +2796,7 @@ impl Compiler {
     fn new_chunk() -> CompiledCode {
         let mut code = CompiledCode::new();
         code.caller_topic_dynamic = Self::caller_topic_dynamic_now();
+        code.blocks_own_match_var = Self::blocks_own_match_var_now();
         // A unit's mainline until a sub-compiler names the code it compiles
         // (`nest_static_info`, ADR-21159).
         code.static_info = Some(crate::static_code_info::StaticCodeInfo::unit());
@@ -2804,6 +2809,13 @@ impl Compiler {
     // Cost: O(1).
     fn caller_topic_dynamic_now() -> bool {
         compile_inputs::current_language_version_starts_with("6.c")
+    }
+
+    /// Whether a block has a `$/` of its own under the revision being compiled
+    /// (6.e, `own_match_var`).
+    // Cost: O(1).
+    fn blocks_own_match_var_now() -> bool {
+        compile_inputs::current_language_version_starts_with("6.e")
     }
 
     pub fn new() -> Self {
@@ -3057,6 +3069,7 @@ impl Compiler {
             implicit_named_underscore: false,
             next_body_is_pointy: false,
             next_body_wraps_construct: false,
+            next_body_shares_match_var: false,
             next_body_has_method_hash: false,
             enclosing_args_past_routine: false,
             outer_named_args: false,
@@ -7072,6 +7085,7 @@ impl Compiler {
         }
         // An `EVAL`'d unit's own `use v6.x` is in force only from here on.
         self.code.caller_topic_dynamic = Self::caller_topic_dynamic_now();
+        self.code.blocks_own_match_var = Self::blocks_own_match_var_now();
         self.code.unit_mainline = self.is_mainline;
         if self.pure_expression_unit {
             return self.compile_pure_unit(stmts);

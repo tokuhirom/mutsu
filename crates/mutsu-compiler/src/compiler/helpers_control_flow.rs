@@ -1035,7 +1035,9 @@ impl Compiler {
                 {
                     c.compile_modifier_body(stmts);
                 } else {
+                    c.next_body_shares_match_var = is_statement_modifier;
                     c.compile_body_with_implicit_try(stmts);
+                    c.next_body_shares_match_var = false;
                 }
             });
             return;
@@ -1509,6 +1511,7 @@ impl Compiler {
                 .iter()
                 .any(|s| matches!(s, Stmt::Catch(_) | Stmt::Control(_)));
         let inlined = self.next_try_is_block || traps;
+        let is_try_block = traps && !super::require_stubs::is_prefix_try_body(body);
         if has_handler && Self::try_region_needs_inner_phaser_scope(body, inlined) {
             self.next_try_is_block = false;
             self.next_phaser_scope_hoists = inlined;
@@ -1523,7 +1526,10 @@ impl Compiler {
             if !traps {
                 self.mark_scope_no_block();
             }
-            let saved_scope = self.push_dynamic_scope_lexical();
+            let mut saved_scope = self.push_dynamic_scope_lexical();
+            if is_try_block {
+                self.open_own_match_var(&mut saved_scope, body);
+            }
             // The region inside opens the scope of the body.
             self.mark_scope_no_block();
             self.rw_tail_branch = rw_branch;
@@ -1544,7 +1550,10 @@ impl Compiler {
             self.mark_scope_no_block();
         }
         let hands_over_scope = std::mem::take(&mut self.next_try_hands_over_scope);
-        let saved = self.push_dynamic_scope_lexical();
+        let mut saved = self.push_dynamic_scope_lexical();
+        if is_try_block {
+            self.open_own_match_var(&mut saved, body);
+        }
         // Detect duplicate CATCH/CONTROL phasers in the same block: Raku
         // requires at most one of each per block (X::Phaser::Multiple).
         let catch_count = body.iter().filter(|s| matches!(s, Stmt::Catch(_))).count();
