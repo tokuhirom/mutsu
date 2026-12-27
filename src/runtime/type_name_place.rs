@@ -138,6 +138,14 @@ pub(crate) fn place_type_name(mut err: RuntimeError, source: Option<&str>) -> Ru
                 return failure.into();
             }
             if let Some(at) = infix_after_name(&source[from..], &infix) {
+                // `g=3` assigns to what `g` answers, which nothing declares.
+                let before = &source[..from + at - infix.len()];
+                let name = &before[before.trim_end_matches(is_name_char).len()..];
+                if infix == "=" && !name.is_empty() {
+                    let line = 1 + before.matches('\n').count() as i64;
+                    let undeclared = vec![(name.to_string(), line, Vec::new())];
+                    return super::undeclared_routines::undeclared_routines_report(undeclared);
+                }
                 place(&mut err, &exception, source, from + at);
             }
         }
@@ -153,6 +161,7 @@ pub(crate) fn place_type_name(mut err: RuntimeError, source: Option<&str>) -> Ru
                 place(&mut err, &exception, source, name_end - name.len());
             }
         }
+        Some("X::Comp::BeginTime") => place_begin_time(&mut err, source),
         Some("X::Comp::Group") => return place_declaration_type(err, &exception, source, from),
         _ => {}
     }
@@ -163,8 +172,16 @@ pub(crate) fn place_type_name(mut err: RuntimeError, source: Option<&str>) -> Ru
 /// follows one of the names (`f == 3`, `say f = 3`): its parser takes the name
 /// for a call and looks for an argument where the operator stands, so it stops
 /// there and lists nothing. Any other error is returned as it is.
-// Cost: O(u * s), u = the undeclared names, s = length of `source`.
-pub(crate) fn infix_behind_undeclared(err: RuntimeError, source: &str) -> RuntimeError {
+///
+/// A word operator there (`f eq 3`) is a further undeclared name, for which
+/// `suggest` finds the names close to it.
+// Cost: O(u * s), u = the undeclared names, s = length of `source`, plus
+// `suggest` for a word operator.
+pub(crate) fn infix_behind_undeclared(
+    err: RuntimeError,
+    source: &str,
+    suggest: &dyn Fn(&str) -> Vec<String>,
+) -> RuntimeError {
     let Some(exception) = err.exception.as_deref() else {
         return err;
     };
@@ -177,23 +194,53 @@ pub(crate) fn infix_behind_undeclared(err: RuntimeError, source: &str) -> Runtim
     let ValueView::Hash(routines) = routines.view() else {
         return err;
     };
+    let line_of = |lines: &Value| match lines.view() {
+        ValueView::Array(lines, ..) => lines.first().and_then(Value::as_int).unwrap_or(0),
+        _ => lines.as_int().unwrap_or(0),
+    };
     let operators_behind = |(name, lines): (&String, &Value)| {
-        let line = match lines.view() {
-            ValueView::Array(lines, ..) => lines.first().and_then(Value::as_int).unwrap_or(0),
-            _ => lines.as_int().unwrap_or(0),
-        };
-        let from = usize::try_from(line).map_or(0, |line| line_offset(source, line));
+        let from = usize::try_from(line_of(lines)).map_or(0, |line| line_offset(source, line));
         operators_behind_name(source, from, name)
     };
-    let first = routines.iter().flat_map(operators_behind).filter_map(|at| {
-        Some((at, crate::parser::error_behind_unknown_name(source, at)?))
+    let behind: Vec<usize> = routines.iter().flat_map(operators_behind).collect();
+    let refused = behind
+        .iter()
+        .filter_map(|&at| Some((at, crate::parser::error_behind_unknown_name(source, at)?)));
+    if let Some((_, failure)) = refused.min_by_key(|(at, _)| *at) {
+        return failure.into();
+    }
+    let words: Vec<_> = behind
+        .iter()
+        .filter_map(|&at| Some((at, crate::parser::unknown_infix_word(&source[at..])?)))
+        .collect();
+    if words.is_empty() {
+        return err;
+    }
+    let suggested = |name: &str| {
+        let lists = ["routine_suggestion", "type_suggestion"].map(|key| attribute(exception, key));
+        lists.into_iter().flatten().find_map(|lists| match lists.view() {
+            ValueView::Hash(lists) => match lists.get(name)?.view() {
+                ValueView::Array(names, ..) => {
+                    Some(names.iter().map(Value::to_string_value).collect::<Vec<_>>())
+                }
+                _ => None,
+            },
+            _ => None,
+        })
+    };
+    let named = routines
+        .iter()
+        .map(|(name, lines)| (name.clone(), line_of(lines), suggested(name).unwrap_or_default()));
+    let words = words.into_iter().map(|(at, word)| {
+        let line = 1 + source[..at].matches('\n').count() as i64;
+        (word.to_string(), line, suggest(word))
     });
-    first.min_by_key(|(at, _)| *at).map_or(err, |(_, failure)| failure.into())
+    super::undeclared_routines::undeclared_routines_report(named.chain(words).collect())
 }
 
 /// Where the text behind the bare `name` and white space starts, for every
 /// use of `name` in `source` from byte `from` on. `constant name = 3` declares
-/// it, and a comment does not use it.
+/// it, and a comment or a string does not use it.
 // Cost: O(s + n * l), s = length of `source`, n = the places of `name`, l =
 // length of a line.
 fn operators_behind_name(source: &str, from: usize, name: &str) -> Vec<usize> {
@@ -202,7 +249,8 @@ fn operators_behind_name(source: &str, from: usize, name: &str) -> Vec<usize> {
         let line = before.rsplit('\n').next().unwrap_or(before);
         let statement = line.rsplit([';', '{', '}']).next().unwrap_or(line);
         let declared = statement.split_whitespace().any(|word| word == "constant");
-        !declared && !line.contains("# ") && !before.ends_with(part_of_name)
+        let quoted = line.matches('"').count() % 2 == 1;
+        !declared && !quoted && !line.contains("# ") && !before.ends_with(part_of_name)
     };
     source[from..]
         .match_indices(name)
@@ -215,13 +263,18 @@ fn operators_behind_name(source: &str, from: usize, name: &str) -> Vec<usize> {
         .collect()
 }
 
+// Cost: O(1).
+fn is_name_char(c: char) -> bool {
+    c.is_alphanumeric() || "_-'".contains(c)
+}
+
 /// The end of the first `infix` in `source` that follows a bare name (`say = 5`).
 // Cost: O(s), s = length of `source`.
 fn infix_after_name(source: &str, infix: &str) -> Option<usize> {
     source.match_indices(infix).map(|(at, _)| at).find_map(|at| {
         let after = &source[at + infix.len()..];
         let before = source[..at].trim_end_matches([' ', '\t']);
-        let head = before.trim_end_matches(|c: char| c.is_alphanumeric() || "_-'".contains(c));
+        let head = before.trim_end_matches(is_name_char);
         let bare = head.len() < before.len() && !head.ends_with(['$', '@', '%', '&', '.', '!', ':']);
         (bare && !after.starts_with(['=', '>'])).then_some(at + infix.len())
     })
@@ -418,6 +471,49 @@ pub(crate) fn place_declared(err: &mut RuntimeError, source: &str, name: &str) {
     if let Some(at) = declared {
         place(err, &exception, source, at);
     }
+}
+
+/// `err`, which left a `BEGIN`, a `CHECK` or the initializer of a `constant`,
+/// at the word that introduces it. A line with several of these words tells
+/// them apart only for `constant x = BEGIN …`, where the `BEGIN` raised it.
+// Cost: O(s), s = length of `source`.
+pub(crate) fn place_begin_time(err: &mut RuntimeError, source: &str) {
+    let Some(exception) = err.exception.as_deref().cloned() else {
+        return;
+    };
+    let Some(line) = err.line().filter(|_| err.column().is_none()) else {
+        return;
+    };
+    let start = line_offset(source, line);
+    let text = source[start..].lines().next().unwrap_or_default();
+    let name_char = |c: char| c.is_alphanumeric() || "_-'$@%&:".contains(c);
+    let is_word = |at: usize, word: &str| {
+        let (before, after) = (&text[..at], &text[at + word.len()..]);
+        // Neither a part of a name nor in a comment or a string.
+        !before.ends_with(name_char)
+            && !after.starts_with(|c: char| c.is_alphanumeric() || "_-'".contains(c))
+            && !before.contains('#')
+            && before.matches('"').count() % 2 == 0
+            && before.matches('\'').count() % 2 == 0
+    };
+    let mut places: Vec<usize> = ["BEGIN", "CHECK", "constant"]
+        .iter()
+        .flat_map(|word| text.match_indices(word).filter(|(at, word)| is_word(*at, word)))
+        .map(|(at, _)| at)
+        .collect();
+    places.sort_unstable();
+    let at = match places[..] {
+        [at] => at,
+        [outer, inner]
+            if text[outer..inner].starts_with("constant")
+                && text[outer..inner].trim_end().ends_with('=')
+                && !text[outer..inner].contains(';') =>
+        {
+            inner
+        }
+        _ => return,
+    };
+    place(err, &exception, source, start + at);
 }
 
 /// The byte offset at which the 1-based `line` of `source` starts.

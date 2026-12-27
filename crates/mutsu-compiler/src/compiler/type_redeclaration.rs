@@ -91,6 +91,61 @@ impl Compiler {
         true
     }
 
+    /// The package-scoped types that `body` declares, with whether each is a
+    /// role. A stub declares nothing yet.
+    // Cost: O(s), s = statements of `body`.
+    pub(super) fn body_types(body: &[Stmt]) -> Vec<(Symbol, bool)> {
+        body.iter()
+            .filter_map(|stmt| match stmt {
+                Stmt::ClassDecl {
+                    name,
+                    body,
+                    is_lexical: false,
+                    ..
+                } if !Self::is_stub_class_body(body) => Some((*name, false)),
+                Stmt::RoleDecl {
+                    name,
+                    body,
+                    is_lexical: false,
+                    ..
+                } if !Self::is_stub_class_body(body) => Some((*name, true)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Refuse an `augment class` whose `body` declares a type the class
+    /// already has (`class A { class B { } }; augment class A { class B { } }`):
+    /// emit the `X::Redeclaration` and answer `false`. Two roles of one name
+    /// are variants of it.
+    // Cost: O(s + t^2), s = statements of `body`, t = types the class declares.
+    pub(super) fn check_augment_types(&mut self, class: &str, body: &[Stmt]) -> bool {
+        let added = Self::body_types(body);
+        if added.is_empty() {
+            return true;
+        }
+        let key = if crate::qualified::is_global_package(Symbol::intern(&self.current_package)) {
+            class.to_string()
+        } else {
+            crate::qualified::qualified_text(&self.current_package, class).to_string()
+        };
+        let held = self.augmentable_types.entry(key).or_default();
+        let again = added
+            .iter()
+            .find(|(name, role)| held.iter().any(|(n, r)| n == name && !(*r && *role)))
+            .copied();
+        match again {
+            Some((name, _)) => {
+                self.emit_redeclaration(name.as_str());
+                false
+            }
+            None => {
+                held.extend(added);
+                true
+            }
+        }
+    }
+
     /// Emit the throw of `X::Redeclaration` for the symbol `symbol`.
     // Cost: O(1).
     pub(super) fn emit_redeclaration(&mut self, symbol: &str) {

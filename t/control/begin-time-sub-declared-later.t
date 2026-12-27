@@ -29,8 +29,8 @@ undeclared 'my $x is default(k()); sub k { 3 }', 'variable trait argument';
 undeclared 'class B { has $.x is default(k()); sub k { 3 } }', 'attribute trait argument';
 undeclared 'role R[$x] { }; class C does R[f()] { }; sub f { 3 }', 'role argument';
 
-throws-like 'constant X = &f; sub f { 4 }', Exception, 'a code object read by a constant',
-    message => 'Could not find a compile-time-value for lexical &f';
+throws-like 'constant K = &f; sub f { 4 }', X::Comp::BeginTime, 'a code object read by a constant',
+    message => /'Could not find a compile-time-value for lexical &f'/;
 throws-like 'BEGIN &f.defined; sub f { 4 }', Exception, 'a code object read by a BEGIN',
     message => 'Could not find a compile-time-value for lexical &f';
 

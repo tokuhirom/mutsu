@@ -67,8 +67,10 @@ impl Interpreter {
             | OpCode::IndexBindValue
             | OpCode::IntBitNeg
             | OpCode::ItemArgContainer(..)
+            | OpCode::ItemContainer(..)
             | OpCode::Itemize
             | OpCode::ItemizeArg
+            | OpCode::ItemizeContainer
             | OpCode::ItemizeVar { .. }
             | OpCode::ListInfixItem { .. }
             | OpCode::LoadEnterResult

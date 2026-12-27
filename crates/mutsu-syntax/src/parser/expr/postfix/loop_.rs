@@ -97,17 +97,27 @@ fn called_with_parens(input: &str, name: &str) -> bool {
 
 /// The operand of `not(...)` / `so(...)`, `input` starting at the parenthesis.
 /// What the plain expression cannot read is read as a parenthesized term
-/// (`so(@a[0, 1] := 1, 2)`).
+/// (`so(@a[0, 1] := 1, 2)`). `None` for an argument list that is not one plain
+/// argument (`so(1, 2)`, `so(|@a)`): it is an ordinary call's.
 // Cost: O(n), n = length of the operand.
-fn prefix_call_operand(input: &str) -> PResult<'_, Expr> {
+fn prefix_call_operand(input: &str) -> PResult<'_, Option<Expr>> {
     let (inner, _) = parse_char(input, '(')?;
     let (inner, _) = ws(inner)?;
     let plain = expression(inner).and_then(|(r, expr)| {
         let (r, _) = ws(r)?;
         let (r, _) = parse_char(r, ')')?;
-        Ok((r, expr))
+        let is_slip = matches!(&expr, Expr::Unary { op, .. } if *op == TokenKind::Pipe);
+        Ok((r, (!is_slip).then_some(expr)))
     });
-    plain.or_else(|error| crate::parser::primary::container::paren_expr(input).map_err(|_| error))
+    plain.or_else(|error| {
+        let (r, expr) = crate::parser::primary::container::paren_expr(input).map_err(|_| error)?;
+        let is_list = match &expr {
+            Expr::Grouped(inner) => matches!(**inner, Expr::ArrayLiteral(_)),
+            Expr::ArrayLiteral(_) => true,
+            _ => false,
+        };
+        Ok((r, (!is_list).then_some(expr)))
+    })
 }
 
 /// Parse the operand of a `lazy`/`eager`/`hyper` statement prefix: like
@@ -505,8 +515,10 @@ pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
         }
     }
     // not(expr) — tight-binding form: not followed by ( without space
-    if input.starts_with("not(") && !crate::parser::stmt::simple::is_user_declared_sub("not") {
-        let (r, expr) = prefix_call_operand(&input[3..])?;
+    if input.starts_with("not(")
+        && !crate::parser::stmt::simple::is_user_declared_sub("not")
+        && let (r, Some(expr)) = prefix_call_operand(&input[3..])?
+    {
         return Ok((
             r,
             Expr::spelled(
@@ -520,8 +532,10 @@ pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
         ));
     }
     // so(expr) — tight-binding form: so followed by ( without space
-    if input.starts_with("so(") && !crate::parser::stmt::simple::is_user_declared_sub("so") {
-        let (r, expr) = prefix_call_operand(&input[2..])?;
+    if input.starts_with("so(")
+        && !crate::parser::stmt::simple::is_user_declared_sub("so")
+        && let (r, Some(expr)) = prefix_call_operand(&input[2..])?
+    {
         return Ok((
             r,
             Expr::spelled(
@@ -922,8 +936,6 @@ fn illegal_decimal_point_sorrow() -> PError {
 // Cost: O(1).
 fn illegal_decimal_point_error(rest: &str) -> PError {
     const MSG: &str = "Decimal point must be followed by digit";
-    const PANIC_WHAT: &str = "postfix call";
-    let panic_message = format!("Malformed {PANIC_WHAT}");
     let sorrow = crate::ast::compile_error::CompileError::make_exception(
         "X::Syntax::Number::IllegalDecimal",
         &[(
@@ -931,20 +943,25 @@ fn illegal_decimal_point_error(rest: &str) -> PError {
             crate::ast::compile_error::ErrAttr::str(MSG.to_string()),
         )],
     );
-    let panic = crate::ast::compile_error::CompileError::make_exception(
-        "X::Syntax::Malformed",
-        &[
-            (
-                "message",
-                crate::ast::compile_error::ErrAttr::str(panic_message.clone()),
-            ),
-            (
-                "what",
-                crate::ast::compile_error::ErrAttr::str(PANIC_WHAT.to_string()),
-            ),
-        ],
-    );
-    let group_message = format!("{MSG}\n{panic_message}");
+    // `1. + 2` is taken for the concatenation of Perl.
+    let panic = if rest.starts_with(char::is_whitespace) {
+        crate::ast::compile_error::CompileError::obsolete(". to concatenate strings", "~")
+    } else {
+        crate::ast::compile_error::CompileError::make_exception(
+            "X::Syntax::Malformed",
+            &[
+                (
+                    "message",
+                    crate::ast::compile_error::ErrAttr::str("Malformed postfix call".to_string()),
+                ),
+                (
+                    "what",
+                    crate::ast::compile_error::ErrAttr::str("postfix call".to_string()),
+                ),
+            ],
+        )
+    };
+    let group_message = format!("{MSG}\n{}", panic.message());
     PError::comp_group_with_panic(
         sorrow.ahead_of_end(rest.len()),
         false,
@@ -1285,7 +1302,7 @@ fn postfix_expr_loop_from<'a>(
                     && ident_start(after_ws))
                     || after_dot_raw.strip_prefix(':').is_some_and(ident_start);
                 if recovers_as_postfix {
-                    return Err(illegal_decimal_point_sorrow());
+                    return Err(illegal_decimal_point_sorrow().or_at(after_dot_raw));
                 }
                 // `.:<op>` / `.:«op»` / `.:[…]` are the reified-operator postfix
                 // spellings (`42.:<->` is -42, roast/S02-literals/numeric.t) and

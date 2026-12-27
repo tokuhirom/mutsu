@@ -23,7 +23,7 @@ impl Interpreter {
         if positional.len() != indices.len() {
             return None;
         }
-        let mut container = root.into_deref();
+        let mut container = root.deref_container();
         for level in 0..last {
             if positional[level]
                 && matches!(container.view(), ValueView::Seq(_) | ValueView::LazyList(_))
@@ -36,6 +36,7 @@ impl Interpreter {
                     value,
                 ));
             }
+            let _structure = crate::vm::vm_var_deferred_token::chain_read_guard(&root);
             container =
                 Self::existing_element_container(&container, indices[level], positional[level])?;
         }

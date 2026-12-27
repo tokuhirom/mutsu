@@ -346,6 +346,9 @@ impl Interpreter {
         target: Value,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
+        if Self::is_buf_value(&target) {
+            return Err(Self::buf_as_str_error(&target, "Str"));
+        }
         let mut args = args;
         if let Some(first) = args.first_mut() {
             *first = std::mem::replace(first, Value::NIL).without_regex_roles();

@@ -195,7 +195,7 @@ impl Interpreter {
         }
         let mut container = root.deref_container().descalarize().clone();
         for (index, positional) in before {
-            container = match self.chain_step(&container, index, *positional)? {
+            container = match self.chain_step(root, &container, index, *positional)? {
                 Step::Value(value) => value.deref_container().descalarize().clone(),
                 Step::Undefined => return Ok(Some(Vec::new())),
                 Step::Unknown => return Ok(None),

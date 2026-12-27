@@ -10,6 +10,10 @@ use crate::parser::is_user_declared_sub;
 use crate::regex_tree::RegexNode;
 use crate::symbol::Symbol;
 
+/// The named argument that marks the `emit` of a `supply { emit EXPR }`, whose
+/// block has no other statement.
+pub const SOLE_EMIT_MARK: &str = "__mutsu_sole_emit";
+
 static SUPPLY_EMITTER_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 pub(super) fn supply_method_call(body: Vec<Stmt>) -> Expr {
@@ -58,11 +62,32 @@ pub(super) fn supply_method_call(body: Vec<Stmt>) -> Expr {
 // Cost: O(n), n = size of the body's subtree.
 fn rewrite_supply_body(mut stmts: Vec<Stmt>, emitter_name: &str) -> Vec<Stmt> {
     let closes_first = ends_with_its_only_whenever(&stmts);
+    let mut written = stmts.iter().filter(|stmt| !stmt.is_marker());
+    let sole_emit = matches!(
+        (written.next(), written.next()),
+        (Some(Stmt::Call { name, .. } | Stmt::Expr(Expr::Call { name, .. })), None)
+            if is_builtin_emit(name)
+    );
     let mut body = SupplyBody {
         emitter: emitter_name,
         depth: 0,
     };
     body.visit_stmts_mut(&mut stmts);
+    if sole_emit
+        && let Some(Expr::MethodCall { args, .. }) = stmts.iter_mut().find_map(|stmt| match stmt {
+            Stmt::Expr(call) => Some(call),
+            _ => None,
+        })
+    {
+        args.push(Expr::Binary {
+            left: Box::new(Expr::Literal(crate::ast::Literal::str(
+                SOLE_EMIT_MARK.to_string(),
+            ))),
+            op: crate::token_kind::TokenKind::FatArrow,
+            right: Box::new(Expr::Literal(crate::ast::Literal::TRUE)),
+            form: crate::ast::BinaryForm::ColonPairTrue,
+        });
+    }
     if closes_first {
         let mark = body.emitter_call("__mutsu_closes_first", Vec::new());
         // Behind the line marker that tells a block's body.

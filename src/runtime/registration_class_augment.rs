@@ -1155,7 +1155,7 @@ impl Interpreter {
                     let tc = tc.replace("::?CLASS", role_name);
                     attribute_types.insert(
                         attr.clone(),
-                        super::registration_class_compose::substitute_type_param_tokens(
+                        super::registration_class_compose::substitute_attribute_type(
                             &tc,
                             &default_type_subs,
                         ),

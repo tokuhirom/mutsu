@@ -80,6 +80,8 @@ thread_local! {
     /// A `BEGIN` nested in the top-level statement being parsed ran at parse
     /// time, leaving its replay inside the statement (ADR-20166).
     pub(super) static NESTED_REPLAY_RETURNED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The line of the `BEGIN`-time code [`at_line_of`] runs.
+    static BEGIN_LINE: std::cell::Cell<Option<i64>> = const { std::cell::Cell::new(None) };
     /// A `DOC BEGIN` is parsed as a phaser before its `DOC` wrapper is built;
     /// it must not run through the ordinary parse-time loader.
     static DOC_PHASER_PARSE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -89,6 +91,17 @@ thread_local! {
     /// returned a nested replay ([`run_unit_begin_at`]).
     pub(super) static BLOCK_FRAGMENT_BEGINS: std::cell::RefCell<Vec<(usize, UnitBegin, bool)>> =
         const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Hands the `BEGIN`-time code written at `input` to the loader by `run`: an
+/// exception that leaves it, and what it asks for its line, name that line.
+// Cost: O(log l) besides `run`, l = lines of the unit.
+pub(in crate::parser) fn at_line_of<T>(input: &str, run: impl FnOnce() -> T) -> T {
+    let line = crate::parser::primary::current_line_number(input);
+    let outer = BEGIN_LINE.with(|cell| cell.replace(Some(line)));
+    let outcome = run();
+    BEGIN_LINE.with(|cell| cell.set(outer));
+    outcome
 }
 
 // Cost: O(1) besides `parse`.
@@ -1238,6 +1251,8 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool, both_forms: bool
     let lexical_enum_values = super::begin_scope_enums::scope_lexical_enum_values();
     let compose = COMPOSE_WITH_ROLE_BODIES.with(|compose| compose.borrow_mut().take());
     let unit = crate::compile_time_loader::UnitAtParse {
+        // Code the run parses itself has lines of its own.
+        line: BEGIN_LINE.with(std::cell::Cell::take),
         uses: &uses,
         vars: &vars,
         nested,

@@ -155,7 +155,7 @@ impl Interpreter {
             let mut selected = if exhaustive {
                 self.regex_match_all_with_captures_from(&pat, &text, scan_from)
             } else if overlap {
-                self.regex_match_overlapping_from(&pat, &text, scan_from)
+                self.regex_match_overlapping_from(&pat, &text, scan_from, crate::runtime::regex::MatchWalk::OverlapStart)
             } else {
                 // Plain `:g` (and `:nth` / `:x`, which index into the ordered
                 // non-overlapping match list): keep the canonical greedy/frugal
@@ -170,7 +170,7 @@ impl Interpreter {
             }
             if continue_pos.is_none()
                 && let Some(pos) = anchored_pos
-                && selected.first().is_some_and(|first| first.from != pos)
+                && selected.first().is_some_and(|first| first.cursor_from() != pos)
             {
                 selected.clear();
             }

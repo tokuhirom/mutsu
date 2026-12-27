@@ -200,7 +200,10 @@ pub(crate) fn undefined_list_refusal(type_name: &str, method: Symbol) -> Option<
     if !matches!(type_name, "List" | "Array") {
         return None;
     }
-    crate::sym_in!(method, "join" | "rotate").then(|| {
+    if crate::sym_in!(method, "permutations" | "combinations") {
+        return Some(undefined_numeric::no_attributes(type_name));
+    }
+    crate::sym_in!(method, "join" | "eager" | "rotate").then(|| {
         RuntimeError::parameter_invalid_concreteness(
             "List",
             type_name,
@@ -210,6 +213,16 @@ pub(crate) fn undefined_list_refusal(type_name: &str, method: Symbol) -> Option<
             true,
         )
     })
+}
+
+/// [`undefined_list_refusal`] of a call on `target`, for a handler that also
+/// answers `Any`'s type objects.
+// Cost: O(1) for a defined value; else that of `undefined_list_refusal`.
+pub(crate) fn undefined_list_call(target: &Value, method: Symbol) -> Option<RuntimeError> {
+    let ValueView::Package(name) = target.view() else {
+        return None;
+    };
+    undefined_list_refusal(name.as_str(), method)
 }
 
 /// The error of a call that passes `args` to a method with `signature` when

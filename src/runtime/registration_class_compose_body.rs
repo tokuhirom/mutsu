@@ -386,7 +386,8 @@ impl Interpreter {
                 && let Some(bound) = role_param_values.get(tc)
                 && let ValueView::Package(name) = bound.view()
             {
-                decl.type_constraint = Some(name.as_str().to_string());
+                let boxed = crate::runtime::box_native::boxed_type_name(name.as_str());
+                decl.type_constraint = Some(boxed.unwrap_or(name.as_str()).to_string());
             }
             let mut composes = Vec::new();
             if let Err(err) = self.apply_attribute_traits(&decl, &attr, cx.name, &mut composes) {

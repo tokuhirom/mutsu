@@ -125,6 +125,10 @@ struct Survey<'ast> {
     imports: bool,
     /// Names declared as a type anywhere in the unit.
     type_decls: HashSet<String>,
+    /// The classes of the unit without a written parent, role or trait: such a
+    /// class is a kind of `Any` and nothing else. `false` for one that is
+    /// augmented.
+    plain_classes: HashMap<&'ast str, bool>,
     /// The base type of every `subset` of the unit.
     subsets: HashMap<&'ast str, &'ast str>,
     /// How often each variable name (without its sigil) is declared, at any
@@ -133,6 +137,8 @@ struct Survey<'ast> {
     /// Every typed scalar declaration or parameter, at any depth, as its
     /// name and type (see `typed_vars`).
     typed: Vec<(&'ast str, &'ast str)>,
+    /// Names of the typed parameters among them.
+    typed_params: HashSet<&'ast str>,
     /// Every by-name call whose arguments are all literals, in source order.
     sites: Vec<Site<'ast>>,
     /// The span of the statement the walk is in.
@@ -210,6 +216,12 @@ impl<'ast> Visit<'ast> for Survey<'ast> {
             Stmt::SubsetDecl { name, base, .. } => {
                 self.subsets.insert(name.as_str(), base);
             }
+            Stmt::ClassDecl { name, .. } if args::is_plain_class(stmt) => {
+                self.plain_classes.entry(name.as_str()).or_insert(true);
+            }
+            Stmt::AugmentClass { name, .. } => {
+                self.plain_classes.insert(name.as_str(), false);
+            }
             Stmt::MethodDecl { name, .. } => {
                 *self.methods.entry(name.to_string()).or_insert(0) += 1;
             }
@@ -242,7 +254,10 @@ impl<'ast> Visit<'ast> for Survey<'ast> {
     }
 
     fn visit_param(&mut self, param: &'ast ParamDef) {
-        self.typed.extend(typed_param(param));
+        if let Some(typed) = typed_param(param) {
+            self.typed.push(typed);
+            self.typed_params.insert(typed.0);
+        }
         walk_param(self, param);
     }
 
@@ -375,7 +390,7 @@ impl Interpreter {
             let Some(args) = site
                 .args
                 .iter()
-                .map(|arg| static_arg(arg, &typed_vars))
+                .map(|arg| static_arg(arg, &typed_vars, &survey))
                 .collect::<Option<Vec<Value>>>()
             else {
                 continue;
@@ -384,7 +399,8 @@ impl Interpreter {
             // is not the core one.
             let redeclared = args.iter().any(|arg| {
                 matches!(arg.view(), ValueView::Package(name)
-                    if survey.decls.contains_key(name.as_str()))
+                    if survey.decls.contains_key(name.as_str())
+                        && !survey.is_plain_class(name.as_str()))
             });
             if redeclared {
                 continue;

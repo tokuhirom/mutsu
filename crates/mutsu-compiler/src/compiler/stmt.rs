@@ -1236,7 +1236,9 @@ impl Compiler {
                     _ => type_constraint.clone(),
                 };
                 let owned_type_constraint = match owned_type_constraint {
-                    Some(tc) if tc.starts_with("::") => Some(self.captured_decl_type(&tc)),
+                    Some(tc) if tc.starts_with("::") || tc.contains("(::?CLASS") => {
+                        Some(self.captured_decl_type(&tc))
+                    }
                     // `my Mu $x := EXPR`: a `:=` declaration checks only the
                     // binding against its constraint, and every value binds to
                     // `Mu`. The declared type is unobservable after the bind --
@@ -1832,8 +1834,18 @@ impl Compiler {
                         // element's own cell, like `$x := p` (#14797).
                         let src_idx = self.code.add_constant(Value::str(format!("\\{src}")));
                         self.code.emit(OpCode::GetCallTempRaw(src_idx));
+                    } else if sigilless_bind_vardecl
+                        && let Some(source) = Self::itemized_container_source(expr)
+                    {
+                        self.compile_call_arg(source);
+                        self.code.emit(OpCode::ItemizeContainer);
                     } else if !self.compile_accessor_assign_container(expr) {
                         self.compile_call_arg(expr);
+                        if item_source.is_some() {
+                            self.code.emit(OpCode::ItemizeContainer);
+                        } else if sigilless_bind_vardecl {
+                            self.emit_item_container();
+                        }
                     }
                     self.scalar_bind_autovivify = false;
                     self.bind_terminal = false;
@@ -1882,6 +1894,9 @@ impl Compiler {
                     self.bind_target_direct = true;
                     if !self.compile_accessor_assign_container(expr) {
                         self.compile_call_arg(expr);
+                        if item_source.is_some() {
+                            self.code.emit(OpCode::ItemizeContainer);
+                        }
                     }
                     self.scalar_bind_autovivify = false;
                     self.bind_terminal = false;
@@ -5536,6 +5551,8 @@ impl Compiler {
                     if name_expr.is_none() && !self.claim_type_name(&cname, TypeDeclKind::Class) {
                         return;
                     }
+                    self.augmentable_types
+                        .insert(redeclaration_key.clone(), Self::body_types(body));
                     self.class_names_current_scope
                         .insert(redeclaration_key.clone());
                     if *is_lexical {
@@ -5588,6 +5605,9 @@ impl Compiler {
                 }
             }
             Stmt::AugmentClass { name, body, .. } => {
+                if !self.check_augment_types(name.as_str(), body) {
+                    return;
+                }
                 let site_id = self.augment_site_id(name.as_str(), body);
                 let installed = Self::with_expression_methods(stmt).unwrap_or_else(|| stmt.clone());
                 // The added methods write this frame's lexicals by name (#19795).

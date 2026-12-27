@@ -85,12 +85,20 @@ fn enclosed(written: &str) -> Option<&str> {
     (!inner.contains(['(', ')'])).then_some(inner)
 }
 
+/// Whether `name` is a constant with a literal value (`constant X = 5`) or the
+/// value of an enum.
+// Cost: O(s), s = open scopes.
+fn names_a_value(name: &str) -> bool {
+    use crate::parser::stmt::simple;
+    simple::lookup_literal_constant(name).is_some() || simple::is_user_declared_enum_value(name)
+}
+
 /// Whether one dimension of a hash shape is written as a type, or declares one.
 // Cost: O(n), n = length of the dimension.
 fn names_a_type(dimension: &str) -> bool {
     let dimension = dimension.trim();
     let dimension = enclosed(dimension).unwrap_or(dimension);
-    if dimension.ends_with("::") {
+    if dimension.ends_with("::") || names_a_value(dimension) {
         return false;
     }
     if let Some((rest, _)) = parse_type_constraint_expr(dimension)

@@ -1770,6 +1770,50 @@ impl Compiler {
         }
     }
 
+    /// What `$(EXPR)` itemizes. (`EXPR.item` may be a method of the object's
+    /// own.)
+    // Cost: O(1).
+    pub(super) fn itemized_operand(expr: &Expr) -> Option<&Expr> {
+        match expr {
+            Expr::Contextualizer {
+                kind: crate::ast::ContextKind::Item,
+                inner,
+            } => Some(inner),
+            _ => None,
+        }
+    }
+
+    /// The operand of an itemization when it may answer a container, which the
+    /// itemization then hands on: `$(@a[0])`, `$($o.v)`, `$(f())`.
+    // Cost: O(p), p = parentheses around the operand.
+    pub(super) fn itemized_container_source(expr: &Expr) -> Option<&Expr> {
+        let operand = Self::itemized_operand(expr)?.peel_parens();
+        matches!(
+            operand,
+            Expr::Var(_)
+                | Expr::Index { .. }
+                | Expr::MethodCall { .. }
+                | Expr::Call { .. }
+                | Expr::CallOn { .. }
+        )
+        .then_some(operand)
+    }
+
+    /// After `expr` was compiled for a binding: when it ends in an `.item` call
+    /// (`$(5)`, `$x.item`), leave the item's container.
+    // Cost: O(1).
+    pub(super) fn emit_item_container(&mut self) {
+        let mut at = self.code.ops.len();
+        while at > 0 && matches!(self.code.ops[at - 1], OpCode::ContainerizePair) {
+            at -= 1;
+        }
+        if at > 0
+            && let Some(source) = self.item_call_source(at - 1)
+        {
+            self.code.emit(OpCode::ItemContainer(source));
+        }
+    }
+
     /// For the `.item` call at op `at` (`$(5)`, `$x.item`): the name of the
     /// variable it is called on, or `Some(None)` for a value. `None` for any
     /// other call, and for an element (`@a[0].item`), whose container the
