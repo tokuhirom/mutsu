@@ -100,6 +100,20 @@ pub fn class_literal(input: &str) -> PResult<'_, Expr> {
     {
         return Ok((after, pseudo_package("?ROLE")));
     }
+    // No other `::?NAME` exists.
+    if let Some(name) = rest.strip_prefix('?')
+        && let Ok((after, name)) = crate::parser::stmt::ident_pub(name)
+        && !after.starts_with("::")
+        && !matches!(name.as_str(), "PACKAGE" | "MODULE" | "CLASS" | "ROLE")
+    {
+        let symbol = format!("::?{name}");
+        return Err(crate::parser::stmt::decl::refusal(
+            "X::NoSuchSymbol",
+            &format!("No such symbol '{symbol}'"),
+            &[("symbol", &symbol)],
+            input,
+        ));
+    }
     // Handle ::($expr) — indirect name lookup, optionally followed by static
     // segments (`::($n)::Bar`) and/or a trailing `::` (`::($n)::`, also before
     // a subscript: `::($n)::<$v>` subscripts the package, as in Rakudo). A

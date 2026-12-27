@@ -676,6 +676,25 @@ impl Compiler {
             self.compile_expr(iterable.peel_parens());
             self.emit_wrap_var_ref(&name);
             self.code.emit(OpCode::ForElementSource(None));
+        } else if (has_raw
+            || has_rw && !has_copy
+            || param.is_none()
+                && params.is_empty()
+                && !super::for_topic_alias::topic_alias_unobservable(body))
+            && Self::itemized_operand(iterable.peel_parens()).is_some()
+        {
+            // `for $(5) -> \x { x = 6 }`.
+            let item = iterable.peel_parens();
+            if let Some(source) =
+                Self::itemized_container_source(item).filter(|s| self.is_element_loop_source(s))
+            {
+                self.compile_element_reference(source);
+                self.code.emit(OpCode::ItemizeContainer);
+            } else {
+                self.compile_expr(item);
+                self.emit_item_container();
+            }
+            self.code.emit(OpCode::ForElementSource(None));
         } else if (param.is_none() && params.is_empty() || (has_rw || has_raw) && !has_copy)
             && Self::is_choice_topic(iterable)
         {
@@ -960,6 +979,12 @@ impl Compiler {
         // The loop parameter rebinds the name's slot, so a call argument
         // naming it is no longer the routine's readonly parameter (#13782).
         for name in param.iter().chain(params.iter()) {
+            // Nor is the slot a readonly term's alone (`my \x = 1` in an
+            // earlier block): a sigilless parameter may name a container.
+            if name.starts_with('\\') {
+                let slot = self.local_map.get(name.as_str()).copied();
+                self.note_other_term_binding(slot);
+            }
             self.readonly_scalar_params.remove(name.as_str());
         }
         // A readonly single `-> $p` parameter has no container of its own: a
@@ -1491,6 +1516,12 @@ impl Compiler {
         // closure's `&?BLOCK` (a loop inside `start { }` or a block) nor a
         // `CATCH` region in the body changes what it names (#20449). Nested
         // closures compile with their own compiler and keep their own.
+        let own_names = if is_statement_modifier && !Self::loop_body_is_sole_block(&loop_body) {
+            super::body_scans::own_level_names(&loop_body)
+        } else {
+            Default::default()
+        };
+        let around_names = std::mem::replace(&mut self.modified_statement_names, own_names);
         let block_magic_shadowed =
             block_callable_local.map(|slot| self.local_map.insert("&?BLOCK".to_string(), slot));
         if collect {
@@ -1523,6 +1554,7 @@ impl Compiler {
             self.compile_scope_restored_loop_body(&loop_body, body, is_statement_modifier);
             self.for_modifier_call = false;
         }
+        self.modified_statement_names = around_names;
         match block_magic_shadowed {
             Some(Some(previous)) => {
                 self.local_map.insert("&?BLOCK".to_string(), previous);

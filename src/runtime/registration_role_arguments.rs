@@ -211,14 +211,16 @@ impl crate::runtime::type_state::TypeState {
         attr: &ClassAttributeDef,
         subs: &[(String, String)],
     ) {
-        use super::registration_class_compose::substitute_type_param_tokens;
+        use super::registration_class_compose::{
+            substitute_attribute_type, substitute_type_param_tokens,
+        };
         let from = (parent.to_string(), attr.name.clone());
         let to = (name.to_string(), attr.name.clone());
         let mut registry = self.registry_mut();
         if attr.type_constraint.is_some()
             && let Some(tc) = registry.role_attribute_types.get(&from).cloned()
         {
-            let tc = substitute_type_param_tokens(&tc, subs);
+            let tc = substitute_attribute_type(&tc, subs);
             registry.role_attribute_types.insert(to.clone(), tc);
         }
         if let Some(smiley) = registry.role_attribute_smileys.get(&from).cloned() {

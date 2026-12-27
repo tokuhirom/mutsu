@@ -66,6 +66,8 @@ impl OpCode {
             | OpCode::Itemize
             | OpCode::ItemizeArg
             | OpCode::ItemArgContainer(..)
+            | OpCode::ItemContainer(..)
+            | OpCode::ItemizeContainer
             | OpCode::Not
             | OpCode::Concat
             | OpCode::NumEq
@@ -155,6 +157,7 @@ impl OpCode {
             | OpCode::PublishOuterVar { .. }
             | OpCode::RegisterVarExport { .. }
             | OpCode::PublishExportStashVar { .. }
+            | OpCode::PublishHidingConstant { .. }
             | OpCode::BindPackageConstant { .. }
             | OpCode::ShareLazyArrayInit { .. }
             | OpCode::SetCallerVar { .. }

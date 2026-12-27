@@ -471,9 +471,10 @@ fn arrow_lambda_written(input: &str) -> PResult<'_, Expr> {
 }
 
 /// For `<->` blocks, add `is rw` trait to params that don't already have
-/// an explicit `is readonly` trait.
+/// an explicit `is readonly` trait. An `is copy` has no effect there (#25020).
 fn inject_rw_trait(params: &mut [crate::ast::ParamDef]) {
     for p in params.iter_mut() {
+        p.traits.retain(|t| t != "copy");
         if !p.traits.iter().any(|t| t == "readonly") && !p.traits.iter().any(|t| t == "rw") {
             p.traits.push("rw".to_string());
         }

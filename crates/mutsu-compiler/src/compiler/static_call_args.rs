@@ -75,6 +75,8 @@ impl Compiler {
                     && (self.sole_arg_names_a_type(args)
                         || args.iter().all(Self::is_callsite_line_marker))
             }
+            // `Int(::?CLASS)`
+            Expr::Var(name) => matches!(name.as_str(), "?CLASS" | "?ROLE"),
             _ => self.bareword_names_type(expr),
         }
     }

@@ -76,16 +76,10 @@ ok smartmatches-int(5), 'a native int parameter still smartmatches ~~ int from i
 sub mixed-native(int $x, :$y) { "$x|" ~ ($y // 0) }
 is mixed-native(True, y => 3), '1|3', 'a native int positional param in a mixed signature still coerces';
 
-# `returns int`/`returns str`/`returns num` is not enforced by the general
-# binder today (a `Bool` body value passes through a `returns int` sub
-# unconverted); admitting these onto the light-call return check must match
-# that same non-enforcement rather than newly rejecting or coercing it. This
-# is a PRE-EXISTING mutsu gap versus real Rakudo (which does coerce the
-# return value) that Phase 0 does not attempt to fix -- only parameter
-# binding is in scope here.
+# `returns int` unboxes the value the body answers, on the light-call path too.
 sub native-return() returns int { True }
-is native-return(), True, 'a native `returns int` does not coerce or reject a Bool return value';
-is native-return().^name, 'Bool', 'the Bool return value is unconverted';
+is native-return(), 1, 'a native `returns int` answers the integer of a Bool';
+is native-return().^name, 'Int', 'the Bool return value is converted';
 
 # Repeated calls through the light-call resolution/name cache keep applying
 # the coercion every time (not just the first, uncached call).

@@ -22,12 +22,20 @@ pub(super) const JIT_CALLS_SETTLED: u32 = u32::MAX;
 // Cost: O(1).
 #[inline]
 pub(super) fn count_call(calls: &AtomicU32) -> Option<u32> {
+    count_calls(calls, 1)
+}
+
+/// [`count_call`] for `n` calls at once.
+// Cost: O(1).
+#[inline]
+pub(super) fn count_calls(calls: &AtomicU32, n: u32) -> Option<u32> {
+    let add = |c: u32| c.saturating_add(n).min(JIT_CALLS_SETTLED - 1);
     calls
         .try_update(Ordering::Relaxed, Ordering::Relaxed, |c| {
-            (c != JIT_CALLS_SETTLED).then(|| (c + 1).min(JIT_CALLS_SETTLED - 1))
+            (c != JIT_CALLS_SETTLED).then(|| add(c))
         })
         .ok()
-        .map(|prev| (prev + 1).min(JIT_CALLS_SETTLED - 1))
+        .map(add)
 }
 
 #[cfg(test)]

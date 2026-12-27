@@ -10,7 +10,8 @@ use crate::parser::helpers::{
 use crate::parser::parse_result::{PError, PResult, merge_expected_messages, parse_char};
 use crate::parser::primary::current_line_number;
 use crate::parser::primary::ident::anon_sub::{
-    make_anon_method, parse_anon_method_with_params, parse_anon_sub_with_params,
+    make_anon_method, named_routine_literal, parse_anon_method_with_params,
+    parse_anon_sub_with_params,
 };
 use crate::parser::primary::ident::bare_core_routine::{bare_routine_error, names_core_routine};
 use crate::parser::primary::ident::listop::{
@@ -1410,15 +1411,13 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 // so strip it and let the nameless form below handle it
                 // (#8294).
                 let r = strip_null_decl_name_marker(r);
-                // `anon method NAME ...`: raku keeps the name on the routine,
-                // which a method literal has nowhere to carry, so it is read
-                // and dropped rather than left to fail the parse.
-                let r_after_name = crate::parser::parse_result::take_while1(r, |c: char| {
-                    c.is_alphanumeric() || c == '_' || c == '-'
-                })
-                .map(|(r, _name)| r)
-                .and_then(|r| ws(r).map(|(r, _)| r))
-                .unwrap_or(r);
+                // `anon method NAME ...`: the routine keeps the name, and no
+                // class gets a method.
+                let (r_after_name, name) =
+                    match crate::parser::primary::var::parse_ident_with_hyphens(r) {
+                        Ok((rest, name)) => (ws(rest)?.0, Some(name)),
+                        Err(_) => (r, None),
+                    };
                 if r_after_name.starts_with('(') {
                     let (r, params_body) = parse_anon_method_with_params(r_after_name, declarator)
                         .map_err(|err| PError {
@@ -1429,11 +1428,12 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                             remaining_len: err.remaining_len.or(Some(r_after_name.len())),
                             exception: err.exception,
                         })?;
-                    return Ok((r, params_body));
+                    return Ok((r, named_routine_literal(params_body, name)));
                 }
                 if r_after_name.starts_with('{') {
                     let (r, body) = parse_block_body_routine(r_after_name)?;
-                    return Ok((r, make_anon_method(body, declarator)));
+                    let literal = make_anon_method(body, declarator);
+                    return Ok((r, named_routine_literal(literal, name)));
                 }
             }
             // anon [Type] sub { ... } — anonymous sub with return type

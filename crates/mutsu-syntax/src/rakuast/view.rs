@@ -3589,7 +3589,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFail
                     }
                     None => anon_routine_node(names, param_defs, body, return_type.as_deref())?,
                 };
-                super::declarator_docs::attach(&mut node, custom_traits.doc());
+                super::routine_source::mark_literal(&mut node, custom_traits);
                 if super::routine_source::apply(names, &mut node, body)? {
                     return Ok(node);
                 }
