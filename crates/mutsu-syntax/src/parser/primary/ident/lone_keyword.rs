@@ -1,6 +1,7 @@
 //! A keyword that takes a block or a statement, with nothing after it
 //! (`do ;`, `my $x = try`, `loop`) or no white space (`do{ 1 }`, `if.foo { }`).
 
+use crate::parser::fat_arrow::FatArrow;
 use crate::parser::parse_result::PError;
 
 /// What the keyword `name` misses when nothing follows it.
@@ -46,7 +47,7 @@ fn leads_statement(name: &str) -> bool {
 fn is_glued(rest: &str) -> bool {
     !rest.starts_with(|c: char| {
         c.is_whitespace() || c.is_alphanumeric() || matches!(c, '(' | '_' | '-' | '\'' | '\\' | '#')
-    }) && !rest.starts_with("=>")
+    }) && !rest.starts_with_fat_arrow()
         && !rest.starts_with("::")
         && !is_label_colon(rest)
 }
@@ -116,7 +117,7 @@ pub(in crate::parser) fn refuse(name: &str, at: &str, rest: &str) -> Result<(), 
         && next.len() < rest.len()
         && !next.is_empty()
         && !next.starts_with(['{', '(', '#', ';', ')', ']', '}'])
-        && !next.starts_with("=>")
+        && !next.starts_with_fat_arrow()
         && !(name == "repeat" && (next.starts_with(['w', 'u']) || is_pointy(next)))
         && !is_symbol(name)
     {
