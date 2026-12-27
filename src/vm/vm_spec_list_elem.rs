@@ -101,24 +101,31 @@ pub(super) fn list_elem_op(body: &CompiledCode, at: usize, region: bool) -> Opti
 
 /// `v` can stand for the element it was read from: no container, no hole.
 // Cost: O(1).
-fn plain_item(v: &Value) -> bool {
+pub(super) fn plain_item(v: &Value) -> bool {
     !v.is_container_ref() && !v.is_nil() && !matches!(v.view(), ValueView::Scalar(_))
+}
+
+/// The elements of the immutable List `list`, when it holds them all itself.
+// Cost: O(1).
+#[inline]
+pub(super) fn immutable_items(
+    list: &Value,
+) -> Option<crate::value::RefGuard<'_, crate::gc::Gc<crate::value::ArrayData>>> {
+    let ValueView::Array(items, kind) = list.view() else {
+        return None;
+    };
+    (kind.is_immutable_list()
+        && items.lazy_tail.is_none()
+        && !items.has_native_backing()
+        && !crate::value::shaped_array::is_shaped_array(list))
+    .then_some(items)
 }
 
 /// The elements `from..to` of the immutable List `list`, when it has them all
 /// and they are plain.
 // Cost: O(k), k = the elements selected.
 fn list_span(list: &Value, from: usize, to: usize) -> Option<Vec<Value>> {
-    let ValueView::Array(items, kind) = list.view() else {
-        return None;
-    };
-    if !kind.is_immutable_list()
-        || items.lazy_tail.is_some()
-        || items.has_native_backing()
-        || crate::value::shaped_array::is_shaped_array(list)
-    {
-        return None;
-    }
+    let items = immutable_items(list)?;
     let span = items.get(from..to)?;
     span.iter().all(plain_item).then(|| span.to_vec())
 }
@@ -126,7 +133,7 @@ fn list_span(list: &Value, from: usize, to: usize) -> Option<Vec<Value>> {
 impl Interpreter {
     /// A user `postcircumfix:<[ ]>` may answer for the List `list`.
     // Cost: O(1).
-    fn list_subscript_is_users(&self, list: &Value) -> bool {
+    pub(super) fn list_subscript_is_users(&self, list: &Value) -> bool {
         self.dispatch.skip_postcircumfix_overload
             || self.user_subscript_routine_may_answer(true)
                 && self.plain_list_skips_user_subscript(list) != Some(true)
@@ -146,47 +153,45 @@ impl Interpreter {
     ) -> Option<Step> {
         match op {
             SOp::ListElem => {
-                let (list, index) = (stack.peek(1)?, stack.peek(0)?);
-                let i = usize::try_from(index.as_int()?).ok()?;
-                let ValueView::Array(items, kind) = list.view() else {
-                    return None;
-                };
-                if !kind.is_immutable_list()
-                    || items.lazy_tail.is_some()
-                    || items.has_native_backing()
-                    || crate::value::shaped_array::is_shaped_array(list)
-                    || self.list_subscript_is_users(list)
-                {
-                    return None;
-                }
-                let item = items.get(i).filter(|v| plain_item(v))?.clone();
+                let item = self.immutable_list_item(stack.peek(1)?, stack.peek(0)?)?;
                 stack.pop()?;
                 stack.set_top(item)?;
             }
-            SOp::SpanSlip { from, to } => {
-                let list = stack.peek(0)?;
-                if self.list_subscript_is_users(list) {
-                    return None;
-                }
-                let items = list_span(list, usize::from(from), usize::from(to))?;
-                // (A Pair among them binds by position, which the frame sees to.)
-                if items.iter().any(Value::is_any_pair_value) {
-                    return None;
-                }
-                stack.set_top(Value::slip(items))?;
-            }
-            SOp::BeginValue(at) => {
-                let Some(OpCode::BeginOnceExpr { site_id, .. }) = run.body.ops.get(usize::from(at))
-                else {
-                    return None;
-                };
-                let value = self.control.once_store().fired(OnceKey::Begin(*site_id))?;
-                stack.push(value)?;
-            }
+            SOp::SpanSlip { from, to } => self.spec_span_slip((from, to), stack)?,
+            SOp::BeginValue(at) => stack.push(self.spec_begin_value(run, at)?)?,
             SOp::CallSpread(at) => return self.spec_call_spread(run, at, stack, stores, effected),
             _ => return None,
         }
         Some(Step::Next)
+    }
+
+    /// `SpanSlip`: the List on top of `stack` becomes the Slip of its elements
+    /// `from..to`.
+    // Cost: O(k), k = the elements selected.
+    pub(super) fn spec_span_slip(
+        &self,
+        (from, to): (u16, u16),
+        stack: &mut SpecStack,
+    ) -> Option<()> {
+        let list = stack.peek(0)?;
+        if self.list_subscript_is_users(list) {
+            return None;
+        }
+        let items = list_span(list, usize::from(from), usize::from(to))?;
+        // (A Pair among them binds by position, which the frame sees to.)
+        if items.iter().any(Value::is_any_pair_value) {
+            return None;
+        }
+        stack.set_top(Value::slip(items))
+    }
+
+    /// The value of the `BEGIN` at body op `at`, once it has run.
+    // Cost: O(1).
+    pub(super) fn spec_begin_value(&self, run: &SpecRun<'_>, at: u16) -> Option<Value> {
+        let Some(OpCode::BeginOnceExpr { site_id, .. }) = run.body.ops.get(usize::from(at)) else {
+            return None;
+        };
+        self.control.once_store().fired(OnceKey::Begin(*site_id))
     }
 
     /// The `CallOnValue` at body op `at` on the Slip on top of `stack`, whose

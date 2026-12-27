@@ -358,3 +358,13 @@ die unless f(G.parse("12")) == 200;
     let calls = outcome(code, "callmethod:match-lane");
     assert!(calls >= 195, "only {calls} of 200 calls took the lane");
 }
+
+/// `@objects».name` answers an accessor and a user method per element without
+/// the interpreter's full dispatch (`vm_hyper_object_lane.rs`).
+#[test]
+fn a_hyper_call_on_objects_takes_the_object_step() {
+    let code = "class P { has $.a; method b { $!a } }; my @p = P.new(a => 2) xx 10; \
+                my $n = 0; for ^20 { $n += (@p>>.a).sum + (@p>>.b).sum }; die unless $n == 800";
+    let steps = outcome(code, "hypermethodcall:object");
+    assert_eq!(steps, 400, "elements answered by the object step");
+}

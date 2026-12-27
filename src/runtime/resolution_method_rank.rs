@@ -238,6 +238,11 @@ impl Interpreter {
                     return false;
                 }
                 match self.method_args_match(args, &def.param_defs) {
+                    // Whether a native candidate takes the arguments depends
+                    // on where they come from.
+                    Ok(true) if def.is_multi && has_native_positional_param(&self.types, &def) => {
+                        return false;
+                    }
                     Ok(matched) => admitting += usize::from(matched),
                     Err(_) => return false,
                 }
@@ -246,21 +251,20 @@ impl Interpreter {
         admitting == 1
     }
 
-    /// Whether no positional parameter of a native type of the multi
-    /// candidate `def` gets a native argument it cannot take: one of another
-    /// kind (`multi method m(int $x)` for a `my num`), or, for an `is rw`
-    /// parameter, the value of an expression. An argument the call does not
-    /// know to be native is admitted here and ranked by
-    /// [`Self::native_params_get_native_args`]. An `only` method unboxes its
-    /// argument, so it always fits.
+    /// Whether every positional parameter of a native type of the multi
+    /// candidate `def` gets a native argument of its kind: not a boxed value,
+    /// not a `my num` for an `int`, and, for an `is rw` parameter, not the
+    /// value of an expression. An `only` method unboxes its argument, so it
+    /// always fits, and so does one the core calls
+    /// ([`crate::runtime::method_def_syms::MethodDefSyms::of_method`]).
     // Cost: O(p + a), p = parameters, a = arguments.
     pub(crate) fn native_params_admit(&self, def: &MethodDef, args: &[Value]) -> bool {
         !def.is_multi
+            || def.syms.is_called_by_core()
             || !has_native_positional_param(&self.types, def)
             || native_positional_params(&self.types, def, args).all(|(position, constraint, is_rw)| {
-                self.native_source_type(args, Some(position)).is_none()
-                    || (self.native_arg_fits(constraint, args, Some(position), &CallSite::none())
-                        && !(is_rw && self.arg_is_native_value(position)))
+                self.native_arg_fits(constraint, args, Some(position), &CallSite::none())
+                    && !(is_rw && self.arg_is_native_value(position))
             })
     }
 

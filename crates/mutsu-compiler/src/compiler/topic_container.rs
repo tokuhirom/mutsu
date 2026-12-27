@@ -77,6 +77,7 @@ impl Compiler {
         topic: &Expr,
         body: &[Stmt],
     ) -> (bool, Option<u32>) {
+        self.note_hidden_arg(crate::rakuast::pointy_bind::GIVEN_POINTY_ARG, topic);
         let Some((param, needs_container)) = writable_scalar_param(body) else {
             return (false, None);
         };
@@ -106,6 +107,17 @@ impl Compiler {
             };
         let name = must_hold.then(|| self.code.add_constant(Value::str(param.to_string())));
         (true, name)
+    }
+
+    /// Whether `stmt` is the declaration of a pointy block's parameter that
+    /// [`crate::rakuast::pointy_bind`] put at the head of the block.
+    // Cost: O(1).
+    pub(super) fn declares_pointy_param(stmt: &Stmt) -> bool {
+        let first = match stmt {
+            crate::ast::sequence!(group) => group.first(),
+            single => Some(single),
+        };
+        matches!(first, Some(Stmt::VarDecl { marks, .. }) if marks.pointy_param)
     }
 
     /// A `with`'s once-evaluated condition as the topic of a writable

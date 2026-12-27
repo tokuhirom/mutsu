@@ -215,11 +215,12 @@ pub(crate) fn str_weight(text: &str) -> Result<Value, RuntimeError> {
         .ok_or_else(|| crate::builtins::methods_0arg::str_numeric_error(text))
 }
 
-/// A list or a hash as a weight is the number of its elements.
-// Cost: O(1).
+/// A list, a range or a hash as a weight is the number of its elements.
+// Cost: O(1); O(n) for a range of n elements.
 fn elems_weight(v: &Value) -> Option<usize> {
     match v.view() {
         ValueView::Hash(h) => Some(h.len()),
+        _ if v.is_range() => Some(value_to_list(v).len()),
         _ => v.as_list_items().map(|items| items.len()),
     }
 }
@@ -376,24 +377,6 @@ pub(crate) fn to_bag(target: Value, what: &str) -> Result<Value, RuntimeError> {
                         };
                         *counts.entry(key).or_default() += weight;
                     }
-                }
-            }
-            ValueView::Set(s, _) if flatten => {
-                for k in s.iter() {
-                    record_quanthash_original(original_keys, k, &s.typed_key(k));
-                    counts.insert(k.clone(), BigInt::from(1));
-                }
-            }
-            ValueView::Mix(m, _) if flatten => {
-                for (k, v) in m.iter() {
-                    record_quanthash_original(original_keys, k, &m.typed_key(k));
-                    counts.insert(k.clone(), BigInt::from(v.to_f64() as i64));
-                }
-            }
-            ValueView::Bag(b, _) if flatten => {
-                for (k, v) in b.iter() {
-                    record_quanthash_original(original_keys, k, &b.typed_key(k));
-                    *counts.entry(k.clone()).or_default() += v.clone();
                 }
             }
             _ => {
@@ -588,6 +571,18 @@ fn mix_accum(weights: &mut ValueMap, key: String, w: Value) -> Result<(), Runtim
     Ok(())
 }
 
+/// Whether an item of a coerced list spills its own items: a set, bag or mix
+/// is one element (`(mix("a"),).Mix`).
+// Cost: O(1).
+fn flattens(item: &Value) -> bool {
+    !item.with_deref(|item| {
+        matches!(
+            item.view(),
+            ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
+        )
+    })
+}
+
 fn mix_add_item_with_keys(
     weights: &mut ValueMap,
     original_keys: &mut ValueMap,
@@ -631,17 +626,17 @@ fn mix_add_item_with_keys(
         // element (flatten == false) is kept whole.
         ValueView::Array(items, kind) if flatten && !kind.is_itemized() => {
             for sub_item in items.iter() {
-                mix_add_item_with_keys(weights, original_keys, sub_item, true)?;
+                mix_add_item_with_keys(weights, original_keys, sub_item, flattens(sub_item))?;
             }
         }
         ValueView::Seq(items) if flatten => {
             for sub_item in items.iter() {
-                mix_add_item_with_keys(weights, original_keys, sub_item, true)?;
+                mix_add_item_with_keys(weights, original_keys, sub_item, flattens(sub_item))?;
             }
         }
         ValueView::Slip(items) if flatten => {
             for sub_item in items.iter() {
-                mix_add_item_with_keys(weights, original_keys, sub_item, true)?;
+                mix_add_item_with_keys(weights, original_keys, sub_item, flattens(sub_item))?;
             }
         }
         ValueView::Set(s, _) if flatten => {
@@ -713,17 +708,17 @@ pub(crate) fn to_mix(target: Value, what: &str) -> Result<Value, RuntimeError> {
         // Array `[...]` (or itemized) invocant takes each element whole.
         ValueView::Array(items, crate::value::ArrayKind::List) => {
             for item in items.iter() {
-                mix_add_item_with_keys(&mut weights, &mut original_keys, item, true)?;
+                mix_add_item_with_keys(&mut weights, &mut original_keys, item, flattens(item))?;
             }
         }
         ValueView::Seq(items) => {
             for item in items.iter() {
-                mix_add_item_with_keys(&mut weights, &mut original_keys, item, true)?;
+                mix_add_item_with_keys(&mut weights, &mut original_keys, item, flattens(item))?;
             }
         }
         ValueView::Slip(items) => {
             for item in items.iter() {
-                mix_add_item_with_keys(&mut weights, &mut original_keys, item, true)?;
+                mix_add_item_with_keys(&mut weights, &mut original_keys, item, flattens(item))?;
             }
         }
         ValueView::Array(items, ..) => {

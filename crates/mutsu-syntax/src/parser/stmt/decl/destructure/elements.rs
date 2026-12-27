@@ -66,8 +66,9 @@ pub(super) fn parse_element_traits<'a>(
             "raw" => ParamTrait::Raw,
             "copy" => ParamTrait::Copy,
             "readonly" => ParamTrait::Readonly,
-            // Says nothing about a variable, which `my $a is required` refuses.
-            "required" => {
+            // They say nothing about a variable, which `my $a is required`
+            // refuses.
+            "required" | "onearg" => {
                 r = ws(after_name)?.0;
                 continue;
             }
@@ -130,6 +131,7 @@ pub(super) fn collect_nested_group_vars<'a>(
         } else if let Some(after_backslash) = r.strip_prefix('\\') {
             let (r2, name) = ident(after_backslash)?;
             register_term_symbol_from_decl_name(&name);
+            crate::parser::stmt::simple::note_run_time_term(&name);
             vars.push(DestructureVar {
                 name,
                 is_slurpy: false,

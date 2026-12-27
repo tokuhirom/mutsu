@@ -243,7 +243,8 @@ ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) =
                         } else if base_class_name == "array"
                             && let Some(ty) = type_args.as_ref().and_then(|ta| ta.first())
                         {
-                            self.check_native_array_items(ty, std::slice::from_ref(&val))?;
+                            let mut item = self.native_array_items(ty, vec![val])?;
+                            let val = item.pop().unwrap_or(Value::NIL);
                             Self::wrap_native_int_by_constraint(ty, val)?
                         } else {
                             val
@@ -309,6 +310,12 @@ ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) =
         } else {
             args
         };
+        if base_class_name == "array"
+            && let [range] = args
+            && let Some(ty) = type_args.as_ref().and_then(|ta| ta.first())
+        {
+            Self::check_native_array_range(ty, range)?;
+        }
         let mut items = Vec::new();
         for arg in args {
             match arg.view() {
@@ -352,6 +359,17 @@ ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) =
                 {
                     items.extend(crate::runtime::utils::value_to_list(arg));
                 }
+                // One hash or set is the list of its Pairs.
+                ValueView::Hash(_)
+                | ValueView::Set(..)
+                | ValueView::Bag(..)
+                | ValueView::Mix(..)
+                    if base_class_name == "Array"
+                        && args.len() == 1
+                        && !arg.hash_is_itemized() =>
+                {
+                    items.extend(crate::runtime::utils::value_to_list(arg));
+                }
                 // A native array's one-argument `new` takes any Iterable,
                 // itemized or not, and stores its elements -- a `$[...]`, a
                 // `$(...)` or a Blob/Buf (`array[uint8].new($buf)`), as
@@ -386,8 +404,8 @@ ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) =
         if base_class_name == "array"
             && let Some(ty) = type_args.as_ref().and_then(|ta| ta.first())
         {
-            self.check_native_array_items(ty, &items)?;
-            items = items
+            items = self
+                .native_array_items(ty, items)?
                 .into_iter()
                 .map(|item| Self::wrap_native_int_by_constraint(ty, item))
                 .collect::<Result<_, _>>()?;

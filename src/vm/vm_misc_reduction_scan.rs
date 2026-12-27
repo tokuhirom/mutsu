@@ -400,13 +400,45 @@ impl Interpreter {
     }
 
     /// Check a pointy parameter with the same error as a routine parameter.
-    // Cost: O(1) for a scalar; O(e) for a typed aggregate, e = elements checked.
+    // Cost: O(1) for a scalar and for the role of a sigil; O(e) for a typed
+    // aggregate, e = elements checked.
     pub(super) fn exec_type_check_param_op(
         &mut self,
         code: &CompiledCode,
         tc_idx: u32,
         var_name_idx: Option<u32>,
     ) -> Result<(), RuntimeError> {
-        self.exec_type_check_op_inner(code, tc_idx, var_name_idx, TypeCheckMode::Parameter, false)
+        let role = match crate::vm::vm_value_helpers::const_str(code, tc_idx) {
+            "@" => "Positional",
+            "%" => "Associative",
+            _ => {
+                let mode = TypeCheckMode::Parameter;
+                return self.exec_type_check_op_inner(code, tc_idx, var_name_idx, mode, false);
+            }
+        };
+        let Some((name_idx, value)) = var_name_idx.zip(self.stack.last().cloned()) else {
+            return Ok(());
+        };
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
+        if self.binds_to_aggregate_param(name, &value) {
+            return Ok(());
+        }
+        let value = value.unwrap_varref().deref_container();
+        Err(self.typecheck_binding_parameter_failure(name, role, &value))
+    }
+
+    /// Whether the untyped `@` or `%` parameter `name` takes `value`. A Seq
+    /// binds as a list and is not read here.
+    // Cost: O(r), r = the roles and ancestors of an object's class.
+    fn binds_to_aggregate_param(&mut self, name: &str, value: &Value) -> bool {
+        let held = value.unwrap_varref().deref_container();
+        match held.view() {
+            ValueView::Nil => false,
+            ValueView::Seq(_) | ValueView::LazyList(_) if name.starts_with('@') => true,
+            _ if name.starts_with('@') => self.bind_positional_value(name, &held).is_ok(),
+            _ => self
+                .check_associative_bind_value(name, &held, false)
+                .is_ok(),
+        }
     }
 }

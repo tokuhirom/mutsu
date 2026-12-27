@@ -200,6 +200,7 @@ fn pointy_topic_bind_inner(pd: &ParamDef) -> Stmt {
         let mut stmts = vec![Stmt::VarDecl {
             marks: crate::ast::var_marks::VarMarks {
                 bound: true,
+                pointy_param: pd.name.starts_with(['@', '%']) && pd.type_constraint.is_none(),
                 pointy_readonly: is_fixed_param(pd),
                 // A sigilless parameter (`given $x -> \ex`) is a term: the body spells
                 // it as a bare word, so, as for `with`/`if` (`simple_pointy_bind`), the
@@ -370,7 +371,7 @@ pub fn topicalize(expr: &Expr) -> Stmt {
 
 /// The hidden lexical that holds the topic of `given EXPR -> Type $x` while
 /// the block is called with it (see [`given_pointy_body`]).
-const GIVEN_POINTY_ARG: &str = "__mutsu_given_pointy_arg";
+pub const GIVEN_POINTY_ARG: &str = "__mutsu_given_pointy_arg";
 
 /// The body of `given EXPR -> PARAM { BODY }` after the parser's expansion: the
 /// parameter bind (or the autothreading call) around the written body.

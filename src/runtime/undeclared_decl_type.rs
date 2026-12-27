@@ -266,6 +266,16 @@ impl crate::runtime::type_state::TypeState {
         self.invalid_typename("X::InvalidType", name, "", &[])
     }
 
+    /// The refusal of `does NAME` in the type `target`, `name` being no role: a
+    /// subset cannot be composed, and anything else is unknown.
+    // Cost: the cost of `suggest_type_names`.
+    pub(crate) fn refused_role_error(&self, name: &str, target: &str) -> RuntimeError {
+        if self.registry().subsets.contains_key(name) {
+            return super::registration_class_parents::not_composable_error(name, target);
+        }
+        self.unknown_role_error(name)
+    }
+
     /// Whether `name` is a class, which no `does` can name: a registered one,
     /// or a class of the setting. `Blob` and `Buf` are roles in rakudo.
     // Cost: O(m), m = the length of a setting class's MRO.

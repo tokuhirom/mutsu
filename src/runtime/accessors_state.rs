@@ -2471,6 +2471,14 @@ impl crate::runtime::type_state::TypeState {
             {
                 crate::runtime::utils::value_to_list(&args[0])
             }
+            crate::value::ValueView::Hash(_)
+            | crate::value::ValueView::Set(..)
+            | crate::value::ValueView::Bag(..)
+            | crate::value::ValueView::Mix(..)
+                if !args[0].hash_is_itemized() =>
+            {
+                crate::runtime::utils::value_to_list(&args[0])
+            }
             _ => args,
         }
     }

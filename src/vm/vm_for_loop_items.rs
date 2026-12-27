@@ -219,7 +219,7 @@ impl Interpreter {
             }
             // A parameter typed `Any` or narrower iterates a Junction's
             // eigenstates one by one, as the materialized path expands them.
-            if spec.autothread_junctions
+            if spec.autothread_params != 0
                 && let ValueView::Junction { values, .. } = v.view()
             {
                 pending.extend(values.iter().cloned());

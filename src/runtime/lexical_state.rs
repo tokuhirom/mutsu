@@ -166,7 +166,7 @@ pub(crate) struct LexicalState {
     /// any (class, name) recorded here.
     /// World state like `package_lexicals` (ADR-17216 slice 4a).
     pub(crate) class_body_static_names: crate::runtime::world_cell::WorldCell<
-        HashMap<String, std::collections::HashSet<String>>,
+        rustc_hash::FxHashMap<String, rustc_hash::FxHashSet<String>>,
     >,
     /// The declared scalar type of each typed class-body `my` static
     /// (`class C { my Int $x; ... }`), keyed by class then the static's
@@ -339,7 +339,7 @@ pub(crate) struct LexicalState {
     /// write consults `our_package_scalar_*` only when the name is in this set,
     /// so the ordinary program — which never declares a package `our` scalar —
     /// pays a single empty-set check on the variable hot path.
-    pub(crate) our_scalar_cell_names: std::sync::Arc<std::collections::HashSet<String>>,
+    pub(crate) our_scalar_cell_names: std::sync::Arc<rustc_hash::FxHashSet<String>>,
     /// The package variables `our @x` / `our %x` declarations made
     /// (`OpCode::RedeclareOurContainer`), by store key. A file-scope one is
     /// spelled as the bare name, which other by-name stores use too.

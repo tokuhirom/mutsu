@@ -90,6 +90,12 @@ pub(crate) fn odd_number_error(count: usize, last: Option<&Value>) -> RuntimeErr
     let last = last
         .map(odd_element_repr)
         .unwrap_or_else(|| "Nil".to_string());
+    odd_number_error_showing(count, &last)
+}
+
+/// [`odd_number_error`] for a last element that reads as `last`.
+// Cost: O(|last|).
+pub(crate) fn odd_number_error_showing(count: usize, last: &str) -> RuntimeError {
     let message = if count == 1 {
         format!(
             "Odd number of elements found where hash initializer expected:\n\

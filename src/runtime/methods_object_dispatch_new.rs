@@ -347,10 +347,11 @@ impl Interpreter {
             ValueView::Package(name) => Some(name),
             ValueView::Instance { class_name, .. } => Some(class_name),
             ValueView::Capture { .. } => Some(crate::sym!("Capture")),
+            ValueView::Whatever => Some(crate::sym!("Whatever")),
             _ => target.is_match_instance().then(|| crate::sym!("Match")),
         };
         if let Some(name) = named_only
-            && crate::sym_in!(name, "Match" | "Capture" | "Signature")
+            && crate::sym_in!(name, "Match" | "Capture" | "Signature" | "Whatever")
             && args.iter().any(|arg| !arg.is_string_pair_value())
         {
             return Err(constructor_positional_error(name.as_str()));
@@ -2069,7 +2070,7 @@ impl Interpreter {
                         && !seeds
                         && let Some(tc) = attr_type_constraint.as_ref()
                     {
-                        self.attr_converted_value(tc, val)?
+                        self.attr_converted_value(&attr_name, tc, val)?
                     } else {
                         val
                     };

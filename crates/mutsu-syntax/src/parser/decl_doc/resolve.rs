@@ -38,7 +38,19 @@ fn in_undeclared_type(site: &Site, at: usize) -> bool {
 /// or the enum or subset around the comment when none starts inside it.
 // Cost: O(s), s = declarations before the comment.
 fn leading_owner(t: &Table, at: usize, comment: &Comment) -> Option<usize> {
-    let next = t.sites.range(comment.next_token..).next().map(|(s, _)| *s);
+    let mut following = t.sites.range(comment.next_token..).peekable();
+    let mut next = None;
+    while let Some((&start, site)) = following.next() {
+        next = Some(start);
+        // A constant is declared behind its value.
+        let declared_in_value = matches!(site.ident, SiteIdent::Variable { behind: true, .. })
+            && following
+                .peek()
+                .is_some_and(|(inner, _)| **inner < site.lines.text_end());
+        if !declared_in_value {
+            break;
+        }
+    }
     let around = t
         .sites
         .range(..at)
@@ -56,7 +68,9 @@ fn leading_owner(t: &Table, at: usize, comment: &Comment) -> Option<usize> {
 // Cost: O(1).
 fn declared_at(start: usize, site: &Site, at: usize) -> usize {
     let again = match &site.ident {
-        SiteIdent::Attr { initialized, .. } | SiteIdent::Variable { initialized } => !initialized,
+        SiteIdent::Attr { initialized, .. } | SiteIdent::Variable { initialized, .. } => {
+            !initialized
+        }
         SiteIdent::Param { .. } => false,
         SiteIdent::Package { .. }
         | SiteIdent::Routine { .. }
@@ -109,6 +123,13 @@ fn trailing_owner(
             !in_undeclared_type(site, at) || t.conditions.range(**start..=at).next().is_some();
         at < site.claim_end && !is_block(site) && declared
     });
+    // `constant c = sub { }; #= x`: the constant is declared last.
+    let behind = t.sites.range(..at).rev().find(|(_, site)| {
+        matches!(site.ident, SiteIdent::Variable { behind: true, .. })
+            && at < site.claim_end
+            && site.lines.text_end() <= at
+    });
+    let around = behind.or(around);
     let declared = around.map(|(&start, site)| declared_at(start, site, at));
     let block = block_owner(t, at, comment.line, last_line)
         .filter(|(block_declared, _)| declared.is_none_or(|declared| declared < *block_declared));
@@ -400,7 +421,13 @@ pub(super) fn resolve(t: &Table) -> Vec<DocComment> {
                         entry.line = *line;
                         format!("{}::{sigiled}", routine_key(o, name, *callable))
                     }
-                    Some(_) => format!("&<anon>::{sigiled}"),
+                    Some((o, _)) => {
+                        entry.line = sites
+                            .get(&o)
+                            .and_then(|site| usize::try_from(site.lines.start_line()).ok())
+                            .unwrap_or_default();
+                        format!("&<anon>::{sigiled}")
+                    }
                     None => sigiled.clone(),
                 };
                 entry.wherefore_name = sigiled.clone();
