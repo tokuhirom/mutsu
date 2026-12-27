@@ -43,6 +43,9 @@ outlier, left out):
 
 ### D1. Move the text once, from a helper thread, 0.3 s after start
 
+(Since #19197 this is no thread of its own but the process's first one, which only waits for the
+interpreter's thread. A program that ends within 0.3 s then pays for nothing.)
+
 A detached OS thread sleeps 300 ms, then:
 
 1. maps an anonymous region aligned to 2 MiB, asks for huge pages (`MADV_HUGEPAGE`), and copies

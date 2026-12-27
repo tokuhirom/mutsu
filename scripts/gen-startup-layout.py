@@ -25,7 +25,9 @@ moves start-up work into new functions.
 Generate from an optimized build of the default features made the way CI makes
 it (`CARGO_PROFILE_RELEASE_INCREMENTAL=false cargo build --release`): an
 incremental build splits the crate into many more codegen units, so it carries
-more per-unit copies of inlined helpers than the shipped binary.
+more per-unit copies of inlined helpers than the shipped binary. Give a
+profile-guided build (`scripts/pgo-build.sh`, or a released binary) as well:
+that is what users and the bench series run.
 """
 
 import argparse
@@ -43,8 +45,10 @@ DEFAULT_OUTPUT = os.path.join(ROOT, "linker", "startup-text.ld")
 OUTPUT_SECTION = ".text.mutsu_startup"
 
 # A pattern matching more functions than this is a family of per-codegen-unit
-# copies, not one function (see `generate`).
+# copies, not one function (see `generate`). It stays out unless all the copies
+# together are small.
 MAX_COPIES = 4
+MAX_COPIES_BYTES = 16 * 1024
 
 # What start-up means here: the empty program and `bench-startup`, each with
 # the JIT off (the interpreter series) and in its default mode.
@@ -54,6 +58,10 @@ WORKLOADS = [
     (["benchmarks/bench-startup.raku"], {"MUTSU_JIT": "off"}),
     (["benchmarks/bench-startup.raku"], {}),
 ]
+
+# With a profile (scripts/pgo-build.sh) LLVM puts a function it knows to be hot
+# or cold into `.text.hot.<symbol>` and so on; `#[cold]` does so without one.
+SECTION_PREFIXES = (".text.", ".text.hot.", ".text.unlikely.")
 
 
 def text_symbols(binary):
@@ -137,7 +145,8 @@ def run_workloads(binary, main_addr):
 
 
 def pattern_for(symbol):
-    """The hash-free input-section pattern that matches `symbol`'s section."""
+    """The hash-free input-section pattern that matches `symbol`'s section, in
+    its plain `.text.` form (see `SECTION_PREFIXES`)."""
     suffix = ""
     m = re.fullmatch(r"(.*)\.llvm\.\d+", symbol)
     if m:
@@ -151,41 +160,58 @@ def read_patterns(path):
     pats = []
     with open(path) as f:
         for line in f:
-            m = re.fullmatch(r"\s*\*\((\S+)\)\s*", line)
+            m = re.fullmatch(r"\s*\*\((\S+)(?: \S+)*\)\s*", line)
             if m:
                 pats.append(m.group(1))
     return pats
 
 
-def generate(args):
-    syms = text_symbols(args.binary)
+def startup_patterns(binary):
+    """The patterns of the functions start-up executes in `binary`."""
+    syms = text_symbols(binary)
     starts = [s[0] for s in syms]
     main_addr = next(a for a, _, name in syms if name == "main")
     executed = set()
-    for addr in run_workloads(args.binary, main_addr):
+    for addr in run_workloads(binary, main_addr):
         i = bisect.bisect_right(starts, addr) - 1
         if i >= 0 and syms[i][0] <= addr < syms[i][0] + max(syms[i][1], 1):
-            executed.add(syms[i][2])
+            # LLVM merges functions with the same code: one of the names at
+            # this address is the section's, the others are aliases.
+            first = bisect.bisect_left(starts, syms[i][0])
+            last = bisect.bisect_right(starts, syms[i][0])
+            executed.update(name for _, _, name in syms[first:last])
     pats = sorted({pattern_for(s) for s in executed})
     # A function inlined into many codegen units has one local copy per unit
     # (`<Stmt as Clone>::clone` had ~150, 2.6 MB), and its hash-free pattern
     # matches every copy: start-up runs one or two of them, and the rest
     # spread the section over ~10 MB of code start-up never touches (#19798).
     # Such a pattern is left out; its executed copy stays where it is.
-    names = sorted(".text." + name for _, _, name in syms)
+    named = sorted((".text." + name, size) for _, size, name in syms)
+    names = [name for name, _ in named]
     kept = []
     for p in pats:
         lit = p.split("*", 1)[0]
         hits = 0
-        for n in names[bisect.bisect_left(names, lit) :]:
+        size = 0
+        for n, z in named[bisect.bisect_left(names, lit) :]:
             if not n.startswith(lit):
                 break
             if fnmatch.fnmatchcase(n, p):
                 hits += 1
-        if hits <= MAX_COPIES:
+                size += z
+        if hits <= MAX_COPIES or size <= MAX_COPIES_BYTES:
             kept.append(p)
-    dropped = len(pats) - len(kept)
-    pats = kept
+    print(
+        f"{binary}: {len(executed)} executed functions -> {len(kept)} patterns "
+        f"({len(pats) - len(kept)} left out: too many copies)"
+    )
+    return kept
+
+
+def generate(args):
+    # A plain release build and a profile-guided one inline differently, so each
+    # has start-up functions the other lacks: the layout can serve both.
+    pats = sorted({p for binary in args.binary for p in startup_patterns(binary)})
     with open(args.output, "w") as o:
         o.write(
             "/* Startup text layout of the mutsu binary (#19197).\n"
@@ -200,18 +226,17 @@ def generate(args):
             f"  {OUTPUT_SECTION} : {{\n"
         )
         for p in pats:
-            o.write(f"    *({p})\n")
+            symbol = p.removeprefix(".text.")
+            o.write("    *(" + " ".join(x + symbol for x in SECTION_PREFIXES) + ")\n")
         o.write("  }\n}\nINSERT BEFORE .text;\n")
-    print(
-        f"{len(executed)} executed functions -> {len(pats)} patterns in {args.output} "
-        f"({dropped} dropped: each matches more than {MAX_COPIES} functions)"
-    )
+    print(f"{len(pats)} patterns in {args.output}")
 
 
 def check(args):
+    binary = args.binary[-1]
     pats = read_patterns(args.output)
     sizes = {}
-    for _, size, name in text_symbols(args.binary):
+    for _, size, name in text_symbols(binary):
         key = ".text." + name
         sizes[key] = sizes.get(key, 0) + size
     names = sorted(sizes)
@@ -232,7 +257,7 @@ def check(args):
             matched_bytes += sum(sizes[h] for h in hits)
     share = matched / len(pats) if pats else 0.0
     print(
-        f"{matched}/{len(pats)} patterns ({share:.0%}) match a function in {args.binary}, "
+        f"{matched}/{len(pats)} patterns ({share:.0%}) match a function in {binary}, "
         f"{matched_bytes / 1e6:.2f} MB of code"
     )
     return 0 if share >= args.min_share else 1
@@ -240,7 +265,11 @@ def check(args):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--binary", default=DEFAULT_BINARY)
+    ap.add_argument(
+        "--binary",
+        action="append",
+        help=f"repeat it to serve several builds (default {DEFAULT_BINARY})",
+    )
     ap.add_argument("--output", default=DEFAULT_OUTPUT)
     ap.add_argument("--check", action="store_true", help="report how many patterns still match")
     ap.add_argument(
@@ -250,6 +279,7 @@ def main():
         help="--check exits 1 below this share of matching patterns (default 0.8)",
     )
     args = ap.parse_args()
+    args.binary = args.binary or [DEFAULT_BINARY]
     if args.check:
         return check(args)
     generate(args)
