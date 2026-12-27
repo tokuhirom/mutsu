@@ -1262,15 +1262,15 @@ impl Compiler {
                 self.compile_expr(&lowered);
             }
             Expr::Call { name, args, listop }
-                if *name == crate::sym!("map")
-                    && let [block, list] = args.as_slice()
-                    && super::list_item_cells::block_writes_items(block)
-                    && let Some(items) =
-                        self.core_list_cells(list, super::list_item_cells::chained_items) =>
+                if matches!(name.as_str(), "map" | "grep" | "first")
+                    && let [block, lists @ ..] = args.as_slice()
+                    && let Some(lists) = self.lists_of_written_items(block, lists) =>
             {
+                let mut args = vec![block.clone()];
+                args.extend(lists);
                 self.compile_expr(&Expr::Call {
                     name: *name,
-                    args: vec![block.clone(), items],
+                    args,
                     listop: *listop,
                 });
             }
@@ -1508,8 +1508,15 @@ impl Compiler {
             } if matches!(name.as_str(), "map" | "flatmap")
                 && let [block] = args.as_slice()
                 && super::list_item_cells::block_writes_items(block)
-                && let Some(items) =
-                    self.core_list_cells(target, super::list_item_cells::chained_items) =>
+                && let Some(items) = self.core_list_cells(
+                    target,
+                    // `.map` asks a slice for its containers at run time.
+                    if *name == crate::sym!("map") {
+                        super::list_item_cells::chained_items
+                    } else {
+                        super::list_item_cells::written_items
+                    },
+                ) =>
             {
                 self.compile_expr(&Expr::MethodCall {
                     target: Box::new(items),

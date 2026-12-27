@@ -1087,13 +1087,7 @@ impl Compiler {
                 }
                 // A member of `my ($*x, @*y)` has the twigil but not the flag.
                 let is_dynamic = &(*is_dynamic || super::body_scans::has_dynamic_twigil(name));
-                let cells = self.core_list_cells(expr, |list| {
-                    super::list_item_cells::stored_containers(
-                        name,
-                        bind.is_some() || marks.bound,
-                        list,
-                    )
-                });
+                let cells = self.stored_source(name, bind.is_some() || marks.bound, expr);
                 let expr = cells.as_ref().unwrap_or(expr);
                 // ADR-19656: `my &f` declares the routine name `f` too.
                 if let Some(routine) = name.strip_prefix('&') {
@@ -2534,13 +2528,7 @@ impl Compiler {
                 // parameter, the reserved `$self` lexical key names that
                 // parameter (which binds `"self"`).
                 let name = &name.to_string();
-                let cells = self.core_list_cells(expr, |list| {
-                    super::list_item_cells::stored_containers(
-                        name,
-                        matches!(op, AssignOp::Bind),
-                        list,
-                    )
-                });
+                let cells = self.stored_source(name, matches!(op, AssignOp::Bind), expr);
                 let expr = cells.as_ref().unwrap_or(expr);
                 self.note_copied_list(name, matches!(op, AssignOp::Bind), expr);
                 if matches!(op, AssignOp::Assign) && self.compile_scope_name_store(name, expr) {

@@ -184,6 +184,16 @@ fn names_scalar_param(name: &str) -> bool {
     name != "_" && !name.starts_with(['@', '%', '&', '\\'])
 }
 
+/// Whether a parameter that takes `item` itself gets a value it cannot write.
+// Cost: O(1).
+fn binds_as_value(item: &Value) -> bool {
+    item.is_readonly_cell()
+        || !(item.is_container_ref()
+            || item.is_proxy_value()
+            // An element that does not exist yet: the write creates it.
+            || item.is_hash_entry_ref_value())
+}
+
 /// Refuse to bind an item without a container to an `is rw` parameter: an
 /// element bound to a bare value (#23158), and with `refuse_plain` any item
 /// that is not a container.
@@ -194,11 +204,7 @@ pub(crate) fn check_rw_loop_param(
     item: &Value,
     refuse_plain: bool,
 ) -> Result<(), RuntimeError> {
-    let bare = item.is_readonly_cell();
-    if (!bare && (!refuse_plain || item.is_container_ref()))
-        || item.is_proxy_value()
-        // An element that does not exist yet: the write creates it.
-        || item.is_hash_entry_ref_value()
+    if !(item.is_readonly_cell() || refuse_plain && binds_as_value(item))
         || pd.name.starts_with(['@', '%', '&'])
         || !pd.traits.iter().any(|t| t == "rw")
     {
@@ -1056,16 +1062,22 @@ impl Interpreter {
                 Some(plan) => plan,
                 None => self.inline_loop_plan(&data, InlineLoopKind::Map, slot),
             };
-            // A List that holds a container holds its other items bare, and an
-            // `is rw` parameter refuses those (#23146). A List without one may
-            // be a slice, whose items mutsu does not hand over as containers.
-            // The items of a Range or a string's pieces are always values.
-            let refuse_bare_rw = (slot.immutable_source || slot.range_source)
-                && data
-                    .param_defs
-                    .iter()
-                    .any(|pd| pd.traits.iter().any(|t| t == "rw"))
-                && (slot.range_source || src.buf.iter().any(Value::is_container_ref));
+            // An item that comes without a container is a value here: the
+            // elements of an Array are written by `eval_map_over_items_rw_into`.
+            // An `is rw` parameter refuses it, `$x is raw` cannot be assigned.
+            let has_trait = |pd: &crate::ast::ParamDef, name: &str| {
+                pd.traits.iter().any(|t| t == name)
+            };
+            let refuse_bare_rw = data.param_defs.iter().any(|pd| has_trait(pd, "rw"));
+            let raw_params: Vec<usize> = data
+                .param_defs
+                .iter()
+                .enumerate()
+                .filter(|(_, pd)| {
+                    has_trait(pd, "raw") && !pd.name.starts_with(['@', '%', '&'])
+                })
+                .map(|(at, _)| at)
+                .collect();
             let (code, compiled_fns) = (&plan.code, &plan.fns);
             let declares_routines = crate::compiler::Compiler::stmts_declare_routines(&data.body);
             // Save/restore only temporary bindings introduced by map itself.
@@ -1279,6 +1291,14 @@ impl Interpreter {
                         let guard = crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(vm);
                         vm.lexicals.enter_loop_params(&data.params, &plan.param_syms);
                         set_loop_topic_readonly(vm, immutable_topic, topic_per_element);
+                        for &at in &raw_params {
+                            if src.buf.get(i + at).is_some_and(binds_as_value) {
+                                vm.lexicals.mark_readonly_sym_with(
+                                    plan.param_syms[at],
+                                    crate::ast::ReadonlyKind::Immutable,
+                                );
+                            }
+                        }
                         guard
                     });
                     let seed = topic_slot.zip(seed_topic.clone());
