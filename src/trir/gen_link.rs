@@ -200,7 +200,7 @@ impl Interpreter {
         // A junction is threaded over, a Pair may be a named argument.
         if args
             .iter()
-            .any(|arg| arg.is_junction_value() || arg.is_any_pair_value())
+            .any(|arg| arg.passes_junction() || arg.is_any_pair_value())
             || !self.resolved_routine_call_is_light(name, cf, &args)
         {
             return Err(args);

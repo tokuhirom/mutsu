@@ -325,10 +325,13 @@ pub(crate) fn item(target: &Value, _args: &[Value]) -> Option<Result<Value, Runt
     }
 }
 
-/// `Range.is-lazy`: whether an end is open.
+/// `Range.is-lazy`: whether an end is open. A range from `NaN` calls itself
+/// lazy, though it is empty.
 // Cost: O(1).
 pub(crate) fn is_lazy(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
-    target
-        .is_range()
-        .then(|| Ok(Value::truth(is_infinite_range(target))))
+    target.is_range().then(|| {
+        Ok(Value::truth(
+            is_infinite_range(target) || crate::value::flat::is_range_from_nan(target),
+        ))
+    })
 }

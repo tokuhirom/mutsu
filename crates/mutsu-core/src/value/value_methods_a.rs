@@ -670,6 +670,22 @@ impl Value {
     pub fn is_varref(&self) -> bool {
         self.0.is_varref()
     }
+    /// Whether this argument hands a junction to the call: the junction
+    /// itself, or a variable that holds one. The fast call lanes ask, because
+    /// only the general path autothreads.
+    // Cost: O(1).
+    #[inline]
+    pub fn passes_junction(&self) -> bool {
+        if self.is_junction_value() {
+            return true;
+        }
+        if !(self.is_varref() || self.is_container_ref()) {
+            return false;
+        }
+        let held = self.unwrap_varref();
+        held.is_junction_value()
+            || held.is_container_ref() && held.with_deref(Value::is_junction_value)
+    }
     /// The value a `ValueRepr::VarRef` wraps, or `self` when it is not one.
     /// The binder strips the wrapper here once it has taken the name it needs.
     #[inline]

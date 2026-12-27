@@ -28,7 +28,7 @@ impl Interpreter {
     /// (`TrInnerCall::line`); a site with none leaves it as it is.
     // Cost: O(1).
     #[inline(always)]
-    fn trir_adopt_call_line(&mut self, line: u32) {
+    pub(super) fn trir_adopt_call_line(&mut self, line: u32) {
         if line != 0 {
             self.cur_source_line = i64::from(line);
         }
@@ -88,6 +88,21 @@ impl Interpreter {
         }
         let ns_base = self.trir.ns.len().saturating_sub(n_nat);
         let os_base = self.trir.os.len().saturating_sub(n_obj);
+        // A junction threads the call, which the generic dispatch does.
+        let mut next = os_base;
+        for (arg, p) in call.args.iter().zip(callee.params.iter()) {
+            let held = match arg {
+                TrArg::Obj(s) => self.trir.ol.get(frame.obase as usize + *s as usize),
+                TrArg::Value(TrKind::Obj) => {
+                    next += 1;
+                    self.trir.os.get(next - 1)
+                }
+                _ => None,
+            };
+            if p.threads_junction() && held.is_some_and(Value::passes_junction) {
+                return self.exec_trir_generic_call(chunk, site, frame, compiled_fns);
+            }
+        }
         let mut next_nat = ns_base;
         let mut next_obj = os_base;
 
@@ -360,8 +375,18 @@ impl Interpreter {
                             .any(|o| o.name.as_str() == target.as_str())
                     })
                     .and_then(|target| self.bind_lvalue_unit_redirect(&target));
-                let result = match self.trir_declared_amp_callable(chunk, call.name) {
+                let amp = self.trir_declared_amp_callable(chunk, call.name);
+                // The generic call below binds a junction as it is.
+                let threaded = if amp.is_none() && args.iter().any(Value::passes_junction) {
+                    self.autothread_family_call_by_name(name, &args)
+                } else {
+                    Ok(None)
+                };
+                let result = match amp {
                     Some(callable) => self.vm_call_sub_value(callable, args),
+                    None if !matches!(threaded, Ok(None)) => {
+                        threaded.map(|result| result.unwrap_or(Value::NIL))
+                    }
                     None => match self.trir_user_routine_shadowing_builtin(name, &args, &call_site)
                     {
                         Ok(Some(def)) => self.call_routine_def_at(&def, args, &call_site),

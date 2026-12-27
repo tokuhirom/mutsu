@@ -215,7 +215,7 @@ impl ReductionSpec {
         // Only treat '!' as a negation prefix when the remainder is itself a
         // known operator (`[!after]`, `[!==]`, `[!eqv]`). Operators like `!=`
         // are their own base operators and must not be split.
-        let (negate, rest) = match rest.strip_prefix('!') {
+        let (mut negate, rest) = match rest.strip_prefix('!') {
             Some(stripped) if NEGATABLE_BASE_OPS.contains(&stripped) => (true, stripped),
             _ => (false, rest),
         };
@@ -235,7 +235,19 @@ impl ReductionSpec {
         let mut reverse = false;
         if !shortcircuit {
             while let Some(inner) = base.strip_prefix('R') {
-                if inner.is_empty() || !is_builtin_infix(inner) {
+                let negated = inner
+                    .strip_prefix('!')
+                    .filter(|op| !negate && NEGATABLE_BASE_OPS.contains(op));
+                if let Some(op) = negated {
+                    negate = true;
+                    reverse = !reverse;
+                    base = op;
+                    break;
+                }
+                if inner.is_empty()
+                    || !(is_builtin_infix(inner)
+                        || matches!(inner, "..." | "...^" | "^..." | "^...^"))
+                {
                     break;
                 }
                 reverse = !reverse;

@@ -372,7 +372,7 @@ impl Interpreter {
                                 compiled_fns,
                             )? {
                                 Some(v) => v,
-                                None => self.exec_call_trir_fallback(&site, code)?,
+                                None => self.exec_call_trir_fallback(&site, code, compiled_fns)?,
                             }
                         }
                     })

@@ -135,6 +135,8 @@ impl Interpreter {
     pub(in crate::runtime) fn seq_string_step_to_number(seed: &Value, end: &Value) -> f64 {
         let after = match end.view() {
             ValueView::Num(f) if f.is_infinite() => f < 0.0,
+            // A type object reads as an empty string; `Whatever` names no end.
+            ValueView::Package(name) => name != crate::sym!("Whatever"),
             _ => seed.to_string_value() > end.to_string_value(),
         };
         if after { -1.0 } else { 1.0 }

@@ -5,7 +5,7 @@ use std::sync::Arc;
 impl Interpreter {
     /// Check if any function call arguments are Junctions that need auto-threading.
     /// Returns Some(result) if auto-threading was performed, None if no auto-threading needed.
-    pub(super) fn maybe_autothread_func_call(
+    pub(crate) fn maybe_autothread_func_call(
         &mut self,
         code: &CompiledCode,
         name: &str,
@@ -148,6 +148,14 @@ impl Interpreter {
         // as a parameter instead of re-hashing it on entry (#8690).
         let name_sym = Symbol::intern(name);
         let mut results = Vec::with_capacity(values.len());
+        // An eigenstate is a value: a parameter that binds the caller's
+        // variable must not reach the one that holds the junction.
+        let arg_sources = &arg_sources.clone().map(|mut sources| {
+            if let Some(source) = sources.get_mut(thread_idx) {
+                *source = None;
+            }
+            sources
+        });
         // Slice F (env<->locals coherence): each eigenstate call dispatches the
         // function afresh, and each dispatch *clears* `pending_rw_writeback_sources`
         // on entry, so only the final iteration's captured-outer writes would

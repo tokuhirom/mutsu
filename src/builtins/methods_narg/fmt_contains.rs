@@ -243,6 +243,10 @@ fn fmt_default_item(item: &Value) -> String {
 // Cost: O(f + n), f = chars of the format, n = chars of the rendering; the
 // coercion probe adds O(e), e = items.
 pub(crate) fn fmt_native(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+    // A range without an end has no text: it is not walked.
+    if target.is_range() && crate::builtins::is_infinite_range(target) {
+        return Some(Ok(Value::str(String::new())));
+    }
     // What a `%s` (the default) reads as text: a Rational with a zero
     // denominator has none.
     let reads_text = match args.first() {
