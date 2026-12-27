@@ -787,7 +787,7 @@ impl Interpreter {
             let subset_base = self
                 .types.registry()
                 .subsets
-                .get(&*resolved_target)
+                .get(strip_type_smiley(&resolved_target).0)
                 .map(|subset| subset.base.clone())
                 // `UInt`, the subset of the core that is in no registry.
                 .or_else(|| (&*resolved_target == "UInt").then(|| "Int".to_string()));
@@ -813,7 +813,8 @@ impl Interpreter {
                 {
                     coerced = Value::int(i64::from(b));
                 }
-                return self.checked_coercion(&resolved_target, target, &intermediate, &base, coerced);
+                let method = strip_type_smiley(&base).0;
+                return self.checked_coercion(&resolved_target, target, &intermediate, method, coerced);
             }
             // Rakudo runs a user target's `COERCE`/`new` with `$*COERCION-TYPE`
             // bound to the coercion type itself (`C1(Any)`, not `C1`) — roast
