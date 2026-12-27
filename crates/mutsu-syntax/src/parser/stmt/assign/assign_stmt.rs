@@ -639,6 +639,7 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
                 exception: err.exception,
             })?;
             let (after_rhs, rhs) = super::sink::with_block_argument(rest, after_rhs, rhs);
+            let (after_rhs, rhs) = super::sink::with_answered_list(after_rhs, rhs)?;
             let assign_expr = wrap_list_infix_left_operand(rhs, SourceOf::Assignment, |value| {
                 super::written_assignment(written_target(&var_expr), value)
             });

@@ -148,6 +148,19 @@ pub(in crate::parser) fn with_assigned_list(rest: &str, assign: Expr) -> PResult
     Ok((r, with_list_source(assign, source)))
 }
 
+/// `expr` with the comma list at `rest` in its source, if it assigns to what a
+/// block answers (`do { $x } = 5, 6`).
+// Cost: O(n), n = length of the list.
+pub(in crate::parser::stmt) fn with_answered_list(rest: &str, expr: Expr) -> PResult<'_, Expr> {
+    let answered = matches!(&expr, Expr::Ast(node) if matches!(node.as_ref(),
+        crate::ast::parsed::ParsedExpr::Assign(assign)
+            if crate::rakuast::is_block_answer(&assign.target)));
+    if answered && starts_assigned_list(ws(rest)?.0) {
+        return with_assigned_list(rest, expr);
+    }
+    Ok((rest, expr))
+}
+
 /// The list assignment `assign` with the sequence its source seeds at `rest`
 /// (`@a = 1, 2 ... 9`); `None` when no sequence operator follows.
 // Cost: O(n), n = length of the list.
@@ -209,7 +222,8 @@ pub(in crate::parser) fn list_assign_source(expr: &Expr) -> Option<&Expr> {
         Expr::Ast(node) => match node.as_ref() {
             crate::ast::parsed::ParsedExpr::Assign(assign)
                 if matches!(assign.target, Expr::ArrayVar(_) | Expr::HashVar(_))
-                    || is_list_subscript(assign) =>
+                    || is_list_subscript(assign)
+                    || crate::rakuast::is_block_answer(&assign.target) =>
             {
                 Some(&assign.source)
             }

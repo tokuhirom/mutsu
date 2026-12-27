@@ -599,6 +599,9 @@ pub fn assign_not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
             &expr,
             Expr::Literal(_) | Expr::LiteralSrc(..) | Expr::Whatever | Expr::HyperWhatever
         ) || crate::rakuast::is_written_value(&expr)
+            // `do { $x } = 5, 6`: a list reader takes the rest of the source
+            // (`list_assign_source`), an item reader leaves it.
+            || crate::rakuast::is_block_answer(&expr)
         {
             let (r, rhs) = item_expr(after_equals, mode)?;
             return Ok((
