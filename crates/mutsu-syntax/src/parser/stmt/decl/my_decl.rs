@@ -922,12 +922,13 @@ fn parse_variable_traits<'a>(
         let phaser_kind = match crate::ast::var_will::phase_kind(&phaser_name) {
             Some(kind) => kind,
             None => {
-                // Unknown will trait — emit a fatal compile error.
-                // EVAL catches this as a runtime die, which is the expected behavior.
-                return Err(PError::fatal(format!(
-                    "Unknown will trait '{}'; known traits are: begin check init end enter leave keep undo first next last pre post",
-                    phaser_name
-                )));
+                return Err(PError::from_typed(
+                    crate::ast::compile_error::CompileError::unknown_trait(
+                        "will",
+                        &phaser_name,
+                        " variable",
+                    ),
+                ));
             }
         };
         let (r, _) = ws(r)?;

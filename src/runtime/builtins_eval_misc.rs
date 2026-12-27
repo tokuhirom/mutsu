@@ -960,6 +960,16 @@ impl Interpreter {
 /// [`Interpreter::name_compile_failure`] without the backtrace.
 // Cost: O(n), n = length of `code`.
 pub(super) fn place_compile_failure(e: &mut RuntimeError, compile_name: String, code: &str) {
+    // A trait is applied at BEGIN time, whose errors name the unit without its
+    // folder.
+    let compile_name = match (e.exception.as_deref().map(Value::view), compile_name.rsplit_once('/')) {
+        (Some(ValueView::Instance { class_name, .. }), Some((_, unit)))
+            if class_name.as_str() == "X::Comp::Trait::Unknown" && unit.starts_with("EVAL_") =>
+        {
+            unit.to_string()
+        }
+        _ => compile_name,
+    };
     if e.source_text().is_none() {
         e.set_source_file_text(compile_name.clone(), code.to_string());
     }
