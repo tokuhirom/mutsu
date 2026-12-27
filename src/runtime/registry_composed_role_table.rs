@@ -265,7 +265,15 @@ impl ComposedRoleTable {
         }
     }
 
+    /// The entries something wrote: every class a program declared or
+    /// augmented, and no built-in row that stands as the catalogue has it.
+    // Cost: O(1) to create; walking it is O(w), w = the entries written.
+    pub(crate) fn written(&self) -> impl Iterator<Item = (&String, &Roles)> + '_ {
+        self.overlay.iter()
+    }
+
     /// Every entry, computing each catalogue entry not computed yet.
+    #[cfg(test)]
     // Cost: O(1) to create; walking it is O(n + R log R).
     pub(crate) fn iter(&self) -> impl Iterator<Item = (&String, &Roles)> + '_ {
         self.overlay.iter().chain(self.unshadowed_rows().map(
