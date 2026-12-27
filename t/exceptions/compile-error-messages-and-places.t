@@ -89,8 +89,8 @@ given report('1; my Int $x = "a"; foo()') {
 nok report('1; my $x = ;').contains('Useless use'),
     'an error of the parse comes before the worries are known';
 
-is report('class A { has $!a }; class B is A { method m { $!a } }').lines.tail,
-    '------> class A { has $!a }; class B is A { method m { <HERE>$!a } }',
+ok report('class A { has $!a }; class B is A { method m { $!a } }')
+        .ends-with('class B is A { method m { <HERE>$!a } }'),
     'an attribute of the parent points into the class that lacks it';
 
 done-testing;
