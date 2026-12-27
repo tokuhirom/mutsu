@@ -949,7 +949,7 @@ impl Interpreter {
         ) {
             return Ok(val.truthy());
         }
-        let _ = self.reify_map_grep_seq(val);
+        let _ = self.pull_for_truth(val);
         if val.is_regex_shape() {
             if val.regex_captured_topic().is_some() {
                 self.regex_bool(val, true)

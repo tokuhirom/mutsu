@@ -604,11 +604,11 @@ impl Interpreter {
     /// (`IO::Handle.lines`, `Seq.new($iterator)`), but ADR-0058 makes every
     /// `.map` deferred, so the many `ValueView::Seq(items)` readers that cannot
     /// pull would silently see an empty sequence. This is the one-line guard
-    /// those call sites use: it is a no-op for every other value (including
-    /// every other `SeqSource`, whose streaming semantics must NOT be forced at
-    /// an argument boundary), and a `MapGrep` source is always finite — its
-    /// `items` were materialized at the `.map` call — so forcing it can never
-    /// hang.
+    /// those call sites use. A `MapGrep` source is always finite — its `items`
+    /// were materialized at the `.map` call — so forcing it can never hang. A
+    /// `Seq.new($iterator)` that is not lazy is read to its end too, as
+    /// rakudo's reader of it does. Every other value, a lazy or streaming
+    /// `SeqSource` included, is left alone.
     ///
     /// Reification is non-consuming and idempotent: the body keeps its
     /// identity and stays readable afterwards.
@@ -624,7 +624,7 @@ impl Interpreter {
             };
         }
         if let Some(body) = value.seq_body_of()
-            && body.is_map_grep_or_stage()
+            && body.is_unread_whole()
         {
             self.pull_seq_body(&body)?;
         }
@@ -684,8 +684,9 @@ impl Interpreter {
         Ok(())
     }
 
-    /// Run a not-yet-run `.map`/`.grep` or a plain gather an argument holds, so
-    /// that a callee's pure code sees its elements. The callee decides whether
+    /// Run a not-yet-run `.map`/`.grep` an argument holds, and with `gather` a
+    /// plain gather or an iterator that is not lazy, so that a callee's pure
+    /// code sees its elements. The callee decides whether
     /// its read consumes the Seq ([`SeqBody::pull`]).
     // Cost: the Seq's pull; O(1) for every other value.
     pub(crate) fn pull_argument_seq(
@@ -697,7 +698,8 @@ impl Interpreter {
             return Ok(());
         }
         if let Some(body) = value.seq_body_of()
-            && (body.is_map_grep_source() || (gather && body.is_gather_source()))
+            && (body.is_map_grep_source()
+                || (gather && (body.is_gather_source() || body.is_unread_whole())))
         {
             body.pull(|source, out| self.pull_seq_source_listing(source, out))?;
         }

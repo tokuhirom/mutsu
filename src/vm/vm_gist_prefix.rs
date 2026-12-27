@@ -18,7 +18,10 @@ impl Interpreter {
     // Cost: producing up to 101 elements; O(1) for a value that is no such list.
     pub(crate) fn gist_prefix(&mut self, value: &Value) -> Result<Option<Value>, RuntimeError> {
         let items = match value.view() {
-            ValueView::Seq(body) if body.is_gather_source() => {
+            ValueView::Seq(body)
+                if body.is_gather_source()
+                    || (!body.is_lazy() && body.unpulled_iterator().is_some()) =>
+            {
                 let body = std::sync::Arc::clone(&body);
                 self.reify_seq_body_prefix(&body, GIST_PULL)?;
                 body.iter().take(GIST_PULL).cloned().collect()

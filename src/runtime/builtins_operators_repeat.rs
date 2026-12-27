@@ -354,11 +354,12 @@ impl Interpreter {
     }
 
     /// Read the Seq `value` that nothing has read yet (`.map`, `.grep`,
-    /// `gather`), for an operator that looks at its elements through pure code:
+    /// `gather`, `Seq.new($iterator)`), for an operator that looks at its elements through pure code:
     /// before it is read, it holds none. A no-op for any other value.
     // Cost: O(1) for any other value, else reads the whole Seq.
     pub(crate) fn read_unread_seq(&mut self, value: &Value) -> Result<(), RuntimeError> {
         self.reify_gather_seq(value)?;
+        self.reify_map_grep_seq(value)?;
         self.reify_map_grep_seq_args(std::slice::from_ref(value))
     }
 

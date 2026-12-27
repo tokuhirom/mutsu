@@ -285,6 +285,52 @@ impl Interpreter {
         }))
     }
 
+    /// `kv($seq)`, `unique($seq, :as(&f))`, `head(2, $seq)`: a core routine
+    /// that is a method of its last list, called on a Seq nothing has read.
+    /// The method reads it as its result is read, so one that never ends
+    /// answers. `None` for any other routine or argument list.
+    // Cost: O(n), n = arguments, plus the method's own cost.
+    pub(crate) fn unread_routine_as_method(
+        &mut self,
+        name: &str,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        let (seq, rest) = match (name, args) {
+            ("kv" | "pairs" | "keys" | "values" | "antipairs" | "cache", [seq]) => {
+                (seq, Vec::new())
+            }
+            ("unique" | "repeated" | "squish", [seq, named @ ..])
+                if named.iter().all(Value::is_any_pair_value) =>
+            {
+                (seq, named.to_vec())
+            }
+            ("head" | "skip" | "produce", [first, seq]) if !Self::is_unread_seq(first) => {
+                (seq, vec![first.clone()])
+            }
+            _ => return None,
+        };
+        Self::is_unread_seq(seq).then(|| self.method_over_unread(seq.clone(), name, rest))
+    }
+
+    /// `$seq.name(|args)` on a Seq nothing has read, as a call written in the
+    /// program makes it.
+    // Cost: the method's own.
+    fn method_over_unread(
+        &mut self,
+        seq: Value,
+        name: &str,
+        args: Vec<Value>,
+    ) -> Result<Value, RuntimeError> {
+        if let Some(head) = self.take_seq_prefix(&seq, name, &args)? {
+            return Ok(head);
+        }
+        let seq = self.reify_or_consume_seq_target(seq, name)?;
+        if let Some(stream) = self.lazy_stream(&seq, name, &args)? {
+            return Ok(stream);
+        }
+        self.call_method_with_values(seq, name, args)
+    }
+
     /// `args` as builtin routine `name` reads them. `$obj.attr = gather {...}`
     /// stores its value unread: an `@` or `%` attribute reads it in the store.
     // Cost: as `read_gather_args`.
@@ -333,6 +379,14 @@ impl Interpreter {
         if !builtin || self.constructor_keeps_seqs(target, method) {
             return Ok(args);
         }
+        // `Array.new($seq, 3)` stores each of its several arguments whole.
+        if method == "new"
+            && args.len() > 1
+            && matches!(target.view(), ValueView::Package(name)
+                if name == crate::sym!("Array") || name.as_str().starts_with("Array["))
+        {
+            return Ok(args);
+        }
         // `append` and `prepend` iterate a lone bare Seq only: an itemized one
         // (`@a.append($s)`), and each of several, is one element, stored unread.
         if matches!(method, "append" | "prepend")
@@ -371,8 +425,9 @@ impl Interpreter {
             let arg = match arg.view() {
                 // A named argument's gather fills what it is bound to
                 // (`C.new(c => gather {...})`): pulled whole, left cached.
-                ValueView::Pair(_, inner) if Self::is_gather_seq(inner) => {
+                ValueView::Pair(_, inner) if Self::is_unread_seq(inner) => {
                     self.reify_gather_seq(inner)?;
+                    self.reify_map_grep_seq(inner)?;
                     arg.clone()
                 }
                 _ if is_hyper_seq(arg)
@@ -381,7 +436,7 @@ impl Interpreter {
                     self.reify_hyper_stage(arg)?;
                     arg.clone()
                 }
-                _ if Self::is_gather_seq(arg) => self.read_gather_arg(arg.clone(), read)?,
+                _ if Self::is_unread_seq(arg) => self.read_gather_arg(arg.clone(), read)?,
                 // A builtin that iterates or caches its argument gets the
                 // pipe's elements, pulled to its end (#20564). A list-context
                 // pipe (`@$supply`, `$supply.list`) stays a List, so
@@ -406,9 +461,9 @@ impl Interpreter {
         Ok(out)
     }
 
-    /// One plain gather argument read as `read` says.
-    // Cost: O(1) for a stream or a pass; running the gather to completion
-    // otherwise.
+    /// One argument that [`Self::is_unread_seq`], read as `read` says.
+    // Cost: O(1) for a stream or a pass; running the gather or the iterator to
+    // its end otherwise.
     fn read_gather_arg(&mut self, value: Value, read: GatherRead) -> Result<Value, RuntimeError> {
         let ValueView::Seq(body) = value.view() else {
             return Ok(value);
@@ -416,8 +471,10 @@ impl Interpreter {
         let body = std::sync::Arc::clone(&body);
         match read {
             GatherRead::Pass => Ok(value),
-            GatherRead::Stream => Ok(self.gather_stream(value)),
-
+            GatherRead::Stream => Ok(match self.iterator_stream(&value)? {
+                Some(pipe) => pipe,
+                None => self.gather_stream(value),
+            }),
             GatherRead::Consume => {
                 let (items, outcome) = self.take_seq_body(&body)?;
                 Ok(match outcome {
@@ -439,8 +496,19 @@ impl Interpreter {
             && matches!(value.view(), ValueView::Seq(body) if body.is_gather_source())
     }
 
-    /// Whether [`Self::builtin_gather_args`] has anything to do for `args`: a
-    /// plain gather, a Seq an earlier read consumed, or a hyper or race sequence.
+    /// Whether `value` is a `Seq` nothing has read whose elements a program
+    /// makes: a plain gather, or an iterator that does not call itself lazy
+    /// (`Seq.new($iterator)`).
+    // Cost: O(1).
+    pub(crate) fn is_unread_seq(value: &Value) -> bool {
+        value.is_seq_value()
+            && matches!(value.view(), ValueView::Seq(body)
+                if body.is_gather_source()
+                    || (!body.is_lazy() && body.unpulled_iterator().is_some()))
+    }
+
+    /// Whether [`Self::builtin_gather_args`] has anything to do for `args`: an
+    /// unread gather or iterator, a Seq an earlier read consumed, or a hyper or race sequence.
     // Cost: O(n), n = arguments.
     pub(crate) fn has_builtin_seq_read(args: &[Value]) -> bool {
         args.iter()
@@ -630,12 +698,12 @@ fn is_consumed_seq(value: &Value) -> bool {
     value.is_seq_value() && matches!(value.view(), ValueView::Seq(body) if body.is_consumed())
 }
 
-/// [`crate::runtime::Interpreter::is_gather_seq`], or a named argument whose value is one.
+/// [`crate::runtime::Interpreter::is_unread_seq`], or a named argument whose value is one.
 // Cost: O(1).
 pub(crate) fn is_gather_arg(value: &Value) -> bool {
-    crate::runtime::Interpreter::is_gather_seq(value)
+    crate::runtime::Interpreter::is_unread_seq(value)
         || (value.is_any_pair_value()
-            && matches!(value.view(), ValueView::Pair(_, inner) if crate::runtime::Interpreter::is_gather_seq(inner)))
+            && matches!(value.view(), ValueView::Pair(_, inner) if crate::runtime::Interpreter::is_unread_seq(inner)))
 }
 
 /// How a builtin routine reads a plain gather argument, measured against
@@ -684,10 +752,9 @@ fn builtin_gather_read(name: &str) -> GatherRead {
 // Cost: O(1).
 fn method_gather_read(target: &Value, method: &str) -> GatherRead {
     match method {
-        // `List.new(g)` keeps the Seq readable (Rakudo stores it as one
-        // element).
+        // `List.new(g)` stores the Seq as one element, unread.
         "new" if matches!(target.view(), ValueView::Package(name) if name == crate::sym!("List")) => {
-            GatherRead::Cache
+            GatherRead::Pass
         }
         // `Supply.from-list` pulls the gather itself, so that a gather that
         // dies quits the supply; `polymod` pulls only the divisors the

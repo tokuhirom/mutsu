@@ -204,6 +204,10 @@ impl Interpreter {
             return self.eval_grep_with_adverb(args.first().cloned(), items, &grep_adverb);
         }
 
+        if !matches!(grep_adverb, GrepAdverb::V) {
+            self.reify_map_grep_seq(&target)?;
+        }
+
         match target.view() {
             ValueView::Package(class_name) if class_name == crate::sym!("Supply") => Err(RuntimeError::new(
                 "Cannot call .grep on a Supply type object",
