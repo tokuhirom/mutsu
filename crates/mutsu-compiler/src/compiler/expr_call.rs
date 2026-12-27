@@ -680,6 +680,7 @@ impl Compiler {
         {
             self.note_atomic_env_sync_target(var_name, false);
         }
+        let suppress_listop_rewrite = suppress_listop_rewrite || self.calls_own_call_form(*name);
         // `return-rw <expr>` must hand the CALLER a container, not a value:
         // `sub g(\c) is rw { return-rw c<a> }; g(%h) = 1` writes the element of
         // the caller's `%h`. Compile the operand in the same container-producing
@@ -694,7 +695,10 @@ impl Compiler {
         // writes `$a`), which is only possible if each operand produced its own
         // container. `builtin_return_rw` assembles them into the List.
         // An `ENTER` runs before the routine's code can return (#23768).
-        if *name == crate::sym!("return-rw") && self.in_routine_entry_phaser {
+        if *name == crate::sym!("return-rw")
+            && !suppress_listop_rewrite
+            && self.in_routine_entry_phaser
+        {
             for arg in args {
                 self.compile_expr(arg);
                 self.code.emit(OpCode::Pop);
@@ -705,6 +709,7 @@ impl Compiler {
         }
         // No routine encloses it: the refusal of `return`, once the operands ran.
         if *name == crate::sym!("return-rw")
+            && !suppress_listop_rewrite
             && !self.return_is_routine()
             && (!self.return_lexically_in_routine() || self.eval_context_dead_routine)
         {
@@ -719,7 +724,7 @@ impl Compiler {
             ));
             return;
         }
-        if *name == crate::sym!("return-rw") && !args.is_empty() {
+        if *name == crate::sym!("return-rw") && !suppress_listop_rewrite && !args.is_empty() {
             for arg in args {
                 self.compile_return_rw_arg(arg);
             }
@@ -1908,7 +1913,7 @@ impl Compiler {
             return;
         }
         // Rewrite undefine($var) -> $var = Nil
-        if *name == crate::sym!("undefine") && args.len() == 1 {
+        if *name == crate::sym!("undefine") && args.len() == 1 && !suppress_listop_rewrite {
             // `undefine` is deprecated from 6.d on: record the use (rakudo
             // reports it at exit, "Saw 1 occurrence of deprecated code").
             self.compile_expr(&Expr::Call {

@@ -84,7 +84,11 @@ impl Interpreter {
             };
             // Rakudo's `.AST` resolves the tree's lookups before handing it
             // out: a `<name>` assertion's `my regex` among them.
-            crate::rakuast::annotate_str_ast(tree).to_value()
+            crate::rakuast::annotate_str_ast(
+                tree,
+                &|routine| self.unit_routine_imported(routine),
+            )
+            .to_value()
         });
         if let Ok(tree) = &result {
             crate::rakuast_model::declared_ahead::record_unit_layout(tree);
