@@ -691,7 +691,11 @@ impl Interpreter {
             .as_ref()
             .filter(|_| crate::parser::unit_revisions::revisions_mixed())
             .and_then(crate::runtime::accessors_stash::eval_context_unit)
-            .and_then(crate::parser::unit_revisions::unit_language_revision);
+            .and_then(|unit| {
+                let program = unit == crate::runtime::main_unit();
+                let file = if program { self.io.program_path_sym? } else { unit };
+                crate::parser::unit_revisions::unit_language_revision(file)
+            });
         let saved_revision = context_revision.map(|revision| {
             let saved = crate::parser::current_language_version();
             crate::parser::set_current_language_version(revision.as_str());
