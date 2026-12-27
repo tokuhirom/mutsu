@@ -211,17 +211,28 @@ impl Interpreter {
     /// `r($cursor, |args)` for a declared `regex r`: matched at the cursor, as
     /// a call of the `Regex` itself is. An argument that is no cursor is an
     /// error, as is a wrong number of them. `None` when no regex has the name.
+    /// `G::r(...)` calls the `our regex r` of `G`; any other rule of `G` is a
+    /// method of it, which that name does not reach (#24889).
     // Cost: O(d) to find the d candidates, then the match.
     pub(crate) fn call_declared_regex(
         &mut self,
         name: &str,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        let defs = self.resolve_token_defs(name)?;
+        let qualified = crate::qualified::is_qualified_str(name);
+        let defs = if qualified {
+            self.our_token_defs(name)?
+        } else {
+            self.resolve_token_defs(name)?
+        };
         let is_cursor = args.first().is_some_and(|cursor| {
             cursor_call_position(cursor).is_some() || subrule_invocant_position(cursor).is_some()
         });
         if is_cursor {
+            if qualified {
+                let regex = self.resolve_code_var(name);
+                return self.try_call_regex_on_cursor(&regex, args);
+            }
             let pattern = match self.eval_token_call_values(name, &args[1..], false) {
                 Ok(pattern) => pattern?,
                 Err(err) => return Some(Err(err)),
