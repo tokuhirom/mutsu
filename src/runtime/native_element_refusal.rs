@@ -45,6 +45,34 @@ impl Interpreter {
         Some(RuntimeError::typed("X::TypeCheck", attrs))
     }
 
+    /// The values that a slice assignment stores in an array of the type `ty`: a
+    /// native one takes the `Int`, `Num` or `Str` of each, where a store of
+    /// one element wants that very type. Any other array takes them as they are.
+    // Cost: O(n) conversions, n = `values`; O(|ty|) for no native type.
+    pub(crate) fn slice_values_as_native(
+        &mut self,
+        ty: &str,
+        values: Vec<Value>,
+    ) -> Result<Vec<Value>, RuntimeError> {
+        if !is_native(ty) {
+            return Ok(values);
+        }
+        let method = match crate::runtime::native_types::native_family_name(ty) {
+            "str" => "Str",
+            "num" => "Num",
+            _ => "Int",
+        };
+        values
+            .into_iter()
+            .map(|value| {
+                if value.is_nil() || self.declared_type_accepts(ty, &value)? {
+                    return Ok(value);
+                }
+                self.call_method_with_values(value, method, Vec::new())
+            })
+            .collect()
+    }
+
     /// Refuses the arguments of `array[ty].new` that are no elements of the
     /// native type `ty`.
     // Cost: O(n) type checks, n = `items`; O(1) when `ty` is no native type.

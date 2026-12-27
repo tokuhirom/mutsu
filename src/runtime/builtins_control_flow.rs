@@ -745,14 +745,26 @@ impl Interpreter {
             for (at, item) in items.iter().enumerate() {
                 results.push(apply_to_element(self, &routine, &args[1], item, at)?);
             }
+            if crate::value::shaped_array::shaped_array_has_rows(&args[1]) {
+                results = results
+                    .iter()
+                    .flat_map(crate::value::shaped_array::shaped_array_leaves)
+                    .collect();
+            }
             if mutating {
+                Self::wrap_native_elements(items.value_type.as_deref(), &mut results)?;
+            }
+            if mutating && let Some(shape) = crate::value::shaped_array::shaped_array_shape(&args[1]) {
+                // A row was stepped where it is stored.
+                if shape.len() == 1 {
+                    let stepped = crate::value::shaped_array::replace_shaped_leaves(&args[1], &results);
+                    self.overwrite_array_bindings_by_identity(&items, stepped);
+                }
+            } else if mutating {
                 let stored = Value::array_with_kind(stepped_elements(&items, &results), kind);
                 self.overwrite_array_bindings_by_identity(&items, stored);
             }
-            return Ok(Value::array_with_kind(
-                crate::gc::Gc::new(crate::value::ArrayData::new(results)),
-                kind,
-            ));
+            return self.hyper_array_answer(&args[1], results, false);
         }
         let items = crate::runtime::value_to_list(&args[1]);
         let mut results = Vec::with_capacity(items.len());

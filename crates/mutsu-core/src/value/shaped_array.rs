@@ -329,6 +329,10 @@ fn rebuild_with_leaves<'a, I: Iterator<Item = &'a Value>>(value: &Value, iter: &
         };
         let mut data = crate::value::ArrayData::new(new_items);
         data.shape = items.shape.clone();
+        data.value_type = items.value_type.clone();
+        data.declared_type = items.declared_type.clone();
+        data.default = items.default.clone();
+        data.descriptor_name = items.descriptor_name.clone();
         Value::array_with_kind(crate::gc::Gc::new(data), kind)
     } else {
         iter.next().cloned().unwrap_or_else(|| value.clone())
@@ -366,6 +370,30 @@ pub fn shaped_array_leaf_at(value: &Value, idx: usize) -> Option<Value> {
         cur = next;
     }
     Some(cur)
+}
+
+/// The container of the `idx`-th leaf, in iteration order, of a
+/// multi-dimensional shaped array: a write through it lands in the array.
+/// `None` for any other value or an index past the last leaf.
+// Cost: O(d), d = dimensions.
+pub fn shaped_array_leaf_cell(value: &Value, idx: usize) -> Option<Value> {
+    let shape = shaped_array_shape(value).filter(|shape| shape.len() > 1)?;
+    let path = leaf_path(&shape, idx)?;
+    let (&last, rows) = path.split_last()?;
+    let mut row = value.clone();
+    for &i in rows {
+        let next = match row.view() {
+            ValueView::Array(items, _) => items.items().get(i)?.deref_container(),
+            _ => return None,
+        };
+        row = next;
+    }
+    match row.view() {
+        ValueView::Array(items, _)
+            if last < items.len() && items.native_storage_node().is_none() => {}
+        _ => return None,
+    }
+    row.array_slot_ref(last, true)
 }
 
 /// A copy of the multi-dimensional shaped array `value` with its `idx`-th

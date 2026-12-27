@@ -746,6 +746,12 @@ impl Compiler {
                     self.compile_expr(source);
                     self.code.emit(OpCode::ForBufElements);
                 }
+                // `my @b := Buf.new(1, 2); $_++ for @b`
+                if cells.is_none() && matches!(normalized_iterable.peel_parens(), Expr::ArrayVar(_))
+                {
+                    self.code
+                        .emit(OpCode::HeldCells(crate::opcode::HeldCells::Buf));
+                }
             }
             // `for $obj.attr <-> $v { $v = ... }` / `for $obj."$name"() { $_ = ... }`
             // alias the attribute's own container, exactly as `my $c :=
