@@ -454,6 +454,8 @@ pub(super) enum SOp {
     AttrCodeArg { mark: u16, call: u16 },
     /// `|@args`: the top Array as the Slip of its elements.
     SlipArg,
+    /// `^$n`, `$a .. $b` or `$a ..^ $b` of plain `Int`s, as a value.
+    IntRange { upto: bool, excl: bool },
     /// An op with nothing to do in a compiled body.
     Nop,
     /// The `try` or `do` region `t` of the body, up to the op after it
