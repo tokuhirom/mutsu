@@ -348,34 +348,31 @@ impl Compiler {
                 self.code.note_compound_op(self.code.ops.len());
             }
             self.emit_hyper_base_op(base_op, dwim_left, dwim_right);
-            match left {
-                // A slice of a named scalar or hash (`is_named_assign_target`).
-                Expr::Index {
-                    target,
+            // A slice of a named scalar or hash (`is_named_assign_target`);
+            // `compile_hyper_assign_through` took every other left side.
+            if let Expr::Index {
+                target,
+                index,
+                is_positional,
+                ..
+            } = left
+                && let Some(name) = self.index_assign_target_name(target)
+            {
+                let target_slot = self.local_map.get(&name).copied();
+                self.compile_expr(index);
+                let name_idx = self.variable_name_constant(&name);
+                self.emit_index_assign_named(
+                    name_idx,
+                    target_slot,
+                    expr_index_assign_emit::IndexAssignFlags {
+                        is_positional: *is_positional,
+                        index_first: false,
+                        concat_append: false,
+                        element_share: false,
+                    },
                     index,
-                    is_positional,
-                    ..
-                } => {
-                    if let Some(name) = self.index_assign_target_name(target) {
-                        let target_slot = self.local_map.get(&name).copied();
-                        self.compile_expr(index);
-                        let name_idx = self.variable_name_constant(&name);
-                        self.emit_index_assign_named(
-                            name_idx,
-                            target_slot,
-                            expr_index_assign_emit::IndexAssignFlags {
-                                is_positional: *is_positional,
-                                index_first: false,
-                                concat_append: false,
-                                element_share: false,
-                            },
-                            index,
-                        );
-                        self.code.mark_compound_store(self.code.ops.len() - 1);
-                    }
-                }
-                // `compile_hyper_assign_through` took every other left side.
-                _ => {}
+                );
+                self.code.mark_compound_store(self.code.ops.len() - 1);
             }
         } else {
             self.compile_expr(left);

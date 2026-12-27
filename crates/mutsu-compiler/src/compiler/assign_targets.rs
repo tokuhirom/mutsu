@@ -179,7 +179,7 @@ impl Compiler {
         self.compile_expr(right);
         // Only a right side that sets the length can be the longer one.
         // Its cycled steps apply the operator again, so keep the right side.
-        let cycled_right = (dwim_left && !dwim_right && base_op != "=").then(|| {
+        let cycled_right = (dwim_left && !dwim_right).then(|| {
             let name = format!("__mutsu_tmp_hyper_rhs_{}", self.code.constants.len());
             let idx = self.variable_name_constant(&name);
             self.code.emit(OpCode::Dup);

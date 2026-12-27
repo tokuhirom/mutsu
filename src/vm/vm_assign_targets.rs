@@ -143,13 +143,12 @@ impl Interpreter {
                 let right = top;
                 let top = self.stack.pop().unwrap_or(Value::NIL);
                 let targets = self.stack.pop().unwrap_or(Value::NIL);
-                let op = Value::str(op.as_str().to_string());
-                let merged = self.builtin_hyper_assign_merge(&[
-                    targets.deref_container().descalarize().clone(),
-                    top.clone(),
-                    right,
-                    op,
-                ])?;
+                let mut args = vec![targets.deref_container().descalarize().clone(), top.clone()];
+                // `«=«` has no operator to apply again: the last write stays.
+                if op.as_str() != "=" {
+                    args.extend([right, Value::str(op.as_str().to_string())]);
+                }
+                let merged = self.builtin_hyper_assign_merge(&args)?;
                 self.store_through_targets(&targets, &merged, ThroughStore::Hyper)?;
                 let view = self.builtin_hyper_assign_view(&[merged, top])?;
                 if targets.is_container_ref() {
@@ -234,16 +233,12 @@ impl Interpreter {
                         && matches!(whole.view(), ValueView::Array(_, kind) if kind.is_real_array())
                             | matches!(whole.view(), ValueView::Hash(_))
                     {
-                        let answer =
-                            self.call_method_with_values(whole.clone(), "clone", vec![])?;
-                        // The clone of a hash holds the entries' containers;
-                        // its own contents stored again are values.
-                        if matches!(whole.view(), ValueView::Hash(_)) {
-                            answer.replace_container_contents(whole);
-                        }
-                        cell.store(answer.item());
+                        cell.store(whole.aggregate_value_copy().item());
                     }
                     return Ok(());
+                }
+                if self.hyper_container_elements(whole).is_some() {
+                    return self.store_through_targets(whole, items, store);
                 }
                 // The items of a Range or a Seq are values.
                 if store != ThroughStore::Meta
@@ -289,7 +284,7 @@ impl Interpreter {
             }
             ValueView::Array(_, kind) => {
                 let cells = if kind.is_real_array() {
-                    holds_shared_elements(target)
+                    (holds_shared_elements(target) || has_nil(result))
                         .then(|| Self::array_element_cells(target))
                         .flatten()
                 } else {
@@ -361,6 +356,15 @@ impl Interpreter {
                 }
                 return Ok(());
             }
+            // An object of a class that is an Array or a Hash keeps itself; its
+            // elements are assigned.
+            ValueView::Instance { .. } => {
+                if let Some(elements) = self.hyper_container_elements(target)
+                    && let Some(results) = self.hyper_container_elements(result)
+                {
+                    return self.store_through_targets(&elements, &results, store);
+                }
+            }
             ValueView::Pair(_, held) | ValueView::ValuePair(_, held) => {
                 if let ValueView::Pair(_, item) | ValueView::ValuePair(_, item) = result.view() {
                     return self.store_through_targets(held, item, store);
@@ -391,6 +395,12 @@ fn holds_shared_elements(target: &Value) -> bool {
                 | ValueView::Proxy { .. }
         )
     })
+}
+
+/// Whether a result is `Nil`, which resets an element to its default.
+// Cost: O(e), e = elements, stopping at the first such element.
+fn has_nil(result: &Value) -> bool {
+    matches!(result.view(), ValueView::Array(items, _) if items.iter().any(Value::is_nil))
 }
 
 /// Whether some element of the array `value` is an array itself.
