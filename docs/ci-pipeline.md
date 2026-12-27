@@ -2,6 +2,7 @@
 
 How the CI workflow is laid out and why a docs-only PR skips most of it. The rules that depend on
 this — run both full suites before publishing, trust `main`, fix forward — are in `AGENTS.md`.
+What runs when, why, what was tried and what each change did: [ci-strategy.md](ci-strategy.md).
 
 ## Job layout
 

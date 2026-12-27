@@ -1,0 +1,108 @@
+# CI strategy
+
+What CI runs when, why, what was tried, and what each change did. A change to CI starts here: read
+"Not chosen" first, add an entry to the log, and fill in its result once it has run for a day.
+
+- How the jobs are laid out: [ci-pipeline.md](ci-pipeline.md).
+- The decisions in full: [ADR-10738](adr/10738-stress-runs-leave-the-pr-gate.md) (stress runs),
+  [ADR-11581](adr/11581-ci-runner-budget.md) (runner budget),
+  [ADR-19929](adr/19929-wasm-e2e-runs-on-prs-that-touch-its-inputs.md) (`wasm-e2e`),
+  [ADR-23780](adr/23780-builds-share-one-feature-set-and-ci-spends-fewer-runner-minutes.md)
+  (runner minutes, the split of the suites).
+- Tests that fail now and then: [flaky-test-policy.md](flaky-test-policy.md).
+
+## What runs when
+
+| When | What | Why there |
+| --- | --- | --- |
+| Pull request | release build, `t/`, RakuAST ratchets, roast, bundled libraries, unit tests, clippy (four configurations), ledger checks | Each of them finds failures that nothing else finds |
+| Pull request that touches it | Miri (GC and value code), `wasm-e2e` (its inputs), the whole `EVAL` ratchet (the front end) | Slow, and only such a change can break them |
+| Last step of a pull request | the pull request merged into the `main` of that moment must compile (`cargo check`) | Two pull requests that are green alone can break `main` together |
+| `main`, hourly at best | everything on a pull request, plus `debug-tap`, `wasm-e2e` and rustdoc | One run covers every merge since the last one |
+| Nightly | GC and JIT stress, the ecosystem sweeps | Too long for a pull request, and rarely about the change in it |
+| Release | everything, on the tagged commit | Nothing ships that some job has not passed |
+
+A change that touches only documentation skips the builds.
+
+## What the choices rest on
+
+**Runners are scarce, minutes are not.** The repository is public, so minutes are free, but the
+account runs at most 20 jobs at a time. A pull request that builds costs about 50 runner minutes, and
+about 230 were merged a day in the last week of December 2026. On a quiet day a job starts at once; on 2026-12-25
+one in ten waited seven minutes or more.
+
+**The build is the long pole.** On 2026-12-27 the release build took 10 minutes in the median,
+`t/` 4, the `EVAL` ratchet 3, roast 2. Removing tests gains little.
+
+**Failures are mostly in tests the pull request did not touch.** From 12-25 to 12-27 (UTC), 119 runs
+failed in `t/`; in 101 of them every failing file was outside the pull request's diff, and in only
+11 of those was a failing file in the directory of a test the pull request did touch.
+
+**A broken `main` costs more than a red pull request.** In the same three days one test file at a
+time failed on 9 to 14 branches within 30 to 70 minutes, four times over, in 55 of the 215 failed
+runs. Every pull request behind them had been green alone. The fixes of three name code merged just
+before the window (`scope-shapes-our-scalar.t`, `qualified-types-of-a-called-scope.t`,
+`nil-list-methods-with-arguments.t`); the fourth, `stack-depth-release-recursion.t`, has the same
+shape and was not traced. No run on
+`main` saw any of them, because none started in those windows.
+
+**GitHub drops scheduled runs.** `cron: '23 * * * *'` started 11 runs in those three days instead of
+72.
+
+## Not chosen
+
+| Idea | Why not | When |
+| --- | --- | --- |
+| Run only the tests near a change | It would miss most of the failures above | 2026-12-28 |
+| CI on `main` at every push | A run is always in flight in front of the pull requests ([ADR-11581](adr/11581-ci-runner-budget.md)) | 2026-10-03, asked again 2026-12-28 |
+| Rustdoc on pull requests | About 85 s each; a broken link can wait for the release, and `scripts/dev gate` checks it | 2026-12-27 (#24963) |
+| Take `lint-configs` off pull requests | It runs beside longer jobs, so nobody waits less. It is 12% of the runner minutes, and it alone found a wasm-only and a no-JIT failure in three days | 2026-12-28 |
+| Take Miri off pull requests | It already runs only for GC and value code (38% of the runs) | 2026-12-28 |
+| `opt-level = 2` for the CI build | Under half a minute (#23888) | 2026-12-25 |
+| More codegen units without LTO | 640 s for 64 units, 594 s for 16 | 2026-12-27 |
+| `cargo build -j8` on four cores | No faster | 2026-12-27 |
+| Keep rustc's incremental state between runs | After one pull request's change the release build took 634 s, where a full build takes 581 s; the state is 2.9 GB, and GitHub keeps 10 GB of caches in all | 2026-12-28 |
+| GitHub's merge queue | Needs the repository to belong to an organization. It would stop the breakages above | open |
+| Self-hosted or paid runners | Cost and security ([ADR-11581](adr/11581-ci-runner-budget.md)) | 2026-10-03 |
+
+A row is a record, not a ban. When what it rests on has changed, measure again and say so in the log.
+The split below is such a case: it was rejected on 12-25 and adopted on 12-27.
+
+## How to review
+
+```
+scripts/ci-review.py 2026-12-25 2026-12-27   # what ran, what failed, whose tests (days in UTC)
+scripts/ci-load.py --runs 300                # how long jobs waited for a runner
+```
+
+Compare days with a similar number of runs. The hosted runners differ by up to 2x in speed, so use
+the median of a day, not single runs; to compare the size of the work across weeks, divide by the time
+roast takes, which hardly changes. To compare two builds, run both in one job on one runner.
+
+The numbers to watch, with the level that asks for a change:
+
+| Number | 2026-12-27 | Act when |
+| --- | --- | --- |
+| Creation of a run to its last job, green runs that build | median 25.1, p90 31.8 min | the median passes 25 |
+| Longest job, p90 | 28.0 min of a limit of 30 | it passes two thirds of its limit |
+| Wait for a runner, p90 by hour | 0 min | it passes 5 for several hours |
+| Test files that fail on three or more branches in one window | 4 in three days | more than one a week |
+
+## Log
+
+One entry per change, newest first. **Aim**: which number should move, and how far. **Before** and
+**After**: the same number, with the days it was read on. **Verdict**: keep, revert or adjust, and
+why. An entry without an "After" is open; whoever makes the next CI change fills it in first.
+
+### 2026-12-28: the suites run in three jobs (#25044)
+
+- **Aim.** No green pull request is cut off at the 30-minute limit (three were on 12-27), and the
+  longest path gets 4 to 7 minutes shorter. Expected cost: 40 s of runner time a run and a second
+  wait for runners on busy days.
+- **Change.** `test-suites` became `build-release`, then `test-tap`, `test-ast` and `test-roast` side
+  by side ([ADR-23780](adr/23780-builds-share-one-feature-set-and-ci-spends-fewer-runner-minutes.md),
+  amendment).
+- **Before** (12-27 UTC, 204 green runs): creation to last job median 25.1, p90 31.8 minutes;
+  `test-suites` median 20.9, p90 28.0.
+- **After.** Open.
+- **Verdict.** Open.
