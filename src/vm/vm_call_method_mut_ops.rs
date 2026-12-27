@@ -1426,7 +1426,10 @@ impl Interpreter {
                 );
                 match self.call_method_all_with_fallback(&target, method, &args, skip_native) {
                     Ok(vals) => self.stack.push(Value::array(vals)),
-                    Err(e) if crate::vm::vm_call_helpers::is_method_not_found_error(&e) => {
+                    Err(e)
+                        if crate::vm::vm_call_helpers::is_method_not_found_error(&e)
+                            || e.is_invalid_qualifier_for(method) =>
+                    {
                         self.stack.push(Value::array(vec![]))
                     }
                     Err(e) => return Err(e),

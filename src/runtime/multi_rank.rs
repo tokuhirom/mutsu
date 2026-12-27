@@ -2,7 +2,7 @@
 //!
 //! A multi sub and a multi method are both ranked by a [`MultiRank`]: a
 //! lexicographic *tier* order (nominal types, type distance, refinements,
-//! slurpiness, named bind check, optional positionals) refined by rakudo's
+//! slurpiness, named bind check) refined by rakudo's
 //! parameter-wise partial order, which [`RankProfile`] answers. The sub
 //! resolver, the cached dispatch plan, the per-type dispatch program and the
 //! method resolver all compare, scan and prune through this one type, so the
@@ -368,9 +368,7 @@ impl RankProfile {
 /// 3. whether it declares no slurpy positional (rakudo's `is_narrower`
 ///    consults slurpiness only once every shared positional type is tied, and
 ///    a non-slurpy candidate wins there), then whether it needs a named bind
-///    check (an explicit named parameter, or a `where` on a slurpy);
-/// 4. whether it declares an optional positional (one that does not is
-///    narrower).
+///    check (an explicit named parameter, or a `where` on a slurpy).
 ///
 /// [`Self::total_cmp`] then breaks a tier tie by declaration order.
 ///
@@ -393,7 +391,9 @@ pub(crate) struct MultiRank {
     pub(crate) arity: (usize, usize),
     pub(crate) bind_check: bool,
     /// Whether the candidate declares an optional positional
-    /// ([`has_optional_positional`]).
+    /// ([`has_optional_positional`]). It does not order two candidates: among
+    /// the plain matches of the first tier, one that declares none puts the
+    /// others out of the running ([`drop_outranked_in_tier`]).
     pub(crate) optional: bool,
     /// Declaration order: a sub's `decl_order` stamp, a method's index in
     /// its MRO-ordered match list.
@@ -450,7 +450,6 @@ impl MultiRank {
             .then(self.distance.cmp(&other.distance))
             .then(self.refinement_cmp(other))
             .then((other.non_slurpy, other.bind_check).cmp(&(self.non_slurpy, self.bind_check)))
-            .then(self.optional.cmp(&other.optional))
     }
 
     /// The refinement tier of [`Self::rank_cmp`]: the candidate with more
@@ -654,7 +653,8 @@ impl MultiRank {
     /// [`Self::rakudo_narrower`] for a pair in which a candidate cannot bind
     /// the call's arguments (so its argument distances say nothing): compared
     /// by declared types alone, the invocant first, and tied or unrelated
-    /// types leave a candidate without a slurpy positional narrower.
+    /// types leave a candidate without a slurpy positional narrower, then one
+    /// that needs a check by binding.
     // Cost: O(r), r = the cost of one `conforms` call.
     pub(crate) fn declared_narrower(
         &self,
@@ -673,7 +673,9 @@ impl MultiRank {
         if other_wins {
             return false;
         }
-        self_wins || (self.non_slurpy && !other.non_slurpy)
+        self_wins
+            || (self.non_slurpy && !other.non_slurpy)
+            || (self.non_slurpy == other.non_slurpy && self.bind_check && !other.bind_check)
     }
 
     /// Whether `self` and `other` differ in both positional count and
@@ -683,16 +685,13 @@ impl MultiRank {
     /// candidates.
     // Cost: O(1).
     fn arity_mismatch(&self, other: &MultiRank) -> bool {
-        if self.arity.0 == other.arity.0 || self.arity.1 == other.arity.1 {
-            return false;
-        }
-        // Two fixed-arity candidates whose positional ranges nest are ordered
-        // by their parameter types as usual: rakudo answers `multi p($a?, $b?)`
-        // / `multi p(Int $c)` for `p(3)` with the `Int` one, and only a pair
-        // that overlaps without nesting (`[2..3]` / `[3..4]`) is incomparable.
-        let nested = (self.arity.0 <= other.arity.0 && other.arity.1 <= self.arity.1)
-            || (other.arity.0 <= self.arity.0 && self.arity.1 <= other.arity.1);
-        !(nested && self.non_slurpy && other.non_slurpy)
+        self.arity.0 != other.arity.0 && self.arity.1 != other.arity.1
+    }
+
+    /// Whether the call needs no check by binding to take this candidate.
+    // Cost: O(1).
+    fn is_plain(&self) -> bool {
+        !self.bind_check && self.refinement[0] == 0
     }
 
     /// Rakudo's `is_narrower` on the candidates' own ranks, the relation the
@@ -779,6 +778,7 @@ impl MultiRank {
 pub(crate) struct DeclaredKey {
     arity: (usize, usize),
     non_slurpy: bool,
+    bind_check: bool,
     invocant: Option<Symbol>,
     declared: [Option<Symbol>; PROFILE_LEN],
     /// Bit `i`: the low ("unrefined") score bit of a declared slot `i`.
@@ -798,6 +798,7 @@ impl MultiRank {
         DeclaredKey {
             arity: self.arity,
             non_slurpy: self.non_slurpy,
+            bind_check: self.bind_check,
             invocant: self.invocant,
             declared: self.profile.declared,
             unrefined,
@@ -921,6 +922,24 @@ pub(crate) fn assign_tiers_with<T>(
     }
 }
 
+/// Of the matches of the first tier that need no check by binding, keep those
+/// declared `is default` alone; without one, drop those with an optional
+/// positional when another takes a fixed number of positionals (#24908).
+// Cost: O(m), m = matches.
+fn drop_outranked_in_tier<T>(mut matches: Vec<(MultiRank, T)>) -> Vec<(MultiRank, T)> {
+    let Some(tier) = matches.iter().map(|(k, _)| k.tier).min() else {
+        return matches;
+    };
+    let plain = |k: &MultiRank| k.tiered && k.tier == tier && k.is_plain();
+    let any = |is: fn(&MultiRank) -> bool| matches.iter().any(|(k, _)| plain(k) && is(k));
+    if any(|k| k.is_default) {
+        matches.retain(|(k, _)| !plain(k) || k.is_default);
+    } else if any(|k| !k.optional && k.non_slurpy) {
+        matches.retain(|(k, _)| !plain(k) || !k.optional);
+    }
+    matches
+}
+
 /// Drop the matches another match is narrower than and, when what is left is
 /// split by incomparable candidates, keep only the first declared of them. A
 /// pure tie (every survivor tier-equal) is returned whole, in the input
@@ -935,6 +954,7 @@ pub(crate) fn prune_to_maximal<T>(
     matches: Vec<(MultiRank, T)>,
     conforms: &dyn Fn(Symbol, Symbol) -> bool,
 ) -> (Vec<(MultiRank, T)>, bool) {
+    let matches = drop_outranked_in_tier(matches);
     if matches.len() < 2 {
         return (matches, false);
     }
@@ -1046,8 +1066,8 @@ fn declared_split_ambiguous(
 ///
 /// It ranks BELOW positional type narrowness and type distance — rakudo
 /// picks `multi q(Int $a)` over `multi q(Cool $a, :$x)` for `q(1)` — and
-/// ABOVE the optional-positional count, so `multi r($a?, :$x)` beats
-/// `multi r($a)` for `r(1)`.
+/// comes before optional positionals are looked at, so `multi r($a?, :$x)`
+/// beats `multi r($a)` for `r(1)`.
 // Cost: O(p), p = parameters.
 pub(crate) fn declares_named(params: &[&ParamDef]) -> bool {
     params
@@ -1101,23 +1121,14 @@ pub(crate) fn positional_arity(params: &[&ParamDef]) -> (usize, usize) {
     (positional.count(), required)
 }
 
-/// Whether the candidate declares an *optional* positional parameter — an
-/// optional or defaulted positional the caller may omit, which makes the
-/// candidate accept more calls and therefore LESS specific. Raku ranks a
-/// candidate without one as narrower (`multi f(Int:D)` beats
-/// `multi f(Int $z?)` for `f(42)`; `multi m(Int $x)` beats
-/// `multi m(Int $x, Int $y?)` for `m(1)`). It is a boolean step, not a count:
-/// between two candidates that both declare optionals, how many they declare
-/// is irrelevant, and rakudo reports `multi m($x?)` / `multi m($x?, $y?)` for
-/// `m()` (and `m(1)`) as ambiguous (#12852). Used as a tiebreaker AFTER type
-/// distance (a narrower type still wins even when it is the optional one —
-/// `f(Int $y?)` beats `f(Cool $x)` for `f(42)`), and as the last step before
-/// declaration order. Once both candidates declare named parameters,
-/// however, an omitted optional positional does not make one candidate
-/// narrower: `multi f($x = 1, :$a)` and `multi f(:$b)` tie and declaration
-/// order decides; the named-parameter step already decides a mixed pair.
+/// Whether the candidate declares an *optional* positional parameter: an
+/// optional or defaulted positional the caller may leave out. Rakudo's sort
+/// does not look at it, but of the candidates of one tier that take the call
+/// the ones without any go first: `multi f(Int $a)` takes `f(1)` from
+/// `multi f(Int $a, $b?)`, whichever is declared first. How many a candidate
+/// declares makes no difference.
 ///
-/// A slurpy does not count (the non-slurpy tier ranks it first), and neither
+/// A slurpy does not count (the non-slurpy step ranks it first), and neither
 /// does anything in a candidate that needs a named bind check (an explicit
 /// named parameter, or a `where` on a slurpy): rakudo ties `multi j($a?, $c?,
 /// *%h where .elems == 0)` with `multi j($b?, :$x)` for `j(1)`, and the first

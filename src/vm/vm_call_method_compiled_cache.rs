@@ -1499,6 +1499,7 @@ impl Interpreter {
                 || pd.double_slurpy
                 || pd.named
                 || pd.where_constraint.is_some()
+                || pd.literal_value.is_some()
                 || pd.sub_signature.is_some()
                 || pd.outer_sub_signature.is_some()
                 || pd.code_signature.is_some()
