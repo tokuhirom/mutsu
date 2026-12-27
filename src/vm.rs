@@ -478,6 +478,7 @@ mod vm_hyper_iterable_instance;
 mod vm_hyper_method_ops;
 mod vm_hyper_modified_call;
 mod vm_hyper_numeric;
+mod vm_hyper_object_lane;
 pub(crate) mod vm_hyper_ops;
 mod vm_hyper_own_class;
 pub(crate) mod vm_hyper_quanthash;
