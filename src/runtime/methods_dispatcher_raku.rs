@@ -156,6 +156,12 @@ impl Interpreter {
     // Cost: O(f + p), as `dispatcher_signature`.
     pub(super) fn dispatcher_raku(&mut self, package: &str, name: &str) -> Option<String> {
         let sig = self.dispatcher_signature(package, name)?;
+        Some(Self::proto_raku(name, &sig))
+    }
+
+    /// The `.raku` of the dispatcher `name` with the signature `sig`.
+    // Cost: O(k), k = length of the name and the signature's text.
+    pub(super) fn proto_raku(name: &str, sig: &Value) -> String {
         let gist = match sig.view() {
             ValueView::Instance { attributes, .. } => attributes
                 .as_map()
@@ -166,7 +172,7 @@ impl Interpreter {
         };
         let bare = crate::qualified::unqualified_part(Symbol::intern(name));
         let (declarator, _) = super::methods_code_render::declarator_and_class(bare);
-        Some(format!("proto {declarator} {} {gist} {{*}}", bare.as_str()))
+        format!("proto {declarator} {} {gist} {{*}}", bare.as_str())
     }
 }
 

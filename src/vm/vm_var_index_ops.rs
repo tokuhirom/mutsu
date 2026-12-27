@@ -3990,6 +3990,13 @@ impl Interpreter {
                         .collect(),
                 )
             }
+            // `$capture{*}`: one value per key; a positional one is no key of
+            // the named part, so it answers `Nil`.
+            (ValueView::Capture { positional, named }, ValueView::Whatever) if !is_positional => {
+                let mut values = vec![Value::NIL; positional.len()];
+                values.extend(named.values().cloned());
+                Value::array(values)
+            }
             (ValueView::Capture { positional, .. }, ValueView::Int(i)) => {
                 if i < 0 {
                     Value::NIL

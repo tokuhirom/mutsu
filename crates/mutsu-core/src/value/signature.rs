@@ -208,11 +208,29 @@ pub trait SubsetBases {
     fn resolve_parameterized_type(&mut self, constraint: &str) -> Option<Value>;
 }
 
+/// The value a constant return (`--> 5`, `--> "x"`, `--> True`) is spelled as;
+/// `None` for a type.
+// Cost: O(n), n = the spelling's length.
+pub(crate) fn return_literal_value(spelling: &str) -> Option<Value> {
+    match spelling {
+        "True" => return Some(Value::TRUE),
+        "False" => return Some(Value::FALSE),
+        "pi" => return Some(Value::num(std::f64::consts::PI)),
+        _ => {}
+    }
+    crate::parser::numeric_literal_value(spelling)
+        .map(Value::from)
+        .or_else(|| crate::rakuast::string_literal_value(spelling).map(Value::str))
+}
+
 /// The type object a type spelling in a signature denotes: an evaluated
 /// `C[T]` (see [`SubsetBases::parameterized_type`]), an imported type term
 /// ([`SubsetBases::type_term`]), else the name itself.
 // Cost: O(1) expected.
 fn signature_type_value(name: &str, interp: Option<&dyn SubsetBases>) -> Value {
+    if let Some(value) = return_literal_value(name) {
+        return value;
+    }
     interp
         .and_then(|i| {
             i.parameterized_type(name)
@@ -896,11 +914,7 @@ fn qualified_literal_as_shown(p: &ParamDef) -> Option<ParamDef> {
     Some(shown)
 }
 
-/// Whether `p` is a capture parameter (`|c`, `|`).
-// Cost: O(1).
-pub fn is_capture_param(p: &ParamDef) -> bool {
-    p.slurpy && !p.onearg && (p.name == "_capture" || p.sigilless)
-}
+pub use crate::ast::method_params::is_capture_param;
 
 /// Convert a ParamDef (from the parser) to a SigParam (for runtime).
 pub fn param_def_to_sig_param(p: &ParamDef, home: SigHome) -> SigParam {
@@ -1619,13 +1633,16 @@ fn build_parameter_attrs(p: &SigParam, interp: Option<&dyn SubsetBases>) -> Valu
     };
     attrs.insert("sub_signature".to_string(), sub_signature_val);
     // `.signature_constraint` (an undocumented MOP method `static::CLI` reads,
-    // maintainer-approved in #15614) answers the undefined `Signature` type
-    // object for every parameter shape measured under rakudo: untyped, typed,
-    // `where`, destructuring and `|c where :(...)` alike.
-    attrs.insert(
-        "signature_constraint".to_string(),
-        Value::Package(crate::sym!("Signature")),
-    );
+    // maintainer-approved in #15614) is the signature behind the colon of
+    // `&c:(Int --> Str)`, and the `Signature` type object for every other
+    // parameter: untyped, typed, `where`, destructuring, `|c where :(...)`.
+    let signature_constraint = match &p.code_signature {
+        Some(constraint) if p.sub_signature.is_none() => {
+            make_signature_value((**constraint).clone(), interp)
+        }
+        _ => Value::Package(crate::sym!("Signature")),
+    };
+    attrs.insert("signature_constraint".to_string(), signature_constraint);
     attrs
 }
 

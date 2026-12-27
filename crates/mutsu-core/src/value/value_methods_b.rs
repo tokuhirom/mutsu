@@ -166,6 +166,36 @@ impl Value {
         copy.map(Value::own_element_containers)
     }
 
+    /// A new array or hash of the same type that holds the values of this one,
+    /// and none of its elements' containers. Any other value is itself.
+    // Cost: O(e), e = elements.
+    pub fn aggregate_value_copy(&self) -> Value {
+        match self.view() {
+            ValueView::Array(items, kind) => {
+                let mut data = items.as_ref().clone();
+                if items.items().iter().any(Value::is_container_ref) {
+                    *data.items_mut() = items
+                        .items()
+                        .iter()
+                        .map(|item| match item.is_container_ref() {
+                            true => item.deref_container().itemize_for_element_store(),
+                            false => item.clone(),
+                        })
+                        .collect();
+                }
+                Value::array_with_kind(crate::gc::Gc::new(data), kind)
+            }
+            ValueView::Hash(entries) => {
+                let mut data = entries.as_ref().clone();
+                for value in data.map.values_mut().filter(|v| v.is_container_ref()) {
+                    *value = value.deref_container().itemize_for_hash_element();
+                }
+                Value::hash_with_data(crate::gc::Gc::new(data))
+            }
+            _ => self.clone(),
+        }
+    }
+
     /// Replace the *contents* of an `Array`/`Hash` container in place with
     /// those of `src`, keeping this container's identity.
     ///

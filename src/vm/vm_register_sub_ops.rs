@@ -989,6 +989,13 @@ impl Interpreter {
                     }
                 }
             }
+            if *scope != crate::ast::SubScope::Our {
+                for slot in 0..=signature_alternates.len() {
+                    if let Some(compiled) = plan_compiled(slot) {
+                        self.inherit_type_sub_captures(code, &resolved_name, compiled.get());
+                    }
+                }
+            }
             // ADR-0024: a mainline named sub whose body reads a free variable
             // resolves it LEXICALLY (against the binding visible at the sub's
             // declaration site) instead of dynamically (against whatever the

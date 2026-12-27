@@ -411,12 +411,18 @@ impl Compiler {
                     continue;
                 }
                 match kind {
-                    PhaserKind::Enter => enter_ph.push(Self::loop_phaser_body(body, *bare)),
+                    PhaserKind::Enter => {
+                        let body = self.mark_phaser_state(body, *bare, false);
+                        enter_ph.push(Self::loop_phaser_body(&body, *bare))
+                    }
                     PhaserKind::Leave | PhaserKind::Keep | PhaserKind::Undo => {
                         exit_ph.push((kind.clone(), Self::loop_phaser_body(body, *bare)))
                     }
                     PhaserKind::First => first_ph.push(Self::loop_phaser_body(body, *bare)),
-                    PhaserKind::Next => next_ph.push(Self::loop_phaser_body(body, *bare)),
+                    PhaserKind::Next => {
+                        let body = self.mark_phaser_state(body, *bare, true);
+                        next_ph.push(Self::loop_phaser_body(&body, *bare))
+                    }
                     PhaserKind::Last => last_ph.push(Self::loop_phaser_body(body, *bare)),
                     PhaserKind::Pre => pre_ph.push(stmt.clone()),
                     PhaserKind::Post => post_ph.push(stmt.clone()),

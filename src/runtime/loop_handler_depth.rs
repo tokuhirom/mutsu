@@ -37,10 +37,25 @@
 //! an exception first, silently breaking that loop. `git grep -l
 //! 'is_next()\|is_last()\|is_redo()'` is the checklist.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 thread_local! {
     static LOOP_HANDLER_DEPTH: Cell<usize> = const { Cell::new(0) };
+    /// The labels of the running loops that have one, innermost last. `None`
+    /// stands for a loop that does not know its label: it takes every signal.
+    static LOOP_LABELS: RefCell<Vec<Option<String>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// True while a running loop has `label`, or may have it.
+// Cost: O(l), l = running loops with a label.
+fn labeled_loop_in_scope(label: &str) -> bool {
+    LOOP_LABELS.with(|labels| {
+        labels
+            .borrow()
+            .iter()
+            .rev()
+            .any(|known| known.as_deref().is_none_or(|known| known == label))
+    })
 }
 
 /// True while some construct on the dynamic chain would handle a loop-control
@@ -59,27 +74,58 @@ pub(crate) fn loop_handler_depth() -> usize {
 }
 
 /// Raises the loop-control handler depth until dropped.
-pub(crate) struct LoopHandlerGuard;
+pub(crate) struct LoopHandlerGuard {
+    /// Whether the guard put an entry on `LOOP_LABELS`.
+    has_label: bool,
+}
 
 impl LoopHandlerGuard {
     pub(crate) fn new() -> Self {
         LOOP_HANDLER_DEPTH.with(|d| d.set(d.get() + 1));
-        Self
+        Self { has_label: false }
+    }
+
+    /// The guard of a loop with this label, if it has one.
+    // Cost: O(n), n = length of the label.
+    pub(crate) fn labeled(label: &Option<String>) -> Self {
+        let mut guard = Self::new();
+        if label.is_some() {
+            guard.push_label(label.clone());
+        }
+        guard
+    }
+
+    /// The guard of a loop whose label is not at hand.
+    // Cost: O(1).
+    pub(crate) fn any_label() -> Self {
+        let mut guard = Self::new();
+        guard.push_label(None);
+        guard
+    }
+
+    // Cost: O(1) amortized.
+    fn push_label(&mut self, label: Option<String>) {
+        LOOP_LABELS.with(|labels| labels.borrow_mut().push(label));
+        self.has_label = true;
     }
 }
 
 impl Drop for LoopHandlerGuard {
     fn drop(&mut self) {
         LOOP_HANDLER_DEPTH.with(|d| d.set(d.get().saturating_sub(1)));
+        if self.has_label {
+            LOOP_LABELS.with(|labels| labels.borrow_mut().pop());
+        }
     }
 }
 
 /// The error a `last` / `next` / `redo` raises: the control signal carrying
 /// `label` (`None` for the innermost loop) when a loop construct is on the
-/// dynamic chain, the catchable `X::ControlFlow` otherwise. Shared by the
+/// dynamic chain (for a label: a loop with that label), the catchable
+/// `X::ControlFlow` otherwise. Shared by the
 /// `Last`/`Next`/`Redo` opcodes, the `next(Label)` routine form and the
 /// `Label.next` method, so every spelling of a loop-control raise agrees.
-// Cost: O(1).
+// Cost: O(1); with a label O(l), l = running loops with a label.
 pub(crate) fn loop_control_signal(
     control: crate::value::Control,
     label: Option<String>,
@@ -90,13 +136,20 @@ pub(crate) fn loop_control_signal(
         Control::Next => "next",
         _ => "redo",
     };
-    if !loop_handler_in_scope() {
+    let handled = match label.as_deref() {
+        Some(label) => labeled_loop_in_scope(label),
+        None => loop_handler_in_scope(),
+    };
+    if !handled {
         let illegal = if label.is_some() {
             format!("labeled {word}")
         } else {
             word.to_string()
         };
-        return RuntimeError::control_flow_illegal(control, &illegal, "loop construct");
+        let mut err = RuntimeError::control_flow_illegal(control, &illegal, "loop construct");
+        // The loops it passes are not the one it names.
+        err.label = label;
+        return err;
     }
     let mut sig = match control {
         Control::Last => RuntimeError::last_signal(),

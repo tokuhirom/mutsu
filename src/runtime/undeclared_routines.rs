@@ -34,6 +34,7 @@ pub(crate) mod operators;
 mod package_scope;
 mod resolve;
 pub(crate) use begin_order::EarlyUse;
+pub(crate) use operators::{bases as operator_bases, takes_any_arguments};
 use names::{COMPILER_SPECIAL_CALL_NAMES, NATIVE_TYPE_NAMES};
 pub(crate) use names::bare_name;
 pub(crate) use names::CORE_TERM_CONSTANTS;
@@ -576,7 +577,7 @@ fn premature_term_use(
 /// as parsed.
 // Cost: O(n + u), n = size of the unit's AST, u = the early uses.
 pub(crate) fn check_begin_time_order(stmts: &[Stmt]) -> Result<(), RuntimeError> {
-    early_begin_time_use(stmts, |_| false).map_or(Ok(()), |early| Err(early.error()))
+    early_begin_time_use(stmts, |_| false).map_or(Ok(()), |early| Err(early.error(None)))
 }
 
 /// The first early use whose name neither the core, an import nor `known`
@@ -699,7 +700,7 @@ impl Interpreter {
         if let Some(found) = premature_term_use(stmts, |name, _| term_known(name)) {
             return Err(found.into_error());
         }
-        early_begin_time_use(stmts, caller_has).map_or(Ok(()), |early| Err(early.error()))
+        early_begin_time_use(stmts, caller_has).map_or(Ok(()), |early| Err(early.error(None)))
     }
 
     /// Reject a mainline call to a routine that is declared nowhere in the

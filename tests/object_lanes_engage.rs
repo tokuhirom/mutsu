@@ -298,3 +298,17 @@ for ^400 { die unless $m.m('xab') eq 'AB' }
     assert!(entries >= 180, "only {entries} of 400 calls ran compiled");
     assert!(stops <= 5, "{stops} runs left it early");
 }
+
+/// A finished loop that wrote through the elements of an array must not keep
+/// later loops over it out of the loop kernels (`vm_element_cell.rs`).
+#[test]
+#[cfg(feature = "jit")]
+fn elements_nothing_shares_leave_their_containers() {
+    let code = "my @a = 3, 1, 2; for @a { $_++ }; my $k = 0; \
+                for ^30000 { $k = @a[0] + @a[2] }; die unless $k == 7";
+    let stats = stats(code);
+    let kernel = stats.lines().find(|line| line.contains(" loop-kernel:"));
+    let kernel = kernel.expect("the loop kernels' counters");
+    assert!(count(kernel, "entries") >= 1, "{kernel}");
+    assert_eq!(count(kernel, "bails"), 0, "{kernel}");
+}

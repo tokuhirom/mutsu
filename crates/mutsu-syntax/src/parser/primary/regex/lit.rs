@@ -34,7 +34,7 @@ use super::rakuast_adverbs::rakuast_regex_adverbs;
 use super::scan::{scan_to_delim, scan_to_delim_replacement};
 use super::stray_closer::RegexHome;
 use super::subst_source::{dynamic_match_expr, subst_expr};
-use super::trans::{TransHead, parse_trans_adverbs, process_trans_escapes, refuse_hyphen_range};
+use super::trans::{TransHead, check_ranges, parse_trans_adverbs, process_trans_escapes};
 use super::unterminated;
 
 /// Parse the optional message argument of a stub listop (`...`, `!!!`, `???`).
@@ -843,8 +843,8 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
             };
             let to = &r[..rend];
             let rest = &r[rend + close_ch.len_utf8()..];
-            refuse_hyphen_range(from, from_source)?;
-            refuse_hyphen_range(to, r)?;
+            check_ranges(from, from_source)?;
+            check_ranges(to, r)?;
             return Ok((
                 rest,
                 Expr::Transliterate {
