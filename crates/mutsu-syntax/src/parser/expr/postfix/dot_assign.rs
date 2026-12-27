@@ -173,11 +173,11 @@ pub fn parse_dot_assign<'a>(input: &'a str, expr: Expr) -> PResult<'a, Expr> {
     {
         // Colon-arg syntax: .=method: arg (no space before colon).
         parse_colon_arg_list(&r[1..])?
-    } else if r.starts_with(':') && !r.starts_with("::") {
+    } else if r.starts_with(':') && !r.starts_with("::") && !r.starts_with(":(") {
         // Fake-infix adverb form (space before ':'): .=method :key<val>
         let mut args = Vec::new();
         let mut r_inner = r;
-        while r_inner.starts_with(':') && !r_inner.starts_with("::") {
+        while r_inner.starts_with(':') && !r_inner.starts_with("::") && !r_inner.starts_with(":(") {
             if let Ok((r2, arg)) = colonpair_expr(r_inner) {
                 args.push(arg);
                 let (r3, _) = ws(r2)?;
@@ -279,7 +279,7 @@ pub fn parse_hyper_dot_assign<'a>(input: &'a str, expr: Expr) -> PResult<'a, Exp
         let (after, _) = ws(after)?;
         let (after, _) = parse_char(after, ')')?;
         (after, args)
-    } else if r.starts_with(':') && !r.starts_with("::") {
+    } else if r.starts_with(':') && !r.starts_with("::") && !r.starts_with(":(") {
         parse_colon_arg_list(&r[1..])?
     } else {
         (r, Vec::new())
