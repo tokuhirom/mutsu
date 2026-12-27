@@ -41,7 +41,7 @@ pub(super) mod iterator_kind;
 mod opaque;
 
 use crate::symbol::Symbol;
-use instances::{instance_shapes, type_shapes};
+use instances::{instance_shape_of, type_shape_of};
 
 /// The shape of a plain receiver, or of the type object of such a type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -816,22 +816,22 @@ impl DispatchShape {
     }
 
     /// The shape of the type object named `name` (`Package("Int")`).
-    // Cost: O(1), one hash lookup.
+    // Cost: O(1), one memo load.
     #[inline]
     pub fn from_type_symbol(name: Symbol) -> Option<DispatchShape> {
-        type_shapes().get(&name).copied()
+        type_shape_of(name)
     }
 
     /// The shape of an `Instance` of the built-in class `class`, for the
     /// shapes whose values are instances.
-    // Cost: O(1), one hash lookup (plus a fixed-length prefix compare on a
+    // Cost: O(1), one memo load (plus a fixed-length prefix compare on a
     // miss).
     #[inline]
     pub fn from_instance_class(class: Symbol) -> Option<DispatchShape> {
         if instances::is_known_shapeless(class) {
             return None;
         }
-        let shape = instance_shapes().get(&class).copied().or_else(|| {
+        let shape = instance_shape_of(class).or_else(|| {
             // An `Attribute` reblessed by `$attr does R` keeps answering the
             // meta-object's own methods; the mixin type's role methods win
             // over them through the user-override check every row entry makes.

@@ -144,6 +144,9 @@ struct Table {
     sites: BTreeMap<usize, Site>,
     /// Where the conditions of subsets start (`subset S of T where <HERE>`).
     conditions: BTreeSet<usize>,
+    /// Where a variable with a `where` clause is declared, behind the clause,
+    /// by where its declaration starts.
+    constrained: BTreeMap<usize, usize>,
 }
 
 thread_local! {
@@ -172,6 +175,7 @@ pub(in crate::parser) fn begin_unit(source: &str) -> UnitGuard {
         pending_leading: Vec::new(),
         sites: BTreeMap::new(),
         conditions: BTreeSet::new(),
+        constrained: BTreeMap::new(),
     });
     TABLES.with(|t| t.borrow_mut().push(table));
     LAST_UNIT_DOCS.with(|d| d.borrow_mut().clear());
@@ -353,6 +357,15 @@ fn attach_claiming(
 pub(in crate::parser) fn note_subset_condition(input: &str) {
     if let Some(at) = source_offset(input) {
         with_table(|t| t.conditions.insert(at));
+    }
+}
+
+/// The variable whose declaration starts at `start` has a `where` clause, and
+/// is declared behind it, at `after`: ahead of its initializer.
+// Cost: O(log v), v = such variables noted so far.
+pub(in crate::parser) fn note_constrained_variable(start: &str, after: &str) {
+    if let (Some(start), Some(after)) = (source_offset(start), source_offset(after)) {
+        with_table(|t| t.constrained.insert(start, after));
     }
 }
 

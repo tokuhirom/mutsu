@@ -173,8 +173,16 @@ fn render_param(p: &SigParam, home: SigHome, interp: Option<&dyn SubsetBases>) -
         }
     }
     if let Some(shown) = &shown {
+        // A type in front of a bare `+` (`Int +$`), the only typed one.
+        let bare_plus = p.onearg && !p.sigilless && out == "+";
+        if bare_plus {
+            out.clear();
+        }
         out.push_str(shown);
         out.push(' ');
+        if bare_plus {
+            out.push('+');
+        }
     }
     // The `^` of a placeholder (`{ $^a }`) is declaration syntax, not a part
     // of the name.

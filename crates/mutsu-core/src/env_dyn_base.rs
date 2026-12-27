@@ -142,11 +142,13 @@ impl DynBase {
 
     /// The keys of [`Self::keys`] that [`may_be_user_name`] accepts: the only
     /// ones a walk for user names has to read. The base tier holds built-in
-    /// dynamics and constants, so this is usually empty.
-    // Cost: O(1) after the first call, which is O(n + l + C).
+    /// dynamics and constants, so this is usually empty. An enum constant is a
+    /// type or variant name, which the filter never accepts, so those are not
+    /// asked (that would intern every one of them).
+    // Cost: O(1) after the first call, which is O(n + l).
     pub fn user_name_keys(&self) -> &[Symbol] {
         self.user_names.get_or_init(|| {
-            self.keys()
+            self.stored_keys()
                 .filter(|key| key.with_str(may_be_user_name))
                 .copied()
                 .collect()
@@ -228,6 +230,14 @@ impl DynBase {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// [`DynBase::user_name_keys`] skips the enum constants on this ground.
+    #[test]
+    fn no_enum_constant_may_be_a_user_name() {
+        for key in crate::builtin_enum_consts::keys() {
+            assert!(!key.with_str(may_be_user_name), "{key}");
+        }
+    }
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     static BUILDS: AtomicUsize = AtomicUsize::new(0);
