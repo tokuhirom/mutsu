@@ -360,10 +360,12 @@ impl Compiler {
 
     /// Whether a lexical `&name` (a `my &name`, a `&name` parameter) is
     /// visible here, in this scope or an enclosing one.
-    // Cost: O(|name|).
+    // Cost: as `amp_binding_state`.
     pub(super) fn names_lexical_code_var(&self, name: &str) -> bool {
-        let amp = format!("&{name}");
-        self.local_map.contains_key(amp.as_str()) || self.code.outer_code_var_names.contains(&amp)
+        // Not `local_map`, which keeps the names of the blocks that ended
+        // (`{ my &foo = { 1 } }; enum E <foo>; foo`).
+        self.amp_binding_in_active_scope(name)
+            || self.code.outer_code_var_names.contains(&format!("&{name}"))
     }
 
     /// The storage key of the target of a `name = …` statement whose source

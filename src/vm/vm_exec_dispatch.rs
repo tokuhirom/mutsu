@@ -2497,6 +2497,19 @@ impl Interpreter {
                     *ip += 1;
                     return Ok(());
                 }
+                // A statement of a class body rebinds a variable of the body that
+                // no routine shares yet (`my $x; $x := 5`): the name is as
+                // writable as what it is bound to now, as after a `my $x := 5`.
+                if is_rebind
+                    && bind_source.is_none()
+                    && name.starts_with(|c: char| c.is_alphabetic() || c == '_')
+                    && name != "_"
+                {
+                    match Self::rebound_value_kind(&val) {
+                        Some(kind) => self.lexicals.mark_readonly_sym_with(name_sym, kind),
+                        None => self.lexicals.unmark_readonly_sym(name_sym),
+                    }
+                }
                 // A bare package alias has its own canonical cell. Resolve it
                 // before a generic env-cell store can reach the caller's
                 // unrelated same-named lexical.
