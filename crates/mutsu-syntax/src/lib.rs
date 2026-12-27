@@ -80,6 +80,7 @@ pub mod native_stack;
 pub mod native_types;
 #[doc(hidden)]
 pub mod numeral;
+mod numeral_plain;
 pub mod numeral_text;
 #[doc(hidden)]
 pub mod op_names;

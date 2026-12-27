@@ -99,6 +99,66 @@ impl Interpreter {
         self.enum_as_role(rhs)
     }
 
+    /// `CALL-ME` and `Range` of an enum's type object or member `target`:
+    /// calling either looks the argument up, and an enum of integers has the
+    /// range of `Int`. `None` for anything else, and where the enum composes a
+    /// role with the method.
+    // Cost: O(1) probes, plus the lookup of the argument.
+    pub(crate) fn enum_type_call_or_range(
+        &mut self,
+        target: &Value,
+        method: &str,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        let (type_name, is_member) = match target.view() {
+            ValueView::Enum { enum_type, .. } => (enum_type, true),
+            ValueView::Package(name) if self.is_enum_type_object(target) => (name, false),
+            _ => return None,
+        };
+        if self
+            .types
+            .registry()
+            .user_method_overloads(type_name.as_str(), method)
+            .is_some()
+        {
+            return None;
+        }
+        if method == "CALL-ME" {
+            return Some(if args.is_empty() {
+                Err(RuntimeError::new(
+                    "Too few positionals passed; expected 2 arguments but got 1",
+                ))
+            } else {
+                self.vm_call_on_value(Value::package(type_name), args.to_vec(), None)
+            });
+        }
+        if !args.is_empty()
+            || !self
+                .enum_base_type_mro(type_name.as_str())
+                .is_some_and(|mro| mro.contains(&"Int"))
+        {
+            return None;
+        }
+        Some(if is_member {
+            Err(RuntimeError::parameter_invalid_concreteness(
+                "Int",
+                &crate::value::user_facing_type_name(type_name.as_str()),
+                "Range",
+                "self",
+                false,
+                true,
+            ))
+        } else {
+            let end = Value::num(f64::INFINITY);
+            Ok(Value::generic_range(
+                Value::num(f64::NEG_INFINITY),
+                end,
+                true,
+                true,
+            ))
+        })
+    }
+
     fn is_enum_type_object(&self, value: &Value) -> bool {
         matches!(value.view(), ValueView::Package(name)
             if self.types.registry().enum_types.contains_key(name.as_str()))

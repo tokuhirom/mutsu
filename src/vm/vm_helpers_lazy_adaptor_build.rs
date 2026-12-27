@@ -38,15 +38,27 @@ impl Interpreter {
         }
         // An itemized operand (`@b.item X ...`, `$(1, 2) X ...`) is one element
         // of its column, as on the finite path (`cross_operand_list`), not its
-        // items.
+        // items. So is an object, or anything else that is no list (#24801).
         let operands: Vec<PullOperand> = columns
             .iter()
             .map(|c| {
                 if super::vm_helpers_lazy_adaptor::is_item_seq(c)
                     || c.is_quanthash()
                     || matches!(c.view(), ValueView::Array(_, kind) if kind.is_itemized())
+                    || matches!(
+                        c.view(),
+                        ValueView::Instance { .. }
+                            | ValueView::Mixin(..)
+                            | ValueView::Pair(..)
+                            | ValueView::ValuePair(..)
+                            | ValueView::Rat(..)
+                            | ValueView::FatRat(..)
+                            | ValueView::Complex(..)
+                    )
                 {
                     PullOperand::Segments(vec![c.clone()])
+                } else if matches!(c.view(), ValueView::Hash(..)) {
+                    PullOperand::Segments(crate::runtime::value_to_list(c))
                 } else {
                     pull_operand_of(c)
                 }

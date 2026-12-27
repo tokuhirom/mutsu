@@ -454,9 +454,20 @@ impl Interpreter {
             .unwrap_or(class_name);
         // `Callable` is composed by `Code` alone: `Sub` and the rest of the
         // family reach it through their MRO (`Sub.^roles(:local)` is empty).
+        // Rakudo's classes the catalog has no row, or no roles, for.
+        match base {
+            "Supply" => return vec!["Awaitable".to_string()],
+            "IO::Path" | "IO::Special" => return vec!["IO".to_string()],
+            "ThreadPoolScheduler" | "CurrentThreadScheduler" => {
+                return vec!["Scheduler".to_string()];
+            }
+            "Uni" => return vec!["Stringy".to_string(), "Positional[uint32]".to_string()],
+            _ => {}
+        }
         if !matches!(
             base,
-            "Promise" | "Channel" | "Date" | "DateTime" | "IO::Path::Parts" | "Code"
+            "Duration" | "Instant" | "SetHash" | "BagHash" | "MixHash" | "Stash"
+                | "Promise" | "Channel" | "Date" | "DateTime" | "IO::Path::Parts" | "Code"
         ) {
             return Vec::new();
         }
