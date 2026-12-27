@@ -116,6 +116,26 @@ pub fn op_str_to_token_kind(op: &str) -> Option<TokenKind> {
     }
 }
 
+/// `left [op] right`: the operator itself, or a call of `infix:<op>` when the
+/// parser has no token for it (`[?^]`).
+// Cost: O(k), k = length of `op`.
+pub fn bracketed_infix(op: String, left: Expr, right: Expr) -> Expr {
+    match op_str_to_token_kind(&op) {
+        Some(token) => Expr::Binary {
+            left: Box::new(left),
+            op: token,
+            right: Box::new(right),
+            form: Default::default(),
+        },
+        None => Expr::InfixFunc {
+            name: op,
+            left: Box::new(left),
+            right: vec![right],
+            modifier: None,
+        },
+    }
+}
+
 /// Find the index of the closing `]` that matches the opening `[` at position 0.
 /// Returns the index of the matching `]`, or None if not found.
 fn find_matching_bracket(input: &str) -> Option<usize> {
@@ -675,7 +695,8 @@ pub fn parse_bracket_infix_op(input: &str) -> Option<BracketInfix> {
 
     // Check if it's a meta-prefixed op
     let first = flattened.as_bytes().first().copied().unwrap_or_default();
-    if first == b'R' || first == b'Z' || first == b'X' || first == b'!' {
+    // `!=` is an operator of its own, not a negated `=`.
+    if matches!(first, b'R' | b'Z' | b'X' | b'!') && flattened != "!=" {
         let meta_ch = &flattened[..1];
         let op = &flattened[1..];
         // Make sure inner op is valid (known op or known meta pattern)

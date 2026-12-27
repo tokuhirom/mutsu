@@ -333,6 +333,32 @@ impl Interpreter {
         if normalized_op == "o" {
             return self.compose_operands(left.clone(), right.clone());
         }
+        // The collations read `$*COLLATION` and the operands' own `Str`.
+        if matches!(normalized_op, "unicmp" | "coll") {
+            let mark = self.stack.len();
+            self.stack.push(left.clone());
+            self.stack.push(right.clone());
+            let result = match normalized_op {
+                "coll" => self.exec_coll_op(),
+                _ => self.exec_unicmp_op(),
+            };
+            let order = result.map(|()| self.stack.pop().unwrap_or(Value::NIL));
+            self.stack.truncate(mark);
+            return order;
+        }
+        // `NaN`, a Complex or an undefined value is refused as by the plain
+        // operator.
+        if left.as_int().is_none() || right.as_int().is_none() {
+            match normalized_op {
+                "%%" => return self.divisible_by_values(left.clone(), right.clone()),
+                "+&" | "+|" | "+^" | "+<" | "+>" | "gcd" | "lcm" | "div" | "mod" => {
+                    let (left, right) =
+                        self.defined_integer_operands(normalized_op, left.clone(), right.clone())?;
+                    return Interpreter::apply_reduction_op(normalized_op, &left, &right);
+                }
+                _ => {}
+            }
+        }
         self.run_lazy_set_operands(normalized_op, left, right)?;
         // Set operators have native reduction implementations, but an imported
         // module may provide a more specific overload (for example, a range

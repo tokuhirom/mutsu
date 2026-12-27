@@ -2920,7 +2920,7 @@ impl Compiler {
     /// `is_scan` controls whether to collect intermediate results (scan/triangle
     /// reduction `[\op]`) or just return the final result (`[op]`).
     fn compile_thunk_reduction(&mut self, op: &str, items: &[Expr], is_scan: bool) {
-        if items.is_empty() {
+        if items.is_empty() && !is_scan {
             // Identity value for empty reduction
             match op {
                 "^^" | "xor" => {
