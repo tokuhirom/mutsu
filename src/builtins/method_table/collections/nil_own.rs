@@ -146,8 +146,6 @@ pub(super) static ROWS: &[MethodRow] = &[
     nil!("iterator", BARE, iterator),
     // `multi method new(Nil: *@ --> Nil) { }`.
     nil!("new", CAPTURE, new),
-    // `Mu`'s type check, ahead of `Nil`'s `FALLBACK`.
-    nil!("ACCEPTS", CAPTURE, accepts),
     // `multi method Set(Nil:) { Set.new(Nil) }` and kin.
     quanthash!("Set"),
     quanthash!("SetHash"),
@@ -268,22 +266,21 @@ fn new(_: &mut Interpreter, target: &Value, _: &[Value], _: Named<'_>) -> Answer
     is_nil(target).then_some(Ok(Value::NIL))
 }
 
-/// `ACCEPTS(\topic)`: whether the topic is a `Nil`, which a `Failure` is too.
+/// `Mu.ACCEPTS(\topic)` of the `Nil` value, which comes before its `FALLBACK`:
+/// whether the topic is a `Nil`, which a `Failure` is too.
 // Cost: O(1), or the smartmatch's for a topic with states of its own.
-fn accepts(interp: &mut Interpreter, target: &Value, args: &[Value], _: Named<'_>) -> Answer {
-    if !is_nil(target) {
-        return None;
-    }
-    Some(match args {
+pub(crate) fn accepts(interp: &mut Interpreter, args: &[Value]) -> Result<Value, RuntimeError> {
+    let nil = Value::NIL;
+    match args {
         [topic] => Ok(Value::truth(super::accepts_open::accepts_by_smartmatch(
-            interp, topic, target,
+            interp, topic, &nil,
         ))),
         _ => Err(
             crate::runtime::methods_signature_errors::builtin_method_no_match(
-                target, "ACCEPTS", args,
+                &nil, "ACCEPTS", args,
             ),
         ),
-    })
+    }
 }
 
 /// `$name.new(Nil)`, for `$name` one of the six QuantHash types.
