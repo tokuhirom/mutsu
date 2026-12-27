@@ -115,8 +115,10 @@ impl Value {
     // recursion kept the whole function out of line).
     #[inline]
     pub fn is_bound_slice(&self) -> bool {
-        if let Some(data) = self.as_array_data() {
-            data.bound_slice
+        if let Some((data, kind)) = self.as_array() {
+            // An item is what a `$` container holds (`my $r = f()`): the slice
+            // was assigned there, not bound.
+            data.bound_slice && !kind.is_itemized()
         } else if self.is_container_ref() {
             self.container_holds_bound_slice()
         } else {
