@@ -172,6 +172,7 @@ impl Interpreter {
             crate::value::ArrayKind::Array
                 | crate::value::ArrayKind::ItemArray
                 | crate::value::ArrayKind::Shaped
+                | crate::value::ArrayKind::ItemShaped
         ) || data.native_storage_node().is_some()
             || data.shape.as_ref().is_some_and(|s| s.len() > 1)
         {
@@ -248,9 +249,14 @@ impl Interpreter {
         }
         let Some(cells) = Self::array_element_cells(target) else {
             return Ok(match (target.view(), method) {
-                (ValueView::Array(data, crate::value::ArrayKind::Shaped), "pairs")
-                    if data.native_storage_node().is_none()
-                        && data.shape.as_ref().is_some_and(|s| s.len() > 1) =>
+                (
+                    ValueView::Array(
+                        data,
+                        crate::value::ArrayKind::Shaped | crate::value::ArrayKind::ItemShaped,
+                    ),
+                    "pairs",
+                ) if data.native_storage_node().is_none()
+                    && data.shape.as_ref().is_some_and(|s| s.len() > 1) =>
                 {
                     self.shaped_multidim_pairs(target)
                 }

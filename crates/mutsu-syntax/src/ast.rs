@@ -1863,7 +1863,12 @@ pub enum Expr {
     /// a block is out of scope where the body is written, which the heredoc
     /// body name checks report (`parser::outer_redecl::heredoc`, #19284); with
     /// none, every enclosing block stays open through the whole heredoc.
-    HeredocInterpolation(String, u32),
+    ///
+    /// The third field is the body as code, read where the heredoc starts:
+    /// what the scope there declares (operators, a pragma, its package) is
+    /// gone by the time the content is read later. `None` for a body that does
+    /// not parse, which is reported where it compiles.
+    HeredocInterpolation(String, u32, Option<Box<Expr>>),
     Var(String),
     CaptureVar(String),
     ArrayVar(String),

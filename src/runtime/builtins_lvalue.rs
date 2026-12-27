@@ -459,7 +459,7 @@ impl Interpreter {
         let value = self.read_before_aggregate_store(result, value)?;
         Ok(match result.view() {
             ValueView::Array(_, kind)
-                if kind.is_real_array() || kind == crate::value::ArrayKind::Shaped =>
+                if kind.is_real_array() || kind.is_shaped() =>
             {
                 let value = match self.assign_from_shaped(Some(result), &value)? {
                     Some(copied) => copied,
