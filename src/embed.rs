@@ -501,6 +501,9 @@ impl Raku {
         let value = value.deref_container();
         match value.view() {
             ValueView::Nil | ValueView::Package(_) => RakuValue::Nil,
+            // An item container (`$[1, 2]`, and what a Hash holds a Bool in)
+            // is what it holds: a host has no containers.
+            ValueView::Scalar(held) => self.value_out(held),
             ValueView::Bool(b) => RakuValue::Bool(b),
             ValueView::Int(n) => RakuValue::Int(n),
             ValueView::BigInt(n) => RakuValue::BigInt(n.to_string()),

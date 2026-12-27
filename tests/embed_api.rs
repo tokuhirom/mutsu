@@ -74,6 +74,59 @@ fn call_converts_values_both_ways() {
     );
 }
 
+/// A value in an item container arrives as the value. A Hash holds a Bool in
+/// one, so `%( a => True )` used to hand the host an `Other` whose text was
+/// `Bool::True`.
+#[test]
+fn an_itemized_value_arrives_as_what_it_holds() {
+    let mut raku = Raku::builder().build();
+    let hash = |pairs: &[(&str, RakuValue)]| {
+        RakuValue::Hash(
+            pairs
+                .iter()
+                .map(|(key, value)| (key.to_string(), value.clone()))
+                .collect(),
+        )
+    };
+    let (yes, no) = (RakuValue::Bool(true), RakuValue::Bool(false));
+    for (code, expected) in [
+        ("%( a => True )", hash(&[("a", yes.clone())])),
+        ("%( a => (1 == 2) )", hash(&[("a", no.clone())])),
+        ("my %h; %h<a> = True; %h", hash(&[("a", yes.clone())])),
+        ("{ a => !True }", hash(&[("a", no.clone())])),
+        ("%( a => True )<a>", yes.clone()),
+        (
+            "%( a => %( b => True ) )",
+            hash(&[("a", hash(&[("b", yes.clone())]))]),
+        ),
+        (
+            "%( a => [True, False] )",
+            hash(&[("a", RakuValue::List(vec![yes.clone(), no.clone()]))]),
+        ),
+        (
+            "$[1, 2]",
+            RakuValue::List(vec![RakuValue::Int(1), RakuValue::Int(2)]),
+        ),
+        (
+            "[$[1, True], $%( a => 2 )]",
+            RakuValue::List(vec![
+                RakuValue::List(vec![RakuValue::Int(1), yes.clone()]),
+                hash(&[("a", RakuValue::Int(2))]),
+            ]),
+        ),
+        ("my $x = True; $x", yes.clone()),
+        ("$(True)", yes.clone()),
+    ] {
+        assert_eq!(raku.eval(code).unwrap(), expected, "{code}");
+    }
+    raku.run("sub flags() { %( on => True, off => False, n => 1 ) }")
+        .unwrap();
+    assert_eq!(
+        raku.call("flags", &[]).unwrap(),
+        hash(&[("on", yes), ("off", no), ("n", RakuValue::Int(1))])
+    );
+}
+
 #[test]
 fn other_values_carry_their_type_and_raku() {
     let mut raku = Raku::builder().build();
