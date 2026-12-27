@@ -5667,6 +5667,7 @@ impl Interpreter {
     // Cost: O(1) for an untyped container; else one type check.
     fn untyped_descent_refusal(
         &mut self,
+        place: StorePlace,
         container: &Value,
         var_name: &str,
         key: &str,
@@ -5674,8 +5675,10 @@ impl Interpreter {
         next_positional: bool,
     ) -> Option<RuntimeError> {
         let ty = Self::container_element_type(container)?;
-        let existing =
-            crate::vm::vm_var_assign_bind_path::subscript_peek_step(container, key, positional);
+        let existing = {
+            let _structure = self.chained_root_guard(place, var_name);
+            crate::vm::vm_var_assign_bind_path::subscript_peek_step(container, key, positional)
+        };
         if existing.is_some_and(|v| !crate::value::is_container_hole(&v))
             || Self::fresh_typed_element(&ty, next_positional).is_some()
         {
@@ -6641,6 +6644,9 @@ impl Interpreter {
         // Binding through a newly vivified intermediate receives a value;
         // binding through an existing slot can preserve its source Scalar.
         let mut binding_creates_path = false;
+        // Every step below that reads or writes an element holds the root's
+        // stripe, and a step that leaves it goes on from an owned handle
+        // (`own_step`): another thread may move the slot (#25077).
 
         // Walk through indices[0..depth-1], autovivifying intermediate containers
         // What a QuantHash at the last level stored, when it took the store.
@@ -6724,6 +6730,7 @@ impl Interpreter {
                 let next_positional = positional_flags[level + 1];
                 let container = unsafe { (*current).clone() };
                 if let Some(err) = self.untyped_descent_refusal(
+                    place,
                     &container,
                     &var_name,
                     key,
@@ -6733,9 +6740,18 @@ impl Interpreter {
                     return Err(err);
                 }
                 unsafe {
+                    let before = current;
+                    let mut hold = |owned: Value| -> *mut Value {
+                        object_step_containers.push(Box::new(owned));
+                        match object_step_containers.last_mut() {
+                            Some(owned) => &mut **owned,
+                            None => before,
+                        }
+                    };
                     let cur = &mut *current;
                     if let Some(next) =
                         cur.with_array_mut(|arr_arc, _| -> Result<*mut Value, RuntimeError> {
+                            let _structure = self.chained_root_guard(place, &var_name);
                             if let Ok(i) = key.parse::<usize>() {
                                 let arr = crate::value::gc_data_mut(arr_arc);
                                 Self::autoviv_resize_tracking(arr, i, Self::missing_slot_fill(arr, &native_fill))?;
@@ -6799,7 +6815,14 @@ arr.store_element(
                                 // The descent's next level is this slot itself
                                 // (a write through it may replace the slot).
                                 arr.elem_slot_raw(i)
-                                    .map(|slot| slot as *mut Value)
+                                    .map(|slot| {
+                                        own_step(
+                                            slot,
+                                            next_positional,
+                                            &mut binding_creates_path,
+                                            &mut hold,
+                                        )
+                                    })
                                     .ok_or_else(|| {
                                         RuntimeError::new("index past the autovivified end")
                                     })
@@ -6810,6 +6833,7 @@ arr.store_element(
                     {
                         current = next?;
                     } else if let Some(next) = cur.with_hash_mut(|hash_arc| {
+                        let _structure = self.chained_root_guard(place, &var_name);
                         let hash = crate::value::gc_data_mut(hash_arc);
                         if !hash.contains_key(key.as_str()) {
                             binding_creates_path = true;
@@ -6824,7 +6848,12 @@ hash.insert(
                                 Self::fresh_element_container(element_type.as_deref(), next_positional),
                             );
                         }
-                        hash.get_mut(key.as_str()).unwrap() as *mut Value
+                        own_step(
+                            hash.get_mut(key.as_str()).unwrap(),
+                            next_positional,
+                            &mut binding_creates_path,
+                            &mut hold,
+                        )
                     }) {
                         current = next;
                     } else {
@@ -7027,6 +7056,7 @@ hash.insert(
                     // of a `List`/`ItemList`'s bare elements is safe here too.
                     if let Some(r) =
                         cur.with_array_mut(|arr_arc, kind| -> Result<(), RuntimeError> {
+                            let _structure = self.chained_root_guard(place, &var_name);
                             if let Ok(i) = key.parse::<usize>() {
                                 if bind_cell.is_none()
                                     && matches!(
@@ -7075,6 +7105,7 @@ hash.insert(
                         })?;
                     } else if cur
                         .with_hash_mut(|hash_arc| {
+                            let _structure = self.chained_root_guard(place, &var_name);
                             let hash = crate::value::gc_data_mut(hash_arc);
                             super::vm_object_hash_path::record_key_object(
                                 hash,
@@ -8687,6 +8718,43 @@ pub(crate) unsafe fn place_mut_from_root<'a>(
     // SAFETY: `root` is valid for `'a` and unaliased (this function's
     // contract), and it holds the chain that keeps `cell` alive.
     unsafe { crate::value::PlaceMut::new(root, cell) }
+}
+
+/// The place a deep chained store goes on from after the step onto `slot`,
+/// called while the step holds the root's stripe. Once a second mutator
+/// thread exists that is a handle of the walk's own on the container in the
+/// slot, which `hold` keeps: another thread's store may move the slot as soon as
+/// the stripe is free, and a handle names the same container. An element
+/// without a value gets its container here, for the same reason. Any other
+/// value is the slot itself: the next step refuses it or replaces it.
+// Cost: O(1).
+fn own_step(
+    slot: &mut Value,
+    next_positional: bool,
+    creates_path: &mut bool,
+    hold: impl FnOnce(Value) -> *mut Value,
+) -> *mut Value {
+    if !crate::value::container_lock::multi_mutator_threads_live() {
+        return slot;
+    }
+    if slot.is_nil() || slot.is_any_type_object() {
+        *creates_path = true;
+        *slot = if next_positional {
+            Value::real_array(Vec::new())
+        } else {
+            Value::hash(ValueMap::default())
+        };
+    }
+    if !matches!(
+        slot.view(),
+        ValueView::Array(..)
+            | ValueView::Hash(..)
+            | ValueView::ContainerRef(..)
+            | ValueView::Instance { .. }
+    ) {
+        return slot;
+    }
+    hold(slot.clone())
 }
 
 /// One level of a raw-pointer walk (`exec_index_assign_deep_nested_op_body`):
