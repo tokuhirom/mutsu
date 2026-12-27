@@ -57,11 +57,24 @@ fn unshared_element_cell(element: &Value) -> Option<crate::gc::Gc<crate::value::
     lean_element_cell(element)
 }
 
+/// Whether the lane serves an array node: an ordinary `Array` with no native
+/// backing, element type, composed role, `is default` or shape.
+// Cost: O(1).
+#[inline(always)]
+pub(super) fn array_node_served(items: &crate::value::ArrayData) -> bool {
+    !(items.has_native_backing()
+        || items.has_type_meta()
+        || items.composition.is_composed()
+        || items.default.is_some()
+        || items.shape.is_some())
+}
+
 /// Whether a loop kernel may read or store the present hash `entry`: a bare
 /// value, or a cell only this entry holds. The kernel keeps scalars in
 /// registers, and a scalar bound to the element (`my $x := %h<a>`) shares its
 /// cell.
 // Cost: O(1), one cell lock for a cell.
+#[cfg(feature = "jit")]
 #[inline]
 pub(super) fn kernel_takes_hash_entry(entry: &Value) -> bool {
     if entry.is_container_ref() {
@@ -121,9 +134,7 @@ fn settle_items(items: &crate::gc::Gc<crate::value::ArrayData>) {
         )
         .then_some(value)
     };
-    if !super::vm_kernel_elem_node::array_node_served(items)
-        || items.first().and_then(bare).is_none()
-    {
+    if !array_node_served(items) || items.first().and_then(bare).is_none() {
         return;
     }
     // SAFETY: audited aliased in-place container write (see
