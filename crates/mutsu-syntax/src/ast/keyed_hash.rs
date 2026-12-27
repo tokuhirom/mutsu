@@ -36,6 +36,23 @@ pub fn from_is_trait(trait_name: &str) -> Option<String> {
     }
 }
 
+/// A parameterized type's name and its last list of arguments:
+/// `SetHash[Int][Str]` is `SetHash[Int]` with `Str`.
+// Cost: O(n), n = length of the name.
+pub fn split_last_arguments(type_name: &str) -> Option<(&str, &str)> {
+    let inner = type_name.strip_suffix(']')?;
+    let mut depth = 0usize;
+    for (at, c) in inner.char_indices().rev() {
+        match c {
+            ']' => depth += 1,
+            '[' if depth == 0 => return Some((&inner[..at], &inner[at + 1..])),
+            '[' => depth -= 1,
+            _ => {}
+        }
+    }
+    None
+}
+
 /// A parameterized type's name as `.^name` spells it, with nothing after the
 /// commas between its arguments: `Hash[Num, Str]` is `Hash[Num,Str]`.
 // Cost: O(n), n = length of the name; no allocation without a space.

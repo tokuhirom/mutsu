@@ -1,6 +1,5 @@
 //! Variable trait application (`my $x is Foo` / container parameterization).
 use super::*;
-use crate::value::ValueMap;
 
 impl Interpreter {
     /// The declared value an `is <Type>` trait is about to coerce, read
@@ -154,8 +153,9 @@ impl Interpreter {
         // `my %h is Hash[Int, Str]`: the declaration already has the type.
         if !has_arg
             && name.starts_with('%')
-            && crate::ast::keyed_hash::from_is_trait(&trait_name).is_some()
+            && let Some(of_trait) = crate::ast::keyed_hash::from_is_trait(&trait_name)
         {
+            self.name_retyped_container(code, (name, slot), &trait_name, &of_trait);
             return Ok(());
         }
         // `is TraitName` names its target class/role as WRITTEN in the source
@@ -168,6 +168,30 @@ impl Interpreter {
         // trait name (`default`, `rw`, ...) or a non-lexical class: `env` has
         // no Package binding for those under this literal name.
         let trait_name = self.lexical_env_remap_name(&trait_name);
+        // What the declaration's own type makes of the container's class.
+        let mut declared = if name.starts_with(['%', '@']) && !trait_name.contains('[') {
+            self.declared_type_arguments(code, (name, slot))
+        } else {
+            None
+        };
+        // `my Int %h is R` of a parameterised role is `R[Int]`.
+        let trait_name = match &declared {
+            Some(of)
+                if self.types.registry().roles.contains_key(&trait_name)
+                    && !self.types.registry().classes.contains_key(&trait_name)
+                    && self
+                        .types
+                        .registry()
+                        .role_type_params
+                        .get(&trait_name)
+                        .is_some_and(|params| !params.is_empty()) =>
+            {
+                let applied = format!("{trait_name}[{of}]");
+                declared = None;
+                applied
+            }
+            _ => trait_name,
+        };
         // `my %h is R["append"]`: the trait names a parameterised role as source
         // text. Evaluate it to the role application and use its pun class, the
         // same class `R["append"].new` builds.
@@ -676,130 +700,10 @@ impl Interpreter {
                 };
                 // Type check for parameterized QuantHash (e.g. Mix[Int], Set[Str])
                 // and store typed original_keys so .keys returns typed values
-                if let Some(bracket_pos) = trait_name.find('[') {
-                    let constraint = &trait_name[bracket_pos + 1..trait_name.len() - 1];
-                    if constraint.starts_with(char::is_uppercase)
-                        && constraint != "Any"
-                        && constraint != "Mu"
-                    {
-                        // The store is `.WHICH`-keyed with the element objects
-                        // recorded in `original_keys` (decode via `typed_key`).
-                        // Each element must satisfy the parameter type; a
-                        // coercion parameter (`Int()`) coerces the element and
-                        // re-keys it under the coerced object's `.WHICH`.
-                        let coercion = crate::type_smiley::split_coercion(constraint);
-                        let is_coercion = coercion.is_some();
-                        let target_type = coercion.map_or_else(
-                            || constraint.to_string(),
-                            |(target, _)| target.to_string(),
-                        );
-                        let entries: Vec<(String, Value)> = match instance.view() {
-                            ValueView::Mix(m, _) => m
-                                .weights
-                                .keys()
-                                .map(|k| (k.clone(), m.typed_key(k)))
-                                .collect(),
-                            ValueView::Bag(b, _) => b
-                                .counts
-                                .keys()
-                                .map(|k| (k.clone(), b.typed_key(k)))
-                                .collect(),
-                            ValueView::Set(s, _) => s
-                                .elements
-                                .iter()
-                                .map(|k| (k.clone(), s.typed_key(k)))
-                                .collect(),
-                            _ => vec![],
-                        };
-                        // old store key -> (new store key, final element)
-                        let mut rekeyed: std::collections::HashMap<String, (String, Value)> =
-                            std::collections::HashMap::new();
-                        for (key, elem) in &entries {
-                            let final_elem = if self.type_matches_value(&target_type, elem) {
-                                elem.clone()
-                            } else if is_coercion {
-                                let coerced = loan_env!(
-                                    self,
-                                    try_coerce_value_for_constraint(constraint, elem.clone())
-                                )?;
-                                if !self.type_matches_value(&target_type, &coerced) {
-                                    return Err(self.type_check_binding_failure(&target_type, elem));
-                                }
-                                coerced
-                            } else {
-                                return Err(self.type_check_binding_failure(&target_type, elem));
-                            };
-                            let (new_key, final_elem) =
-                                crate::runtime::utils::quanthash_elem_entry(&final_elem);
-                            rekeyed.insert(key.clone(), (new_key, final_elem));
-                        }
-                        let needs_rekey = rekeyed.iter().any(|(old, (new, _))| old != new);
-                        if needs_rekey {
-                            let mut originals = ValueMap::default();
-                            instance = match instance.view() {
-                                ValueView::Mix(data, mutable) => {
-                                    let mut weights = std::collections::HashMap::new();
-                                    for (k, w) in data.weights.iter() {
-                                        let (nk, el) = &rekeyed[k];
-                                        crate::runtime::utils::record_quanthash_original(
-                                            &mut originals,
-                                            nk,
-                                            el,
-                                        );
-                                        {
-                                            let e = weights
-                                                .entry(nk.clone())
-                                                .or_insert(crate::value::MixWeight::Int(0));
-                                            *e = crate::builtins::mix_weight::add(
-                                                e.clone(),
-                                                w.clone(),
-                                            );
-                                        }
-                                    }
-                                    let new_data = crate::value::MixData::with_original_keys(
-                                        weights, originals,
-                                    );
-                                    Value::mix_parts(crate::gc::Gc::new(new_data), mutable)
-                                }
-                                ValueView::Bag(data, mutable) => {
-                                    let mut counts = std::collections::HashMap::new();
-                                    for (k, c) in data.counts.iter() {
-                                        let (nk, el) = &rekeyed[k];
-                                        crate::runtime::utils::record_quanthash_original(
-                                            &mut originals,
-                                            nk,
-                                            el,
-                                        );
-                                        *counts
-                                            .entry(nk.clone())
-                                            .or_insert_with(|| num_bigint::BigInt::from(0)) +=
-                                            c.clone();
-                                    }
-                                    let new_data = crate::value::BagData::with_original_keys(
-                                        counts, originals,
-                                    );
-                                    Value::bag_parts(crate::gc::Gc::new(new_data), mutable)
-                                }
-                                ValueView::Set(data, mutable) => {
-                                    let mut elements = std::collections::HashSet::new();
-                                    for k in data.elements.iter() {
-                                        let (nk, el) = &rekeyed[k];
-                                        crate::runtime::utils::record_quanthash_original(
-                                            &mut originals,
-                                            nk,
-                                            el,
-                                        );
-                                        elements.insert(nk.clone());
-                                    }
-                                    let new_data = crate::value::SetData::with_original_keys(
-                                        elements, originals,
-                                    );
-                                    Value::set_parts(crate::gc::Gc::new(new_data), mutable)
-                                }
-                                _ => instance,
-                            };
-                        }
-                    }
+                if let Some((_, constraint)) =
+                    crate::ast::keyed_hash::split_last_arguments(&trait_name)
+                {
+                    instance = self.typed_quanthash_elements(instance, constraint)?;
                 }
                 // Embed container type metadata so assignment operations
                 // know to coerce back to BagHash/SetHash/etc.
@@ -859,6 +763,9 @@ impl Interpreter {
                 if has_arg {
                     self.stack.pop(); // discard unused trait argument
                 }
+                if self.name_retyped_container(code, (name, slot), &trait_name, &et) {
+                    return Ok(());
+                }
                 let name_str = name.to_string();
                 let info = crate::runtime::Interpreter::parse_container_constraint(&name_str, &et);
                 self.vm_set_var_type_constraint(&name_str, Some(et));
@@ -908,6 +815,12 @@ impl Interpreter {
         // `my %h is M[Int]` of a `class M is Hash` ties to a class like any other.
         self.types
             .register_written_parameterized_subclass(&trait_name);
+
+        if declared.is_some() && self.class_takes_no_type(&trait_name) {
+            return Err(RuntimeError::new(
+                "Cannot find method 'parameterize' on object of type Perl6::Metamodel::ClassHOW",
+            ));
+        }
 
         // `my @a is CustomClass` names the class/role of the positional
         // container. Raku ties an `@` variable to ANY class named by `is` —
@@ -983,7 +896,7 @@ impl Interpreter {
             }
             if is_array_subclass {
                 let type_obj = self
-                    .typed_tie_class(&trait_name, &name_str)
+                    .typed_tie_class(&trait_name, declared.as_deref())
                     .unwrap_or(type_obj);
                 let instance =
                     self.try_compiled_method_or_interpret(type_obj, "new", init_values)?;
@@ -1040,7 +953,7 @@ impl Interpreter {
                 .iter()
                 .any(|class| *class == crate::sym!("Hash"));
             let type_obj = if is_hash_subclass {
-                self.typed_tie_class(&trait_name, &name_str)
+                self.typed_tie_class(&trait_name, declared.as_deref())
                     .unwrap_or(type_obj)
             } else {
                 type_obj
@@ -1408,13 +1321,93 @@ impl Interpreter {
             || msg.contains("Unknown function: trait_mod:<is>")
     }
 
+    /// `my Str @a is Array[Int]` and `my %h{Int} is Hash[Int]`: the type of the
+    /// declaration parameterizes the trait's class again, and it is the one
+    /// that counts for elements and keys. Name the container
+    /// `Array[Int][Str]` and answer whether the declaration has such a type.
+    // Cost: O(n), n = length of the type names.
+    fn name_retyped_container(
+        &mut self,
+        code: &CompiledCode,
+        (name, slot): (&str, Option<u32>),
+        trait_name: &str,
+        of_trait: &str,
+    ) -> bool {
+        let Some(of) = self.declared_type_arguments(code, (name, slot)) else {
+            return false;
+        };
+        if of == Self::type_arguments(of_trait) {
+            return false;
+        }
+        let slot = slot.filter(|_| crate::compiler::shadow_slots_active());
+        let Some(container) = self.read_var_trait_target(code, slot, name) else {
+            return true;
+        };
+        let Some(mut info) = self.types.container_type_metadata(&container) else {
+            return true;
+        };
+        info.declared_type = Some(format!("{trait_name}[{of}]"));
+        let tagged = self.tag_container_metadata(container, info);
+        if !self.write_var_trait_target(code, slot, name, tagged.clone()) {
+            self.set_env_with_main_alias(name, tagged);
+        }
+        true
+    }
+
+    /// The type of an `@` or `%` variable as type arguments: `Any{Int}` of
+    /// `my %h{Int}` is `Any,Int`.
+    // Cost: O(n), n = length of the type.
+    fn type_arguments(of: &str) -> std::borrow::Cow<'_, str> {
+        match crate::ast::keyed_hash::split(of) {
+            Some((value, key)) => format!("{value},{key}").into(),
+            None => of.into(),
+        }
+    }
+
+    /// The type the declaration of an `@` or `%` variable gives its container,
+    /// as type arguments: `Str` for `my Str @a`, `Any,Int` for `my %h{Int}`.
+    /// `None` for one without a type. The key type is a fact of the hash the
+    /// declaration made.
+    // Cost: O(d + n), d = env tiers walked, n = length of the type names.
+    fn declared_type_arguments(
+        &mut self,
+        code: &CompiledCode,
+        (name, slot): (&str, Option<u32>),
+    ) -> Option<String> {
+        let of = self.var_type_constraint(name)?;
+        let slot = slot.filter(|_| crate::compiler::shadow_slots_active());
+        let key = self
+            .read_var_trait_target(code, slot, name)
+            .and_then(|container| self.types.container_type_metadata(&container))
+            .and_then(|info| info.key_type);
+        Some(match key {
+            Some(key) => format!("{of},{key}"),
+            None => of,
+        })
+    }
+
+    /// Whether `class` cannot take the type of `my Int %h is Foo`: only an
+    /// `Array`, a `Hash`, a `QuantHash`, and a class with a `^parameterize` of
+    /// its own can.
+    // Cost: O(m), m = length of the class's MRO.
+    pub(crate) fn class_takes_no_type(&mut self, class: &str) -> bool {
+        self.types.registry().classes.contains_key(class)
+            && !self.types.class_mro(class).iter().any(|ancestor| {
+                let head = ancestor.as_str();
+                matches!(head.split('[').next().unwrap_or(head), "Array" | "Hash")
+            })
+            && self.quanthash_base_kind(class).is_none()
+            && !self.has_user_method(class, "^parameterize")
+    }
+
     /// The class a typed `my Str @a is Foo` ties to: `Foo[Str]`, as rakudo's
     /// `is` trait on a typed container parameterizes the class. A class with
     /// its own `^parameterize` builds `Foo[Str]` itself. `None` for a variable
-    /// without an element type.
+    /// without an element type. `arguments` is the declaration's type
+    /// ([`Self::declared_type_arguments`]).
     // Cost: O(1) lookups, plus one `^parameterize` call per spelling.
-    fn typed_tie_class(&mut self, class: &str, var_name: &str) -> Option<Value> {
-        let of = self.var_type_constraint(var_name)?;
+    fn typed_tie_class(&mut self, class: &str, arguments: Option<&str>) -> Option<Value> {
+        let of = arguments?;
         if of == "Mu" || of == "Any" || of.contains('[') || class.ends_with(']') {
             return None;
         }
