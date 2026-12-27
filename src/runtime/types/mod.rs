@@ -380,7 +380,8 @@ impl Interpreter {
         // A type object names its type, not a gist ("Cannot modify an
         // immutable 'Mu' type object").
         if let ValueView::Package(name) = value.view() {
-            return RuntimeError::assignment_ro_type_object(name.as_str());
+            let written = crate::runtime::lexical_package_keys::written_package_name(name.as_str());
+            return RuntimeError::assignment_ro_type_object(&written);
         }
         match self.call_method_with_values(value.clone(), "gist", Vec::new()) {
             Ok(gist) => {

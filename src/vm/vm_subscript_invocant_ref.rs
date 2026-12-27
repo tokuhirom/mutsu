@@ -76,6 +76,14 @@ pub(super) fn selects_a_slice(index: &Value) -> bool {
     )
 }
 
+/// The number of elements of `items`, which `array` holds, while no other
+/// thread restructures it (ADR-0068).
+// Cost: O(1).
+fn length_under_lock(array: &Value, items: &crate::value::ArrayData) -> usize {
+    let _structure = crate::value::container_lock::ContainerStructGuard::acquire_for(None, array);
+    items.len()
+}
+
 impl Interpreter {
     /// `Index` in receiver position. Produces the element's container when the
     /// program could have a raw-invocant callee, and is `Index` otherwise.
@@ -597,6 +605,10 @@ impl Interpreter {
             // silent success — worse than the silent no-op it is today. A
             // `Lazy` array has a location for each element it holds already;
             // the others are the caller's to reify (`take_slice_cells`).
+            // Another thread may be restructuring the array (ADR-0068). The
+            // guard ends before the index can run code of its own.
+            let structure =
+                crate::value::container_lock::ContainerStructGuard::acquire_for(None, target);
             let len = match target.view() {
                 ValueView::Array(
                     items,
@@ -629,6 +641,7 @@ impl Interpreter {
                 }
                 _ => return None,
             };
+            drop(structure);
             // `@a[*-1].mut` addresses one element like any other subscript, so
             // the `*` is resolved here the same way the read path resolves it.
             let index = self
@@ -787,8 +800,11 @@ impl Interpreter {
         let [.., target, index] = self.stack.as_slice() else {
             return Ok(());
         };
-        let len = match target.deref_container().view() {
-            ValueView::Array(items, _) if items.lazy_tail.is_none() => items.len(),
+        let target = target.deref_container();
+        let len = match target.view() {
+            ValueView::Array(items, _) if items.lazy_tail.is_none() => {
+                length_under_lock(&target, &items)
+            }
             _ => return Ok(()),
         };
         let index = index.clone();
@@ -849,7 +865,7 @@ impl Interpreter {
                         if items.lazy_tail.is_some() {
                             return None;
                         }
-                        endless_range_in_reach(&key, items.len())?
+                        endless_range_in_reach(&key, length_under_lock(target, &items))?
                             .map(Value::int)
                             .collect()
                     } else {
@@ -931,7 +947,7 @@ impl Interpreter {
             // An array with a lazy tail does not know its end yet: the
             // ordinary read answers a lazy slice.
             ValueView::Array(items, _) if is_positional && items.lazy_tail.is_none() => {
-                endless_range_in_reach(&index, items.len())
+                endless_range_in_reach(&index, length_under_lock(&target, &items))
             }
             _ => None,
         };

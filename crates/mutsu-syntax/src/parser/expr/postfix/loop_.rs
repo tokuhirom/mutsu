@@ -922,8 +922,6 @@ fn illegal_decimal_point_sorrow() -> PError {
 // Cost: O(1).
 fn illegal_decimal_point_error(rest: &str) -> PError {
     const MSG: &str = "Decimal point must be followed by digit";
-    const PANIC_WHAT: &str = "postfix call";
-    let panic_message = format!("Malformed {PANIC_WHAT}");
     let sorrow = crate::ast::compile_error::CompileError::make_exception(
         "X::Syntax::Number::IllegalDecimal",
         &[(
@@ -931,20 +929,25 @@ fn illegal_decimal_point_error(rest: &str) -> PError {
             crate::ast::compile_error::ErrAttr::str(MSG.to_string()),
         )],
     );
-    let panic = crate::ast::compile_error::CompileError::make_exception(
-        "X::Syntax::Malformed",
-        &[
-            (
-                "message",
-                crate::ast::compile_error::ErrAttr::str(panic_message.clone()),
-            ),
-            (
-                "what",
-                crate::ast::compile_error::ErrAttr::str(PANIC_WHAT.to_string()),
-            ),
-        ],
-    );
-    let group_message = format!("{MSG}\n{panic_message}");
+    // `1. + 2` is taken for the concatenation of Perl.
+    let panic = if rest.starts_with(char::is_whitespace) {
+        crate::ast::compile_error::CompileError::obsolete(". to concatenate strings", "~")
+    } else {
+        crate::ast::compile_error::CompileError::make_exception(
+            "X::Syntax::Malformed",
+            &[
+                (
+                    "message",
+                    crate::ast::compile_error::ErrAttr::str("Malformed postfix call".to_string()),
+                ),
+                (
+                    "what",
+                    crate::ast::compile_error::ErrAttr::str("postfix call".to_string()),
+                ),
+            ],
+        )
+    };
+    let group_message = format!("{MSG}\n{}", panic.message());
     PError::comp_group_with_panic(
         sorrow.ahead_of_end(rest.len()),
         false,
@@ -1285,7 +1288,7 @@ fn postfix_expr_loop_from<'a>(
                     && ident_start(after_ws))
                     || after_dot_raw.strip_prefix(':').is_some_and(ident_start);
                 if recovers_as_postfix {
-                    return Err(illegal_decimal_point_sorrow());
+                    return Err(illegal_decimal_point_sorrow().or_at(after_dot_raw));
                 }
                 // `.:<op>` / `.:«op»` / `.:[…]` are the reified-operator postfix
                 // spellings (`42.:<->` is -42, roast/S02-literals/numeric.t) and

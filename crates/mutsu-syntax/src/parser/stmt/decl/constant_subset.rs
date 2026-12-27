@@ -703,7 +703,9 @@ fn constant_value_at_parse(
     // `use`s: what the declined run noted goes.
     let seen = take_unit_effects_seen();
     restore_unit_effects_seen(seen);
-    match crate::parser::stmt::simple::run_unit_begin_value(&[Stmt::Expr(expr.clone())], true) {
+    let run =
+        || crate::parser::stmt::simple::run_unit_begin_value(&[Stmt::Expr(expr.clone())], true);
+    match crate::parser::stmt::simple::at_line_of(input, run) {
         UnitBeginValue::Ran(value) => Ok(value),
         UnitBeginValue::Failed(message) => Err(PError::fatal_at(message, input)),
         UnitBeginValue::Kept => {

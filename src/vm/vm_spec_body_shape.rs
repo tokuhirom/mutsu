@@ -137,6 +137,9 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         SOp::MakeHash(n) => (2 * usize::from(n), 1),
         SOp::FromEnd { .. } => (1, 1),
         SOp::HashDecl(_) => (1, 0),
+        SOp::ListElem | SOp::CallSpread(_) => (2, 1),
+        SOp::SpanSlip { .. } => (1, 1),
+        SOp::BeginValue(_) => (0, 1),
     }
 }
 

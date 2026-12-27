@@ -681,6 +681,25 @@ impl Compiler {
             self.compile_expr(iterable.peel_parens());
             self.emit_wrap_var_ref(&name);
             self.code.emit(OpCode::ForElementSource(None));
+        } else if (has_raw
+            || has_rw && !has_copy
+            || param.is_none()
+                && params.is_empty()
+                && !super::for_topic_alias::topic_alias_unobservable(body))
+            && Self::itemized_operand(iterable.peel_parens()).is_some()
+        {
+            // `for $(5) -> \x { x = 6 }`.
+            let item = iterable.peel_parens();
+            if let Some(source) =
+                Self::itemized_container_source(item).filter(|s| self.is_element_loop_source(s))
+            {
+                self.compile_element_reference(source);
+                self.code.emit(OpCode::ItemizeContainer);
+            } else {
+                self.compile_expr(item);
+                self.emit_item_container();
+            }
+            self.code.emit(OpCode::ForElementSource(None));
         } else if (param.is_none() && params.is_empty() || (has_rw || has_raw) && !has_copy)
             && Self::is_choice_topic(iterable)
         {
@@ -965,6 +984,12 @@ impl Compiler {
         // The loop parameter rebinds the name's slot, so a call argument
         // naming it is no longer the routine's readonly parameter (#13782).
         for name in param.iter().chain(params.iter()) {
+            // Nor is the slot a readonly term's alone (`my \x = 1` in an
+            // earlier block): a sigilless parameter may name a container.
+            if name.starts_with('\\') {
+                let slot = self.local_map.get(name.as_str()).copied();
+                self.note_other_term_binding(slot);
+            }
             self.readonly_scalar_params.remove(name.as_str());
         }
         // A readonly single `-> $p` parameter has no container of its own: a
