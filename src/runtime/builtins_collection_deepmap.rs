@@ -538,8 +538,8 @@ impl Interpreter {
                     let slot = ElementSlot::of_item(&live, i);
                     match self.duckmap_element(block, &item, child_itemize, slot) {
                         Ok(v) => push_duckmapped(&mut result, v),
-                        Err(e) if e.is_next() => continue,
-                        Err(e) if e.is_last() => break,
+                        Err(e) if e.is_own_next() => continue,
+                        Err(e) if e.is_own_last() => break,
                         Err(e) => return Err(e),
                     }
                 }
@@ -554,8 +554,8 @@ impl Interpreter {
                 for item in items.iter() {
                     match self.duckmap_element(block, item, true, ElementSlot::Value) {
                         Ok(v) => push_duckmapped(&mut result, v),
-                        Err(e) if e.is_next() => continue,
-                        Err(e) if e.is_last() => break,
+                        Err(e) if e.is_own_next() => continue,
+                        Err(e) if e.is_own_last() => break,
                         Err(e) => return Err(e),
                     }
                 }
@@ -576,8 +576,8 @@ impl Interpreter {
                             // `:a(Bool::True)`, not the Pair shorthand `:a`).
                             result.insert(k.clone(), mapped_hash_value(&map, mapped));
                         }
-                        Err(e) if e.is_next() => continue,
-                        Err(e) if e.is_last() => break,
+                        Err(e) if e.is_own_next() => continue,
+                        Err(e) if e.is_own_last() => break,
                         Err(e) => return Err(e),
                     }
                 }
@@ -680,20 +680,20 @@ impl Interpreter {
                     if is_leaf {
                         match self.deepmap_leaf_call(block, item, ElementSlot::of_item(&live, idx)) {
                             Ok(v) => push_duckmapped(&mut result, v),
-                            Err(e) if e.is_next() => continue,
+                            Err(e) if e.is_own_next() => continue,
                             // `last` ends this level's iteration (a nested list ends only
                             // itself), keeping what was mapped so far.
-                            Err(e) if e.is_last() => break,
+                            Err(e) if e.is_own_last() => break,
                             Err(e) => return Err(e),
                         }
                         continue;
                     }
                     match self.deepmap_iterate_inner(block, item, child_itemize) {
                         Ok(v) => push_duckmapped(&mut result, v),
-                        Err(e) if e.is_next() => continue,
+                        Err(e) if e.is_own_next() => continue,
                         // `last` ends this level's iteration (a nested list ends only
                         // itself), keeping what was mapped so far.
-                        Err(e) if e.is_last() => break,
+                        Err(e) if e.is_own_last() => break,
                         Err(e) => return Err(e),
                     }
                 }
@@ -734,10 +734,10 @@ impl Interpreter {
                 for item in items.iter() {
                     match self.deepmap_iterate_inner(block, item, true) {
                         Ok(v) => push_duckmapped(&mut result, v),
-                        Err(e) if e.is_next() => continue,
+                        Err(e) if e.is_own_next() => continue,
                         // `last` ends this level's iteration (a nested list ends only
                         // itself), keeping what was mapped so far.
-                        Err(e) if e.is_last() => break,
+                        Err(e) if e.is_own_last() => break,
                         Err(e) => return Err(e),
                     }
                 }
@@ -771,7 +771,7 @@ impl Interpreter {
                                 // A real Hash element store (see `duckmap`'s Hash arm).
                                 result.insert(k.clone(), mapped_hash_value(&map, val));
                             }
-                            Err(e) if e.is_next() => continue,
+                            Err(e) if e.is_own_next() => continue,
                             Err(e) => return Err(e),
                         }
                         continue;
@@ -787,7 +787,7 @@ impl Interpreter {
                             }
                             result.insert(k.clone(), mapped_hash_value(&map, val));
                         }
-                        Err(e) if e.is_next() => continue,
+                        Err(e) if e.is_own_next() => continue,
                         Err(e) => return Err(e),
                     }
                 }
@@ -858,10 +858,10 @@ impl Interpreter {
                     let slot = ElementSlot::of_item(&live, i);
                     match self.call_on_element(block, &item, slot) {
                         Ok(v) => result.push(v),
-                        Err(e) if e.is_next() => continue,
+                        Err(e) if e.is_own_next() => continue,
                         // `last` ends this level's iteration (a nested list ends only
                         // itself), keeping what was mapped so far.
-                        Err(e) if e.is_last() => break,
+                        Err(e) if e.is_own_last() => break,
                         Err(e) => return Err(e),
                     }
                 }
@@ -872,10 +872,10 @@ impl Interpreter {
                 for item in items.iter() {
                     match self.call_sub_value(block.clone(), vec![item.clone()]) {
                         Ok(v) => result.push(v),
-                        Err(e) if e.is_next() => continue,
+                        Err(e) if e.is_own_next() => continue,
                         // `last` ends this level's iteration (a nested list ends only
                         // itself), keeping what was mapped so far.
-                        Err(e) if e.is_last() => break,
+                        Err(e) if e.is_own_last() => break,
                         Err(e) => return Err(e),
                     }
                 }
@@ -892,7 +892,7 @@ impl Interpreter {
                             let mapped = mapped.deref_container();
                             result.insert(k.clone(), mapped_hash_value(&map, mapped));
                         }
-                        Err(e) if e.is_next() => continue,
+                        Err(e) if e.is_own_next() => continue,
                         Err(e) => return Err(e),
                     }
                 }
@@ -902,7 +902,7 @@ impl Interpreter {
             // `5.nodemap(*+1)` is `(6,)`), also for a RakuAST node.
             _ => match self.call_on_element(block, target, ElementSlot::Value) {
                 Ok(v) => Ok(Value::array(vec![v])),
-                Err(e) if e.is_next() => Ok(Value::array(Vec::new())),
+                Err(e) if e.is_own_next() => Ok(Value::array(Vec::new())),
                 Err(e) => Err(e),
             },
         }

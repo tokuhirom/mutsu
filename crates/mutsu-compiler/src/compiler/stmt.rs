@@ -911,6 +911,7 @@ impl Compiler {
             }
             Stmt::LoopExitGuard {
                 label,
+                body_handles,
                 next_ph,
                 exit_ph,
             } => {
@@ -919,6 +920,7 @@ impl Compiler {
                     exit_start: 0,
                     end: 0,
                     label: label.clone(),
+                    body_handles: *body_handles,
                 });
                 self.loop_exit_guards
                     .push((idx, next_ph.clone(), exit_ph.clone()));
@@ -3952,13 +3954,13 @@ impl Compiler {
                 }
                 // Like a `when` body: a re-cloned block, so its `state` restarts.
                 let state_reset = self.emit_nested_block_state_reset(body);
-                if Self::has_catch_or_control(body) {
-                    self.next_try_is_block = true;
-                    self.compile_implicit_try(body);
-                    self.code.emit(OpCode::Pop);
-                } else if Self::has_inline_scope_phasers(body) {
+                if Self::has_inline_scope_phasers(body) {
                     // As for a `when` body: a phaser block scope.
                     self.compile_phaser_block_scope(body, PhaserBlockResult::Push);
+                } else if Self::has_catch_or_control(body) {
+                    self.next_try_is_block = true;
+                    self.rw_tail_branch = rw_branch;
+                    self.compile_implicit_try(body);
                 } else {
                     for (i, s) in body.iter().enumerate() {
                         let is_last = i == body.len() - 1;
@@ -5811,6 +5813,10 @@ impl Compiler {
             Stmt::Die(_) => {
                 self.compile_stmt(stmt);
                 self.code.emit(OpCode::LoadNil);
+            }
+            // `take` answers what it takes.
+            Stmt::Take(expr, kind) if *kind != crate::ast::TakeKind::LoopValue => {
+                self.compile_take(expr, *kind, true);
             }
             _ => {
                 // For genuinely valueless statements (loops, say, etc.),

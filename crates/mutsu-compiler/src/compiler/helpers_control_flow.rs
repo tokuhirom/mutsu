@@ -1770,6 +1770,7 @@ impl Compiler {
                     if matches!(
                         stmt,
                         Stmt::Assign { .. }
+                            | Stmt::Take(_, crate::ast::TakeKind::Take | crate::ast::TakeKind::Rw)
                             | Stmt::VarDecl { .. }
                             | Stmt::SubDecl { .. }
                             | Stmt::ClassDecl { .. }

@@ -5740,11 +5740,16 @@ pub enum OpCode {
     /// `next` aimed at this loop, per `label`) and then the UNDO+LEAVE queue,
     /// and re-raises the signal for the loop runner. Doing this dynamically is
     /// what reaches a `next` raised inside a closure the body called.
+    ///
+    /// `body_handles`: the loop body has a `CATCH` or a `CONTROL`. An
+    /// iteration that one ended runs the UNDO+LEAVE queue and then the NEXT
+    /// queue.
     LoopExitGuard {
         body_end: u32,
         exit_start: u32,
         end: u32,
         label: Option<String>,
+        body_handles: bool,
     },
 
     /// Bracket a callable body with a lexical import scope. A use inside a

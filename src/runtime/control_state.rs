@@ -239,6 +239,16 @@ impl ControlState {
         Some(caught)
     }
 
+    /// Whether `token` is a handler of the innermost region that has one: its
+    /// `CATCH` or the `CONTROL` beside it.
+    // Cost: O(1).
+    pub(crate) fn is_innermost_region(&self, token: u64) -> bool {
+        let control = self.control_handlers.last().map_or(0, |entry| entry.token);
+        let catch = self.catch_handlers.last().map_or(0, |entry| entry.token);
+        token == catch && catch > control
+            || token == control && catch_token_beside(control) >= catch
+    }
+
     /// Take out the `CONTROL` handler of the region whose `CATCH` is about to
     /// run: it does not see the signals that block raises.
     // Cost: O(h), h = active CONTROL handlers.

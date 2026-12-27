@@ -21,13 +21,16 @@ impl Interpreter {
     /// an interrupted iteration, the reverse of the fall-through order
     /// (KEEP/UNDO, LEAVE, NEXT) the compiler lays out after the body. An
     /// interrupted iteration's value is undefined, so UNDO runs, never KEEP.
+    ///
+    /// With `body_handles`, an iteration the body's own CATCH or CONTROL ended
+    /// is over like one that fell through: NEXT runs last.
     // Cost: O(1) per execution plus the body and, on an early exit, the phaser
     // queues.
     pub(super) fn exec_loop_exit_guard_op(
         &mut self,
         code: &CompiledCode,
         (body_end, exit_start, end): (u32, u32, u32),
-        label: &Option<String>,
+        (label, body_handles): (&Option<String>, bool),
         ip: &mut usize,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
@@ -85,6 +88,12 @@ impl Interpreter {
                 Err(e) => break e,
             }
         };
+        let ends_iteration = body_handles
+            && matches!(
+                err.catch_inline_verdict(),
+                Some((token, crate::value::CatchInlineVerdict::Handled))
+                    if self.control.is_innermost_region(token)
+            );
         let queue_start =
             // A `when` that matched ends the iteration, not the loop.
             if err.is_succeed()
@@ -98,6 +107,7 @@ impl Interpreter {
                 || err.is_return()
                 || err.is_fail()
                 || err.is_succeed_call()
+                || ends_iteration
                 || (Self::is_inline_catchable(&err) && !self.control.is_halted())
             {
                 exit_start as usize
@@ -107,6 +117,9 @@ impl Interpreter {
         self.stack.truncate(stack_depth);
         // A phaser that itself dies replaces the signal, as in rakudo.
         self.run_range(code, queue_start, end as usize, compiled_fns)?;
+        if ends_iteration {
+            self.run_range(code, body_end, exit_start as usize, compiled_fns)?;
+        }
         Err(err)
     }
 }

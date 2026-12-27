@@ -74,10 +74,6 @@ impl Interpreter {
                 Err(e)
             }
             V::Handled => {
-                // Mirror the non-inline path's `set_when_matched(saved_when ||
-                // when_handled)`, so an enclosing CATCH region can still see that
-                // a nested one handled the exception.
-                self.topic_state.set_when_matched(true);
                 // A handled exception ends the region with `Nil`, the same value
                 // the non-inline path leaves (the compiled CATCH range ends in
                 // `LoadNil`). `$!` was already restored to its pre-throw value by
@@ -257,11 +253,9 @@ impl Interpreter {
                 return Err(catch_err);
             }
         };
-        // Propagate when_handled upward so an enclosing CATCH region
-        // can detect that this nested CATCH (e.g., a CATCH inside a
-        // CATCH) handled the exception.
-        self.topic_state
-            .set_when_matched(saved_when || when_handled);
+        // The clause that matched is the handler's: an enclosing `given` goes on
+        // with its next statement.
+        self.topic_state.set_when_matched(saved_when);
         if let Some(v) = saved_topic {
             self.env_mut().insert("_".to_string(), v);
         } else {
