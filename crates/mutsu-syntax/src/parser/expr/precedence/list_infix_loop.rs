@@ -454,6 +454,7 @@ fn parse_list_infix_loop_impl<'a>(
                         let at = opened - usize::from(nested.starts_with(']'));
                         return Err(missing_infix_inside_brackets(&bracket[at..]));
                     }
+                    super::custom_infix::refuse_missing_level(&name, &r[len..])?;
                     let r = &r[len..];
                     let (r, _) = ws(r)?;
                     let (r, right) = structural_expr(r).map_err(|err| {

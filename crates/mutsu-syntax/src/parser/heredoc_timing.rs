@@ -7,11 +7,11 @@
 //! behind it. A heredoc in a closure is read when the closure runs.
 
 use super::expr::expression;
+use super::heredoc_readers::{self, expr_reads};
 use super::parse_result::PError;
 use super::primary::source_regions::{is_heredoc_body, marker_line_left};
 use crate::ast::compile_error::{CompileError, ErrAttr};
-use crate::ast::{Expr, LitView, Stmt};
-use crate::ast_visit::{Visit, walk_expr, walk_stmt};
+use crate::ast::{Expr, Stmt};
 
 const PREMATURE: &str = "Premature heredoc consumption";
 
@@ -48,48 +48,15 @@ fn premature_in_begin(at: &str) -> PError {
     PError::fatal_with_exception_at(message, Box::new(exception), at)
 }
 
-/// Finds a heredoc that is read when the visited code runs, not when a closure
-/// or a routine in it does.
-#[derive(Default)]
-struct EagerHeredoc {
-    found: bool,
-}
-
-impl<'ast> Visit<'ast> for EagerHeredoc {
-    fn visit_expr(&mut self, expr: &'ast Expr) {
-        match expr {
-            Expr::Literal(value) => {
-                if let LitView::Str(text) = value.view() {
-                    self.found |= is_heredoc_body(text);
-                }
-            }
-            Expr::HeredocInterpolation(text, ..) => self.found |= is_heredoc_body(text),
-            Expr::AnonSub { .. }
-            | Expr::AnonSubParams { .. }
-            | Expr::Lambda { .. }
-            | Expr::WhateverCurry(..) => {}
-            _ if self.found => {}
-            _ => walk_expr(self, expr),
-        }
-    }
-
-    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
-        match stmt {
-            Stmt::SubDecl { .. }
-            | Stmt::MethodDecl { .. }
-            | Stmt::TokenDecl { .. }
-            | Stmt::RuleDecl { .. }
-            | Stmt::HasDecl { .. } => {}
-            _ => walk_stmt(self, stmt),
-        }
-    }
-}
-
-// Cost: O(n·h), n = size of the tree, h = heredocs of the unit so far.
-fn reads_heredoc(expr: &Expr) -> bool {
-    let mut eager = EagerHeredoc::default();
-    eager.visit_expr(expr);
-    eager.found
+/// What is left at `rest` of the line of a heredoc marker, when the marker is
+/// between `input` and `rest` or in a routine declared before on that line.
+// Cost: as `marker_line_left`; in a unit with such a routine also O(n),
+// n = length of the unit up to `rest`.
+fn line_left(input: &str, rest: &str) -> Option<String> {
+    marker_line_left(input, rest).or_else(|| {
+        let line = || rest.lines().next().unwrap_or_default().to_string();
+        heredoc_readers::on_line_of(rest).then(line)
+    })
 }
 
 /// Whether code still follows on the marker's line behind a statement that ends
@@ -105,12 +72,10 @@ fn statement_goes_on(left: &str) -> bool {
 /// heredoc whose line goes on behind it.
 // Cost: O(1) without a heredoc on the line, else O(n), n = size of `body`.
 pub(in crate::parser) fn check_begin(input: &str, rest: &str, body: &[Stmt]) -> Result<(), PError> {
-    if !marker_line_left(input, rest).is_some_and(|left| statement_goes_on(&left)) {
+    if !line_left(input, rest).is_some_and(|left| statement_goes_on(&left)) {
         return Ok(());
     }
-    let mut eager = EagerHeredoc::default();
-    eager.visit_stmts(body);
-    match eager.found {
+    match heredoc_readers::body_reads(body, rest) {
         true => Err(premature_in_begin(input)),
         false => Ok(()),
     }
@@ -124,8 +89,8 @@ pub(in crate::parser) fn check_constant(
     rest: &str,
     value: &Expr,
 ) -> Result<(), PError> {
-    let goes_on = marker_line_left(input, rest).is_some_and(|left| statement_goes_on(&left));
-    match goes_on && reads_heredoc(value) {
+    let goes_on = line_left(input, rest).is_some_and(|left| statement_goes_on(&left));
+    match goes_on && expr_reads(value, rest) {
         true => Err(premature_in_begin(input)),
         false => Ok(()),
     }
@@ -139,8 +104,8 @@ pub(in crate::parser) fn check_use_argument(
     rest: &str,
     value: &Expr,
 ) -> Result<(), PError> {
-    let goes_on = marker_line_left(input, rest).is_some_and(|left| statement_goes_on(&left));
-    match goes_on && reads_heredoc(value) {
+    let goes_on = line_left(input, rest).is_some_and(|left| statement_goes_on(&left));
+    match goes_on && expr_reads(value, rest) {
         true => Err(premature(input)),
         false => Ok(()),
     }
@@ -155,11 +120,11 @@ pub(in crate::parser) fn check_declared(
     rest: &str,
     value: &Expr,
 ) -> Result<(), PError> {
-    let goes_on = marker_line_left(input, rest).is_some_and(|left| {
+    let goes_on = line_left(input, rest).is_some_and(|left| {
         let left = left.trim_start();
         !left.strip_prefix(')').unwrap_or(left).trim().is_empty()
     });
-    match goes_on && reads_heredoc(value) {
+    match goes_on && expr_reads(value, rest) {
         true => Err(premature(input)),
         false => Ok(()),
     }
@@ -176,11 +141,13 @@ pub(in crate::parser) fn check_routine(
     return_type: Option<&str>,
     traits: &[(String, Option<Expr>)],
 ) -> Result<(), PError> {
-    if !marker_line_left(input, rest).is_some_and(|left| statement_goes_on(&left)) {
+    if !line_left(input, rest).is_some_and(|left| statement_goes_on(&left)) {
         return Ok(());
     }
     let in_trait = traits.iter().any(|(name, argument)| {
-        argument.as_ref().is_some_and(reads_heredoc)
+        argument
+            .as_ref()
+            .is_some_and(|value| expr_reads(value, rest))
             || name
                 .split_once(':')
                 .is_some_and(|(_, text)| is_heredoc_body(text))
@@ -188,10 +155,19 @@ pub(in crate::parser) fn check_routine(
     let returned = return_type
         .filter(|text| text.contains('"'))
         .and_then(|text| expression(text).ok())
-        .is_some_and(|(_, value)| reads_heredoc(&value));
+        .is_some_and(|(_, value)| expr_reads(&value, rest));
     match in_trait || returned {
         true => Err(premature(input)),
         false => Ok(()),
+    }
+}
+
+/// Records the routine `name` (`.name` for a method), written from `input` up to
+/// `rest`, when a call of it on the rest of its line reads a heredoc.
+// Cost: O(1) without a heredoc on the line, else as `note_routine`.
+pub(in crate::parser) fn note_routine(input: &str, rest: &str, name: &str, body: &[Stmt]) {
+    if line_left(input, rest).is_some_and(|left| statement_goes_on(&left)) {
+        heredoc_readers::note_routine(name, body, rest);
     }
 }
 
@@ -261,7 +237,7 @@ pub(in crate::parser) fn pull_type_arguments(
     let goes_on = after.lines().next().is_some_and(|l| !l.trim().is_empty());
     let eager = goes_on
         && super::stmt::class::parse_bracket_arg_exprs(code)
-            .is_some_and(|arguments| arguments.iter().any(reads_heredoc));
+            .is_some_and(|arguments| arguments.iter().any(|value| expr_reads(value, behind)));
     match eager {
         true => Err(premature(input)),
         false => Ok(Some((code, behind))),
@@ -385,8 +361,8 @@ pub(in crate::parser) fn pull_return_type(input: &str) -> Result<Option<Pulled>,
 /// heredoc whose line goes on: it is part of the candidate's signature at once.
 // Cost: O(1).
 pub(in crate::parser) fn check_literal_parameter(input: &str, rest: &str) -> Result<(), PError> {
-    let goes_on = starts_heredoc(input)
-        && marker_line_left(input, rest).is_some_and(|left| !left.trim().is_empty());
+    let goes_on =
+        starts_heredoc(input) && line_left(input, rest).is_some_and(|left| !left.trim().is_empty());
     match goes_on {
         true => Err(premature(input)),
         false => Ok(()),
