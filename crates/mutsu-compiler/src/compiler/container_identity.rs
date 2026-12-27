@@ -245,7 +245,7 @@ impl Compiler {
             }
             self.compile_expr(left);
             self.compile_expr(right);
-            let name_idx = self.code.add_constant(Value::str(name));
+            let name_idx = self.variable_name_constant(&name);
             self.code.emit(OpCode::ContainerEqDeconted { name_idx });
             return;
         }
@@ -266,8 +266,8 @@ impl Compiler {
         if let (Some(ln), Some(rn)) = (&left_name, &right_name) {
             self.compile_expr(left);
             self.compile_expr(right);
-            let left_idx = self.code.add_constant(Value::str(ln.clone()));
-            let right_idx = self.code.add_constant(Value::str(rn.clone()));
+            let left_idx = self.variable_name_constant(ln);
+            let right_idx = self.variable_name_constant(rn);
             let slot_of = |name: &str| {
                 self.local_map
                     .get(name)

@@ -339,6 +339,9 @@ impl Interpreter {
         if let Some(result) = self.user_postcircumfix_for_adverb(args)? {
             return Ok(result);
         }
+        if let Some(answer) = self.object_positional_adverb(args) {
+            return answer;
+        }
         // A shaped hash (#19283) takes `%h<a>:kv` as a whole or partial key list.
         {
             let mode = args[2].to_string_value();
@@ -580,7 +583,11 @@ impl Interpreter {
         // the equivalent explicit key slice.
         let mut assoc_keys: Option<Vec<Value>> = None;
         let target = if let Some(inst) = assoc_instance.as_ref() {
-            let (view, ordered) = self.assoc_instance_adverb_view(inst, &index)?;
+            let (view, ordered) = self.assoc_instance_adverb_view(
+                inst,
+                &index,
+                super::subscript_adverb_object::answers_missing(args),
+            )?;
             assoc_keys = ordered;
             view
         } else {
@@ -808,8 +815,11 @@ impl Interpreter {
                 _ if args[1].is_quanthash() => Some(args[1].clone()),
                 _ => indices.first().cloned(),
             };
+            // Each index of a slice that is an `Int` as written stays its key.
             for idx in indices.iter_mut() {
-                *idx = crate::vm::vm_positional_index_key::positional_index_as_int(idx.clone());
+                if !(is_multi && crate::vm::vm_positional_index_key::is_int_as_written(idx)) {
+                    *idx = crate::vm::vm_positional_index_key::positional_index_as_int(idx.clone());
+                }
             }
             // The whole `ArrayData` is snapshotted, not just its elements: the
             // hole predicate needs the embedded `initialized` set (which indices
@@ -1097,8 +1107,17 @@ impl Interpreter {
         // A blessed Associative instance deletes through its DELETE-KEY protocol
         // (its storage is not the snapshot Hash built above).
         if delete_after && let Some(inst) = assoc_instance.as_ref() {
-            for idx in &indices {
-                self.call_method_with_values(inst.clone(), "DELETE-KEY", vec![idx.clone()])?;
+            // An object with its own `DELETE-KEY` answers the value it removed.
+            let own = self.declares_element_accessor(inst, "DELETE-KEY");
+            for (idx, row) in indices.iter().zip(rows.iter_mut()) {
+                if !row.2 && !keep_missing {
+                    continue;
+                }
+                let removed =
+                    self.call_method_with_values(inst.clone(), "DELETE-KEY", vec![idx.clone()])?;
+                if own {
+                    row.1 = removed;
+                }
             }
         } else if delete_after && let Some(stash) = stash_source {
             for idx in &indices {
@@ -1224,6 +1243,11 @@ impl Interpreter {
             {
                 value = cell;
             }
+            let key = if crate::vm::vm_positional_index_key::is_int_as_written(idx) {
+                idx.clone()
+            } else {
+                key
+            };
             match kind {
                 "kv" => {
                     out.push(key);
@@ -1261,12 +1285,7 @@ impl Interpreter {
                 Self::collect_slice_leaf_indices(&sub, out);
                 continue;
             }
-            let i = match idx.view() {
-                ValueView::Int(i) => i,
-                ValueView::Num(f) => f as i64,
-                _ => idx.to_string_value().parse::<i64>().unwrap_or(-1),
-            };
-            out.push(i);
+            out.push(leaf_position(idx));
         }
     }
 }
@@ -1418,6 +1437,19 @@ pub(crate) fn any_at_key_value(target: &Value) -> Value {
     }
 }
 
+/// The position a leaf index of a slice names; -1 for one that is no number.
+// Cost: O(1), or O(n) for a string of n characters.
+fn leaf_position(idx: &Value) -> i64 {
+    match idx.view() {
+        ValueView::Int(i) => i,
+        ValueView::Num(f) => f as i64,
+        ValueView::Bool(b) => i64::from(b),
+        ValueView::Enum { value, .. } => value.as_index_i64().unwrap_or(-1),
+        ValueView::Mixin(inner, _) => inner.as_int().unwrap_or(-1),
+        _ => idx.to_string_value().parse::<i64>().unwrap_or(-1),
+    }
+}
+
 /// Resolve one scalar index against `data`, returning `(key, value, exists)`.
 /// Out-of-range or unfilled slots report the container's `missing_value` with
 /// `exists = false`. `exists` is `ArrayData::hole_at` negated -- the same
@@ -1428,11 +1460,7 @@ fn resolve_positional_scalar(
     missing_value: PositionalMissing<'_>,
     idx: &Value,
 ) -> (Value, Value, bool) {
-    let i = match idx.view() {
-        ValueView::Int(i) => i,
-        ValueView::Num(f) => f as i64,
-        _ => idx.to_string_value().parse::<i64>().unwrap_or(-1),
-    };
+    let i = leaf_position(idx);
     let key = Value::int(i);
     if i < 0 || i as usize >= data.len() {
         return (key, missing_value.value_for(i), false);

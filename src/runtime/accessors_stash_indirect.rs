@@ -60,6 +60,7 @@ impl Interpreter {
             "False" => Value::truth(false),
             "Inf" => Value::num(f64::INFINITY),
             "NaN" => Value::num(f64::NAN),
+            "i" => Value::complex(0.0, 1.0),
             _ => return None,
         })
     }
@@ -85,12 +86,53 @@ impl Interpreter {
         Self::stash_lookup_symbol(&symbols, member)
     }
 
+    /// Whether the env entry `value` of the symbolic name `name` is what the
+    /// name means. A type is bound under its bare name, but so is a `$x`, which
+    /// `::("x")` does not name (#24904): only a type object or an enum key that
+    /// is called `name` counts, and the type a `::T` was bound to. A sigiled or
+    /// qualified name has an entry of its own.
+    // Cost: O(n), n = length of the type's name.
+    fn env_entry_is_named_type(&self, name: &str, value: &Value) -> bool {
+        if name.starts_with(['$', '@', '%', '&']) || crate::qualified::is_qualified_str(name) {
+            return true;
+        }
+        match value.view() {
+            ValueView::Mixin(inner, _) => self.env_entry_is_named_type(name, inner),
+            ValueView::Package(_)
+            | ValueView::ParametricRole { .. }
+            | ValueView::CustomType(_) => {
+                let shown = crate::value::what_type_name(value);
+                let last = crate::qualified::unqualified_part(Symbol::intern(&shown));
+                last.as_str() == name || shown == name || self.has_type_capture_binding(name)
+            }
+            ValueView::Enum { key, .. } => key.as_str() == name,
+            _ => false,
+        }
+    }
+
     pub(crate) fn resolve_indirect_type_name(&self, name: &str) -> Value {
         if name.is_empty() {
             return Self::no_such_symbol_failure(name);
         }
         if let Some(own) = self.package_type_behind_lexical(name) {
             return Value::package(own);
+        }
+        if let Some(term) = self.term_beside_lexical_package(Symbol::intern(name)) {
+            return term;
+        }
+        // `GLOBAL::P::x` is the `P::x` of the file, whatever the running
+        // package is.
+        if let Some(global) = name.strip_prefix("GLOBAL::")
+            && !global.is_empty()
+            && !global.starts_with(['$', '@', '%', '&'])
+            && self.global_key_beside_lexical(name).is_none()
+        {
+            // The setting's symbols are no symbols of `GLOBAL`.
+            return if self.core_setting_symbol(global).is_some() {
+                Self::no_such_symbol_failure(name)
+            } else {
+                self.resolve_indirect_type_name(global)
+            };
         }
         // The first component of an indirect name can be a sigilless
         // lexical bound to a package, just as it can for a bare qualified name.
@@ -243,6 +285,7 @@ impl Interpreter {
         }
         if let Some(value) = self.env.get(name)
             && !value.is_nil()
+            && self.env_entry_is_named_type(name, value)
             // Skip `my`-scoped package items for indirect type lookup (::())
             // since they should not be visible outside their declaring scope.
             && (!self.types.is_my_scoped_package_item(name)
@@ -278,13 +321,16 @@ impl Interpreter {
         {
             return value.clone();
         }
-        if let Some(value) = self.lexicals.our_table().get(name).cloned()
+        if !self.lexicals.is_our_scalar_key(name)
+            && let Some(value) = self.lexicals.our_table().get(name).cloned()
             && !value.is_nil()
         {
             return value.clone();
         }
         // Core terms that are not constants in the env: `::('True')`.
-        if let Some(term) = Self::core_numeric_term(name) {
+        if let Some(term) =
+            Self::core_numeric_term(name).or_else(|| Self::builtin_enum_variant_value(name))
+        {
             return term;
         }
         if !self.types.method_class_stack.is_empty() && self.module.world.loaded_modules.read().contains(name) {
@@ -379,6 +425,7 @@ impl Interpreter {
 
         let mut current = if let Some(value) = self.env.get(first)
             && !value.is_nil()
+            && self.env_entry_is_named_type(first, value)
         {
             value.clone()
         } else if crate::runtime::utils::is_known_type_constraint(first)

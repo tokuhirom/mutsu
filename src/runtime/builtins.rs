@@ -1203,7 +1203,7 @@ impl Interpreter {
         count: Value,
     ) -> Result<Value, RuntimeError> {
         let count = vec![count];
-        if let Some(stream) = self.lazy_stream(&list, method, &count) {
+        if let Some(stream) = self.lazy_stream(&list, method, &count)? {
             return Ok(stream);
         }
         if let ValueView::LazyList(lazy) = list.view()

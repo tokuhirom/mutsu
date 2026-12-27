@@ -434,7 +434,7 @@ impl Compiler {
                     if let Some(name) = self.index_assign_target_name(target) {
                         let target_slot = self.local_map.get(&name).copied();
                         self.compile_expr(index);
-                        let name_idx = self.code.add_constant(Value::str(name));
+                        let name_idx = self.variable_name_constant(&name);
                         self.emit_index_assign_named(
                             name_idx,
                             target_slot,

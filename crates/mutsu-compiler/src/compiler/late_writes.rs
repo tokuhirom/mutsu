@@ -488,6 +488,40 @@ impl Compiler {
         self.emit_cell_of_arm(arm);
     }
 
+    /// Whether printing the value of `expr` can run code of the program: a
+    /// `.map` not read yet, a user `.gist` or `.Str`. Only a literal and an
+    /// interpolated string are known not to.
+    // Cost: O(1).
+    pub(super) fn rendering_can_run_code(expr: &Expr) -> bool {
+        !matches!(
+            expr.peel_parens(),
+            Expr::Literal(_) | Expr::StringInterpolation(_)
+        )
+    }
+
+    /// `expr`, just compiled, is printed after an argument whose rendering can
+    /// run code: a plain `$` variable is printed from its container, as
+    /// Rakudo's `say(**@args)` holds it.
+    // Cost: O(1).
+    pub(super) fn keep_printed_cell(&mut self, expr: &Expr) {
+        let arm = expr.peel_parens();
+        let Expr::Var(name) = arm else {
+            return;
+        };
+        let plain = name != "_"
+            && name.starts_with(|c: char| c.is_alphabetic() || c == '_')
+            && !name.contains("::");
+        if !plain {
+            return;
+        }
+        match self.local_map.get(name.as_str()) {
+            Some(&slot) => {
+                self.code.emit(OpCode::KeepLocalCell(slot));
+            }
+            None => self.emit_cell_of_arm(arm),
+        }
+    }
+
     /// Turn the value of `arm`, just compiled, into the container it names.
     // Cost: O(1).
     fn emit_cell_of_arm(&mut self, arm: &Expr) {

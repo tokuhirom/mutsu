@@ -736,6 +736,16 @@ impl Interpreter {
         // in. They must be in the dynamic scope before the rule's own pattern is
         // built, because that pattern may interpolate them — and they stay there
         // for the whole parse, so every subrule sees them.
+        if !is_method_start_rule
+            && let Some(completed) = self.named_rule_args_with_defaults(
+                &start_rule,
+                Symbol::intern(package_name),
+                &rule_args,
+                None,
+            )
+        {
+            rule_args = completed;
+        }
         let saved_start_rule_dynvars = self.install_subrule_dynamic_params_named(
             &start_rule,
             crate::symbol::Symbol::intern(package_name),
@@ -851,7 +861,11 @@ impl Interpreter {
 
             // The code of the rule's pattern reads its parameters from the
             // env. One without an argument has its default there.
-            start_rule_params = self.bind_start_rule_params(&start_rule, &rule_args);
+            let readonly_frame = self.lexicals.enter_readonly_frame();
+            start_rule_params = Some((
+                readonly_frame,
+                self.bind_start_rule_params(&start_rule, &rule_args),
+            ));
 
             // When `.parse` fails because the start rule matched only a PREFIX,
             // that prefix's match tree is still what Rakudo dispatched actions
@@ -1102,8 +1116,9 @@ impl Interpreter {
             let _ = self.exit_grammar_rule_dynvars(frame);
         }
 
-        if let Some(saved) = start_rule_params {
-            self.restore_subrule_dynamic_params(saved);
+        if let Some((readonly_frame, saved)) = start_rule_params {
+            self.lexicals.exit_readonly_frame(readonly_frame);
+            self.restore_subrule_dynamic_params(saved.unwrap_or_default());
         }
         // Tear down the start rule's dynamically-scoped parameters.
         if let Some(saved) = saved_start_rule_dynvars {
