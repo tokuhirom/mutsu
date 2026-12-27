@@ -104,6 +104,11 @@ impl Interpreter {
         match method {
             "emit" => {
                 let value = supplier_emit_value(&args)?;
+                // `supply { emit EXPR }` is a single value to rakudo: a
+                // Failure of `EXPR` quits the supply.
+                if args.iter().any(is_sole_emit_mark) {
+                    Self::unhandled_failure_error(&value)?;
+                }
                 if crate::runtime::native_supply_methods::supply_is_terminated(&attrs)
                     || self.async_state.on_demand_quit_pending(supplier_id_from_attrs(&attrs))
                 {
@@ -316,6 +321,13 @@ fn supplier_emit_value(args: &[Value]) -> Result<Value, RuntimeError> {
             "Too few positionals passed; expected 2 arguments but got 1",
         )),
     }
+}
+
+/// Whether `arg` is the mark the lowering of `supply { emit EXPR }` puts
+/// behind the value (`rakuast/supply_lower.rs`).
+// Cost: O(1).
+fn is_sole_emit_mark(arg: &Value) -> bool {
+    matches!(arg.view(), ValueView::Pair(key, _) if key == crate::parser::SOLE_EMIT_MARK)
 }
 
 /// Settle a supplier's state once its `quit` has reached every current

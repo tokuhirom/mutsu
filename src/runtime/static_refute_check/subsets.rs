@@ -52,21 +52,29 @@ impl<'ast> Survey<'ast> {
         (self.decls.get(name) == Some(&1)).then_some(base)
     }
 
-    // Cost: O(d), d = subsets between the parameter's type and its class.
-    fn spell(&self, param: &mut ParamDef) {
-        let Some(mut base) = self.subset_of(param) else {
-            return;
-        };
+    /// The class or role the type `name` is made of: itself, unless it is a
+    /// subset of the unit.
+    // Cost: O(d), d = subsets between the type and its class.
+    pub(super) fn nominal_type(&self, name: &'ast str) -> &'ast str {
+        let mut base = name;
         for _ in 0..self.subsets.len() {
             match self.base_of(base) {
                 Some(next) => base = next,
                 None => break,
             }
         }
-        let base = [":D", ":U", ":_"]
+        [":D", ":U", ":_"]
             .iter()
             .find_map(|smiley| base.strip_suffix(smiley))
-            .unwrap_or(base);
+            .unwrap_or(base)
+    }
+
+    // Cost: O(d), d = subsets between the parameter's type and its class.
+    fn spell(&self, param: &mut ParamDef) {
+        let Some(base) = self.subset_of(param) else {
+            return;
+        };
+        let base = self.nominal_type(base);
         param.type_constraint = (base != "Any").then(|| base.to_string());
         param
             .where_constraint

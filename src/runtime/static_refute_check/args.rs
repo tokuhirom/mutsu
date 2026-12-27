@@ -132,13 +132,18 @@ fn typed_scalar<'a>(name: &'a str, ty: &'a str) -> Option<(&'a str, &'a str)> {
 
 /// The typed scalars the survey found ([`typed_var_decl`], [`typed_param`]),
 /// by name, when the name is declared nowhere else in the unit: every use of
-/// it then reads that variable, whose values are all of its type.
-// Cost: O(v), v = typed declarations.
+/// it then reads that variable, whose values are all of its type. A parameter
+/// typed by a `subset` of the unit is of the type the subset is made of; a
+/// variable typed by one is left to the run-time check, as in rakudo.
+// Cost: O(v * d), v = typed declarations, d = subsets under one type.
 pub(super) fn typed_vars<'ast>(survey: &Survey<'ast>) -> HashMap<&'ast str, &'ast str> {
     survey
         .typed
         .iter()
         .filter(|(name, _)| survey.var_decls.get(*name) == Some(&1))
-        .copied()
+        .map(|&(name, ty)| match survey.typed_params.contains(name) {
+            true => (name, survey.nominal_type(ty)),
+            false => (name, ty),
+        })
         .collect()
 }

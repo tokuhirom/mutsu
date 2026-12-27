@@ -2031,6 +2031,14 @@ impl Interpreter {
             }
             return Ok(Value::NIL);
         }
+        // A named method called as a function (`$m($obj)`) that no class declares
+        // under its name has nothing to defer to.
+        if self.running_routine_is_method_value() {
+            if tail_call {
+                return Err(RuntimeError::return_signal(Value::NIL));
+            }
+            return Ok(Value::NIL);
+        }
         // Not in any dispatch context
         Err(no_dispatcher_error(func_name))
     }

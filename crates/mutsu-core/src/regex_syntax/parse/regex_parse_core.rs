@@ -642,6 +642,13 @@ impl RegexParser<'_> {
             let pat_str = match elt.view() {
                 ValueView::Regex(pat) => pat.to_string(),
                 ValueView::RegexWithAdverbs(a) => a.pattern.to_string(),
+                ValueView::Hash(_) => {
+                    let err = self
+                        .rt()
+                        .and_then(|rt| rt.interpolate_assertion_undefined_error(&elt));
+                    PENDING_REGEX_ERROR.with(|e| *e.borrow_mut() = err);
+                    return RegexAtom::Named("!".into());
+                }
                 _ => {
                     let text = elt.to_string_value();
                     // Regex source from data has to be free of code.

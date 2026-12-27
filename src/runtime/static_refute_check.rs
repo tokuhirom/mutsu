@@ -133,6 +133,8 @@ struct Survey<'ast> {
     /// Every typed scalar declaration or parameter, at any depth, as its
     /// name and type (see `typed_vars`).
     typed: Vec<(&'ast str, &'ast str)>,
+    /// Names of the typed parameters among them.
+    typed_params: HashSet<&'ast str>,
     /// Every by-name call whose arguments are all literals, in source order.
     sites: Vec<Site<'ast>>,
     /// The span of the statement the walk is in.
@@ -242,7 +244,10 @@ impl<'ast> Visit<'ast> for Survey<'ast> {
     }
 
     fn visit_param(&mut self, param: &'ast ParamDef) {
-        self.typed.extend(typed_param(param));
+        if let Some(typed) = typed_param(param) {
+            self.typed.push(typed);
+            self.typed_params.insert(typed.0);
+        }
         walk_param(self, param);
     }
 
