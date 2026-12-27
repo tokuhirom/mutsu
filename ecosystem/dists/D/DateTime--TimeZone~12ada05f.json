@@ -9,22 +9,23 @@
   "dist": "DateTime::TimeZone",
   "files": [
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "You cannot create an instance of this type (DateTime)",
         "nok": 0,
-        "ok": 6,
+        "ok": 0,
         "plan": 6,
-        "secs": 0.23,
+        "secs": 0.11,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/timezone.rakutest",
       "raku": {
         "nok": 0,
         "ok": 6,
         "plan": 6,
-        "secs": 3.39,
+        "secs": 3.46,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -36,7 +37,7 @@
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 0.07,
+        "secs": 0.04,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -46,7 +47,7 @@
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 2.62,
+        "secs": 2.94,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -656,8 +657,8 @@
     "date": "2026-12-26",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "474ea72a",
-    "mutsu_version": "2.0.0",
+    "mutsu_commit": "fed2fbf3",
+    "mutsu_version": "2.1.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
     "sandbox": "bwrap"
@@ -667,13 +668,13 @@
     "index": "fez",
     "url": "https://360.zef.pm/D/AT/DATETIME_TIMEZONE/34ac3f3d6b15a82fbb0aa960a1a91ba7bec6d775.tar.gz"
   },
-  "status": "green",
+  "status": "partial",
   "totals": {
     "baseline_assertions": 10,
     "baseline_files": 2,
-    "mutsu_assertions": 10,
-    "parity_files": 2,
-    "regressed_files": 0
+    "mutsu_assertions": 4,
+    "parity_files": 1,
+    "regressed_files": 1
   },
   "version": "0.10.2"
 }

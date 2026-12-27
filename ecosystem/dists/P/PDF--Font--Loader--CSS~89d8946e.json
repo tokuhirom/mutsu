@@ -58,22 +58,23 @@
   "dist": "PDF::Font::Loader::CSS",
   "files": [
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Cannot resolve caller (PDF::Font::Loader::Type1::Stream::PFB-Section, Native::Packing::Endian:D); none of these signatures matches:",
         "nok": 0,
-        "ok": 4,
-        "plan": 4,
-        "secs": 7.09,
+        "ok": 0,
+        "plan": null,
+        "secs": 4.37,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/01basic.t",
       "raku": {
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 173.61,
+        "secs": 116.01,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -81,15 +82,15 @@
     }
   ],
   "load": {
-    "PDF::Font::Loader::CSS": "ok"
+    "PDF::Font::Loader::CSS": "raku_also_fails"
   },
   "measured": {
     "attempts": 3,
     "date": "2026-12-26",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "474ea72a",
-    "mutsu_version": "2.0.0",
+    "mutsu_commit": "fed2fbf3",
+    "mutsu_version": "2.1.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
     "sandbox": "bwrap"
@@ -99,13 +100,13 @@
     "index": "fez",
     "url": "https://360.zef.pm/P/DF/PDF_FONT_LOADER_CSS/cac2fa07550d5e0360360821bfc2b4b685bc5ead.tar.gz"
   },
-  "status": "green",
+  "status": "red",
   "totals": {
     "baseline_assertions": 4,
     "baseline_files": 1,
-    "mutsu_assertions": 4,
-    "parity_files": 1,
-    "regressed_files": 0
+    "mutsu_assertions": 0,
+    "parity_files": 0,
+    "regressed_files": 1
   },
   "version": "0.0.1"
 }
