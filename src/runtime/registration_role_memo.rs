@@ -86,7 +86,7 @@ impl Interpreter {
 
     /// The variables a role's parameter list binds beside the names the
     /// candidate lists: those of
-    /// [`TypeState::role_capture_variable_bindings`], and what the
+    /// [`crate::runtime::type_state::TypeState::role_capture_variable_bindings`], and what the
     /// sub-signature of a parameter unpacks (`role R[@a ($x, $y)]`).
     // Cost: O(c + p + u), c = the base role's candidates, p = the parameters of
     // the matched one, u = the cost of unpacking (none without a sub-signature).
