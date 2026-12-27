@@ -50,7 +50,23 @@ impl Compiler {
     /// and for a block-final `let`/`temp`, whose value is the block's value and
     /// therefore decides whether the frame's `let` saves are kept or restored
     /// (#7646).
-    pub(super) fn compile_let_stmt_as_value(&mut self, stmt: &Stmt, name: &str) {
+    pub(super) fn compile_let_stmt_as_value(&mut self, stmt: &Stmt) {
+        match stmt {
+            Stmt::TempMethodAssign { .. } => self.compile_temp_method_assign(stmt, true),
+            Stmt::Let { name, .. } => match self.compile_let_element(stmt) {
+                Some(element) => self.compile_expr(&element),
+                None => self.compile_stmt_then_read(stmt, name),
+            },
+            other => {
+                self.compile_stmt(other);
+                self.emit_nil_value();
+            }
+        }
+    }
+
+    /// Run `stmt` and leave the variable `name` on the stack.
+    // Cost: as compiling `stmt`.
+    pub(super) fn compile_stmt_then_read(&mut self, stmt: &Stmt, name: &str) {
         self.compile_stmt(stmt);
         // Reuse the same logic as Expr::ArrayVar/HashVar/Var compilation.
         if let Some(stripped) = name.strip_prefix('@') {
