@@ -263,7 +263,14 @@ impl Interpreter {
             return inside;
         }
         // `cmp` has no number for these: they are ordered by their text.
-        if matches!(val.view(), ValueView::Pair(..) | ValueView::ValuePair(..)) || val.is_quanthash()
+        // So is a `Version` among ends of another type.
+        let version_end = |bound: &Value| matches!(bound.view(), ValueView::Version { .. });
+        let version_among_others = matches!(val.view(), ValueView::Version { .. })
+            && !matches!(range.view(), ValueView::GenericRange { start, end, .. }
+                if version_end(start) || version_end(end));
+        if matches!(val.view(), ValueView::Pair(..) | ValueView::ValuePair(..))
+            || val.is_quanthash()
+            || version_among_others
         {
             let (_, _, after_start, before_end) = Self::range_exclusivity(range);
             let (start, end) = match range.view() {

@@ -856,7 +856,7 @@ impl Interpreter {
                         // Both are tag probes first: an argument decodes
                         // its view only when it is a Pair (#20099).
                         for v in stack_args {
-                            if v.is_junction_value() {
+                            if v.passes_junction() {
                                 has_junction = true;
                                 break;
                             }

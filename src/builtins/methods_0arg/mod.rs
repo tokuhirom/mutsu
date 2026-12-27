@@ -168,14 +168,15 @@ pub(crate) fn is_infinite_range(value: &Value) -> bool {
                 return false;
             }
             // A range whose start strictly exceeds its end is empty (e.g.
-            // `Inf..0`, `1..-Inf`), not infinite. NaN endpoints make this
-            // comparison false, so NaN ranges stay "infinite" (they iterate
-            // their NaN/-Inf start ad infinitum).
+            // `Inf..0`, `1..-Inf`), not infinite, and so is one from `NaN` to
+            // anything else.
+            if crate::value::flat::is_range_from_nan(value) {
+                return false;
+            }
             let s = range_start_f64(start);
             let e = range_end_f64(end);
-            // Empty (not infinite) only when start strictly exceeds end. A NaN
-            // endpoint is unordered, so `partial_cmp` is `None` -> not empty ->
-            // infinite (NaN ranges iterate their NaN start forever).
+            // A NaN end is unordered, so `partial_cmp` is `None` -> not empty
+            // -> infinite (`NaN..NaN` iterates its start forever).
             !matches!(s.partial_cmp(&e), Some(std::cmp::Ordering::Greater))
         }
         _ => false,

@@ -776,7 +776,7 @@ impl Interpreter {
                 op @ (TrOp::InlineEnter { .. }
                 | TrOp::InlineReturn { .. }
                 | TrOp::InlineReseed(_)) => {
-                    match self.exec_trir_inline_op(chunk, op, frame, compiled_fns) {
+                    match self.exec_trir_inline_op(chunk, op, frame, compiled_fns)? {
                         None => return Ok(TrOutcome::Bail),
                         Some(Some(join)) => {
                             ip = join;

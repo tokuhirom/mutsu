@@ -306,7 +306,12 @@ pub(crate) fn pure_smart_match(left: &Value, right: &Value) -> Option<bool> {
         (_, ValueView::Num(b)) if b.is_nan() && !needs_interpreter_lhs(left) => {
             Some(Interpreter::value_is_nan(left))
         }
-        (ValueView::Num(a), _) if a.is_nan() && !needs_interpreter_lhs(right) => {
+        // A Pair calls the method it names, on a `NaN` too (`NaN ~~ :so`).
+        (ValueView::Num(a), _)
+            if a.is_nan()
+                && !needs_interpreter_lhs(right)
+                && !matches!(right.view(), ValueView::Pair(..) | ValueView::ValuePair(..)) =>
+        {
             Some(Interpreter::value_is_nan(right))
         }
         // `0/0` is NaN too: cross-multiplied it would equal every number.
@@ -719,6 +724,20 @@ fn matcher_reads_elements(matcher: &Value) -> bool {
     }
 }
 
+/// Whether `right` is a Capture and `left` a value that is not one, so that
+/// they cannot match. An object or a mixin is left to its own rules.
+// Cost: O(1).
+pub(crate) fn is_capture_matcher_refusal(left: &Value, right: &Value) -> bool {
+    matches!(right.view(), ValueView::Capture { .. })
+        && !matches!(
+            left.unwrap_varref().deref_container().descalarize().view(),
+            ValueView::Capture { .. }
+                | ValueView::Junction { .. }
+                | ValueView::Instance { .. }
+                | ValueView::Mixin(..)
+        )
+}
+
 impl Interpreter {
     /// Perform a smart match, trying pure value matching first, falling back to
     /// the interpreter for complex cases (regex, callable, type checks, etc.).
@@ -787,6 +806,11 @@ impl Interpreter {
         // topic does not autothread (rakudo).
         if let ValueView::Bool(b) = right.view() {
             return b;
+        }
+        // `Capture.ACCEPTS` takes a Capture and nothing else: a list with the
+        // same elements is none.
+        if is_capture_matcher_refusal(left, right) {
+            return false;
         }
         // A native type object (`int`, `uint8`, `num64`, `str`) accepts only
         // itself: a value reaching here has no native container, so `when
@@ -1096,6 +1120,8 @@ impl Interpreter {
                     return self.match_answer_truth(Ok(result), err)
                         == self.match_answer_truth(Ok(val), err);
                 }
+                // `Nil` answers a method it does not have with `Nil`.
+                Err(_) if left.is_nil() => return !self.match_answer_truth(Ok(val), err),
                 Err(e) => {
                     // Non-existing method or attribute dies; the caller
                     // decides whether that propagates.

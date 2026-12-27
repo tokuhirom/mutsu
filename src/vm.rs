@@ -750,6 +750,7 @@ pub(crate) mod vm_misc_codevar;
 pub(crate) mod vm_misc_coerce;
 pub(crate) mod vm_misc_ops;
 pub(crate) mod vm_misc_reduction_exec;
+pub(crate) mod vm_misc_reduction_reversed;
 pub(crate) mod vm_misc_reduction_scan;
 pub(crate) mod vm_misc_reduction_setop;
 pub(crate) mod vm_misc_scope;

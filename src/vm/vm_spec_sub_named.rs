@@ -309,7 +309,7 @@ impl Interpreter {
         if !(reaches || qualified_named)
             || stack.top(n)?.iter().any(|a| {
                 a.is_any_pair_value()
-                    || a.is_junction_value()
+                    || a.passes_junction()
                     || a.is_proxy_value()
                     || matches!(a.view(), ValueView::Slip(_))
             })
