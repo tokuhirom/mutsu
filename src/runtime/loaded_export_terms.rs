@@ -12,6 +12,22 @@
 use super::*;
 
 impl Interpreter {
+    /// Whether a loaded module may have brought in the term `name`: a key of an
+    /// enum, a type, or an exported constant. Which module it is of is not
+    /// asked.
+    // Cost: O(m) hash probes, m = loaded modules that export something.
+    pub(crate) fn loaded_modules_have_term(&self, name: &str) -> bool {
+        self.module.module_toplevel.enum_keys.read().contains_name(name)
+            || self.has_type(name)
+            || self
+                .module
+                .world
+                .exported_vars
+                .read()
+                .values()
+                .any(|vars| vars.contains_key(name))
+    }
+
     /// The sigilless names (types, constants, enum values, terms) `module`
     /// exports under the tags a `use` with `tags` imports, spelled as the
     /// export stash spells them; `None` when the module is not loaded, so its

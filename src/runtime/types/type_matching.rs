@@ -643,6 +643,9 @@ impl Interpreter {
         source_name: Option<&str>,
         source_constraint: Option<&str>,
     ) -> bool {
+        // A named argument read out of a hash (`|%h`) arrives in its element.
+        let value = value.deref_container();
+        let value = value.descalarize();
         let resolved_constraint = self.resolved_type_capture_name(constraint);
         // An object hash declares value and key type together
         // (`my Bool:D %k{Str}` stores the constraint `Bool:D{Str}`), but only

@@ -1981,8 +1981,10 @@ impl Interpreter {
                 let alias_key =
                     crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(name_sym);
                 // A `:=` replaces the binding, so what the name was bound to
-                // does not matter (#24345).
+                // does not matter (#24345). Neither does it for a constant a
+                // second body declares by the same name.
                 if !is_rebind
+                    && !constant_decl
                     && self.free_term_is_value(&name).unwrap_or_else(|| {
                         matches!(
                             self.env().get_sym(readonly_key).map(Value::view),

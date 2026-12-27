@@ -219,6 +219,10 @@ impl Interpreter {
                         // a topic explicitly set to Nil (e.g. `Xorelse`
                         // topicalizing a Nil operand) must stay Nil.
                         Ok(Value::package(crate::symbol::wk::any()))
+                    } else if name == "*LANG" && self.control.compiling() {
+                        // The language a unit is compiled with, which only
+                        // code of its compile time finds.
+                        Ok(crate::runtime::slang_activation::comp_lang_instance())
                     } else if name.starts_with("__ANON_STATE#") {
                         // An anonymous scalar (`$`) is a declared but
                         // uninitialized scalar: it reads as the Any type

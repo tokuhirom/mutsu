@@ -292,6 +292,18 @@ impl Interpreter {
         &mut self,
         apply: impl FnOnce(&mut Self) -> Result<T, RuntimeError>,
     ) -> Result<T, RuntimeError> {
+        self.control.trait_handlers_running += 1;
+        let result = self.apply_hiding_unreached(apply);
+        self.control.trait_handlers_running -= 1;
+        result
+    }
+
+    /// The part of [`Self::at_trait_time`] about the routines a handler sees.
+    // Cost: as `at_trait_time`.
+    fn apply_hiding_unreached<T>(
+        &mut self,
+        apply: impl FnOnce(&mut Self) -> Result<T, RuntimeError>,
+    ) -> Result<T, RuntimeError> {
         if !self.lexicals.unit_trait_handlers
             || self.lexicals.hoisted_unreached_decls.is_empty()
             || self.control.in_begin_time()
@@ -369,6 +381,13 @@ impl crate::runtime::control_state::ControlState {
     // Cost: O(1).
     pub(crate) fn in_begin_time(&self) -> bool {
         !self.begin_time_hidden.is_empty()
+    }
+
+    /// Whether code that rakudo runs while it compiles is running: a BEGIN
+    /// body, or a trait handler applied to a declaration.
+    // Cost: O(1).
+    pub(crate) fn compiling(&self) -> bool {
+        self.in_begin_time() || self.trait_handlers_running > 0
     }
 }
 

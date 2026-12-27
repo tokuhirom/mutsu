@@ -30,6 +30,7 @@ mod attribute_decl;
 mod attribute_group;
 mod bare_prefix;
 mod bareword;
+pub(crate) use bareword::written_word;
 pub mod begin_ran_view;
 mod call_name_origins;
 mod call_origins;

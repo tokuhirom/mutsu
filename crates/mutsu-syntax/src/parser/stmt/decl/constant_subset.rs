@@ -247,6 +247,14 @@ pub(in crate::parser::stmt) fn constant_decl(input: &str) -> PResult<'_, Stmt> {
         if constant == crate::ast::ConstantSigil::Term && !anonymous && holds_a_variable(&expr) {
             super::super::simple::note_run_time_term(&name);
         }
+        // Asked of the word as written, which a unit with imports keeps as an
+        // imported term (`constant T = long` behind `use NativeCall`).
+        let names_a_type =
+            crate::rakuast::written_word(expr.peel_spelled()).is_some_and(|target| {
+                crate::known_types::is_known_type_constraint(target)
+                    || crate::c_types::CType::from_type_name(target).is_some()
+                    || super::super::simple::is_user_declared_type(target)
+            });
         let expr = constant_value_at_parse(expr_input, &name, constant, anonymous, expr)?;
         // Track compile-time string constants for operator name resolution
         if let crate::ast::Expr::Literal(v) = &expr {
@@ -276,11 +284,7 @@ pub(in crate::parser::stmt) fn constant_decl(input: &str) -> PResult<'_, Stmt> {
         // value term. Register it in the parser's type registry now so a
         // lowercase alias (for example `constant time = int64`) is treated as
         // a return type by the compiler's definite-return check below.
-        if let Expr::BareWord(target) = &expr
-            && (crate::known_types::is_known_type_constraint(target)
-                || crate::c_types::CType::from_type_name(target).is_some()
-                || super::super::simple::is_user_declared_type(target))
-        {
+        if names_a_type {
             super::super::simple::register_user_type(&name);
         }
         let expr = if bound {
