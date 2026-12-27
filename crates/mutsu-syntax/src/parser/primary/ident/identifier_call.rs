@@ -3176,7 +3176,8 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         // arguments do not start with a comma.
         if let Some(after) = rest_trimmed.strip_prefix(',')
             && rest_trimmed.len() < rest.len()
-            && crate::parser::stmt::simple::is_user_declared_sub(&name)
+            && (crate::parser::stmt::simple::is_user_declared_sub(&name)
+                || crate::parser::stmt::simple::is_imported_function(&name))
         {
             return Err(PError::fatal_infix_in_term_position(",", after));
         }

@@ -896,6 +896,24 @@ say $d;
 - Refs: [#23597](https://github.com/tokuhirom/mutsu/issues/23597),
   `t/vm/scope/scope-stash-of-an-int-variable.t`.
 
+### C29. `my @_` in a routine keeps the written signature
+
+```raku
+sub f($a) { my @_; say $a }
+f(1);
+say &f.signature;
+```
+
+- raku: `$a` holds the internal value `VMNull` (`$a.raku` dies with `No such
+  method 'raku' for invocant of type 'VMNull'`), and the signature is `(*@_)`. A
+  written return type is dropped with it: `sub g(Int $a --> Str) { my @_; 1 }`
+  answers `1`.
+- mutsu: `1`, then `($a)`.
+- Reason: rakudo artefact. The declaration makes rakudo take the routine for one
+  with a placeholder signature, and the written parameters are never bound.
+- Decision: keep mutsu's behaviour, per the maintainer decision of 2026-12-28.
+- Refs: [#24339](https://github.com/tokuhirom/mutsu/issues/24339).
+
 ## D. Implementation identity
 
 ### D1. mutsu identifies as itself
