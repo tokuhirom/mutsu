@@ -23,6 +23,11 @@ pub trait RegexParseHost {
     fn current_package(&self) -> String;
     /// Whether a token/rule/regex `name` resolves from the current package.
     fn defines_token(&self, name: &str) -> bool;
+    /// Whether the cursor of the current package has a rule `name` as a
+    /// method, which is what an item of a character class (`<+name>`) calls.
+    fn has_rule_method(&self, name: &str) -> bool;
+    /// The statically known patterns of the rule method `name`.
+    fn rule_method_patterns_in_pkg(&self, name: &str, pkg: Symbol) -> Vec<StaticTokenPattern>;
     /// Whether `pkg` has a `proto` token `name`.
     fn has_proto_token_in_pkg(&self, name: &str, pkg: Symbol) -> bool;
     /// The statically known patterns of token `name` as seen from `pkg`.

@@ -1117,22 +1117,10 @@ impl RegexParser<'_> {
                     // built-in, so a negation of it must resolve at match time.
                     let overrides_builtin =
                         is_known_builtin && self.grammar_overrides_builtin(class_name);
-                    if !is_known_builtin && !is_grammar_token {
-                        // "No such method" is a runtime resolution failure, not a
-                        // parse-time syntax error: such patterns are meant to die
-                        // at match time (`dies-ok`), not at compile time. In
-                        // `Validate` mode treat the unknown name as opaque.
-                        if mode == RegexParseMode::Match {
-                            let msg = format!(
-                                "No such method '{}' for invocant of type 'Match'",
-                                class_name
-                            );
-                            PENDING_REGEX_ERROR.with(|e| {
-                                *e.borrow_mut() = Some(RuntimeError::new(msg));
-                            });
-                            return None;
-                        }
-                    }
+                    // Any other name is a method of the cursor, looked up when the
+                    // match calls it: an unknown one dies there, every time, and
+                    // not when an earlier part of the class matched.
+                    let is_called = !is_known_builtin;
                     // A *positive* user-defined grammar token may match a
                     // MULTI-character sequence (e.g. `token name-sep { '::' }`),
                     // which a single-char char class cannot express. Try the
@@ -1163,14 +1151,14 @@ impl RegexParser<'_> {
                             inline_branches.extend(patterns);
                         }
                         _ => {
-                            if adding && (is_grammar_token || is_whole_rule) {
+                            if adding && (is_called || is_whole_rule) {
                                 subrule_branches.push(class_name.to_string());
                             } else {
                                 let item = ClassItem::NamedBuiltin(class_name.to_string());
                                 if adding {
                                     positive_items.push(item);
                                 } else {
-                                    if is_grammar_token || overrides_builtin {
+                                    if is_called || overrides_builtin {
                                         negative_has_grammar_token = true;
                                     }
                                     negative_items.push(item);
