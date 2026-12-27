@@ -238,7 +238,7 @@ impl Interpreter {
         // Nor does a value constraint of the proto's own go unasked: Rakudo
         // binds a `{*}`-only proto that has a `where` (or a literal).
         let refuted = all_literal
-            && self.proto_refutes(&def.param_defs, args, &std::collections::HashSet::new())
+            && self.proto_refutes_literals(&def.param_defs, args)
             && !self.has_declared_function(proto_name);
         if refuted {
             return Err(proto_refusal(proto_name, def, args));

@@ -260,25 +260,14 @@ impl VarMarks {
         }) else {
             return;
         };
-        let mut depth = 0usize;
-        let comma = arguments.char_indices().find_map(|(at, c)| {
-            match c {
-                '[' | '(' => depth += 1,
-                ']' | ')' => depth = depth.saturating_sub(1),
-                ',' if depth == 0 => return Some(at),
-                _ => {}
+        *type_constraint = match (&crate::parser::split_top_level_commas(arguments)[..], sigil) {
+            ([value], _) => Some(value.trim().to_string()),
+            // A third argument is the default, no part of the type.
+            ([value, key, ..], '%') => {
+                Some(super::keyed_hash::join(Some(value.trim()), key.trim()))
             }
-            None
-        });
-        *type_constraint = match (comma, sigil) {
-            (None, _) => Some(arguments.trim().to_string()),
-            (Some(at), '%') => Some(format!(
-                "{}{{{}}}",
-                arguments[..at].trim(),
-                arguments[at + 1..].trim()
-            )),
             // An `Array` takes one parameter: the run time refuses it.
-            (Some(_), _) => return,
+            _ => return,
         };
         self.type_from_trait = true;
     }

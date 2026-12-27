@@ -856,7 +856,9 @@ impl Compiler {
             loop_body.push(Stmt::Given {
                 topic: post_topic,
                 body: post_body,
-                is_statement_modifier: false,
+                // No block of its own: the `state` variables of a statement
+                // `POST` belong to the loop body.
+                is_statement_modifier: true,
                 with_kind: None,
             });
         }

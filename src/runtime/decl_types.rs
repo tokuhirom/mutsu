@@ -55,6 +55,8 @@ pub(crate) struct RoleDef {
     /// The methods by name, in the order the role's body declares them.
     pub(crate) methods: super::declared_map::DeclaredMap<Vec<MethodDef>>,
     pub(crate) is_stub_role: bool,
+    /// The representation `is repr<...>` names, which a pun of the role has.
+    pub(crate) repr: Option<String>,
     pub(crate) is_hidden: bool,
     /// Captured environment for evaluating attribute defaults in closures.
     /// Shared, not owned: the role's own copy and every attribute default

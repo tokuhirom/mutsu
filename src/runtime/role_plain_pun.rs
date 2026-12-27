@@ -82,7 +82,7 @@ impl Interpreter {
             return Ok(Some(pun_name));
         }
         compose.mark(&pun_name);
-        let language_version = {
+        let (language_version, repr) = {
             let registry = self.types.registry();
             match registry.roles.get(role_name) {
                 Some(role) if !role.is_stub_role => {}
@@ -92,13 +92,19 @@ impl Interpreter {
             // bare `R` selects (`role R[\a] {...}; role R {...}; R.m`, the
             // `CSS::Units` shape). A group with no such candidate puns through a
             // parameterization instead.
-            match registry.role_candidates.get(role_name) {
+            let version = match registry.role_candidates.get(role_name) {
                 Some(cs) => match cs.iter().rev().find(|c| c.type_params.is_empty()) {
                     Some(plain) => plain.language_version.clone(),
                     None => return Ok(None),
                 },
                 None => crate::parser::current_language_version(),
-            }
+            };
+            let repr = registry
+                .role_candidates
+                .get(role_name)
+                .and_then(|cs| cs.iter().rev().find(|c| c.type_params.is_empty()))
+                .and_then(|plain| plain.role_def.repr.clone());
+            (version, repr)
         };
         let parents = [role_name.to_string()];
         let modifiers = super::registration_class::ClassDeclModifiers {
@@ -128,6 +134,9 @@ impl Interpreter {
             traits_ran_in_shell: false,
         };
         self.register_class_decl(&pun_name, &parents, modifiers)?;
+        if let Some(repr) = repr {
+            self.register_class_repr(&pun_name, &repr);
+        }
         self.types.store_language_revision_from_version(&pun_name, &language_version);
         // Another thread can meet the pun by name (a method returned `self`);
         // let it compose the same class. A recipe without type arguments is a

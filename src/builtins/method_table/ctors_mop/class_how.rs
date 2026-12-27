@@ -257,7 +257,10 @@ pub(super) static ROWS: &[MethodRow] = &[
         "declares_method",
         2,
         true,
-        |interp, _target, args, _named| Some(interp.mop_declares_method(args.to_vec()))
+        |interp, _target, args, _named| Some(
+            interp
+                .without_method_in_traits(args, |interp| interp.mop_declares_method(args.to_vec()))
+        )
     ),
     row!(
         "Metamodel::ClassHOW",
@@ -278,14 +281,18 @@ pub(super) static ROWS: &[MethodRow] = &[
         "lookup",
         2,
         true,
-        |interp, _target, args, _named| Some(interp.mop_lookup(args.to_vec()))
+        |interp, _target, args, _named| Some(
+            interp.without_method_in_traits(args, |interp| interp.mop_lookup(args.to_vec()))
+        )
     ),
     row!(
         "Metamodel::ClassHOW",
         "find_method",
         2,
         true,
-        |interp, _target, args, _named| Some(interp.mop_find_method(args.to_vec()))
+        |interp, _target, args, _named| Some(
+            interp.without_method_in_traits(args, |interp| interp.mop_find_method(args.to_vec()))
+        )
     ),
     row!(
         "Metamodel::ParametricRoleHOW",
@@ -421,7 +428,9 @@ pub(super) static ROWS: &[MethodRow] = &[
         "methods",
         1,
         true,
-        |interp, _target, args, _named| Some(interp.mop_methods(args.to_vec()))
+        |interp, _target, args, _named| Some(
+            interp.without_method_in_traits(args, |interp| interp.mop_methods(args.to_vec()))
+        )
     ),
     row!(
         "Metamodel::ClassHOW",
@@ -536,7 +545,9 @@ pub(super) static ROWS: &[MethodRow] = &[
         "method_table",
         1,
         true,
-        |interp, _target, args, _named| Some(interp.mop_method_table(args.to_vec()))
+        |interp, _target, args, _named| Some(
+            interp.without_method_in_traits(args, |interp| interp.mop_method_table(args.to_vec()))
+        )
     ),
     row!(
         "Metamodel::ClassHOW",

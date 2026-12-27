@@ -9,6 +9,7 @@
 //! "Potential difficulties".
 
 use super::*;
+use crate::parser::fatal_worries::Kind;
 
 /// Refuse `op`, spelled `op_text`, after a different operator of its level in
 /// one chain: `xor`, `orelse`, `andthen`, `notandthen`, `^^`, `min` and `max`
@@ -76,6 +77,10 @@ pub(super) fn warn_uncurried_whatever(left: &Expr, op_text: &str, at: &str) {
              and is always true and defined.\nTry a block using $_ instead if results are \
              not as expected."
         ),
+        Kind::ShortCircuit {
+            what,
+            operator: spelling.to_string(),
+        },
     );
     if noted || crate::parser::stmt::simple::worries_suppressed() {
         return;

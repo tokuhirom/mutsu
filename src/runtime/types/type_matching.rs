@@ -1,5 +1,6 @@
 use super::*;
 use crate::runtime::role_concretizations::concretization_owner;
+use crate::ast::hash_type_arguments::HashTypeArguments;
 
 /// How deep `type_matches_value_why` may nest in itself (a subset whose base
 /// leads back to it, an alias cycle). A legitimate check nests a handful of
@@ -2147,19 +2148,34 @@ impl Interpreter {
                     return false;
                 }
                 "Hash" | "Associative" => {
-                    // Handle Hash[ValueType,KeyType] with two type parameters
-                    let (value_type, key_type) = if let Some(comma_pos) = inner.find(',') {
-                        let vt = inner[..comma_pos].trim();
-                        let kt = inner[comma_pos + 1..].trim();
-                        (vt, Some(kt))
-                    } else {
-                        (inner, None)
-                    };
+                    let HashTypeArguments {
+                        value: value_type,
+                        key: key_type,
+                        default,
+                    } = HashTypeArguments::parse(inner);
                     if let ValueView::Hash(_) = value.view() {
                         // Check container type metadata first (typed hashes)
                         if let Some(metadata) = self.types.container_type_metadata(value) {
                             if base == "Hash" {
-                                let value_ok = self.type_argument_is(&metadata.value_type, value_type);
+                                let own_default = match metadata.declared_type.as_deref() {
+                                    Some(declared) => HashTypeArguments::of_type(declared)
+                                        .and_then(|args| args.default),
+                                    // `:{ }` is a `Hash[Mu,Mu,Any]`.
+                                    None if metadata.value_type.is_empty() => Some("Any"),
+                                    None => None,
+                                };
+                                let default_ok = match (own_default, default) {
+                                    (Some(actual), Some(expected)) => {
+                                        self.type_argument_is(actual, expected)
+                                    }
+                                    (None, None) => true,
+                                    _ => false,
+                                };
+                                let of = match metadata.value_type.as_str() {
+                                    "" => "Mu",
+                                    of => of,
+                                };
+                                let value_ok = default_ok && self.type_argument_is(of, value_type);
                                 let key_ok = match (metadata.key_type.as_deref(), key_type) {
                                     (Some(actual), Some(expected)) => {
                                         self.type_argument_is(actual, expected)

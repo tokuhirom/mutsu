@@ -174,7 +174,9 @@ pub(super) fn given_block(topic: Expr, block: ParsedBlock) -> Stmt {
     let block = with_placeholder_params(block);
     let body = match block.params {
         BlockParams::Topic { def: Some(def), .. } => {
-            super::pointy_bind::given_pointy_body(*def, block.body)
+            // An array or hash variable never holds a Junction.
+            let may_be_junction = !matches!(topic, Expr::ArrayVar(_) | Expr::HashVar(_));
+            super::pointy_bind::given_pointy_body(*def, block.body, may_be_junction)
         }
         // `-> $a, $b?` binds its parameters; `-> { }` takes none, so
         // calling it with the topic dies, as on rakudo (#22971).
