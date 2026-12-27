@@ -605,6 +605,11 @@ pub(crate) struct Registry {
     /// The definition is the role as far as its body has been read: a trait
     /// that lists the role's methods sees the ones declared before its own.
     pub(crate) roles_in_trait_dispatch: Vec<(String, std::sync::Arc<super::decl_types::RoleDef>)>,
+    /// Methods of a class whose traits are running, by class, name and place
+    /// among the candidates. Such a method is in its class already, but a
+    /// trait that lists the class's methods must not see it
+    /// (`Interpreter::without_method_in_traits`).
+    pub(crate) methods_in_trait_dispatch: Vec<(Symbol, Symbol, usize)>,
     /// Type name -> the NATIVE `Metamodel::*HOW` metaclass that type
     /// reports from `.HOW`. Populated when a type is minted at runtime through
     /// `Metamodel::<X>HOW.new_type(...)`: the metaclass the call was made on is

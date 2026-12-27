@@ -261,9 +261,6 @@ impl Interpreter {
         // though they also have is_my=true from the parser.
         let prototype = def.value_prototype.clone();
         let mut candidate_idx = 0;
-        // Enters the class's table once its traits have run: a trait that
-        // lists the methods of `$*PACKAGE` sees the earlier ones only.
-        let mut declared = None;
         let is_lexical_only = decl.is_my && !decl.is_submethod;
         let is_our_only = decl.is_our;
         if !is_lexical_only && !is_our_only {
@@ -276,9 +273,8 @@ impl Interpreter {
             if decl.multi {
                 candidate_idx = self
                     .types
-                    .registry()
-                    .user_method_overloads(cx.name, &resolved_method_name)
-                    .map_or(0, |defs| defs.len());
+                    .registry_mut()
+                    .push_user_method(owner, method_sym, def);
             } else {
                 // Check for duplicate non-multi method definition.
                 // Only error if the existing method was defined in
@@ -315,11 +311,9 @@ impl Interpreter {
                     });
                 candidate_idx = self
                     .types
-                    .registry()
-                    .user_method_overloads(cx.name, &resolved_method_name)
-                    .map_or(0, |defs| defs.len());
+                    .registry_mut()
+                    .push_user_method(owner, method_sym, def);
             }
-            declared = Some((owner, method_sym, def));
         }
         // A method declared `is export` is importable as a *sub* whose
         // invocant becomes the first (typed) positional and whose body
@@ -346,7 +340,13 @@ impl Interpreter {
         // Apply custom trait_mod:<is> for each non-builtin trait on methods.
         // `__`-prefixed entries are internal parser markers, never user
         // traits, so they never reach a user `trait_mod:<is>` candidate.
-        self.apply_method_is_traits(
+        let has_user_traits = decl.custom_traits.iter().any(|(name, _)| !name.starts_with("__"));
+        let hidden_from_traits = has_user_traits && !is_lexical_only && !is_our_only;
+        if hidden_from_traits {
+            let entry = (Symbol::intern(cx.name), Symbol::intern(&resolved_method_name), candidate_idx);
+            self.types.registry_mut().methods_in_trait_dispatch.push(entry);
+        }
+        let traits_result = self.apply_method_is_traits(
             cx.name,
             &resolved_method_name,
             &effective_params,
@@ -362,11 +362,12 @@ impl Interpreter {
             &decl.custom_traits,
             &method_cell,
             candidate_idx,
-        )?;
-        if let Some((owner, method_sym, def)) = declared {
-            self.types.registry_mut().push_user_method(owner, method_sym, def);
+        );
+        if hidden_from_traits {
+            self.types.registry_mut().methods_in_trait_dispatch.pop();
         }
-        if decl.custom_traits.iter().any(|(name, _)| !name.starts_with("__")) {
+        traits_result?;
+        if has_user_traits {
             self.adopt_attributes_added_by_traits(cx);
         }
         self.types.finish_method_value_prototype(

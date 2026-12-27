@@ -3,7 +3,7 @@ use Test;
 
 # Rows of rakudo's own test files (t/02-rakudo), fifteenth part.
 
-plan 26;
+plan 32;
 
 # A statement after `try` stands in the enclosing scope.
 try my \term = 5;
@@ -68,9 +68,36 @@ is SeenInRole.b, 4, 'the role method is there afterwards';
 {
     my $package;
     class EvalInBegin {
-        BEGIN { $package = EVAL Q[$?PACKAGE], :context(CALLER::) }
-        BEGIN { EVAL Q[our sub made { "made" }], :context(CALLER::) }
+        BEGIN { $package = EVAL Q[$?PACKAGE] }
+        BEGIN { EVAL Q[our sub made { "made" }] }
     }
-    is $package.^name, 'EvalInBegin', 'EVAL with the context of a BEGIN block in a class';
+    is $package.^name, 'EvalInBegin', 'EVAL in a BEGIN block of a class';
     is EvalInBegin::made(), 'made', 'an our sub it declares is the class\'s';
 }
+
+# An EVAL with a context compiles in the package of that context.
+class ContextOfEval {
+    our sub core { (EVAL Q[$?PACKAGE], context => CORE::).^name }
+    our sub caller { (EVAL Q[$?PACKAGE], context => CALLER::).^name }
+    our sub second { (EVAL Q[$?PACKAGE], context => CALLER::CALLER::).^name }
+}
+is ContextOfEval::core(), 'GLOBAL', 'the setting is outside every package';
+my $from-body;
+class CallsFromBody {
+    $from-body = ContextOfEval::caller();
+    method m { ContextOfEval::second() }
+}
+is $from-body, 'CallsFromBody', 'called from the body of a class';
+class CallsFromMethod { method m { CallsFromBody.m } }
+is CallsFromMethod.m, 'CallsFromMethod', 'the caller of the caller';
+
+# Wrapping a method in one of its traits.
+{
+    multi trait_mod:<is>(Method:D $m, :$raised!) { $m.wrap(method { callsame() + 1 }) }
+    class WrapsInTrait { method b is raised { 4 } }
+    is WrapsInTrait.b, 5, 'a trait that wraps its method';
+}
+
+# A package declaration that begins a list is its first element.
+is-deeply EVAL(Q[package InAList { 7 }, 5])>>.raku.List, ('InAList', '5'), 'package P { }, 5';
+is do { module InAList2 { }, 5 }.elems, 2, 'module M { }, 5';

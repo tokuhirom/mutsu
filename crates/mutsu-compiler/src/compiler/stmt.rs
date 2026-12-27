@@ -1586,7 +1586,10 @@ impl Compiler {
                 let is_alias = bind.is_some() || marks.bound || marks.sigilless_decl;
                 let term =
                     marks.sigilless_decl || marks.term == crate::ast::var_marks::TermMark::Bound;
-                self.note_native_view(name, term, is_alias.then_some(expr));
+                // A constant is noted with its own declaration above.
+                if !is_constant_decl {
+                    self.note_native_view(name, term, is_alias.then_some(expr));
+                }
                 if !name.starts_with(['@', '%', '&'])
                     && !marks.signature_element
                     && !*is_our
