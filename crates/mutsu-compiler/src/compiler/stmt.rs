@@ -972,6 +972,7 @@ impl Compiler {
             Stmt::LoopExitGuard {
                 label,
                 body_handles,
+                leave_first,
                 next_ph,
                 exit_ph,
             } => {
@@ -981,6 +982,7 @@ impl Compiler {
                     end: 0,
                     label: label.clone(),
                     body_handles: *body_handles,
+                    leave_first: *leave_first,
                 });
                 self.loop_exit_guards
                     .push((idx, next_ph.clone(), exit_ph.clone()));
@@ -2965,7 +2967,7 @@ impl Compiler {
                 is_bare_term: _,
             } => {
                 let (pre_stmts, loop_body, post_stmts) =
-                    self.expand_loop_phasers(body, label.as_deref(), false, &[], false);
+                    self.expand_loop_phasers(body, label.as_deref(), false, &[], super::helpers_phasers::PhasedLoop::Conditional);
                 for s in &pre_stmts {
                     self.compile_stmt_of_sunk_block(s);
                 }
@@ -3163,7 +3165,7 @@ impl Compiler {
                 ..
             } if !*repeat => {
                 let (pre_stmts, loop_body, post_stmts) =
-                    self.expand_loop_phasers(body, label.as_deref(), false, &[], false);
+                    self.expand_loop_phasers(body, label.as_deref(), false, &[], super::helpers_phasers::PhasedLoop::Conditional);
                 // Compile init statement (if any) before the loop opcode
                 if let Some(init_stmt) = init {
                     self.compile_stmt(init_stmt);

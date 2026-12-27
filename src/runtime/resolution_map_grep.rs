@@ -1305,6 +1305,8 @@ impl Interpreter {
                             let val = vm.reify_finite_pipe_value(val)?;
                             push_map_value(produced, val);
                         }
+                        // The same elements once more.
+                        Err(e) if e.is_own_redo() => continue,
                         // v6.e `next VALUE` / `last VALUE`: the value is the
                         // item's contribution to the map's result.
                         Err(e) if e.is_own_next() => {
@@ -1406,7 +1408,9 @@ impl Interpreter {
                     let chunk: Vec<Value> = src.buf[i..end].to_vec();
                     i = end;
                     out.consumed = consumed_base + i;
-                    let value = self.vm_call_on_value(func.clone(), chunk, None)?;
+                    let value = self.call_until_no_redo(|vm| {
+                        vm.vm_call_on_value(func.clone(), chunk.clone(), None)
+                    })?;
                     let value = super::callback_containers::kept_result(&func, value);
                     let value = self.reify_finite_pipe_value(value)?;
                     push_map_value(&mut out.produced, value);
@@ -1420,14 +1424,17 @@ impl Interpreter {
                 out.consumed = consumed_base + i;
                 // A mixin reaching this loop composes its own `CALL-ME`
                 // (`loop_callback` unwraps any other): call it as a callable.
-                let value = if matches!(func.view(), ValueView::Mixin(..))
+                let as_callable = matches!(func.view(), ValueView::Mixin(..))
                     || matches!(func.view(), ValueView::Sub(data)
-                        if !data.assumed_positional.is_empty() || !data.assumed_named.is_empty())
-                {
-                    self.vm_call_on_value(func.clone(), vec![item], None)?
-                } else {
-                    self.call_sub_value(func.clone(), vec![item])?
-                };
+                        if !data.assumed_positional.is_empty() || !data.assumed_named.is_empty());
+                let value = self.call_until_no_redo(|vm| {
+                    let args = vec![item.clone()];
+                    if as_callable {
+                        vm.vm_call_on_value(func.clone(), args, None)
+                    } else {
+                        vm.call_sub_value(func.clone(), args)
+                    }
+                })?;
                 let value = super::callback_containers::kept_result(&func, value);
                 let value = self.reify_finite_pipe_value(value)?;
                 push_map_value(&mut out.produced, value);

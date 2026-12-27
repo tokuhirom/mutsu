@@ -23,14 +23,15 @@ impl Interpreter {
     /// interrupted iteration's value is undefined, so UNDO runs, never KEEP.
     ///
     /// With `body_handles`, an iteration the body's own CATCH or CONTROL ended
-    /// is over like one that fell through: NEXT runs last.
+    /// is over like one that fell through: NEXT runs last. With `leave_first`
+    /// that is so for a `next` as well.
     // Cost: O(1) per execution plus the body and, on an early exit, the phaser
     // queues.
     pub(super) fn exec_loop_exit_guard_op(
         &mut self,
         code: &CompiledCode,
         (body_end, exit_start, end): (u32, u32, u32),
-        (label, body_handles): (&Option<String>, bool),
+        (label, body_handles, leave_first): (&Option<String>, bool, bool),
         ip: &mut usize,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
@@ -94,12 +95,12 @@ impl Interpreter {
                 Some((token, crate::value::CatchInlineVerdict::Handled))
                     if self.control.is_innermost_region(token)
             );
+        let next_of_loop = err.is_next()
+            && crate::vm::vm_helpers_lazy::label_matches(&err.label, label);
+        let next_last = ends_iteration || (leave_first && next_of_loop);
         let queue_start =
             // A `when` that matched ends the iteration, not the loop.
-            if err.is_succeed()
-                || err.is_next()
-                    && crate::vm::vm_helpers_lazy::label_matches(&err.label, label)
-            {
+            if err.is_succeed() || (next_of_loop && !leave_first) {
                 body_end
             } else if err.is_next()
                 || err.is_last()
@@ -117,7 +118,7 @@ impl Interpreter {
         self.stack.truncate(stack_depth);
         // A phaser that itself dies replaces the signal, as in rakudo.
         self.run_range(code, queue_start, end as usize, compiled_fns)?;
-        if ends_iteration {
+        if next_last {
             self.run_range(code, body_end, exit_start as usize, compiled_fns)?;
         }
         Err(err)

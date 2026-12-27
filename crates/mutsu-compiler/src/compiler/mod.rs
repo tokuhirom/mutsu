@@ -7650,6 +7650,7 @@ impl Compiler {
         let rw_branch =
             std::mem::take(&mut self.rw_tail_branch) && matches!(mode, PhaserBlockResult::Push);
         let hoists = std::mem::take(&mut self.next_phaser_scope_hoists);
+        let routine_body = std::mem::take(&mut self.next_phaser_scope_is_routine);
         let idx = self.code.emit(OpCode::BlockScope {
             pre_end: 0,
             enter_end: 0,
@@ -7660,9 +7661,10 @@ impl Compiler {
             end: 0,
             is_bare_block: false,
             decont_result: false,
+            routine_body,
         });
         let entry_phaser = self.in_routine_entry_phaser;
-        self.in_routine_entry_phaser |= std::mem::take(&mut self.next_phaser_scope_is_routine);
+        self.in_routine_entry_phaser |= routine_body;
         Self::compile_pre_phasers(self, stmts);
         self.code.patch_block_pre_end(idx);
         // When the textually-last statement of the block is an ENTER phaser, its

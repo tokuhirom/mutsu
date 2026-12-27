@@ -3256,9 +3256,14 @@ pub enum Stmt {
     /// `body_handles`: the loop body has a `CATCH` or a `CONTROL` of its own.
     /// An iteration it ends is over like any other, so `next_ph` runs, after
     /// `exit_ph`.
+    ///
+    /// `leave_first`: a `next` runs `exit_ph` before `next_ph`, as rakudo does
+    /// in a `while`, `until`, `repeat` or C-style `loop` whose body has no
+    /// `UNDO` and whose values nobody collects. A `for` runs `next_ph` first.
     LoopExitGuard {
         label: Option<String>,
         body_handles: bool,
+        leave_first: bool,
         next_ph: Vec<Stmt>,
         exit_ph: Vec<Stmt>,
     },

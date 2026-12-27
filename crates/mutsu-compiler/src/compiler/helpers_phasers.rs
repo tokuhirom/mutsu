@@ -1,6 +1,15 @@
 use super::*;
 use crate::ast::TakeKind;
 
+/// The loop whose phasers [`Compiler::expand_loop_phasers`] lowers.
+#[derive(Clone, Copy)]
+pub(super) enum PhasedLoop {
+    /// A `for`; `owns_topic`: its body has a `$_` of its own.
+    For { owns_topic: bool },
+    /// A `while`, `until`, `repeat` or C-style `loop`.
+    Conditional,
+}
+
 impl Compiler {
     /// Whether `body` applies the traits of a variable
     /// (`begin_prologue::lift_unit_var_traits`): it holds a `Stmt::VarTrait`
@@ -194,7 +203,8 @@ impl Compiler {
 
     /// Like [`Self::has_block_enter_leave_phasers`], but restricted to the
     /// phaser kinds that actually need `compile_phaser_block_scope`'s
-    /// LEAVE-on-any-exit machinery: ENTER/LEAVE/KEEP/UNDO. PRE/POST are
+    /// LEAVE-on-any-exit machinery: ENTER/LEAVE/KEEP/UNDO, and FIRST, which
+    /// runs in that scope's prologue (`emit_first_phasers`). PRE/POST are
     /// excluded on purpose — they are plain inline truthiness checks (see
     /// `compile_pre_phasers`/`compile_post_phasers`) with no unwind-safety
     /// need, and the loop-phaser lowering in this module synthesizes
@@ -215,7 +225,8 @@ impl Compiler {
                     kind: PhaserKind::Enter
                         | PhaserKind::Leave
                         | PhaserKind::Keep
-                        | PhaserKind::Undo,
+                        | PhaserKind::Undo
+                        | PhaserKind::First,
                     ..
                 }
             )
@@ -321,7 +332,7 @@ impl Compiler {
         label: Option<&str>,
         wants_value: bool,
         loop_params: &[String],
-        owns_topic: bool,
+        kind: PhasedLoop,
     ) -> (Vec<Stmt>, Vec<Stmt>, Vec<Stmt>) {
         let has_first_exprs = super::enter_phaser_exprs::stmts_have_first_expr(body);
         if !Self::has_phasers(body) && !Self::stmts_have_enter_phaser_expr(body) && !has_first_exprs
@@ -426,7 +437,7 @@ impl Compiler {
         };
         // Save $_ from each iteration so LAST phasers can see it. A block with
         // no `$_` of its own sees the enclosing one there too (#24094).
-        let last_topic_var = if last_ph.is_empty() || !owns_topic {
+        let last_topic_var = if last_ph.is_empty() || !matches!(kind, PhasedLoop::For { owns_topic: true }) {
             None
         } else {
             Some(self.next_tmp_name("__mutsu_loop_last_topic_"))
@@ -639,6 +650,8 @@ impl Compiler {
             (!next_ph.is_empty() || !early_exit_ph.is_empty()).then(|| Stmt::LoopExitGuard {
                 label: label.map(str::to_string),
                 body_handles: Self::has_catch_or_control(&body_main),
+                leave_first: matches!(kind, PhasedLoop::Conditional)
+                    && !exit_ph.iter().any(|(kind, _)| *kind == PhaserKind::Undo),
                 next_ph: next_ph.clone(),
                 exit_ph: early_exit_ph,
             });

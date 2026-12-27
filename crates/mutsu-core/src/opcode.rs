@@ -3823,6 +3823,10 @@ pub enum OpCode {
         /// the container the tail left on the stack cannot change what the
         /// caller reads (#15491).
         decont_result: bool,
+        /// True for the body of a routine: a `return` out of it is its
+        /// success, while one that leaves any other block runs that block's
+        /// UNDO.
+        routine_body: bool,
     },
     /// Lightweight block scope for an `if`/`unless`/`else` branch body that
     /// declares a block-local `my`. Unlike `BlockScope` (which does a full
@@ -5790,13 +5794,14 @@ pub enum OpCode {
     ///
     /// `body_handles`: the loop body has a `CATCH` or a `CONTROL`. An
     /// iteration that one ended runs the UNDO+LEAVE queue and then the NEXT
-    /// queue.
+    /// queue. `leave_first`: a `next` does so too.
     LoopExitGuard {
         body_end: u32,
         exit_start: u32,
         end: u32,
         label: Option<String>,
         body_handles: bool,
+        leave_first: bool,
     },
 
     /// Bracket a callable body with a lexical import scope. A use inside a
@@ -6624,6 +6629,7 @@ mod const_pool_dedup {
             end: 3,
             is_bare_block: true,
             decont_result: false,
+            routine_body: false,
         });
         code.ops.push(OpCode::LoadNil);
         code.ops.push(OpCode::SetLocalDecl {

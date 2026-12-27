@@ -18,6 +18,14 @@ fn is_match_result_name(name: &str) -> bool {
         || (name.len() > 2 && name.starts_with('<') && name.ends_with('>'))
 }
 
+/// What the block an `OpCode::BlockScope` runs is; see the fields there.
+#[derive(Clone, Copy)]
+pub(super) struct BlockScopeKind {
+    pub is_bare_block: bool,
+    pub decont_result: bool,
+    pub routine_body: bool,
+}
+
 impl Interpreter {
     /// Eagerly refresh any `our`-linked local slot when its package-qualified
     /// name is written (`$Foo::b = v` / `$::('Foo::b') = v`). An `our $b`
@@ -949,8 +957,7 @@ impl Interpreter {
         &mut self,
         code: &CompiledCode,
         bounds: [u32; 7],
-        is_bare_block: bool,
-        decont_result: bool,
+        kind: BlockScopeKind,
         ip: &mut usize,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
@@ -960,8 +967,7 @@ impl Interpreter {
         let result = self.exec_block_scope_op_inner(
             code,
             bounds,
-            is_bare_block,
-            decont_result,
+            kind,
             ip,
             compiled_fns,
         );
@@ -984,8 +990,7 @@ impl Interpreter {
         &mut self,
         code: &CompiledCode,
         bounds: [u32; 7],
-        is_bare_block: bool,
-        decont_result: bool,
+        kind: BlockScopeKind,
         ip: &mut usize,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
@@ -1106,7 +1111,7 @@ impl Interpreter {
         // depth so the cleanup below can drop this frame and any frames leaked by
         // a nested bare block whose body threw past its own cleanup.
         let routine_base = self.routine_stack_len();
-        if is_bare_block {
+        if kind.is_bare_block {
             let call_line = self.current_source_line();
             let call_file = self.executing_source_file_sym();
             // An inlined bare block belongs to its enclosing routine.
@@ -1150,7 +1155,7 @@ impl Interpreter {
         // VALUE: read it through its container now, so a LEAVE/KEEP phaser
         // that writes through that container (`Cfg.level = "info"` after
         // `Cfg.level = "trace"; Cfg.level`) cannot change it (#15491).
-        if decont_result
+        if kind.decont_result
             && body_result.is_ok()
             && self.stack.len() > stack_base
             && let Some(top) = self.stack.last_mut()
@@ -1168,7 +1173,8 @@ impl Interpreter {
         let ran_undo = !crate::vm::vm_misc_block::should_run_success_queue(
             &body_result,
             body_value.clone(),
-        ) || matches!(&body_result, Err(e) if self.return_passes_through_innermost_routine(e));
+        ) || matches!(&body_result, Err(e) if e.is_return() && !kind.routine_body
+            || self.return_passes_through_innermost_routine(e));
 
         // Set $! before LEAVE/UNDO phasers run so they can see the exception
         if let Err(ref e) = body_result

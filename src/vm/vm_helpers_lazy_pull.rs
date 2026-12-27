@@ -806,7 +806,9 @@ impl Interpreter {
                         // A callback result that is itself a finite pipe or a
                         // plain gather is reified like the eager map path does
                         // (`reify_finite_pipe_value`, #9584).
-                        self.vm_call_on_value(func, vec![elem], None)
+                        self.call_until_no_redo(|vm| {
+                            vm.vm_call_on_value(func.clone(), vec![elem.clone()], None)
+                        })
                             .and_then(|v| self.reify_finite_pipe_value(v))
                             .map(|v| {
                                 if v.is_lazy_tail_slip() {
